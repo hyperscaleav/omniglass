@@ -25,7 +25,7 @@ func TestAPreviewIsNoOracleForAMemberOutsideComponentRead(t *testing.T) {
 	if err := f.gw.UpsertStandard(f.ctx, storage.Standard{Name: "oracle-std"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "oracle-std", storage.SystemSlotSpec{Name: "projection", Quorum: 1}); err != nil {
+	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "oracle-std", storage.SystemSlotSpec{Name: "projection", Quorum: new(1)}); err != nil {
 		t.Fatal(err)
 	}
 	std := "oracle-std"
@@ -41,7 +41,7 @@ func TestAPreviewIsNoOracleForAMemberOutsideComponentRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	fire, fired := `slot.projection["power-state"] == "on"`, "rule-fired"
-	if _, err := f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "oracle-rule",
+	if _, err := f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "oracle-rule",
 		FireCriteria: &fire, FireEventType: &fired}, all); err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestAPreviewIsNoOracleForAMemberOutsideComponentRead(t *testing.T) {
 		t.Fatalf("a caller without the member's read = %+v, want no outcome and nothing the member reports", b)
 	}
 	// Its reason is the same whatever the member reports, so it says nothing.
-	if b.Missing != "a member of this fill is outside your component read" {
+	if b.Missing != "a member of this fill is outside your read scope" {
 		t.Fatalf("missing = %q", b.Missing)
 	}
 }
@@ -113,7 +113,7 @@ func TestAPreviewTakesClearNegates(t *testing.T) {
 	if err := f.gw.UpsertStandard(f.ctx, storage.Standard{Name: "negate-std"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "negate-std", storage.SystemSlotSpec{Name: "projection", Quorum: 1}); err != nil {
+	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "negate-std", storage.SystemSlotSpec{Name: "projection", Quorum: new(1)}); err != nil {
 		t.Fatal(err)
 	}
 	std := "negate-std"
@@ -130,7 +130,7 @@ func TestAPreviewTakesClearNegates(t *testing.T) {
 	// The saved clear reads a key the member has not reported, so under it
 	// the rule does not apply; under the negation of fire it clears.
 	fire, clear, fired := `slot.projection["signal-state"] == "absent"`, `slot.projection["power-state"] == "on"`, "rule-fired"
-	if _, err := f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{ComponentRead: all, Name: "negate-rule",
+	if _, err := f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{ComponentRead: all, SystemRead: all, Name: "negate-rule",
 		FireCriteria: &fire, ClearCriteria: &clear, FireEventType: &fired}, all); err != nil {
 		t.Fatal(err)
 	}
@@ -190,11 +190,11 @@ func TestAPreviewTakesClearNegates(t *testing.T) {
 		}
 		return out
 	}
-	if got := event(map[string]any{"name": "negate-watch", "component": "negate-pa"}); len(got.edges()) != 0 || len(got.inForce()) != 1 {
+	if got := event(map[string]any{"name": "negate-watch", "component": "negate-pa"}); len(got.transitions()) != 0 || len(got.inForce()) != 1 {
 		t.Fatalf("under the saved clear the preview reads %+v, want negate-pa held in force", got)
 	}
 	if got := event(map[string]any{"name": "negate-watch", "component": "negate-pa", "clear_negates": true}); len(got.inForce()) != 0 ||
-		len(got.edges()) != 1 || got.edges()[0].kind != "clear" {
+		len(got.transitions()) != 1 || got.transitions()[0].kind != "clear" {
 		t.Fatalf("under clear_negates the preview reads %+v, want negate-pa's up to clear it", got)
 	}
 	f.c.do(f.owner, http.MethodPost, "/event-rules:preview", map[string]any{"name": "negate-watch", "component": "negate-pa",

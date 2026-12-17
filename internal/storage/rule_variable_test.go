@@ -175,7 +175,7 @@ func TestAnUnknownVariableIsRefusedAtSave(t *testing.T) {
 	_, err = r.f.gw.CreateEventRuleBinding(r.ctx, "", "rtt-high", storage.EventRuleBindingSpec{Component: "e-1",
 		Overrides: storage.EventRuleOverrides{Fire: &fire}, VariableRead: r.f.all}, r.f.all, r.f.all)
 	check("a binding override", err, storage.ErrEventRuleBindingInvalid, "fire_criteria", 1, 9, "nope")
-	_, err = r.f.gw.CreateSystemEventRule(r.ctx, "", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "sys-typo", FireEventType: sp("rule-fired"),
+	_, err = r.f.gw.CreateSystemEventRule(r.ctx, "", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "sys-typo", FireEventType: sp("rule-fired"),
 		FireCriteria: sp(`slot.projection["power-state"] == "on" && var["nope"] > 1`), VariableRead: r.f.all}, r.f.all)
 	check("a system event rule", err, storage.ErrSystemEventRuleInvalid, "fire_criteria", 1, 43, "nope")
 }
@@ -281,7 +281,7 @@ func TestASystemRuleReadsTheSystemsVariable(t *testing.T) {
 	if _, err := f.gw.CreateLocation(f.ctx, "", storage.LocationSpec{Name: "far", LocationType: "campus"}, all, all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "slow-projector",
+	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "slow-projector",
 		FireCriteria: sp(`slot.projection["light-source-hours"] > var["max-rtt"]`), Severity: sp("high"), VariableRead: all}); err != nil {
 		t.Fatal(err)
 	}
@@ -466,7 +466,7 @@ func TestAScopedCallerLearnsNothingOfVariablesOutsideItsRead(t *testing.T) {
 // A variable write takes every rule reading the name, enabled or not, so a
 // rule enabled while the write is in flight is primed by the new value once
 // the enable commits, not missed (#3255 review). The enable's prime is held
-// at its series lock after reading the old value; the write must queue on
+// at its read of the streak, after reading the old value; the write must queue on
 // the rule, then prime it.
 func TestARuleEnabledDuringAVariableWriteIsPrimedByTheNewValue(t *testing.T) {
 	t.Parallel()
@@ -476,14 +476,6 @@ func TestARuleEnabledDuringAVariableWriteIsPrimedByTheNewValue(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.rtt("w-1", 80)
-	rule, err := r.f.gw.GetEventRule(r.ctx, "rtt-high", r.f.all)
-	if err != nil {
-		t.Fatal(err)
-	}
-	w1, err := r.f.gw.GetComponent(r.ctx, "w-1", r.f.all)
-	if err != nil {
-		t.Fatal(err)
-	}
 	conn, err := pgx.Connect(r.ctx, r.f.dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -494,8 +486,7 @@ func TestARuleEnabledDuringAVariableWriteIsPrimedByTheNewValue(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = blocker.Rollback(r.ctx) }()
-	if _, err := blocker.Exec(r.ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`,
-		storage.ExportRuleSeriesLockKey(rule.ID, w1.ID, "tcp")); err != nil {
+	if _, err := blocker.Exec(r.ctx, `lock table component_event_rule_state in access exclusive mode`); err != nil {
 		t.Fatal(err)
 	}
 	waitFor := lockWaiters(t, r.ctx, r.f.dsn)
@@ -566,7 +557,7 @@ func TestABindingRecordsOnlyItsOwnOverridesVariables(t *testing.T) {
 		Value: json.RawMessage("1000"), OwnerRead: f.all}, f.all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "lamp-old",
+	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "lamp-old",
 		FireCriteria: sp(`slot.projection["light-source-hours"] > var["lamp-hours"]`), VariableRead: f.all}); err != nil {
 		t.Fatal(err)
 	}
@@ -575,7 +566,7 @@ func TestABindingRecordsOnlyItsOwnOverridesVariables(t *testing.T) {
 		f.all, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.UpdateSystemEventRule(f.ctx, "", "lamp-old", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true},
+	if _, err := f.gw.UpdateSystemEventRule(f.ctx, "", "lamp-old", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true},
 		FireCriteria: sp(`slot.projection["light-source-hours"] > 20000`), VariableRead: f.all}, f.all); err != nil {
 		t.Fatal(err)
 	}
@@ -587,7 +578,7 @@ func TestABindingRecordsOnlyItsOwnOverridesVariables(t *testing.T) {
 // A variable write takes its owner's row before its own, the order deleting
 // the owner takes them (the owner, then the variables its delete cascades
 // to), so the two never deadlock: the write held at w-1's health lock while
-// a delete of w-1 queues behind it (the write held at w-1's series lock,
+// a delete of w-1 queues behind it (the write held at its read of w-1's streak,
 // its variable row taken, its firing's insert still to come), then both
 // finish, and the database counted no deadlock (#3255 review).
 func TestAVariableWriteAndDeletingItsOwnerNeverDeadlock(t *testing.T) {
@@ -598,10 +589,6 @@ func TestAVariableWriteAndDeletingItsOwnerNeverDeadlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.rtt("w-1", 80)
-	w1, err := r.f.gw.GetComponent(r.ctx, "w-1", r.f.all)
-	if err != nil {
-		t.Fatal(err)
-	}
 	conn, err := pgx.Connect(r.ctx, r.f.dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -614,17 +601,13 @@ func TestAVariableWriteAndDeletingItsOwnerNeverDeadlock(t *testing.T) {
 		}
 		return n
 	}
-	rule, err := r.f.gw.GetEventRule(r.ctx, "rtt-high", r.f.all)
-	if err != nil {
-		t.Fatal(err)
-	}
 	before := deadlocks()
 	blocker, err := conn.Begin(r.ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = blocker.Rollback(r.ctx) }()
-	if _, err := blocker.Exec(r.ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, storage.ExportRuleSeriesLockKey(rule.ID, w1.ID, "tcp")); err != nil {
+	if _, err := blocker.Exec(r.ctx, `lock table component_event_rule_state in access exclusive mode`); err != nil {
 		t.Fatal(err)
 	}
 	// w-1's ping endpoint goes first: a component owning endpoints is not
@@ -700,7 +683,7 @@ func TestASystemMovedUnderALowerThresholdIsMarkedDue(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "old-lamp",
+	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "old-lamp",
 		FireCriteria: sp(`slot.projection["light-source-hours"] > var["max-hours"]`), Severity: sp("high"), VariableRead: all}); err != nil {
 		t.Fatal(err)
 	}

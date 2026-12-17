@@ -56,7 +56,11 @@ func TestTheShippedStandardsCarryTheRoomRules(t *testing.T) {
 			if r.Rule.CriteriaError != nil {
 				t.Errorf("%s/%s does not compile: %s", std, r.Rule.Name, r.Rule.CriteriaError.Message)
 			}
-			got = append(got, r.Rule.Name)
+			// The shipped system rules reach every standard from the platform
+			// (#3656); this is about what the template brings.
+			if r.Rule.Namespace == "local" {
+				got = append(got, r.Rule.Name)
+			}
 		}
 		if !slices.Equal(got, names) {
 			t.Errorf("%s rules = %v, want %v", std, got, names)
@@ -119,7 +123,7 @@ func TestATemplateRuleNameClashTakesAFreeSuffix(t *testing.T) {
 	all := scope.Set{All: true}
 	fire, fired := `slot.x["signal-state"] == "absent"`, "rule-fired"
 	for _, name := range []string{"no-picture-main-display", "meeting-room-no-picture-main-display"} {
-		if _, err := gw.CreateSystemEventRule(ctx, "", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: name, FireCriteria: &fire, FireEventType: &fired}, all); err != nil {
+		if _, err := gw.CreateSystemEventRule(ctx, "", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: name, FireCriteria: &fire, FireEventType: &fired}, all); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -127,6 +131,7 @@ func TestATemplateRuleNameClashTakesAFreeSuffix(t *testing.T) {
 		t.Fatalf("creating meeting-room with both names held = %v, want it created", err)
 	}
 	rs, err := gw.EffectiveSystemEventRulesForStandard(ctx, "meeting-room")
+	rs = slices.DeleteFunc(rs, func(r storage.EffectiveSystemEventRule) bool { return r.Rule.Namespace != "local" })
 	if err != nil || len(rs) != 1 || rs[0].Rule.Name != "meeting-room-no-picture-main-display-2" {
 		t.Fatalf("meeting-room's rules = %+v (%v), want meeting-room-no-picture-main-display-2", rs, err)
 	}

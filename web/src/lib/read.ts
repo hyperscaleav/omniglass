@@ -100,21 +100,45 @@ function retries(r: Retry, failures: number, error: unknown): boolean {
 }
 
 // One key's retry, shared by every reader of it, so a page with five readers
-// of a failing list tries it again once, not five times.
-const retrying = new Map<string, { failures: number; timer?: ReturnType<typeof setTimeout> }>();
+// of a failing list tries it again once, not five times. The count stays after
+// a reader has given up (spentAt), so the others give up on the same failure
+// instead of starting again; a read sent after that starts a new count. sends
+// orders the two.
+const retrying = new Map<string, { failures: number; spentAt?: number; timer?: ReturnType<typeof setTimeout> }>();
+let sends = 0;
 
-type Answer<T> = { key: string; ok: true; value: T } | { key: string; ok: false; error: unknown };
+// How many readers each key has now. A key's count goes with its last reader,
+// so a page left midway through its retries starts over when it is opened again.
+const readers = new Map<string, number>();
+
+// reading counts a reader of k in, and returns what counts it out.
+function reading(k: string): () => void {
+  readers.set(k, (readers.get(k) ?? 0) + 1);
+  return () => {
+    const left = (readers.get(k) ?? 1) - 1;
+    if (left > 0) {
+      readers.set(k, left);
+      return;
+    }
+    readers.delete(k);
+    clearTimeout(retrying.get(k)?.timer);
+    retrying.delete(k);
+  };
+}
+
+// sent is when the read went out, counted in sends.
+type Answer<T> = { key: string; sent: number } & ({ ok: true; value: T } | { ok: false; error: unknown });
 
 // answers turns a source's result into answers tagged with the key they are
 // for: a promise answers once, a live read once per value. An error becomes an
 // answer too, so the effect sees it like any other. The iterator is a plain
 // one that hands return() straight to the source's, so leaving the page ends
 // a live read at once (see liveRead in lib/live.ts).
-function answers<T>(key: string, r: Promise<T> | AsyncIterable<T>): Promise<Answer<T>> | AsyncIterable<Answer<T>> {
+function answers<T>(key: string, sent: number, r: Promise<T> | AsyncIterable<T>): Promise<Answer<T>> | AsyncIterable<Answer<T>> {
   if (r && typeof (r as Promise<T>).then === "function") {
     return (r as Promise<T>).then(
-      (value) => ({ key, ok: true as const, value }),
-      (error: unknown) => ({ key, ok: false as const, error }),
+      (value) => ({ key, sent, ok: true as const, value }),
+      (error: unknown) => ({ key, sent, ok: false as const, error }),
     );
   }
   const source = (r as AsyncIterable<T>)[Symbol.asyncIterator]();
@@ -128,10 +152,10 @@ function answers<T>(key: string, r: Promise<T> | AsyncIterable<T>): Promise<Answ
           ended = true;
           return { done: true, value: undefined };
         }
-        return { done: false, value: { key, ok: true, value: n.value } };
+        return { done: false, value: { key, sent, ok: true, value: n.value } };
       } catch (error) {
         ended = true;
-        return { done: false, value: { key, ok: false, error } };
+        return { done: false, value: { key, sent, ok: false, error } };
       }
     },
     async return() {
@@ -244,7 +268,11 @@ export function useRead<S extends ReadSource, const P extends Readonly<ArgsOf<S>
       }
       d.error = undefined;
     });
-    if (k === undefined) setFetching(false);
+    if (k === undefined) {
+      setFetching(false);
+      return;
+    }
+    return reading(k);
   });
 
   createEffect(
@@ -256,7 +284,7 @@ export function useRead<S extends ReadSource, const P extends Readonly<ArgsOf<S>
       live = Symbol.asyncIterator in (r as object);
       untracked?.();
       untracked = live ? undefined : track(w.key, r as Promise<unknown>);
-      return answers(w.key, r);
+      return answers(w.key, ++sends, r);
     },
     (a) => {
       if (!a || a.key !== untrack(key)) return;
@@ -275,11 +303,13 @@ export function useRead<S extends ReadSource, const P extends Readonly<ArgsOf<S>
         setFetching(false);
         return;
       }
-      const r = retrying.get(k) ?? { failures: 0 };
+      const known = retrying.get(k);
+      const r = known && (known.spentAt === undefined || a.sent < known.spentAt) ? known : { failures: 0 };
       if (retries(o.retry ?? readDefaults.retry, r.failures, a.error)) {
         if (r.timer === undefined) {
           r.timer = setTimeout(() => {
             r.timer = undefined;
+            r.spentAt = undefined;
             r.failures++;
             revalidate(k);
           }, retryDelay(r.failures));
@@ -287,7 +317,8 @@ export function useRead<S extends ReadSource, const P extends Readonly<ArgsOf<S>
         }
         return;
       }
-      retrying.delete(k);
+      r.spentAt = ++sends;
+      retrying.set(k, r);
       set((d) => {
         d.error = a.error;
         d.settled = true;
@@ -345,15 +376,7 @@ export function useRead<S extends ReadSource, const P extends Readonly<ArgsOf<S>
   onSet.add(given);
   onCleanup(() => onSet.delete(given));
 
-  onCleanup(() => {
-    untracked?.();
-    const k = key();
-    const r = k === undefined ? undefined : retrying.get(k);
-    if (r) {
-      clearTimeout(r.timer);
-      retrying.delete(k!);
-    }
-  });
+  onCleanup(() => untracked?.());
 
   return {
     get data() {

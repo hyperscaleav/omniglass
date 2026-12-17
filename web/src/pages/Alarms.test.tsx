@@ -49,6 +49,9 @@ function api(who: Me, list: (req: Req) => unknown, over: Table = {}) {
     "POST /systems/{name}/alarms/{id}:acknowledge": alarm({ message: "no signal", acknowledged: true }),
     "POST /systems/{name}/alarms/{id}:snooze": {},
     "/components/{name}/alarms/{id}:timeline": timeline,
+    // The side panel reads the alarm's own record.
+    "/components/{name}/alarms": { alarms: [] },
+    "/systems/{name}/alarms": { alarms: [] },
     "/systems/{name}/alarms/{id}:timeline": timeline,
     ...over,
   });
@@ -70,7 +73,12 @@ async function mount(who: Me, at = "/", alarms: unknown[] = seed) {
   await s.settle();
   return { search: () => search() };
 }
-const listReads = () => calls().filter((c) => c.method === "GET" && c.url.pathname.endsWith("/alarms"));
+const listReads = () => calls().filter((c) => c.method === "GET" && c.url.pathname === "/alarms");
+const rowOf = (message: string) => screen.getAllByTestId("alarm-message").find((m) => m.textContent === message)!.closest<HTMLElement>("[data-testid=alarm-row]")!;
+const openPanel = async (message: string) => {
+  fireEvent.click(rowOf(message));
+  return screen.findByRole("dialog");
+};
 
 afterEach(() => {
   window.history.pushState({}, "", "/");
@@ -80,24 +88,27 @@ afterEach(() => {
 freezeClock();
 
 describe("Alarms page", () => {
-  it("renders each active alarm with its component, system, location and state", async () => {
+  it("says what each alarm is on, and the system it is in or else the location", async () => {
     await mount(me(OPERATOR));
     expect(await screen.findByText("no signal")).toBeInTheDocument();
     expect(screen.getByText("fan slow")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "cam-1" })).toHaveAttribute("href", expect.stringContaining(`/components/${uuidFor("cam-1")}`));
-    expect(screen.getByText("boardroom")).toBeInTheDocument();
-    expect(screen.getByText("room-2")).toBeInTheDocument();
-    expect(screen.getAllByText("new").length).toBe(2);
+    expect(within(rowOf("no signal")).getByTestId("alarm-place")).toHaveTextContent(/^boardroom$/);
+    expect(within(rowOf("fan slow")).getByTestId("alarm-place")).toHaveTextContent(/^room-2$/);
+    expect(within(screen.getByTestId("alarm-head")).getByText("System or location")).toBeInTheDocument();
   });
 
-  it("links an alarm back to the rule that raised it, and holds the rows to one rule from the address (#2432)", async () => {
+  it("links an alarm back to the rule that raised it, in the side panel (#2432)", async () => {
+    await mount(me(OPERATOR));
+    await screen.findByText("fan slow");
+    // By the rule's uuid, so a rename since keeps the link (#3329).
+    expect(within(await openPanel("fan slow")).getByRole("link", { name: "fan-slow-rule" })).toHaveAttribute("href", `/event-rules?open=${uuidFor("fan-slow-rule")}`);
+  });
+
+  it("names no rule for a hand-raised alarm", async () => {
     await mount(me(OPERATOR));
     await screen.findByText("no signal");
-    // By the rule's uuid, so a rename since keeps the link (#3329).
-    const link = screen.getByRole("link", { name: "fan-slow-rule" });
-    expect(link).toHaveAttribute("href", `/event-rules?open=${uuidFor("fan-slow-rule")}`);
-    // A hand-raised alarm has no rule to link.
-    expect(screen.getAllByRole("link", { name: /rule/i })).toHaveLength(1);
+    expect(within(await openPanel("no signal")).queryByText(/Raised by/)).toBeNull();
   });
 
   it("narrows the loaded rows to the rule the address names (#2432)", async () => {
@@ -130,14 +141,14 @@ describe("Alarms page", () => {
     await screen.findByText("no signal");
     expect(screen.queryByRole("button", { name: /acknowledge/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /snooze/i })).toBeNull();
-    expect(screen.queryByTestId("alarm-actions")).toBeNull();
+    expect(screen.getAllByTestId("alarm-controls").flatMap((c) => [...c.querySelectorAll("button")])).toEqual([]);
   });
 
   it("acknowledges from the row and reads the queue again", async () => {
     await mount(me(OPERATOR));
     await screen.findByText("no signal");
     const before = listReads().length;
-    fireEvent.click(screen.getAllByRole("button", { name: "Acknowledge" })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: /^Acknowledge/ })[0]);
     await waitFor(() => expect(calls().some((c) => c.method === "POST" && c.url.pathname.endsWith(":acknowledge"))).toBe(true));
     await waitFor(() => expect(listReads().length).toBeGreaterThan(before));
   });
@@ -156,6 +167,7 @@ describe("Alarms page", () => {
       const s = api(me(OPERATOR), () => ({ alarms: twins }), {
         "POST /components/{name}/alarms/{id}:acknowledge": byUuid(() => (fail ? reply({ title: "Bad", detail: "boom ".repeat(80) }, 500) : { ...twins[1], acknowledged: true })),
         "POST /components/{name}/alarms/{id}:snooze": byUuid(() => (fail ? reply({ title: "Bad", detail: "boom ".repeat(80) }, 500) : { ...twins[1], acknowledged: true })),
+        "/components/{name}/alarms": byUuid(() => ({ alarms: twins })),
         "/components/{name}/alarms/{id}:timeline": byUuid(() => ({ component: "panel-1", alarm_id: "x", entries: [] })),
       });
       window.history.pushState({}, "", "/");
@@ -168,7 +180,7 @@ describe("Alarms page", () => {
     it("acknowledges and snoozes by the row's uuid", async () => {
       await mountTwins();
       await screen.findByText("link flap");
-      fireEvent.click(screen.getAllByRole("button", { name: "Acknowledge" })[1]);
+      fireEvent.click(screen.getAllByRole("button", { name: /^Acknowledge/ })[1]);
       await waitFor(() => expect(calls().some((c) => c.method === "POST" && c.url.pathname.includes(`/components/${uuidFor("panel-1:b")}/alarms/`) && c.url.pathname.endsWith(":acknowledge"))).toBe(true));
       fireEvent.click(screen.getAllByRole("button", { name: /^Snooze/ })[1]);
       fireEvent.click(await screen.findByRole("button", { name: "15 minutes" }));
@@ -178,7 +190,8 @@ describe("Alarms page", () => {
 
     it("reads the drawer's history by the row's uuid", async () => {
       await mountTwins();
-      fireEvent.click(await screen.findByText("link flap"));
+      await screen.findByText("link flap");
+      await openPanel("link flap");
       await waitFor(() => expect(calls().some((c) => c.url.pathname.includes(`/components/${uuidFor("panel-1:b")}/alarms/`) && c.url.pathname.endsWith(":timeline"))).toBe(true));
       expect(calls().some((c) => c.url.pathname.includes("/components/panel-1/"))).toBe(false);
     });
@@ -186,7 +199,7 @@ describe("Alarms page", () => {
     it("shows a failed action as one short line with Retry, never the raw detail", async () => {
       await mountTwins(true);
       await screen.findByText("link flap");
-      fireEvent.click(screen.getAllByRole("button", { name: "Acknowledge" })[0]);
+      fireEvent.click(screen.getAllByRole("button", { name: /^Acknowledge/ })[0]);
       const alert = await screen.findByRole("alert");
       expect(alert.textContent).not.toContain("boom boom");
       expect(alert.textContent!.length).toBeLessThan(80);
@@ -196,16 +209,16 @@ describe("Alarms page", () => {
     it("shows a failed history read with Retry, not an endless spinner", async () => {
       await mountTwins();
       server.set("/components/{name}/alarms/{id}:timeline", reply({ detail: "down" }, 500));
-      fireEvent.click(await screen.findByText("link flap"));
+      await screen.findByText("link flap");
+      await openPanel("link flap");
       expect(await screen.findByRole("button", { name: "Retry" })).toBeInTheDocument();
       expect(screen.queryByText("Reading the timeline…")).toBeNull();
     });
   });
 });
 
-// #2426: the history. A state filter held in the address, Raised, Cleared and
-// Duration columns, a cleared row opening the same drawer, and the lifecycle
-// walk's cell fixes (a system-placed location, links, who acknowledged).
+// #2426: the history. A state filter held in the address, how long ago each
+// alarm cleared and how long it lasted, and the same side panel.
 describe("Alarms page history (#2426)", () => {
   const RAISED = 3 * 3_600_000;
   const open = alarm({ message: "still dark", raised_at: ago(RAISED), system_ids: [uuidFor("boardroom")], location: "room-1", location_path: "hq.room-1", location_id: uuidFor("room-1") });
@@ -260,36 +273,57 @@ describe("Alarms page history (#2426)", () => {
 
   it("shows when a cleared alarm cleared and how long it lasted", async () => {
     await mountState("/?state=cleared");
-    const row = (await screen.findByText("was dark")).closest("tr")!;
+    await screen.findByText("was dark");
+    const row = rowOf("was dark");
     expect(within(row).getByTestId("alarm-duration")).toHaveTextContent("12m");
-    expect(within(row).getByTestId("alarm-cleared")).toHaveTextContent("3h ago");
-    expect(screen.getByRole("columnheader", { name: /Duration/ })).toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: /Cleared/ })).toBeInTheDocument();
+    expect(within(row).getByTestId("alarm-cleared")).toHaveTextContent(/^3h$/);
+    const head = screen.getByTestId("alarm-head");
+    expect(within(head).getByRole("button", { name: "Cleared" })).toBeInTheDocument();
+    expect(within(head).getByRole("button", { name: "Lasted" })).toBeInTheDocument();
+    expect(within(head).queryByText("Raised")).toBeNull();
+    // Nothing is left to press on it, and who saw it still shows.
+    expect(row.querySelectorAll("button:not([data-testid=alarm-message])")).toHaveLength(0);
+    expect(within(row).getAllByRole("img", { name: "Acknowledged by ada" }).length).toBeGreaterThan(0);
   });
 
-  it("ticks an open alarm's duration while it stays open", async () => {
+  it("says an open alarm's age once, with no second column for how long", async () => {
     await mountState("/");
-    const row = (await screen.findByText("still dark")).closest("tr")!;
-    expect(within(row).getByTestId("alarm-duration")).toHaveTextContent("3h");
-    expect(within(row).getByTestId("alarm-duration").getAttribute("data-open")).toBe("true");
+    await screen.findByText("still dark");
+    expect(within(rowOf("still dark")).getByTestId("alarm-raised")).toHaveTextContent(/^3h$/);
+    expect(within(rowOf("still dark")).queryByTestId("alarm-duration")).toBeNull();
+    expect(within(screen.getByTestId("alarm-head")).queryByText(/Lasted|Cleared/)).toBeNull();
+  });
+
+  it("sorts by how long each lasted, the causes with what they caused", async () => {
+    const list = [
+      { ...gone, id: "short", message: "short one" },
+      { ...gone, id: "long", message: "long one", cleared_at: ago(60_000) },
+    ];
+    await mount(me(OPERATOR), "/?state=cleared", list);
+    await screen.findByText("long one");
+    const order = () => screen.getAllByTestId("alarm-message").map((m) => m.textContent);
+    fireEvent.click(screen.getByRole("button", { name: "Lasted" }));
+    expect(order()).toEqual(["short one", "long one"]);
+    fireEvent.click(screen.getByRole("button", { name: "Lasted" }));
+    expect(order()).toEqual(["long one", "short one"]);
   });
 
   it("opens a cleared row in the same drawer, with its history and no clear actions", async () => {
     await mountState("/?state=cleared");
-    fireEvent.click(await screen.findByText("was dark"));
+    await screen.findByText("was dark");
+    const drawer = await openPanel("was dark");
     await waitFor(() => expect(calls().some((c) => c.url.pathname.includes(`/components/${uuidFor("dsp-1")}/alarms/`) && c.url.pathname.endsWith(":timeline"))).toBe(true));
-    const drawer = await screen.findByRole("dialog");
     expect(within(drawer).getByText("Lasted")).toBeInTheDocument();
     expect(within(drawer).getByText("12m")).toBeInTheDocument();
     expect(within(drawer).getByText("Cleared")).toBeInTheDocument();
+    expect(within(drawer).queryByRole("button", { name: "Acknowledge" })).toBeNull();
   });
 
-  it("links the system and the location, and names who acknowledged", async () => {
+  it("links the system on the row, and the full location in the side panel", async () => {
     await mountState("/?state=all");
     await screen.findByText("still dark");
-    expect(screen.getByRole("link", { name: "boardroom" })).toHaveAttribute("href", `/systems/${uuidFor("boardroom")}`);
-    expect(screen.getAllByRole("link", { name: "room-1" })[0]).toHaveAttribute("href", `/locations/${uuidFor("room-1")}`);
-    expect(screen.getByText("acked by ada")).toBeInTheDocument();
+    expect(within(rowOf("still dark")).getByRole("link", { name: "boardroom" })).toHaveAttribute("href", `/systems/${uuidFor("boardroom")}`);
+    expect(within(await openPanel("still dark")).getByRole("link", { name: "hq.room-1" })).toHaveAttribute("href", `/locations/${uuidFor("room-1")}`);
   });
 });
 
@@ -298,26 +332,31 @@ describe("Alarms page history (#2426)", () => {
 describe("Alarms page, a storm", () => {
   const sw = alarm({ message: "switch down", component: "switch-1", component_id: uuidFor("switch-1") });
   const root = { id: sw.id, component: "switch-1", component_id: uuidFor("switch-1"), message: "switch down", raised_at: sw.raised_at };
-  const kid = (c: string) => alarm({ message: `${c} unreachable`, component: c, component_id: uuidFor(c), consequential: true, root_alarm: root });
+  const kid = (c: string) => alarm({ message: `${c} unreachable`, component: c, component_id: uuidFor(c), caused: true, root_alarm: root });
   const storm = [kid("display-1"), sw, kid("display-2"), alarm({ message: "fan slow", component: "dsp-1", component_id: uuidFor("dsp-1") })];
 
-  it("keeps consequences under their root, counted and closed, until opened", async () => {
+  it("folds what an alarm caused under it, counted, and the count line holds them all", async () => {
     await mount(me(OPERATOR), "/", storm);
-    const more = await screen.findByTestId("alarm-consequences");
-    expect(more).toHaveTextContent("+ 2 consequences");
+    const fold = await screen.findByRole("button", { name: "caused 2 alarms" });
     expect(screen.queryByText("display-1 unreachable")).toBeNull();
-    fireEvent.click(more);
-    expect(await screen.findByText("display-1 unreachable")).toBeInTheDocument();
-    const roots = screen.getAllByTestId("alarm-root");
-    expect(roots).toHaveLength(2);
-    expect(within(roots[0]).getByRole("link", { name: "switch-1" })).toHaveAttribute("href", `/components/${uuidFor("switch-1")}`);
-    expect(screen.getByTestId("alarm-consequences")).toHaveTextContent("hide 2 consequences");
+    expect(screen.getByTestId("alarm-count")).toHaveTextContent("4 active");
+    fireEvent.click(fold);
+    expect(screen.getAllByTestId("alarm-message").map((m) => m.textContent)).toEqual(["switch down", "display-1 unreachable", "display-2 unreachable", "fan slow"]);
   });
 
-  it("lists a consequence whose root is off the page or unreadable after every root, saying so", async () => {
-    await mount(me(OPERATOR), "/", [alarm({ message: "decoder dark", component: "dec-1", component_id: uuidFor("dec-1"), consequential: true }), sw]);
-    expect(await screen.findByText("decoder dark")).toBeInTheDocument();
-    expect(screen.getByTestId("alarm-root")).toHaveTextContent("consequence of an upstream outage");
+  it("names the cause in the side panel, with a link to it", async () => {
+    await mount(me(OPERATOR), "/", storm);
+    fireEvent.click(await screen.findByRole("button", { name: "caused 2 alarms" }));
+    const cause = within(await openPanel("display-1 unreachable")).getByTestId("alarm-root");
+    expect(cause).toHaveTextContent(/^switch down on switch-1$/);
+    expect(within(cause).getByRole("link", { name: "switch-1" })).toHaveAttribute("href", `/components/${uuidFor("switch-1")}`);
+  });
+
+  it("lists an alarm whose cause is not on the page after the rest, and says in its panel it was caused", async () => {
+    await mount(me(OPERATOR), "/", [alarm({ message: "decoder dark", component: "dec-1", component_id: uuidFor("dec-1"), caused: true }), sw]);
+    await screen.findByText("decoder dark");
+    expect(screen.getAllByTestId("alarm-message").map((m) => m.textContent)).toEqual(["switch down", "decoder dark"]);
+    expect(within(await openPanel("decoder dark")).getByTestId("alarm-root")).toHaveTextContent("an upstream outage");
   });
 });
 
@@ -342,46 +381,45 @@ describe("Alarms page, a system's alarm", () => {
   });
   const rows = [sysAlarm, alarm({ message: "fan slow", raised_by_rule: "fan-slow-rule", raised_by_rule_kind: "component_event_rule" })];
 
-  it("links the row to its system and names its slots and members, never /components//", async () => {
+  it("links the row to its system and says it is a system, never /components//", async () => {
     await mount(me(OPERATOR), "/", rows);
     await screen.findByText("no picture on the display");
-    const owner = screen.getByTestId("alarm-system-owner");
-    expect(within(owner).getByRole("link", { name: "boardroom" })).toHaveAttribute("href", `/systems/${uuidFor("boardroom")}`);
-    expect(screen.getByTestId("alarm-slots")).toHaveTextContent("display (proj-1), source");
+    const row = rowOf("no picture on the display");
+    expect(within(row).getByRole("link", { name: "boardroom" })).toHaveAttribute("href", `/systems/${uuidFor("boardroom")}`);
+    expect(within(row).getByTestId("alarm-place")).toHaveTextContent(/^system$/);
     for (const a of document.querySelectorAll("a")) expect(a.getAttribute("href") ?? "").not.toContain("/components//");
   });
 
-  it("opens each alarm's rule on its catalog page: a system rule's on Event rules, its tier in the address (#3329)", async () => {
+  it("opens a system rule on Event rules, its tier in the address (#3329)", async () => {
     await mount(me(OPERATOR), "/", rows);
     await screen.findByText("no picture on the display");
-    expect(screen.getByRole("link", { name: "fan-slow-rule" })).toHaveAttribute("href", "/event-rules?open=fan-slow-rule");
-    expect(screen.getByRole("link", { name: "no-picture" })).toHaveAttribute("href", `/event-rules?open=${encodeURIComponent(`system:${uuidFor("no-picture")}`)}`);
+    expect(within(await openPanel("no picture on the display")).getByRole("link", { name: "no-picture" })).toHaveAttribute("href", `/event-rules?open=${encodeURIComponent(`system:${uuidFor("no-picture")}`)}`);
   });
 
   it("acknowledges and snoozes a system's alarm on the system's routes", async () => {
     await mount(me(OPERATOR), "/", [sysAlarm]);
     await screen.findByText("no picture on the display");
-    fireEvent.click(screen.getByRole("button", { name: "Acknowledge" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Acknowledge/ }));
     await waitFor(() => expect(calls().some((c) => c.method === "POST" && c.url.pathname.endsWith(`/systems/${uuidFor("boardroom")}/alarms/${sysAlarm.id}:acknowledge`))).toBe(true));
     expect(calls().some((c) => c.url.pathname.includes("/components//"))).toBe(false);
   });
 
   it("opens its drawer on the system, with its slots and no component history read", async () => {
     await mount(me(OPERATOR), "/", [sysAlarm]);
-    fireEvent.click(await screen.findByText("no picture on the display"));
-    const drawer = await screen.findByRole("dialog");
-    expect(within(drawer).getByText(/boardroom: no picture on the display/)).toBeInTheDocument();
+    await screen.findByText("no picture on the display");
+    const drawer = await openPanel("no picture on the display");
+    expect(within(drawer).getByRole("heading", { name: "no picture on the display" })).toBeInTheDocument();
     expect(within(drawer).getByText("Slots")).toBeInTheDocument();
     expect(within(drawer).getByText("display (proj-1), source")).toBeInTheDocument();
     expect(within(drawer).getByText("Raised by system rule")).toBeInTheDocument();
     expect(calls().some((c) => c.url.pathname.includes("/components//"))).toBe(false);
   });
 
-  it("names a system alarm as the root of a consequence, by what it says", async () => {
+  it("names a system's alarm as the cause by what it says", async () => {
     const root = { id: sysAlarm.id, component: "", component_id: "", message: "routing mismatch", raised_at: sysAlarm.raised_at };
-    await mount(me(OPERATOR), "/", [alarm({ message: "decoder dark", consequential: true, root_alarm: root })]);
-    expect(await screen.findByText("decoder dark")).toBeInTheDocument();
-    expect(screen.getByTestId("alarm-root")).toHaveTextContent("consequence of routing mismatch");
+    await mount(me(OPERATOR), "/", [alarm({ message: "decoder dark", caused: true, root_alarm: root })]);
+    await screen.findByText("decoder dark");
+    expect(within(await openPanel("decoder dark")).getByTestId("alarm-root")).toHaveTextContent(/^routing mismatch$/);
     for (const a of document.querySelectorAll("a")) expect(a.getAttribute("href") ?? "").not.toContain("/components//");
   });
 });

@@ -2,7 +2,7 @@
 #
 # POST /systems takes an optional product per slot of the standard the system
 # is built to: each slot given a product gets a component of it, assigned, in
-# the same transaction; a slot left out lands empty and the system reads short
+# the same transaction; a slot left out lands empty and the system shows a Warning
 # on it until it is filled (#3289, ADR-3287).
 
 Type "# A Meeting Room 55 on the tower's second floor: its pinned display and a video bar"

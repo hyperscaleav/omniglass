@@ -187,7 +187,8 @@ func Compile(source string, env Env) (*Program, error) {
 // node, so any call node is a method or a value being called); and a matches
 // pattern must be a constant, so its regex compiles once, not per run. The
 // allowlist is enforced here too: a builtin the site does not admit, the
-// range operator, a predicate inside a predicate, and a long literal.
+// range operator, a predicate inside a predicate (but over a list its own
+// element holds), and a long literal.
 func inspect(source string, env Env, renamed map[int]bool) error {
 	c := conf.CreateNew()
 	c.MaxNodes = 0
@@ -292,7 +293,7 @@ func (w *walker) Visit(node *ast.Node) {
 		var inner nested
 		ast.Walk(&n.Node, &inner)
 		if inner.at != nil {
-			w.refuse(inner.at, "a predicate inside a predicate is not allowed: its cost is the product of both lists")
+			w.refuse(inner.at, "a predicate inside a predicate is not allowed: its cost is the product of both lists; it may only walk a list its own element holds, for example any(slots, any(.members, ...))")
 		}
 	case *ast.ArrayNode:
 		if len(n.Nodes) > MaxLiteralElements {
@@ -305,13 +306,41 @@ func (w *walker) Visit(node *ast.Node) {
 	}
 }
 
-// nested finds a predicate inside a predicate's body.
+// nested finds a predicate inside a predicate's body that walks any list but
+// one the body's own element holds. A list inside the element is walked once
+// for each element, so the walk is the sum of those lists, each charged
+// (budget.go), not a product (#3696).
 type nested struct{ at ast.Node }
 
 func (f *nested) Visit(node *ast.Node) {
-	if p, ok := (*node).(*ast.PredicateNode); ok && f.at == nil {
-		f.at = p
+	b, ok := (*node).(*ast.BuiltinNode)
+	if !ok || f.at != nil || len(b.Arguments) == 0 || elementList(b.Arguments[0]) {
+		return
 	}
+	for _, a := range b.Arguments {
+		if p, ok := a.(*ast.PredicateNode); ok {
+			f.at = p
+			return
+		}
+	}
+}
+
+// elementList is whether a list is a field of the element the enclosing
+// predicate walks (.members, .a.members), or a filter over one.
+func elementList(n ast.Node) bool {
+	switch x := n.(type) {
+	case *ast.MemberNode:
+		if _, ok := x.Property.(*ast.StringNode); !ok {
+			return false
+		}
+		if p, ok := x.Node.(*ast.PointerNode); ok {
+			return p.Name == ""
+		}
+		return elementList(x.Node)
+	case *ast.BuiltinNode:
+		return x.Name == "filter" && len(x.Arguments) > 0 && elementList(x.Arguments[0])
+	}
+	return false
 }
 
 // typedChecks refuses, on the checked tree where every node has its type,

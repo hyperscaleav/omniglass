@@ -76,7 +76,7 @@ type Alarm struct {
 	// row, nil otherwise. A held alarm is never resolved by the absence; it
 	// clears when the instance ends, with that reason.
 	InstanceMissingSince *time.Time
-	// RootAlarmID names the root alarm this one is a consequence of (#3100,
+	// RootAlarmID names the root alarm this one is caused by (#3100,
 	// ADR-2895): an upstream's outage explains it. "" for a root. The root's
 	// component, message and times ride beside it, read through the root.
 	RootAlarmID       string
@@ -85,7 +85,7 @@ type Alarm struct {
 	RootMessage       string
 	RootRaisedAt      *time.Time
 	RootClearedAt     *time.Time
-	// PromotedAt is when a consequence became a root of its own (#3101): its
+	// PromotedAt is when a caused alarm became a root of its own (#3101): its
 	// root cleared and it was still failing once its rule's fire sustain had
 	// run since. RootAlarmID stays, as history. nil otherwise.
 	PromotedAt *time.Time
@@ -109,19 +109,54 @@ type Alarm struct {
 	SystemID   string
 	SystemName string
 	// Slots are the slots a system alarm names, each with the member it
-	// evaluated; a member outside the reader's component read is left unnamed
-	// (its slot still is). Nil on a component's alarm.
+	// evaluated, and the members in no slot it names; a member outside the
+	// reader's component read is left unnamed (its slot still is). Nil on a
+	// component's alarm.
 	Slots []AlarmSlot
 }
 
 // AlarmSlot is one slot a system alarm is about, and the member in it the
 // rule evaluated (#3204): ComponentID and ComponentName are empty when the
 // reader may not read that member, or the member has since been deleted.
+//
+// A slot that holds systems names a child system instead (#3657):
+// ChildSystemID and ChildSystemName, empty when the reader may not read the
+// child. One row names at most one member. An empty Slot names a member that
+// fills no slot (#3696).
 type AlarmSlot struct {
-	Slot          string
-	ComponentID   string
-	ComponentName string
+	Slot            string
+	ComponentID     string
+	ComponentName   string
+	ChildSystemID   string
+	ChildSystemName string
 }
+
+// member is the id of the member the slot row names, a component's or a
+// child system's, "" for none.
+func (s AlarmSlot) member() string {
+	if s.ChildSystemID != "" {
+		return s.ChildSystemID
+	}
+	return s.ComponentID
+}
+
+// alarmSlotArgs spreads slot rows over insertAlarmSlotsSQL's arrays.
+func alarmSlotArgs(alarmID string, slots []AlarmSlot) (a, s, c []string, k []bool) {
+	for _, sl := range slots {
+		a, s, c, k = append(a, alarmID), append(s, sl.Slot), append(c, sl.member()), append(k, sl.ChildSystemID != "")
+	}
+	return a, s, c, k
+}
+
+// insertAlarmSlotsSQL writes alarm_slot rows from four arrays bound at $1:
+// the alarm, the slot, the member ("" for none) and whether the member is a
+// child system. A member read back from a firing's identity (slot=id) comes
+// without its kind, so an id that is a system's is taken as a child's.
+const insertAlarmSlotsSQL = `insert into alarm_slot (alarm_id, slot_name, component_id, child_system_id)
+	select t.a::uuid, t.s, case when not x.child then m.id end, case when x.child then m.id end
+	from unnest($1::text[], $2::text[], $3::text[], $4::bool[]) as t(a, s, c, k)
+	cross join lateral (select nullif(t.c, '')::uuid as id) m
+	cross join lateral (select t.k or exists (select 1 from system sy where sy.id = m.id) as child) x`
 
 // Active reports whether the alarm is still raised.
 func (a Alarm) Active() bool { return a.ClearedAt == nil }
@@ -130,9 +165,9 @@ func (a Alarm) Active() bool { return a.ClearedAt == nil }
 // alarm. It says nothing about whether the alarm is still raised.
 func (a Alarm) Acknowledged() bool { return a.AcknowledgedAt != nil }
 
-// Consequential reports whether an upstream's outage explains the alarm: it
+// Caused reports whether an upstream's outage explains the alarm: it
 // names a root alarm (#3100).
-func (a Alarm) Consequential() bool { return a.RootAlarmID != "" && a.PromotedAt == nil }
+func (a Alarm) Caused() bool { return a.RootAlarmID != "" && a.PromotedAt == nil }
 
 // Snoozed reports whether the alarm is snoozed.
 func (a Alarm) Snoozed() bool { return a.SnoozedUntil != nil }
@@ -389,27 +424,18 @@ func (p *PG) raiseAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, compon
 
 	// Correlation (#3100): an upstream's outage explains the new alarm, and
 	// an alarm that can explain others may explain the open alarms below
-	// it. Both before the health recompute and the notifications, which read
-	// the root.
-	root, err := correlateAlarmTx(ctx, tx, a.ID, component.ID)
+	// it, both decided by the one chooser as a round of one (rootRoundTx).
+	// Both before the health recompute and the notifications, which read
+	// the root. The components whose alarms it adopted are marked, not
+	// recomputed here: their health locks would be waited on while their
+	// alarm rows are held (#3102). The sweep recomputes them.
+	roots, err := rootRoundTx(ctx, tx, []string{a.ID}, true)
 	if err != nil {
 		return nil, err
 	}
-	a.RootAlarmID = root
+	a.RootAlarmID = roots[a.ID]
 	if err := writeAlarmAudit(ctx, tx, actorID, "create", a.ID, nil, a); err != nil {
 		return nil, err
-	}
-	explains, port, err := explainsOthers(ctx, tx, a.ID)
-	if err != nil {
-		return nil, err
-	}
-	if explains {
-		// The components whose alarms it rooted are marked, not recomputed
-		// here: their health locks would be waited on while their alarm
-		// rows are held (#3102). The sweep recomputes them.
-		if err := adoptDependentsTx(ctx, tx, component.ID, port); err != nil {
-			return nil, err
-		}
 	}
 	// The component is in hand: its chain without a second lookup.
 	if err := p.recomputeChain(ctx, tx, []ownerRef{{ID: component.ID, Name: component.Name}}, nil, nil); err != nil {
@@ -459,7 +485,7 @@ func (p *PG) ClearAlarm(ctx context.Context, actorID, componentName, alarmID str
 	if err := tx.QueryRow(ctx, `
 		update alarm set cleared_at = now(), updated_at = now()
 		where id = $1 and component_id = $2::uuid and cleared_at is null
-		returning cleared_at, dedup_key, `+consequenceRootSQL, alarmID, component.ID).Scan(&cleared, &dedupKey, &root); err != nil {
+		returning cleared_at, dedup_key, `+causedRootSQL, alarmID, component.ID).Scan(&cleared, &dedupKey, &root); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrAlarmNotFound
 		}
@@ -468,7 +494,7 @@ func (p *PG) ClearAlarm(ctx context.Context, actorID, componentName, alarmID str
 	// Both images, and the dedup key: an alarm's audit rows outlive it (#1339).
 	image := map[string]any{"component": component.Name, "dedup_key": dedupKey, "cleared_at": cleared}
 	// A hand clear keeps its own meaning; the image names the root it was
-	// a consequence of (#3101).
+	// caused by (#3101).
 	if root != "" {
 		image["root_alarm_id"] = root
 	}
@@ -478,7 +504,7 @@ func (p *PG) ClearAlarm(ctx context.Context, actorID, componentName, alarmID str
 	if err := p.RecomputeHealth(ctx, tx, component.ID); err != nil {
 		return err
 	}
-	// A clear is the alarm's edge whoever records it (decision 6 of
+	// A clear is the alarm's transition whoever records it (decision 6 of
 	// #618), so a hand clear notifies as a rule's does.
 	if err := p.queueNotificationsTx(ctx, tx, component.ID, alarmID, TransitionCleared); err != nil {
 		return err
@@ -557,6 +583,9 @@ func (p *PG) AcknowledgeAlarm(ctx context.Context, actorID, componentName, alarm
 		map[string]any{"component": component.Name, "dedup_key": acked.DedupKey, "acknowledged_at": acked.AcknowledgedAt}); err != nil {
 		return nil, err
 	}
+	if err := p.noteAlarmChange(ctx, tx, "component", component.ID); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit acknowledge alarm: %w", err)
 	}
@@ -633,7 +662,7 @@ func optTime(t time.Time) any {
 // the system's members and health reads follow, #3032 and #3021): it is
 // injected into the query, so an alarm on a member the caller cannot read is
 // never fetched.
-func (p *PG) ListSystemAlarms(ctx context.Context, systemID string, rng AlarmRange, limit int, compRead scope.Set) ([]Alarm, error) {
+func (p *PG) ListSystemAlarms(ctx context.Context, systemID string, rng AlarmRange, limit int, compRead, sysRead scope.Set) ([]Alarm, error) {
 	if err := checkScopeWiring(compRead, "component"); err != nil {
 		return nil, err
 	}
@@ -674,7 +703,7 @@ func (p *PG) ListSystemAlarms(ctx context.Context, systemID string, rng AlarmRan
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	return out, p.attachAlarmSlots(ctx, p.pool, out, compRead)
+	return out, p.attachAlarmSlots(ctx, p.pool, out, compRead, sysRead)
 }
 
 // ListFleetAlarms returns the active alarms across every component the caller
@@ -825,7 +854,7 @@ func (p *PG) ListFleetAlarms(ctx context.Context, read, systemRead scope.Set, fi
 	if err := p.attachAlarmLocations(ctx, out); err != nil {
 		return nil, "", err
 	}
-	if err := p.attachAlarmSlots(ctx, p.pool, out, read); err != nil {
+	if err := p.attachAlarmSlots(ctx, p.pool, out, read, systemRead); err != nil {
 		return nil, "", err
 	}
 	return out, next, nil
@@ -1031,7 +1060,7 @@ func (p *PG) clearAlarmByDedupTx(ctx context.Context, tx pgx.Tx, actorID string,
 		update alarm set cleared_at = now(), updated_at = now(), cleared_reason = nullif($4, '')
 		where component_id = $1::uuid and dedup_key = $2 and cleared_at is null
 		  and raised_by_rule_id is not distinct from $3::uuid
-		returning id, cleared_at, `+consequenceRootSQL, component.ID, dedupKey, ruleID, cause.reason).Scan(&alarmID, &cleared, &root)
+		returning id, cleared_at, `+causedRootSQL, component.ID, dedupKey, ruleID, cause.reason).Scan(&alarmID, &cleared, &root)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
@@ -1042,10 +1071,10 @@ func (p *PG) clearAlarmByDedupTx(ctx context.Context, tx pgx.Tx, actorID string,
 	if cause.reason != "" {
 		image["reason"], image["Message"] = cause.reason, cause.message
 	}
-	// A consequence that clears names its root (#3101): with the root still
+	// A caused alarm that clears names its root (#3101): with the root still
 	// open, or cleared before it and not yet promoted, it closes with it.
 	// A hand clear keeps its own meaning; the image names the root it was
-	// a consequence of (#3101).
+	// caused by (#3101).
 	if root != "" {
 		image["root_alarm_id"] = root
 	}

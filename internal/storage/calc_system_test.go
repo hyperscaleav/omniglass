@@ -43,7 +43,7 @@ func newSystemRig(t *testing.T) *systemRig {
 		}
 		r.ids[name] = s.ID
 		for _, slot := range []string{"left", "right", "spare"} {
-			if _, err := r.gw.SetSystemSlot(r.ctx, "", "system", name, storage.SystemSlotSpec{Name: slot, Label: slot, Quorum: 1, Impact: "none"}); err != nil {
+			if _, err := r.gw.SetSystemSlot(r.ctx, "", "system", name, storage.SystemSlotSpec{Name: slot, Label: slot, Quorum: new(0)}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -368,7 +368,7 @@ func TestAnOverridingReduceIsHeldToTheMembersItReads(t *testing.T) {
 	if err := r.gw.UpsertStandard(r.ctx, storage.Standard{Name: "reduce-std"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.gw.SetSystemSlot(r.ctx, "", "standard", "reduce-std", storage.SystemSlotSpec{Name: "seat", Quorum: 1, Impact: "none"}); err != nil {
+	if _, err := r.gw.SetSystemSlot(r.ctx, "", "standard", "reduce-std", storage.SystemSlotSpec{Name: "seat", Quorum: new(0)}); err != nil {
 		t.Fatal(err)
 	}
 	std := "reduce-std"

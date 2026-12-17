@@ -43,7 +43,7 @@ func newSysAlarmFixture(t *testing.T) *sysAlarmFixture {
 		t.Fatal(err)
 	}
 	if _, err := gw.SetSystemSlot(ctx, "", "standard", "classroom-std", storage.SystemSlotSpec{
-		Name: "projection", Quorum: 1, AcceptedTypes: []string{"projector"}, Impact: "outage",
+		Name: "projection", Quorum: new(1), AcceptedTypes: []string{"projector"},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func (f *sysAlarmFixture) raise(t *testing.T, severity string) *storage.Alarm {
 
 // An open system alarm at an outage level takes a fully staffed system to
 // outage, the report naming it beside the slots; clearing it returns the
-// system to the worst of its slots, and both edges are recorded (#3204).
+// system to the worst of its slots, and both transitions are recorded (#3204).
 func TestASystemAlarmMovesItsSystemsHealth(t *testing.T) {
 	t.Parallel()
 	f := newSysAlarmFixture(t)
@@ -130,7 +130,7 @@ func TestASystemAlarmMovesItsSystemsHealth(t *testing.T) {
 		values = append(values, tr.Value)
 	}
 	if len(values) < 2 || values[len(values)-2] != "outage" || values[len(values)-1] != "healthy" {
-		t.Fatalf("recorded edges = %v, want ... outage, healthy", values)
+		t.Fatalf("recorded transitions = %v, want ... outage, healthy", values)
 	}
 }
 
@@ -140,14 +140,14 @@ func TestASystemAlarmIsReadWithItsSystem(t *testing.T) {
 	t.Parallel()
 	f := newSysAlarmFixture(t)
 	a := f.raise(t, "average")
-	got, err := f.gw.ListSystemAlarms(f.ctx, f.sysID, storage.AlarmRange{Window: time.Hour}, 50, f.all)
+	got, err := f.gw.ListSystemAlarms(f.ctx, f.sysID, storage.AlarmRange{Window: time.Hour}, 50, f.all, f.all)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 1 || got[0].ID != a.ID || got[0].Slots[0].ComponentName != f.projectorN {
 		t.Fatalf("system alarms with full read = %+v, want the alarm naming the projector", got)
 	}
-	hidden, err := f.gw.ListSystemAlarms(f.ctx, f.sysID, storage.AlarmRange{Window: time.Hour}, 50, scope.Set{})
+	hidden, err := f.gw.ListSystemAlarms(f.ctx, f.sysID, storage.AlarmRange{Window: time.Hour}, 50, scope.Set{}, scope.Set{All: true})
 	if err != nil {
 		t.Fatal(err)
 	}

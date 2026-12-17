@@ -46,13 +46,13 @@ Wait
 Type "# A rename form asks the rename itself, with validate_only: it answers as the rename would"
 Enter
 Wait
-Type "# (the grant renames places under Regional Office 01, not the systems in them)"
+Type "# (the grant renames locations under Regional Office 01, not the systems in them)"
 Enter
 Wait
 Type `omniglass location rename regional-01.regional-01-main --name regional-main --validate-only | jq -c '{name}'`
 Enter
 Wait
-Type "# and writes nothing: the place keeps its name"
+Type "# and writes nothing: the location keeps its name"
 Enter
 Wait
 Type `omniglass location get regional-01.regional-01-main | jq -c '{name}'`

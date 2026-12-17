@@ -154,3 +154,62 @@ func TestRunAPublicLabSignsInAsTheGuest(t *testing.T) {
 		t.Errorf("a public lab prints the owner's login:\n%s", out.String())
 	}
 }
+
+// A kept public lab (#3577) tells its seed to keep, on the empty install and
+// a scale lab alike; a public lab that is not kept never does, so its seed
+// refuses a database that holds data, the learner's lab that keeps by default
+// included. Keep without public, or with a throwaway lab, is refused.
+func TestPlanPublicKeepTellsTheSeedToKeep(t *testing.T) {
+	kept := func() Options { o := scaleOptions(); o.Ephemeral = false; return o }
+	learner := func() Options { o := kept(); o.Learner = true; return o }
+	for _, tc := range []struct {
+		name string
+		o    func() Options
+	}{
+		{"the empty install", testOptions},
+		{"a kept scale lab", kept},
+		{"the learner's lab", learner},
+	} {
+		o := tc.o()
+		o.Public = true
+		s, err := Plan(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.Contains(s.Seed.Cmd, "--keep") {
+			t.Errorf("%s, public and not kept: seed %v, want no --keep", tc.name, s.Seed.Cmd)
+		}
+		o.PublicKeep = true
+		if s, err = Plan(o); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(s.Seed.Cmd, "--keep") || !slices.Contains(s.Seed.Cmd, "--public") {
+			t.Errorf("%s, public and kept: seed %v, want --public --keep", tc.name, s.Seed.Cmd)
+		}
+	}
+	o := testOptions()
+	o.PublicKeep = true
+	if _, err := Plan(o); err == nil || !strings.Contains(err.Error(), "--public") {
+		t.Fatalf("a kept lab that is not public: %v, want a refusal naming --public", err)
+	}
+	o = testOptions()
+	o.Public, o.PublicKeep, o.Ephemeral, o.Project = true, true, true, "walk-1"
+	if _, err := Plan(o); err == nil || !strings.Contains(err.Error(), "--ephemeral") {
+		t.Fatalf("a kept public lab that is throwaway: %v, want a refusal naming --ephemeral", err)
+	}
+}
+
+// A public lab's stop line brings it back public and kept (#3577): a restart
+// without --public would sign its owner in again.
+func TestRestartCommandBringsAPublicLabBackPublicAndKept(t *testing.T) {
+	o := testOptions()
+	o.Public = true
+	if got := RestartCommand(o); got != "omniglass lab run --scenario empty --public --keep" {
+		t.Errorf("the empty install's public restart = %q", got)
+	}
+	o = scaleOptions()
+	o.Public, o.PublicKeep, o.Ephemeral = true, true, false
+	if got := RestartCommand(o); !strings.HasSuffix(got, " --public --keep") || strings.Count(got, "--keep") != 1 {
+		t.Errorf("a kept public scale lab's restart = %q, want it to end --public --keep, once", got)
+	}
+}

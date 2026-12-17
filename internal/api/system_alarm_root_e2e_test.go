@@ -12,10 +12,10 @@ import (
 )
 
 // A system alarm's root is its own system's alarm (#3209), which names no
-// component. A notification suppressed as its consequence, and the system's
-// health when the consequence alone moves it, both name that root (#3200
+// component. A notification suppressed as its caused alarm, and the system's
+// health when the caused alarm alone moves it, both name that root (#3200
 // review, finding 6): a root is not dropped for having no component.
-func TestASystemConsequenceNamesItsSystemRoot(t *testing.T) {
+func TestASystemCausedAlarmNamesItsSystemRoot(t *testing.T) {
 	t.Parallel()
 	f := newStaffingFixture(t)
 	all := scope.Set{All: true}
@@ -28,7 +28,7 @@ func TestASystemConsequenceNamesItsSystemRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close(f.ctx)
-	// The root is an info alarm, which moves no health, so the consequence
+	// The root is an info alarm, which moves no health, so the caused alarm
 	// alone moves the room and its health names the root as the cause.
 	var rootID, kidID string
 	if err := conn.QueryRow(f.ctx, `insert into alarm (owner_kind, system_id, severity, message, dedup_key)
@@ -40,7 +40,7 @@ func TestASystemConsequenceNamesItsSystemRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := conn.Exec(f.ctx, `insert into notification (alarm_id, system_id, transition, rule_name, type_name, target_name, status, last_error)
-		values ($1::uuid, $2::uuid, 'raised', 'page-on-call', 'webhook', 'on-call', 'suppressed', $3)`, kidID, room.ID, storage.ConsequenceSuppressed); err != nil {
+		values ($1::uuid, $2::uuid, 'raised', 'page-on-call', 'webhook', 'on-call', 'suppressed', $3)`, kidID, room.ID, storage.CausedSuppressed); err != nil {
 		t.Fatal(err)
 	}
 
@@ -59,6 +59,11 @@ func TestASystemConsequenceNamesItsSystemRoot(t *testing.T) {
 		ns.Notifications[0].RootAlarm.Message != "Routing mismatch" {
 		t.Fatalf("notifications = %+v, want the suppressed row naming its system root %s", ns.Notifications, rootID)
 	}
+
+	// The raw inserts skip the write path that recomputes health, and the
+	// health read serves what was recorded (#3656), so a write that does
+	// recompute runs first: declaring a slot the system does not need.
+	f.c.do(f.owner, http.MethodPatch, "/systems/root-room/slots/spare", map[string]any{"label": "Spare", "quorum": 0}, http.StatusOK)
 
 	var h struct {
 		Cause     string `json:"cause"`

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createSignal, flush } from "solid-js";
+import { Show, createSignal, flush } from "solid-js";
 import { query, revalidate } from "@solidjs/router";
 import { render, screen, waitFor } from "../testing/render";
 import { keyPrefix, readDefaults, revalidated, retryDelay, setRead, useRead, useReads } from "./read";
@@ -96,6 +96,82 @@ describe("useRead", () => {
     });
     await waitFor(() => expect(text("d")).toBe("refused"));
     expect(denied.s.calls).toBe(1);
+  }, 10_000);
+
+  // A page often has two readers of one list. The first to give up used to
+  // clear the count they share, so the second started it again, and the page
+  // read a failing list for good with the second reader loading (#3667).
+  it("gives up for every reader of a key at once, and stops reading", async () => {
+    readDefaults.retry = 1;
+    const { s, get } = source("r5s", 0);
+    s.fail = 100;
+    render(() => {
+      const rs = [useRead(get, () => ["a"]), useRead(get, () => ["a"]), useRead(get, () => ["a"])];
+      return <p data-testid="v">{rs.map((r) => (r.isError ? "error" : r.isPending ? "loading" : `ok ${r.data?.n}`)).join(" ")}</p>;
+    });
+    await waitFor(() => expect(text("v")).toBe("error error error"), { timeout: retryDelay(0) + 1000 });
+    expect(s.calls).toBe(2);
+    await new Promise((r) => setTimeout(r, retryDelay(0) + 300));
+    expect(s.calls).toBe(2);
+
+    // Asked again, it starts over: one retry more, then the answer.
+    s.fail = 1;
+    revalidate(get.key);
+    await waitFor(() => expect(text("v")).toBe("ok 4 ok 4 ok 4"), { timeout: retryDelay(0) + 1000 });
+  }, 10_000);
+
+  it("keeps trying for the readers that stay when one leaves during the wait", async () => {
+    readDefaults.retry = 1;
+    const { s, get } = source("r5l", 0);
+    s.fail = 1;
+    const [both, setBoth] = createSignal(true);
+    const Leaver = () => {
+      const r = useRead(get, () => ["a"]);
+      return <i>{r.isError ? "error" : ""}</i>;
+    };
+    render(() => {
+      const r = useRead(get, () => ["a"]);
+      return <p><b data-testid="v">{r.isPending ? "loading" : `ok ${r.data?.n}`}</b><Show when={both()}><Leaver /></Show></p>;
+    });
+    await waitFor(() => expect(s.calls).toBe(1));
+    await new Promise((r) => setTimeout(r, 50));
+    setBoth(false);
+    await waitFor(() => expect(text("v")).toBe("ok 2"), { timeout: retryDelay(0) + 1000 });
+  }, 10_000);
+
+  // The count of a page that was left midway must not cost the next visit a try.
+  it("starts the count over once every reader has left", async () => {
+    readDefaults.retry = 1;
+    const { s, get } = source("r5g", 0);
+    s.fail = 100;
+    const [on, setOn] = createSignal(true);
+    const Reader = () => {
+      const r = useRead(get, () => ["a"]);
+      return <b data-testid="v">{r.isError ? "error" : r.isPending ? "loading" : `ok ${r.data?.n}`}</b>;
+    };
+    render(() => <Show when={on()}><Reader /></Show>);
+    await waitFor(() => expect(s.calls).toBe(1));
+    await new Promise((r) => setTimeout(r, 50));
+    setOn(false);
+    await new Promise((r) => setTimeout(r, retryDelay(0) + 200));
+    expect(s.calls).toBe(1);
+
+    s.fail = 1;
+    setOn(true);
+    await waitFor(() => expect(text("v")).toBe("ok 3"), { timeout: retryDelay(0) + 1000 });
+  }, 10_000);
+
+  it("a reader that never retries leaves the retries of the others alone", async () => {
+    readDefaults.retry = 2;
+    const { s, get } = source("r5n", 0);
+    s.fail = 2;
+    render(() => {
+      const once = useRead(get, () => ["a"], { retry: false });
+      const more = useRead(get, () => ["a"]);
+      return <p data-testid="v">{[once, more].map((r) => (r.isError ? "error" : r.isPending ? "loading" : `ok ${r.data?.n}`)).join(" ")}</p>;
+    });
+    await waitFor(() => expect(text("v")).toBe("error loading"));
+    await waitFor(() => expect(text("v")).toBe("ok 3 ok 3"), { timeout: retryDelay(0) + retryDelay(1) + 1000 });
   }, 10_000);
 
   it("reads nothing while its arguments are off, and starts once they are on", async () => {

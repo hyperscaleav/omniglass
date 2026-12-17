@@ -23,7 +23,7 @@ import (
 // active flag is false, which is what tells a reader the impairment is not
 // the reason for the headline, not a contradiction of it. Reading still
 // WRITES nothing: the writes that change health record the transitions, so a
-// page view can never stamp an edge at the time somebody looked. The
+// page view can never stamp a transition at the time somebody looked. The
 // transitions are that record.
 
 // healthHistoryWindow is the default span of transitions returned with a
@@ -77,8 +77,10 @@ func historyRange(since, until time.Time, window time.Duration) (storage.History
 
 type healthAlarmBody struct {
 	ID          string    `json:"id"`
-	Component   string    `json:"component" doc:"The component the alarm is on, by name"`
-	ComponentID string    `json:"component_id" doc:"The component's uuid"`
+	Component   string    `json:"component" doc:"The component the alarm is on, by name; empty when it is on a child system"`
+	ComponentID string    `json:"component_id" doc:"The component's uuid; empty when the alarm is on a child system"`
+	System      string    `json:"system,omitempty" doc:"The child system the alarm is on, by name; absent when it is on a component"`
+	SystemID    string    `json:"system_id,omitempty" doc:"That child system's uuid"`
 	Severity    string    `json:"severity"`
 	Message     string    `json:"message"`
 	Instance    string    `json:"instance,omitempty" doc:"What a rule's alarm is about within its component: the instance of the sample its rule judged, such as the endpoint a reachability alarm names. Two alarms of one rule on one component differ only here. Absent for a hand-raised alarm and for a rule that judges one series per component"`
@@ -95,16 +97,16 @@ type healthAlarmBody struct {
 	SnoozedUntil *time.Time `json:"snoozed_until,omitempty" doc:"Until when the alarm (by component and dedup_key) is snoozed: its notifications are written suppressed until then. Null while it is not snoozed. Independent of acknowledged and cleared_at"`
 	SnoozedBy    string     `json:"snoozed_by,omitempty" doc:"Who snoozed the alarm, by name; empty while it is not snoozed, or once that user has been purged (the audit log keeps the name)"`
 	// Dependency correlation (#3100), as the alarm list carries it.
-	Consequential bool           `json:"consequential,omitempty" doc:"Whether an upstream's outage explains this alarm: it is a consequence of root_alarm. False for a root"`
-	RootAlarm     *alarmRootBody `json:"root_alarm,omitempty" doc:"The root alarm this one is a consequence of; absent for a root, and when the root's component is outside the caller's component:read"`
+	Caused    bool           `json:"caused,omitempty" doc:"Whether an upstream's outage explains this alarm: it is caused by root_alarm. False for a root"`
+	RootAlarm *alarmRootBody `json:"root_alarm,omitempty" doc:"The root alarm this one is caused by; absent for a root, and when the root's component is outside the caller's component:read"`
 }
 
 type healthSlotBody struct {
 	Name       string `json:"name"`
 	Label      string `json:"label"`
-	Impact     string `json:"impact" doc:"What an impaired slot means for its system: outage, degraded, or none"`
 	Quorum     int    `json:"quorum"`
-	Satisfying int    `json:"satisfying" doc:"How many assigned components currently occupy the slot (their own health is not outage; a degraded component still occupies)"`
+	Satisfying int    `json:"satisfying" doc:"How many of those assigned are working: no open alarm that means outage. A degraded one still counts"`
+	Healthy    int    `json:"healthy" doc:"How many of those assigned are healthy: no open alarm that means outage or degraded"`
 	// Short and Spare are occupancy-aware, unlike the slots read's
 	// understaffed (Quorum minus len(assigned_to), health-blind): a slot can
 	// report understaffed 0 here and still be short if an assigned
@@ -114,10 +116,10 @@ type healthSlotBody struct {
 	Short      int               `json:"short" doc:"How many more occupants the slot needs to reach quorum, counting only those currently occupying (own health not outage); zero once it does. Diverges from the slots read's understaffed when an assigned component is down"`
 	Spare      int               `json:"spare" doc:"How many occupants the slot has beyond quorum; zero at or below quorum"`
 	Impaired   bool              `json:"impaired" doc:"True when satisfying is below quorum"`
-	AssignedTo []string          `json:"assigned_to" doc:"The assigned components the caller may read (component:read), by name; satisfying, short and spare count every assigned component"`
-	Hidden     int               `json:"hidden" doc:"How many assigned components the caller may not read (component:read): counted, never named, so a reader sees that an occupant is outside its scope without learning which. Zero for a caller who may read every occupant; assigned_to plus hidden is the slot's full count"`
-	Down       []string          `json:"down" doc:"The assigned components the caller may read whose own health is outage; empty when the slot is merely short-staffed or only degraded"`
-	Alarms     []healthAlarmBody `json:"alarms" doc:"The active alarms on those down components"`
+	AssignedTo []string          `json:"assigned_to" doc:"The assigned components the caller may read (component:read), or the child systems (system:read) in a slot that holds systems, by name; satisfying, short and spare count every one assigned"`
+	Hidden     int               `json:"hidden" doc:"How many of those assigned the caller may not read (component:read, or system:read for a child system): counted, never named, so a reader sees that an occupant is outside its scope without learning which. Zero for a caller who may read every occupant; assigned_to plus hidden is the slot's full count"`
+	Down       []string          `json:"down" doc:"Those assigned that the caller may read whose own health is outage, also when the slot has enough without them; empty when the slot is merely short-staffed or only degraded"`
+	Alarms     []healthAlarmBody `json:"alarms" doc:"The active alarms on those down"`
 	// Choice, Alternate and Active are the #626 grouping: a slot can belong
 	// to an exclusive-or group instead of contributing unconditionally.
 	// Choice and Alternate are empty for an unconditional slot (it always
@@ -130,7 +132,7 @@ type healthSlotBody struct {
 	// when it is really one the verdict was never going to count.
 	Choice    string `json:"choice,omitempty" doc:"The choice this slot belongs to; absent when the slot is unconditional"`
 	Alternate string `json:"alternate,omitempty" doc:"The alternate within choice this slot belongs to; absent when the slot is unconditional"`
-	Active    bool   `json:"active" doc:"True for an unconditional slot, or a slot whose alternate is the one currently answering its choice. False means this slot's own impaired/short/spare figures did not contribute to the system's health"`
+	Active    bool   `json:"active" doc:"True for an unconditional slot, or a slot whose alternate is the one currently answering its choice. False means the shipped rules do not check this slot"`
 }
 
 // healthMemberBody is one member of a system on its health report (#2459): every
@@ -138,10 +140,11 @@ type healthSlotBody struct {
 // the console lists every alarm in the system without working out which members
 // a slot covers.
 type healthMemberBody struct {
+	Kind        string            `json:"kind" enum:"component,system" doc:"What the member is: a component, or a child system that fills a slot holding systems"`
 	Name        string            `json:"name"`
-	ID          string            `json:"id" doc:"The component's uuid"`
-	Health      string            `json:"health" doc:"The component's own health: healthy, degraded or outage from its open alarms, or unknown when nothing has ever observed it"`
-	OutsideSlot bool              `json:"outside_slot" doc:"True when the member fills no slot in this system. Its open alarms are listed here and move nothing above the component: only a slot decides the system's health (ADR-2459)"`
+	ID          string            `json:"id" doc:"The member's uuid: a component's, or a child system's"`
+	Health      string            `json:"health" doc:"The member's own health: healthy, degraded or outage from its open alarms, or unknown when nothing has ever observed a component. A child system's is by its own open alarms only, which is what its slot counts"`
+	OutsideSlot bool              `json:"outside_slot" doc:"True when the member fills no slot in this system. Nothing covers for it, so an alarm on it that means outage or degraded counts against the system through the shipped rules"`
 	Slot        string            `json:"slot,omitempty" doc:"The name of the slot the member fills in this system (as slots[].name); absent when outside_slot"`
 	Alarms      []healthAlarmBody `json:"alarms" doc:"The member's open alarms, newest first"`
 }
@@ -157,27 +160,27 @@ type healthSystemBody struct {
 
 type healthTransitionBody struct {
 	TS     time.Time `json:"ts"`
-	Health string    `json:"health"`
-	// The cause recorded with the edge (#3102, ADR-2895).
-	Cause     string         `json:"cause,omitempty" enum:"own,impacted" doc:"Why the health was what it was from this edge: impacted when every alarm pulling the owner down was a consequence of an upstream outage, own otherwise. Absent on a healthy edge and on one recorded before causes were"`
-	RootAlarm *alarmRootBody `json:"root_alarm,omitempty" doc:"The earliest root alarm the owner sat under from this edge, impacted or mixed; absent for none, and when its component is outside the caller's component:read"`
+	Health string    `json:"health" doc:"healthy, degraded, or outage; a transition recorded by an older release may also read incomplete, a slot short of parts never put in, which is now the system-incomplete rule's alarm"`
+	// The cause recorded with the transition (#3102, ADR-2895).
+	Cause     string         `json:"cause,omitempty" enum:"own,impacted" doc:"Why the health was what it was from this transition: impacted when every alarm pulling the owner down was caused by an upstream outage, own otherwise. Absent on a healthy transition and on one recorded before causes were"`
+	RootAlarm *alarmRootBody `json:"root_alarm,omitempty" doc:"The earliest root alarm the owner sat under from this transition, impacted or mixed; absent for none, and when its component is outside the caller's component:read"`
 }
 
 type fleetHealthOutput struct {
 	Body struct {
 		OwnerKind       string                 `json:"owner_kind"`
 		Owner           string                 `json:"owner"`
-		Health          string                 `json:"health" doc:"healthy, incomplete, degraded, or outage: the rollup of the slots or systems served beside it. incomplete is a commissioning gap, a slot short because the hardware was never installed rather than because installed hardware is failing, and it ranks between healthy and degraded"`
-		Reason          string                 `json:"reason,omitempty" doc:"A system's health in words: the slots behind it, worst first (for example: slot display is impaired (0 of 1 occupying)), or that no slot is impaired. It never names a member outside a slot. Absent for a location"`
-		Slots           []healthSlotBody       `json:"slots" doc:"The contributing slots; empty for a location"`
+		Health          string                 `json:"health" doc:"healthy, degraded, or outage, as last recorded. A system's is the worst of its open alarms, by their level's health effect, and healthy when none affects health; a fault in a component moves it only through the alarm of a rule that reads it, such as the shipped component-outage and component-degraded. A location's is the worst of the systems beneath it"`
+		Reason          string                 `json:"reason,omitempty" doc:"A system's health in words: the earliest-opened alarm holding it, with its slots (for example: alarm on slot display: ...), else that nothing holds it. Absent for a location"`
+		Slots           []healthSlotBody       `json:"slots" doc:"Every slot the system needs filled, as information: who fills it, how many are working and healthy, and whether it counts. It does not decide the health; the alarms do. Empty for a location"`
 		Members         []healthMemberBody     `json:"members" doc:"Every member of a system with its own health, its open alarms, and whether it fills a slot; empty for a location"`
 		Systems         []healthSystemBody     `json:"systems" doc:"The systems beneath a location with their health; empty for a system"`
-		Transitions     []healthTransitionBody `json:"transitions" doc:"The recorded edges over the window, oldest first: one entry per change, never a sample"`
-		CarriedIn       string                 `json:"carried_in,omitempty" doc:"The health in force when the range opened: the last recorded edge before its start, whether the caller bounded the start (an explicit since, or the one derived from until) or the default window opened it. Absent when nothing was recorded before it. A timeline draws the stretch before the first transition from it, and uptime counts that stretch as it"`
+		Transitions     []healthTransitionBody `json:"transitions" doc:"The recorded transitions over the window, oldest first: one entry per change, never a sample"`
+		CarriedIn       string                 `json:"carried_in,omitempty" doc:"The health in force when the range opened: the last recorded transition before its start, whether the caller bounded the start (an explicit since, or the one derived from until) or the default window opened it. Absent when nothing was recorded before it. A timeline draws the stretch before the first transition from it, and uptime counts that stretch as it"`
 		FirstRecordedAt *time.Time             `json:"first_recorded_at,omitempty" doc:"When this owner's health was first recorded; absent if never. How long it has been watched, whatever the range"`
-		Cause           string                 `json:"cause,omitempty" enum:"own,impacted" doc:"Why the health is what it is: impacted when every alarm pulling the owner down is a consequence of an upstream outage (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102)"`
-		RootAlarm       *alarmRootBody         `json:"root_alarm,omitempty" doc:"The earliest root alarm the owner sits under, impacted or mixed: the alarm whose outage explains it. Absent for none, and when its component is outside the caller's component:read (cause still says impacted)"`
-		Alarms          []alarmBody            `json:"alarms,omitempty" doc:"A system's own open alarms (#3200): a system event rule's evaluations over its slots together, each naming its slots and, within the caller's component:read, the members it evaluated. They move the health beside the slots, by their level's health effect. Absent for a location and a component"`
+		Cause           string                 `json:"cause,omitempty" enum:"own,impacted" doc:"Why the health is what it is: impacted when every alarm holding the owner at its health is caused by a root outside it (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102)"`
+		RootAlarm       *alarmRootBody         `json:"root_alarm,omitempty" doc:"The root alarm behind the health. For a system, the root of the earliest-opened alarm holding it, own or impacted; an alarm that is a root names itself. Absent for none, and when its component is outside the caller's component:read (cause still says impacted)"`
+		Alarms          []alarmBody            `json:"alarms,omitempty" doc:"A system's own open alarms (#3200), each raised by a system event rule (the shipped ones among them), naming the slots and, within the caller's component:read, the members behind it. They decide the system's health, by their level's health effect. Absent for a location and a component"`
 	}
 }
 
@@ -196,7 +199,7 @@ func toHealthOutput(rep *storage.HealthReport) *fleetHealthOutput {
 	out.Body.Members = make([]healthMemberBody, 0, len(rep.Members))
 	for _, m := range rep.Members {
 		out.Body.Members = append(out.Body.Members, healthMemberBody{
-			Name: m.Name, ID: m.ID, Health: m.Health, OutsideSlot: m.OutsideSlot, Slot: m.Slot,
+			Kind: m.Kind, Name: m.Name, ID: m.ID, Health: m.Health, OutsideSlot: m.OutsideSlot, Slot: m.Slot,
 			Alarms: toHealthAlarmBodies(m.Alarms),
 		})
 	}
@@ -243,6 +246,11 @@ func (a *authenticator) healthOut(ctx context.Context, gw storage.Gateway, rep *
 			roots = append(roots, &out.Body.Slots[i].Alarms[j].RootAlarm)
 		}
 	}
+	// A system's own alarm is rooted through its failing members (#3656), so
+	// its root can name a component the reader may not open.
+	for i := range out.Body.Alarms {
+		roots = append(roots, &out.Body.Alarms[i].RootAlarm)
+	}
 	if err := a.scrubRootRefs(ctx, gw, roots); err != nil {
 		return nil, err
 	}
@@ -253,9 +261,9 @@ func toHealthSlotBody(r *storage.HealthSlot) healthSlotBody {
 	body := healthSlotBody{
 		Name:       r.Name,
 		Label:      r.Label,
-		Impact:     r.Impact,
 		Quorum:     r.Quorum,
 		Satisfying: r.Satisfying,
+		Healthy:    r.Healthy,
 		Short:      r.Short,
 		Spare:      r.Spare,
 		Impaired:   r.Impaired,
@@ -279,6 +287,8 @@ func toHealthAlarmBodies(alarms []storage.Alarm) []healthAlarmBody {
 			ID:          a.ID,
 			Component:   a.ComponentName,
 			ComponentID: a.ComponentID,
+			System:      a.SystemName,
+			SystemID:    a.SystemID,
 			Severity:    a.Severity,
 			Message:     a.Message,
 			Instance:    a.Instance(),
@@ -289,7 +299,7 @@ func toHealthAlarmBodies(alarms []storage.Alarm) []healthAlarmBody {
 			Acknowledged:   a.Acknowledged(),
 			SnoozedUntil:   a.SnoozedUntil,
 			SnoozedBy:      a.SnoozedBy,
-			Consequential:  a.Consequential(),
+			Caused:         a.Caused(),
 			RootAlarm:      rootBodyOf(a),
 		})
 	}
@@ -320,7 +330,7 @@ type systemHealthListOutput struct {
 
 type systemHealthEntryBody struct {
 	System string `json:"system" doc:"The system's uuid"`
-	Health string `json:"health" doc:"healthy, degraded, or outage"`
+	Health string `json:"health" doc:"healthy, degraded, or outage: the last recorded health"`
 }
 
 // registerHealthRoutes wires the system, location and component health reads.
@@ -331,7 +341,7 @@ func registerHealthRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodGet,
 		Path:        "/systems/{name}/health",
 		Summary:     "Read a system's health",
-		Description: "The system's current health and why: every slot it needs filled, whether it is impaired, what an impaired slot means for the system (impact), and for an impaired slot which assigned components are down plus the alarms that took them down. A slot that belongs to a choice (#626, an exclusive-or group such as an all-in-one alternate versus a component-built one) carries choice and alternate, and active is false when a different alternate answered the choice, meaning this slot's own impaired figure did not move the health. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot is shown and not rolled up, since only slots decide the health (ADR-2459). Reason names the slots behind the health. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits; the health, the reason and each slot's counts are the system's own, counted over every assigned component, the same for everyone who may read the system. Transitions are the recorded edges inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
+		Description: "The system's current health and why. The health is the last one recorded: the worst of the system's open alarms, and healthy when none affects health. Three shipped rules raise them from its components: component-outage (a slot has fewer working components than its quorum, or a component in no slot is down), component-degraded (the same for healthy ones) and system-incomplete (a slot has fewer components than its quorum, a Warning that moves no health). Reason names the alarm holding the health and its slots. Alarms lists the system's own open alarms. Slots lists every slot it needs filled as information: its quorum (0 for an optional slot), who fills it, how many are working and healthy, who is down and why, and for a slot in a choice (#626) whether its alternate is the active one. Members lists every component bound into the system, slotted or not, with its own health, its open alarms and the slot it fills; a member outside every slot counts too, since nothing covers for it. Cause and root_alarm say whether the trouble started outside the system. Every component the read names, among the members and in a slot's assigned_to, down and alarms, is one the caller's component:read admits; the health, the reason and each slot's counts are the system's own, the same for everyone who may read the system. Transitions are the recorded transitions inside since..until (default the last 30 days), one entry per change; since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
 	}, "system", "read"), func(ctx context.Context, in *systemHealthInput) (*fleetHealthOutput, error) {
 		rng, err := healthRange(in.Since, in.Until)
 		if err != nil {
@@ -369,7 +379,7 @@ func registerHealthRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodGet,
 		Path:        "/locations/{name}/health",
 		Summary:     "Read a location's health",
-		Description: "The location's current health, worst-wins over every system placed anywhere beneath it, with the systems beneath it the caller may read (system:read) and their health as the drill-down; a system the caller cannot open is never named, though its health still counts in the location's (the system health read names the slot, which occupant is down, and the alarm). Transitions are the recorded edges inside since..until (default the last 30 days); since after until is a 400. Gated by location:read; an out-of-scope location is a non-disclosing 404.",
+		Description: "The location's current health, worst-wins over every system placed anywhere beneath it, with the systems beneath it the caller may read (system:read) and their health as the drill-down; a system the caller cannot open is never named, though its health still counts in the location's (the system health read names the slot, which occupant is down, and the alarm). Transitions are the recorded transitions inside since..until (default the last 30 days); since after until is a 400. Gated by location:read; an out-of-scope location is a non-disclosing 404.",
 	}, "location", "read"), func(ctx context.Context, in *locationHealthInput) (*fleetHealthOutput, error) {
 		rng, err := healthRange(in.Since, in.Until)
 		if err != nil {
@@ -388,7 +398,7 @@ func registerHealthRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodGet,
 		Path:        "/components/{name}/health",
 		Summary:     "Read a component's health",
-		Description: "The component's own current health (healthy, degraded or outage from its active alarms; unknown for a device nothing has observed) beside the recorded edges that got it there, in the shape the system health read returns: slots and systems are empty, transitions are one entry per change inside since..until (default the last 30 days), oldest first. since after until is a 400. Gated by component:read; an out-of-scope component is a non-disclosing 404.",
+		Description: "The component's own current health (healthy, degraded or outage from its active alarms; unknown for a device nothing has observed) beside the recorded transitions that got it there, in the shape the system health read returns: slots and systems are empty, transitions are one entry per change inside since..until (default the last 30 days), oldest first. since after until is a 400. Gated by component:read; an out-of-scope component is a non-disclosing 404.",
 	}, "component", "read"), func(ctx context.Context, in *componentHealthInput) (*fleetHealthOutput, error) {
 		rng, err := healthRange(in.Since, in.Until)
 		if err != nil {

@@ -247,7 +247,7 @@ func TestSlotOwnerArgPassesThroughAnUnresolvableDottedSystemName(t *testing.T) {
 	t.Parallel()
 	gw, _ := newDuplicateNameFixture(t)
 	ctx := context.Background()
-	spec := storage.SystemSlotSpec{Name: "seat", Label: "Seat", Quorum: 1}
+	spec := storage.SystemSlotSpec{Name: "seat", Label: "Seat", Quorum: new(1)}
 
 	if _, err := gw.SetSystemSlot(ctx, "", "system", "ghost-bare-system", spec); !errors.Is(err, storage.ErrSlotRefNotFound) {
 		t.Fatalf("bare-name unresolvable system owner = %v, want ErrSlotRefNotFound", err)

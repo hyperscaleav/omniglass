@@ -16,17 +16,21 @@ import (
 // rule kind has them: what it holds now, on the systems a caller may read,
 // and a move of its name that leaves everything holding its uuid in place.
 
-// SystemRuleMember is one read slot of a fill a system event rule holds: the
-// slot, and its member by uuid and name, the member left out when the
-// caller's component read does not admit it.
+// SystemRuleMember is one read slot of a fill a system event rule holds, or
+// one thing its alarm names: the slot (empty for a member in none), and its
+// member by uuid and name, a component or a child system
+// (#3657), the member left out when the caller may not read it.
 type SystemRuleMember struct {
 	Slot          string
 	ComponentID   string
 	ComponentName string
+	SystemID      string
+	SystemName    string
 }
 
 // SystemRuleFiring is one fill a system event rule is firing on: the system,
-// the fill's members, since it fired there.
+// the fill's members (none for a rule that reads the whole system), since it
+// fired there.
 type SystemRuleFiring struct {
 	SystemID, SystemName string
 	Members              []SystemRuleMember
@@ -69,7 +73,8 @@ type SystemEventRuleLive struct {
 
 // SystemEventRuleState reads a rule's live state by ref: its firings, its
 // open alarms and its streaks waiting out a sustain, each on a system the
-// visible system read admits, a fill's members named only within compRead.
+// visible system read admits, a fill's components named only within compRead
+// and its child systems within visible.
 func (p *PG) SystemEventRuleState(ctx context.Context, ref string, visible, compRead scope.Set) (*SystemEventRuleLive, error) {
 	r, err := getSystemEventRule(ctx, p.pool, ref, false)
 	if err != nil {
@@ -78,7 +83,7 @@ func (p *PG) SystemEventRuleState(ctx context.Context, ref string, visible, comp
 	out := &SystemEventRuleLive{Firings: []SystemRuleFiring{}, Open: []SystemRuleOpenAlarm{}, Pending: []SystemRuleStreak{}, CriteriaError: r.CriteriaError}
 	f := newReadFilter(systemTable, visible, 2)
 	args := append([]any{r.ID}, f.Args...)
-	members := newMemberNamer(compRead)
+	members := newMemberNamer(memberRead{compRead, visible})
 	read := func(sql, what string, each func(row pgx.Row) error) error {
 		rows, err := p.pool.Query(ctx, f.With+sql, args...)
 		if err != nil {
@@ -106,14 +111,25 @@ func (p *PG) SystemEventRuleState(ctx context.Context, ref string, visible, comp
 		return nil, err
 	}
 	prefix := systemRuleDedupPrefix(r.ID)
-	if err := read(`select a.id::text, a.system_id::text, s.name, a.dedup_key, a.severity, a.raised_at from alarm a join system s on s.id = a.system_id
+	if err := read(`select a.id::text, a.system_id::text, s.name, a.dedup_key, a.severity, a.raised_at,
+			coalesce((select string_agg(x.slot_name || '=' || coalesce(x.component_id, x.child_system_id)::text, ',' order by x.slot_name, x.id) from alarm_slot x
+				where x.alarm_id = a.id and coalesce(x.component_id, x.child_system_id) is not null), ''),
+			coalesce((select string_agg(x.slot_name || '=', ',' order by x.slot_name) from alarm_slot x
+				where x.alarm_id = a.id and coalesce(x.component_id, x.child_system_id) is null and x.slot_name <> ''), '')
+		from alarm a join system s on s.id = a.system_id
 		where a.system_event_rule_id = $1::uuid and a.cleared_at is null and `+f.Pred("a.system_id")+` order by a.raised_at, a.id`, "open alarms", func(row pgx.Row) error {
 		var o SystemRuleOpenAlarm
-		var dedup string
-		if err := row.Scan(&o.AlarmID, &o.SystemID, &o.SystemName, &dedup, &o.Severity, &o.RaisedAt); err != nil {
+		var dedup, named, alone string
+		if err := row.Scan(&o.AlarmID, &o.SystemID, &o.SystemName, &dedup, &o.Severity, &o.RaisedAt, &named, &alone); err != nil {
 			return err
 		}
-		o.Members, o.MembersHidden = members.add(strings.TrimPrefix(dedup, prefix))
+		// An alarm about the whole system has no member in its identity: it
+		// reads as the members and slots the alarm names (#3696).
+		identity := strings.TrimPrefix(dedup, prefix)
+		if identity == "" {
+			identity = strings.Trim(named+","+alone, ",")
+		}
+		o.Members, o.MembersHidden = members.add(identity)
 		out.Open = append(out.Open, o)
 		return nil
 	}); err != nil {
@@ -148,54 +164,69 @@ func (p *PG) SystemEventRuleState(ctx context.Context, ref string, visible, comp
 }
 
 // memberNamer gathers the members a state's fills name, then names those the
-// component read admits in one read and leaves the rest out, counted.
+// caller may read in one read and leaves the rest out, counted.
 type memberNamer struct {
-	read  scope.Set
-	ids   []string
-	names map[string]string
+	read     memberRead
+	ids      []string
+	names    map[string]string
+	children map[string]bool
 }
 
-func newMemberNamer(read scope.Set) *memberNamer { return &memberNamer{read: read} }
+func newMemberNamer(read memberRead) *memberNamer { return &memberNamer{read: read} }
 
 // add reads a fill's identity (slot=member,...) into its members, by uuid.
 func (m *memberNamer) add(identity string) ([]SystemRuleMember, int) {
 	out := []SystemRuleMember{}
 	for _, s := range identitySlots(identity) {
 		out = append(out, SystemRuleMember{Slot: s.Slot, ComponentID: s.ComponentID})
-		m.ids = append(m.ids, s.ComponentID)
+		if s.ComponentID != "" {
+			m.ids = append(m.ids, s.ComponentID)
+		}
 	}
 	return out, 0
 }
 
 func (m *memberNamer) name(ctx context.Context, q querier) error {
-	m.names = map[string]string{}
+	m.names, m.children = map[string]string{}, map[string]bool{}
 	if len(m.ids) == 0 {
 		return nil
 	}
-	f := newReadFilter(componentTable, m.read, 2)
-	rows, err := q.Query(ctx, f.With+`select id::text, name from component where id::text = any($1::text[]) and `+f.Pred("id"),
-		append([]any{m.ids}, f.Args...)...)
+	cf := newNamedReadFilter(componentTable, m.read.components, 2, "vis_comp")
+	sf := newNamedReadFilter(systemTable, m.read.systems, 2+len(cf.Args), "vis_sys")
+	rows, err := q.Query(ctx, joinReadFilters(cf, sf)+` select id::text, name, false from component where id = any($1::uuid[]) and `+cf.Pred("id")+`
+		union all select id::text, name, true from system where id = any($1::uuid[]) and `+sf.Pred("id"),
+		append(append([]any{uuidRoots(m.ids)}, cf.Args...), sf.Args...)...)
 	if err != nil {
 		return fmt.Errorf("storage: name a rule's members: %w", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var id, n string
-		if err := rows.Scan(&id, &n); err != nil {
+		var child bool
+		if err := rows.Scan(&id, &n, &child); err != nil {
 			return err
 		}
-		m.names[id] = n
+		m.names[id], m.children[id] = n, child
 	}
 	return rows.Err()
 }
 
-// named keeps the members the component read admits, by name, and counts the
+// named keeps the members the caller may read, by name, and counts the
 // rest; a slot whose member is hidden is still listed, without the member.
+// A slot an alarm names alone has no member, so none is hidden.
 func (m *memberNamer) named(ms []SystemRuleMember) ([]SystemRuleMember, int) {
 	hidden := 0
 	for i := range ms {
-		if n, ok := m.names[ms[i].ComponentID]; ok {
-			ms[i].ComponentName = n
+		id := ms[i].ComponentID
+		if id == "" {
+			continue
+		}
+		if n, ok := m.names[id]; ok {
+			if m.children[id] {
+				ms[i].ComponentID, ms[i].SystemID, ms[i].SystemName = "", id, n
+			} else {
+				ms[i].ComponentName = n
+			}
 			continue
 		}
 		ms[i].ComponentID = ""

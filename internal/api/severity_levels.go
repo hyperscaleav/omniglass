@@ -19,7 +19,7 @@ type severityLevelBody struct {
 	Rank         int    `json:"rank" doc:"Compares levels: higher is more severe"`
 	Namespace    string `json:"namespace" doc:"The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
 	Official     bool   `json:"official" doc:"Shipped with the platform and read-only"`
-	HealthEffect string `json:"health_effect" enum:"none,degraded,outage" doc:"What an open alarm at this level does to its own component: none (it does not affect health), degraded, or outage (the component stops filling its slots). Declared on the level, never implied by rank"`
+	HealthEffect string `json:"health_effect" enum:"none,degraded,outage" doc:"What an open alarm at this level does to its own component: none (it does not affect health), degraded, or outage (the component no longer counts as working in its slot). Declared on the level, never implied by rank"`
 	Outage       bool   `json:"outage" deprecated:"true" doc:"Deprecated alias of health_effect == outage, kept so released clients do not break; read health_effect"`
 }
 
@@ -47,7 +47,7 @@ type createSeverityLevelInput struct {
 		Label        string `json:"label,omitempty" required:"false" doc:"A human label"`
 		Color        string `json:"color" doc:"One of gray, blue, green, yellow, orange, red, darkred"`
 		Rank         int    `json:"rank" doc:"Its position among the levels: higher is more severe; unique"`
-		HealthEffect string `json:"health_effect,omitempty" required:"false" enum:"none,degraded,outage" doc:"What an open alarm at this level does to its component; omitted, derived from rank (below 20 none, below 40 degraded, else outage)"`
+		HealthEffect string `json:"health_effect,omitempty" required:"false" enum:"none,degraded,outage" doc:"What an open alarm at this level does to its component; omitted, derived from rank (below 30 none, below 40 degraded, else outage)"`
 	}
 }
 

@@ -126,7 +126,9 @@ func TestRatesCarryThroughSumsAndTheFleetMix(t *testing.T) {
 	if got := AddVolumes(Volume{}, live).Rates; got != live.Rates {
 		t.Errorf("an empty first volume takes the second's: %+v", got)
 	}
-	if got := AtFleetMix(live, Volume{SystemsByType: map[string]int{"a": 500}}).Rates; got != live.Rates {
+	want := live.Rates
+	want.From = EvaluationsProjected // another fleet size: the same rate, called a projection
+	if got := AtFleetMix(live, Volume{SystemsByType: map[string]int{"a": 500}}).Rates; got != want {
 		t.Errorf("a what-if left empty runs at the fleet's rate: %+v", got)
 	}
 }
@@ -188,7 +190,9 @@ func TestThePlatformsOwnEvaluationsStayAFixedLoad(t *testing.T) {
 		t.Errorf("holds %d read at %d systems and %d read at %d", a, systems, b, 10*systems)
 	}
 	// A delta and a what-if left to the fleet keep the fixed load as it is.
-	if got := AtFleetMix(v, Volume{SystemsByType: map[string]int{"a": 500}}).Rates; got != both {
-		t.Errorf("a what-if left empty runs at %+v, want %+v", got, both)
+	projected := both
+	projected.From = EvaluationsProjected
+	if got := AtFleetMix(v, Volume{SystemsByType: map[string]int{"a": 500}}).Rates; got != projected {
+		t.Errorf("a what-if left empty runs at %+v, want %+v", got, projected)
 	}
 }

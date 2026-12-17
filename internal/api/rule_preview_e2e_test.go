@@ -24,11 +24,11 @@ type previewOut struct {
 			Instance string     `json:"instance"`
 			Since    *time.Time `json:"since"`
 		} `json:"in_force"`
-		Edges []struct {
+		Transitions []struct {
 			Instance string    `json:"instance"`
 			At       time.Time `json:"at"`
 			Kind     string    `json:"kind"`
-		} `json:"edges"`
+		} `json:"transitions"`
 		StateUnknown []struct {
 			Instance string `json:"instance"`
 		} `json:"state_unknown"`
@@ -44,11 +44,11 @@ type previewSeries struct {
 	since           *time.Time
 }
 
-// edges, inForce and unknown flatten the owners' rows, owner by owner.
-func (p previewOut) edges() []previewSeries {
+// transitions, inForce and unknown flatten the owners' rows, owner by owner.
+func (p previewOut) transitions() []previewSeries {
 	var out []previewSeries
 	for _, o := range p.Owners {
-		for _, e := range o.Edges {
+		for _, e := range o.Transitions {
 			out = append(out, previewSeries{component: o.Owner, kind: e.Kind})
 		}
 	}
@@ -74,7 +74,7 @@ func (p previewOut) unknown() int {
 }
 
 // TestPreviewEventRuleAPI drives POST /event-rules:preview (#959): a
-// candidate rule's edges over the last 24h and the series it holds in force
+// candidate rule's transitions over the last 24h and the series it holds in force
 // now, evaluated within the caller's component read scope, sustains not taken
 // (refused), writing nothing. Gated by rule:read; a bad criterion is a 422
 // at its position.
@@ -147,10 +147,10 @@ func TestPreviewEventRuleAPI(t *testing.T) {
 		t.Fatalf("bounds %+v", got)
 	}
 	// Neither series has a deciding sample before the window, so each starts
-	// unknown: pa-1's down sets its state and its up is a clear edge; pa-2's
-	// down sets it in force, with no edge to say since when.
-	if e := got.edges(); len(e) != 1 || e[0].component != "pa-1" || e[0].kind != "clear" {
-		t.Fatalf("edges %+v, want pa-1's clear", e)
+	// unknown: pa-1's down sets its state and its up is a clear transition; pa-2's
+	// down sets it in force, with no transition to say since when.
+	if e := got.transitions(); len(e) != 1 || e[0].component != "pa-1" || e[0].kind != "clear" {
+		t.Fatalf("transitions %+v, want pa-1's clear", e)
 	}
 	if f := got.inForce(); len(f) != 1 || f[0].component != "pa-2" || f[0].since != nil {
 		t.Fatalf("in force now %+v, want pa-2 with no since", f)
@@ -165,7 +165,7 @@ func TestPreviewEventRuleAPI(t *testing.T) {
 	// component, a viewer of pa-1 previews pa-1 alone, and a viewer of an
 	// empty place previews nothing.
 	everyone := map[string]any{"sample_key": "endpoint-reachable", "fire_criteria": map[string]any{"expr": `value == "down"`}}
-	if mine := preview(compViewer, everyone); len(mine.edges()) != 1 || mine.edges()[0].component != "pa-1" || len(mine.inForce()) != 0 {
+	if mine := preview(compViewer, everyone); len(mine.transitions()) != 1 || mine.transitions()[0].component != "pa-1" || len(mine.inForce()) != 0 {
 		t.Fatalf("a viewer of pa-1 sees %+v, want only pa-1's clear", mine)
 	}
 	if none := preview(placeViewer, everyone); len(none.Owners) != 0 || none.OwnersTotal != 0 {

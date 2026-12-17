@@ -122,10 +122,14 @@ describe("secretOptions", () => {
 
 describe("slotsFor", () => {
   const slot = (name: string, accepted: string[] | null, pinned: string[] | null = null) =>
-    ({ name, label: name, accepted_types: accepted, pinned_products: pinned, assigned: 0, assigned_to: [], from_standard: true, impact: "outage", quorum: 1 }) as never;
+    ({ name, label: name, accepted_types: accepted, pinned_products: pinned, assigned: 0, assigned_to: [], from_standard: true, quorum: 1 }) as never;
   it("keeps the slots a product of this type may fill, an ancestor type included", () => {
     const got = slotsFor([slot("display", ["display"]), slot("any", null), slot("amp", ["amplifier"]), slot("dev", ["device"]), slot("pinned", null, ["other"])], product("edge-55", "display"), types);
     expect(got.map((s) => s.name)).toEqual(["display", "any", "dev"]);
+  });
+  it("leaves out a slot that holds systems: no component fills one", () => {
+    const systemsSlot = { ...(slot("half", []) as object), holds: "systems" } as never;
+    expect(slotsFor([slot("display", ["display"]), systemsSlot], product("edge-55", "display"), types).map((s) => s.name)).toEqual(["display"]);
   });
 });
 

@@ -9,14 +9,14 @@ import { fillOutcome, readingParts } from "./standard_rules";
 // in one shape, owner rows under one envelope (evaluated of total, the cap,
 // truncated), and the console renders that one shape (components/RulePreview).
 // Each kind's answer is read into it here, by a pure function: an event rule's
-// edges over the last day, a system event rule's fills as the systems read
+// transitions over the last day, a system event rule's fills as the systems read
 // now, a calc rule's value on each owner.
 
-// The hue a row or a line reads in: fire and clear an event's edges, write a
+// The hue a row or a line reads in: fire and clear an event's transitions, write a
 // calc's changed value, warn what could not evaluate, quiet nothing happening.
 export type PreviewTone = "fire" | "clear" | "hold" | "write" | "warn" | "quiet";
 
-// A line under an owner: an edge, a series in force, a fill, a note; badge is
+// A line under an owner: a transition, a series in force, a fill, a note; badge is
 // its short verdict and at when it happened, both optional.
 // stacked puts a long text under its badge rather than beside it. family names
 // a note many rows can share: liftShared says those once, under the totals.
@@ -116,15 +116,15 @@ function sustainNote(c: EventPreviewContext): string[] {
 }
 
 // fromEventPreview reads POST /event-rules:preview: each component, what the
-// rule would have done there over the last day, its edges and the series it
+// rule would have done there over the last day, its transitions and the series it
 // would hold in force now.
 export function fromEventPreview(r: PreviewEventRuleOutputBody, c: EventPreviewContext): PreviewAnswer {
   const series = (instance?: string) => (instance ? `${c.reads} ${instance}` : c.reads);
   const owners = (r.owners ?? []).map((o): PreviewOwner => {
-    const edges = o.edges ?? [];
+    const transitions = o.transitions ?? [];
     const inForce = o.in_force ?? [];
-    const fires = edges.filter((e) => e.kind === "fire").length;
-    const clears = edges.length - fires;
+    const fires = transitions.filter((e) => e.kind === "fire").length;
+    const clears = transitions.length - fires;
     let outcome: string;
     if (fires > 0) outcome = [`would have fired ${times(fires)}`, clears > 0 && `cleared ${times(clears)}`, inForce.length > 0 && "in force now"].filter(Boolean).join(", ");
     else if (inForce.length > 0) outcome = "in force since before the window";
@@ -133,7 +133,7 @@ export function fromEventPreview(r: PreviewEventRuleOutputBody, c: EventPreviewC
       ...inForce.map((s): PreviewLine => (s.since
         ? { badge: "in force", tone: "fire", text: series(s.instance), at: s.since }
         : { badge: "in force", tone: "fire", text: `${series(s.instance)}, since before the window` })),
-      ...edges.map((e): PreviewLine => ({ badge: e.kind, tone: e.kind === "fire" ? "fire" : "clear", text: series(e.instance), at: e.at })),
+      ...transitions.map((e): PreviewLine => ({ badge: e.kind, tone: e.kind === "fire" ? "fire" : "clear", text: series(e.instance), at: e.at })),
       ...(o.state_unknown ?? []).map((s): PreviewLine => ({ tone: "quiet", family: "unknown-start", text: `${series(s.instance)} started unknown: no sample in the week before the window, so its first reading set its state and counted no firing` })),
     ];
     return {
@@ -181,7 +181,7 @@ export function fromSystemEventPreview(r: PreviewSystemEventRuleOutputBody, c: {
         badge: fillOutcome(b),
         tone: b.error ? "warn" : b.applies ? VERDICT_TONE[b.would] ?? "quiet" : "quiet",
         stacked: true,
-        text: slots.map((s) => `${s.slot}: ${s.component || "no member in reach"}`).join("; "),
+        text: slots.map((s) => `${s.slot}: ${s.system || s.component || "no member in reach"}`).join("; "),
         ...(parts.length > 0 ? { parts } : {}),
       };
     });

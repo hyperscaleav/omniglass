@@ -76,6 +76,12 @@ type Spec struct {
 	// each a whole key, spelled as the spec's emits spell it, on the metric or
 	// property lane. Consoles read them through ResolveStars.
 	Stars []string `json:"stars,omitempty"`
+	// Provides and Uses are the relationships the component takes part in
+	// (#3624): the types it can be the upstream of, and the types it expects
+	// as a downstream, each held to the relationship type catalog
+	// (relationships.go).
+	Provides []Provide `json:"provides,omitempty"`
+	Uses     []Use     `json:"uses,omitempty"`
 	// Collector says who collects every endpoint attached through this driver
 	// (#3555): outpost (the default, which follows the outpost settings) or
 	// server. Declare server only for the rare driver whose endpoint talks to
@@ -1139,6 +1145,9 @@ func (s *Spec) Validate(cat Catalog) error {
 		}
 	}
 	if err := s.validateStars(cat); err != nil {
+		return err
+	}
+	if err := s.validateRelationships(cat); err != nil {
 		return err
 	}
 	if err := s.validateSNMPCommunity(); err != nil {

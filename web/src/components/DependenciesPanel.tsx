@@ -245,6 +245,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
     <Show when={shown()}>
       <section data-testid="leaf-dependencies" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
         <Eyebrow
+          class="flex-wrap gap-y-2"
           label="Dependencies"
           hint="What this component needs and what needs it, apart from where it sits. A power edge is fed from an outlet of the upstream, a host edge is hosted by it, a path edge is reached through it, and a signal edge needs what it sends (media, audio or control). When an upstream goes down it holds the components reached through it, and its outage explains the alarms of everything that depends on it."
           right={

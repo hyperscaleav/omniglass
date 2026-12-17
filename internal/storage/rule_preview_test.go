@@ -13,7 +13,7 @@ import (
 
 // TestPreviewEventRule proves a candidate rule's preview (#959): judged over
 // each selected series' samples (the newest before the window, then every
-// one in the last 24h, in order, sustains ignored), it reports the edges it
+// one in the last 24h, in order, sustains ignored), it reports the transitions it
 // would have written and the series in force now, and writes nothing.
 func TestPreviewEventRule(t *testing.T) {
 	// Serial: it lowers a package-level preview cap (a Set*Cap hook), which
@@ -36,7 +36,7 @@ func TestPreviewEventRule(t *testing.T) {
 		}
 	}
 	// pv-1 tcp: down before the window (in force at its start), down again
-	// (no edge), up (clear), down (fire), degraded (holds: still in force).
+	// (no transition), up (clear), down (fire), degraded (holds: still in force).
 	put("pv-1", "tcp", "down", at(30))
 	put("pv-1", "tcp", "down", at(3))
 	put("pv-1", "tcp", "up", at(2))
@@ -44,7 +44,7 @@ func TestPreviewEventRule(t *testing.T) {
 	put("pv-1", "tcp", "degraded", at(0.5))
 	// pv-1 icmp: up throughout, nothing.
 	put("pv-1", "icmp", "up", at(5))
-	// pv-2 tcp: down only before the window: in force now, no edge.
+	// pv-2 tcp: down only before the window: in force now, no transition.
 	put("pv-2", "tcp", "down", at(40))
 
 	counts := func() map[string]int {
@@ -65,17 +65,17 @@ func TestPreviewEventRule(t *testing.T) {
 	if p.Truncated || p.RowCap != storage.RulePreviewRowCap || p.Window != storage.RulePreviewWindow || !p.SustainsIgnored {
 		t.Fatalf("preview bounds %+v", p)
 	}
-	type edge struct{ comp, inst, kind string }
-	var edges []edge
-	for _, e := range p.Edges {
-		edges = append(edges, edge{e.ComponentName, e.Instance, e.Kind})
+	type transition struct{ comp, inst, kind string }
+	var transitions []transition
+	for _, e := range p.Transitions {
+		transitions = append(transitions, transition{e.ComponentName, e.Instance, e.Kind})
 	}
-	want := []edge{{"pv-1", "tcp", "clear"}, {"pv-1", "tcp", "fire"}}
-	if len(edges) != len(want) || edges[0] != want[0] || edges[1] != want[1] {
-		t.Fatalf("edges %+v, want %+v", edges, want)
+	want := []transition{{"pv-1", "tcp", "clear"}, {"pv-1", "tcp", "fire"}}
+	if len(transitions) != len(want) || transitions[0] != want[0] || transitions[1] != want[1] {
+		t.Fatalf("transitions %+v, want %+v", transitions, want)
 	}
-	if d := p.Edges[1].At.Sub(at(1)); d < -time.Second || d > time.Second {
-		t.Errorf("the fire edge at %v, want the 1h-ago sample", p.Edges[1].At)
+	if d := p.Transitions[1].At.Sub(at(1)); d < -time.Second || d > time.Second {
+		t.Errorf("the fire transition at %v, want the 1h-ago sample", p.Transitions[1].At)
 	}
 	inForce := map[string]*time.Time{}
 	for _, s := range p.InForce {
@@ -94,7 +94,7 @@ func TestPreviewEventRule(t *testing.T) {
 	// A point leaves the rest out; none watches every component (#3329).
 	only, err := f.gw.PreviewEventRule(ctx, storage.RulePreviewSpec{SampleKey: "endpoint-reachable", Fire: criteria("eq", "down"),
 		Component: "pv-2"}, f.all)
-	if err != nil || len(only.Edges) != 0 || len(only.InForce) != 1 || only.InForce[0].ComponentName != "pv-2" {
+	if err != nil || len(only.Transitions) != 0 || len(only.InForce) != 1 || only.InForce[0].ComponentName != "pv-2" {
 		t.Fatalf("pv-2 only: %+v (%v)", only, err)
 	}
 

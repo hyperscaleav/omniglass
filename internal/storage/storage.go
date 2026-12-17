@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/egress"
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -334,6 +335,7 @@ type Gateway interface {
 	// that location's own, so the placement resolves within the scope that says
 	// whether this caller may READ it (#700). read is the caller's system:read,
 	// which decides only which refusal a parent outside create is owed (#1964).
+	// CreateSystem and UpdateSystem honor WithDryRun.
 	CreateSystem(ctx context.Context, actorID string, spec SystemSpec, read, create, locationRead scope.Set) (*System, error)
 	UpdateSystem(ctx context.Context, actorID, name string, patch SystemPatch, read, action scope.Set) (*System, error)
 	// RenameSystem moves the system's name, scoped exactly as the update is. Its
@@ -497,6 +499,7 @@ type Gateway interface {
 	ListProductsDeclaring(ctx context.Context, lane, name string) ([]Product, error)
 	GetProduct(ctx context.Context, id string) (*Product, error)
 	CreateProduct(ctx context.Context, actorID string, m Product) (*Product, error)
+	// UpdateProduct honors WithDryRun.
 	UpdateProduct(ctx context.Context, actorID, id string, patch ProductPatch) (*Product, error)
 	DeleteProduct(ctx context.Context, actorID, id string) error
 
@@ -516,6 +519,7 @@ type Gateway interface {
 	// and then checked exactly as a uuid is.
 	ListEndpoints(ctx context.Context, read scope.Set) ([]Endpoint, error)
 	GetEndpoint(ctx context.Context, ref string, read scope.Set) (*Endpoint, error)
+	// CreateEndpoint honors WithDryRun.
 	CreateEndpoint(ctx context.Context, actorID string, spec EndpointSpec, create scope.Set) (*Endpoint, error)
 	UpdateEndpoint(ctx context.Context, actorID, ref string, patch EndpointPatch, read, action scope.Set) (*Endpoint, error)
 	// RetryEndpoint is an operator's retry of the endpoint's held session
@@ -655,6 +659,9 @@ type Gateway interface {
 	EventRuleState(ctx context.Context, name string, visible scope.Set) (*EventRuleLive, error)
 	// UpsertEventRule installs an official rule from the boot seed.
 	UpsertEventRule(ctx context.Context, spec EventRuleSpec) error
+	// UpsertOfficialSystemEventRules installs the official system event
+	// rules from the boot seed and binds each at the platform (#3656).
+	UpsertOfficialSystemEventRules(ctx context.Context, specs []SystemEventRuleSpec) error
 	// SweepEventRules acts on every rule streak held for its sustain at now.
 	SweepEventRules(ctx context.Context, now time.Time) error
 	// ReconcileEventRules re-judges the newest sample of every series that
@@ -804,6 +811,16 @@ type Gateway interface {
 	// on each conduit against that conduit's bindings, every conduit in one
 	// read (#1282, #1582), in system mode.
 	ResolveIdentityBindings(ctx context.Context, ids map[string][]IdentityKey) (map[string]*IdentityResolution, error)
+	// Relationships (#3632, Epic #3624): the relationship type catalog the
+	// boot seed reconciles and the API lists, and the relationships made,
+	// listed, ended and purged. Phase 0 builds the observation type.
+	ReconcileRelationshipTypes(ctx context.Context, types []relationship.Type) error
+	ListRelationshipTypes(ctx context.Context) ([]relationship.Type, error)
+	CreateRelationship(ctx context.Context, actorID string, spec RelationshipSpec, sc RelationshipScopes) (*Relationship, error)
+	ListRelationships(ctx context.Context, f RelationshipFilter, sc RelationshipScopes) (*RelationshipList, error)
+	ListSystemRelationships(ctx context.Context, system string, sc RelationshipScopes) (*RelationshipList, error)
+	EndRelationship(ctx context.Context, actorID, id string, sc RelationshipScopes) error
+	PurgeRelationship(ctx context.Context, actorID, id string, sc RelationshipScopes) error
 	// ComponentHealth is one component's own verdict, by its id, from its
 	// active alarms: what a component's view reads without the fleet (#934).
 	ComponentHealth(ctx context.Context, componentID string) (string, error)
@@ -819,7 +836,7 @@ type Gateway interface {
 	// ListSystemAlarms is the members' alarms in one read (#940): active ones
 	// whatever their age and those cleared inside the window, or those raised
 	// during an explicit range (#2425), newest first, capped.
-	ListSystemAlarms(ctx context.Context, systemID string, rng AlarmRange, limit int, compRead scope.Set) ([]Alarm, error)
+	ListSystemAlarms(ctx context.Context, systemID string, rng AlarmRange, limit int, compRead, sysRead scope.Set) ([]Alarm, error)
 	// ListFleetAlarms is the active alarms across every component in read, the
 	// Gateway injecting the scope (#2025): worst severity first, then newest,
 	// capped at limit. Unacknowledged narrows it to the queue nobody has worked;
@@ -939,10 +956,11 @@ type Gateway interface {
 	WithSimAddressLock(ctx context.Context, fn func() error) error
 	// CreateSimSystem creates a simulated system whole (the system, its
 	// components, their endpoints and slot assignments) in one transaction.
+	// It honors WithDryRun, as CreatePlan does.
 	CreateSimSystem(ctx context.Context, actorID string, spec SimSystemSpec, sc SimSystemScopes) (*SimSystem, error)
 	// CreatePlan lands a planned set of places, systems and components whole,
 	// in one transaction, each piece the ordinary create in the caller's
-	// scope with its own audit row (#827).
+	// scope with its own audit row (#827). It honors WithDryRun.
 	CreatePlan(ctx context.Context, actorID string, plan Plan, sc PlanScopes) (*Planned, error)
 	// BatchCreatePlannedSystems lands planned systems (each with the
 	// components of its slots) in order, in one transaction (#3289).
@@ -950,7 +968,8 @@ type Gateway interface {
 	// BatchCreateLocations, BatchCreateSystems and BatchCreateComponents run
 	// the single create for each row, in order, in one transaction (#2368): a
 	// refused row refuses the batch as a BatchError naming it, and
-	// validateOnly rolls the transaction back.
+	// validateOnly rolls the transaction back, as WithDryRun does for them
+	// and for BatchCreatePlannedSystems.
 	BatchCreateLocations(ctx context.Context, actorID string, specs []LocationSpec, read, create scope.Set, validateOnly bool) ([]*Location, error)
 	BatchCreateSystems(ctx context.Context, actorID string, specs []SystemSpec, read, create, locationRead scope.Set, validateOnly bool) ([]*System, error)
 	BatchCreateComponents(ctx context.Context, actorID string, specs []ComponentSpec, read, create, locationRead, systemRead, systemUpdate scope.Set, validateOnly bool) ([]*Component, error)
@@ -1152,10 +1171,10 @@ type Gateway interface {
 	// platform components, written by the process (#1625).
 	RecordPlatformMetrics(ctx context.Context, rows []PlatformMetric) error
 	// LandSeededHealth and LandSeededAlarms land a throwaway lab's seeded
-	// past (#2727): health edges and alarms raised and cleared at past times,
+	// past (#2727): health transitions and alarms raised and cleared at past times,
 	// labelled with the seed's source, each its own sentinel (a second landing
 	// writes nothing). A lab's only; the lab plan refuses them outside one.
-	LandSeededHealth(ctx context.Context, source string, edges []SeededHealthEdge) (int, error)
+	LandSeededHealth(ctx context.Context, source string, transitions []SeededHealthTransition) (int, error)
 	LandSeededAlarms(ctx context.Context, source string, alarms []SeededAlarm) (int, error)
 	// OutpostCheckins reads every claimed outpost's platform component and the time
 	// it last spoke, the check-in age's input (#1625).
@@ -1285,11 +1304,16 @@ type Gateway interface {
 	AssignSlotWith(ctx context.Context, actorID, systemName, slotName, componentName string, opts AssignOptions, read, action, componentRead, componentAction scope.Set) error
 	// SetSlotOverride sets or withdraws (nil) a system's override of a
 	// slot's expected input (#3206).
-	SetSlotOverride(ctx context.Context, actorID, systemName, slotName string, expectedInput *string, read, action scope.Set) error
+	SetSlotOverride(ctx context.Context, actorID, systemName, slotName string, ov SlotOverrideSpec, read, action scope.Set) error
 	// SetAssignmentRoute sets or clears ("") an assignment's route instance
 	// (#3206).
 	SetAssignmentRoute(ctx context.Context, actorID, systemName, slotName, componentName, route string, read, action, componentRead, componentAction scope.Set) error
 	UnassignSlot(ctx context.Context, actorID, systemName, slotName, componentName string, read, action, componentRead, componentAction scope.Set) error
+	// AssignChildSystem puts a system's own child in a slot of it that
+	// holds systems (#3657); UnassignChildSystem takes it out. Both systems
+	// resolve in read and must be inside action; audited.
+	AssignChildSystem(ctx context.Context, actorID, systemName, slotName, childName string, read, action scope.Set) error
+	UnassignChildSystem(ctx context.Context, actorID, systemName, slotName, childName string, read, action scope.Set) error
 	// SwapPositions exchanges two occupants' positions within a slot: an
 	// ordering change only, so it takes no read counterpart of its own
 	// (EffectiveSlots already reports the ordered result).
@@ -1315,8 +1339,8 @@ type Gateway interface {
 
 	// The health tier. An alarm impairs its component wholesale (#626); the
 	// rollup turns each occupant's own verdict into a system and location verdict
-	// and RECORDS every change as a transition, so the history is edges and only
-	// edges. The recompute itself is not on this interface: it runs inside the
+	// and RECORDS every change as a transition, so the history is transitions and only
+	// transitions. The recompute itself is not on this interface: it runs inside the
 	// transaction of the write that triggered it, never as a call of its own.
 	RaiseAlarm(ctx context.Context, actorID, componentName string, spec AlarmSpec) (*Alarm, error)
 	ClearAlarm(ctx context.Context, actorID, componentName, alarmID string) error
@@ -1581,6 +1605,16 @@ type Gateway interface {
 
 // PG is the Postgres-backed Gateway implementation over a pgx connection pool.
 type PG struct {
+	// healthSwitched is set once this gateway has seen every system's health
+	// come from its alarms (healthSwitchDone, #3656); it never goes back.
+	healthSwitched atomic.Bool
+	// switchFailAfterRecompute, set only by a test, fails the flip after
+	// its recompute and before its commit.
+	switchFailAfterRecompute error
+	// slotOverrideRead, set only by a test, runs after a slot override write
+	// reads the row it will replace.
+	slotOverrideRead func()
+
 	// placementHook, when set, is called by a placement write's secret guard
 	// after its snapshots are read and before it commits. Only tests set it.
 	placementHook func()
@@ -1664,14 +1698,17 @@ type PG struct {
 	// they hold in memory (eval_moves.go, #3340).
 	evalWatch evalWatch
 	// standardWatermark is how far the reconcile has read the property lane
-	// (#3207): a mark lost to a crash is caught on the next tick.
-	// standardReconciled is whether it has read once (a fresh process starts
-	// from the newest row less a margin).
-	standardWatermark  atomic.Int64
-	standardReconciled atomic.Bool
-	// standardNoted is the property rows the landings noted since the
-	// reconcile last read, which it passes over (#3535).
+	// (#3207): every row at or below it that will ever commit has been read,
+	// so a mark lost to a crash is caught on the next tick. A fresh process
+	// starts from the newest row less a margin.
+	standardWatermark atomic.Int64
+	// standardNoted is the property rows the landings noted, and the rows
+	// the reconcile read, above the watermark, which it passes over (#3535).
 	standardNoted notedRows
+	// standardHorizon is the reconcile passes whose newest id the watermark
+	// cannot move to yet: a transaction that may own a row below it is still
+	// running (#3650).
+	standardHorizon reconcileHorizon
 	// dropStandardMarks is a test's injected loss of in-memory marks.
 	dropStandardMarks atomic.Bool
 	// reconcileReads counts the reconcile's reads of property rows, and
@@ -1685,6 +1722,15 @@ type PG struct {
 	// evaluation takes its rules' locks (lockSystemRulesShared): round counts
 	// from 1.
 	ruleLockRoundHook func(systemID string, round int)
+	// bindingWriteHook is a test seam on a system event rule binding's
+	// write, once it holds its rule (lockRuleForBindingWrite): an error
+	// fails the write.
+	bindingWriteHook func(ruleID string) error
+	// wideBindingWrites is a test seam: a binding write on a rule bound at
+	// the platform takes the rule's evaluating lock exclusive, as every
+	// binding write did before #3655, so a test can see that lock hold up
+	// other systems' rule rounds.
+	wideBindingWrites bool
 	// batchHook is a test seam on the pipeline's batches: it is called as a
 	// series batch ("series") and a calc batch ("calc") begins, and an error
 	// fails the batch (eval_fallback_forget_export_test.go).
@@ -1806,6 +1852,7 @@ func NewPG(ctx context.Context, dsn string, opts ...Option) (*PG, error) {
 	p.settings = settings.NewService(p.settingsFile, p.settingsEnv, func(ctx context.Context, scope string) (settings.Doc, map[string][]string, error) {
 		return p.settingLevel(ctx, p.pool, scope)
 	})
+	p.learnHealthSwitch(ctx)
 	return p, nil
 }
 

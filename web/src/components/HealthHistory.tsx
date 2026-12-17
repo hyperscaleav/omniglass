@@ -5,14 +5,14 @@ import { fmtTime, rel } from "../lib/format";
 import { durationText, share, spans, withCarriedIn, type Span } from "../lib/timeline";
 import type { HealthTransition } from "../lib/health";
 
-// HealthHistory renders the recorded EDGES: the moments this system or location
+// HealthHistory renders the recorded transitions: the moments this system or location
 // changed health, and how long each state held.
 //
 // This is the durable requirement behind the whole health design. A live badge
 // answers "is it broken now", which an operator can also get by walking into the
 // room. The question a console has to answer weeks later is "when exactly did this
-// go unhealthy, and for how long", and only a recorded edge can answer it: a sample
-// says what a poller happened to see, an edge says what actually changed and when.
+// go unhealthy, and for how long", and only a recorded transition can answer it: a sample
+// says what a poller happened to see, a transition says what actually changed and when.
 // So the strip is drawn from transitions, never from samples, and each stretch is
 // labelled with its real duration rather than a bucket.
 //
@@ -55,7 +55,7 @@ export default function HealthHistory(props: {
   now?: number;
   // The window's start and the health in force then (the read's carried_in,
   // #2741): the bar opens at the start, so it covers the same window as the
-  // Uptime beside it. With nothing carried in it opens at the first edge.
+  // Uptime beside it. With nothing carried in it opens at the first transition.
   from?: number;
   carriedIn?: string | null;
   // What the bar's right end is called: "now" unless the window ended before
@@ -70,9 +70,9 @@ export default function HealthHistory(props: {
   // unrelated re-render.
   const pinned = Date.now();
   const now = () => props.now ?? pinned;
-  const edges = () => props.transitions ?? [];
+  const transitions = () => props.transitions ?? [];
   const list = createMemo<Span<string>[]>(() =>
-    spans(withCarriedIn(edges().map((t) => ({ ts: t.ts, value: t.health })), props.carriedIn, props.from), props.health ?? null, now()),
+    spans(withCarriedIn(transitions().map((t) => ({ ts: t.ts, value: t.health })), props.carriedIn, props.from), props.health ?? null, now()),
   );
   // Newest first for the reading order: what it is now, then what it was before.
   const rows = createMemo(() => [...list()].reverse());
@@ -97,7 +97,7 @@ export default function HealthHistory(props: {
           away on the label. */}
       <Eyebrow
         label="History"
-        hint={`One entry per change, never a sample: ${props.window ?? "the recorded edges over the last 30 days"}. This is what answers "when exactly did it go unhealthy", read back weeks later.`}
+        hint={`One entry per transition, never a sample: ${props.window ?? "the recorded transitions over the last 30 days"}. This is what answers "when exactly did it go unhealthy", read back weeks later.`}
         right={<Show when={!props.compact}><span data-testid="history-window" class="shrink-0 text-[10.5px] text-faint">{windowName()}</span></Show>}
       />
 
@@ -113,7 +113,7 @@ export default function HealthHistory(props: {
 
       <Show when={!props.compact}>
       <Show
-        when={edges().length}
+        when={transitions().length}
         fallback={
           <p class="rounded-box border border-dashed border-base-300 px-3 py-3 text-center text-[12px] text-faint">
             No change recorded in this window. Nothing has moved since before it began.

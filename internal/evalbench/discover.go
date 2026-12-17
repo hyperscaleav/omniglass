@@ -51,6 +51,10 @@ type Fleet struct {
 	// RuleClasses is each rule's window class by rule id (ClassifyWindow), for
 	// the cost of an evaluation by class.
 	RuleClasses map[string]string
+	// Sustains are each event rule's fire and clear sustains in seconds, by
+	// rule id, a binding's override where it is longer: an outcome's
+	// lateness is its latency less its sustain.
+	Sustains map[string][2]float64
 }
 
 // Unit is one thing the script moves. Levels is how many values its series
@@ -146,6 +150,9 @@ func discover(ctx context.Context, conn *pgx.Conn) (*Fleet, error) {
 	}
 	var err error
 	if f.RuleClasses, err = readRuleClasses(ctx, conn); err != nil {
+		return nil, err
+	}
+	if f.Sustains, err = readSustains(ctx, conn); err != nil {
 		return nil, err
 	}
 	sort.Slice(f.Undriven, func(i, j int) bool { return f.Undriven[i].What < f.Undriven[j].What })
@@ -418,7 +425,7 @@ func discoverSystemPictures(ctx context.Context, conn *pgx.Conn, f *Fleet) error
 	rows, err := conn.Query(ctx, `select s.id::text, s.name, r.id::text, r.name, rd.slot_name, rd.key,
 			a.component_id::text, coalesce(sl.expected_input, '')
 		from system s
-		join system_event_rule_binding b on (b.system_id = s.id or b.standard_id = s.standard_id) and coalesce(b.enabled, true)
+		join system_event_rule_binding b on (b.platform or b.system_id = s.id or b.standard_id = s.standard_id) and coalesce(b.enabled, true)
 		join system_event_rule r on r.id = b.rule_id and r.enabled
 		join system_event_rule_read rd on rd.rule_id = r.id and (rd.binding_id is null or rd.binding_id = b.id)
 		left join system_slot sl on sl.name = rd.slot_name and (sl.system_id = s.id or (sl.system_id is null and sl.standard_id = s.standard_id))
@@ -608,4 +615,33 @@ func discoverSystemCalc(ctx context.Context, conn *pgx.Conn, f *Fleet) error {
 	}
 	f.BoundOwners[storage.EvalSystemCalc] = len(systems)
 	return nil
+}
+
+// readSustains are every event rule's fire and clear sustains, by rule id,
+// each the longest of the rule's own and its bindings' overrides.
+func readSustains(ctx context.Context, conn *pgx.Conn) (map[string][2]float64, error) {
+	out := map[string][2]float64{}
+	for _, tier := range []string{"component", "system"} {
+		rows, err := conn.Query(ctx, `select r.id::text,
+				greatest(extract(epoch from r.fire_sustain), coalesce(max(extract(epoch from b.fire_sustain)), 0))::float8,
+				greatest(extract(epoch from r.clear_sustain), coalesce(max(extract(epoch from b.clear_sustain)), 0))::float8
+			from `+tier+`_event_rule r left join `+tier+`_event_rule_binding b on b.rule_id = r.id group by r.id`)
+		if err != nil {
+			return nil, fmt.Errorf("evalbench: read the %s event rules' sustains: %w", tier, err)
+		}
+		for rows.Next() {
+			var id string
+			var fire, clear float64
+			if err := rows.Scan(&id, &fire, &clear); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out[id] = [2]float64{fire, clear}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }

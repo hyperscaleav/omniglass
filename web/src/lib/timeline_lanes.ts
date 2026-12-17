@@ -4,7 +4,7 @@
 // that know how long they were raised, property changes become value bands,
 // events, log lines and commands become markers (clustered where they crowd),
 // and a metric becomes a line. No DOM, no clock of its own: every function
-// takes the range and the instant it calls now, so each edge case unit-tests.
+// takes the range and the instant it calls now, so each transition case unit-tests.
 //
 // Spans are always clipped to [from, to] and to now: a stretch nobody has lived
 // through yet is never drawn. What a span says about itself (an alarm's
@@ -61,10 +61,10 @@ function stretches(changes: { t: number; value: string }[], carried: string | nu
   return out;
 }
 
-// healthSpans turns recorded health edges into verdict spans over the range.
+// healthSpans turns recorded health transitions into verdict spans over the range.
 // carriedIn is the verdict in force when the range opens (the health read's
-// carried_in). Without it the stretch before the first edge is unknown and left
-// undrawn, except that a range reaching now with no edge at all is the current
+// carried_in). Without it the stretch before the first transition is unknown and left
+// undrawn, except that a range reaching now with no transition at all is the current
 // verdict, held: nothing changed, so what it is now is what it was.
 export function healthSpans(
   transitions: readonly { ts: string; health: string }[],

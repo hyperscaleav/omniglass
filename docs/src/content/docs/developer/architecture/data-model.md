@@ -82,6 +82,7 @@ identity: {
   system_slot_assignment: {
     shape: sql_table
     id: uuid {constraint: primary_key}
+    child_system_id: uuid {constraint: foreign_key}
     component_id: uuid {constraint: foreign_key}
     slot_id: uuid {constraint: foreign_key}
     system_id: uuid {constraint: foreign_key}
@@ -95,6 +96,11 @@ identity: {
     shape: sql_table
     product_id: uuid {constraint: primary_key}
     slot_id: uuid {constraint: primary_key}
+  }
+  system_slot_standard: {
+    shape: sql_table
+    slot_id: uuid {constraint: primary_key}
+    standard_id: uuid {constraint: primary_key}
   }
   system_slot_type: {
     shape: sql_table
@@ -288,10 +294,14 @@ telemetry: {
     system_event_rule_id: uuid {constraint: foreign_key}
     system_id: uuid {constraint: foreign_key}
   }
+  alarm_root_recheck_due: {
+    shape: sql_table
+  }
   alarm_slot: {
     shape: sql_table
-    alarm_id: uuid {constraint: primary_key}
-    slot_name: text {constraint: primary_key}
+    id: uuid {constraint: primary_key}
+    alarm_id: uuid {constraint: foreign_key}
+    child_system_id: uuid {constraint: foreign_key}
     component_id: uuid {constraint: foreign_key}
   }
   alarm_snooze: {
@@ -629,8 +639,13 @@ telemetry: {
     standard_id: uuid {constraint: foreign_key}
     system_id: uuid {constraint: foreign_key}
   }
+  system_event_rule_change: {
+    shape: sql_table
+    system_id: uuid {constraint: primary_key}
+  }
   system_event_rule_due: {
     shape: sql_table
+    mark_id: bigint {constraint: primary_key}
     system_id: uuid {constraint: primary_key}
   }
   system_event_rule_firing: {
@@ -654,6 +669,10 @@ telemetry: {
     shape: sql_table
     binding_id: uuid {constraint: foreign_key}
     rule_id: uuid {constraint: foreign_key}
+  }
+  system_health_switch: {
+    shape: sql_table
+    id: boolean {constraint: primary_key}
   }
   telemetry_receipt: {
     shape: sql_table
@@ -679,6 +698,18 @@ collection: {
   lease: {
     shape: sql_table
     name: text {constraint: primary_key}
+  }
+  observation_relationship: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    downstream_component_id: uuid {constraint: foreign_key}
+    downstream_system_id: uuid {constraint: foreign_key}
+    key_id: uuid {constraint: foreign_key}
+    upstream_component_id: uuid {constraint: foreign_key}
+  }
+  observation_relationship_live: {
+    shape: sql_table
+    relationship_id: uuid {constraint: primary_key}
   }
   outpost: {
     shape: sql_table
@@ -714,6 +745,14 @@ collection: {
     location_id: uuid {constraint: foreign_key}
     outpost_id: uuid {constraint: foreign_key}
     system_id: uuid {constraint: foreign_key}
+  }
+  relationship_history: {
+    shape: sql_table
+    id: bigint {constraint: primary_key}
+  }
+  relationship_type: {
+    shape: sql_table
+    name: text {constraint: primary_key}
   }
   sim_impairment: {
     shape: sql_table
@@ -884,6 +923,11 @@ collection.identity_binding.component_id -> fleet.component.id
 collection.identity_binding.conduit_id -> fleet.component.id
 collection.identity_binding.property_type_id -> telemetry.property_type.id
 collection.identity_binding.system_id -> fleet.system.id
+collection.observation_relationship.downstream_component_id -> fleet.component.id
+collection.observation_relationship.downstream_system_id -> fleet.system.id
+collection.observation_relationship.key_id -> telemetry.property_type.id
+collection.observation_relationship.upstream_component_id -> fleet.component.id
+collection.observation_relationship_live.relationship_id -> collection.observation_relationship.id
 collection.outpost.location_id -> fleet.location.id
 collection.outpost.platform_component_id -> fleet.component.id
 collection.outpost.user_id -> identity.users.id
@@ -967,6 +1011,7 @@ identity.system_slot.owner_kind -> identity.choice_alternate.owner_kind
 identity.system_slot.owner_ref -> identity.choice_alternate.owner_ref
 identity.system_slot.standard_id -> catalog.standard.id
 identity.system_slot.system_id -> fleet.system.id
+identity.system_slot_assignment.child_system_id -> fleet.system.id
 identity.system_slot_assignment.component_id -> fleet.component.id
 identity.system_slot_assignment.slot_id -> identity.system_slot.id
 identity.system_slot_assignment.system_id -> fleet.system.id
@@ -974,6 +1019,8 @@ identity.system_slot_override.slot_id -> identity.system_slot.id
 identity.system_slot_override.system_id -> fleet.system.id
 identity.system_slot_product.product_id -> catalog.product.id
 identity.system_slot_product.slot_id -> identity.system_slot.id
+identity.system_slot_standard.slot_id -> identity.system_slot.id
+identity.system_slot_standard.standard_id -> catalog.standard.id
 identity.system_slot_type.component_type_id -> catalog.component_type.id
 identity.system_slot_type.slot_id -> identity.system_slot.id
 identity.user_grant.group_id -> identity.user_group.id
@@ -996,6 +1043,7 @@ telemetry.alarm.severity -> telemetry.severity_level.name
 telemetry.alarm.system_event_rule_id -> telemetry.system_event_rule.id
 telemetry.alarm.system_id -> fleet.system.id
 telemetry.alarm_slot.alarm_id -> telemetry.alarm.id
+telemetry.alarm_slot.child_system_id -> fleet.system.id
 telemetry.alarm_slot.component_id -> fleet.component.id
 telemetry.alarm_snooze.component_id -> fleet.component.id
 telemetry.alarm_snooze.snoozed_by -> identity.users.id
@@ -1115,6 +1163,7 @@ telemetry.system_event_rule_binding.rule_id -> telemetry.system_event_rule.id
 telemetry.system_event_rule_binding.severity -> telemetry.severity_level.name
 telemetry.system_event_rule_binding.standard_id -> catalog.standard.id
 telemetry.system_event_rule_binding.system_id -> fleet.system.id
+telemetry.system_event_rule_change.system_id -> fleet.system.id
 telemetry.system_event_rule_due.system_id -> fleet.system.id
 telemetry.system_event_rule_firing.rule_id -> telemetry.system_event_rule.id
 telemetry.system_event_rule_firing.system_id -> fleet.system.id

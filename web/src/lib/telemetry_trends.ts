@@ -79,15 +79,24 @@ export async function telemetryTrends(id: string, metrics: readonly string[], pr
   return foldTrends(res.data?.results ?? [], w, now);
 }
 
+// A key's own value (instance "") is read as the Timeline reads it: its
+// owner-level series when that holds samples, else the key's one series that
+// does, else the first (#3574). An owner-level series with nothing in the
+// range never hides the series that has it.
+function ownSeries<T>(own: T | undefined, all: T[], held: (x: T) => boolean): T | undefined {
+  if (own && held(own)) return own;
+  return all.find(held) ?? own ?? all[0];
+}
+
 // metricTrend is a value's series: its own instance's, else, for a key's
 // own value (instance ""), the key's one series with data, as the metric
 // reads pick it (the owner-level series is named by its endpoint).
 export function metricTrend(t: TelemetryTrends | undefined, key: string, instance: string): ChartBucket[] | undefined {
   if (!t) return undefined;
   const exact = t.metrics[seriesId(key, instance)];
-  if (exact || instance) return exact;
+  if (instance) return exact;
   const all = Object.entries(t.metrics).filter(([k]) => k.startsWith(`${key}\u0000`)).map(([, v]) => v);
-  return all.find((b) => b.some((x) => x.count > 0)) ?? all[0];
+  return ownSeries(exact, all, (b) => b.some((x) => x.count > 0));
 }
 
 // propertyTrend is a value's stretches, the same way: a probe's result is
@@ -95,8 +104,9 @@ export function metricTrend(t: TelemetryTrends | undefined, key: string, instanc
 export function propertyTrend(t: TelemetryTrends | undefined, key: string, instance: string): ValueSpan[] | undefined {
   if (!t) return undefined;
   const exact = t.properties[seriesId(key, instance)];
-  if (exact || instance) return exact;
-  return Object.entries(t.properties).find(([k]) => k.startsWith(`${key}\u0000`))?.[1];
+  if (instance) return exact;
+  const all = Object.entries(t.properties).filter(([k]) => k.startsWith(`${key}\u0000`)).map(([, v]) => v);
+  return ownSeries(exact, all, (s) => s.length > 0);
 }
 
 // trendKeys is what the list's trend read asks for: every metric key and

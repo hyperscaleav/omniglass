@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -520,9 +521,11 @@ func checkDigestRows(t *testing.T, ctx context.Context, conn *pgx.Conn) {
 					t.Errorf("%s holds the windowed rule %q, which is costed, not asserted", sec.name, line)
 				}
 			case "deliveries":
-				if f[4] == "sent" || f[4] == "suppressed" {
+				if f[6] == "sent" || f[6] == "suppressed" {
 					t.Errorf("deliveries holds %q, want sent and suppressed hashed as settled", line)
 				}
+			case "untold":
+				t.Errorf("untold holds %q, want none from a correct run", line)
 			}
 		}
 	}
@@ -649,11 +652,36 @@ func TestCapacityStepsGrowTheFleet(t *testing.T) {
 			st.DBMsPerS["calc_tick"] <= 0 || st.EvaluatorMillicores <= 0 || st.EvalsPerS <= 0 || st.Verdict == "" || len(st.Queues) != 2 {
 			t.Errorf("step %d: %+v, want every figure", i, st)
 		}
-		// The verdict is the rule over the step's own figures.
-		held, _ := stepHeld([]phaseLag{{"calc_tick", ms(st.CalcTickLag.P99Ms), time.Second}, {"sweep", ms(st.SweepLag.P99Ms), time.Second},
-			{"ingest", ms(st.IngestStartLag.P99Ms), time.Second}}, st.Aborted, st.Burst)
-		if held != st.Held {
-			t.Errorf("step %d held %v, but its p99s say %v", i, st.Held, held)
+		// The verdict is the rule over the step's own backlogs and lateness
+		// (#3454), each read on every step.
+		held, _ := stepVerdict(factsOf(st))
+		if held != st.Held || len(st.Backlogs) != len(backlogQueues) || len(st.Lateness) != 4 || st.TickBusyShare <= 0 || st.SweepBusyShare <= 0 {
+			t.Errorf("step %d held %v, its own figures say %v; backlogs %+v, lateness %+v, busy %.3f/%.3f", i, st.Held, held, st.Backlogs, st.Lateness, st.TickBusyShare, st.SweepBusyShare)
+		}
+		// Each phase of the tick and the sweep report what they did: the
+		// owners they visited, their statements and database time, their
+		// commits and the time those took (pipeline.go).
+		phases := map[string]PipelinePhase{}
+		for _, p := range st.PipelinePhases {
+			phases[p.Phase] = p
+		}
+		for _, name := range pipePhases {
+			p, ok := phases[name]
+			if !ok || p.Passes == 0 || p.WallMs <= 0 || p.Statements <= 0 || p.DBMs <= 0 {
+				t.Errorf("step %d phase %s = %+v, want passes, wall time, statements and database time", i, name, p)
+			}
+		}
+		var visits, commits int64
+		var commitMs float64
+		for _, p := range st.PipelinePhases {
+			for _, n := range p.Visited {
+				visits += n
+			}
+			commits += p.Commits
+			commitMs += p.CommitMs
+		}
+		if visits <= 0 || commits <= 0 || commitMs <= 0 || commitMs > st.PipelinePhases[0].DBMs+st.PipelinePhases[1].DBMs+st.PipelinePhases[2].DBMs+st.PipelinePhases[3].DBMs {
+			t.Errorf("step %d: %d visits, %d commits in %.1f ms; want each counted, the commit time inside the database time", i, visits, commits, commitMs)
 		}
 		conn, err := pgx.Connect(ctx, strings.Replace(db.dsn, "/evalbench?", "/"+fleetDBFor(size)+"?", 1))
 		if err != nil {
@@ -678,11 +706,13 @@ func TestCapacityStepsGrowTheFleet(t *testing.T) {
 	}
 }
 
-// TestCapacityStopsAtTheFirstStepThatLags holds a sweep back on purpose (the
-// reference, whose sweep takes two seconds against a one second tick): the
-// first step does not hold, nothing held, the bottleneck is the sweep at that
-// size, and the run does not go on to the next size.
-func TestCapacityStopsAtTheFirstStepThatLags(t *testing.T) {
+// TestCapacityGoesOnPastALateStep holds a sweep back on purpose (the
+// reference, whose sweep takes two and a half seconds against a one second
+// tick): the outcomes it matures come late, so the first step is marked late
+// and is the run's first late step; the run goes on to the
+// next size unless that step's backlog grew, since lateness is recorded on
+// the curve, never a stop (#3454).
+func TestCapacityGoesOnPastALateStep(t *testing.T) {
 	// Serial: a container and a wall-clock run.
 	if testing.Short() {
 		t.Skip("starts a Postgres container and runs on the wall clock")
@@ -701,11 +731,20 @@ func TestCapacityStopsAtTheFirstStepThatLags(t *testing.T) {
 		t.Fatal(err)
 	}
 	res := rep.Capacity[0]
-	if len(res.Steps) != 1 || res.Steps[0].Held || res.LargestHeld != 0 {
-		t.Fatalf("result %+v, want one step that did not hold and nothing held", res)
+	first := res.Steps[0]
+	if !first.Late || res.FallsLateAt != 20 {
+		t.Fatalf("result %+v, want the first step late and the run's first late step", res)
 	}
-	if b := res.Next; b == nil || b.Systems != 20 || b.Phase != "sweep" || b.LagRatio <= 1 || b.PhaseDBMsPerS < 0 {
-		t.Fatalf("bottleneck %+v, want the sweep at 20 systems past its tick", res.Next)
+	if want := map[bool]int{true: 2, false: 1}[first.KeptUp]; len(res.Steps) != want {
+		t.Fatalf("%d steps after a first step that kept up %v, want %d: only a step that did not keep up stops the run", len(res.Steps), first.KeptUp, want)
+	}
+	kinds := []string{QueueEvaluation}
+	for _, k := range storage.EvalKinds() {
+		kinds = append(kinds, string(k))
+	}
+	// A step that did not hold names a late kind or a grown backlog.
+	if b := res.Next; b != nil && (!slices.Contains(kinds, b.Phase) || b.LagRatio <= 1) {
+		t.Fatalf("bottleneck %+v, want outcomes late past their limit or the pipeline's backlog grown", res.Next)
 	}
 }
 
@@ -836,5 +875,105 @@ func TestSaturationDrivesTheQueuesAndReadsTheirMaxima(t *testing.T) {
 		if m.Unit == "" || (m.Queue == QueueIngest && m.PerS <= 0) {
 			t.Errorf("max %+v, want a unit and, for ingest, a rate", m)
 		}
+	}
+}
+
+// TestCapacityTakesAnEmptyFleetAndSmallSteps runs the capacity mode over an
+// idle baseline (0 systems: the server and its platform rules, no fleet) and a
+// small fleet. Every figure must be a number a report can write (no NaN, no
+// division by zero), and the empty step must run, keep up and name its
+// figures.
+func TestCapacityTakesAnEmptyFleetAndSmallSteps(t *testing.T) {
+	// Serial: a container and wall-clock runs.
+	if testing.Short() {
+		t.Skip("starts a Postgres container and runs on the wall clock")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	cfg := DefaultConfig()
+	cfg.Systems, cfg.SimSeconds, cfg.DrainLimit = 10, 8, 10
+	cfg.CapacitySteps = []int{0, 10}
+	cfg.SweepEvery, cfg.sustainCap, cfg.pastLag = 1, time.Second, true
+	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
+	cfg.Stream.BurstUnits = 0
+	cfg.Candidates = []string{storage.EvaluatorNames()[1]}
+	cfg.Now, cfg.Log = time.Now(), testLog{t}
+	rep, err := Run(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := json.Marshal(rep); err != nil {
+		t.Fatalf("the report does not marshal: %v", err)
+	}
+	if len(rep.Capacity) != 1 || len(rep.Capacity[0].Steps) != 2 {
+		t.Fatalf("capacity %+v, want one result with two steps", rep.Capacity)
+	}
+	empty, small := rep.Capacity[0].Steps[0], rep.Capacity[0].Steps[1]
+	if empty.Systems != 0 || empty.Failed != "" || empty.Units >= small.Units || empty.CalcTickLag.N == 0 || empty.TickBusyShare < 0 || empty.TickBusyShare > 1 {
+		t.Errorf("the empty step = %+v, want 0 systems and fewer units than the small fleet (the platform's own probes), its ticks measured, a busy share from 0 to 1", empty)
+	}
+	if _, err := os.Stat("/proc/loadavg"); err == nil && (empty.StealShare == nil || empty.Load1Start == nil || empty.Load1End == nil) {
+		t.Errorf("the empty step has no host isolation: %+v", empty.HostIsolation)
+	}
+	if !empty.KeptUp || empty.Burst != nil {
+		t.Errorf("the empty step kept up %v, burst %+v: want it to keep up with no burst", empty.KeptUp, empty.Burst)
+	}
+	if small.Systems != 10 || small.Failed != "" || small.Units == 0 || small.SamplesPerS <= 0 {
+		t.Errorf("the 10-system step = %+v", small)
+	}
+}
+
+// TestCapacityWarmupLeavesTheMeasuredWindowToTheSteadyState runs a step with
+// a warm-up: the stream runs for the warm-up and the window, and every figure
+// covers the window alone. The window's wall time is the window's, not the
+// stream's; the busy share stays between 0 and 1; the burst lands halfway
+// through the window.
+func TestCapacityWarmupLeavesTheMeasuredWindowToTheSteadyState(t *testing.T) {
+	// Serial: a container and a wall-clock run.
+	if testing.Short() {
+		t.Skip("starts a Postgres container and runs on the wall clock")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	cfg := DefaultConfig()
+	cfg.Systems, cfg.SimSeconds, cfg.WarmupSeconds, cfg.DrainLimit = 10, 8, 6, 15
+	cfg.CapacitySteps = []int{10}
+	cfg.SweepEvery, cfg.sustainCap, cfg.pastLag = 1, time.Second, true
+	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
+	cfg.Stream.BurstUnits = 3
+	cfg.Candidates = []string{storage.EvaluatorNames()[1]}
+	cfg.Now, cfg.Log = time.Now(), testLog{t}
+	rep, err := Run(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := json.Marshal(rep); err != nil {
+		t.Fatalf("the report does not marshal: %v", err)
+	}
+	if rep.Settings.WarmupSeconds != 6 || rep.Settings.SimSeconds != 8 {
+		t.Errorf("settings warm-up %d, stream %d, want 6 and 8", rep.Settings.WarmupSeconds, rep.Settings.SimSeconds)
+	}
+	st := rep.Capacity[0].Steps[0]
+	if st.WarmupSeconds != 6 || st.WallSeconds < 6.5 || st.WallSeconds > 11 {
+		t.Errorf("warm-up %d s, wall %.2f s: want 6, and about the 8 s window (its last second starts at 7 s), not the 14 s stream", st.WarmupSeconds, st.WallSeconds)
+	}
+	if st.TickBusyShare < 0 || st.TickBusyShare > 1 || st.SweepBusyShare < 0 || st.SweepBusyShare > 1 {
+		t.Errorf("busy shares %v / %v, want 0 to 1", st.TickBusyShare, st.SweepBusyShare)
+	}
+	// The rates are over the window.
+	if st.SamplesPerS <= 0 || st.EvalsPerS <= 0 {
+		t.Errorf("rates %v samples/s, %v evaluations/s, want both over the window", st.SamplesPerS, st.EvalsPerS)
+	}
+	var passes int64
+	for _, p := range st.PipelinePhases {
+		if p.Phase == "sweep" {
+			passes = p.Passes
+		}
+	}
+	if passes < 4 || passes > 10 {
+		t.Errorf("%d sweeps at a 1 s cadence, want about the 8 s window's, not the 14 s stream's", passes)
+	}
+	if st.BurstOutcomes == nil || st.BurstOutcomes.AtS != 6+8/2 {
+		t.Errorf("burst %+v, want it at second 10, halfway through the window after the warm-up", st.BurstOutcomes)
 	}
 }

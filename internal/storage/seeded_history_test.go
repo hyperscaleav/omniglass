@@ -9,9 +9,9 @@ import (
 )
 
 // #2727: a throwaway lab's seed lands past derived state, a system's health
-// edges and the alarms that explain them, raised and cleared at the time, each
+// transitions and the alarms that explain them, raised and cleared at the time, each
 // labelled with the seed's source so it stays apart from what the platform
-// recorded itself. The health read serves the seeded edges as history, the
+// recorded itself. The health read serves the seeded transitions as history, the
 // member-alarm read serves the seeded alarms in their window, and the live
 // verdict stays the platform's own.
 
@@ -57,12 +57,12 @@ func TestLandSeededHealthServesThePastAsHistory(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	start, broke := now.Add(-30*24*time.Hour), now.Add(-10*24*time.Hour)
 	fixed := broke.Add(40 * time.Minute)
-	edges := []storage.SeededHealthEdge{
+	transitions := []storage.SeededHealthTransition{
 		{OwnerKind: "system", OwnerID: sys, TS: start, Value: "healthy"},
 		{OwnerKind: "system", OwnerID: sys, TS: broke, Value: "degraded"},
 		{OwnerKind: "system", OwnerID: sys, TS: fixed, Value: "healthy"},
 	}
-	n, err := f.gw.LandSeededHealth(ctx, "devseed", edges)
+	n, err := f.gw.LandSeededHealth(ctx, "devseed", transitions)
 	if err != nil || n != 3 {
 		t.Fatalf("land seeded health = %d, %v; want 3 rows", n, err)
 	}
@@ -74,15 +74,14 @@ func TestLandSeededHealthServesThePastAsHistory(t *testing.T) {
 	if rep.FirstRecorded == nil || !rep.FirstRecorded.Equal(start) {
 		t.Errorf("first recorded = %v, want the seeded start %v", rep.FirstRecorded, start)
 	}
-	// The whole series: the seeded past, then the system's own record (healthy
-	// at creation, incomplete while its slot was declared and empty, healthy once
-	// staffed). Its own first healthy carries on from the seeded recovery, so it
-	// is not a second edge.
+	// The whole series: the seeded past, then the system's own record, healthy
+	// since its creation. That carries on from the seeded recovery, so it is not
+	// a second transition.
 	var got []string
 	for _, tr := range rep.Transitions {
 		got = append(got, tr.Value)
 	}
-	if want := []string{"healthy", "degraded", "healthy", "incomplete", "healthy"}; !equalStrings(got, want) {
+	if want := []string{"healthy", "degraded", "healthy"}; !equalStrings(got, want) {
 		t.Errorf("transitions = %v, want %v", got, want)
 	}
 	if rep.Verdict != "healthy" {
@@ -103,7 +102,7 @@ func TestLandSeededHealthServesThePastAsHistory(t *testing.T) {
 	}
 
 	// The seed is its own sentinel: a second landing writes nothing.
-	if n, err := f.gw.LandSeededHealth(ctx, "devseed", edges); err != nil || n != 0 {
+	if n, err := f.gw.LandSeededHealth(ctx, "devseed", transitions); err != nil || n != 0 {
 		t.Errorf("second land = %d, %v; want 0 and no error", n, err)
 	}
 }
@@ -118,9 +117,10 @@ func TestLandSeededHealthGoesBeforeTheLabsOwnRecord(t *testing.T) {
 	if _, err := f.gw.RaiseAlarm(ctx, "", "bar-1", storage.AlarmSpec{Severity: "high", Message: "No route to host"}); err != nil {
 		t.Fatalf("raise: %v", err)
 	}
+	f.settle(t, ctx)
 	sys := f.idOf(t, ctx, "system", "hq-huddle")
 	now := time.Now().UTC().Truncate(time.Second)
-	if _, err := f.gw.LandSeededHealth(ctx, "devseed", []storage.SeededHealthEdge{
+	if _, err := f.gw.LandSeededHealth(ctx, "devseed", []storage.SeededHealthTransition{
 		{OwnerKind: "system", OwnerID: sys, TS: now.Add(-20 * 24 * time.Hour), Value: "healthy"},
 		{OwnerKind: "system", OwnerID: sys, TS: now.Add(-5 * 24 * time.Hour), Value: "outage"},
 		{OwnerKind: "system", OwnerID: sys, TS: now.Add(-5*24*time.Hour + time.Hour), Value: "healthy"},
@@ -128,26 +128,26 @@ func TestLandSeededHealthGoesBeforeTheLabsOwnRecord(t *testing.T) {
 		t.Fatalf("land: %v", err)
 	}
 	vals, _ := f.seriesByID(t, ctx, "system", sys)
-	if want := []string{"healthy", "outage", "healthy", "incomplete", "healthy", "degraded"}; !equalStrings(vals, want) {
+	if want := []string{"healthy", "outage", "healthy", "outage"}; !equalStrings(vals, want) {
 		t.Errorf("series by id = %v, want %v (the seed, then the lab's own)", vals, want)
 	}
-	if rep, err := f.gw.SystemHealth(ctx, "hq-huddle", storage.HealthRange{}, f.all, f.all); err != nil || rep.Verdict != "degraded" {
-		t.Errorf("live health = %v (%v), want degraded, the platform's own", rep, err)
+	if rep, err := f.gw.SystemHealth(ctx, "hq-huddle", storage.HealthRange{}, f.all, f.all); err != nil || rep.Verdict != "outage" {
+		t.Errorf("live health = %v (%v), want outage, the platform's own", rep, err)
 	}
 	f.assertTransitionOnly(t, ctx)
 }
 
-// The seed is the past: an edge at or after the owner's first recorded one
+// The seed is the past: a transition at or after the owner's first recorded one
 // would rewrite what the platform recorded, and is refused.
 func TestLandSeededHealthRefusesAnEdgeAfterTheOwnRecordBegins(t *testing.T) {
 	t.Parallel()
 	f := newHealthFixture(t)
 	ctx := context.Background()
 	sys := f.idOf(t, ctx, "system", "hq-huddle")
-	if _, err := f.gw.LandSeededHealth(ctx, "devseed", []storage.SeededHealthEdge{
+	if _, err := f.gw.LandSeededHealth(ctx, "devseed", []storage.SeededHealthTransition{
 		{OwnerKind: "system", OwnerID: sys, TS: time.Now().Add(time.Hour), Value: "degraded"},
 	}); err == nil {
-		t.Fatal("a seeded edge after the system's own record began landed")
+		t.Fatal("a seeded transition after the system's own record began landed")
 	}
 }
 
@@ -156,7 +156,7 @@ func TestLandSeededHealthRefusesAValueHealthDoesNotHave(t *testing.T) {
 	f := newHealthFixture(t)
 	ctx := context.Background()
 	sys := f.idOf(t, ctx, "system", "hq-huddle")
-	if _, err := f.gw.LandSeededHealth(ctx, "devseed", []storage.SeededHealthEdge{
+	if _, err := f.gw.LandSeededHealth(ctx, "devseed", []storage.SeededHealthTransition{
 		{OwnerKind: "system", OwnerID: sys, TS: time.Now().Add(-time.Hour), Value: "commissioning"},
 	}); err == nil {
 		t.Fatal("a health value outside the vocabulary landed")
@@ -180,7 +180,7 @@ func TestLandSeededAlarmsServesThemInTheirWindow(t *testing.T) {
 		t.Fatalf("land seeded alarms = %d, %v; want 1", n, err)
 	}
 
-	got, err := f.gw.ListSystemAlarms(ctx, sys, storage.AlarmRange{Since: now.Add(-30 * 24 * time.Hour), Until: now}, 50, all)
+	got, err := f.gw.ListSystemAlarms(ctx, sys, storage.AlarmRange{Since: now.Add(-30 * 24 * time.Hour), Until: now}, 50, all, all)
 	if err != nil {
 		t.Fatalf("list system alarms: %v", err)
 	}

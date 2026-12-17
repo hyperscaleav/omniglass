@@ -28,7 +28,7 @@ func TestEvaluatingAndAnEditThatClearsItsAlarmsNeverDeadlock(t *testing.T) {
 	edits := map[string]func(f *sysAlarmFixture) error{
 		"disable the rule": func(f *sysAlarmFixture) error {
 			off := false
-			_, err := f.gw.UpdateSystemEventRule(f.ctx, "", "b-held", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Enabled: &off}, f.all)
+			_, err := f.gw.UpdateSystemEventRule(f.ctx, "", "b-held", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Enabled: &off}, f.all)
 			return err
 		},
 		"delete the rule": func(f *sysAlarmFixture) error {
@@ -189,7 +189,7 @@ func TestAnEditAndAnUnassignThatClearTheSameMembersAlarmsNeverDeadlock(t *testin
 	off := false
 	edited := make(chan error, 1)
 	go func() {
-		_, err := f.gw.UpdateSystemEventRule(f.ctx, "", "q-raise", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Enabled: &off}, f.all)
+		_, err := f.gw.UpdateSystemEventRule(f.ctx, "", "q-raise", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Enabled: &off}, f.all)
 		edited <- err
 	}()
 	waitFor(2, "the edit")
@@ -213,15 +213,15 @@ func TestAnEditAndAnUnassignThatClearTheSameMembersAlarmsNeverDeadlock(t *testin
 
 // A binding that lands while an evaluation is under way, its rule then
 // edited, never deadlocks the evaluation and the edit (#3253 review): the
-// evaluation holds every rule it evaluates shared, so a rule whose binding
-// landed after it read its rule set is locked too before it is evaluated, and
-// the edit waits for the evaluation rather than holding the rule's row
-// against the evaluation's raise.
+// evaluation acts only on the rules it holds shared, so a rule whose binding
+// landed after it took its locks is not evaluated (the system is kept due),
+// and the edit never holds that rule's row against a raise the evaluation
+// makes.
 func TestABindingLandingMidEvaluationThenAnEditNeverDeadlocks(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
 	f.rule(t, "a-raise", `slot.projection["signal-state"] == "absent"`, `slot.projection["signal-state"] == "present"`)
-	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "z-late", FireCriteria: sp(`slot.projection["signal-state"] == "absent"`),
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "z-late", FireCriteria: sp(`slot.projection["signal-state"] == "absent"`),
 		ClearCriteria: sp(`slot.projection["signal-state"] == "present"`), Severity: sp("high")})
 	f.report(t, f.projectorN, "signal-state", "absent")
 
@@ -277,10 +277,14 @@ func TestABindingLandingMidEvaluationThenAnEditNeverDeadlocks(t *testing.T) {
 	waitFor(1, "the evaluation")
 	edited := make(chan error, 1)
 	go func() {
-		_, err := f.gw.UpdateSystemEventRule(f.ctx, "", "z-late", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Severity: sp("average")}, f.all)
+		_, err := f.gw.UpdateSystemEventRule(f.ctx, "", "z-late", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Severity: sp("average")}, f.all)
 		edited <- err
 	}()
-	waitFor(2, "the edit")
+	// The edit waits only where it needs what the evaluation holds: z-late's
+	// binding landed after the evaluation locked its rules, so the evaluation
+	// leaves z-late alone and keeps the system due, and the edit may finish
+	// first: a due mark waits on no one (#3650).
+	waitForWaiters(t, f.ctx, blocker, 2, func() bool { return len(edited) == 1 })
 	if err := blocker.Rollback(f.ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -313,8 +317,8 @@ func TestANewcomerBelowAHeldRuleIsNeverWaitedOn(t *testing.T) {
 	f := newRuleFixture(t)
 	dark, light := `slot.projection["signal-state"] == "absent"`, `slot.projection["signal-state"] == "present"`
 	// Created in turn, so low's uuidv7 sorts below high's.
-	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "low", FireCriteria: sp(dark), ClearCriteria: sp(light), Severity: sp("high")})
-	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "high", FireCriteria: sp(dark), ClearCriteria: sp(light), Severity: sp("high")})
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "low", FireCriteria: sp(dark), ClearCriteria: sp(light), Severity: sp("high")})
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "high", FireCriteria: sp(dark), ClearCriteria: sp(light), Severity: sp("high")})
 	low, err := f.gw.GetSystemEventRule(f.ctx, "low")
 	if err != nil {
 		t.Fatal(err)
@@ -403,7 +407,7 @@ func TestANewcomerBelowAHeldRuleIsNeverWaitedOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.gw.ExportSetRuleLockRoundHook(nil)
-	if due := f.rows(t, `select system_id::text from system_event_rule_due where system_id = $1::uuid`, f.sysID); len(due) != 1 {
+	if due := f.rows(t, `select distinct system_id::text from system_event_rule_due where system_id = $1::uuid`, f.sysID); len(due) != 1 {
 		t.Fatal("the system is not due after an evaluation that left low unlocked")
 	}
 	f.sweep(t)
@@ -435,7 +439,7 @@ func TestASystemBatchAndABindingWriteNeverDeadlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer probe.Close(f.ctx)
-	if _, err := probe.Exec(f.ctx, `insert into system_event_rule_due (system_id) values ($1::uuid) on conflict (system_id) do nothing`, f.sysID); err != nil {
+	if _, err := probe.Exec(f.ctx, `insert into system_event_rule_due (system_id) values ($1::uuid)`, f.sysID); err != nil {
 		t.Fatal(err)
 	}
 	deadlocks := func() int64 {
@@ -479,7 +483,7 @@ func TestASystemBatchAndABindingWriteNeverDeadlock(t *testing.T) {
 	}
 	marked := make(chan error, 1)
 	go func() {
-		_, err := wtx.Exec(f.ctx, `insert into system_event_rule_due (system_id) values ($1::uuid) on conflict (system_id) do nothing`, f.sysID)
+		_, err := wtx.Exec(f.ctx, `insert into system_event_rule_due (system_id) values ($1::uuid)`, f.sysID)
 		if err == nil {
 			err = wtx.Commit(f.ctx)
 		}
@@ -530,7 +534,7 @@ func TestASystemBatchMarksAHandedOffSystemAfterItsRuleLocks(t *testing.T) {
 	if _, err := probe.Exec(f.ctx, `delete from system_event_rule_due where system_id = $1::uuid`, other.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := probe.Exec(f.ctx, `insert into system_event_rule_due (system_id) values ($1::uuid) on conflict (system_id) do nothing`, f.sysID); err != nil {
+	if _, err := probe.Exec(f.ctx, `insert into system_event_rule_due (system_id) values ($1::uuid)`, f.sysID); err != nil {
 		t.Fatal(err)
 	}
 	deadlocks := func() int64 {
@@ -576,7 +580,7 @@ func TestASystemBatchMarksAHandedOffSystemAfterItsRuleLocks(t *testing.T) {
 	}
 	marked := make(chan error, 1)
 	go func() {
-		_, err := wtx.Exec(f.ctx, `insert into system_event_rule_due (system_id) values ($1::uuid) on conflict (system_id) do nothing`, other.ID)
+		_, err := wtx.Exec(f.ctx, `insert into system_event_rule_due (system_id) values ($1::uuid)`, other.ID)
 		if err == nil {
 			err = wtx.Commit(f.ctx)
 		}

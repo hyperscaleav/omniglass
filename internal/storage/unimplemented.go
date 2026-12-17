@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/egress"
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"time"
 
 	"github.com/google/uuid"
@@ -919,7 +920,7 @@ func (UnimplementedGateway) AgentSettings(context.Context) (settings.AgentSettin
 func (UnimplementedGateway) RecordPlatformMetrics(context.Context, []PlatformMetric) error {
 	return nil
 }
-func (UnimplementedGateway) LandSeededHealth(context.Context, string, []SeededHealthEdge) (int, error) {
+func (UnimplementedGateway) LandSeededHealth(context.Context, string, []SeededHealthTransition) (int, error) {
 	return 0, nil
 }
 func (UnimplementedGateway) LandSeededAlarms(context.Context, string, []SeededAlarm) (int, error) {
@@ -1095,6 +1096,12 @@ func (UnimplementedGateway) AssignSlot(context.Context, string, string, string, 
 func (UnimplementedGateway) UnassignSlot(context.Context, string, string, string, string, scope.Set, scope.Set, scope.Set, scope.Set) error {
 	return nil
 }
+func (UnimplementedGateway) AssignChildSystem(context.Context, string, string, string, string, scope.Set, scope.Set) error {
+	return nil
+}
+func (UnimplementedGateway) UnassignChildSystem(context.Context, string, string, string, string, scope.Set, scope.Set) error {
+	return nil
+}
 func (UnimplementedGateway) SwapPositions(context.Context, string, string, string, int, int, scope.Set, scope.Set, scope.Set) error {
 	return nil
 }
@@ -1191,7 +1198,7 @@ func (UnimplementedGateway) ListSystemEvents(context.Context, string, HistoryRan
 	return nil, nil
 }
 
-func (UnimplementedGateway) ListSystemAlarms(context.Context, string, AlarmRange, int, scope.Set) ([]Alarm, error) {
+func (UnimplementedGateway) ListSystemAlarms(context.Context, string, AlarmRange, int, scope.Set, scope.Set) ([]Alarm, error) {
 	return nil, nil
 }
 
@@ -1376,6 +1383,9 @@ func (UnimplementedGateway) ComponentInstances(context.Context, string, string, 
 	return nil, nil
 }
 func (UnimplementedGateway) UpsertEventRule(context.Context, EventRuleSpec) error { return nil }
+func (UnimplementedGateway) UpsertOfficialSystemEventRules(context.Context, []SystemEventRuleSpec) error {
+	return nil
+}
 func (UnimplementedGateway) ResolveSampleKey(context.Context, string) (SampleKeyRef, error) {
 	return SampleKeyRef{}, ErrSampleKeyNotFound
 }
@@ -1633,7 +1643,7 @@ func (UnimplementedGateway) AssignSlotWith(context.Context, string, string, stri
 	return nil
 }
 
-func (UnimplementedGateway) SetSlotOverride(context.Context, string, string, string, *string, scope.Set, scope.Set) error {
+func (UnimplementedGateway) SetSlotOverride(context.Context, string, string, string, SlotOverrideSpec, scope.Set, scope.Set) error {
 	return nil
 }
 
@@ -1719,4 +1729,26 @@ func (UnimplementedGateway) UnsnoozeSystemAlarm(context.Context, string, string,
 
 func (UnimplementedGateway) ResolveLocationPlacement(context.Context, string, scope.Set) (*ResolvedPlacement, error) {
 	return nil, nil
+}
+
+func (UnimplementedGateway) ReconcileRelationshipTypes(context.Context, []relationship.Type) error {
+	return nil
+}
+func (UnimplementedGateway) ListRelationshipTypes(context.Context) ([]relationship.Type, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) CreateRelationship(context.Context, string, RelationshipSpec, RelationshipScopes) (*Relationship, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) ListRelationships(context.Context, RelationshipFilter, RelationshipScopes) (*RelationshipList, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) ListSystemRelationships(context.Context, string, RelationshipScopes) (*RelationshipList, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) EndRelationship(context.Context, string, string, RelationshipScopes) error {
+	return nil
+}
+func (UnimplementedGateway) PurgeRelationship(context.Context, string, string, RelationshipScopes) error {
+	return nil
 }

@@ -40,8 +40,8 @@ func verdictFleet(t *testing.T, gw storage.Gateway, systems int) {
 		t.Fatalf("upsert standard: %v", err)
 	}
 	if _, err := gw.SetSystemSlot(ctx, "", "standard", "verdict-std", storage.SystemSlotSpec{
-		Name: "table-mic", Label: "Table microphone", Quorum: 1,
-		AcceptedTypes: []string{"video-bar"}, Impact: "degraded",
+		Name: "table-mic", Label: "Table microphone", Quorum: new(1),
+		AcceptedTypes: []string{"video-bar"},
 	}); err != nil {
 		t.Fatalf("declare slot: %v", err)
 	}
@@ -96,6 +96,10 @@ func TestSystemHealthsAgreeWithTheReport(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 	verdictFleet(t, gw, 7)
+	// The shipped rules raise the systems' alarms on the tick (#3656).
+	if _, err := gw.CalcTick(ctx); err != nil {
+		t.Fatalf("tick: %v", err)
+	}
 	all := scope.Set{All: true}
 
 	bulk, err := gw.SystemHealths(ctx, all)

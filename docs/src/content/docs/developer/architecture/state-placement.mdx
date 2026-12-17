@@ -121,9 +121,19 @@ size and hit rate; and the subjects are server-only, out of reach of outpost and
 - **System event rule evaluation: process memory and Postgres.** A system's event rules are
   evaluated per system ([#3207](https://github.com/hyperscaleav/omniglass/issues/3207)). A sample's due
   mark is held in memory by the server that holds the system's evaluation key, and written to Postgres
-  (`system_event_rule_due`) for a system another server holds; correctness is the persisted state (open
+  (`system_event_rule_due`) for a system another server holds. Some writes mark durably on any server, a
+  single one included: a value written on the system itself (a sample or a calculated value), a value on
+  a child system that the parent's rules read, an alarm opening, clearing, changing severity or changing
+  its root on a member or child system, a member joining or leaving, and a rule or binding edit. Correctness is the persisted state (open
   alarms, streaks, durable marks), and a reconcile pass over the property lane's index, from its
-  watermark, catches an in-memory mark lost to a crash. Holding is one `EvaluationHolder` asked per
+  watermark, catches an in-memory mark lost to a crash. A durable mark is a row per write, and an
+  evaluation deletes only the marks it can see before it reads the members' values, so a mark from a
+  landing not yet committed outlives that evaluation and the next tick reads the landing's values. The
+  reconcile's watermark moves past an id only once every transaction that could own a row at or below
+  it has ended (read from Postgres: a snapshot's xmin at or past the transaction id of the pass
+  after), so a row that commits after a higher id is still read; the rows it reads above the watermark
+  are noted, so the next pass reads only the late ones, and the watermark never trails the newest id by
+  more than 100,000 ids ([ADR-3650](/developer/architecture/decisions/adr-3650/)). Holding is one `EvaluationHolder` asked per
   evaluation key (a system, a location or the fleet; [ADR-3224](/developer/architecture/decisions/adr-3224/)), and an evaluation asks it again under the system's lock,
   so a system handed off after the tick read it is left to its new holder. The calc tick asks the same
   holder and claims only the marks of the keys it holds, resolving a component's key from a map in memory

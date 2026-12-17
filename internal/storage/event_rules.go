@@ -343,7 +343,14 @@ func resolveRuleEventTypes(ctx context.Context, q querier, r *EventRule) error {
 	return nil
 }
 
+// healthInputRefusal is why an event rule may not read health. The calc rules
+// say the same (ErrCalcRuleInvalid), so one reason reads the same everywhere.
+const healthInputRefusal = healthKey + " may not be an input: it is computed from alarms, so a rule reading it could feed back through its own alarm"
+
 func resolveRuleLane(ctx context.Context, q querier, r *EventRule) error {
+	if r.SampleKey == healthKey {
+		return invalidRule("sample key %q: %s", r.SampleKey, healthInputRefusal)
+	}
 	// The lane is the one the ingest catalog resolves the name to (#1307,
 	// #1432): the search path, local then builtin. A shipped rule resolves inside builtin
 	// (resolveIn), the catalog it shipped against.
@@ -834,8 +841,10 @@ func (p *PG) DeleteEventRule(ctx context.Context, actorID, name string, action s
 	// A rule deleted ends every firing it holds first, each with
 	// its clear event and the alarm it resolves: once it is gone nothing
 	// would ever end them. The events keep the rule's name once its id is set
-	// null by the delete.
-	if err := p.endRuleFirings(ctx, tx, actorID, old, nil); err != nil {
+	// null by the delete, and the notifications its alarms queue read it too.
+	if err := p.settlingRules(ctx, tx, []string{old.ID}, func(ctx context.Context) error {
+		return p.endRuleFirings(ctx, tx, actorID, old, nil)
+	}); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `delete from component_event_rule where id = $1`, old.ID); err != nil {
@@ -865,6 +874,13 @@ func (p *PG) DeleteEventRule(ctx context.Context, actorID, name string, action s
 // newRuleEvaluator documents; an ingest judging by the rule holds the row
 // FOR SHARE, so the write waits for it and then sees what it raised.
 func (p *PG) settleRuleWrite(ctx context.Context, tx pgx.Tx, actorID string, old *EventRule, updated EventRule) error {
+	return p.settlingRules(ctx, tx, []string{updated.ID}, func(ctx context.Context) error {
+		return p.settleRule(ctx, tx, actorID, old, updated)
+	})
+}
+
+// settleRule is settleRuleWrite's work.
+func (p *PG) settleRule(ctx context.Context, tx pgx.Tx, actorID string, old *EventRule, updated EventRule) error {
 	wasOn := old != nil && old.Enabled
 	if !updated.Enabled {
 		if !wasOn {
@@ -905,7 +921,7 @@ func resetRuleStreaks(ctx context.Context, tx pgx.Tx, ruleID string) error {
 // materialRuleChange reports whether a write changed how a rule judges:
 // its key or lane, its criteria, or its sustains. Its event
 // types are not material (#948): they change what the rule writes at an
-// edge, not when the edge falls, so a streak measured against the same
+// transition, not when the transition falls, so a streak measured against the same
 // judgment keeps running.
 func materialRuleChange(a, b EventRule) bool {
 	type judgment struct {

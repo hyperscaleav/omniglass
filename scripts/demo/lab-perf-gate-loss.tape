@@ -26,13 +26,13 @@ Wait
 Type "# Check the run against its baseline: every delivery figure is an exact pass at 0"
 Enter
 Wait
-Type "omniglass lab perf check --baseline /tmp/perf-base.json --samples /tmp/perf-runs.jsonl --runs 1 --json /tmp/verdict.json >/tmp/check.txt"
+Type "omniglass lab perf check --baseline /tmp/perf-base.json --samples /tmp/perf-runs.jsonl --runs 1 --json /tmp/result.json >/tmp/check.txt"
 Enter
 Wait
 Type "grep '^perf gate' /tmp/check.txt"
 Enter
 Wait
-Type `jq -c '.figures[] | select(.name | startswith("delivery")) | {name, class, status, observed}' /tmp/verdict.json`
+Type `jq -c '.figures[] | select(.name | startswith("delivery")) | {name, class, status, observed}' /tmp/result.json`
 Enter
 Wait
 Type "# Now edit the run: three property items lost at ingest (outcome missing), and one boot unsettled"
@@ -41,7 +41,7 @@ Wait
 Type `jq -c '.delivery |= map(if .kind == "property" and .hop == "ingest" and .lane == "outpost" then .out -= 3 | .loss = 3 / .in | .outcomes.missing = 3 else . end) | .delivery_unsettled = [{outpost: "edge-hq", boot: "1"}]' /tmp/perf-runs.jsonl > /tmp/lossy.jsonl`
 Enter
 Wait
-Type "omniglass lab perf check --baseline /tmp/perf-base.json --samples /tmp/lossy.jsonl --runs 1 --json /tmp/lossy.verdict >/tmp/lossy.txt || echo check exited $?"
+Type "omniglass lab perf check --baseline /tmp/perf-base.json --samples /tmp/lossy.jsonl --runs 1 --json /tmp/lossy.result >/tmp/lossy.txt || echo check exited $?"
 Enter
 Wait
 Type "grep '^perf gate' /tmp/lossy.txt"
@@ -50,6 +50,6 @@ Wait
 Type "# Each failed row names what was lost, where and the largest outcome behind it; no tolerance"
 Enter
 Wait
-Type `jq -c '.figures[] | select(.status == "fail") | {name, observed, note}' /tmp/lossy.verdict`
+Type `jq -c '.figures[] | select(.status == "fail") | {name, observed, note}' /tmp/lossy.result`
 Enter
 Wait

@@ -147,42 +147,83 @@ no overlap.
 The standard's blade carries a **Slots** panel beside its contract. Each slot has:
 
 - a **name** (its address within the standard, e.g. `room-mic`) and a **label**;
-- a **quorum**, how many components should fill it. Two ceiling mics is **one slot with quorum 2**, not
-  two slots. The minimum is one, since a slot no component need fill is not a slot;
+- a **quorum**, how many working components it needs. Two ceiling mics is **one slot with quorum 2**, not
+  two slots. A quorum of 0 makes the slot **optional**: the system does not need it;
 - **accepted types**, the [component types](/concepts/fleet/core-entities/#catalog-reference-data-component_type)
   a filling component's product may be classified under (self or a descendant); empty accepts any
   type. Optionally **pinned products**, narrowing further to specific products within an accepted
   type; empty accepts any product of an accepted type. This is the **typed-slot guard**: a slot
   wanting `video-bar` accepts the lab's Kestrel VRoom and any other product classified under it,
-  but not a display;
-- an **impact**, what the room loses when this slot is not being filled properly.
+  but not a display.
 
-**Impact is the health knob, and it belongs to the slot.** The same broken box matters differently
-depending on the job it was doing, so the judgement lives on the slot rather than on the device:
+**A slot can hold systems.** Set **Holds** to **Systems** and the slot is filled by one of the system's own
+child systems instead of a component: a codec system inside a meeting room, say. Instead of types and
+products, such a slot can name **accepted standards**, the standards a child must be built to; none named
+accepts any child. The child counts the way a component does: it is a working member unless it has an
+open alarm that means outage, so a child's trouble reaches its parent only through the shipped rules. What a slot holds
+changes only while no system fills it. In the console, a slot set to hold systems asks for accepted
+standards in place of types and products. The same from the CLI:
 
-| impact | means | reach for it when |
+```bash
+omniglass standard slot update meeting-room codecs --holds systems --accepted-standards codec-kit
+omniglass system slot system-assignment update room-101 codecs codec-a
+```
+
+**Quorum decides when a fault matters.** A slot needs as many working components as its quorum. While
+it has them, a fault in the slot shows on the system's page but raises no alarm on the system, so a spare
+covers for a failure. Below its quorum, a fault in the slot takes the system down (a High or Disaster alarm
+on the component) or degrades it (an Average alarm). Two microphones in one slot show how it reads:
+
+| A slot with two microphones | Quorum 1 | Quorum 2 |
 |---|---|---|
-| **outage** | the room is not working | the room cannot run without this slot |
-| **degraded** (the default) | the room works, worse | losing it costs quality, not the meeting |
-| **none** | nothing | you want the slot tracked, not depended on |
+| One High | No change | Outage |
+| One Average | No change | Degraded |
+| One High, one Average | Degraded | Outage |
+| Both High | Outage | Outage |
 
-A dead **confidence monitor** is not a dead **main display**, and this is where you say so. Set the main
-display to **outage** and the confidence monitor to **none**, and a failed confidence monitor stops paging
-anybody about a room that is running fine. What that impact does downstream is the
-[health rollup](/concepts/health-and-alarms/health/): a slot short of its quorum contributes its impact, and the system
-takes the worst one.
+Redundancy is the gap between what you staffed and what you need. A component in no slot has nothing to
+cover for it, so its fault always counts. A Warning on a component changes no health, not its
+own and not its system's. The [shipped rules](#the-rules-that-ship) do this work, and the
+[health page](/concepts/health-and-alarms/health/#a-systems-health-comes-from-its-alarms) explains it.
 
-**Quorum is your redundancy setting**, and it pairs with impact. A slot wanting **one** mic with **two**
-assigned survives losing either of them, because one working mic still meets the quorum. A slot wanting
-**two** with two assigned is impaired the moment either one fails. Redundancy is not a separate switch, it
-is the gap between what you staffed and what you need.
+**A slot that is optional.** Set the quorum to 0 for a slot the system can run without, such as a
+confidence monitor. Neither an empty slot nor a fault in it raises an alarm on the system.
+
+**A dead part that only degrades the system.** The shipped rules read each component's alarm, so a dead
+confidence monitor takes the system down when it is the only one. To say "dead, but only degraded", pick
+one of two ways:
+
+- Lower that component's alarm to Average, with the setting its rule already has.
+- Or make the slot optional (quorum 0) and write a rule on the standard that raises Average:
+  `any(slot["confidence-monitor"].members, .alarm_effect == "outage")`.
 
 Declaring is **idempotent**, so saving a slot that already exists revises it in place, and the accepted
 types and pinned products each **replace** the previous set wholesale (drop one by leaving it out).
 **Withdrawing** a slot (with `standard:delete`, from edit mode like every contract control) also removes
 every assignment conforming systems made to it, so withdraw only when the slot itself is gone, not when
-one room's component changed. Changing a quorum or an impact **re-evaluates every conforming system
-immediately**, so a retune shows up in the fleet's health without waiting for anything to poll.
+one room's component changed. Changing a quorum **re-evaluates every conforming system**:
+the shipped rules run again on the next evaluation tick (every second), so a retune shows up in the
+fleet's health without waiting for anything to poll.
+
+**One system can differ.** A system can override a slot's **quorum** for itself alone, beside its
+`expected_input` override. Set one system's confidence monitor slot to quorum 0 and that slot is
+optional there and nowhere else. A quorum override must be between 0 and the slot's capacity. Each field is
+set or withdrawn on its own, so setting one never drops another, and a write with no `expected_input`
+leaves it as it is (`--withdraw expected_input` withdraws it). Lowering a slot's capacity below a system's
+quorum override is refused, naming the system when you may read it. Overriding needs `system:update`, is
+audited, and recomputes the system's health.
+
+In the console, open the system's **Configure** tab, choose **Edit**, and find the slot under **Slots**.
+**Quorum** and **Expected input** each have a pencil. A value set for this system is marked
+**overridden here**, with the standard's value beside it, and its undo button puts the standard's value
+back. A quorum of 0 reads as **Optional**. Without `system:update` you see the values and no buttons. A
+slot declared on the system itself has no standard behind it, so you edit the slot instead. From the CLI:
+
+```bash
+omniglass system slot override room-101 confidence-display --quorum 0
+omniglass system slot override room-101 room-mic --quorum 1
+omniglass system slot override room-101 room-mic --withdraw quorum
+```
 
 A standard created from a template arrives with the template's slots, and they are the worked example:
 `meeting-room`'s **Video Bar** (accepts `video-bar`) and **Main Display** (accepts `display`), among
@@ -191,7 +232,7 @@ actually run is never reverted by a restart or a release.
 
 From the CLI: `omniglass standard slot list meeting-room`,
 `omniglass standard slot update meeting-room <slot> --label <label> --quorum <n> --accepted-types <types>
---pinned-products <ids> --impact <outage|degraded|none>`, and `omniglass standard slot delete meeting-room <slot>`.
+--pinned-products <ids>`, and `omniglass standard slot delete meeting-room <slot>`.
 
 ### What a slot expects: its declarations
 
@@ -201,8 +242,9 @@ members report against it. The set is small and fixed:
 - **`expected_input`**, on the slot: the input a display or projector slot is expected to show, for
   example `hdmi1` for a classroom's `projection` slot. A system can **override** it (a room whose
   projector is cabled to `hdmi3`), and the override survives a change of the standard's default, the
-  same live conformance the contract has. The system's Slots read shows the input in force, the
-  declaration's own, and whether the room overrides it.
+  same live conformance the contract has. The system's **Slots** panel shows the input in force, marks it
+  when the system overrides it, and shows the standard's own value beside it. The override is
+  [set there](#slots-what-a-conforming-system-needs-filled), like quorum.
 - **`route_instance`**, on a system's **assignment**: the control processor output feeding that member
   (`out1`, `out2`), because output numbering is per installation and the two displays of a training room
   are fed by different outputs.
@@ -219,27 +261,33 @@ over the member.
 
 ## System event rules
 
-Some problems are true of no single box. The control processor routes `hdmi1` to the projection slot
-while the projector sits on `hdmi3`; the projector is on, on the input the room expects, and shows no
-picture. Neither device is broken on its own, so neither carries the alarm: a **system event rule**
-evaluates the room's slots together, writes its events on **the system**, and, with a severity, opens
-the system's alarm, naming the slots and the members it evaluated
-([health](/concepts/health-and-alarms/health/#a-systems-own-alarm),
+A system's health comes from its alarms, so every fault that matters to a system is a rule's alarm on it.
+Three shipped rules pass component faults up to the system (see [the rules that ship](#the-rules-that-ship)).
+You write a **system event rule** for what they cannot say. Some problems are true of no single box: the
+control processor routes `hdmi1` to the projection slot while the projector sits on `hdmi3`, or the
+projector is on, on the input its standard expects, and shows no picture. Neither component is broken on its own,
+so neither carries the alarm. A system event rule evaluates the system once, writes its events on **the
+system**, and, with a severity, opens the system's alarm, naming the members behind it
+([health](/concepts/health-and-alarms/health/#a-systems-health-comes-from-its-alarms),
 [ADR-3200](/developer/architecture/decisions/adr-3200/)). A component alarm stays what it is: one box's
 truth, a worn lamp or a due filter.
 
 **A rule is a catalog entry, bound where it applies.** A system event rule lives in its own catalog
 (`/system-event-rules`, in the `local` namespace for yours), written once, and applies where it is
-**bound**: to a **standard** (every system built to it) or to one **system**. One rule bound to three
-standards evaluates on all their rooms without a copy. A system reached both through its standard and
-through a binding of its own evaluates the rule once and opens one alarm. Every rule kind binds this
-way ([ADR-3224](/developer/architecture/decisions/adr-3224/)).
+**bound**: to the **platform** (every system), to a **standard** (every system built to it) or to one
+**system**. One rule bound to three standards evaluates on all their systems without a copy. A system
+reached at more than one level evaluates the rule once and opens one alarm. A system built to no
+standard can carry a rule of its own, bound to it, that reads its own slots and members. Binding a rule at the
+platform, or overriding it there, needs the same fleet-wide grants a standard binding needs. Every
+rule kind binds this way ([ADR-3224](/developer/architecture/decisions/adr-3224/)).
 
 A rule is shaped like an event rule: a **fire criteria**, an optional **clear criteria** (absent, it
 clears on the negation of fire), fire and clear **sustains**, a **fire event type** (required;
 `rule-fired` is the generic one), an optional **clear event type** (`rule-cleared`), an optional
-**severity level** and a **message**. Its expressions read a standard's slots by name, each key by its
-exact name in brackets:
+**severity level** and a **message**. A rule that reads the system as a whole (through the lists below)
+runs once for the system and opens at most one alarm. A rule that reads the component in a slot by key,
+like the two here, runs once for each component in that slot, so each can have its own alarm. Both read a
+slot by its name, and each key by its exact name in brackets:
 
 ```text
 # no picture on the expected input
@@ -257,7 +305,8 @@ clear: slot["control-system"]["selected-source"][slot.projection.route_instance]
 - `slot.<name>["<key>"]` is the member's **current value** of a property, or a metric's current number.
   `slot.<name>["<key>"][<instance>]` reads one instance of it (a processor's output, a switch's port).
   `slot.<name>.expected_input`, `.route_instance` and `.member` are the
-  [declarations](#what-a-slot-expects-its-declarations) and the member's name.
+  [declarations](#what-a-slot-expects-its-declarations) and the member's name. A slot name with a
+  hyphen is written `slot["confidence-monitor"]`.
 - `var["<name>"]` reads a number [variable](/admin-guide/values/variables/) resolved for the system
   (platform, its location, the system): `slot.projection["light-source-hours"] > var["lamp-hours"]` lets
   one room retire its lamps earlier. A name that resolves to no number where the rule evaluates is
@@ -265,12 +314,38 @@ clear: slot["control-system"]["selected-source"][slot.projection.route_instance]
   [#3294](https://github.com/hyperscaleav/omniglass/issues/3294)), and a write of the variable, or a move
   of the system, marks the systems it changes due at once
   ([reading a variable](/concepts/rules/expressions/#reading-a-variable)).
+- **Lists** let a rule read the whole system at once:
+  - `members` lists every component in the system, in a slot or not, and each child system that fills a
+    slot. Each has a `name`, a `slot` (empty when it fills none) and an `alarm_effect`, and reads its own
+    values by key, `#["temperature"]`. A component that does not report a key is left out of a list read
+    by that key.
+  - `unslotted` lists the members in no slot.
+  - `slots` lists the slots in use: those outside any choice, and those of a choice's active setup. Each
+    has a `name`, a `quorum`, `satisfying` (how many members have no open alarm that means outage),
+    `healthy` (how many have no open alarm that means outage or degraded) and `members`.
+  - `slot.<name>` reads one slot the same way: `slot.sensors.quorum`, `slot.sensors.members`.
+  - `alarm_effect` is the strongest health effect among a member's open alarms: `outage`, `degraded` or
+    `none`. It reads the effect, not the level's name, so a severity level you add counts too.
+  - Fold a list with the list functions: `any`, `all`, `count`, `filter`, `sum` and `len`.
+    `sum(slot.sensors.members, #["temperature"]) / len(slot.sensors.members) > 30` is the average of the
+    slot's sensors, and `count(slot.mics.members, .alarm_effect == "outage") > 1` fires when more than one
+    microphone is down.
+- `system["<key>"]` is the system's **own** current value of a key, such as a
+  [calc rule's](/concepts/rules/calculations/) output on the system: `system["avg-temperature"] > 30`
+  says the lecture hall is too hot. A new output, or a sample pushed or fanned onto the system, marks
+  every system rule that reads it due at once. A
+  rule may not read a value that is made from `health`, through any chain of calc rules; that is
+  refused at save, and so is a later calc edit that would make such a value.
+- `health` is never an input, read through any of these forms. A rule that reads it is refused at save
+  and in preview: a system's health is made from its rules, so a rule reading it would loop.
 - A rule is **compiled at save** against the slots it names and the catalog: a key the catalog does not
   hold (`signal_state` for `signal-state` included) is refused naming the field, line and column. A
-  rule that reads no slot is refused too. The rule records the **slots** it reads.
+  rule that reads nothing of its system is refused too. The rule records the **slots** it reads.
 - **A binding must fit.** Binding a rule to a standard that does not declare every slot it reads (for a
-  system, the system's own standard) is refused with a 422 naming the slot. An edit to a bound rule is
-  held to its bindings the same way, and refused naming the binding.
+  system, the slots it has, from its standard or its own) is refused with a 422 naming the slot. No slot
+  is on every system, so criteria in force at the platform may read only `members`, `unslotted`,
+  `slots` and `system`, and one that names a slot is refused at save. An edit to a bound rule is held to its bindings the same way, and
+  refused naming the binding.
 - **An edit evaluates again in place**, as an event rule's does on components. Editing a rule's
   criteria, severity or sustains, or a binding's override of them, keeps an alarm whose condition still
   holds open (the same alarm, its acknowledgement kept, no second fire event) and clears one whose
@@ -283,10 +358,13 @@ clear: slot["control-system"]["selected-source"][slot.projection.route_instance]
 - **What it writes.** When a rule fires on a system it writes its fire event owned by the system (read
   on the system's events, `GET /systems/{name}/events`), and when it clears its clear event; with a
   severity it also opens the system's alarm while it is fired, the events naming the alarm. A rule with
-  no severity writes its events alone.
-- A rule that reads an **empty slot**, a slot on the **choice not taken**, a declaration left unset, a
-  key the member has not reported, or an instance it indexes that the member does not report (the output
-  a route names) **does not apply**: it neither fires nor clears. An instance is named by a constant or
+  no severity writes its events alone. The alarm names only the faults that raise it, each with its slot
+  when it has one, so a dead spare in another slot is not named. A rule opens one alarm for a system, and
+  it stays open while the components behind it change.
+- A rule that reads an **empty slot**, a slot on the setup **not in use**, a declaration left unset, a
+  key the member has not reported (in a list, a component that does not report the key is left out), a key the
+  system has no value of, or an instance it indexes that the member does not report (the output a route
+  names) **does not apply**: it neither fires nor clears. An instance is named by a constant or
   by a slot's route, `[slot.projection.route_instance]`. A rule a later slot withdrawal breaks on a
   standard reads why there (`criteria_error` on the standard's rules, with the criteria, line and column), evaluates nothing there, and can
   still be disabled or deleted.
@@ -296,7 +374,8 @@ clear: slot["control-system"]["selected-source"][slot.projection.route_instance]
 
 **Overrides.** A binding may override the rule where it binds: whether it is **enabled**, its
 **severity**, its **criteria** and its **sustains**. The most specific binding wins, field by field: a
-system's own binding over its standard's, its standard's over the rule. A system's override changes
+system's own binding over its standard's, its standard's over the platform's, the platform's over the
+rule. Turning a platform rule off for one system holds up no other system's rule round. A system's override changes
 that system alone; the standard's other rooms are untouched. An overriding criteria is held to the
 standard as the rule is. A binding change evaluates again in place, as an edit does: what still holds
 on a system is kept, and every system the binding reaches is evaluated again; only a binding that
@@ -307,8 +386,9 @@ platform ships, is never edited, only overridden on its bindings.
 
 **One root, not two alarms.** A rule may declare the rules it **explains** (`explains`): a routing
 mismatch explains the no-picture it causes. When both fire on a slot and member they share, the
-routing alarm is the **root** and the no-picture alarm its **consequence**, grouped under it, its
-notifications written suppressed, and the room's health cause reads impacted, the same root model a
+routing alarm is the **root** and the no-picture alarm is **caused** by it, grouped under it, its
+notifications written suppressed. The room's health cause still reads `own`, since the root is on the
+room itself; the same root model a
 parent's outage gives its dependents
 ([alarms and actions](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)).
 Fix the route and the picture still missing, and the no-picture alarm becomes a root of its own,
@@ -350,9 +430,13 @@ binding does not reach. A
 member you may not read is not named, nothing it reports is shown, and a fill holding one is not
 evaluated for you, so a draft cannot read it back.
 
-**The Rules panel.** A standard's blade lists the rules bound to it under **Rules**, the **Event
-rules** and the **Calc rules**, each as the standard's binding makes it, with its label, its severity
-(or **informational**: events only, no alarm), **disabled** when it is, how many fields are overridden here, the keys it reads
+**The Rules panel.** A standard's blade lists the rules that apply to it under **Rules**, in three lists.
+**Health rules** are the event rules that decide the health of a system built to this standard, because
+their alarm's severity moves it; [the three rules that ship](#the-rules-that-ship) are among them.
+**Other event rules** move no health, and **Calc rules** work out values. Each rule says what it checks and
+where it is bound: **every system**, this standard, or both. A rule this
+standard disabled reads **disabled here**; any other disabled rule reads **disabled**. Each is shown as the standard's binding makes it, with its label, its severity
+(or **informational**: events only, no alarm), how many fields are overridden here, the keys it reads
 slot by slot and its fire criteria (when every rule is bound here, one line under the list says so); a rule that does not compile against this standard carries a
 warning saying why. Opening a rule shows each field as it applies here, those set here marked
 **overridden here** (one from the rule itself carries no mark), and the rule's bindings; with `rule:read`, `standard:update` and an all-scope
@@ -389,7 +473,7 @@ asks which tier first (**On systems**) and writes a rule bound nowhere; bind it 
 form, on create and edit alike, takes the **Fire event type** and **Clear event type** from the event
 type catalog (`rule-fired` and `rule-cleared` until you pick others), and the rules it **Explains**;
 a changed **Name** on edit renames the rule, the other changes saved first and the rename last. A
-system's alarm, in the queue, its drawer and the system's **Why** strip, links to its rule there.
+system's alarm links to its rule there, from the alarm's side panel.
 
 From the CLI:
 
@@ -413,16 +497,43 @@ reads back with its `version`, which bumps on every edit that changes it (a rena
 `criteria_warnings` its criteria compile with (`==` against a decimal, say).
 
 Each standard's and each system's rules read with every field marked inherited (`rule`) or overridden by
-the binding at `standard` or `system`. Writing a catalog rule needs `rule:create`, `rule:update` or
+the binding at `platform`, `standard` or `system`. Writing a catalog rule needs `rule:create`, `rule:update` or
 `rule:delete` with an all-scope grant, as an event rule does, and writing its criteria also needs
-`component:read` with an all-scope grant, since they evaluate every member of every system it is bound
-to, now and later. Binding to a standard needs `rule:read`,
+`component:read` and `system:read` with all-scope grants, since they evaluate every member of every
+system it is bound to, now and later, and a member can be a child system. Binding to a standard needs `rule:read`,
 `standard:update` on any grant, and `system:update` on an all-scope grant, since it reaches every system
 built to the standard wherever it sits;
 binding to a system needs `rule:read` and `system:update` over that system, and an overriding criteria
-there also needs `component:read` over every member filling a slot it reads, since it evaluates them (on
-a standard binding, with an all-scope grant, as the rule's own criteria do).
+there also needs `component:read` over every component, and `system:read` over every child system,
+filling a slot it reads, since it evaluates them (on a standard binding, with all-scope grants, as the
+rule's own criteria do).
 Every binding write is audited.
+
+### The rules that ship
+
+Three official rules pass component faults up to every system, so a standard needs nothing written to have
+a health model. Each runs once for a system and opens at most one alarm on it. Rendered from the seed:
+
+<SeededSet kind="system_event_rules" />
+
+- `component-outage` raises a High alarm when a component has a High or Disaster alarm and its slot has
+  fewer working components than its quorum. The system reads as an outage.
+- `component-degraded` raises an Average alarm when a component has an Average alarm and its slot has fewer
+  healthy components than its quorum. The system reads as degraded.
+- `system-incomplete` raises a Warning when any slot has fewer components in it than its quorum. A Warning
+  changes no health. It counts the components put in a slot, working or not, so one fault never raises both
+  kinds of alarm.
+
+A component in no slot always counts, since nothing covers for it. The rules read alarms, never `health`.
+They check only the slots in use, so a fault in a setup that is not in use moves nothing.
+
+They are **bound at the platform**, so they apply to every system, a one-off system included. A standard
+or a system turns one off or changes what it checks with a binding override, as for any shipped rule. The
+closest setting wins: system, then standard, then platform. A standard's override reaches every system
+built to it, a system's reaches that system alone. In the console, open the rule under **Health rules** on
+the standard, or under **Event rules** on the system's **Overview**, and use **Override** or **Disable
+here**. A standard's rule list (`GET /standards/{namespace}/{id}/system-event-rules`, the one the Rules
+panel reads) includes them, bound at the platform.
 
 ## Staff a system against its standard
 
@@ -442,9 +553,13 @@ with where it came from.
 3. **Read the understaffed count.** A slot wanting two components with one assigned reads as short by
    one, immediately, without any monitoring running: staffing is a fact about what you have entered. The
    room's **[health](/user-guide/daily-work/alarms/#health-on-a-system-or-location)** asks the second question,
-   of the components that **are** assigned, how many can currently do the job, and routes the answer up
-   through the slot's impact.
-4. **Unassign when a component moves out.** The slot goes back to understaffed until something else
+   of the components that **are** assigned, how many can currently do the job; when too few can, the
+   [shipped rules](#the-rules-that-ship) raise an alarm on the system.
+4. **Put a child system in a slot that holds systems.** Such a slot offers this system's own child
+   systems instead of components: only those built to a standard it accepts, and not already in a slot.
+   It takes `system:update` over both systems. If the server refuses, the slot says why and stays as it
+   was. Taking the child out leaves it a child of this system, in no slot.
+5. **Unassign when a component moves out.** The slot goes back to understaffed until something else
    fills it. A component that is currently staffing a slot **cannot be deleted**; unassign it first, so
    the system never silently loses a slot.
 
@@ -454,7 +569,7 @@ system create --standard-id <standard> --slots '{"main-display":{"product":"bore
 creates the system and, for each slot you give a product, a component of it filled to the slot's quorum
 and assigned, together or not at all. A slot pinning products takes only one of its pins (pinning several
 is normal; you choose); a slot pinning none takes any product of a type it accepts; anything else is
-refused naming the slot. Leave a slot out and it lands empty, reading understaffed until you assign one;
+refused naming the slot. Leave a slot out and it lands empty, with a Warning on the system until you assign one;
 the answer lists it under `empty_slots`. Of a choice, fill one alternate's slots. An address per
 component in a slot's `attach` (with an `outpost`) attaches it as it lands. The standard must be one you
 hold. The console's **From a standard** is this walk, each single pin chosen for you to start from.

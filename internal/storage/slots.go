@@ -46,11 +46,6 @@ type SystemSlot struct {
 	// PinnedProducts already follow: a label set is a list, not a single bound,
 	// and there is no "leave unchanged" reading for one.
 	PositionLabels []string
-	// Impact is what an impaired slot means for its system: outage, degraded, or
-	// none. It lives on the slot because the same broken component matters
-	// differently depending on the slot it was filling, and it is the only input
-	// the rollup takes from the declaration side beyond the requirement itself.
-	Impact string
 	// AlternateID is the choice_alternate this slot joins (#626); nil means
 	// unconditional. It is the id the write stores and the audit
 	// before/after images (systemSlotCols) record a change to.
@@ -67,8 +62,15 @@ type SystemSlot struct {
 	// slot.<name>.expected_input, empty when none is declared. On a system's
 	// read of a standard's slot, the system's override when it has one.
 	ExpectedInput string
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	// Holds is what fills the slot (#3657): components, or systems, each a
+	// child of the system the slot is in.
+	Holds string
+	// AcceptedStandards is the standards a child filling a slot that holds
+	// systems must be built to; empty accepts any child, one built to no
+	// standard among them.
+	AcceptedStandards []string
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
 }
 
 // The field names a slot declaration patches, spelled the way the wire body
@@ -83,35 +85,42 @@ const (
 	SlotFieldPositionLabels = "position_labels"
 	SlotFieldAcceptedTypes  = "accepted_types"
 	SlotFieldPinnedProducts = "pinned_products"
-	SlotFieldImpact         = "impact"
 	SlotFieldAlternate      = "alternate"
 	SlotFieldExpectedInput  = "expected_input"
+	SlotFieldHolds          = "holds"
+	// SlotFieldAcceptedStandards is the standards a slot that holds systems
+	// accepts (#3657).
+	SlotFieldAcceptedStandards = "accepted_standards"
 )
 
 // SlotPatchFields is every field a slot declaration lets a write set, in the
 // order a refusal lists them.
 var SlotPatchFields = []string{
 	SlotFieldLabel, SlotFieldQuorum, SlotFieldCapacity, SlotFieldPositionLabels,
-	SlotFieldAcceptedTypes, SlotFieldPinnedProducts, SlotFieldImpact, SlotFieldAlternate, SlotFieldExpectedInput,
+	SlotFieldAcceptedTypes, SlotFieldPinnedProducts, SlotFieldAlternate, SlotFieldExpectedInput,
+	SlotFieldHolds, SlotFieldAcceptedStandards,
 }
 
 // SystemSlotSpec is the declaration input. Which of its fields a write writes
 // is Write's business: a field outside the write set keeps whatever the slot
 // already has, or, when the write creates the slot, takes its default.
 type SystemSlotSpec struct {
-	Name           string
-	Label          string
-	Quorum         int
+	Name  string
+	Label string
+	// Quorum is how many members the slot needs; nil leaves it, and a new
+	// slot needs one. 0 makes the slot optional (#3696): the system does not
+	// need it, so neither an empty slot nor a fault in it means anything to
+	// the system.
+	Quorum         *int
 	AcceptedTypes  []string
 	PinnedProducts []string
 	Capacity       *int
 	PositionLabels []string
-	Impact         string // outage | degraded | none; empty means degraded
 	// AlternateID joins this slot to one alternate of a choice (#626): nil
 	// means "the caller did not mention this field", so an update leaves
 	// whatever is already declared alone, the same reading Capacity already
 	// gets one field up. A pointer to "" is the explicit detach path
-	// (unconditional, always folded directly by health.SystemValueWith); a
+	// (unconditional); a
 	// pointer to a choice_alternate.id joins that alternate. This is nil, a
 	// pointer to empty, or a pointer to a value on purpose: a plain string
 	// (the pre-#626-fix-round shape) cannot tell "omitted" apart from
@@ -131,6 +140,12 @@ type SystemSlotSpec struct {
 	// ExpectedInput is the slot's expected input declaration (#3206); empty
 	// leaves it unset, and a masked empty value clears it.
 	ExpectedInput string
+	// Holds is what fills the slot (#3657): components or systems; empty
+	// leaves it, and a new slot holds components.
+	Holds string
+	// AcceptedStandards is the standards a child filling a slot that holds
+	// systems must be built to, by name; written whole.
+	AcceptedStandards []string
 	// Write is the resolved update_mask (#666): the fields this write
 	// writes. NIL means the caller sent no mask, which AIP-134 reads as the
 	// implied mask of the fields the spec populated, and which is what every
@@ -145,7 +160,7 @@ type SystemSlotSpec struct {
 // "populated" is defined once for both layers rather than once per layer, where
 // the two definitions would drift.
 //
-// Capacity and AlternateID count as populated whenever the POINTER is set,
+// Quorum, Capacity and AlternateID count as populated whenever the POINTER is set,
 // including a pointer to the empty string: the empty string is already this
 // house's explicit-clear sentinel for an optional reference (emptyPtrToNil,
 // internal/api/products.go), and reading it as unpopulated would take the
@@ -158,14 +173,15 @@ func (s SystemSlotSpec) Populated() updatemask.Fields {
 		}
 	}
 	set(SlotFieldLabel, s.Label != "")
-	set(SlotFieldQuorum, s.Quorum != 0)
+	set(SlotFieldQuorum, s.Quorum != nil)
 	set(SlotFieldCapacity, s.Capacity != nil)
 	set(SlotFieldPositionLabels, len(s.PositionLabels) > 0)
 	set(SlotFieldAcceptedTypes, len(s.AcceptedTypes) > 0)
 	set(SlotFieldPinnedProducts, len(s.PinnedProducts) > 0)
-	set(SlotFieldImpact, s.Impact != "")
 	set(SlotFieldAlternate, s.AlternateID != nil)
 	set(SlotFieldExpectedInput, s.ExpectedInput != "")
+	set(SlotFieldHolds, s.Holds != "")
+	set(SlotFieldAcceptedStandards, len(s.AcceptedStandards) > 0)
 	return p
 }
 
@@ -192,6 +208,11 @@ type EffectiveSlot struct {
 	// ExpectedInputOverridden is whether the system overrides the slot's
 	// expected input.
 	ExpectedInputOverridden bool
+	// QuorumDefault is the declaration's own quorum (#3656), whatever the
+	// system overrides it to; Quorum is the one in force, and
+	// QuorumOverridden whether the system overrides it.
+	QuorumDefault    int
+	QuorumOverridden bool
 	// RouteInstances is AssignedTo's route instance, index for index: the
 	// control processor output feeding each occupant (#3206), empty where
 	// none is set.
@@ -232,7 +253,7 @@ var (
 	ErrSlotExists        = errors.New("storage: a slot with this name is already declared here")
 	ErrSlotRefNotFound   = errors.New("storage: slot references a missing owner, type, or product")
 	ErrAssignmentMissing = errors.New("storage: slot assignment not found")
-	ErrSlotImpact        = errors.New("storage: unknown slot impact")
+	ErrSlotQuorum        = errors.New("storage: a slot's quorum is 0 or more")
 	// ErrComponentAlreadyStaffed is the constraint-violation fallback for the
 	// one-slot-per-component rule (#626): AssignSlot's own pre-check normally
 	// catches this first and returns the richer ComponentStaffedShortfall, so
@@ -347,10 +368,6 @@ func standardMoveCollision(ctx context.Context, q querier, systemID, systemName,
 	return &SlotNameCollision{Slot: slot, Standard: standardName, System: systemName, SystemID: systemID}
 }
 
-// slotImpacts is the impact domain, mirroring the table's CHECK. Validating here
-// turns a typo into a named refusal rather than a constraint violation.
-var slotImpacts = map[string]bool{"outage": true, "degraded": true, "none": true}
-
 // TypeShortfall is the assignment refusal when the component's product's
 // component_type is not within the subtree of any type the slot accepts. It
 // names both parties in operator vocabulary: what the component actually is,
@@ -429,6 +446,24 @@ func (e *CapacityShortfall) Error() string {
 		e.Slot, e.System, e.Have, e.Want)
 }
 
+// QuorumOverrideShortfall is the declaration refusal when a new capacity
+// would sit below a quorum some system overrides the slot to (#3656). Each
+// entry of Exceeding carries the override's quorum as Have; like
+// CapacityShortfall, the list is fleet-wide and the API names only a system
+// the caller may read (#1216). An empty System means none is nameable.
+type QuorumOverrideShortfall struct {
+	Slot      string
+	System    string
+	Quorum    int
+	Want      int
+	Exceeding []CapacityExcess
+}
+
+func (e *QuorumOverrideShortfall) Error() string {
+	return fmt.Sprintf("storage: slot %q in system %q has its quorum overridden to %d; capacity cannot be lowered to %d",
+		e.Slot, e.System, e.Quorum, e.Want)
+}
+
 // CapacityFullShortfall is the assignment refusal when a slot already holds
 // as many components as its declared capacity allows. It is checked
 // explicitly, before a position is even computed, rather than left to
@@ -482,12 +517,22 @@ func (p *PG) EffectiveSlots(ctx context.Context, systemName string, read, compRe
 	// Postgres outright (the ORDER BY expression must appear in the DISTINCT
 	// argument list), so the assigned array is resolved as its own subquery,
 	// scoped to this system, ordered by the occupant's position (#626).
+	// A slot that holds systems names its children within the caller's
+	// system:read, as one for components names them within component:read
+	// (#3657).
 	comp := newReadFilter(componentTable, compRead, 2)
-	with := `with `
-	if comp.cte != "" {
-		with = `with recursive ` + comp.cte + `, `
+	sysf := newNamedReadFilter(systemTable, read, 2+len(comp.Args), "sysvis")
+	var ctes []string
+	for _, c := range []string{comp.cte, sysf.cte} {
+		if c != "" {
+			ctes = append(ctes, c)
+		}
 	}
-	shown := comp.Pred("ra.component_id")
+	with := `with `
+	if len(ctes) > 0 {
+		with = `with recursive ` + strings.Join(ctes, ", ") + `, `
+	}
+	shown := `((ra.component_id is not null and ` + comp.Pred("ra.component_id") + `) or (ra.child_system_id is not null and ` + sysf.Pred("ra.child_system_id") + `))`
 	rows, err := p.pool.Query(ctx, with+`
 		sys as (
 			select id, name, standard_id from system where id = $1::uuid
@@ -501,11 +546,13 @@ func (p *PG) EffectiveSlots(ctx context.Context, systemName string, read, compRe
 			select r.*, false as from_standard
 			from sys join system_slot r on r.owner_kind = 'system' and r.system_id = sys.id
 		)
-		select slots.id, slots.name, coalesce(slots.label, ''), slots.quorum, slots.capacity, slots.position_labels,
-		       slots.impact, `+alternateRefExpr("slots")+` as alternate,
+		select slots.id, slots.name, coalesce(slots.label, ''), coalesce(o.quorum, slots.quorum), slots.capacity, slots.position_labels,
+		       `+alternateRefExpr("slots")+` as alternate,
 		       slots.from_standard, slots.created_at, slots.updated_at,
-		       -- the expected input (#3206): the system's override, else the declaration's
-		       coalesce(o.expected_input, slots.expected_input, ''), coalesce(slots.expected_input, ''), o.slot_id is not null,
+		       -- the expected input (#3206) and quorum (#3656): the system's
+		       -- override, else the declaration's
+		       coalesce(o.expected_input, slots.expected_input, ''), coalesce(slots.expected_input, ''), o.expected_input is not null,
+		       slots.quorum, o.quorum is not null,
 		       coalesce((select array_agg(coalesce(ra.route_instance, '') order by ra.position)
 		                   from system_slot_assignment ra
 		                  where ra.slot_id = slots.id and ra.system_id = sys.id and `+shown+`), '{}') as routes,
@@ -515,17 +562,19 @@ func (p *PG) EffectiveSlots(ctx context.Context, systemName string, read, compRe
 		       coalesce((select array_agg(pr.name order by pr.name)
 		                   from system_slot_product rp join product pr on pr.id = rp.product_id
 		                  where rp.slot_id = slots.id), '{}') as products,
-		       coalesce((select array_agg(ac.name order by ra.position)
-		                   from system_slot_assignment ra join component ac on ac.id = ra.component_id
+		       coalesce((select array_agg(coalesce(ac.name, cs.name) order by ra.position)
+		                   from system_slot_assignment ra left join component ac on ac.id = ra.component_id
+		                   left join system cs on cs.id = ra.child_system_id
 		                  where ra.slot_id = slots.id and ra.system_id = sys.id and `+shown+`), '{}') as assigned,
 		       coalesce((select array_agg(ra.position order by ra.position)
 		                   from system_slot_assignment ra
 		                  where ra.slot_id = slots.id and ra.system_id = sys.id and `+shown+`), '{}') as positions,
 		       (select count(*) from system_slot_assignment ra
-		         where ra.slot_id = slots.id and ra.system_id = sys.id) as assigned_count
+		         where ra.slot_id = slots.id and ra.system_id = sys.id) as assigned_count,
+		       slots.holds, `+slotStandardsSQL("slots.id")+`
 		from sys, slots
 		left join system_slot_override o on o.slot_id = slots.id and o.system_id = (select id from sys)
-		order by slots.name`, append([]any{sys.ID}, comp.Args...)...)
+		order by slots.name`, append(append([]any{sys.ID}, comp.Args...), sysf.Args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: effective slots %s: %w", systemName, err)
 	}
@@ -535,9 +584,10 @@ func (p *PG) EffectiveSlots(ctx context.Context, systemName string, read, compRe
 	for rows.Next() {
 		var e EffectiveSlot
 		if err := rows.Scan(&e.ID, &e.Name, &e.Label, &e.Quorum, &e.Capacity, &e.PositionLabels,
-			&e.Impact, &e.Alternate, &e.FromStandard, &e.CreatedAt, &e.UpdatedAt,
-			&e.ExpectedInput, &e.ExpectedInputDefault, &e.ExpectedInputOverridden, &e.RouteInstances,
-			&e.AcceptedTypes, &e.PinnedProducts, &e.AssignedTo, &e.Positions, &e.AssignedCount); err != nil {
+			&e.Alternate, &e.FromStandard, &e.CreatedAt, &e.UpdatedAt,
+			&e.ExpectedInput, &e.ExpectedInputDefault, &e.ExpectedInputOverridden,
+			&e.QuorumDefault, &e.QuorumOverridden, &e.RouteInstances,
+			&e.AcceptedTypes, &e.PinnedProducts, &e.AssignedTo, &e.Positions, &e.AssignedCount, &e.Holds, &e.AcceptedStandards); err != nil {
 			return nil, fmt.Errorf("storage: scan effective slot: %w", err)
 		}
 		out = append(out, e)
@@ -647,6 +697,13 @@ func (p *PG) assignSlotTx(ctx context.Context, tx pgx.Tx, actorID, systemName, s
 	component, err := resolvePlacementWriteRef(ctx, tx, componentConfig, componentName, componentRead, componentAction)
 	if err != nil {
 		return err
+	}
+	// A slot that holds systems takes a child system, never a component
+	// (#3657).
+	if holds, _, err := lockSlotHolds(ctx, tx, slotID); err != nil {
+		return err
+	} else if holds != SlotHoldsComponents {
+		return &SlotHoldsShortfall{Slot: slotName, Holds: holds, Member: componentName, Kind: "component"}
 	}
 	if err := p.slotShortfall(ctx, tx, component.ID, componentName, slotDisplay, acceptedTypes, pinnedProducts); err != nil {
 		return err
@@ -790,7 +847,7 @@ func (p *PG) assignSlotTx(ctx context.Context, tx pgx.Tx, actorID, systemName, s
 	}
 	// The system's members moved: its calc rules recompute on the next tick.
 	// Its standard rules read its members and slots (#3207).
-	if err := p.markStandardRulesDue(ctx, tx, sys.ID); err != nil {
+	if err := p.markSystemsChanged(ctx, tx, sys.ID); err != nil {
 		return err
 	}
 	if err := markSystemCalcRules(ctx, tx, sys.ID); err != nil {
@@ -886,7 +943,7 @@ func (p *PG) UnassignSlot(ctx context.Context, actorID, systemName, slotName, co
 	}
 	// The system's members moved: its calc rules recompute on the next tick.
 	// Its standard rules read its members and slots (#3207).
-	if err := p.markStandardRulesDue(ctx, tx, sys.ID); err != nil {
+	if err := p.markSystemsChanged(ctx, tx, sys.ID); err != nil {
 		return err
 	}
 	if err := markSystemCalcRules(ctx, tx, sys.ID); err != nil {
@@ -936,9 +993,10 @@ func assignmentImage(ctx context.Context, q txQuerier, systemID, slotID, compone
 // slot (ADR-1442), in position order: what a swap exchanges.
 func slotOccupantsImage(ctx context.Context, q txQuerier, systemID, slotID, systemName, slotName string, a, b int) (map[string]any, error) {
 	rows, err := q.Query(ctx, `
-		select ra.position, c.name
+		select ra.position, coalesce(c.name, cs.name)
 		  from system_slot_assignment ra
-		  join component c on c.id = ra.component_id
+		  left join component c on c.id = ra.component_id
+		  left join system cs on cs.id = ra.child_system_id
 		 where ra.system_id = $1::uuid and ra.slot_id = $2 and ra.position in ($3, $4)
 		 order by ra.position`, systemID, slotID, a, b)
 	if err != nil {
@@ -1047,7 +1105,7 @@ func (p *PG) SwapPositions(ctx context.Context, actorID, systemName, slotName st
 	if a == b {
 		return nil
 	}
-	if err := requireReadableOccupants(ctx, tx, sys.ID, slotID, []int{a, b}, componentRead); err != nil {
+	if err := requireReadableOccupants(ctx, tx, sys.ID, slotID, []int{a, b}, componentRead, read); err != nil {
 		return err
 	}
 
@@ -1095,29 +1153,55 @@ func (p *PG) SwapPositions(ctx context.Context, actorID, systemName, slotName st
 // requireReadableOccupants is ErrAssignmentMissing unless every one of
 // positions holds an occupant inside componentRead: an empty position and one
 // held outside the caller's component:read are one answer (#3040). The caller
-// holds the slot's position lock, so the occupants cannot move under it.
-func requireReadableOccupants(ctx context.Context, q txQuerier, systemID, slotID string, positions []int, componentRead scope.Set) error {
+// holds the slot's position lock, so the occupants cannot move under it. A
+// child system in a slot that holds systems (#3657) is held to systemRead.
+func requireReadableOccupants(ctx context.Context, q txQuerier, systemID, slotID string, positions []int, componentRead, systemRead scope.Set) error {
 	rows, err := q.Query(ctx, `
-		select component_id::text from system_slot_assignment
+		select coalesce(component_id, child_system_id)::text, child_system_id is not null from system_slot_assignment
 		where system_id = $1::uuid and slot_id = $2 and position = any($3::int[])`,
 		systemID, slotID, positions)
 	if err != nil {
 		return fmt.Errorf("storage: read slot occupants: %w", err)
 	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
+	var comps, children []string
+	n := 0
+	for rows.Next() {
+		var id string
+		var child bool
+		if err := rows.Scan(&id, &child); err != nil {
+			rows.Close()
+			return fmt.Errorf("storage: read slot occupants: %w", err)
+		}
+		n++
+		if child {
+			children = append(children, id)
+		} else {
+			comps = append(comps, id)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
 		return fmt.Errorf("storage: read slot occupants: %w", err)
 	}
-	if len(ids) != len(positions) {
+	if n != len(positions) {
 		return ErrAssignmentMissing
 	}
-	readable, err := inScopeIDs(ctx, q, componentTable, ids, componentRead)
-	if err != nil {
-		return err
-	}
-	for _, id := range ids {
-		if !readable[id] {
-			return ErrAssignmentMissing
+	for _, set := range []struct {
+		tbl  scopeTable
+		ids  []string
+		read scope.Set
+	}{{componentTable, comps, componentRead}, {systemTable, children, systemRead}} {
+		if len(set.ids) == 0 {
+			continue
+		}
+		readable, err := inScopeIDs(ctx, q, set.tbl, set.ids, set.read)
+		if err != nil {
+			return err
+		}
+		for _, id := range set.ids {
+			if !readable[id] {
+				return ErrAssignmentMissing
+			}
 		}
 	}
 	return nil

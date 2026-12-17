@@ -6,11 +6,12 @@ import Tooltip from "./ui/Tooltip";
 // split into weighted segments, one per contiguous stretch in a single state, with
 // an optional trailing hint. It is deliberately dumb about MEANING: the caller maps
 // a state value to its tone class, so the same primitive draws interface
-// availability (up / down) and fleet health (healthy / incomplete / degraded /
-// outage) without
+// availability (up / down) and fleet health (healthy / degraded /
+// outage, and incomplete in
+// history an older release recorded) without
 // either surface inventing a second timeline idiom.
 //
-// The segments come from lib/timeline's `spans`, which turns recorded EDGES into
+// The segments come from lib/timeline's `spans`, which turns recorded transitions into
 // weights. Both halves are shared on purpose: a strip drawn from samples and a
 // strip drawn from transitions look identical and mean different things, so the
 // derivation and the drawing travel together.

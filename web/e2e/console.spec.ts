@@ -638,8 +638,12 @@ test.describe("operator console", () => {
     const trouble = watchTrouble(as);
     await as.goto(`/web/systems/${sysId}`);
     const rules = as.getByTestId("system-rules");
-    await expect(rules.getByTestId("effective-system-event-empty")).toBeVisible();
-    await expect(rules.getByRole("button", { name: /Bind/ })).toHaveCount(0);
+    // Every system has the three shipped health rules (#3697): they read here, with
+    // nothing to change them by on this system, opened or closed.
+    const shipped = rules.getByTestId("effective-rule-component-outage");
+    await shipped.getByRole("button", { name: "Show how component-outage applies here" }).click();
+    await expect(shipped.locator('[data-field="severity"]')).toBeVisible();
+    await expect(rules.getByRole("button", { name: /^(Bind an? .* here|Unbind|Override|Inherit|Disable|Enable)/ })).toHaveCount(0);
     expect(trouble).toEqual([]);
     await ctx.close();
     await page.request.delete(`/api/v1/users/${userId}`);
@@ -660,7 +664,7 @@ test.describe("operator console", () => {
     const header = page.getByTestId("platform-header");
     await expect(header.getByTestId("platform-version").first()).not.toHaveText(/not reported/);
     await expect(header.getByTestId("platform-uptime").first()).not.toHaveText(/not reported/);
-    await expect(header.getByTestId("platform-health")).toContainText(/healthy|incomplete|degraded|outage/);
+    await expect(header.getByTestId("platform-health")).toContainText(/healthy|degraded|outage/);
     // The banner says "Lab instance"; the page does not say it a second time.
     await expect(page.getByTestId("platform-lab")).toHaveCount(0);
 

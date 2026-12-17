@@ -233,6 +233,7 @@ var IdentityShapes = map[string]TableIdentity{
 	"component_event_rule_live":         {Shape: ShapeIDOnly, Reason: "when a rule last judged a sample, keyed by the rule's uuid; nothing addresses it by name"},
 	"evaluation_partition_pass":         {Shape: ShapeIDOnly, Reason: "when a holder last passed a partition, keyed by the partition number; nothing addresses it by name"},
 	"component_event_due":               {Shape: ShapeIDOnly, Reason: "a series a component event rule reads that a landing marked for the pipeline to evaluate (#3309), keyed by component, lane, key, instance and source; nothing addresses it by name"},
+	"alarm_root_recheck_due":            {Shape: ShapeIDOnly, Reason: "a component whose dependency was removed or changed, so the quiet alarms below it are checked again (#3663); the sweep's work list, never named"},
 	"health_recompute_due":              {Shape: ShapeIDOnly, Reason: "a component whose health cause moved under a write that must not wait on its health locks (#3102); the sweep's work list, never named"},
 	"component_event_rule_firing":       {Shape: ShapeIDOnly, Reason: "one place a rule is firing, keyed by rule, component and instance; nothing addresses it by name"},
 	"component_event_rule_binding":      {Shape: ShapeIDOnly, Reason: "where a component event rule applies, a product or a component, with its overrides (#3224); keyed by rule and point"},
@@ -256,18 +257,23 @@ var IdentityShapes = map[string]TableIdentity{
 	"webhook_token":                     {Shape: ShapeIDOnly, Reason: "a webhook endpoint's token binding, keyed by the endpoint's uuid and found by the token's digest; nothing addresses it by name"},
 	"unclaimed_source":                  {Shape: ShapeIDOnly, Reason: "a sender no endpoint claims, one row per listener host, transport and source address; read as a list, never addressed by name"},
 	"identity_binding":                  {Shape: ShapeIDOnly, Reason: "a conduit's identity tied to its owner, addressed by its conduit, match key and value; nothing names it"},
+	"observation_relationship":          {Shape: ShapeIDOnly, Reason: "a service observing a system on one record (#3632); a relationship has no name, so it is addressed by its uuid"},
+	"observation_relationship_live":     {Shape: ShapeIDOnly, Reason: "when a service last reported an observation relationship's record, keyed by the relationship's uuid; nothing addresses it by name"},
+	"relationship_history":              {Shape: ShapeIDOnly, Reason: "one write to a relationship, both ends' names copied at the write (#3632); read through its relationship, never addressed on its own"},
 	"property_observed":                 {Shape: ShapeIDOnly, Reason: "when a property series last observed its value (#3091), keyed by owner, type, instance, provenance and observer as the transition guard's series is; nothing addresses it by name"},
 	"table_read":                        {Shape: ShapeIDOnly, Reason: "when a table an endpoint's poll reads was last read whole (#2886), keyed by the endpoint's uuid and its poll's function; nothing addresses it by name"},
 	"table_instance":                    {Shape: ShapeIDOnly, Reason: "a row a table read has seen (#2886), keyed by its table and the instance the read named it; read by liveness, never addressed on its own"},
 	"deleted_endpoint_instance":         {Shape: ShapeIDOnly, Reason: "an instance a deleted endpoint read (#2903), keyed by its component, instance and source until retention drops its series; nothing addresses it by name"},
 	"unbound_identity":                  {Shape: ShapeIDOnly, Reason: "an identity a conduit reported that no binding places, one row per conduit, match key and value; read as the conduit's list, never addressed by name"},
 	"system_slot_product":               {Shape: ShapeIDOnly}, "system_slot_type": {Shape: ShapeIDOnly},
-	"alarm_slot":                         {Shape: ShapeIDOnly, Reason: "a slot a system's alarm names (#3204), keyed by the alarm and the slot's name; read through its alarm, never addressed on its own"},
+	"system_slot_standard":               {Shape: ShapeIDOnly, Reason: "a standard a slot that holds systems accepts (#3657), keyed by the slot and the standard; written and read through the slot"},
+	"alarm_slot":                         {Shape: ShapeIDOnly, Reason: "what a system's alarm names (#3204, #3655): a slot, a member of it, or a member in no slot (#3696), once per member; keyed by its own id, read through its alarm, never addressed on its own"},
 	"system_slot_override":               {Shape: ShapeIDOnly, Reason: "a system's override of a slot's declaration (#3206), keyed by the system and the slot; addressed through the slot"},
-	"system_event_rule_due":              {Shape: ShapeIDOnly, Reason: "a system whose system event rules a write moved (#3207); the sweep's work list, never named"},
-	"system_event_rule_binding":          {Shape: ShapeIDOnly, Reason: "where a system event rule applies, a standard or a system, with its overrides (#3224); keyed by rule and point"},
+	"system_event_rule_change":           {Shape: ShapeIDOnly, Reason: "when the newest write that changed what a system's rules read or ask was (#3697), one row a system; read only to date its alarms, never named"},
+	"system_event_rule_due":              {Shape: ShapeIDOnly, Reason: "one mark per write that moved a system's system event rules (#3207, #3650); the sweep's work list, never named"},
+	"system_event_rule_binding":          {Shape: ShapeIDOnly, Reason: "where a system event rule applies, the platform, a standard or a system, with its overrides (#3224, #3655); keyed by rule and point"},
 	"system_event_rule_state":            {Shape: ShapeIDOnly, Reason: "a system event rule's pending streak, keyed by rule, system and fill; nothing addresses it by name"},
-	"system_event_rule_read":             {Shape: ShapeIDOnly, Reason: "a key a system event rule or an overriding binding reads on a slot (#3207, #3253), derived from criteria at save; the dispatch index, never named"},
+	"system_event_rule_read":             {Shape: ShapeIDOnly, Reason: "a key a system event rule or an overriding binding reads on a slot, on every member or on its system (#3207, #3253, #3696), derived from criteria at save; the dispatch index, never named"},
 	"system_event_rule_firing":           {Shape: ShapeIDOnly, Reason: "one place a system event rule is firing, keyed by rule, system and fill (#3253); nothing addresses it by name"},
 	"system_event_rule_variable_read":    {Shape: ShapeIDOnly, Reason: "a variable a system event rule or an overriding binding reads (#3255), derived from criteria at save; what a variable write evaluates again, never named"},
 	"component_event_rule_variable_read": {Shape: ShapeIDOnly, Reason: "a variable a component event rule or an overriding binding reads (#3255), derived from criteria at save; what a variable write evaluates again, never named"},
@@ -282,10 +288,14 @@ var IdentityShapes = map[string]TableIdentity{
 	"label_rule": {Shape: ShapeFixedKey, Reason: "keyed by the entity kind it applies to (component, system, location), a closed set the table's own CHECK enforces"},
 	// reserved_key mirrors the keys writerclass reserves (#1447): the code
 	// declares the set, and the boot seed holds the table to it.
-	"reserved_key":        {Shape: ShapeFixedKey, Reason: "keyed by a name writerclass reserves, a closed set the code declares and the boot seed reconciles the table to"},
+	"reserved_key": {Shape: ShapeFixedKey, Reason: "keyed by a name writerclass reserves, a closed set the code declares and the boot seed reconciles the table to"},
+	// relationship_type is the relationship type catalog (#3632): the code
+	// declares each type, and the boot seed holds the table to them.
+	"relationship_type":   {Shape: ShapeFixedKey, Reason: "keyed by a relationship type's name, a closed set the code declares and the boot seed reconciles the table to"},
 	"rule_reconcile_mark": {Shape: ShapeIDOnly},
 	// lease is the clock's job leases (#3301): the code declares each job's name.
-	"lease": {Shape: ShapeFixedKey, Reason: "keyed by the name of a job the code registers on the clock, a closed set the binary declares"},
+	"system_health_switch": {Shape: ShapeIDOnly},
+	"lease":                {Shape: ShapeFixedKey, Reason: "keyed by the name of a job the code registers on the clock, a closed set the binary declares"},
 }
 
 // KeyProvedElsewhere excuses a name-bearing table from the behavioural create sweep,

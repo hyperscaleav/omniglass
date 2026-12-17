@@ -1,5 +1,4 @@
-import { For, Show, createMemo, createSignal, createUniqueId, onCleanup } from "solid-js";
-import AlarmInstance from "./AlarmInstance";
+import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
 import { useSearchParams } from "@solidjs/router";
 import { keyPrefix, revalidated, useRead, useReads } from "../lib/read";
 import TabRail from "./TabRail";
@@ -11,15 +10,12 @@ import HealthBadge from "./HealthBadge";
 import ImpactedBy from "./ImpactedBy";
 import CascadeSource from "./CascadeSource";
 import { placementSource } from "../lib/placement";
-import { rootSuffix } from "../lib/consequence";
 import Eyebrow from "./Eyebrow";
+import AlarmsBox from "./AlarmsBox";
+import { rowOfAlarm } from "../lib/alarm_row";
 import AtAGlance from "./AtAGlance";
 import DetailGate from "./DetailGate";
 import LocationCard from "./LocationCard";
-import AlarmActions from "./AlarmActions";
-import { SnoozedBadge } from "./SnoozeButton";
-import AlarmTimeline, { createTimelineToggles } from "./AlarmTimeline";
-import SeverityBadge from "./SeverityBadge";
 import SimulationSection from "./SimulationSection";
 import { SimFaultChipFor } from "./SimFaultChip";
 import ReachLadder from "./ReachLadder";
@@ -63,7 +59,7 @@ import { SYSTEM_HEALTH_PREFIX, systemHealthsQuery, componentHealthQuery } from "
 import { isRoomOf, slotsOf } from "../lib/detail";
 import { can, useMe } from "../lib/auth";
 import { describeError, fmtTime } from "../lib/format";
-import { useNavigate, withBase } from "../lib/base";
+import { useNavigate } from "../lib/base";
 
 // ComponentDetail (#637, reoriented in #872, one body for both hosts since
 // #2423): a component's whole detail body, rendered by its page
@@ -77,7 +73,7 @@ import { useNavigate, withBase } from "../lib/base";
 // A component is a piece of a system. Its location is a card of context (its
 // own, or its system's standing in for one it does not have, and the card says
 // which); then the component itself: health, since-when (what took it down),
-// and its four tabs (#3093). Overview reads why, what it is, the systems it
+// and its four tabs (#3093). Overview reads its alarms, what it is, the systems it
 // serves and the slot it fills in each, and collection in context: the one
 // place an outpost appears to an operator, because the distinction that matters
 // is stated here plainly (a healthy outpost with a stale sample means the
@@ -178,11 +174,9 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   // would keep reading fresh after its outpost died.
   const pageNow = createClock(CLOCK_TICK_MS);
   const scale = useSeverity();
-  // Each alarm row opens its timeline in place (#950).
-  const timelines = createTimelineToggles();
-  const snoozeSurface = createUniqueId();
   const activeAlarms = createMemo(() => splitAlarms(alarmsQ.data?.alarms ?? [], scale().levels).active);
-  // The strip reads red when any active alarm is at an outage level (the
+  const boxAlarms = createMemo(() => (alarmsQ.data ? activeAlarms().map(rowOfAlarm) : undefined));
+  // The Alarms box reads red when any active alarm is at an outage level (the
   // level's declared health effect, #2558), amber when they only degrade, and
   // neutral when every one declares no effect.
   const inOutage = createMemo(() => activeAlarms().some((a) => scale().outage(a.severity)));
@@ -192,7 +186,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   // view's dot (read once, for the location and the path) stands in until then.
   // The cause beside the badge (#3102): an impacted component names the
   // upstream outage behind it. Read only while something pulls it down.
-  const causeQ = useRead(componentHealthQuery, () => activeAlarms().some((a) => a.consequential) && ([component()?.id ?? id()] as const), { refetchInterval: LEAF_POLL_MS, retry: false });
+  const causeQ = useRead(componentHealthQuery, () => activeAlarms().some((a) => a.caused) && ([component()?.id ?? id()] as const), { refetchInterval: LEAF_POLL_MS, retry: false });
   const componentHealth = createMemo(() => alarmsQ.data?.health ?? (view.data ? dotHealth(view.data, component()?.id ?? "") : null));
   // A key read as a table, or declared with static instances (#2889), is
   // listed by its instances on Telemetry, so What it is leaves it out.
@@ -295,7 +289,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
             <div data-testid="leaf-header" class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-base-300 px-4 py-2 text-sm">
               <Eyebrow label="Component" hint="A piece of a system. Its health is what its own checks and alarms say; the systems it serves read it through the slots it fills." />
               <HealthBadge health={componentHealth() ?? undefined} size="sm" />
-              <Show when={activeAlarms().some((a) => a.consequential)}>
+              <Show when={activeAlarms().some((a) => a.caused)}>
                 <ImpactedBy health={causeQ.data} />
               </Show>
               <Show when={since()}>
@@ -352,48 +346,15 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
             </Show>
             <Show when={leafTab() === "overview"}>
               <div class="flex min-w-0 flex-1 flex-col gap-5 p-4">
-                <Show when={activeAlarms().length > 0}>
-                  <section data-testid="leaf-alarms" class={["flex flex-col gap-1.5 rounded-box border p-3", { "border-error/40 bg-error/5": inOutage(), "border-warning/40 bg-warning/5": !inOutage() && affectsHealth(), "border-base-300": !affectsHealth() }]}>
-                    <h2 class="eyebrow">Why</h2>
-                    <For each={activeAlarms()}>
-                      {(a) => (
-                        <div class="flex flex-col gap-1.5">
-                          {/* The message takes the slack and the controls sit in
-                              one right-aligned group, so every row's buttons
-                              line up whatever its message's width. */}
-                          <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
-                            <SeverityBadge name={a.severity} />
-                            <Show when={scale().effect(a.severity) === "none"}>
-                              <span class="shrink-0 text-[11px] text-faint" data-testid="alarm-no-effect">does not affect health</span>
-                            </Show>
-                            <span class="min-w-0 flex-1 basis-48 break-words" data-testid="alarm-message">{a.message}<AlarmInstance instance={a.instance} /></span>
-                            <Show when={a.raised_by_rule}>
-                              {(rule) => <span class="shrink-0 text-[11px] text-faint">by rule <span class="font-data">{rule()}</span></span>}
-                            </Show>
-                            <Show when={a.consequential}>
-                              <span data-testid="why-root" class="shrink-0 text-xs text-base-content/80">
-                                <Show when={a.root_alarm} fallback="upstream outage">
-                                  {(r) => <>upstream <a href={withBase(`/components/${r().component_id}`)} class="font-data hover:underline">{r().component}</a>{rootSuffix(r(), fmtTime)}</>}
-                                </Show>
-                              </span>
-                            </Show>
-                            <span class="shrink-0 text-xs text-faint">
-                              {durationText(pageNow() - Date.parse(a.raised_at))} · {a.acknowledged ? "acknowledged" : "unacknowledged"}
-                            </span>
-                            <span data-testid="alarm-controls" class="ml-auto flex shrink-0 items-center gap-1">
-                              <SnoozedBadge alarm={a} />
-                              <AlarmActions componentId={component()?.id ?? id()} alarm={a} surface={snoozeSurface} show={{ ack: true, snooze: true, troubleshoot: true, command: true, timeline: timelines }} />
-                            </span>
-                          </div>
-                          <Show when={timelines.isOpen(a.id)}>
-                            <AlarmTimeline component={component()?.id ?? id()} alarmId={a.id} id={timelines.panelId(a.id)} label={timelines.label(a.message)} />
-                          </Show>
-                        </div>
-                      )}
-                    </For>
-                  </section>
-                </Show>
-                {/* At a glance (#3162, #3069): its starred values, below Why. */}
+                <AlarmsBox
+                  alarms={boxAlarms()}
+                  error={alarmsQ.error}
+                  onRetry={() => void alarmsQ.refetch()}
+                  health={inOutage() ? "outage" : affectsHealth() ? "degraded" : undefined}
+                  now={pageNow()}
+                  record={(a) => activeAlarms().find((x) => x.id === a.id)}
+                />
+                {/* At a glance (#3162, #3069): its starred values, below Alarms. */}
                 <AtAGlance
                   id={id()}
                   componentId={component()?.id ?? id()}

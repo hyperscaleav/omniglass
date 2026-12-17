@@ -217,12 +217,18 @@ func TestOutpostTopicNamesWhatChangesTheDetail(t *testing.T) {
 	w.quiet(t, "steady ingest", time.Second, isOutpost)
 
 	// A burst of verdict flips on the outpost's endpoints reaches the stream
-	// as at most one notice at once and one at the window's end.
+	// as at most one notice at once and one at each window's end: the writes
+	// take as long as the machine makes them, so the limit counts the windows
+	// they spanned (#3699). The grouping itself is held to a fixed clock in
+	// views_topics_internal_test.go.
 	time.Sleep(300 * time.Millisecond)
+	burst := time.Now()
 	for i := range 10 {
 		v := []string{"up", "down"}[i%2]
 		r.verdict(t, r.codecB, r.epB, v)
 	}
+	took := time.Since(burst)
+	most := 4 + int(took/(250*time.Millisecond))
 	notices := 0
 	deadline := time.After(1500 * time.Millisecond)
 	for done := false; !done; {
@@ -235,8 +241,8 @@ func TestOutpostTopicNamesWhatChangesTheDetail(t *testing.T) {
 			done = true
 		}
 	}
-	if notices < 1 || notices > 4 {
-		t.Fatalf("a burst of 10 verdict changes reached the stream as %d notices, want it coalesced to the window", notices)
+	if notices < 1 || notices > most {
+		t.Fatalf("a burst of 10 verdict changes over %s reached the stream as %d notices, want 1 to %d", took, notices, most)
 	}
 
 	// What the outpost collects changing, and the outpost itself.

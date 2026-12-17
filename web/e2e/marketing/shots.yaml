@@ -80,13 +80,13 @@ setup:
 shots:
   # The hero: from the whole fleet to the cause, in one run. Beats: the count
   # of rooms that need attention, opening the page on the problem; the list of
-  # those rooms; one room's Why, naming the alarm and the display behind it;
+  # those rooms; one room's alarms, naming the alarm and the display behind it;
   # that display's own page, its outage. Every room the setup above unplugged
   # reads the same cause, so the frame checks hold whichever room lists first.
   - id: fleet-overview
     kind: loop
     max_seconds: 15
-    alt: "From the Omniglass fleet to a cause: the count of rooms that need attention, the list of them, one room's Why naming the reachability alarm on its main display, then that display's page showing its outage."
+    alt: "From the Omniglass fleet to a cause: the count of rooms that need attention, the list of them, one room's alarms naming the reachability alarm on its main display, then that display's page showing its outage."
     start: /explore
     ready: { selector: '[role=treeitem]:has-text("Headquarters")' }
     steps:
@@ -102,19 +102,19 @@ shots:
         expect: ["Regional Office 06"]
         zoom: 1.3
         hold: 1400
-      # Beat 3: the first of them, opened to its system and its Why.
+      # Beat 3: the first of them, opened to its system and its alarms.
       - click: 'ul[role=list][aria-label=Matches] li >> nth=0'
         focus: out
         hold: 400
       - click: 'aside[data-blade] button[aria-label=Expand]'
-      - wait: { selector: '[data-testid=alarm-strip]' }
+      - wait: { selector: '[data-testid=alarms-box]' }
         focus: here
-        expect: ["Why", "Reachability lost", "main-display-1", "impairs"]
+        expect: ["Alarms", "Reachability lost", "main-display-1"]
         zoom: 1.4
         hold: 1600
       # Beat 4: the display the alarm names, its outage at the top of its page.
       # Whichever room lists first, its alarm names that room's main display.
-      - click: '[data-testid=alarm-strip] button:has-text("-main-display-1") >> nth=0'
+      - click: '[data-testid=alarms-box] button:has-text("-main-display-1") >> nth=0'
         hold: 300
       - click: 'aside[data-blade] button[aria-label=Expand]'
         focus: out
@@ -215,10 +215,10 @@ shots:
         expect: ["Display on the wrong input"]
         zoom: 2.2
         hold: 2200
-      # 7. Follow to the device: back on Overview, the Why strip names it.
+      # 7. Follow to the device: back on Overview, the Alarms box names it.
       - click: 'aside[data-blade] [data-testid=system-detail] [role=tab]:text-is("Overview")'
         hold: 300
-      - click: 'aside[data-blade] [data-testid=alarm-strip] button:text-is("hq-mr86-1-main-display-1")'
+      - click: 'aside[data-blade] [data-testid=alarms-box] button:text-is("hq-mr86-1-main-display-1")'
         hold: 300
       # 8. Widen to the display's full drawer.
       - wait: { selector: 'aside[data-blade] [data-testid=leaf-identity]' }
@@ -231,19 +231,21 @@ shots:
         expect: ["Video Input", "hdmi2"]
         zoom: 2.4
         hold: 1700
-      # 10. Its alarm, then close on the alarm's quick actions.
-      - wait: { selector: 'aside[data-blade] [data-testid=leaf-alarms]' }
+      # 10. Its alarm, opened, then close on what it offers.
+      - wait: { selector: 'aside[data-blade] [data-testid=alarms-box]' }
         focus: here
         expect: ["Display on the wrong input"]
         zoom: 2.2
-        hold: 1400
-      - hover: 'aside[data-blade] [data-testid=leaf-alarms] button[aria-label="Send command"]'
+        hold: 1000
+      - click: { role: button, name: Display on the wrong input, exact: true }
+        hold: 300
+      - hover: '[role=dialog]:has([data-testid=alarm-full-message]) button[aria-label="Send command"]'
         focus: here
         expect: ["Send a command to hq-mr86-1-main-display-1"]
         zoom: 2.6
         hold: 1300
       # 11. Send command.
-      - click: 'aside[data-blade] [data-testid=leaf-alarms] button[aria-label="Send command"]'
+      - click: '[role=dialog]:has([data-testid=alarm-full-message]) button[aria-label="Send command"]'
         hold: 300
       # 12. The command's options; set-input, hdmi1, then Send (Issue), each
       # click and choice closed in on.
@@ -262,15 +264,16 @@ shots:
         expect: ["set-input issued to hq-mr86-1-main-display-1"]
         zoom: 2.2
         hold: 900
-      # 14. Straight back up to the display's own health while its alarm is
-      # still there, then the alarm clearing and leaving its list (sped up under
-      # the clock).
+      # 14. Close the alarm, then straight back up to the display's own health
+      # while its alarm is still there, then the alarm clearing and leaving its
+      # list (sped up under the clock).
+      - click: '[role=dialog]:has([data-testid=alarm-full-message]) button[aria-label=Close]'
       - wait: { selector: 'aside[data-blade] [data-testid=leaf-header]' }
         focus: 'aside[data-blade] [data-testid=component-card]'
         expect: ["What it is"]
         zoom: 1.4
         hold: 300
-      - wait: { selector: 'aside[data-blade] [data-testid=component-card]:not(:has([data-testid=leaf-alarms]))', timeout: 120000 }
+      - wait: { selector: 'aside[data-blade] [data-testid=component-card]:not(:has([data-testid=alarms-box]))', timeout: 120000 }
         lapse: 1.0
         focus: 'aside[data-blade] [data-testid=leaf-header]'
         expect: ["healthy"]
@@ -523,7 +526,7 @@ shots:
         hold: 2000
 
   # Health & Alarms. The page's bullets, in order:
-  #   1. A room that is down names the alarm and the slot it takes down.
+  #   1. A room that is down names the alarm and the slot it leaves short.
   #   2. One click opens the component behind it.
   #   3. Its outage and vitals, beside the rooms it serves.
   # The main display of hq-mr86-1 is unplugged as the clip starts: the shipped
@@ -552,17 +555,17 @@ shots:
         zoom: 1.4
         hold: 900
       # Beat 2: the alarm arrives. The wait for it plays sped up, under the
-      # corner clock; the frame holds on the Why strip as it appears.
-      - wait: { selector: '[data-testid=alarm-strip]', timeout: 180000 }
+      # corner clock; the frame holds on the Alarms box as it appears.
+      - wait: { selector: '[data-testid=alarms-box]', timeout: 180000 }
         lapse: 0.9
         focus: here
-        expect: ["Why", "Reachability lost", "hq-mr86-1-main-display-1", "Main Display"]
+        expect: ["Alarms", "Reachability lost", "hq-mr86-1-main-display-1"]
         zoom: 1.3
         hold: 1500
       # The display answers on two endpoints (its SNMP agent and its web admin),
       # and the shipped rule raises one alarm per endpoint, so the strip names
       # hq-mr86-1-main-display-1 twice. Either row opens the same display.
-      - click: '[data-testid=alarm-strip] button:text-is("hq-mr86-1-main-display-1") >> nth=0'
+      - click: '[data-testid=alarms-box] button:text-is("hq-mr86-1-main-display-1") >> nth=0'
         hold: 300
       - click: 'aside[data-blade] button[aria-label=Expand]'
         focus: out
@@ -574,11 +577,11 @@ shots:
         zoom: 1.1
         hold: 2200
 
-  # The same room, still: down, its Why card naming the alarm and the slot
-  # it impairs, and the components that still answer.
+  # The same room, still: down, its Alarms box naming the alarm and the display
+  # it is on, and the components that still answer.
   - id: system-why
     kind: still
-    alt: "An Omniglass system view reading down: the Why card naming the High reachability alarm on the main display and the slot it takes down, above the components that still answer."
+    alt: "An Omniglass system view reading down: the Alarms box naming the High reachability alarm on the main display, above the components that still answer."
     start: /systems/hq-mr86-1
     ready: { text: Reachability lost }
 

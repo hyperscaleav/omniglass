@@ -13,7 +13,7 @@ import (
 // Snooze (#1318, ADR-1318): a fact about an ALARM, by the
 // (component, dedup_key) identity of ADR-0075, set from any row of that
 // alarm and lasting until a deadline. Not a fact about one alarm row: a
-// row has only two edges, and by the time an operator sees a raised alarm its
+// row has only two transitions, and by the time an operator sees a raised alarm its
 // raise has gone out, so a snooze on that row could only ever hold back its
 // clear. A flapping alarm opens a new row on every re-raise, and the
 // snooze on the alarm covers each of them until the deadline.
@@ -58,7 +58,7 @@ func snoozeTarget(ctx context.Context, tx pgx.Tx, componentName, alarmID string)
 	// of the transaction: a row lock cannot, since the first snooze of an
 	// alarm has no row to lock, and two of them would both audit an empty
 	// before.
-	if err := lockAdvisory(ctx, tx, snoozeLockKey(component.ID, key)); err != nil {
+	if err := lockSnooze(ctx, tx, component.ID, key); err != nil {
 		return nil, "", err
 	}
 	return component, key, nil
@@ -85,6 +85,31 @@ func snoozeLockKey(componentID, dedupKey string) string {
 	return "alarm-snooze:" + componentID + "/" + dedupKey
 }
 
+// maxSnoozeLocks is the most alarms announced at once that each take their own
+// snooze lock. Each lock has a place in Postgres's one lock table, so a write
+// announcing a fleet's alarms would fill it and fail every time (#3701). Past
+// this it shares snoozeFleetLock instead, which every snooze verb also takes.
+const maxSnoozeLocks = 1000
+
+const snoozeFleetLock = "alarm-snoozes"
+
+// lockSnooze takes one alarm's snooze for a verb, to the end of its
+// transaction: the alarm's own lock against an announcement of few, then the
+// fleet's against one of many. The fleet's comes last, so a verb holding it
+// waits on nothing more and an announcement waiting for it is never waited on
+// by the verb it waits for.
+//
+// So two snoozes anywhere take turns, for one small write each, and any snooze
+// waits out an announcement of many (about 3 s for 16,000 alarms). The other
+// way round, verbs sharing it and announcements alone, would make the
+// announcements of an alarm storm wait on each other instead.
+func lockSnooze(ctx context.Context, q txQuerier, ownerID, dedupKey string) error {
+	if err := lockAdvisory(ctx, q, snoozeLockKey(ownerID, dedupKey)); err != nil {
+		return err
+	}
+	return lockAdvisory(ctx, q, snoozeFleetLock)
+}
+
 // readAlarmTx reads one alarm in the caller's transaction, so a verb returns
 // the row as its own write left it.
 func readAlarmTx(ctx context.Context, q querier, o snoozeOwner, alarmID string) (*Alarm, error) {
@@ -99,7 +124,7 @@ func readAlarmTx(ctx context.Context, q querier, o snoozeOwner, alarmID string) 
 // now, setting the deadline or replacing it (shorter or longer), and audits
 // the call on that alarm with the deadline before (null when none was in
 // force) and after. It queues nothing: a snooze is an operator act, not an alarm
-// edge. A d outside [SnoozeMin, SnoozeMax] is ErrSnoozeDuration.
+// transition. A d outside [SnoozeMin, SnoozeMax] is ErrSnoozeDuration.
 func (p *PG) SnoozeAlarm(ctx context.Context, actorID, componentName, alarmID string, d time.Duration) (*Alarm, error) {
 	if d < SnoozeMin || d > SnoozeMax {
 		return nil, ErrSnoozeDuration
@@ -148,6 +173,9 @@ func (p *PG) snoozeTx(ctx context.Context, tx pgx.Tx, actorID string, component 
 	}
 	a, err := readAlarmTx(ctx, tx, component, alarmID)
 	if err != nil {
+		return nil, err
+	}
+	if err := p.noteAlarmChange(ctx, tx, component.kind, component.id); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -229,7 +257,9 @@ func SnoozeReason(until time.Time, by string) string {
 // row is delivered by that commit, so no later check could catch it), and a
 // transition of the alarm waits for a snooze in flight. Shared, so
 // transitions never wait on each other. The verbs take nothing before the
-// lock and the sweep only tries it, so no order of the three can deadlock.
+// lock, and the fleet's after it (lockSnooze); the sweep only tries the
+// alarm's, then waits for the fleet's, which no holder waits under. So no
+// order of the three can deadlock.
 func alarmSnooze(ctx context.Context, q txQuerier, alarmID string, lock bool) (string, error) {
 	out, err := alarmSnoozes(ctx, q, []string{alarmID}, lock)
 	if err != nil {
@@ -239,15 +269,18 @@ func alarmSnooze(ctx context.Context, q txQuerier, alarmID string, lock bool) (s
 }
 
 // endSnoozeTx is what the end of a snooze does, by hand or at the deadline,
-// in the transaction that deleted its row (#1318, ADR-1318): audit the end
-// on auditAlarmID (the alarm :unsnooze named, or the dedup key's latest row
-// for the sweep), then, if an alarm of that dedup key is still open, announce
+// in the transaction that deleted its row (#1318, ADR-1318): audit a person's
+// end on auditAlarmID, the alarm :unsnooze named ("" for the sweep, whose end
+// is the platform's and writes no audit row, ADR-3357), then, if an alarm of that dedup key is still open, announce
 // it again as a raised transition through the one queue seam, judged against
 // the rules and memberships as they stand now. The audit row goes first, so
 // at one instant the timeline reads the end before the rows it caused. It is
 // the one operator act that queues notifications: a snooze notifies nothing,
 // and its end re-sends only a transition the platform already announced.
 func endSnoozeTx(ctx context.Context, p *PG, tx pgx.Tx, actorID, verb, auditAlarmID string, component snoozeOwner, key string, until time.Time) error {
+	if err := p.noteAlarmChange(ctx, tx, component.kind, component.id); err != nil {
+		return err
+	}
 	if auditAlarmID != "" {
 		if err := writeAlarmAudit(ctx, tx, actorID, verb, auditAlarmID,
 			map[string]any{"snoozed_until": until}, map[string]any{component.kind: component.name, "dedup_key": key, "snoozed_until": nil}); err != nil {
@@ -282,13 +315,7 @@ func endExpiredTx(ctx context.Context, p *PG, tx pgx.Tx, component snoozeOwner, 
 	if err != nil {
 		return fmt.Errorf("storage: end an expired snooze: %w", err)
 	}
-	var latest string
-	err = tx.QueryRow(ctx, `select id::text from alarm where `+component.col()+` = $1::uuid and dedup_key = $2
-		order by raised_at desc, id desc limit 1`, component.id, key).Scan(&latest)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return fmt.Errorf("storage: read a snoozed alarm's latest row: %w", err)
-	}
-	return endSnoozeTx(ctx, p, tx, "", "snooze-end", latest, component, key, until)
+	return endSnoozeTx(ctx, p, tx, "", "snooze-end", "", component, key, until)
 }
 
 // EndExpiredSnoozes is the end-of-snooze sweep (#1318), run on the
@@ -301,67 +328,106 @@ func endExpiredTx(ctx context.Context, p *PG, tx pgx.Tx, component snoozeOwner, 
 // nothing. An alarm whose snooze lock is held (a verb or a transition of it in
 // flight) is skipped for the rest of the pass, so it never holds up the
 // others. It reports how many it ended.
+//
+// The due snoozes are listed once, oldest deadline first, and each is then
+// taken by its own key. Looking for the next one afresh each time read every
+// due snooze to take one (#3729).
 func (p *PG) EndExpiredSnoozes(ctx context.Context, max int) (int, error) {
 	ended := 0
-	skip := []string{}
+	last := dueSnooze{ownerID: uuid.Nil.String()}
 	for ended < max {
-		took, held, err := p.endNextExpiredSnooze(ctx, skip)
+		want := max - ended
+		due, err := p.dueSnoozes(ctx, last, want)
 		if err != nil {
 			return ended, err
 		}
-		switch {
-		case held != "":
-			skip = append(skip, held)
-		case !took:
-			return ended, nil
-		default:
-			ended++
+		for _, d := range due {
+			ok, err := p.endDueSnooze(ctx, d)
+			if err != nil {
+				return ended, err
+			}
+			if ok {
+				ended++
+			}
 		}
+		if len(due) < want {
+			return ended, nil
+		}
+		last = due[len(due)-1]
 	}
 	return ended, nil
 }
 
-// endNextExpiredSnooze ends the oldest expired snooze not in skip. It
-// reports whether it ended one, or the alarm (its lock key) it found
-// held and left for a later tick.
-func (p *PG) endNextExpiredSnooze(ctx context.Context, skip []string) (bool, string, error) {
+// dueSnooze is one snooze past its deadline, as the sweep lists it.
+type dueSnooze struct {
+	until              time.Time
+	kind, ownerID, key string
+}
+
+// dueSnoozes lists up to limit snoozes past their deadline, the oldest first,
+// from after the one given.
+func (p *PG) dueSnoozes(ctx context.Context, after dueSnooze, limit int) ([]dueSnooze, error) {
+	rows, err := p.pool.Query(ctx, `select snoozed_until, case when component_id is not null then 'component' else 'system' end,
+			coalesce(component_id, system_id)::text, dedup_key
+		from alarm_snooze
+		where snoozed_until <= now() and (snoozed_until, coalesce(component_id, system_id), dedup_key) > ($1, $2::uuid, $3)
+		order by snoozed_until, coalesce(component_id, system_id), dedup_key
+		limit $4`, after.until, after.ownerID, after.key, limit)
+	if err != nil {
+		return nil, fmt.Errorf("storage: list expired snoozes: %w", err)
+	}
+	due, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (dueSnooze, error) {
+		var d dueSnooze
+		err := row.Scan(&d.until, &d.kind, &d.ownerID, &d.key)
+		return d, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("storage: read expired snoozes: %w", err)
+	}
+	return due, nil
+}
+
+// endDueSnooze ends one listed snooze in its own transaction. It reports
+// false, and leaves the snooze for a later tick, when another transaction
+// holds it or its alarm, or when it ended or was set again since the list.
+func (p *PG) endDueSnooze(ctx context.Context, d dueSnooze) (bool, error) {
+	owner := snoozeOwner{kind: d.kind, id: d.ownerID}
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
-		return false, "", fmt.Errorf("storage: begin end snooze: %w", err)
+		return false, fmt.Errorf("storage: begin end snooze: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	var c snoozeOwner
-	var key string
-	err = tx.QueryRow(ctx, `select case when s.component_id is not null then 'component' else 'system' end,
-			coalesce(s.component_id, s.system_id)::text, coalesce(c.name, y.name, ''), s.dedup_key
-		from alarm_snooze s left join component c on c.id = s.component_id left join system y on y.id = s.system_id
-		where s.snoozed_until <= now() and not (('alarm-snooze:' || coalesce(s.component_id, s.system_id)::text || '/' || s.dedup_key) = any($1::text[]))
-		order by s.snoozed_until, coalesce(s.component_id, s.system_id), s.dedup_key
-		for update of s skip locked limit 1`, skip).Scan(&c.kind, &c.id, &c.name, &key)
+	var held bool
+	err = tx.QueryRow(ctx, `select true from alarm_snooze
+		where `+owner.col()+` = $1::uuid and dedup_key = $2 and snoozed_until <= now()
+		for update skip locked`, d.ownerID, d.key).Scan(&held)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return false, "", nil
+		return false, nil
 	}
 	if err != nil {
-		return false, "", fmt.Errorf("storage: take an expired snooze: %w", err)
+		return false, fmt.Errorf("storage: take an expired snooze: %w", err)
 	}
 	// The alarm's snooze lock, tried and never waited on: a verb holding it may
 	// be waiting on the row lock just taken, so waiting here could deadlock.
 	// A held lock means a verb or a transition of this alarm is in
-	// flight; the alarm is skipped for this pass and the next tick sees
-	// what it left.
-	lockKey := snoozeLockKey(c.id, key)
+	// flight, and the next tick sees what it left.
 	var locked bool
-	if err := tx.QueryRow(ctx, `select pg_try_advisory_xact_lock(hashtextextended($1, 0))`, lockKey).Scan(&locked); err != nil {
-		return false, "", fmt.Errorf("storage: lock an expired snooze: %w", err)
+	if err := tx.QueryRow(ctx, `select pg_try_advisory_xact_lock(hashtextextended($1, 0))`, snoozeLockKey(d.ownerID, d.key)).Scan(&locked); err != nil {
+		return false, fmt.Errorf("storage: lock an expired snooze: %w", err)
 	}
 	if !locked {
-		return false, lockKey, nil
+		return false, nil
 	}
-	if err := endExpiredTx(ctx, p, tx, c, key); err != nil {
-		return false, "", err
+	// The fleet's is waited on: a verb of another alarm or another replica's
+	// sweep holds it for a moment, and neither waits on what this holds.
+	if err := lockAdvisory(ctx, tx, snoozeFleetLock); err != nil {
+		return false, err
+	}
+	if err := endExpiredTx(ctx, p, tx, owner, d.key); err != nil {
+		return false, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return false, "", fmt.Errorf("storage: commit end snooze: %w", err)
+		return false, fmt.Errorf("storage: commit end snooze: %w", err)
 	}
-	return true, "", nil
+	return true, nil
 }

@@ -596,7 +596,7 @@ func attachSystemPaths(ctx context.Context, q querier, ss []*System, full bool) 
 //
 // afterDelete records the room's recovery. A location's verdict is the rollup of
 // the systems in it, so deleting the system that was dragging it down improves it,
-// and that improvement is an edge an operator has to be able to read back. The
+// and that improvement is a transition an operator has to be able to read back. The
 // system's own rows go with it (cascade), but the location's history is the
 // location's, and it has to say when it got better.
 var systemConfig = scopedConfig[System]{
@@ -607,6 +607,21 @@ var systemConfig = scopedConfig[System]{
 	beforeDelete: func(ctx context.Context, p *PG, tx pgx.Tx, before *System) error {
 		// The platform system outlives every operator act (#1625).
 		if err := refusePlatformSystem(ctx, tx, before.ID); err != nil {
+			return err
+		}
+		// The label lock before any row, as a move takes it: releasing the
+		// members below needs it, and a label cascade holding it goes on to
+		// lock this system's row (see Locking in label_recompute.go).
+		if err := lockLabelRecompute(ctx, tx); err != nil {
+			return err
+		}
+		// A child filling a slot on its parent stays until it is unassigned
+		// (#3657). Its row first, so an assignment racing the delete waits
+		// or is seen.
+		if _, err := tx.Exec(ctx, `select 1 from system where id = $1 for update`, before.ID); err != nil {
+			return fmt.Errorf("storage: lock system %s for delete: %w", before.ID, err)
+		}
+		if err := refuseAssignedChild(ctx, tx, before.ID); err != nil {
 			return err
 		}
 		return p.releaseSystemMembers(ctx, tx, before.ID)
@@ -668,7 +683,7 @@ func (p *PG) CreateSystem(ctx context.Context, actorID string, spec SystemSpec, 
 	if err != nil {
 		return nil, err
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := commitWrite(ctx, tx); err != nil {
 		return nil, fmt.Errorf("storage: commit create system: %w", err)
 	}
 	return s, nil
@@ -829,7 +844,7 @@ func (p *PG) createSystemTx(ctx context.Context, tx pgx.Tx, actorID string, spec
 	}
 	// A system inherits its standard's slots the instant it exists, and nobody is
 	// assigned yet, so it is usually born impaired. Recording the opening verdict is
-	// what gives its history a defined beginning: without it the first edge would be
+	// what gives its history a defined beginning: without it the first transition would be
 	// whatever a later write happened to notice.
 	//
 	// s.ID, not s.Name: the row this transaction just inserted is passed by
@@ -1099,7 +1114,7 @@ func (p *PG) UpdateSystem(ctx context.Context, actorID, name string, patch Syste
 	// moves its slots and members: either way its calc rules recompute.
 	if !sameOptional(before.SystemTypeID, after.SystemTypeID) || standardMoves {
 		// Its standard rules read its members and slots (#3207).
-		if err := p.markStandardRulesDue(ctx, tx, after.ID); err != nil {
+		if err := p.markSystemsChanged(ctx, tx, after.ID); err != nil {
 			return nil, err
 		}
 		if err := markSystemCalcRules(ctx, tx, after.ID); err != nil {
@@ -1114,7 +1129,7 @@ func (p *PG) UpdateSystem(ctx context.Context, actorID, name string, patch Syste
 			return nil, err
 		}
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := commitWrite(ctx, tx); err != nil {
 		return nil, fmt.Errorf("storage: commit update system: %w", err)
 	}
 	return after, nil
@@ -1452,6 +1467,14 @@ func (p *PG) moveSystemOnce(ctx context.Context, actorID, name string, move Syst
 		before.ID, locationPatch, parentPatch, namePatch, ordinalPatch))
 	if err != nil {
 		return nil, mapSystemWriteErr(err)
+	}
+	// A child filling a slot on its parent cannot leave it (#3657). Checked
+	// after the update holds the row, so an assignment racing the move is
+	// seen or waits.
+	if !sameOptional(before.ParentID, after.ParentID) {
+		if err := refuseAssignedChild(ctx, tx, after.ID); err != nil {
+			return nil, err
+		}
 	}
 	// A relocate changes .LocationLabel, which a rule reads (#685). This was
 	// the one write path on these three tiers that stamped no label at all,

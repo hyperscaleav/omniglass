@@ -27,7 +27,7 @@ describe("the expression routes", () => {
   });
 
   it("POSTs a candidate rule to preview", async () => {
-    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(json({ in_force_now: [], edges: [], sustains_ignored: true }));
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(json({ in_force_now: [], transitions: [], sustains_ignored: true }));
     await previewEventRule({ sample_key: "endpoint-reachable", fire_criteria: { expr: 'value == "down"' } });
     expect((spy.mock.calls[0][0] as Request).url).toMatch(/\/event-rules:preview$/);
   });

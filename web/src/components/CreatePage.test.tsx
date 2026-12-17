@@ -56,8 +56,9 @@ async function mount(path: string, me: Me = admin, standards: Standard[] = [], c
     "/standards": { standards },
     "/standards/{namespace}/{id}/slots": {
       slots: [
-        { id: uuidFor("slot-md"), owner_kind: "standard", name: "main-display", label: "Main Display", quorum: 1, accepted_types: ["display"], pinned_products: ["boreal-edge-55"], position_labels: [], impact: "outage" },
-        { id: uuidFor("slot-vb"), owner_kind: "standard", name: "video-bar", label: "Video Bar", quorum: 1, accepted_types: ["video-bar"], pinned_products: [], position_labels: [], impact: "degraded" },
+        { id: uuidFor("slot-md"), owner_kind: "standard", name: "main-display", label: "Main Display", quorum: 1, accepted_types: ["display"], pinned_products: ["boreal-edge-55"], position_labels: [] },
+        { id: uuidFor("slot-vb"), owner_kind: "standard", name: "video-bar", label: "Video Bar", quorum: 1, accepted_types: ["video-bar"], pinned_products: [], position_labels: [] },
+        { id: uuidFor("slot-hv"), owner_kind: "standard", name: "halves", label: "Halves", quorum: 2, accepted_types: [], pinned_products: [], holds: "systems", accepted_standards: [], position_labels: [] },
       ],
     },
     "/drivers": { drivers: [] },
@@ -203,12 +204,14 @@ describe("CreatePage's From a standard (#3289, #3291)", () => {
     const server = await mount("/systems/create", admin, [mr55], true, { "/systems": { id: uuidFor("sys-c"), name: "room-c", standard: "mr55" } });
     fireEvent.change(await fromStandard(), { target: { value: "mr55" } });
     const walk = await screen.findByTestId("standard-create-slots");
+    // A slot that holds systems takes no product; it stays empty until a child fills it.
+    expect(within(walk).queryByLabelText("Product for Halves")).toBeNull();
     fireEvent.change(within(walk).getByLabelText("Product for Main Display"), { target: { value: "" } });
     fireEvent.input(within(screen.getByTestId("create-from-standard")).getByLabelText("Name"), { target: { value: "room-c" } });
     fireEvent.click(screen.getByRole("button", { name: "Create system" }));
     await waitFor(() => expect(landed).toBe(`/systems/${uuidFor("sys-c")}`));
     expect(server.callsTo("POST", "/systems")[0]?.body).toEqual({ standard_id: "mr55", name: "room-c" });
-    expect(toasts().map((t) => t.title)).toEqual(["System created. 2 slots have no component yet."]);
+    expect(toasts().map((t) => t.title)).toEqual(["System created. 3 slots are still empty."]);
   });
 
   it("lets deploy create without attaching: no address fields, nothing missing", async () => {

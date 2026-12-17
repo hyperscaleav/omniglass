@@ -136,9 +136,9 @@ export const RULE_HINTS = {
   expression:
     "An expression over the arriving sample that is true or false: value, key, instance and component (its name and type), with comparisons, and, or and a few functions. It is checked as you type against what the rule reads, and a mistake is pointed at by line and column.",
   previewSaved:
-    "Runs the rule against the last day of its key's samples without writing anything: at the product or component you pick, else on the components its bindings reach that you can read. For each, the edges it would have written and what it would hold in force now. It cannot wait out a sustain, so its counts are the most it would have done.",
+    "Runs the rule against the last day of its key's samples without writing anything: at the product or component you pick, else on the components its bindings reach that you can read. For each, the transitions it would have written and what it would hold in force now. It cannot wait out a sustain, so its counts are the most it would have done.",
   preview:
-    "Runs this draft against the last day of its key's samples, on the components you can read, without saving or writing anything: the edges it would have written and what it would hold in force now. It cannot wait out a sustain, so a sustain you typed is not in the counts; it says so when you have typed one.",
+    "Runs this draft against the last day of its key's samples, on the components you can read, without saving or writing anything: the transitions it would have written and what it would hold in force now. It cannot wait out a sustain, so a sustain you typed is not in the counts; it says so when you have typed one.",
   sustain:
     "How long it must hold. A value has to keep meeting the criteria for this long before the alarm opens (or clears); one contrary sample starts the wait over. Blank acts at once.",
   severity:
@@ -268,18 +268,19 @@ function findRow(rows: Row[], id: string): Row | undefined {
 // A system rule's slots, the keys on each a hover away: a fleet's reads run
 // long, and the slots are what a standard must declare.
 function slotsCell(r: SystemEventRule): JSX.Element {
+  const none = "whole system";
   return (
     <span class="flex min-w-0 flex-col leading-snug">
-      <Tooltip as="span" tabIndex={0} class="block max-w-full truncate font-data text-[12px]" content={readsSummary(r) || "no slot"}>
-        {(r.slots ?? []).join(", ") || "no slot"}
+      <Tooltip as="span" tabIndex={0} class="block max-w-full truncate font-data text-[12px]" content={readsSummary(r) || none}>
+        {(r.slots ?? []).join(", ") || none}
       </Tooltip>
-      <span class="truncate text-[11px] text-faint"><span>system</span>{" · "}{(r.slots ?? []).length === 1 ? "slot" : "slots"}</span>
+      <span class="truncate text-[11px] text-faint"><span>system</span>{" · "}{(r.slots ?? []).length === 0 ? "reads its members" : (r.slots ?? []).length === 1 ? "slot" : "slots"}</span>
     </span>
   );
 }
 
 const SYSTEM_TIER_HINT =
-  "A system event rule evaluates a system's slots together: it reads what the members filling them report and, on every system it is bound to, writes its events on the system and, with a severity, opens the system's alarm.";
+  "A system event rule evaluates a system as a whole: it reads its slots, the components in them and the ones in none, and what they report, and, on every system it is bound to, writes its events on the system and, with a severity, opens the system's alarm.";
 
 export default function Rules(): JSX.Element {
   const me = useMe();

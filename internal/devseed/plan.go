@@ -597,7 +597,8 @@ func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows plan
 	run.done("locations")
 	sysIDs := make(map[string]string, len(rows.Systems))
 	for _, s := range rows.Systems {
-		if have, err := gw.GetSystem(ctx, s.Name, all); err == nil {
+		have, err := lookUpPlannedSystem(ctx, gw, s.Name, locIDs[s.Room])
+		if err == nil {
 			sysIDs[s.Key] = have.ID
 			continue
 		} else if !errors.Is(err, storage.ErrSystemNotFound) {
@@ -807,4 +808,23 @@ func displayRoutes(comps []componentRow) map[int]string {
 		}
 	}
 	return out
+}
+
+// lookUpPlannedSystem finds the system an earlier seed of this plan made. A
+// system's name is unique only within its location, so when an operator has
+// added a system of the same name elsewhere (#3632) the bare name is
+// ambiguous, and the planned one is found by its address under its own
+// location instead.
+func lookUpPlannedSystem(ctx context.Context, gw storage.Gateway, name, locationID string) (*storage.System, error) {
+	all := scope.Set{All: true}
+	have, err := gw.GetSystem(ctx, name, all)
+	var amb *storage.ErrAmbiguousName
+	if !errors.As(err, &amb) || locationID == "" {
+		return have, err
+	}
+	loc, lerr := gw.GetLocation(ctx, locationID, all)
+	if lerr != nil {
+		return nil, fmt.Errorf("devseed: look up the location of system %q: %w", name, lerr)
+	}
+	return gw.GetSystem(ctx, loc.Path+".$sys."+name, all)
 }

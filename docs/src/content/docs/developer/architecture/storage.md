@@ -122,7 +122,7 @@ costs.
   one order: components, then systems, then locations, each by id
   ([owners lock by id](/concepts/health-and-alarms/health/#owners-lock-by-id-in-one-order)). The order
   holds inside one recompute only, so a transaction that may recompute more than once (an evaluation
-  batch writing one transition at a time, an unassign that clears alarms, a severity level edit, the
+  batch writing many transitions, an unassign that clears alarms, a severity level edit, the
   evaluation bench's reference landing that evaluates each sample as it lands) defers each recompute
   its writes ask for and runs one at its end, over every owner they moved.
   Two recomputes in one transaction take the second one's locks after the first one's locations, and
@@ -137,7 +137,7 @@ applied by the `migrate` run mode. A migration runs exactly once (dbmate keys on
 version, not its contents), so an applied migration is never edited, only followed by a new one, and
 its DDL is idempotent. `make migration NAME=<snake_case_name>` stamps the version; `make test` fails
 on two files sharing one, and `make migration-check` fails a migration not newer than the newest on
-`main`.
+`main`, and a change to one `main` already has.
 
 Migrations only move forward, so a binary refuses a schema newer than it knows: `migrate`, the
 server's boot and every direct-database command compare the database's newest applied version with

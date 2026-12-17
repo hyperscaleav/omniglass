@@ -77,7 +77,7 @@ func TestCalcRuleStateAndPreviewAPI(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, slot := range []string{"left", "right"} {
-			if _, err := gw.SetSystemSlot(ctx, "", "system", sys, storage.SystemSlotSpec{Name: slot, Label: slot, Quorum: 1, Impact: "none"}); err != nil {
+			if _, err := gw.SetSystemSlot(ctx, "", "system", sys, storage.SystemSlotSpec{Name: slot, Label: slot, Quorum: new(0)}); err != nil {
 				t.Fatal(err)
 			}
 		}

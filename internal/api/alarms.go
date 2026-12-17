@@ -73,16 +73,18 @@ type alarmBody struct {
 	LocationID   string   `json:"location_id,omitempty" doc:"That location's uuid, the stable form of location; only on the fleet queue"`
 	SystemIDs    []string `json:"system_ids,omitempty" doc:"Those systems' uuids, in the same order as systems; only on the fleet queue"`
 	// Dependency correlation (#3100, ADR-2895).
-	Consequential bool           `json:"consequential,omitempty" doc:"Whether an upstream's outage explains this alarm (a component it depends on, by power, host, path or signal, directly or further up, is in outage): it is a consequence of root_alarm, grouped under it, and its notifications are written suppressed as a consequence of an upstream outage while it is one (its clear too, unless its raise was told). False for a root"`
-	PromotedAt    *time.Time     `json:"promoted_at,omitempty" doc:"When this alarm stopped being a consequence and became a root of its own: its root cleared and it was still failing once its rule's fire sustain had run since. root_alarm still names the outage that once explained it. Absent otherwise"`
-	RootAlarm     *alarmRootBody `json:"root_alarm,omitempty" doc:"The root alarm this one is (or, once promoted, was) a consequence of: the nearest upstream in outage, a chain of outages naming one root. Absent for a root, and when the root's component is outside the caller's component:read (consequential still says it is one)"`
+	Caused     bool           `json:"caused,omitempty" doc:"Whether an upstream's outage explains this alarm (a component it depends on, by power, host, path or signal, directly or further up, is in outage): it is caused by root_alarm, grouped under it, and its notifications are written suppressed as caused by an upstream outage while it is one (its clear too, unless its raise was told). False for a root"`
+	PromotedAt *time.Time     `json:"promoted_at,omitempty" doc:"When this alarm stopped being a caused alarm and became a root of its own: its root cleared and it was still failing once its rule's fire sustain had run since. root_alarm still names the outage that once explained it. Absent otherwise"`
+	RootAlarm  *alarmRootBody `json:"root_alarm,omitempty" doc:"The root alarm this one is (or, once promoted, was) caused by: the nearest upstream in outage, a chain of outages naming one root. Absent for a root, and when the root's component is outside the caller's component:read (caused still says it is one)"`
 }
 
 // alarmSlotBody is one slot a system alarm names (#3204).
 type alarmSlotBody struct {
-	Slot        string `json:"slot" doc:"The slot, by name"`
-	Component   string `json:"component,omitempty" doc:"The member in it the rule evaluated, by name; absent when the caller may not read it"`
-	ComponentID string `json:"component_id,omitempty" doc:"That member's uuid"`
+	Slot        string `json:"slot" doc:"The slot, by name; empty when the alarm names a member that fills no slot"`
+	Component   string `json:"component,omitempty" doc:"The component in it the rule evaluated, by name; absent when the member is a child system or the caller may not read it"`
+	ComponentID string `json:"component_id,omitempty" doc:"That component's uuid; absent when the member is a child system"`
+	System      string `json:"system,omitempty" doc:"The child system in it the rule evaluated, for a slot that holds systems (#3657), by name; absent when the member is a component or the caller may not read it"`
+	SystemID    string `json:"system_id,omitempty" doc:"That child system's uuid; absent when the member is a component"`
 }
 
 func toAlarmSlotBodies(slots []storage.AlarmSlot) []alarmSlotBody {
@@ -91,7 +93,8 @@ func toAlarmSlotBodies(slots []storage.AlarmSlot) []alarmSlotBody {
 	}
 	out := make([]alarmSlotBody, len(slots))
 	for i, x := range slots {
-		out[i] = alarmSlotBody{Slot: x.Slot, Component: x.ComponentName, ComponentID: x.ComponentID}
+		out[i] = alarmSlotBody{Slot: x.Slot, Component: x.ComponentName, ComponentID: x.ComponentID,
+			System: x.ChildSystemName, SystemID: x.ChildSystemID}
 	}
 	return out
 }
@@ -137,7 +140,7 @@ func toAlarmBody(a *storage.Alarm) alarmBody {
 		Systems:              a.Systems,
 		SystemIDs:            a.SystemIDs,
 		LocationID:           a.LocationID,
-		Consequential:        a.Consequential(),
+		Caused:               a.Caused(),
 		PromotedAt:           a.PromotedAt,
 		RootAlarm:            rootBodyOf(a),
 	}
@@ -163,7 +166,7 @@ func rootBodyOf(a *storage.Alarm) *alarmRootBody {
 
 // scrubRoots drops each alarm's root unless the caller may open the root's
 // component (#3100, the rule of #3040): a reader learns that an alarm is a
-// consequence, never which component outside their read caused it.
+// caused alarm, never which component outside their read caused it.
 func (a *authenticator) scrubRoots(ctx context.Context, gw storage.Gateway, bodies []alarmBody) error {
 	roots := make([]**alarmRootBody, len(bodies))
 	for i := range bodies {
@@ -417,7 +420,7 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if !in.Since.IsZero() {
 			rng = storage.AlarmRange{Since: in.Since, Until: in.Until}
 		}
-		alarms, err := gw.ListSystemAlarms(ctx, sys.ID, rng, systemAlarmLimit, a.scopeFor(ctx, "component", "read"))
+		alarms, err := gw.ListSystemAlarms(ctx, sys.ID, rng, systemAlarmLimit, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "system", "read"))
 		if err != nil {
 			return nil, huma.Error500InternalServerError("read system alarms")
 		}
@@ -660,7 +663,7 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 type alarmTimelineEntryBody struct {
 	At       time.Time `json:"at" doc:"When it happened (a notification: when it was queued, the transition's own moment)"`
 	Kind     string    `json:"kind" enum:"event,audit,notification" doc:"An event carrying the alarm (a rule's fire or clear event), an audit row about it, or a notification about it (#618)"`
-	What     string    `json:"what" doc:"The event's type (e.g. rule-fired), the audit action (raise or clear when a person or a rule edit did it, acknowledge, snooze, unsnooze, hold when the instance a rule's alarm is about went missing, or resume when it returned; snooze-end and promote appear only on rows written before the platform's own acts stopped being audited), or a notification's status as it stands (queued, sent, failed, or suppressed when its alarm was snoozed or is a consequence of an upstream outage)"`
+	What     string    `json:"what" doc:"The event's type (e.g. rule-fired), the audit action (raise or clear when a person or a rule edit did it, acknowledge, snooze, unsnooze, hold when the instance a rule's alarm is about went missing, or resume when it returned; snooze-end and promote appear only on rows written before the platform's own acts stopped being audited), or a notification's status as it stands (queued, sent, failed, or suppressed when its alarm was snoozed or is caused by an upstream outage)"`
 	Actor    string    `json:"actor,omitempty" doc:"Who acted, by name; absent when the platform acted for a rule"`
 	Rule     string    `json:"rule,omitempty" doc:"The event rule the entry belongs to, by name: the rule that wrote the event, or the rule the platform acted for"`
 	Instance string    `json:"instance,omitempty" doc:"The series instance (an endpoint) an event is about"`
@@ -668,7 +671,7 @@ type alarmTimelineEntryBody struct {
 	// A notification's own fields.
 	Notification string `json:"notification,omitempty" doc:"A notification's uuid, what :retry names"`
 	ActionRule   string `json:"action_rule,omitempty" doc:"The action rule that queued a notification, by name"`
-	Transition   string `json:"transition,omitempty" doc:"The alarm edge a notification is about: raised or cleared"`
+	Transition   string `json:"transition,omitempty" doc:"The alarm transition a notification is about: raised or cleared"`
 	Target       string `json:"target,omitempty" doc:"The target a notification goes to, by name"`
 	Attempts     int    `json:"attempts,omitempty" doc:"A notification's attempts so far"`
 	Error        string `json:"error,omitempty" doc:"Why a notification's last attempt failed, or why a suppressed one was held back"`

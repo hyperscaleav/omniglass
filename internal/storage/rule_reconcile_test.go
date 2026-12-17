@@ -56,6 +56,23 @@ func reconcile(t *testing.T, f *healthFixture, st *storage.RuleReconcileState) {
 	}
 }
 
+// reconcilePastFloor runs passes with st until its floor on the property lane
+// is at or past id: the floor trails the newest id until every transaction
+// that could own a sample below it has ended (#3652), and a parallel test's
+// open transaction, in its own database on the same server, can hold it back
+// for seconds. So the wait is long: only a floor that is stuck reaches its end.
+func reconcilePastFloor(t *testing.T, f *healthFixture, st *storage.RuleReconcileState, id int64) {
+	t.Helper()
+	for end := time.Now().Add(time.Minute); time.Now().Before(end); {
+		reconcile(t, f, st)
+		if storage.ExportRuleMarks(st)[0].Property >= id {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("the reconcile floor %+v never reached %d", storage.ExportRuleMarks(st)[0], id)
+}
+
 func maxSampleID(t *testing.T, f *healthFixture, table string) int64 {
 	t.Helper()
 	var id int64
@@ -183,7 +200,7 @@ func TestReconcileHealsDeadlockAbort(t *testing.T) {
 
 // A reconcile pass corrects only drift: a streak that agrees with the newest
 // sample keeps its clock (a pass must never restart a sustain), and a pass
-// reads only samples past its mark, so once the lag has moved past the
+// reads only samples past its floor, so once the floor has moved past the
 // drift's sample, nothing heals it until a later sample touches the series.
 func TestReconcileLeavesAgreementAlone(t *testing.T) {
 	t.Parallel()
@@ -203,7 +220,7 @@ func TestReconcileLeavesAgreementAlone(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	st := &storage.RuleReconcileState{}
 	reconcile(t, r.f, st)
-	reconcile(t, r.f, st)
+	reconcilePastFloor(t, r.f, st, maxSampleID(t, r.f, "property"))
 	if after := since(); !after.Equal(before) {
 		t.Fatalf("a pass over an agreeing streak moved its clock from %v to %v", before, after)
 	}
@@ -320,13 +337,16 @@ func TestReconcileRetriesAFailedSeriesWithoutPinningTheMark(t *testing.T) {
 	}
 	_ = lock.Rollback(ctx)
 	reconcile(t, f, st)
-	reconcile(t, f, st) // the lag has moved past the sample: only the retry set holds it
+	reconcile(t, f, st)
 	if !open("tcp") {
 		t.Fatal("a series whose correction failed was not retried once its lock was free")
 	}
 
 	drift("icmp")
 	lock = holdLock(t, f, seriesLockKey(t, f, "pin", "icmp"))
+	// The passes read the drift until the floor moves past it, and each try
+	// fails; then the retry set alone holds it, for its retries.
+	reconcilePastFloor(t, f, st, maxSampleID(t, f, "property"))
 	for range storage.RuleReconcileRetries {
 		reconcile(t, f, st)
 	}
@@ -463,15 +483,12 @@ func TestReconcileResumesFromPersistedMarks(t *testing.T) {
 
 	second := &storage.RuleReconcileState{Durable: true}
 	reconcile(t, r.f, second)
-	reconcile(t, r.f, second)
+	reconcilePastFloor(t, r.f, second, 1)
 	if !held("icmp") {
 		t.Fatal("the new holder left drift inside its lookback unhealed")
 	}
 	if !held("tcp") {
 		t.Fatal("the new holder did not resume from the old holder's marks: drift past the lookback was left")
-	}
-	if marks := storage.ExportRuleMarks(second); marks[0].Property == 0 {
-		t.Fatalf("after two passes the marks %+v still read from the start", marks)
 	}
 
 	// A pass the context cut short stores nothing: its marks are read again.

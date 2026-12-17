@@ -694,7 +694,7 @@ func fakeCatalog() Catalog {
 			{Name: "player", AcceptedTypes: []string{"media-player"}},
 		}},
 		"room": {Slots: []template.Slot{
-			{Name: "screen", Quorum: 2, AcceptedTypes: []string{"display"}},
+			{Name: "screen", Quorum: new(2), AcceptedTypes: []string{"display"}},
 			{Name: "bar", AcceptedTypes: []string{"video-bar"}},
 		}},
 	}

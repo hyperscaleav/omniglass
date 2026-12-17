@@ -53,6 +53,10 @@ model behind it is in [Capacity](/concepts/platform/capacity/).
   An empty list takes no space. **Not yet calibrated** groups the missing figures in words (queue
   costs, server memory, database disk, idle footprint); **Exact keys** opens the names the API uses.
 
+The evaluation queue shows its actual bar and a reason in place of the forecast bar, its headroom and
+its limit line, and the sizing table reads *Not proven* for the server's and the database's cores. See [Limits
+today](#limits-today).
+
 A forecast well above its actual means the configured volumes have grown past what has landed yet. An
 actual above its forecast means load the configuration does not explain.
 
@@ -87,7 +91,7 @@ percent) warns and lands. To refuse instead, set
 `capacity.plan_limit`:
 
 ```sh
-omniglass setting update capacity --body '{"plan_limit": {"max_utilization": {"database_pool": 0.9}, "max_systems": 500}}'
+omniglass setting update capacity --body '{"plan_limit": {"max_utilization": {"ingest": 0.9}, "max_systems": 500}}'
 ```
 
 Clear it with `{"plan_limit": null}`. The full rules are under
@@ -106,3 +110,15 @@ omniglass variable update capacity-saturation-horizon-days --value 14
 by default). It is one line for every queue, while the page warns each queue at its own target; lower
 the variable to have the alarm warn earlier, for every queue. `capacity-saturation-horizon-days` is how near a projected saturation raises **Queue
 saturating** (7 by default).
+
+## Limits today
+
+- **Three forecasts are hidden until they are proven.** A forecast of the rule evaluation worker
+  can be several times wrong on a small fleet, and none has passed its accuracy check yet. The
+  database pool and the server CPU lean on the same costs, so they are hidden too. Those queues show
+  their measured load and backlog, and *not proven: the forecast has not passed its accuracy check*
+  where the forecast would be. The systems one server holds, the server's and the database's cores,
+  and the calibrated reference under the ceiling are left out. No **Queue forecast high** alarm opens
+  for them, one already open is closed, and a write is not warned or refused on them. The ingest queue,
+  the calc tick and the sweep keep their forecasts. Tracked in
+  [#3612](https://github.com/hyperscaleav/omniglass/issues/3612).

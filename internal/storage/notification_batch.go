@@ -18,9 +18,9 @@ import (
 )
 
 // Queueing the notifications of many alarm transitions at once (#3447): the
-// transitions of one owner kind and one edge are judged together, so the
+// transitions of one owner kind and one transition are judged together, so the
 // rules, the platform flags, the facts, the severity ranks, the readers and
-// subscribers, the snoozes, the consequence checks and the opt-outs are each
+// subscribers, the snoozes, the caused-alarm checks and the opt-outs are each
 // read once for all of them, and every row they queue is written in one
 // statement. One alarm's transition is a batch of one: there is no second
 // path to drift from this one.
@@ -161,7 +161,7 @@ func (p *PG) queueNotificationsMany(ctx context.Context, tx pgx.Tx, kind, transi
 	// A snoozed alarm (#1318, ADR-1318): every row a firing rule would send or
 	// deliver is written suppressed with the reason instead, on every channel.
 	// A rule that failed stays failed, so a broken rule is still visible
-	// during a snooze. A consequence of an upstream's outage (#3100, ADR-2895)
+	// during a snooze. An alarm caused by an upstream's outage (#3100, ADR-2895)
 	// is suppressed the same way, with a neutral reason (the root is named at
 	// read time, within the reader's scope): its raise, and the clear of a
 	// raise that was never announced.
@@ -179,11 +179,11 @@ func (p *PG) queueNotificationsMany(ctx context.Context, tx pgx.Tx, kind, transi
 			unsnoozed = append(unsnoozed, a)
 		}
 	}
-	consequences, err := consequenceSuppressions(ctx, tx, unsnoozed, transition)
+	caused, err := causedSuppressions(ctx, tx, unsnoozed, transition)
 	if err != nil {
 		return err
 	}
-	for a, r := range consequences {
+	for a, r := range caused {
 		reasons[a] = r
 	}
 	var firing []*queuedRule
@@ -240,7 +240,7 @@ type notifyRow struct {
 }
 
 // insertNotificationsMany writes every row a batch of transitions queues, of
-// one owner kind and one edge, in one statement whatever their number.
+// one owner kind and one transition, in one statement whatever their number.
 func insertNotificationsMany(ctx context.Context, tx pgx.Tx, kind, transition string, rows []notifyRow) error {
 	n := len(rows)
 	cols := make([][]*string, 15)
@@ -368,7 +368,7 @@ func (p *PG) factsMany(ctx context.Context, q querier, kind string, asks []notif
 		rs, err := q.Query(ctx, `
 			select a.id::text, s.id::text, s.name, coalesce(s.label, ''),
 				a.severity, coalesce(sl.label, ''), a.message, a.raised_at, a.cleared_at, coalesce(`+alarmRuleNameSQL+`, ''),
-				coalesce((select string_agg(x.slot_name, ', ' order by x.slot_name) from alarm_slot x where x.alarm_id = a.id), '')
+				coalesce((select string_agg(x.slot_name, ', ' order by x.slot_name) from alarm_slot x where x.alarm_id = a.id and x.slot_name <> ''), '')
 			from unnest($1::uuid[], $2::uuid[]) as t(a, o)
 			join alarm a on a.id = t.a and a.system_id = t.o
 			join system s on s.id = a.system_id
@@ -691,7 +691,8 @@ func systemPlaceChains(ctx context.Context, q querier, ids []string) (map[string
 // alarmSnoozes is alarmSnooze for many alarms: the snooze in force on each,
 // by alarm id, as the reason a row about it is suppressed (absent when it is
 // not snoozed). With lock it first takes each alarm's snooze lock SHARED, in
-// key order, to the end of the caller's transaction (alarmSnooze says why).
+// key order, to the end of the caller's transaction (alarmSnooze says why), or
+// one lock for all of them past maxSnoozeLocks.
 func alarmSnoozes(ctx context.Context, q txQuerier, alarmIDs []string, lock bool) (map[string]string, error) {
 	out := map[string]string{}
 	if len(alarmIDs) == 0 {
@@ -727,6 +728,10 @@ func alarmSnoozes(ctx context.Context, q txQuerier, alarmIDs []string, lock bool
 		}
 		sort.Strings(locks)
 		locks = slices.Compact(locks)
+		if len(locks) > maxSnoozeLocks {
+			// Too many to lock one by one: every snooze at once.
+			locks = []string{snoozeFleetLock}
+		}
 		if _, err := q.Exec(ctx, `select pg_advisory_xact_lock_shared(hashtextextended(k, 0)) from unnest($1::text[]) as k`, locks); err != nil {
 			return nil, fmt.Errorf("storage: lock the snoozes on %d alarms: %w", len(ids), err)
 		}
@@ -751,32 +756,36 @@ func alarmSnoozes(ctx context.Context, q txQuerier, alarmIDs []string, lock bool
 	return out, rows.Err()
 }
 
-// consequenceSuppressions is consequenceSuppression for many alarms on one
-// edge: the neutral reason each consequence's rows are suppressed with, by
+// causedSuppressions is causedSuppression for many alarms on one
+// transition: the neutral reason each caused alarm's rows are suppressed with, by
 // alarm id (absent for an alarm that is not one, or for the clear of a raise
-// that was announced).
-func consequenceSuppressions(ctx context.Context, q querier, alarmIDs []string, transition string) (map[string]string, error) {
+// that was announced). An alarm whose root was deleted, or stopped explaining
+// it, is still one until it is promoted (dueCausedSQL,
+// dueSystemCausedSQL), so one that closes first closes as quietly as it
+// opened.
+func causedSuppressions(ctx context.Context, q querier, alarmIDs []string, transition string) (map[string]string, error) {
 	out := map[string]string{}
 	if len(alarmIDs) == 0 {
 		return out, nil
 	}
 	rows, err := q.Query(ctx, `select a.id::text, exists (select 1 from notification n where n.alarm_id = a.id and n.transition = 'raised'
 			and n.status <> 'suppressed')
-		from alarm a where a.id = any($1::uuid[]) and a.root_alarm_id is not null and a.promoted_at is null`, alarmIDs)
+		from alarm a where a.id = any($1::uuid[]) and a.promoted_at is null
+		  and (a.root_alarm_id is not null or a.root_gone)`, alarmIDs)
 	if err != nil {
-		return nil, fmt.Errorf("storage: consequences among %d alarms: %w", len(alarmIDs), err)
+		return nil, fmt.Errorf("storage: caused alarms among %d alarms: %w", len(alarmIDs), err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var id string
 		var announced bool
 		if err := rows.Scan(&id, &announced); err != nil {
-			return nil, fmt.Errorf("storage: consequences: %w", err)
+			return nil, fmt.Errorf("storage: caused alarms: %w", err)
 		}
 		if transition != TransitionRaised && announced {
 			continue
 		}
-		out[id] = ConsequenceSuppressed
+		out[id] = CausedSuppressed
 	}
 	return out, rows.Err()
 }

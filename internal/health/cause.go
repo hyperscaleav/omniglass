@@ -3,7 +3,7 @@ package health
 import "time"
 
 // Cause is why an owner's health is what it is, beside the value (#3102,
-// ADR-2895): Impacted when every alarm pulling it down is a consequence of
+// ADR-2895): Impacted when every alarm pulling it down is caused by
 // an upstream outage, own otherwise. Root names the earliest root alarm it
 // sits under, impacted or mixed ("" for none), RootSince that root's start.
 // The worst-wins order of the values is unchanged: a cause never moves one.
@@ -22,7 +22,7 @@ func (c Cause) Word() string {
 }
 
 // CauseAlarm is one active alarm as the cause reads it: its level's health
-// effect, and its root while it is a consequence ("" for a root).
+// effect, and its root while it is a caused alarm ("" for a root).
 type CauseAlarm struct {
 	Effect    string
 	Root      string
@@ -70,59 +70,6 @@ func ComponentCause(alarms []CauseAlarm) Cause {
 			impacted++
 			roots = append(roots, Cause{Root: a.Root, RootSince: a.RootSince})
 		}
-	}
-	return fold(n, impacted, roots)
-}
-
-// slotPullers reads one slot's part in its system's cause: whether it pulls
-// the system to verdict, and if so whether only by impacted components.
-func slotPullers(r Slot, verdict Value) (pulls, impacted bool, roots []Cause) {
-	if verdict == Healthy || r.Contributes() != verdict {
-		return false, false, nil
-	}
-	if r.Down() == 0 || !r.Impaired() {
-		return true, false, nil // short of what was never installed: own
-	}
-	impacted = true
-	for _, c := range r.Assigned {
-		if c.Occupies() {
-			continue
-		}
-		if !c.Cause.Impacted {
-			impacted = false
-		}
-		if c.Cause.Root != "" {
-			roots = append(roots, c.Cause)
-		}
-	}
-	return true, impacted, roots
-}
-
-// SystemCause is a system's cause over the slots that count (the
-// unconditional ones and each choice's active alternate, as SystemValueWith
-// folds them): impacted when every slot pulling it to its health is short
-// only of impacted components. A slot contributing less (an incomplete one
-// beside an outage) decides nothing. Pure.
-func SystemCause(unconditional []Slot, choices []Choice) Cause {
-	verdict := SystemValueWith(unconditional, choices)
-	slots := append([]Slot(nil), unconditional...)
-	for _, ch := range choices {
-		if alt, ok := ch.Active(); ok {
-			slots = append(slots, alt.Slots...)
-		}
-	}
-	n, impacted := 0, 0
-	var roots []Cause
-	for _, r := range slots {
-		pulls, imp, rs := slotPullers(r, verdict)
-		if !pulls {
-			continue
-		}
-		n++
-		if imp {
-			impacted++
-		}
-		roots = append(roots, rs...)
 	}
 	return fold(n, impacted, roots)
 }

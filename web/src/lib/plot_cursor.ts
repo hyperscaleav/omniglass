@@ -1,18 +1,18 @@
 // The value drawer's cursor (#3095, the #3061 design), pure: what it snaps
 // to and what it says. A metric's cursor lands on the nearest sample; a
-// property's on the nearest transition edge within reach (else it stays
-// under the pointer), and names the edge ("Outlet 4: off → on"). From the
+// property's on the nearest transition within reach (else it stays
+// under the pointer), and names the transition ("Outlet 4: off → on"). From the
 // keyboard it steps target by target; Home and End jump to the range's ends.
 import type { ValueSpan } from "./timeline_lanes";
 import { atWords } from "./trends";
 
-export type Edge = { t: number; text: string };
+export type Transition = { t: number; text: string };
 
-// transitionEdges are every change across the lanes, oldest first. A lane's
-// first stretch is no edge: its start is the range's, or the value's first
-// observation. In a swimlane plot (named) each edge says its lane.
-export function transitionEdges(lanes: readonly { label: string; spans: readonly ValueSpan[] }[], named: boolean): Edge[] {
-  const out: Edge[] = [];
+// laneTransitions are every change across the lanes, oldest first. A lane's
+// first stretch is no transition: its start is the range's, or the value's first
+// observation. In a swimlane plot (named) each transition says its lane.
+export function laneTransitions(lanes: readonly { label: string; spans: readonly ValueSpan[] }[], named: boolean): Transition[] {
+  const out: Transition[] = [];
   for (const l of lanes) {
     for (let i = 1; i < l.spans.length; i++) {
       out.push({ t: l.spans[i].from, text: `${named ? `${l.label}: ` : ""}${l.spans[i - 1].value} → ${l.spans[i].value}` });
@@ -22,7 +22,7 @@ export function transitionEdges(lanes: readonly { label: string; spans: readonly
 }
 
 // snapCursor moves t onto the nearest target: always (reach undefined, a
-// metric's samples), else only within reach (a property's edges).
+// metric's samples), else only within reach (a property's transitions).
 export function snapCursor(targets: readonly number[], t: number, reach?: number): number {
   if (!targets.length) return t;
   let best = targets[0];
@@ -43,7 +43,7 @@ export function stepCursor(targets: readonly number[], at: number | undefined, k
 }
 
 // cursorText is the cursor's label on the time axis: the exact time, and
-// the edge it sits on.
-export function cursorText(t: number, edge?: Edge): string {
-  return `${atWords(t)}${edge ? ` · ${edge.text}` : ""}`;
+// the transition it sits on.
+export function cursorText(t: number, transition?: Transition): string {
+  return `${atWords(t)}${transition ? ` · ${transition.text}` : ""}`;
 }

@@ -29,7 +29,7 @@ both, marked **also in** the other; a component in no system sits directly under
 **A collapsed row says what it holds.** The Detail column counts what is inside in your
 catalog's own words (**2 buildings, 1 floor**, **19 components**, **Empty**), and the Health
 column counts the systems beneath it by health, each with its count and packed to the left in
-that order (healthy, incomplete, degraded, outage), so a lone warning is the first thing in the
+that order (healthy, degraded, outage), so a lone fault is the first thing in the
 column, never a gap and then a glyph. A row whose system has nothing in its slots reads **no components yet**, never Empty: **Empty** means no system lives there, and a system whose last component was deleted stays on its row (a row holding several systems lists it under its own header with the same words). Opening that system, in its page or its drawer, shows what a system and a slot are and offers **Add component** (the create form with this system filled in) and **Start from a standard** (the Configure tab, where the standard is chosen). A long Detail wraps to a second line and carries a
 tooltip with the whole of it. Healthy is a muted green and each kind of trouble wears its full colour, so a
 red count stands out down the page without being read. The counts include everything beneath the row, so a
@@ -88,7 +88,7 @@ The list narrows **as you type**, before Enter; **Enter** pins what you typed as
 While a filter is on, the outline becomes a flat list of matches, each with the path above
 it. On a match, **Enter** shows it in the tree, opened down to it and selected, with the filter
 cleared; **Space** or a click opens its side panel. The counts line's **need attention** is
-itself the filter: it keeps what is in outage, degraded or incomplete, and it is the same
+itself the filter: it keeps what is in outage or degraded, and it is the same
 health chip the bar shows. Its words are what it counts (**2 systems, 3 components need
 attention**) and its number is the number of rows pressing it leaves, from one count that
 Home's **Need attention** card reads too, so the two cannot disagree. The chip keeps its amber
@@ -140,10 +140,10 @@ The view reads top-down:
 A location holding a system and locations beneath it lists those locations under the system, as the
 outline rooted there.
 
-The system's view refreshes on its own while it is open, every 5 seconds: its health, **Why**,
+The system's view refreshes on its own while it is open, every 5 seconds: its health, its **Alarms**,
 the slots and who is staffing them, each component's health light and its Uptime, and on **Telemetry**
 and **Timeline** what they list. A component going down shows up as the system's new
-health and the alarm in Why without a reload, and every age on the page (since when, how long an
+health and as an alarm in **Alarms** without a reload, and every age on the page (since when, how long an
 alarm has been raised) keeps counting. It reads only this system and its members, never the whole
 fleet, and stops while the browser tab is hidden.
 
@@ -174,8 +174,14 @@ location becomes `?tab=configure&edit=location` on its system).
 
 Cause before arithmetic:
 
-- **Why** leads, worst first: severity, message, the down component (click it to open its
-  panel), the slot it impairs, and how long it has been raised.
+- The top of the page gives the health, the reason the server recorded for it, and **caused by** with a
+  link to the component or system it started at, when that is known and you may open it.
+- **Alarms** leads, worst first, one line each: severity, message, the down component (click it to open
+  its panel), and how long ago it was raised. What an alarm caused is folded under it. Click a line to
+  open the [alarm in a side panel](/user-guide/daily-work/alarms/), which names the slot it impairs. The box
+  is there only while something is alarming, shows up to four lines in full, and scrolls past that; the
+  count beside its name holds every alarm, the folded ones too. What is below it moves when an alarm opens or clears
+  ([ADR-3203](/developer/architecture/decisions/adr-3203/)). A component's page has the same box.
 - **At a glance** comes next, its values picked the way [a component's](#at-a-glance) are. The
   system's own starred values lead, under the system's name: a meeting platform's driver that
   stars a room's status and call state shows them on the room it fanned them out to. Then each
@@ -188,25 +194,32 @@ Cause before arithmetic:
   members' values together here.
 - **Components** follow, as rows in the outline's idiom: the component, the **slot** it
   fills, its product, the alarm behind a red light, and its health (healthy a muted green,
-  trouble in its own colour). Click a row to open its panel.
+  trouble in its own colour). Click a row to open its panel. When a slot holds child systems the list
+  is **Components and systems**, and a child system's row opens that system's panel.
 - **Slot chrome appears only where it says something a column cannot.** A slot that wants
   more than one occupant, is short, or is unstaffed heads a group with its arithmetic ("1
   of 2, 1 spare") and its occupants beneath; a seat nobody staffs draws as an **empty
   slot**. A down occupant still holds its seat: that is a failure the alarms explain, not a
-  gap.
+  gap. A slot with quorum 0 reads **Optional**.
 - **A deployed system fills every slot**, so slot arithmetic appears only while hardware is
-  missing. An unstaffed slot reads **incomplete** (a commissioning gap); a short staffed
-  slot reads the impact it declared. Same arithmetic, different cause.
+  missing. An unstaffed slot opens a Warning on the system, which changes no health; a staffed slot
+  with a failing member raises an alarm on the system only when the slot has fewer working members
+  than its quorum. Same arithmetic, different cause.
 - The build a system did not choose never renders; choices are the standard editor's
   vocabulary, not an operator's.
+- **Relationships** follow the components when the system has any: one line for each service that
+  observes it, such as **Observed by Meeting Platform as R-415A** with when it **last reported**, and a
+  count of any you cannot see. The service reads by its label, or its name when it has none, and
+  links to its page. The section is absent when there are none. See
+  [relationships](/concepts/fleet/relationships/#the-relationships-panel).
 - **Event rules** and **Calc rules** follow the components: the rules evaluated on the system, each
   reaching it through its standard or bound to the system itself, read and overridden field by field
   on this system alone with update on it, the same editor a
   [component's rules](#a-component) use.
 - A shared component is marked **also in** the other system; a member filling no slot reads
   **not in a slot**, a normal state, and the system names those members with the way to place them.
-  Its open alarms are on the **Why** strip with every other member's, marked **not in a slot**, and
-  they do not move the system's health: only a slot does.
+  Its open alarms are in **Alarms** with every other member's, and their side panel says **not in a slot**. Nothing
+  covers for it, so an alarm on it that means outage or degraded raises an alarm on the system.
 
 ## Overview: the map and the data
 
@@ -301,9 +314,9 @@ changing it reads them all again. A read that stops at its cap says so on its la
 dropping rows silently.
 
 When the owner was first recorded after the range opens (a new lab on a 24-hour range), the time
-before that is shaded with stripes on every lane, with a line and "History begins ..." on the axis. The
-stripes mean nothing was recorded yet, not that data went missing. Point at them and the line on the
-Health header says "before this system's history began". A member lane marks its own first record, so
+before that is shaded with stripes on every lane, ending in a line. The stripes mean nothing was
+recorded yet, not that data went missing. Hover the stripes to see when history begins, and the
+readout under the cursor says "before this system's history began". A member lane marks its own first record, so
 a component added later shows its own start inside an older system. A range that opens after the first
 record draws no stripes.
 
@@ -336,12 +349,13 @@ A component is a piece of a system, so its view opens with its **location card**
 whether the location is the component's own (**set here**) or its system's standing in for one
 it does not have (**from its system**). A component placed somewhere you cannot read shows no
 location card at all, rather than its system's in its place. Then the component card: the health and since when
-(a component has no recorded edges, so since-when is what took it down: the worst active
+(a component has no recorded transitions, so since-when is what took it down: the worst active
 alarm and its age), its product, and its four tabs: **Overview**, **Telemetry**, **Timeline** and
 **Configure**.
 
-Overview reads **why** (severity, message, age, and whether anyone has acknowledged it; a
-cleared alarm is history, not a state), then **at a glance** (below), **what it is** (product, vendor, driver, and every
+Overview opens with **Alarms** when the component has any open (severity, message, age, and whether
+anyone has acknowledged it; a cleared alarm is history, not a state). With none open the box is not
+there. Then **at a glance** (below), **what it is** (product, vendor, driver, and every
 property the contract resolved to a value: model, serial, firmware, the RMA facts), the
 **systems it serves**, each with the slot it fills there and the primary marked when there
 is more than one, and how it is collected (below). Each section's explainer is on its label's
@@ -350,7 +364,7 @@ Timeline; Overview repeats only the starred ones.
 
 ### At a glance
 
-**At a glance** sits below Why and shows the values worth seeing first: each value whose driver
+**At a glance** sits below **Alarms** and shows the values worth seeing first: each value whose driver
 **stars** its key ([stars](/developer/integration/driver-spec/#stars)), the driver that read that
 value, as its value's source names it. A display's star might be its power and its input, a
 codec's its call state and participant count. The driver is the one that produced the value, so a
@@ -503,7 +517,9 @@ not on the conduit
 ([shared-API collection](/concepts/collection/#shared-api-collection-one-component-many-owners)).
 The card lists the two halves, with a count of each beside its label. **Fans out to** is every
 binding: the key, the value, and the owner as a link to its page; an owner you cannot read is
-counted (**and 2 more you cannot see**) and never named. **Heard, not bound** is every identity the
+counted (**and 2 more you cannot see**) and never named. A system the conduit observes through an
+[observation relationship](/concepts/fleet/relationships/) is not on this card: it shows on that
+system's **Relationships** panel. **Heard, not bound** is every identity the
 conduit reported that no binding places, with how many times it was heard, when it was last heard
 and the keys its values carried. Those values land on no owner until a binding is made (the raw log
 line of a webhook post still lands on the conduit), and the list keeps an identity for seven days
@@ -590,5 +606,6 @@ An out-of-scope root is absent.
 ## Limits today
 
 - **Only the Timeline marks where history begins.** The Telemetry trend cells and the value drawer's plot do not draw the stripes yet, and the range picker gives no hint. Tracked in [#3596](https://github.com/hyperscaleav/omniglass/issues/3596).
+- **A half-built system reads healthy.** A system with empty slots reads healthy while its Warning is open, and the Warning can notify anyone who asked to hear about Warnings. A "not in service" state will stop that. Tracked in [#3648](https://github.com/hyperscaleav/omniglass/issues/3648).
 - **No dashboards.** The fleet page is the one view of your scope; there is no grid of draggable widgets you choose a part of the fleet for. Tracked in [#1833](https://github.com/hyperscaleav/omniglass/issues/1833).
 - **A system's At a glance can trail its values.** The system's cards re-read when the system's health is recomputed (as a member's health is), not when a value changes, so on a system page left open a value can lag its owner's own page and come to read as stale. Open the member for its current values. Tracked in [#2781](https://github.com/hyperscaleav/omniglass/issues/2781).

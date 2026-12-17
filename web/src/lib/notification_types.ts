@@ -51,7 +51,7 @@ export async function deleteNotificationType(ref: CatalogNameRef): Promise<void>
   if (error) throw error;
 }
 
-// A preview names a component and, optionally, the edge to render for; the
+// A preview names a component and, optionally, the transition to render for; the
 // alarm is the component's most recently raised one. Drafts of either rule
 // render instead of the stored ones, so an editor previews before it saves.
 export type PreviewRequest = {

@@ -168,7 +168,7 @@ func TestCalcPreviewsHoldVariableRead(t *testing.T) {
 	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "sys-v", SystemTypeID: &av}, all, all, all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.SetSystemSlot(ctx, "", "system", "sys-v", storage.SystemSlotSpec{Name: "left", Label: "left", Quorum: 1, Impact: "none"}); err != nil {
+	if _, err := gw.SetSystemSlot(ctx, "", "system", "sys-v", storage.SystemSlotSpec{Name: "left", Label: "left", Quorum: new(0)}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "v1"}, all, all, all, all, all); err != nil {

@@ -29,7 +29,7 @@ describe("uptimeOver (#2435): the healthy share of the entity's recorded life in
     expect(r.shortened).toBe(true);
   });
 
-  it("no first_recorded_at and no edges is no health recorded yet, never a percentage", () => {
+  it("no first_recorded_at and no transitions is no health recorded yet, never a percentage", () => {
     const r = uptimeOver({ transitions: [], health: undefined, now: NOW });
     expect(r.pct).toBeNull();
     expect(r.label).toBe("no health recorded yet");
@@ -60,7 +60,7 @@ describe("uptimeOver (#2435): the healthy share of the entity's recorded life in
     expect(r.pct).toBe("0.0");
   });
 
-  it("carried_in fills the stretch before the first edge inside the range", () => {
+  it("carried_in fills the stretch before the first transition inside the range", () => {
     const r = uptimeOver({
       transitions: [{ ts: iso(NOW - min(30)), health: "outage" }],
       carriedIn: "healthy",

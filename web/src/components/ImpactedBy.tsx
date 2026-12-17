@@ -1,29 +1,37 @@
 import { Show } from "solid-js";
 
 import Tooltip from "./ui/Tooltip";
-import { impactedWords, type AlarmRoot } from "../lib/consequence";
+import { healthRoot } from "../lib/caused";
 import { withBase } from "../lib/base";
 
-// ImpactedBy is what a health header adds beside the badge when the owner is
-// impacted (#3102, ADR-2895): every alarm pulling it down is a consequence of
-// an upstream's outage, so it reads "Outage · impacted by <root>", the root's
-// component linked. The server names the root only to a reader who may open
-// it; otherwise it reads "impacted by an upstream outage".
-export default function ImpactedBy(props: { health?: { health?: string; cause?: string; root_alarm?: AlarmRoot } | null }) {
+// ImpactedBy is the root a health header names beside the badge. Impacted
+// (#3102, ADR-2895): every alarm pulling the owner down is caused by an
+// upstream's outage, so it reads "impacted by <root>". A system's own outage
+// reads "caused by <root>" (#3645). The root's page is linked, a component's or
+// a child system's. The server names a root only to a reader who may open it;
+// otherwise it reads "impacted by an upstream outage".
+const HINT = {
+  "impacted by": "Not its own fault: an upstream outage caused every alarm pulling this down. It recovers when the upstream does, and the upstream's alarm pages for it.",
+  "caused by": "Where it starts: the alarm on this one explains the alarm that sets the system's health.",
+} as const;
+
+export default function ImpactedBy(props: { health?: Parameters<typeof healthRoot>[0] }) {
   return (
-    <Show when={impactedWords(props.health)}>
-      <Tooltip
-        as="span"
-        tabIndex={0}
-        data-testid="impacted-by"
-        class="text-sm text-base-content/80"
-        content="Not its own fault: every alarm pulling this down is a consequence of an upstream outage. It recovers when the root does; the root alarm pages for it."
-      >
-        <span class="text-faint">· </span>impacted by{" "}
-        <Show when={props.health?.root_alarm} fallback="an upstream outage">
-          {(r) => <a href={withBase(`/components/${r().component_id}`)} class="font-data font-semibold hover:underline">{r().component}</a>}
-        </Show>
-      </Tooltip>
+    <Show when={healthRoot(props.health)}>
+      {(r) => {
+        const href = () => {
+          const root = r();
+          return root.kind === "words" ? undefined : withBase(`/${root.kind === "system" ? "systems" : "components"}/${root.id}`);
+        };
+        return (
+          <Tooltip as="span" tabIndex={0} data-testid="impacted-by" class="text-sm text-base-content/80" content={HINT[r().lead]}>
+            <span class="text-faint">· </span>{r().lead}{" "}
+            <Show when={href()} fallback={r().name}>
+              {(to) => <a href={to()} class="font-data font-semibold hover:underline">{r().name}</a>}
+            </Show>
+          </Tooltip>
+        );
+      }}
     </Show>
   );
 }

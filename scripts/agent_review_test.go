@@ -67,7 +67,7 @@ func TestAgentReviewLensesDealEveryCatalogEntryOnce(t *testing.T) {
 	for _, l := range lenses {
 		got = append(got, l.Name)
 	}
-	if strings.Join(got, ",") != "catalog-1,catalog-2,catalog-3,catalog-4,catalog-5,catalog-6,invariants,invariants-web,neighbor" {
+	if strings.Join(got, ",") != "catalog-1,catalog-2,catalog-3,catalog-4,catalog-5,catalog-6,invariants,invariants-web,queries,neighbor" {
 		t.Fatalf("lenses = %v", got)
 	}
 	for _, c := range "abcdefg" {
@@ -963,6 +963,62 @@ func TestAgentReviewFollowups(t *testing.T) {
 // The one-shot reviewer (#2250): a script builds its whole prompt, one model
 // call reviews it, and only a blocking finding it is unsure of goes to a
 // short verify session.
+
+// A diff that changes what the code asks of Postgres gets the queries lens, and
+// no other diff is charged for it (#3707).
+func TestAgentReviewQueriesLensOnlyForAQueryChange(t *testing.T) {
+	dir := catalog(t, "a-entry.md", "b-entry.md")
+	file := func(path, lines string) string {
+		return "diff --git a/" + path + " b/" + path + "\n--- a/" + path + "\n+++ b/" + path + "\n@@ -1 +1 @@\n" + lines + "\n"
+	}
+	for _, tc := range []struct {
+		name, diff string
+		want       bool
+	}{
+		{"a migration", file("db/migrations/1_a.sql", "+create index a on b (c);"), true},
+		{"a loop in the storage package", file("internal/storage/a.go", "+	for _, id := range ids {"), true},
+		{"a query elsewhere", file("internal/bus/a.go", "+	rows, err := pool.Query(ctx, q)"), true},
+		{"a query removed elsewhere", file("cmd/x/main.go", "-	`delete from alarm`"), true},
+		{"Go with no query", file("internal/bus/a.go", "+	x := 1"), false},
+		{"a comment about a query", file("internal/bus/a.go", "+	// then insert into the list"), false},
+		{"a URL's query", file("internal/api/a.go", "+	q := r.URL.Query()"), false},
+		{"a query on a line the diff does not change", file("internal/bus/a.go", " 	pool.Query(ctx, q)\n+	x := 1"), false},
+		{"a storage test", file("internal/storage/a_test.go", "+	conn.Exec(ctx, `delete from alarm`)"), false},
+		{"a console change", file("web/src/a.ts", "+select a from b"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := filepath.Join(t.TempDir(), "x.diff")
+			if err := os.WriteFile(f, []byte(tc.diff), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			out, code := agentReview(t, "", "lenses", dir, f)
+			if code != 0 {
+				t.Fatalf("exit %d: %s", code, out)
+			}
+			if got := strings.Contains(out, `"name":"queries"`); got != tc.want {
+				t.Errorf("queries lens dealt = %v, want %v: %s", got, tc.want, out)
+			}
+		})
+	}
+}
+
+// The one-shot reviewer's prompt carries the query check for such a diff, and
+// not for another.
+func TestAgentReviewContextQueryDiffAddsTheQueryCheck(t *testing.T) {
+	check := map[string]string{".claude/skills/adversarial-review/references/queries.md": "QUERY-CHECK\n"}
+	for path, want := range map[string]bool{"internal/storage/a.go": true, "internal/a.go": false} {
+		dir, diff, _ := prRepo(t, map[string]string{path: "package a\n"})
+		for name, body := range check {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		static, _ := buildContext(t, dir, diff)
+		if got := strings.Contains(static, "QUERY-CHECK"); got != want {
+			t.Errorf("%s: the prompt has the query check = %v, want %v", path, got, want)
+		}
+	}
+}
 
 // prRepo builds a checkout of a PR head that carries the skill, its catalog,
 // the solidjs skill and a docs page, with a PR commit on top of main. It

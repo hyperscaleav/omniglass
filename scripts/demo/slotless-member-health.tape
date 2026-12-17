@@ -1,10 +1,10 @@
-# A system shows the alarms of members outside its slots
+# A member outside every slot counts: its alarm moves its system
 #
 # A hand-built system has no standard, so no slots. A technician puts one amplifier in a system in
-# the branch office's Mille Lacs room and powers it off with a high alarm. The system's health read
-# lists the amplifier, outside a slot, with its alarm, and still reads healthy, as does the place
-# above it: only rules somebody declared, the slots and their impact, decide a system's health
-# (ADR-2459). Clearing the alarm empties the list.
+# the branch office's Mille Lacs room and powers it off with a high alarm. Nothing covers for a
+# component in no slot, so the shipped component-outage rule raises a High alarm on the system, which
+# reads outage, and the location above it follows. The system's health read still lists the amplifier,
+# outside a slot, with its alarm (ADR-3331). Clearing the alarm returns the system to healthy.
 
 Hide
 Type `demo_hush 'omniglass user create --username tech --email tech@example.com && omniglass user grant create tech --role admin --scope-kind all'`
@@ -33,21 +33,26 @@ Wait
 Type `a=$(omniglass component alarm create branch-amp --severity high --message 'amplifier powered off' --dedup-key power | jq -r .id)`
 Enter
 Wait
-Type "# The system shows the alarm, marks the member outside a slot, and its health does not move"
+Hide
+Type `sleep 3`
+Enter
+Wait
+Show
+Type "# Nothing covers for it: the system reads outage, and the amplifier is marked outside a slot"
 Enter
 Wait
 Type `omniglass system health get branch-rack | jq -c '{health, reason, members: [.members[] | {name, health, outside_slot, alarms: [.alarms[].message]}]}'`
 Enter
 Wait
-Type "# Nor does the place above it"
+Type "# The location above it follows"
 Enter
 Wait
 Type `omniglass location health get branch-01-main-2-01 | jq -c '{health, systems: [.systems[] | select(.name == "branch-rack")]}'`
 Enter
 Wait
-Type "# Power back: the alarm clears"
+Type "# Power back: the alarms clear and the system is healthy again"
 Enter
 Wait
-Type `omniglass component alarm delete branch-amp "$a" && omniglass system health get branch-rack | jq -c '{health, members: [.members[] | {name, alarms: (.alarms | length)}]}'`
+Type `omniglass component alarm delete branch-amp "$a" && sleep 3 && omniglass system health get branch-rack | jq -c '{health, members: [.members[] | {name, alarms: (.alarms | length)}]}'`
 Enter
 Wait

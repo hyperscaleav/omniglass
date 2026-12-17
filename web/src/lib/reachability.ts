@@ -13,7 +13,7 @@ import { query } from "@solidjs/router";
 //
 // The strip itself is not reachability's own: transitions-to-spans lives in
 // lib/timeline, shared with the health history, so both surfaces read a recorded
-// edge the same way.
+// transition the same way.
 
 // stalenessWindowMs mirrors v2's ~150s: a state older than this is stale, its
 // value no longer trusted as live.

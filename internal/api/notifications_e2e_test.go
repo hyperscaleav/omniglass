@@ -174,7 +174,7 @@ func TestAnAlarmTransitionIsDeliveredEndToEnd(t *testing.T) {
 		t.Fatalf("after the retry = %+v", one)
 	}
 
-	// The timeline carries both, after their edges.
+	// The timeline carries both, after their transitions.
 	var tl struct {
 		Entries []struct {
 			Kind, What, Target, Transition, ActionRule string

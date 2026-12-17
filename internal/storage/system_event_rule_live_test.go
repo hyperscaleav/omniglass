@@ -33,7 +33,7 @@ func TestASystemEventRuleListsItsLiveState(t *testing.T) {
 	f := newRuleFixture(t)
 	f.rule(t, "no-picture", noPictureFire, noPictureClear)
 	week := 7 * 24 * time.Hour
-	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "slow-no-picture",
+	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "slow-no-picture",
 		FireCriteria: sp(noPictureFire), ClearCriteria: sp(noPictureClear), FireSustain: &week}); err != nil {
 		t.Fatal(err)
 	}

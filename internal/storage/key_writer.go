@@ -375,7 +375,8 @@ func outpostBinding(ctx context.Context, q querier, w KeyWriter) (string, error)
 func fanEvalKey(kind, id string) string { return kind + "\x00" + id }
 
 // fanBinding reads, in one statement, which of the rows' owners the conduit
-// has bound: the fan-out writer's fence, re-read in the write's own
+// routes to, through an identity binding or a live observation relationship
+// (identityRoutesSQL): the fan-out writer's fence, re-read in the write's own
 // transaction whatever the ingest resolved before it, so a binding deleted
 // in between refuses the row. A conduit that is no uuid binds nothing.
 func fanBinding(ctx context.Context, q querier, conduit string, rows []keyedWrite) (map[string]bool, error) {
@@ -392,7 +393,7 @@ func fanBinding(ctx context.Context, q querier, conduit string, rows []keyedWrit
 	if len(ids) == 0 {
 		return owners, nil
 	}
-	got, err := q.Query(ctx, `select owner_kind, coalesce(component_id, system_id)::text from identity_binding
+	got, err := q.Query(ctx, `select owner_kind, coalesce(component_id, system_id)::text from `+identityRoutesSQL+` b
 		where conduit_id = $1::uuid and coalesce(component_id, system_id) = any($2::uuid[])`, conduit, ids)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read the conduit's bindings: %w", err)

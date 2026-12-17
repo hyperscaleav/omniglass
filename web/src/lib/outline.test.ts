@@ -128,8 +128,8 @@ describe("a location wears its system", () => {
 
   it("counts every system beneath a location, inclusively, by health", () => {
     const hq = buildOutline(input(view, extra)).roots[0];
-    expect(hq.lights).toEqual({ healthy: 0, incomplete: 0, degraded: 1, outage: 0 });
-    expect(child(hq, "East").lights).toEqual({ healthy: 0, incomplete: 0, degraded: 0, outage: 0 });
+    expect(hq.lights).toEqual({ healthy: 0, degraded: 1, outage: 0 });
+    expect(child(hq, "East").lights).toEqual({ healthy: 0, degraded: 0, outage: 0 });
   });
 
   it("reads Empty for a location that holds nothing", () => {
@@ -164,7 +164,7 @@ describe("two systems, shared components, and components in no system", () => {
     locations: [loc("lab", "Media Lab", "room"), loc("b", "Boardroom B", "room")],
     systems: [
       sys("s-1", "Classroom", "lab", "healthy", [dot("cam-1"), dot("svc-1", "healthy", true)]),
-      sys("s-2", "Classroom 2", "lab", "incomplete", [dot("disp-2", "incomplete")]),
+      sys("s-2", "Classroom 2", "lab", "outage", [dot("disp-2", "outage")]),
       sys("s-b", "Boardroom", "b", "healthy", [dot("svc-1", "healthy", true)]),
     ],
   };
@@ -177,7 +177,7 @@ describe("two systems, shared components, and components in no system", () => {
     expect(lab.systems.map((s) => s.label)).toEqual(["Classroom", "Classroom 2"]);
     expect(lab.groups.map((g) => g.system?.label ?? null)).toEqual(["Classroom", "Classroom 2", null]);
     expect(lab.health).toBeNull();
-    expect(lab.lights).toEqual({ healthy: 1, incomplete: 1, degraded: 0, outage: 0 });
+    expect(lab.lights).toEqual({ healthy: 1, degraded: 0, outage: 1 });
   });
 
   it("lists a shared component under every system it serves, naming the others", () => {
@@ -289,7 +289,7 @@ describe("filter entries and reveal", () => {
   });
 
   it("gives a place holding several systems no health of its own, and a row per system", () => {
-    const multi = { locations: [loc("hq", "Headquarters", "campus"), loc("lab", "Lab", "room", "hq")], systems: [sys("s-a", "Lab A", "lab", "degraded", [dot("shared", "incomplete", true)]), sys("s-b", "Lab B", "lab", "healthy", [dot("shared", "incomplete", true)])] };
+    const multi = { locations: [loc("hq", "Headquarters", "campus"), loc("lab", "Lab", "room", "hq")], systems: [sys("s-a", "Lab A", "lab", "degraded", [dot("shared", "degraded", true)]), sys("s-b", "Lab B", "lab", "healthy", [dot("shared", "degraded", true)])] };
     const es = entriesOf(buildOutline(input(multi)));
     expect(es.find((e) => e.id === uuidFor("lab"))!.health).toBeNull();
     expect(es.filter((e) => e.kind === "system").map((e) => [e.label, e.health, e.path])).toEqual([["Lab A", "degraded", ["Headquarters", "Lab"]], ["Lab B", "healthy", ["Headquarters", "Lab"]]]);
@@ -330,7 +330,7 @@ describe("an outline rooted at one location (#872)", () => {
     const at = rootAt(o, uuidFor("w"))!;
     expect(at.chain.map((c) => c.label)).toEqual(["West"]);
     expect(at.children.map((c) => c.chain.map((x) => x.label).join(" / "))).toEqual(["Level 2 / Boardroom A", "Level 3", "Lobby"]);
-    expect(at.lights).toEqual({ healthy: 1, incomplete: 0, degraded: 1, outage: 0 });
+    expect(at.lights).toEqual({ healthy: 1, degraded: 1, outage: 0 });
   });
 
   it("roots at a place a fold swallowed, keeping the rest of the chain as its child", () => {

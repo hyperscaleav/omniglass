@@ -121,7 +121,7 @@ func TestTheLectureHallIsTheAuditoriumWithItsTeachingGear(t *testing.T) {
 	}
 	for _, r := range aud.Standard.Slots {
 		got, ok := bySlot[r.Name]
-		if !ok || !slices.Equal(got.AcceptedTypes, r.AcceptedTypes) || got.Quorum != r.Quorum {
+		if !ok || !slices.Equal(got.AcceptedTypes, r.AcceptedTypes) || got.Quorate() != r.Quorate() {
 			t.Errorf("the lecture hall's %s is %+v, want the auditorium's %+v", r.Name, got, r)
 		}
 		delete(bySlot, r.Name)

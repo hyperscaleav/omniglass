@@ -1,6 +1,6 @@
 import { api } from "../api/client";
 import type { CatalogIdRef } from "./catalog_key";
-import type { EffectiveSlotBody, SlotSpecBody, SystemSlotBody } from "../api/api.gen";
+import type { EffectiveSlotBody, SlotOverrideInputBody, SlotSpecBody, SystemSlotBody } from "../api/api.gen";
 import { query } from "@solidjs/router";
 import { keyPrefix } from "./read";
 import { liveRead } from "./live";
@@ -13,8 +13,8 @@ import { liveRead } from "./live";
 // a one-off system gets slots at all). Each slot names the TYPED-SLOT guard a
 // filling component's product must clear (#626): the component_types it accepts
 // (self or a descendant) and, optionally, the specific products it pins, and
-// carries a QUORUM: how many components the slot wants before it counts as
-// staffed.
+// carries a QUORUM: how many working components the slot needs. A quorum of 0
+// makes the slot optional.
 //
 // The read on a system is RESOLVED: the standard's declarations plus the system's
 // own, each with who fills it and how far short of quorum it is. The read on a
@@ -99,6 +99,69 @@ export async function deleteSystemSlot(name: string, slot: string): Promise<void
   if (error) throw error;
 }
 
+// overrideSlot changes what one slot asks for in this system alone (#3645): each
+// field is set, or withdrawn back to the standard's value, on its own, and a
+// field the write does not name stays as it is.
+export async function overrideSlot(system: string, slot: string, body: SlotOverrideInputBody): Promise<void> {
+  const { error } = await api.POST("/systems/{name}/slots/{slot}:override", { params: { path: { name: system, slot } }, body });
+  if (error) throw error;
+}
+
+// A slot's two overridable values, in the order every surface lists them. They
+// are independent: setting or withdrawing one leaves the other as it is.
+export type OverrideField = "expected_input" | "quorum";
+export const OVERRIDE_FIELDS: { key: OverrideField; title: string }[] = [
+  { key: "quorum", title: "Quorum" },
+  { key: "expected_input", title: "Expected input" },
+];
+
+// quorumText is a quorum as people read it: 0 means the slot is not needed, so
+// it reads "Optional".
+export function quorumText(n: number): string {
+  return n === 0 ? "Optional" : String(n);
+}
+
+// overrideValue reads one value as it stands here, what the declaration says,
+// and whether this system overrides it: all three are the server's. value and
+// declared are what an edit starts from; shown and declaredShown are what is
+// drawn (a quorum of 0 reads "Optional").
+export function overrideValue(r: EffectiveSlot, field: OverrideField): { value: string; declared: string; shown: string; declaredShown: string; overridden: boolean } {
+  switch (field) {
+    case "quorum":
+      return { value: String(r.quorum), declared: String(r.quorum_default), shown: quorumText(r.quorum), declaredShown: quorumText(r.quorum_default), overridden: !!r.quorum_overridden };
+    case "expected_input": {
+      const value = r.expected_input ?? "";
+      const declared = r.expected_input_default ?? "";
+      return { value, declared, shown: value, declaredShown: declared, overridden: !!r.expected_input_overridden };
+    }
+  }
+}
+
+// overrideBody turns what was typed into the write for one field, or the
+// sentence that says what is wrong with it. The server holds the same bounds.
+export function overrideBody(field: OverrideField, typed: string, capacity?: number | null): SlotOverrideInputBody | string {
+  const text = typed.trim();
+  if (field === "expected_input") return text ? { expected_input: text } : "Type the input this slot should show.";
+  const n = Number(text);
+  if (!text || !Number.isInteger(n) || n < 0 || (capacity != null && n > capacity)) {
+    return capacity != null ? `Quorum is a whole number from 0 to ${capacity}. Use 0 to make the slot optional.` : "Quorum is a whole number, 0 or more. Use 0 to make the slot optional.";
+  }
+  return { quorum: n };
+}
+
+// assignChildSystem puts one of the system's own child systems in a slot that
+// holds systems. The server refuses a system that is not a child, one built to
+// a standard the slot does not accept, and one already in a slot.
+export async function assignChildSystem(system: string, slot: string, child: string): Promise<void> {
+  const { error } = await api.PUT("/systems/{name}/slots/{slot}/system-assignments/{child}", { params: { path: { name: system, slot, child } } });
+  if (error) throw error;
+}
+
+export async function unassignChildSystem(system: string, slot: string, child: string): Promise<void> {
+  const { error } = await api.DELETE("/systems/{name}/slots/{slot}/system-assignments/{child}", { params: { path: { name: system, slot, child } } });
+  if (error) throw error;
+}
+
 // assignSlot puts a component in the slot for this system. Refused with a 422
 // naming both parties when the component's product is not a typed match; the
 // caller shows that message.
@@ -163,9 +226,10 @@ export function swapPath(positions: number[], from: number, to: number): [number
 }
 
 // staffingLabel reads the quorum against the fill count, in the operator's words:
-// how many the slot wants, how many it has. The shortfall itself is the server's
+// how many the slot needs, how many it has. The shortfall itself is the server's
 // `understaffed`, not recomputed here, so the console and the API never disagree
 // about whether a slot is staffed.
 export function staffingLabel(slot: { quorum: number; assigned: number }): string {
-  return `${slot.quorum} wanted, ${slot.assigned} assigned`;
+  if (slot.quorum === 0) return `Optional, ${slot.assigned} assigned`;
+  return `Quorum ${slot.quorum}, ${slot.assigned} assigned`;
 }

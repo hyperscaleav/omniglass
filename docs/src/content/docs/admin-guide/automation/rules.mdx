@@ -14,8 +14,7 @@ long enough, the rule **fires** on that component: it writes an event and, when 
 has a severity, raises an alarm; when the value meets its **clear criteria** the rule clears there, with
 its own event, and the alarm clears. A rule with no severity is **informational**: it writes its
 events and pages nobody. The alarm it opens is an ordinary alarm: its severity level
-declares what it does to the component's health (none, degraded or outage), a system slot the component
-fills stops counting it only while the level declares outage, and it can be acknowledged like any other ([alarms on a component](/user-guide/daily-work/alarms/#alarms-on-a-component)).
+declares what it does to the component's health (none, degraded or outage), a system slot counts the component as working until the level declares outage and as healthy until it declares outage or degraded, and it can be acknowledged like any other ([alarms on a component](/user-guide/daily-work/alarms/#alarms-on-a-component)).
 How the evaluator works is on [alarms and actions](/concepts/health-and-alarms/alarms-actions/#the-component_event_rule).
 
 The page is **Catalog, under Actions: Event rules**, and it lists both tiers, as Calc rules lists both
@@ -111,8 +110,8 @@ its endpoint has read `down` for the rule's fire sustain (above), the rule's row
 shows **1 open**, its blade lists the component and the endpoint, and the component and its system
 carry an alarm at the rule's severity with its label as the message. The sustain is timed from the
 server's clock when it evaluates the first `down` sample, and a waiting sustain is picked up by the server's 5s sweep tick, so the alarm
-opens up to a tick after the sustain runs out. Opened from its system, the component's blade names the
-rule beside the alarm (**by rule** `reachability-lost`), so an alarm a rule raised is never mistaken
+opens up to a tick after the sustain runs out. Click the alarm and its side panel names the
+rule (**Raised by rule** `reachability-lost`), so an alarm a rule raised is never mistaken
 for one a person raised. Plug it back in and the next `up` reading clears it.
 
 A planned disruption does not raise it: while a disruptive command (a reboot, an outlet cut) holds an
@@ -121,18 +120,17 @@ down once the hold ends ([commands](/user-guide/daily-work/commands/);
 [how the hold works](/concepts/health-and-alarms/alarms-actions/#judged-as-samples-land)).
 
 A person can clear a rule's alarm by hand, and **the hand clear holds until the rule clears and
-fires again**: the rule acts on edges, not on every sample, so a component that keeps reporting `down`
+fires again**: the rule acts on transitions, not on every sample, so a component that keeps reporting `down`
 does not reopen it. The rule stays firing and the events it wrote are untouched; once the
 component reads `up` the rule clears, and the next time it goes `down` (for the sustain) the rule
 raises a new alarm.
 
-The walkthrough below unplugs a simulated touch panel, opens the system it serves, and watches it
-live: the system reads healthy while the rule waits out the sustain, then the rule's alarm lands in
-**Why** and the system goes degraded, with no reload. The rule's own blade shows the same story from
-its side (the streak pending, then the open alarm), and an alarm's event on the system's **Timeline**
-names the rule that wrote it and opens it. Plugging the panel back in is left out: the wait for the
-alarm fills most of the recording's minute, and the replug (three clicks on the panel's page) and the
-clear measured 13 to 17 seconds more, past the minute.
+In the walkthrough below, a simulated touch panel has just been unplugged. It opens the system the
+panel serves and watches it live: the system reads healthy while the rule waits out the sustain, then
+the rule's alarm lands in **Alarms** and the system goes to outage, with no reload. The rule's own blade
+shows the same story from its side (the streak pending, then the open alarm), and an alarm's event on
+the system's **Timeline** names the rule that wrote it and opens it. Plug the panel back in and the
+alarm clears on its own.
 
 ::walkthrough{#watch-a-rule-raise-an-alarm}
 
@@ -218,7 +216,8 @@ sits.
 - **Clears after at least**: the **clear sustain**, set independently: a long clear sustain holds an
   alarm through a noisy recovery without delaying the alarm.
 - **Severity**: the level the alarm is raised at, worst first. A level declares its health effect: outage takes its
-  component out, degraded degrades it, and none leaves it healthy (the alarm is still listed). **Informational (no alarm)** makes a rule that records what happened
+  component out, degraded degrades it, and none leaves it healthy (the alarm is still listed). The shipped
+  Info and Warning levels have the effect none. **Informational (no alarm)** makes a rule that records what happened
   as events and raises no alarm: it pages nobody and moves no health. A new rule starts at the worst
   level that does not take its component out; editing a rule never fills a level in for it.
 - **Fire event type** and **Clear event type**: the [events](/concepts/telemetry/events/) the rule writes,
@@ -256,7 +255,7 @@ day of its key's samples on the components it reaches that you can read, without
 anything. It answers as every rule kind's preview does, in one panel: a line saying how many components
 it evaluated, then a row per component, linked, with where it sits and what the rule would have done
 there (*would have fired twice, cleared once, in force now*, or *would not have fired*), and under it
-the series it would hold **in force** and the **edges** it would have written, fire and clear, each with
+the series it would hold **in force** and the **transitions** it would have written, fire and clear, each with
 when.
 
 The preview evaluates each sample alone and cannot wait out a sustain. When you typed one (**For at
@@ -276,7 +275,7 @@ and [system event rules](/admin-guide/catalog/standards/#system-event-rules) too
 one, and a point of its tier (`product` or `component`, `standard` or `system`); with no point a saved
 rule is evaluated where it is bound and a new one on every owner. The answer is one row per owner
 evaluated, by `owner` and `owner_id`, under `owners_judged`, `owners_total`, `owner_cap` and
-`truncated`; an event rule's row holds its `in_force`, `edges` and `state_unknown` series and whether it
+`truncated`; an event rule's row holds its `in_force`, `transitions` and `state_unknown` series and whether it
 was `evaluated` whole.
 
 A preview refuses a [trend rule](#write-a-trend-rule)'s criteria (those that read `window` or `age`):
@@ -284,8 +283,8 @@ it judges each sample alone, so it could only ever answer that a trend never fir
 
 A rule's blade states its criteria in words (**Fires**, **Clears**) and keeps the expressions it
 judges by behind **Show expression** (an absent clear is `!(fire)`). Its **Open alarms** section links
-to **the alarms page** narrowed to that rule, and each alarm on that page links back to its rule (the
-rule's name beside the message, and **Raised by rule** in the alarm's drawer). The alarms page filters
+to **the alarms page** narrowed to that rule, and each alarm's side panel links back to its rule
+(**Raised by rule**). The alarms page filters
 the rows it has loaded by `rule`; narrowing on the server, and showing the rule's cleared alarms too,
 follow the alarm history work.
 
@@ -359,17 +358,17 @@ a panel with more than two inputs, fire on **is not** `hdmi1` instead, so any ot
 
 ### Firing, and what a rule writes
 
-A rule acts on **edges**, never on every sample. It fires on a
+A rule acts on **transitions**, never on every sample. It fires on a
 component and endpoint once the fire criteria have held for the sustain, and clears there once the
 clear criteria have; while it is firing, the rule's blade lists that firing under **Firing** with when
-it fired. At each edge the rule writes one event, which shows on the component's and its system's
+it fired. At each transition the rule writes one event, which shows on the component's and its system's
 **Timeline**, naming the rule (a link to its blade) and, when the rule raised or resolved an alarm in
 the same moment, carrying that alarm (its timeline opens in place). An event outlives its rule: once a
 rule is deleted, its events keep the name it had, shown as plain text marked **(deleted)** rather than
 a link to a blade that is gone. A firing that lasts across many
 samples writes one event, not one per sample.
 
-Two behaviors follow from acting on edges:
+Two behaviors follow from acting on transitions:
 
 - **A hand clear holds until the rule clears and fires again.** Clearing a rule's alarm by hand leaves
   the firing and the events it wrote untouched, and further samples that still meet the fire criteria (a metric
@@ -522,8 +521,8 @@ its component is its declared health effect, not its rank (the table above marks
 - **Rank**: a whole number above zero that no other level holds. As you type it, the form says where it
   sits (**Between Average (30) and High (40).**).
 - **Health effect**: **none** (an alarm is listed but its component stays healthy), **degraded**, or
-  **outage** (the component stops filling its slots). It starts at the effect the typed rank would have
-  had under the old floors; pick the one you mean.
+  **outage** (the component stops counting as working in its slots). It starts at the effect the typed rank
+  would give (below Average none, below High degraded, else outage); pick the one you mean.
 
 A name or rank another level holds is refused as you type, before anything is sent. On an operator
 level's blade, **Edit** (with `severity_level:update`) reopens the drawer with every field, the name

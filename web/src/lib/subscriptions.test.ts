@@ -2,14 +2,14 @@ import { describe, it, expect } from "vitest";
 import { CHANNELS, TRANSITIONS, draftErrors, draftFrom, emptyDraft, matchSummary, toggled, whenError, type RuleMatch, type Subscription } from "./subscriptions";
 
 describe("draftErrors", () => {
-  it("passes a named draft with an edge and a channel", () => {
+  it("passes a named draft with a transition and a channel", () => {
     expect(draftErrors({ ...emptyDraft(), name: "hq-outages" })).toEqual({});
   });
   it("asks for a name, and judges it by the entity name rule", () => {
     expect(draftErrors(emptyDraft()).name).toMatch(/Name it/);
     expect(draftErrors({ ...emptyDraft(), name: "HQ Outages" }).name).toMatch(/Lowercase/);
   });
-  it("refuses a draft with no edge or no channel", () => {
+  it("refuses a draft with no transition or no channel", () => {
     const e = draftErrors({ ...emptyDraft(), name: "x", on: [], channels: [] });
     expect(e.on).toBeTruthy();
     expect(e.channels).toBeTruthy();

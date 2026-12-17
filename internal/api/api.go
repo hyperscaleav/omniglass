@@ -498,7 +498,7 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 	}
 	capCosts, capCostErr := capacityCostsOf(o.capacityCosts)
 	capDep, capSpeed := withThisHost(capacityDeployment(o.capacityDeployment), capCosts, capacity.SpeedLoopNanos, time.Now)
-	adm := &admission{gw: gw, costs: capCosts, costErr: capCostErr, dep: capDep, speed: capSpeed, log: admitLog}
+	adm := &admission{gw: gw, costs: capCosts, costErr: capCostErr, dep: capDep, speed: capSpeed, log: admitLog, figures: a.readsPlatformFleetWide}
 	registerSystemRoutes(api, a, gw, adm)
 	registerStandardRoutes(api, a, gw)
 	// A lab offers its own templates beside the shipped ones (ADR-3250): the
@@ -572,6 +572,7 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 	registerSystemEventRuleBindingRoutes(api, a, gw)
 	registerMemberRoutes(api, a, gw)
 	registerIdentityBindingRoutes(api, a, gw)
+	registerRelationshipRoutes(api, a, gw)
 	registerComponentDependencyRoutes(api, a, gw)
 	registerDependencyProposalRoutes(api, a, gw)
 	registerAlarmRoutes(api, a, gw)

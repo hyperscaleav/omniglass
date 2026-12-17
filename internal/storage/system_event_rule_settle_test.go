@@ -29,7 +29,7 @@ func TestEditingASystemEventRuleEvaluatesAgainInPlace(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
 	all := scope.Set{All: true}
-	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, Name: "dark", FireCriteria: sp(darkFire), ClearCriteria: sp(darkClear),
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, SystemRead: all, Name: "dark", FireCriteria: sp(darkFire), ClearCriteria: sp(darkClear),
 		Severity: sp("high"), ClearEventType: sp("rule-cleared")})
 	f.bind(t, "dark", storage.SystemEventRuleBindingSpec{Standard: "classroom-std"})
 	f.report(t, f.projectorN, "signal-state", "absent")
@@ -40,7 +40,7 @@ func TestEditingASystemEventRuleEvaluatesAgainInPlace(t *testing.T) {
 	}
 	edit := func(spec storage.SystemEventRuleSpec) {
 		t.Helper()
-		spec.ComponentRead = all
+		spec.ComponentRead, spec.SystemRead = all, all
 		if _, err := f.gw.UpdateSystemEventRule(f.ctx, "", "dark", spec, f.all); err != nil {
 			t.Fatal(err)
 		}
@@ -59,7 +59,7 @@ func TestEditingASystemEventRuleEvaluatesAgainInPlace(t *testing.T) {
 		t.Fatalf("after a level change, open = %q, want %q kept at the level it was raised at", got, raised)
 	}
 	if got := strings.Join(f.ruleEvents(t, "room-101"), ","); got != "rule-fired +alarm" {
-		t.Fatalf("events = %s, want the one fire edge", got)
+		t.Fatalf("events = %s, want the one fire transition", got)
 	}
 	edit(storage.SystemEventRuleSpec{FireCriteria: sp(`slot.projection["signal-state"] == "flicker"`), ClearCriteria: sp(darkFire)})
 	f.sweep(t)
@@ -72,19 +72,19 @@ func TestEditingASystemEventRuleEvaluatesAgainInPlace(t *testing.T) {
 }
 
 // A severity turned off resolves the open alarm and keeps the firing; turned
-// back on, the firing opens its alarm again; neither writes an edge, as on
+// back on, the firing opens its alarm again; neither writes a transition, as on
 // the component tier.
 func TestASystemEventRuleSeverityTurnedOffAndOnCarriesToItsFirings(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
 	all := scope.Set{All: true}
-	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, Name: "dark", FireCriteria: sp(darkFire), ClearCriteria: sp(darkClear),
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, SystemRead: all, Name: "dark", FireCriteria: sp(darkFire), ClearCriteria: sp(darkClear),
 		Severity: sp("high"), ClearEventType: sp("rule-cleared")})
 	f.bind(t, "dark", storage.SystemEventRuleBindingSpec{Standard: "classroom-std"})
 	f.report(t, f.projectorN, "signal-state", "absent")
 	f.sweep(t)
 	for _, c := range []struct{ severity, want string }{{"", ""}, {"high", "dark high"}} {
-		if _, err := f.gw.UpdateSystemEventRule(f.ctx, "", "dark", storage.SystemEventRuleSpec{ComponentRead: all, Severity: sp(c.severity)}, f.all); err != nil {
+		if _, err := f.gw.UpdateSystemEventRule(f.ctx, "", "dark", storage.SystemEventRuleSpec{ComponentRead: all, SystemRead: all, Severity: sp(c.severity)}, f.all); err != nil {
 			t.Fatal(err)
 		}
 		if got := strings.Join(f.openOn(t, "room-101"), ","); got != c.want {
@@ -96,7 +96,7 @@ func TestASystemEventRuleSeverityTurnedOffAndOnCarriesToItsFirings(t *testing.T)
 		}
 	}
 	if got := strings.Join(f.ruleEvents(t, "room-101"), ","); got != "rule-fired +alarm" {
-		t.Fatalf("events = %s, want the one fire edge", got)
+		t.Fatalf("events = %s, want the one fire transition", got)
 	}
 }
 
@@ -106,7 +106,7 @@ func TestEditingASystemBindingOverrideEvaluatesAgainInPlace(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
 	all := scope.Set{All: true}
-	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, Name: "dark", FireCriteria: sp(darkFire), ClearCriteria: sp(darkClear), Severity: sp("high")})
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, SystemRead: all, Name: "dark", FireCriteria: sp(darkFire), ClearCriteria: sp(darkClear), Severity: sp("high")})
 	f.bind(t, "dark", storage.SystemEventRuleBindingSpec{Standard: "classroom-std"})
 	f.report(t, f.projectorN, "signal-state", "absent")
 	f.sweep(t)
@@ -118,7 +118,7 @@ func TestEditingASystemBindingOverrideEvaluatesAgainInPlace(t *testing.T) {
 		t.Fatalf("after an override that still holds, open = %q, want %q kept", got, raised)
 	}
 	if got := strings.Join(f.ruleEvents(t, "room-101"), ","); got != "rule-fired +alarm" {
-		t.Fatalf("events = %s, want the one fire edge", got)
+		t.Fatalf("events = %s, want the one fire transition", got)
 	}
 }
 
@@ -130,10 +130,10 @@ func TestAnEditThatChangesTheSlotsARuleReadsEndsItsFiringsAsTheRules(t *testing.
 	t.Parallel()
 	f := newRuleFixture(t)
 	all := scope.Set{All: true}
-	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "classroom-std", storage.SystemSlotSpec{Name: "audio", AcceptedTypes: []string{"projector"}}); err != nil {
+	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "classroom-std", storage.SystemSlotSpec{Name: "audio", Quorum: new(0), AcceptedTypes: []string{"projector"}}); err != nil {
 		t.Fatal(err)
 	}
-	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, Name: "dark", FireCriteria: sp(darkFire), ClearCriteria: sp(darkClear), Severity: sp("high"),
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, SystemRead: all, Name: "dark", FireCriteria: sp(darkFire), ClearCriteria: sp(darkClear), Severity: sp("high"),
 		FireEventType: sp("rule-fired"), ClearEventType: sp("rule-cleared")})
 	f.bind(t, "dark", storage.SystemEventRuleBindingSpec{Standard: "classroom-std"})
 	f.report(t, f.projectorN, "signal-state", "absent")
@@ -142,7 +142,7 @@ func TestAnEditThatChangesTheSlotsARuleReadsEndsItsFiringsAsTheRules(t *testing.
 	if raised == "" {
 		t.Fatal("the rule raised nothing")
 	}
-	if _, err := f.gw.UpdateSystemEventRule(f.ctx, "", "dark", storage.SystemEventRuleSpec{ComponentRead: all,
+	if _, err := f.gw.UpdateSystemEventRule(f.ctx, "", "dark", storage.SystemEventRuleSpec{ComponentRead: all, SystemRead: all,
 		FireCriteria: sp(darkFire + ` && slot.audio["signal-state"] == "absent"`)}, f.all); err != nil {
 		t.Fatal(err)
 	}
@@ -161,15 +161,15 @@ func TestAnEditTurningSeverityOnEvaluatesBeforeItRaises(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
 	all := scope.Set{All: true}
-	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, Name: "dark", FireCriteria: sp(darkFire), ClearCriteria: sp(darkClear),
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, SystemRead: all, Name: "dark", FireCriteria: sp(darkFire), ClearCriteria: sp(darkClear),
 		ClearEventType: sp("rule-cleared")})
 	f.bind(t, "dark", storage.SystemEventRuleBindingSpec{Standard: "classroom-std"})
 	f.report(t, f.projectorN, "signal-state", "absent")
 	f.sweep(t)
 	if got := strings.Join(f.ruleEvents(t, "room-101"), ","); got != "rule-fired" {
-		t.Fatalf("events = %s, want the fire edge with no alarm", got)
+		t.Fatalf("events = %s, want the fire transition with no alarm", got)
 	}
-	if _, err := f.gw.UpdateSystemEventRule(f.ctx, "", "dark", storage.SystemEventRuleSpec{ComponentRead: all, Severity: sp("high"),
+	if _, err := f.gw.UpdateSystemEventRule(f.ctx, "", "dark", storage.SystemEventRuleSpec{ComponentRead: all, SystemRead: all, Severity: sp("high"),
 		FireCriteria: sp(`slot.projection["signal-state"] == "flicker"`), ClearCriteria: sp(darkFire)}, f.all); err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestAnEditTurningSeverityOnEvaluatesBeforeItRaises(t *testing.T) {
 		t.Fatalf("the edit raised %d alarms for a firing its criteria no longer hold", len(n))
 	}
 	if got := strings.Join(f.ruleEvents(t, "room-101"), ","); got != "rule-fired,rule-cleared" {
-		t.Fatalf("events = %s, want the fire edge and its clear", got)
+		t.Fatalf("events = %s, want the fire transition and its clear", got)
 	}
 }
 
@@ -190,8 +190,8 @@ func TestAnExplainsEditNeverCommitsANameARenameIsTaking(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
 	all := scope.Set{All: true}
-	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, Name: "dark", FireCriteria: sp(darkFire)})
-	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, Name: "blank", FireCriteria: sp(darkFire)})
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, SystemRead: all, Name: "dark", FireCriteria: sp(darkFire)})
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, SystemRead: all, Name: "blank", FireCriteria: sp(darkFire)})
 	conn, err := pgx.Connect(f.ctx, f.dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -218,7 +218,7 @@ func TestAnExplainsEditNeverCommitsANameARenameIsTaking(t *testing.T) {
 	}
 	edited := make(chan error, 1)
 	go func() {
-		_, err := f.gw.UpdateSystemEventRule(f.ctx, "", "blank", storage.SystemEventRuleSpec{ComponentRead: all, Explains: []string{"dark"}}, f.all)
+		_, err := f.gw.UpdateSystemEventRule(f.ctx, "", "blank", storage.SystemEventRuleSpec{ComponentRead: all, SystemRead: all, Explains: []string{"dark"}}, f.all)
 		edited <- err
 	}()
 	var editErr error
@@ -284,8 +284,8 @@ func TestARenameNeverHoldsAnExplainersRowWhileItWaits(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
 	all := scope.Set{All: true}
-	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, Name: "dark", FireCriteria: sp(darkFire)})
-	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, Name: "blank", FireCriteria: sp(darkFire), Explains: []string{"dark"}})
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, SystemRead: all, Name: "dark", FireCriteria: sp(darkFire)})
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, SystemRead: all, Name: "blank", FireCriteria: sp(darkFire), Explains: []string{"dark"}})
 	dark, err := f.gw.GetSystemEventRule(f.ctx, "dark")
 	if err != nil {
 		t.Fatal(err)
@@ -347,9 +347,9 @@ func TestEditsOfRulesExplainingEachOtherNeverDeadlock(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
 	all := scope.Set{All: true}
-	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, Name: "dark", FireCriteria: sp(darkFire)})
-	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, Name: "blank", FireCriteria: sp(darkFire), Explains: []string{"dark"}})
-	if _, err := f.gw.UpdateSystemEventRule(f.ctx, "", "dark", storage.SystemEventRuleSpec{ComponentRead: all, Explains: []string{"blank"}}, f.all); err != nil {
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, SystemRead: all, Name: "dark", FireCriteria: sp(darkFire)})
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, SystemRead: all, Name: "blank", FireCriteria: sp(darkFire), Explains: []string{"dark"}})
+	if _, err := f.gw.UpdateSystemEventRule(f.ctx, "", "dark", storage.SystemEventRuleSpec{ComponentRead: all, SystemRead: all, Explains: []string{"blank"}}, f.all); err != nil {
 		t.Fatal(err)
 	}
 	dark, err := f.gw.GetSystemEventRule(f.ctx, "dark")
@@ -371,7 +371,7 @@ func TestEditsOfRulesExplainingEachOtherNeverDeadlock(t *testing.T) {
 	}
 	edited := make(chan error, 1)
 	go func() {
-		_, err := f.gw.UpdateSystemEventRule(f.ctx, "", "dark", storage.SystemEventRuleSpec{ComponentRead: all, Label: sp("Dark"), Explains: []string{"blank"}}, f.all)
+		_, err := f.gw.UpdateSystemEventRule(f.ctx, "", "dark", storage.SystemEventRuleSpec{ComponentRead: all, SystemRead: all, Label: sp("Dark"), Explains: []string{"blank"}}, f.all)
 		edited <- err
 	}()
 	var editErr error

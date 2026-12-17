@@ -1,4 +1,4 @@
-import { For, Show, createMemo, createSignal, createTrackedEffect, onCleanup } from "solid-js";
+import { For, Show, createMemo, createSignal, createTrackedEffect } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
 import Popover from "./ui/Popover";
@@ -67,6 +67,7 @@ import {
 } from "../lib/timeline_lanes";
 import Tooltip from "./ui/Tooltip";
 import { withBase } from "../lib/base";
+import { createSizeWatch } from "../lib/size_watch";
 
 // TimelineOverlay (#2425): one component's or one system's history on one time
 // axis. Lanes stack top down: health (a system adds a row per member), every
@@ -164,12 +165,7 @@ export default function TimelineOverlay(props: {
   // The plot's width, measured, so a drawer and a page draw at 1:1.
   const [width, setWidth] = createSignal(FRAME.width);
   const frame = createMemo<LaneFrame>(() => ({ ...FRAME, width: width() }));
-  const measure = (el: HTMLElement) => {
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(([e]) => setWidth(Math.max(Math.round(e.contentRect.width), 120)));
-    ro.observe(el);
-    onCleanup(() => ro.disconnect());
-  };
+  const measure = createSizeWatch((e) => setWidth(Math.max(Math.round(e.contentRect.width), 120)));
   const x = (t: number) => xOf(t, win(), frame());
 
   // ---- reads ---------------------------------------------------------------
@@ -187,6 +183,14 @@ export default function TimelineOverlay(props: {
     const c = (componentsQ.data ?? []).find((x) => x.id === id);
     return c ? entityLabel(c) : name;
   };
+  // A system's alarm lane reads by the member's label (its full name shares the
+  // system's prefix and truncates), or "This system" for a system-level alarm.
+  const alarmLabel = (a: { component: string; componentId?: string; rule?: string; message: string }) => {
+    const what = a.rule ?? a.message;
+    if (isComponent()) return what;
+    return `${a.component ? memberLabel(a.componentId ?? "", a.component) : "This system"} · ${what}`;
+  };
+  const alarmTitle = (a: { component: string; message: string }) => (isComponent() || !a.component ? a.message : `${a.component}: ${a.message}`);
   const memberHealthQ = useReads(healthOverQuery, () => members().map((m) => ["components", m.component_id, win().from, win().to] as const), live);
   // A component's own commands; a system's are its members'.
   const commandOwners = () => (isComponent() ? [props.id] : members().map((m) => m.component_id));
@@ -567,7 +571,7 @@ export default function TimelineOverlay(props: {
         <Header
           group="health"
           label="Health"
-          hint="The health in force over the range, from the recorded edges: one change, one boundary."
+          hint="The health in force over the range, from the recorded transitions: one transition, one boundary."
           lead={<InfoTip label="About the timeline" text="Everything this recorded over the page's time range on one axis: health, each alarm from raise to clear, the properties and metrics you pick, events, log lines and commands. Hover the lanes, or focus them and use the arrow keys, to read every lane at one instant (the reading shows on this line); click a mark to open it. A group with nothing in range stays folded; open it by its chevron." />}
           right={
             <Tooltip as="span" data-testid="timeline-readout" data-at={cursorX() === undefined ? undefined : "cursor"} class="max-w-[60ch] truncate text-[11px] font-normal normal-case tabular-nums text-base-content/75" aria-live="polite" content={hovered() ?? readout()}>
@@ -625,7 +629,7 @@ export default function TimelineOverlay(props: {
                   setSelected({ kind: "alarm", span: a });
                 };
                 return (
-                  <Row label={<span class="truncate">{isComponent() ? (a.rule ?? a.message) : `${a.component} · ${a.rule ?? a.message}`}</span>} title={a.message} height={14} testid="timeline-alarm-row">
+                  <Row label={<span class="truncate">{alarmLabel(a)}</span>} title={alarmTitle(a)} height={14} testid="timeline-alarm-row">
                     <g
                       role="button"
                       tabindex="0"

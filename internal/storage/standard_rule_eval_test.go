@@ -27,7 +27,7 @@ func (f *sysAlarmFixture) sweep(t *testing.T) {
 // open is the system's open alarms raised by its standard rules.
 func (f *sysAlarmFixture) open(t *testing.T) []storage.Alarm {
 	t.Helper()
-	got, err := f.gw.ListSystemAlarms(f.ctx, f.sysID, storage.AlarmRange{Window: time.Hour}, 50, f.all)
+	got, err := f.gw.ListSystemAlarms(f.ctx, f.sysID, storage.AlarmRange{Window: time.Hour}, 50, f.all, f.all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func (f *sysAlarmFixture) open(t *testing.T) []storage.Alarm {
 
 func (f *sysAlarmFixture) rule(t *testing.T, name, fire, clear string) {
 	t.Helper()
-	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: name, Label: sp(name),
+	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: name, Label: sp(name),
 		FireCriteria: sp(fire), ClearCriteria: sp(clear), Severity: sp("high")}); err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestAMemberReassignedBeforeTheSweepRaisesAgain(t *testing.T) {
 func TestAMultiMemberSlotIsEvaluatedPerMember(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
-	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "classroom-std", storage.SystemSlotSpec{Name: "projection", Quorum: 2, Capacity: intp(2)}); err != nil {
+	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "classroom-std", storage.SystemSlotSpec{Name: "projection", Quorum: new(2), Capacity: intp(2)}); err != nil {
 		t.Fatal(err)
 	}
 	prod := storagetest.MintProduct(t, f.ctx, f.gw, "projector").Name
@@ -218,8 +218,10 @@ func TestARuleOverAnEmptySlotDoesNotApply(t *testing.T) {
 	f.rule(t, "mic-off", `slot["room-mic"]["power-state"] == "off" || slot.projection["power-state"] == "on"`, `false`)
 	f.report(t, f.projectorN, "power-state", "on")
 	f.sweep(t)
-	if n := len(f.open(t)); n != 0 {
-		t.Fatalf("a rule over an empty slot raised %d alarms", n)
+	for _, a := range f.open(t) {
+		if *a.RaisedByRule == "mic-off" {
+			t.Fatalf("a rule over an empty slot raised %+v", a)
+		}
 	}
 }
 
@@ -403,12 +405,12 @@ func TestTwoEvaluatorsNeverLeaveAStaleAlarm(t *testing.T) {
 
 // A routing rule that declares it explains no-picture is the root of the
 // no-picture alarm on the same slot and member (#3209): both open, the
-// consequence names the root, and the room's cause reads impacted.
+// caused alarm names the root, and the room's cause reads impacted.
 func TestARoutingAlarmExplainsTheNoPictureAlarm(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
 	f.rule(t, "no-picture", noPictureFire, noPictureClear)
-	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "routing", Label: sp("Routing mismatch"),
+	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "routing", Label: sp("Routing mismatch"),
 		FireCriteria: sp(routingFire), ClearCriteria: sp(routingClear), Severity: sp("high"), Explains: []string{"no-picture"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -419,34 +421,34 @@ func TestARoutingAlarmExplainsTheNoPictureAlarm(t *testing.T) {
 	if len(open) != 2 {
 		t.Fatalf("open = %d, want the routing alarm and the no-picture alarm", len(open))
 	}
-	var root, consequence storage.Alarm
+	var root, kid storage.Alarm
 	for _, a := range open {
 		if *a.RaisedByRule == "routing" {
 			root = a
 		} else {
-			consequence = a
+			kid = a
 		}
 	}
-	if root.RootAlarmID != "" || consequence.RootAlarmID != root.ID || !consequence.Consequential() {
-		t.Fatalf("routing root %q, no-picture root %q (consequential %v), want no-picture under routing", root.RootAlarmID, consequence.RootAlarmID, consequence.Consequential())
+	if root.RootAlarmID != "" || kid.RootAlarmID != root.ID || !kid.Caused() {
+		t.Fatalf("routing root %q, no-picture root %q (caused %v), want no-picture under routing", root.RootAlarmID, kid.RootAlarmID, kid.Caused())
 	}
-	// Routing fixed, the picture still missing: the consequence stands on its own.
+	// Routing fixed, the picture still missing: the caused alarm stands on its own.
 	f.report(t, "core-1", "selected-source#out1", "hdmi1")
 	f.sweep(t)
 	open = f.open(t)
-	if len(open) != 1 || open[0].Consequential() {
+	if len(open) != 1 || open[0].Caused() {
 		t.Fatalf("after the route is fixed, open = %+v, want the no-picture alarm alone, promoted", open)
 	}
 }
 
-// Deleting a rule whose alarm roots another's leaves no consequence rooted
+// Deleting a rule whose alarm roots another's leaves no caused alarm rooted
 // under a cleared root: the delete marks the standard's systems, so the next
-// tick promotes the consequence and pages it (#3200 review, finding 4).
-func TestDeletingARootsRulePromotesItsConsequence(t *testing.T) {
+// tick promotes the caused alarm and pages it (#3200 review, finding 4).
+func TestDeletingARootsRulePromotesItsCausedAlarm(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
 	f.rule(t, "no-picture", noPictureFire, noPictureClear)
-	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "routing", Label: sp("Routing mismatch"),
+	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "routing", Label: sp("Routing mismatch"),
 		FireCriteria: sp(routingFire), ClearCriteria: sp(routingClear), Severity: sp("high"), Explains: []string{"no-picture"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -454,22 +456,22 @@ func TestDeletingARootsRulePromotesItsConsequence(t *testing.T) {
 	f.report(t, "core-1", "selected-source#out1", "hdmi2")
 	f.sweep(t)
 	if open := f.open(t); len(open) != 2 {
-		t.Fatalf("open = %d, want the routing alarm and its consequence", len(open))
+		t.Fatalf("open = %d, want the routing alarm and its caused alarm", len(open))
 	}
 	if err := f.gw.DeleteSystemEventRule(f.ctx, "", "routing", f.all); err != nil {
 		t.Fatal(err)
 	}
 	f.sweep(t)
 	open := f.open(t)
-	if len(open) != 1 || open[0].Consequential() {
+	if len(open) != 1 || open[0].Caused() {
 		t.Fatalf("after the root's rule is deleted, open = %+v, want the no-picture alarm alone, promoted", open)
 	}
 }
 
-// In a chain (root explains mid, mid explains leaf) every consequence is
+// In a chain (root explains mid, mid explains leaf) every caused alarm is
 // rooted under the ultimate root, whichever order the rules are evaluated in
 // (#3200 review, finding 8): the leaf never raises unexplained, and no
-// consequence is left under a root that is itself a consequence.
+// caused alarm is left under a root that is itself a caused alarm.
 func TestAChainOfExplainedRulesRootsUnderTheUltimateRoot(t *testing.T) {
 	t.Parallel()
 	for name, names := range map[string][3]string{
@@ -483,7 +485,7 @@ func TestAChainOfExplainedRulesRootsUnderTheUltimateRoot(t *testing.T) {
 			present := `slot.projection["signal-state"] == "present"`
 			// The leaf first, so each rule's explains names a rule that exists.
 			for i := 2; i >= 0; i-- {
-				spec := storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: names[i], FireCriteria: sp(absent), ClearCriteria: sp(present), Severity: sp("high")}
+				spec := storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: names[i], FireCriteria: sp(absent), ClearCriteria: sp(present), Severity: sp("high")}
 				if i < 2 {
 					spec.Explains = []string{names[i+1]}
 				}
@@ -523,7 +525,7 @@ func TestALeafStaysUnderAnOpenRootWhenTheChainsRootClears(t *testing.T) {
 	f := newRuleFixture(t)
 	mk := func(name, fire, clear string, explains ...string) {
 		t.Helper()
-		if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: name,
+		if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: name,
 			FireCriteria: sp(fire), ClearCriteria: sp(clear), Severity: sp("high"), Explains: explains}); err != nil {
 			t.Fatal(err)
 		}

@@ -27,7 +27,7 @@ describe("healthSpans", () => {
     expect(healthSpans([], range, { carriedIn: "healthy", now })).toEqual([{ value: "healthy", from: range.from, to: range.to }]);
   });
 
-  it("opens with the carried-in verdict and changes at each edge", () => {
+  it("opens with the carried-in verdict and changes at each transition", () => {
     const s = healthSpans(
       [
         { ts: at(10), health: "degraded" },
@@ -43,12 +43,12 @@ describe("healthSpans", () => {
     ]);
   });
 
-  it("takes the last edge before the range as the verdict in force at its start", () => {
+  it("takes the last transition before the range as the verdict in force at its start", () => {
     const s = healthSpans([{ ts: at(-30), health: "outage" }, { ts: at(30), health: "healthy" }], range, { now });
     expect(s[0]).toEqual({ value: "outage", from: T0, to: T0 + 30 * MIN });
   });
 
-  it("leaves the stretch before the first edge unknown when nothing says what it was", () => {
+  it("leaves the stretch before the first transition unknown when nothing says what it was", () => {
     const s = healthSpans([{ ts: at(20), health: "degraded" }], range, { now });
     expect(s).toEqual([{ value: "degraded", from: T0 + 20 * MIN, to: range.to }]);
   });
@@ -62,12 +62,12 @@ describe("healthSpans", () => {
     expect(healthSpans([], past, { current: "healthy", now })).toEqual([]);
   });
 
-  it("stops at now inside a range that runs past it, and drops edges after the range", () => {
+  it("stops at now inside a range that runs past it, and drops transitions after the range", () => {
     const s = healthSpans([{ ts: at(70), health: "outage" }], { from: T0, to: T0 + 120 * MIN }, { carriedIn: "healthy", now: T0 + 50 * MIN });
     expect(s).toEqual([{ value: "healthy", from: T0, to: T0 + 50 * MIN }]);
   });
 
-  it("merges repeated edges of one verdict", () => {
+  it("merges repeated transitions of one verdict", () => {
     const s = healthSpans([{ ts: at(10), health: "healthy" }], range, { carriedIn: "healthy", now });
     expect(s).toEqual([{ value: "healthy", from: T0, to: range.to }]);
   });

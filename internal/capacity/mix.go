@@ -21,13 +21,18 @@ func AtFleetMix(live, req Volume) Volume {
 	if out.Drivers <= 0 {
 		out.Drivers = live.Drivers
 	}
+	have, want := systemCount(live), systemCount(req)
 	if out.Rates.From == "" {
 		out.Rates = live.Rates
+		// The fleet's rate per system, taken for another size of fleet, is
+		// a projection: say so rather than call it measured.
+		if out.Rates.From == EvaluationsMeasured && want > 0 && want != have {
+			out.Rates.From = EvaluationsProjected
+		}
 	}
 	if len(req.Polls) > 0 {
 		return out
 	}
-	have, want := systemCount(live), systemCount(req)
 	if have == 0 {
 		return out
 	}

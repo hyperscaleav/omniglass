@@ -10,7 +10,7 @@ import (
 
 // A recompute of many components and systems records exactly what
 // recomputing them one at a time does (#3447): each component's verdict from
-// its own alarms, a consequence's cause naming its root, each system's from
+// its own alarms, a caused alarm's cause naming its root, each system's from
 // its slots' members and its own alarms.
 func TestARecomputeOfManyOwnersRecordsWhatOneAtATimeDoes(t *testing.T) {
 	t.Parallel()
@@ -44,7 +44,7 @@ func TestARecomputeOfManyOwnersRecordsWhatOneAtATimeDoes(t *testing.T) {
 		sql  string
 		args []any
 	}{
-		{`insert into alarm (owner_kind, component_id, severity, message, dedup_key) values ('component', $1, 'warning', 'warm', 'warm')`, []any{p[2]}},
+		{`insert into alarm (owner_kind, component_id, severity, message, dedup_key) values ('component', $1, 'average', 'warm', 'warm')`, []any{p[2]}},
 		{`insert into alarm (owner_kind, component_id, severity, message, dedup_key, root_alarm_id) values ('component', $1, 'disaster', 'gone', 'gone', $2)`, []any{p[3], root}},
 		{`insert into alarm (owner_kind, component_id, severity, message, dedup_key) values ('component', $1, 'high', 'down', 'down')`, []any{p[6]}},
 		{`insert into alarm (owner_kind, component_id, severity, message, dedup_key) values ('component', $1, 'high', 'down', 'down')`, []any{p[7]}},

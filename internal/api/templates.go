@@ -20,9 +20,8 @@ import (
 type templateSlotBody struct {
 	Name           string   `json:"name" doc:"The slot's name, unique within the standard"`
 	Label          string   `json:"label" doc:"What an operator reads for the slot"`
-	Quorum         int      `json:"quorum" doc:"How many components must fill the slot (at least one)"`
+	Quorum         int      `json:"quorum" doc:"How many components must fill the slot (0 makes the slot optional)"`
 	Capacity       *int     `json:"capacity,omitempty" doc:"The most components the slot takes; omitted for no cap"`
-	Impact         string   `json:"impact,omitempty" doc:"What the system loses when the slot is below quorum: outage, degraded (the default) or none"`
 	AcceptedTypes  []string `json:"accepted_types,omitempty" doc:"The component types that may fill the slot; empty accepts any"`
 	PinnedProducts []string `json:"pinned_products,omitempty" doc:"The products the slot is pinned to; empty pins none"`
 	Choice         string   `json:"choice,omitempty" doc:"The choice the slot belongs to, when it is one way of answering a choice"`
@@ -95,7 +94,7 @@ func toTemplateStandardBody(s *template.Standard) *templateStandardBody {
 	}
 	for _, r := range s.Slots {
 		out.Slots = append(out.Slots, templateSlotBody{
-			Name: r.Name, Label: r.Label, Quorum: r.Quorate(), Capacity: r.Capacity, Impact: r.Impact,
+			Name: r.Name, Label: r.Label, Quorum: r.Quorate(), Capacity: r.Capacity,
 			AcceptedTypes: r.AcceptedTypes, PinnedProducts: r.PinnedProducts, Choice: r.Choice, Alternate: r.Alternate,
 		})
 	}

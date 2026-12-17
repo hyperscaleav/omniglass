@@ -548,7 +548,7 @@ func TestRetiredPlantedPinIsNeverRelearned(t *testing.T) {
 // the heal runs once over what was retired: a second heal judges nothing.
 func TestRetiredRowsReleaseTheFiringsTheyRaised(t *testing.T) {
 	t.Parallel()
-	r := newEdgeRig(t)
+	r := newTransitionRig(t)
 	belowNarrowMetric(t, r.f.dsn)
 	r.rule(storage.EventRuleSpec{Name: "edge", Severity: "high", ClearEventType: "rule-cleared"})
 	if _, err := r.f.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "legacy", SampleKey: "endpoint-reachable",

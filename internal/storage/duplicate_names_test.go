@@ -88,7 +88,7 @@ func twoDisplayOnes(t *testing.T, gw storage.Gateway) (compA, compB *storage.Com
 		t.Fatalf("system: %v", err)
 	}
 	if _, err := gw.SetSystemSlot(ctx, "", "system", sys.Name, storage.SystemSlotSpec{
-		Name: "seat", Label: "Seat", Quorum: 1,
+		Name: "seat", Label: "Seat", Quorum: new(1),
 	}); err != nil {
 		t.Fatalf("declare slot: %v", err)
 	}
@@ -299,7 +299,7 @@ func TestSystemOwnedSlotDeclarationSurvivesDuplicateNames(t *testing.T) {
 	sysA, sysB := twoSameNamedSystems(t, gw)
 
 	if _, err := gw.SetSystemSlot(ctx, "", "system", sysA.ID, storage.SystemSlotSpec{
-		Name: "seat", Label: "Seat", Quorum: 1,
+		Name: "seat", Label: "Seat", Quorum: new(1),
 	}); err != nil {
 		t.Fatalf("declare slot on sysA by id: %v", err)
 	}
@@ -322,7 +322,7 @@ func TestSystemOwnedSlotDeclarationSurvivesDuplicateNames(t *testing.T) {
 	// Re-declaring (an upsert on owner_kind/owner_arc/name) must still land on
 	// sysA only.
 	if _, err := gw.SetSystemSlot(ctx, "", "system", sysA.ID, storage.SystemSlotSpec{
-		Name: "seat", Label: "Seat (revised)", Quorum: 1,
+		Name: "seat", Label: "Seat (revised)", Quorum: new(1),
 	}); err != nil {
 		t.Fatalf("revise slot on sysA by id: %v", err)
 	}
@@ -349,7 +349,7 @@ func TestSystemOwnedSlotDeclarationSurvivesDuplicateNames(t *testing.T) {
 	// constraint's ErrSlotRefNotFound, unchanged (slotOwnerArg's documented
 	// not-found behavior).
 	_, err = gw.SetSystemSlot(ctx, "", "system", "00000000-0000-0000-0000-000000000000", storage.SystemSlotSpec{
-		Name: "seat", Label: "Seat", Quorum: 1,
+		Name: "seat", Label: "Seat", Quorum: new(1),
 	})
 	if !errors.Is(err, storage.ErrSlotRefNotFound) {
 		t.Fatalf("declare slot on an unknown system = %v, want ErrSlotRefNotFound", err)
@@ -603,7 +603,7 @@ func TestResolveTagsSurvivesDuplicateSystemNames(t *testing.T) {
 // entirely independent of which id conformingSystems fed the recompute, so a
 // conformingSystems that returned the WRONG system's id would still leave
 // sysB's live-computed Slots/Verdict looking correct (empty) while silently
-// recording a health edge onto it. Only the recorded transitions would catch
+// recording a health transition onto it. Only the recorded transitions would catch
 // that.
 func TestStandardOwnedSlotDeclarationSurvivesDuplicateSystemNames(t *testing.T) {
 	t.Parallel()
@@ -634,9 +634,12 @@ func TestStandardOwnedSlotDeclarationSurvivesDuplicateSystemNames(t *testing.T) 
 	}
 
 	if _, err := gw.SetSystemSlot(ctx, "", "standard", "dup-std", storage.SystemSlotSpec{
-		Name: "seat", Label: "Seat", Quorum: 1,
+		Name: "seat", Label: "Seat", Quorum: new(1),
 	}); err != nil {
 		t.Fatalf("declare standard slot: %v", err)
+	}
+	if _, err := gw.CalcTick(ctx); err != nil {
+		t.Fatalf("tick: %v", err)
 	}
 
 	repA, err := gw.SystemHealth(ctx, sysA.ID, storage.HealthRange{}, all, all)
@@ -649,15 +652,16 @@ func TestStandardOwnedSlotDeclarationSurvivesDuplicateSystemNames(t *testing.T) 
 	if len(repA.Slots) != 1 || repA.Slots[0].Name != "seat" {
 		t.Fatalf("sysA slots = %+v, want one slot named seat", repA.Slots)
 	}
-	// The RECORDED side: sysA must show a NEW transition to incomplete (an
-	// unstaffed quorum-1 slot is a commissioning gap, #631), proving
-	// recordHealth actually wrote for sysA's own id. rep.Slots above says
-	// nothing about which id the write landed on; this does.
-	if n := len(repA.Transitions); n == 0 {
-		t.Fatalf("sysA transitions = %+v, want at least one recorded edge", repA.Transitions)
-	} else if last := repA.Transitions[n-1]; last.Value != "incomplete" {
-		t.Fatalf("sysA latest transition = %+v, want incomplete (an unstaffed quorum-1 slot)", last)
+	// The RECORDED side: the Warning that the empty slot is short opens on
+	// sysA's own id. rep.Slots above says nothing about which id a write landed
+	// on; this does.
+	short := func(when string, rep *storage.HealthReport, want int) {
+		t.Helper()
+		if len(rep.Alarms) != want || want == 1 && *rep.Alarms[0].RaisedByRule != "system-incomplete" {
+			t.Fatalf("%s: alarms = %+v, want %d from system-incomplete", when, rep.Alarms, want)
+		}
 	}
+	short("sysA with its slot empty", repA, 1)
 
 	repB, err := gw.SystemHealth(ctx, sysB.ID, storage.HealthRange{}, all, all)
 	if err != nil {
@@ -674,6 +678,9 @@ func TestStandardOwnedSlotDeclarationSurvivesDuplicateSystemNames(t *testing.T) 
 	if err := gw.DeleteSystemSlot(ctx, "", "standard", "dup-std", "seat"); err != nil {
 		t.Fatalf("withdraw standard slot: %v", err)
 	}
+	if _, err := gw.CalcTick(ctx); err != nil {
+		t.Fatalf("tick: %v", err)
+	}
 	repA2, err := gw.SystemHealth(ctx, sysA.ID, storage.HealthRange{}, all, all)
 	if err != nil {
 		t.Fatalf("system health sysA after withdraw: %v", err)
@@ -681,11 +688,7 @@ func TestStandardOwnedSlotDeclarationSurvivesDuplicateSystemNames(t *testing.T) 
 	if len(repA2.Slots) != 0 {
 		t.Fatalf("sysA slots after withdraw = %+v, want none", repA2.Slots)
 	}
-	if n := len(repA2.Transitions); n == 0 {
-		t.Fatalf("sysA transitions after withdraw = %+v, want at least one recorded edge", repA2.Transitions)
-	} else if last := repA2.Transitions[n-1]; last.Value != "healthy" {
-		t.Fatalf("sysA latest transition after withdraw = %+v, want healthy (the recorded recovery)", last)
-	}
+	short("sysA after the withdraw", repA2, 0)
 	repB2, err := gw.SystemHealth(ctx, sysB.ID, storage.HealthRange{}, all, all)
 	if err != nil {
 		t.Fatalf("system health sysB after withdraw: %v", err)

@@ -15,14 +15,14 @@ import (
 // its events and no audit row; every change a person makes still writes one,
 // naming them.
 
-func alarmAudit(t *testing.T, r *edgeRig, alarm, verb string) int {
+func alarmAudit(t *testing.T, r *transitionRig, alarm, verb string) int {
 	t.Helper()
 	return count(t, r.f.conn, `select count(*) from audit_log where resource = 'alarm' and resource_id = '`+alarm+`' and verb = '`+verb+`'`)
 }
 
 func TestEvaluatorAlarmTransitionsWriteNoAuditRow(t *testing.T) {
 	t.Parallel()
-	r := newEdgeRig(t)
+	r := newTransitionRig(t)
 	r.rule(storage.EventRuleSpec{Name: "quiet", Severity: "high", Message: "bar unreachable", ClearEventType: "rule-cleared"})
 	r.observe("tcp", "down")
 	alarm := r.openAlarm("tcp")
@@ -63,7 +63,7 @@ func TestEvaluatorAlarmTransitionsWriteNoAuditRow(t *testing.T) {
 
 func TestPeoplesAlarmChangesStillWriteAnAuditRow(t *testing.T) {
 	t.Parallel()
-	r := newEdgeRig(t)
+	r := newTransitionRig(t)
 	editor := r.editor()
 	r.rule(storage.EventRuleSpec{Name: "people", Severity: "high", ClearEventType: "rule-cleared"})
 	r.observe("tcp", "down")

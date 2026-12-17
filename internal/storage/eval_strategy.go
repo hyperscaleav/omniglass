@@ -57,6 +57,10 @@ type EvalCost struct {
 	// outposts' platform components), which do not grow with the fleet.
 	Platform int
 	Took     time.Duration
+	// Visited is the owners the unit read to decide on (the systems of a
+	// system batch, the series of an event batch, the marks of a calc
+	// batch), whether each was evaluated or passed over (#3454).
+	Visited int
 	// Rules is the evaluations of those counted, by the rule that was
 	// evaluated (#3281): what a unit's Took is shared among, by evaluations,
 	// to attribute time to a rule. A unit that evaluated rules of more than
@@ -80,7 +84,7 @@ type evalRecordKey struct{}
 type evalRecord struct {
 	kind                            EvalKind
 	evaluations, transitions, skips int
-	platform                        int
+	platform, visited               int
 	rules                           map[string]int
 }
 
@@ -111,7 +115,7 @@ func beginEval(ctx context.Context, kind EvalKind) (context.Context, func()) {
 	rec := &evalRecord{kind: kind}
 	start := time.Now()
 	return context.WithValue(ctx, evalRecordKey{}, rec), func() {
-		a.Evaluated(EvalCost{Kind: kind, Evaluations: rec.evaluations, Transitions: rec.transitions, Skips: rec.skips, Platform: rec.platform, Took: time.Since(start), Rules: rec.rules})
+		a.Evaluated(EvalCost{Kind: kind, Evaluations: rec.evaluations, Transitions: rec.transitions, Skips: rec.skips, Platform: rec.platform, Visited: rec.visited, Took: time.Since(start), Rules: rec.rules})
 	}
 }
 
@@ -143,6 +147,13 @@ func evalRuleCountedOn(ctx context.Context, ruleID, sampleKey string) {
 	evalRuleCounted(ctx, ruleID)
 	if r, ok := ctx.Value(evalRecordKey{}).(*evalRecord); ok && writerclass.IsPlatformKey(sampleKey) {
 		r.platform++
+	}
+}
+
+// evalVisited counts n owners read on ctx's evaluation unit (EvalCost.Visited).
+func evalVisited(ctx context.Context, n int) {
+	if r, ok := ctx.Value(evalRecordKey{}).(*evalRecord); ok {
+		r.visited += n
 	}
 }
 
