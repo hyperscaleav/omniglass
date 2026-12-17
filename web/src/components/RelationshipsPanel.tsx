@@ -361,7 +361,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
 
   // Said once, on the observed line: the managed one beside it is under the
   // same ID.
-  const disagrees = (row: PanelRow) => (row.rel.type === "observation" && row.rel.match?.disagrees ? row.rel.match : undefined);
+  const differs = (row: PanelRow) => (row.rel.type === "observation" && row.rel.match?.differs_from_link ? row.rel.match : undefined);
 
   const failure = () => relsQ.error ?? unmatchedQ.error;
   const shown = () => !!failure() || content();
@@ -434,8 +434,8 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                                 why={freshness(row()) === "late" ? `${otherLabel(row())} has gone quiet, so this may be out of date.` : undefined}
                                 now={now()}
                               />
-                              <Show when={disagrees(row())}>
-                                {(m) => <span data-testid="match-disagrees" class="block text-xs text-warning"><MatchReason match={m()} /></span>}
+                              <Show when={differs(row())}>
+                                {(m) => <span data-testid="match-differs" class="block text-xs text-warning"><MatchReason match={m()} /></span>}
                               </Show>
                             </span>
                             <span class="flex shrink-0 items-center gap-1">

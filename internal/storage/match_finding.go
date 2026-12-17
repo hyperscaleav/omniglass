@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/hyperscaleav/omniglass/internal/driver"
@@ -32,8 +31,9 @@ type MatchFinding struct {
 	// the caller may view.
 	Found      int
 	Candidates []MatchedThing
-	// Disagrees is a live link the match no longer agrees with.
-	Disagrees bool
+	// DiffersFromLink is a live link the match now says something else of:
+	// another component or system, or none, or more than one.
+	DiffersFromLink bool
 	// Reason says it in a sentence, empty when there is nothing to say.
 	Reason string
 }
@@ -92,7 +92,7 @@ func readFindings(ctx context.Context, q querier, asks []recordAsk, components, 
 		select ask.n, case when svc.matches then coalesce(s.outcome, '') else '' end, coalesce(s.line, ''), coalesce(ft.label, ''), coalesce(s.said_value, ''),
 			coalesce(s.target_kind, ''), s.found, svc.at_location, s.candidate_ids::text[],
 			array(select array[f.name, f.label, sf.said_value] from service_record_field sf join property_type f on f.id = sf.field_key_id
-				where sf.service_id = s.service_id and sf.key_id = s.key_id and sf.value = s.value and sf.field_key_id <> s.key_id
+				where sf.service_id = s.service_id and sf.key_id = s.key_id and sf.value = s.value and sf.field_key_id <> s.key_id and sf.compared
 				order by case f.name when 'manufacturer' then 0 when 'model-number' then 1 else 2 end, f.label, f.name),
 			array(select array[x.kind, x.id, x.name, x.label] from (
 				select 'component' as kind, c.id::text as id, c.name, coalesce(c.label, '') as label from component c where c.id = any(s.candidate_ids) and `+cf.Pred("c.id")+`
@@ -195,7 +195,7 @@ func fillRelationshipFindings(ctx context.Context, q querier, rels []*Relationsh
 	for i, r := range on {
 		byMatch, f := r.By == relationship.ByMatch, found[i]
 		if f != nil && f.disagreesWith(r.DownstreamID, byMatch) {
-			f.Disagrees = true
+			f.DiffersFromLink = true
 			if f.Reason = f.reason(); f.Outcome == MatchMatched {
 				f.Reason = "The driver matches it to another " + f.kind + ", by " + f.lookedUp()
 			}
@@ -243,13 +243,13 @@ func (f *recordFinding) reason() string {
 	if err != nil {
 		l = &match.Line{Whole: true}
 	}
-	kinds, has, have := f.kind+"s", "has", "have"
+	has := "has"
 	if l.Members {
-		has, have = "has a component with", "have a component with"
+		has = "has a component with"
 	}
 	if !l.Whole {
 		// The line asks more than the one field, so having it is not enough.
-		has, have = "matches by", "match by"
+		has = "matches by"
 	}
 	where := ""
 	if f.atLocation {
@@ -259,7 +259,10 @@ func (f *recordFinding) reason() string {
 	case MatchNone:
 		return "No " + f.kind + where + " " + has + " " + f.lookedUp()
 	case MatchSeveral:
-		return countWord(f.Found) + " " + kinds + where + " " + have + " " + f.lookedUp()
+		// The pass stops counting at two.
+		return "More than one " + f.kind + where + " " + has + " " + f.lookedUp()
+	case MatchShared:
+		return "Something else this service reports has " + f.lookedUp() + " too, so neither links by itself"
 	case MatchDisagrees:
 		thing := "The " + f.kind + " with " + f.lookedUp()
 		if l.Members {
@@ -330,13 +333,4 @@ func inSentence(label string) string {
 		return label
 	}
 	return strings.ToLower(label[:1]) + label[1:]
-}
-
-// countWord is a count at the start of a sentence.
-func countWord(n int) string {
-	words := []string{2: "Two", 3: "Three", 4: "Four", 5: "Five", 6: "Six", 7: "Seven", 8: "Eight", 9: "Nine"}
-	if n > 1 && n < len(words) {
-		return words[n]
-	}
-	return strconv.Itoa(n)
 }

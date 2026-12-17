@@ -128,3 +128,120 @@ func TestWideningWhatAServiceMatchesTakesUpdate(t *testing.T) {
 		t.Error("a refused move moved the rack")
 	}
 }
+
+// Moving a location under a service's location, or moving a system there with
+// the components in it that have no location of their own, gives the service
+// more to match: it takes component:update and system:update over what comes
+// in.
+func TestMovingALocationOrSystemUnderAServiceTakesUpdate(t *testing.T) {
+	t.Parallel()
+	r := newMatchRig(t)
+	r.location("north", "")
+	r.location("south", "")
+	r.location("south-b1", "south")
+	r.location("south-b2", "south")
+	r.location("east", "")
+	r.at("cloud", "platform", "north")
+	r.at("victim", "", "south-b1")
+	r.at("floating", "", "")
+	r.system("room", "south-b2", "floating")
+	r.says("victim", "serial-number", "SN1")
+	r.says("floating", "serial-number", "SN2")
+	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
+	r.hears("cloud", "ucc-device-id", "d2", "serial-number=SN2")
+	r.match()
+	at := func(locations ...string) scope.Set {
+		var s scope.Set
+		for _, l := range locations {
+			s.LocationIDs = append(s.LocationIDs, r.ids[l])
+		}
+		return s
+	}
+	north := "north"
+	moveLocation := func(name, parent string, use storage.MatchUse) error {
+		_, err := r.gw.MoveLocation(r.ctx, "", name, storage.LocationMove{ParentName: &parent, Match: use}, all, all)
+		return err
+	}
+	moveSystem := func(name, location string, use storage.MatchUse) error {
+		_, err := r.gw.MoveSystem(r.ctx, "", name, storage.SystemMove{LocationName: &location, Match: use}, all, all, all)
+		return err
+	}
+	if err := moveLocation("south-b1", north, storage.MatchUse{}); !errors.Is(err, storage.ErrMatchScopeForbidden) {
+		t.Errorf("a location moved under the service with no update: %v, want refused", err)
+	}
+	if err := moveLocation("south-b1", north, storage.MatchUse{ComponentUpdate: at("south"), SystemUpdate: at("north")}); !errors.Is(err, storage.ErrMatchScopeForbidden) {
+		t.Errorf("a location moved with no system update over it: %v, want refused", err)
+	}
+	if err := moveSystem("room", north, storage.MatchUse{}); !errors.Is(err, storage.ErrMatchScopeForbidden) {
+		t.Errorf("a system moved under the service with no update: %v, want refused", err)
+	}
+	r.match()
+	r.wantLink("after the refused moves", "cloud", "d1", "")
+	r.wantLink("after the refused moves", "cloud", "d2", "")
+	// Out of a service's reach, or with update over what comes in, it may.
+	if err := moveLocation("south-b2", "east", storage.MatchUse{}); err != nil {
+		t.Errorf("a move no service reaches: %v", err)
+	}
+	if err := moveLocation("south-b1", north, anyMatch); err != nil {
+		t.Errorf("a location move with update: %v", err)
+	}
+	if err := moveSystem("room", north, storage.MatchUse{ComponentUpdate: all, SystemUpdate: all}); err != nil {
+		t.Errorf("a system move with update: %v", err)
+	}
+	r.match()
+	r.wantLink("after the allowed moves", "cloud", "d1", "victim by match")
+	r.wantLink("after the allowed moves", "cloud", "d2", "floating by match")
+}
+
+// Giving a driver match lines, changing them, or giving a product a driver
+// that matches, lets each of its services match where it is: it takes
+// component:update and system:update over all of that.
+func TestADriversMatchLinesTakeUpdateWhereItsServicesAre(t *testing.T) {
+	t.Parallel()
+	r := newMatchRig(t)
+	plain := strings.ReplaceAll(strings.ReplaceAll(matchingSpec, `, "match": [
+			"record[\"serial-number\"] == component[\"serial-number\"]",
+			"record[\"mac-address\"] == component[\"mac-address\"]"]`, ""), `, "match": [
+			"any(members, #[\"ucc-room-id\"] == record[\"ucc-room-id\"])"]`, "")
+	r.product("plain", plain)
+	r.location("north", "")
+	r.at("cloud", "plain", "north")
+	northern := storage.MatchUse{ComponentUpdate: scope.Set{LocationIDs: []string{r.ids["north"]}}, SystemUpdate: scope.Set{LocationIDs: []string{r.ids["north"]}}}
+	driverID := func(name string) string {
+		var id string
+		r.must(r.conn.QueryRow(r.ctx, `select id::text from driver where name = $1`, name).Scan(&id))
+		return id
+	}
+	edit := func(spec string, use storage.MatchUse) error {
+		_, err := r.gw.UpdateDriver(r.ctx, "", driverID("plain"), storage.DriverPatch{Spec: []byte(spec), Match: use})
+		return err
+	}
+	if err := edit(matchingSpec, storage.MatchUse{}); !errors.Is(err, storage.ErrMatchScopeForbidden) {
+		t.Errorf("match lines with no update: %v, want refused", err)
+	}
+	if err := edit(matchingSpec, northern); err != nil {
+		t.Errorf("match lines with update where its service is: %v", err)
+	}
+	changed := strings.Replace(matchingSpec, `"record[\"mac-address\"] == component[\"mac-address\"]"`, `"record[\"ucc-room-id\"] == component[\"ucc-room-id\"]"`, 1)
+	if err := edit(changed, storage.MatchUse{}); !errors.Is(err, storage.ErrMatchScopeForbidden) {
+		t.Errorf("changed match lines with no update: %v, want refused", err)
+	}
+	if err := edit(changed, anyMatch); err != nil {
+		t.Errorf("changed match lines with update everywhere: %v", err)
+	}
+	// A product given a driver that matches.
+	r.product("plain-2", plain)
+	r.at("cloud-2", "plain-2", "")
+	product := func(name string) string {
+		var id string
+		r.must(r.conn.QueryRow(r.ctx, `select id::text from product where name = $1`, name).Scan(&id))
+		return id
+	}
+	to := driverID("platform")
+	if _, err := r.gw.UpdateProduct(r.ctx, "", product("plain-2"), storage.ProductPatch{DriverID: &to, Match: northern}); !errors.Is(err, storage.ErrMatchScopeForbidden) {
+		t.Errorf("a top-level service's product given a matching driver with update at one location: %v, want refused", err)
+	}
+	if _, err := r.gw.UpdateProduct(r.ctx, "", product("plain-2"), storage.ProductPatch{DriverID: &to, Match: anyMatch}); err != nil {
+		t.Errorf("with update everywhere: %v", err)
+	}
+}

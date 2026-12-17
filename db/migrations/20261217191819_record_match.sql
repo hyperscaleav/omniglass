@@ -36,8 +36,10 @@ CREATE INDEX IF NOT EXISTS match_value_component_idx ON public.match_value (comp
 CREATE INDEX IF NOT EXISTS match_value_system_idx ON public.match_value (system_id) WHERE system_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS match_value_key_idx ON public.match_value (key_id);
 
--- A record a service reported with a compared field, linked or not, and what
--- the matching pass found for it. outcome is null until the pass has looked.
+-- A record a service reported with a compared field, linked or not, or an
+-- unmatched one with values to show, and what the matching pass found for it.
+-- Every record a driver can match is kept, however many: the unmatched list's
+-- bound is what a person reads, not what the pass looks at. outcome is null until the pass has looked.
 -- line is the match line that decided (or the first one tried), field_key_id
 -- and said_value the record's field it looked up, found how many components
 -- or systems it found, and candidate_ids the first of them.
@@ -54,32 +56,46 @@ CREATE TABLE IF NOT EXISTS public.service_record (
     candidate_ids uuid[] NOT NULL DEFAULT '{}',
     decided_at timestamp with time zone,
     PRIMARY KEY (service_id, key_id, value),
-    CONSTRAINT service_record_outcome_check CHECK (outcome IN ('matched', 'no_field', 'none', 'several', 'disagrees', 'unlinked', 'no_location')),
+    CONSTRAINT service_record_outcome_check CHECK (outcome IN ('matched', 'no_field', 'none', 'several', 'shared', 'disagrees', 'unlinked', 'no_location')),
     CONSTRAINT service_record_target_kind_check CHECK (target_kind IN ('component', 'system'))
 );
 CREATE INDEX IF NOT EXISTS service_record_key_idx ON public.service_record (key_id);
 CREATE INDEX IF NOT EXISTS service_record_field_key_idx ON public.service_record (field_key_id) WHERE field_key_id IS NOT NULL;
+-- What a service's records were found to match, so two of them on one thing
+-- are seen.
+CREATE INDEX IF NOT EXISTS service_record_found_idx ON public.service_record (service_id, (candidate_ids[1])) WHERE outcome IN ('matched', 'shared');
 
--- The fields of that record: those a match line compares, and its make and
--- model so a person can tell what it is. Written only when a value changed.
+-- The fields of that record. Compared ones are those a match line compares,
+-- and its make and model so a person can tell what it is. An unmatched record
+-- also keeps the latest value of each metric and property it sent, with no
+-- history, for a person to read; those are not compared, and are let go when
+-- it links. Written only when a value changed.
 CREATE TABLE IF NOT EXISTS public.service_record_field (
     service_id uuid NOT NULL,
     key_id uuid NOT NULL,
     value text NOT NULL,
-    field_key_id uuid NOT NULL REFERENCES public.property_type(id) ON DELETE CASCADE,
+    property_type_id uuid REFERENCES public.property_type(id) ON DELETE CASCADE,
+    metric_type_id uuid REFERENCES public.metric_type(id) ON DELETE CASCADE,
+    field_key_id uuid GENERATED ALWAYS AS (coalesce(property_type_id, metric_type_id)) STORED NOT NULL,
+    compared boolean NOT NULL,
     said_value text NOT NULL,
     PRIMARY KEY (service_id, key_id, value, field_key_id),
     FOREIGN KEY (service_id, key_id, value) REFERENCES public.service_record (service_id, key_id, value) ON DELETE CASCADE,
-    CONSTRAINT service_record_field_value_check CHECK (char_length(said_value) BETWEEN 1 AND 256)
+    CONSTRAINT service_record_field_value_check CHECK (char_length(said_value) BETWEEN 1 AND 256),
+    CONSTRAINT service_record_field_type_check CHECK ((property_type_id IS NULL) <> (metric_type_id IS NULL)),
+    CONSTRAINT service_record_field_compared_check CHECK (NOT compared OR property_type_id IS NOT NULL)
 );
-CREATE INDEX IF NOT EXISTS service_record_field_value_idx ON public.service_record_field (said_value, field_key_id);
-CREATE INDEX IF NOT EXISTS service_record_field_key_idx ON public.service_record_field (field_key_id);
+CREATE INDEX IF NOT EXISTS service_record_field_value_idx ON public.service_record_field (said_value, field_key_id) WHERE compared;
+CREATE INDEX IF NOT EXISTS service_record_field_property_idx ON public.service_record_field (property_type_id) WHERE property_type_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS service_record_field_metric_idx ON public.service_record_field (metric_type_id) WHERE metric_type_id IS NOT NULL;
 
 -- What the matching pass has to look at again: a record, a whole service, a
 -- component or system whose values or place changed, or a value that is no
 -- longer there. A row naming nothing is every service. Append only, with no
 -- key and no foreign key, so a landing never waits on the pass. The pass reads
--- the rows and deletes them in one transaction.
+-- the rows and deletes them in one transaction. A row in a round that kept
+-- failing is set aside: tries counts the failures, and it is read again, in a
+-- smaller round, once held_until has passed.
 CREATE TABLE IF NOT EXISTS public.match_due (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     service_id uuid,
@@ -88,8 +104,11 @@ CREATE TABLE IF NOT EXISTS public.match_due (
     component_id uuid,
     system_id uuid,
     field_key_id uuid,
-    said_value text
+    said_value text,
+    tries integer NOT NULL DEFAULT 0,
+    held_until timestamp with time zone
 );
+CREATE INDEX IF NOT EXISTS match_due_held_idx ON public.match_due (tries, id) WHERE tries > 0;
 
 -- What a link made by a match stands on: the line that made it, and the link
 -- the value that proved it came through, null when the component, the system
@@ -102,10 +121,22 @@ CREATE TABLE IF NOT EXISTS public.observation_match (
     proof_relationship_id uuid
 );
 
--- The links a match made that were ended, by record: the pass asks of each
--- candidate whether a person took this record off it.
-CREATE INDEX IF NOT EXISTS observation_relationship_ended_match_idx ON public.observation_relationship (upstream_component_id, key_id, value)
-    WHERE by = 'match' AND ended_at IS NOT NULL;
+-- What a person ended: a record of a service, and the component or system its
+-- observation or management relationship led to, whoever made it. The match
+-- never makes that relationship again, even once the ended row is purged.
+CREATE TABLE IF NOT EXISTS public.match_ended (
+    type text NOT NULL,
+    service_id uuid NOT NULL REFERENCES public.component(id) ON DELETE CASCADE,
+    key_id uuid NOT NULL REFERENCES public.property_type(id) ON DELETE CASCADE,
+    value text NOT NULL,
+    component_id uuid REFERENCES public.component(id) ON DELETE CASCADE,
+    system_id uuid REFERENCES public.system(id) ON DELETE CASCADE,
+    target_id uuid GENERATED ALWAYS AS (coalesce(component_id, system_id)) STORED NOT NULL,
+    ended_at timestamp with time zone NOT NULL DEFAULT now(),
+    PRIMARY KEY (service_id, key_id, value, type, target_id),
+    CONSTRAINT match_ended_type_check CHECK (type IN ('observation', 'management')),
+    CONSTRAINT match_ended_target_check CHECK ((component_id IS NULL) <> (system_id IS NULL))
+);
 
 -- Where a system is: its own location, or the nearest one above it.
 CREATE OR REPLACE FUNCTION public.system_place(of uuid) RETURNS uuid
@@ -183,7 +214,7 @@ BEGIN
     AND a.provenance IN ('observed', 'declared')
   ORDER BY coalesce(a.component_id, a.system_id), a.property_type_id, a.provenance, a.ts DESC, a.id DESC
   ON CONFLICT (owner_id, key_id, declared) DO UPDATE SET value = excluded.value, seen_ts = excluded.seen_ts
-    WHERE excluded.seen_ts >= v.seen_ts AND v.value IS DISTINCT FROM excluded.value;
+    WHERE excluded.seen_ts > v.seen_ts OR (excluded.seen_ts = v.seen_ts AND v.value IS DISTINCT FROM excluded.value);
   RETURN NULL;
 END
 $f$;
@@ -192,7 +223,8 @@ CREATE TRIGGER match_value_keep AFTER INSERT ON public.property
   REFERENCING NEW TABLE AS added FOR EACH STATEMENT EXECUTE FUNCTION public.match_value_keep();
 
 -- A value of a component or system changed: look at it again, and at the
--- records that compared equal to the value it had.
+-- records that compared equal to the value it had. A newer reading of the same
+-- value changes only seen_ts, and marks nothing.
 CREATE OR REPLACE FUNCTION public.match_due_value() RETURNS trigger
 LANGUAGE plpgsql AS $f$
 BEGIN
@@ -206,18 +238,23 @@ BEGIN
 END
 $f$;
 DROP TRIGGER IF EXISTS match_due_value ON public.match_value;
-CREATE TRIGGER match_due_value AFTER INSERT OR UPDATE OR DELETE ON public.match_value
+CREATE TRIGGER match_due_value AFTER INSERT OR DELETE ON public.match_value
   FOR EACH ROW EXECUTE FUNCTION public.match_due_value();
+DROP TRIGGER IF EXISTS match_due_value_changed ON public.match_value;
+CREATE TRIGGER match_due_value_changed AFTER UPDATE OF value ON public.match_value
+  FOR EACH ROW WHEN (OLD.value IS DISTINCT FROM NEW.value) EXECUTE FUNCTION public.match_due_value();
 
--- A record's field is new or changed: look at the record, and at what it is
--- linked to, since that now carries another value.
+-- A compared field of a record is new, or one a match line compares changed:
+-- look at the record, and at what it is linked to, since that now carries
+-- another value. A value kept only for a person to read marks nothing.
 CREATE OR REPLACE FUNCTION public.match_due_field_added() RETURNS trigger
 LANGUAGE plpgsql AS $f$
 BEGIN
   INSERT INTO public.match_due (service_id, key_id, value, component_id, system_id)
   SELECT DISTINCT a.service_id, a.key_id, a.value, r.downstream_component_id, r.downstream_system_id
   FROM added a LEFT JOIN public.observation_relationship r
-    ON r.upstream_component_id = a.service_id AND r.key_id = a.key_id AND r.value = a.value AND r.ended_at IS NULL;
+    ON r.upstream_component_id = a.service_id AND r.key_id = a.key_id AND r.value = a.value AND r.ended_at IS NULL
+  WHERE a.compared;
   RETURN NULL;
 END
 $f$;
@@ -231,7 +268,8 @@ BEGIN
   INSERT INTO public.match_due (service_id, key_id, value, component_id, system_id, field_key_id, said_value)
   SELECT o.service_id, o.key_id, o.value, r.downstream_component_id, r.downstream_system_id, o.field_key_id, o.said_value
   FROM was o LEFT JOIN public.observation_relationship r
-    ON r.upstream_component_id = o.service_id AND r.key_id = o.key_id AND r.value = o.value AND r.ended_at IS NULL;
+    ON r.upstream_component_id = o.service_id AND r.key_id = o.key_id AND r.value = o.value AND r.ended_at IS NULL
+  WHERE o.compared AND o.property_type_id IN (SELECT id FROM public.match_key);
   RETURN NULL;
 END
 $f$;
@@ -254,7 +292,7 @@ BEGIN
     -- to them are looked at too.
     INSERT INTO public.match_due (field_key_id, said_value)
       SELECT f.field_key_id, f.said_value FROM public.service_record_field f
-      WHERE f.service_id = r.upstream_component_id AND f.key_id = r.key_id AND f.value = r.value;
+      WHERE f.service_id = r.upstream_component_id AND f.key_id = r.key_id AND f.value = r.value AND f.compared;
   END IF;
   RETURN NULL;
 END
@@ -374,7 +412,7 @@ DROP TRIGGER IF EXISTS match_due_component ON public.component;
 DROP TRIGGER IF EXISTS match_due_member ON public.system_member;
 DROP TRIGGER IF EXISTS match_due_relationship ON public.observation_relationship;
 DROP TRIGGER IF EXISTS match_value_keep ON public.property;
-DROP INDEX IF EXISTS public.observation_relationship_ended_match_idx;
+DROP TABLE IF EXISTS public.match_ended;
 DROP TABLE IF EXISTS public.observation_match;
 DROP TABLE IF EXISTS public.match_due;
 DROP TABLE IF EXISTS public.service_record_field;

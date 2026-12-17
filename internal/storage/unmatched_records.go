@@ -84,6 +84,8 @@ func writeUnmatchedRecords(ctx context.Context, tx pgx.Tx, us []UnmatchedRecordW
 		from unnest($1::text[], $2::text[], $3::text[], $4::bigint[], $5::timestamptz[], $6::timestamptz[], $7::text[])
 			as u(observed_by, key, value, n, first_at, last_at, keys)
 		join property_type_in_effect() t on t.name = u.key
+		-- In the order the matching pass takes them (#3760).
+		order by 1, 2, 3
 		on conflict (observed_by_id, key_id, value) do update set
 			heard_count = unmatched_record.heard_count + excluded.heard_count,
 			first_heard_at = least(unmatched_record.first_heard_at, excluded.first_heard_at),
@@ -92,16 +94,28 @@ func writeUnmatchedRecords(ctx context.Context, tx pgx.Tx, us []UnmatchedRecordW
 		ids, keys, values, counts, firsts, lasts, carried); err != nil {
 		return fmt.Errorf("storage: record unmatched records: %w", err)
 	}
-	// What a record let go of said of itself goes with it, unless it is linked.
+	// A record let go of for the bound keeps what the match compares, so it is
+	// still matched, and lets go of the values kept for a person to read. One
+	// not heard for the whole age goes, unless it is linked (#3760).
 	if _, err := tx.Exec(ctx, `
-		with gone as (delete from unmatched_record u using (
-			select observed_by_id, key_id, value, row_number() over (partition by observed_by_id order by last_heard_at desc, value) as n
-			from unmatched_record where observed_by_id = any($1::uuid[])) r
-		where u.observed_by_id = r.observed_by_id and u.key_id = r.key_id and u.value = r.value
-			and (r.n > $2 or u.last_heard_at < now() - $3::interval)
-		returning u.observed_by_id, u.key_id, u.value)
+		with doomed as (
+			select u.observed_by_id, u.key_id, u.value, u.last_heard_at < now() - $3::interval as aged from unmatched_record u join (
+				select observed_by_id, key_id, value, row_number() over (partition by observed_by_id order by last_heard_at desc, value) as n
+				from unmatched_record where observed_by_id = any($1::uuid[])) r
+			on u.observed_by_id = r.observed_by_id and u.key_id = r.key_id and u.value = r.value
+			where r.n > $2 or u.last_heard_at < now() - $3::interval
+			order by u.observed_by_id, u.key_id, u.value
+			for update of u
+		), gone as (
+			delete from unmatched_record u using doomed d
+			where u.observed_by_id = d.observed_by_id and u.key_id = d.key_id and u.value = d.value
+			returning u.observed_by_id, u.key_id, u.value, d.aged
+		), unread as (
+			delete from service_record_field f using gone g
+			where f.service_id = g.observed_by_id and f.key_id = g.key_id and f.value = g.value and not f.compared and not g.aged
+		)
 		delete from service_record s using gone g
-		where s.service_id = g.observed_by_id and s.key_id = g.key_id and s.value = g.value
+		where g.aged and s.service_id = g.observed_by_id and s.key_id = g.key_id and s.value = g.value
 			and not exists (select 1 from observation_relationship r where r.upstream_component_id = s.service_id
 				and r.key_id = s.key_id and r.value = s.value and r.ended_at is null)`,
 		observers, UnmatchedBound, UnmatchedMaxAge.String()); err != nil {

@@ -54,12 +54,12 @@ func TestARecordsMatchOverTheAPI(t *testing.T) {
 	must(err)
 
 	type matchView struct {
-		Outcome    string                  `json:"outcome"`
-		Line       string                  `json:"line"`
-		Found      int                     `json:"found"`
-		Candidates []struct{ Name string } `json:"candidates"`
-		Disagrees  bool                    `json:"disagrees"`
-		Reason     string                  `json:"reason"`
+		Outcome         string                  `json:"outcome"`
+		Line            string                  `json:"line"`
+		Found           int                     `json:"found"`
+		Candidates      []struct{ Name string } `json:"candidates"`
+		DiffersFromLink bool                    `json:"differs_from_link"`
+		Reason          string                  `json:"reason"`
 	}
 	var r struct {
 		Records []struct {
@@ -71,7 +71,7 @@ func TestARecordsMatchOverTheAPI(t *testing.T) {
 	if len(r.Records) != 1 || r.Records[0].Match == nil {
 		t.Fatalf("unmatched reads %+v", r)
 	}
-	if m := r.Records[0].Match; m.Outcome != "several" || m.Reason != "Two components have serial number SN1" || len(m.Candidates) != 2 || m.Line != line {
+	if m := r.Records[0].Match; m.Outcome != "several" || m.Reason != "More than one component has serial number SN1" || len(m.Candidates) != 2 || m.Line != line {
 		t.Errorf("the owner reads %+v", *m)
 	}
 	if s := r.Records[0].Says; len(s) != 2 || s[0].Value != "Acme" || s[1].Label != "Serial number" {
@@ -97,7 +97,7 @@ func TestARecordsMatchOverTheAPI(t *testing.T) {
 	}
 	mustJSON(t, f.c.do(f.owner, http.MethodGet, "/components/panel-1/relationships", nil, http.StatusOK), &l)
 	if len(l.Relationships) != 1 || l.Relationships[0].By != "match" || l.Relationships[0].Match == nil ||
-		l.Relationships[0].Match.Line != line || l.Relationships[0].Match.Disagrees {
+		l.Relationships[0].Match.Line != line || l.Relationships[0].Match.DiffersFromLink {
 		t.Errorf("the link reads %+v", l.Relationships)
 	}
 

@@ -2,9 +2,11 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
+	"sync/atomic"
 
 	"github.com/hyperscaleav/omniglass/internal/match"
 	"github.com/hyperscaleav/omniglass/internal/relationship"
@@ -37,6 +39,9 @@ const (
 	MatchDisagrees = "disagrees"
 	// MatchUnlinked is one, which a person took this record off.
 	MatchUnlinked = "unlinked"
+	// MatchShared is one, which another record of the same service also
+	// matches or is linked to: several records, so neither links.
+	MatchShared = "shared"
 	// MatchNoLocation is a service inside another component, neither of them
 	// with a location: it matches nothing.
 	MatchNoLocation = "no_location"
@@ -53,25 +58,170 @@ const (
 	matchCandidatesKept = 20
 )
 
+// matchRoundFault, when set, fails each round that reads records of the
+// services it returns an error for. Only a test sets it.
+var matchRoundFault atomic.Pointer[func(services []string) error]
+
 // MatchResult is what one pass did: how many records it looked at and how
 // many it linked.
-type MatchResult struct{ Looked, Linked int }
+type MatchResult struct{ Looked, Linked, SetAside int }
 
-// MatchRecords runs the matching pass until nothing is due.
+// MatchRecords runs the matching pass until nothing is due. It reads the
+// marks no round has failed on first, then one round of those set aside whose
+// time has come, so a mark that fails never holds up the rest.
 func (p *PG) MatchRecords(ctx context.Context) (MatchResult, error) {
 	var out MatchResult
 	for range matchRoundsMost {
-		r, more, err := p.matchRound(ctx)
+		ids, err := p.nextMarks(ctx)
 		if err != nil {
 			return out, err
 		}
-		out.Looked += r.Looked
-		out.Linked += r.Linked
-		if !more {
+		if len(ids) == 0 {
 			break
+		}
+		if err := p.matchMarks(ctx, ids, &out); err != nil {
+			return out, err
 		}
 	}
 	return out, nil
+}
+
+// nextMarks is the next round's marks: those no round has failed on, else
+// the set-aside ones whose time has come, fewer at a time the more often
+// they failed. None is nothing due.
+func (p *PG) nextMarks(ctx context.Context) ([]int64, error) {
+	read := func(sql string, args ...any) ([]int64, error) {
+		rows, err := p.pool.Query(ctx, sql, args...)
+		if err != nil {
+			return nil, fmt.Errorf("storage: read what is due a match: %w", err)
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil {
+			return nil, fmt.Errorf("storage: read what is due a match: %w", err)
+		}
+		return ids, nil
+	}
+	ids, err := read(`select id from match_due where tries = 0 order by id limit $1`, matchMarksAtOnce)
+	if err != nil || len(ids) > 0 {
+		return ids, err
+	}
+	var tries *int
+	var refill bool
+	if err := p.pool.QueryRow(ctx, `select (select min(tries) from match_due where tries > 0 and held_until <= now()),
+		exists (select 1 from match_key where not refilled)`).Scan(&tries, &refill); err != nil {
+		return nil, fmt.Errorf("storage: whether a record is due a match: %w", err)
+	}
+	if tries != nil {
+		return read(`select id from match_due where tries = $1 and held_until <= now() order by id limit $2`, *tries, max(1, matchMarksAtOnce>>min(*tries, 30)))
+	}
+	if refill {
+		// A driver saved a moment ago still has values to read.
+		_, _, err := p.matchRound(ctx, nil)
+		return nil, err
+	}
+	return nil, nil
+}
+
+// matchMarks runs one round over marks. A round that fails is split in two
+// and each half run again, until the marks that fail it are found; those are
+// set aside, said in the log, and tried again later in smaller rounds. A pass
+// out of time stops, leaving its marks as they were.
+func (p *PG) matchMarks(ctx context.Context, marks []int64, out *MatchResult) error {
+	r, roundErr := p.matchRoundRetried(ctx, marks)
+	if roundErr == nil {
+		out.Looked += r.Looked
+		out.Linked += r.Linked
+		return nil
+	}
+	if ctx.Err() != nil {
+		return roundErr
+	}
+	if len(marks) > 1 {
+		half := len(marks) / 2
+		if err := p.matchMarks(ctx, marks[:half], out); err != nil {
+			return err
+		}
+		return p.matchMarks(ctx, marks[half:], out)
+	}
+	var tries int
+	if err := p.pool.QueryRow(ctx, `update match_due set tries = tries + 1, held_until = now() + make_interval(mins => least(tries + 1, 60))
+		where id = $1 returning tries`, marks[0]).Scan(&tries); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("storage: set aside what the match failed on: %w", err)
+	}
+	out.SetAside++
+	slog.Warn("a record could not be matched; it is set aside and tried again later", "facility", "match", "mark", marks[0], "tries", tries, "error", roundErr.Error())
+	return nil
+}
+
+// matchRoundRetried is matchRound, run again when it lost a deadlock.
+func (p *PG) matchRoundRetried(ctx context.Context, marks []int64) (MatchResult, error) {
+	for attempt := 0; ; attempt++ {
+		r, _, err := p.matchRound(ctx, marks)
+		if err == nil || attempt >= 2 || !isDeadlock(err) {
+			return r, err
+		}
+	}
+}
+
+// matchRoundStatementTimeout bounds each statement of a round, so a round
+// that takes too long fails, and is split, inside the pass's own time.
+const matchRoundStatementTimeout = "10s"
+
+// matchRound looks at what the marks touch and writes what it found, in one
+// transaction with the marks' removal. No marks only reads the values of the
+// fields compared since a moment ago.
+func (p *PG) matchRound(ctx context.Context, ids []int64) (MatchResult, bool, error) {
+	var res MatchResult
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return res, false, fmt.Errorf("storage: begin the matching pass: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `set local statement_timeout = '`+matchRoundStatementTimeout+`'`); err != nil {
+		return res, false, fmt.Errorf("storage: bound the matching pass: %w", err)
+	}
+	if err := lockAdvisory(ctx, tx, "match-pass"); err != nil {
+		return res, false, err
+	}
+	if err := refillMatchValues(ctx, tx); err != nil {
+		return res, false, err
+	}
+	drivers, err := matchDrivers(ctx, tx)
+	if err != nil {
+		return res, false, err
+	}
+	recs, err := dueRecords(ctx, tx, ids, drivers)
+	if err != nil {
+		return res, false, err
+	}
+	if f := matchRoundFault.Load(); f != nil {
+		var services []string
+		for _, r := range recs {
+			services = append(services, r.service)
+		}
+		if err := (*f)(services); err != nil {
+			return res, false, err
+		}
+	}
+	res.Looked = len(recs)
+	if err := findCandidates(ctx, tx, recs); err != nil {
+		return res, false, err
+	}
+	if err := markShared(ctx, tx, recs); err != nil {
+		return res, false, err
+	}
+	if res.Linked, err = writeMatches(ctx, tx, recs); err != nil {
+		return res, false, err
+	}
+	if len(ids) > 0 {
+		if _, err := tx.Exec(ctx, `delete from match_due where id = any($1::bigint[])`, ids); err != nil {
+			return res, false, fmt.Errorf("storage: let go of what was matched: %w", err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return res, false, fmt.Errorf("storage: commit the matching pass: %w", err)
+	}
+	return res, len(ids) > 0, nil
 }
 
 // matchRecord is one record being looked at.
@@ -100,62 +250,6 @@ type matchRecord struct {
 type matchCandidate struct {
 	id, proof   string
 	torn, ended bool
-}
-
-// matchRound reads a round of marks, looks at what they touch, and writes what
-// it found, in one transaction with the marks' removal. more reports whether
-// another round has anything to read.
-func (p *PG) matchRound(ctx context.Context) (MatchResult, bool, error) {
-	var res MatchResult
-	// The idle pass costs this one read.
-	var due bool
-	if err := p.pool.QueryRow(ctx, `select exists (select 1 from match_due) or exists (select 1 from match_key where not refilled)`).Scan(&due); err != nil {
-		return res, false, fmt.Errorf("storage: whether a record is due a match: %w", err)
-	}
-	if !due {
-		return res, false, nil
-	}
-	tx, err := p.pool.Begin(ctx)
-	if err != nil {
-		return res, false, fmt.Errorf("storage: begin the matching pass: %w", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	if err := lockAdvisory(ctx, tx, "match-pass"); err != nil {
-		return res, false, err
-	}
-	if err := refillMatchValues(ctx, tx); err != nil {
-		return res, false, err
-	}
-	marks, err := tx.Query(ctx, `select id from match_due order by id limit $1`, matchMarksAtOnce)
-	if err != nil {
-		return res, false, fmt.Errorf("storage: read what is due a match: %w", err)
-	}
-	ids, err := pgx.CollectRows(marks, pgx.RowTo[int64])
-	if err != nil {
-		return res, false, fmt.Errorf("storage: read what is due a match: %w", err)
-	}
-	drivers, err := matchDrivers(ctx, tx)
-	if err != nil {
-		return res, false, err
-	}
-	recs, err := dueRecords(ctx, tx, ids, drivers)
-	if err != nil {
-		return res, false, err
-	}
-	res.Looked = len(recs)
-	if err := findCandidates(ctx, tx, recs); err != nil {
-		return res, false, err
-	}
-	if res.Linked, err = writeMatches(ctx, tx, recs); err != nil {
-		return res, false, err
-	}
-	if _, err := tx.Exec(ctx, `delete from match_due where id = any($1::bigint[])`, ids); err != nil {
-		return res, false, fmt.Errorf("storage: let go of what was matched: %w", err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return res, false, fmt.Errorf("storage: commit the matching pass: %w", err)
-	}
-	return res, len(ids) > 0, nil
 }
 
 // dueRecords reads the records the marks touch, each with its fields, its live
@@ -209,24 +303,24 @@ func dueRecords(ctx context.Context, tx pgx.Tx, marks []int64, drivers []matchDr
 			union select v.key_id, v.value from touched t join match_value v on v.system_id = t.system_id where v.value is not null
 			union select f.field_key_id, f.said_value from touched t
 				join observation_relationship r on r.downstream_component_id = t.component_id and r.ended_at is null
-				join service_record_field f on f.service_id = r.upstream_component_id and f.key_id = r.key_id and f.value = r.value
+				join service_record_field f on f.service_id = r.upstream_component_id and f.key_id = r.key_id and f.value = r.value and f.compared
 			union select f.field_key_id, f.said_value from touched t
 				join observation_relationship r on r.downstream_system_id = t.system_id and r.ended_at is null
-				join service_record_field f on f.service_id = r.upstream_component_id and f.key_id = r.key_id and f.value = r.value),
+				join service_record_field f on f.service_id = r.upstream_component_id and f.key_id = r.key_id and f.value = r.value and f.compared),
 		rec(service_id, key_id, value) as (
 			select service_id, key_id, value from due where service_id is not null and key_id is not null
 			union select s.service_id, s.key_id, s.value from due join service_record s on s.service_id = due.service_id where due.key_id is null
 			union select s.service_id, s.key_id, s.value from service_record s
 				where exists (select 1 from due where due.service_id is null and due.component_id is null and due.system_id is null and due.field_key_id is null)
 			union select f.service_id, f.key_id, f.value from vals join pairs on pairs.cand = vals.cand
-				join service_record_field f on f.said_value = vals.says and f.field_key_id = pairs.rec)
+				join service_record_field f on f.said_value = vals.says and f.field_key_id = pairs.rec and f.compared)
 		select s.service_id::text, s.key_id::text, t.name, s.value, svc.driver_id::text,
 			coalesce(r.id::text, ''), coalesce(r.by, ''), coalesce(r.downstream_component_id, r.downstream_system_id)::text,
 			c.parent_id is not null and component_chain_place(c.id) is null,
-			array(select ft.name from service_record_field f join property_type ft on ft.id = f.field_key_id
-				where f.service_id = s.service_id and f.key_id = s.key_id and f.value = s.value order by f.field_key_id),
+			array(select ft.name from service_record_field f join property_type ft on ft.id = f.property_type_id
+				where f.service_id = s.service_id and f.key_id = s.key_id and f.value = s.value and f.compared order by f.field_key_id),
 			array(select f.said_value from service_record_field f
-				where f.service_id = s.service_id and f.key_id = s.key_id and f.value = s.value order by f.field_key_id)
+				where f.service_id = s.service_id and f.key_id = s.key_id and f.value = s.value and f.compared order by f.field_key_id)
 		from rec join service_record s using (service_id, key_id, value)
 		join svc on svc.id = s.service_id
 		join component c on c.id = s.service_id
@@ -262,15 +356,16 @@ func dueRecords(ctx context.Context, tx pgx.Tx, marks []int64, drivers []matchDr
 	return out, rows.Err()
 }
 
-// soundLinksSQL is a WITH body that reads, for the links of hits (a relation
-// with a column rel), which of them are sound proof: a value a service sent
+// soundLinks is a WITH body that reads, for the links of a relation with a
+// column rel, which of them are sound proof: a value a service sent
 // counts only when following each link back to the one that proved it ends at
 // a value the thing itself or a person gave, with every link on the way still
 // live. sound(rel, through) lists the links each stands on, itself among
 // them, so a caller can leave out those that stand on the record's own link.
-const soundLinksSQL = `chain(rel, at, live, next, n) as (
+func soundLinks(of string) string {
+	return `chain(rel, at, live, next, n) as (
 		select h.rel, r.id, r.ended_at is null and (r.by <> 'match' or m.relationship_id is not null), m.proof_relationship_id, 1
-		from (select distinct rel from hits where rel is not null) h join observation_relationship r on r.id = h.rel
+		from (select distinct rel from ` + of + ` where rel is not null) h join observation_relationship r on r.id = h.rel
 		left join observation_match m on m.relationship_id = r.id
 		union all
 		select c.rel, r.id, r.ended_at is null and (r.by <> 'match' or m.relationship_id is not null), m.proof_relationship_id, c.n + 1
@@ -278,6 +373,7 @@ const soundLinksSQL = `chain(rel, at, live, next, n) as (
 	), sound(rel, through) as (
 		select rel, array_agg(at) from chain group by rel having bool_and(live) and bool_or(next is null)
 	)`
+}
 
 // findCandidates tries each record's lines in order, all records at once: the
 // first line that finds anything decides. A line with a field the record does
@@ -304,7 +400,7 @@ func findCandidates(ctx context.Context, tx pgx.Tx, recs []*matchRecord) error {
 		if len(asks) == 0 {
 			continue
 		}
-		hits, err := lookupCandidates(ctx, tx, asks, n)
+		hits, crowded, err := lookupCandidates(ctx, tx, asks, n)
 		if err != nil {
 			return err
 		}
@@ -312,7 +408,7 @@ func findCandidates(ctx context.Context, tx pgx.Tx, recs []*matchRecord) error {
 			return err
 		}
 		for i, r := range asks {
-			r.decide(r.lines[n], hits[i])
+			r.decide(r.lines[n], hits[i], crowded[i])
 		}
 	}
 	for _, r := range recs {
@@ -328,9 +424,13 @@ func findCandidates(ctx context.Context, tx pgx.Tx, recs []*matchRecord) error {
 
 // decide takes what one line found. A candidate a person took the record off
 // is no candidate; it is the reason given only when no line finds another.
-func (r *matchRecord) decide(line *match.Line, found []matchCandidate) {
+// crowded is a lookup that stopped counting: more were found than it kept,
+// so it is several whatever is left of them.
+func (r *matchRecord) decide(line *match.Line, found []matchCandidate, crowded bool) {
 	open := slices.DeleteFunc(slices.Clone(found), func(c matchCandidate) bool { return c.ended })
 	switch {
+	case crowded:
+		r.outcome = MatchSeveral
 	case len(open) == 0 && len(found) == 0:
 		return
 	case len(open) == 0:
@@ -348,12 +448,66 @@ func (r *matchRecord) decide(line *match.Line, found []matchCandidate) {
 	r.done, r.line, r.found = true, line, open
 }
 
+// matchCountedMost is how many candidates a lookup counts before it stops:
+// two is already several. A record a person took off some of them counts
+// that many more.
+const matchCountedMost = 2
+
+// inMatchScopeSQL is a WITH body that keeps, of a relation aimed with columns
+// service, component and system, the rows whose component or system is in
+// the service's match scope (#3760). It works out each service's place once,
+// and each candidate's place by walking up from it, then joins the candidate's
+// place to the locations the service reaches: no function runs per row.
+// A service with no location and nothing above it reaches everything; one
+// inside a component with no location reaches nothing; a component is never
+// its own match. It ends in scoped, aimed's own columns and place.
+const inMatchScopeSQL = `svc_place as materialized (
+		select s.service, component_chain_place(s.service) as place, c.parent_id is null as top
+		from (select distinct service from aimed) s join component c on c.id = s.service
+	), reach(service, loc) as (
+		select service, place from svc_place where place is not null
+		union
+		select r.service, l.id from reach r join location l on l.parent_id = r.loc
+	), cup(target, parent_id, location_id, n) as (
+		select c.id, c.parent_id, c.location_id, 1 from (select distinct component from aimed where component is not null) a join component c on c.id = a.component
+		union all
+		select cup.target, c.parent_id, c.location_id, cup.n + 1 from cup join component c on c.id = cup.parent_id where cup.location_id is null and cup.n < 64
+	), cplace as materialized (
+		select distinct on (target) target, location_id from cup where location_id is not null order by target, n
+	), sysneed as materialized (
+		select distinct system as id from aimed where system is not null
+		union
+		select m.system_id from (select distinct component from aimed where component is not null) a
+		join system_member m on m.component_id = a.component and m.is_primary
+		where not exists (select 1 from cplace where cplace.target = a.component)
+	), sup(target, parent_id, location_id, n) as (
+		select s.id, s.parent_id, s.location_id, 1 from sysneed x join system s on s.id = x.id
+		union all
+		select sup.target, s.parent_id, s.location_id, sup.n + 1 from sup join system s on s.id = sup.parent_id where sup.location_id is null and sup.n < 64
+	), splace as materialized (
+		select distinct on (target) target, location_id from sup where location_id is not null order by target, n
+	), placed as materialized (
+		select a.*, case when a.component is not null then coalesce(cp.location_id,
+				(select sp.location_id from system_member m join splace sp on sp.target = m.system_id where m.component_id = a.component and m.is_primary limit 1))
+			else sp.location_id end as place
+		from aimed a left join cplace cp on cp.target = a.component left join splace sp on sp.target = a.system
+	), scoped as materialized (
+		select p.* from placed p join svc_place v on v.service = p.service and v.place is null and v.top
+		where p.component is distinct from p.service
+		union all
+		select p.* from placed p join reach on reach.service = p.service and reach.loc = p.place
+		where p.component is distinct from p.service
+	)`
+
 // lookupCandidates finds, for each record, what carries the value its line
-// looks up, in the service's match scope and nowhere else. A value the
-// candidate says of itself, or a person typed on it, counts before one a
+// looks up, in the service's match scope and nowhere else. It asks each
+// question once however many records ask it, a value such as N/A that
+// hundreds share among them, and stops counting at matchCountedMost: crowded
+// reports, for each record, a lookup that found more than it kept. A value
+// the candidate says of itself, or a person typed on it, counts before one a
 // service sent, and a value that stands on the record's own link counts for
 // nothing.
-func lookupCandidates(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int) ([][]matchCandidate, error) {
+func lookupCandidates(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int) ([][]matchCandidate, []bool, error) {
 	var services, keyIDs, values, links, kinds, cands, says []string
 	var members []bool
 	for _, r := range asks {
@@ -368,64 +522,84 @@ func lookupCandidates(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int
 			from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::text[], $6::bool[], $7::text[], $8::text[])
 				with ordinality as u(service, key_id, value, link, kind, members, cand, says, n)
 			join property_type_in_effect() t on t.name = u.cand
+		), q as materialized (
+			-- Each question once, however many records ask it.
+			select row_number() over () as qn, d.* from (select distinct service, kind, members, cand, says from ask) d
+		), asked as materialized (
+			select a.*, q.qn, (select count(*) from match_ended e where e.type = 'observation'
+				and e.service_id = a.service and e.key_id = a.key_id and e.value = a.value) as ended
+			from ask a join q using (service, kind, members, cand, says)
+		), qcap as materialized (
+			select qn, `+fmt.Sprint(matchCountedMost)+` + 1 + max(ended) as most from asked group by qn
 		), hits as materialized (
-			-- Each hit carries what was asked, so nothing below joins back to ask:
-			-- the planner cannot know how many there are, and compares each with each.
-			select ask.*, v.component_id, v.system_id, null::uuid as rel
-			from ask join match_value v on v.value = ask.says and v.key_id = ask.cand
-			where (v.component_id is not null) = (ask.kind = 'component' or ask.members)
+			select q.qn, q.service, q.kind, q.members, q.cand, q.says, v.component_id, v.system_id, null::uuid as rel
+			from q join match_value v on v.value = q.says and v.key_id = q.cand
+			where (v.component_id is not null) = (q.kind = 'component' or q.members)
 			union all
-			select ask.*, r.downstream_component_id, r.downstream_system_id, r.id
-			from ask join service_record_field f on f.said_value = ask.says and f.field_key_id = ask.cand
+			select q.qn, q.service, q.kind, q.members, q.cand, q.says, r.downstream_component_id, r.downstream_system_id, r.id
+			from q join service_record_field f on f.said_value = q.says and f.field_key_id = q.cand and f.compared
 			join observation_relationship r on r.upstream_component_id = f.service_id and r.key_id = f.key_id and r.value = f.value and r.ended_at is null
-			where (r.downstream_component_id is not null) = (ask.kind = 'component' or ask.members)
+			where (r.downstream_component_id is not null) = (q.kind = 'component' or q.members)
 			  and not exists (select 1 from match_value v where v.owner_id = coalesce(r.downstream_component_id, r.downstream_system_id)
-				and v.key_id = ask.cand and v.value is not null)
-		), `+soundLinksSQL+`, good as materialized (
-			select h.*,
-				case when h.rel is null then exists (select 1 from match_value o
-						where o.owner_id = coalesce(h.component_id, h.system_id) and o.key_id = h.cand and o.value <> h.says)
-					else exists (select 1 from observation_relationship r
-						join service_record_field f on f.service_id = r.upstream_component_id and f.key_id = r.key_id and f.value = r.value and f.field_key_id = h.cand
-						where r.ended_at is null and f.said_value <> h.says and r.id is distinct from h.link
-						  and (r.downstream_component_id = h.component_id or r.downstream_system_id = h.system_id)) end as torn
-			from hits h left join sound on sound.rel = h.rel
-			where h.rel is null or (sound.rel is not null and (h.link is null or not h.link = any(sound.through)))
-		), aimed as (
-			select n, service, key_id, value, component_id as component, null::uuid as system, rel, torn from good where kind = 'component'
+				and v.key_id = q.cand and v.value is not null)
+		), aimed as materialized (
+			-- owner is what carries the value: the candidate, or a member of it.
+			select h.qn, h.service, h.cand, h.says, h.rel, coalesce(h.component_id, h.system_id) as owner, h.component_id as component, null::uuid as system
+			from hits h where h.kind = 'component'
 			union all
-			select n, service, key_id, value, null, system_id, rel, torn from good where kind = 'system' and not members
+			select h.qn, h.service, h.cand, h.says, h.rel, h.system_id, null, h.system_id from hits h where h.kind = 'system' and not h.members
 			union all
-			select g.n, g.service, g.key_id, g.value, null, m.system_id, g.rel, g.torn from good g join system_member m on m.component_id = g.component_id where g.members
-		)
-		select a.n, coalesce(a.component, a.system)::text,
-			coalesce((array_agg(a.rel::text order by a.rel) filter (where a.rel is not null))[1], ''),
-			bool_or(a.rel is null), bool_and(a.torn),
-			exists (select 1 from observation_relationship e where e.upstream_component_id = a.service and e.key_id = a.key_id and e.value = a.value
-				and e.by = 'match' and e.ended_at is not null
-				and (e.downstream_component_id = a.component or e.downstream_system_id = a.system))
-		from aimed a
-		where a.component is distinct from a.service and match_scope_holds(a.service, a.component, a.system)
-		group by a.n, a.component, a.system, a.service, a.key_id, a.value
+			select h.qn, h.service, h.cand, h.says, h.rel, h.component_id, null, m.system_id
+			from hits h join system_member m on m.component_id = h.component_id where h.members
+		), `+inMatchScopeSQL+`, ranked as materialized (
+			select s.*, coalesce(s.component, s.system) as target, dense_rank() over (partition by s.qn order by coalesce(s.component, s.system)) as k
+			from scoped s
+		), kept as materialized (
+			select r.* from ranked r join qcap c using (qn) where r.k <= c.most
+		), crowded as materialized (
+			select r.qn from ranked r join qcap c using (qn) group by r.qn, c.most having max(r.k) > c.most
+		), `+soundLinks("kept")+`
+		select a.n, k.target::text,
+			coalesce((array_agg(k.rel::text order by k.rel) filter (where k.rel is not null))[1], ''),
+			bool_or(k.rel is null),
+			bool_and(case when k.rel is null then exists (select 1 from match_value o
+					where o.owner_id = k.owner and o.key_id = k.cand and o.value <> k.says)
+				else exists (select 1 from observation_relationship r
+					join service_record_field f on f.service_id = r.upstream_component_id and f.key_id = r.key_id and f.value = r.value
+						and f.field_key_id = k.cand and f.compared
+					where r.ended_at is null and f.said_value <> k.says and r.id is distinct from a.link
+					  and (r.downstream_component_id = k.owner or r.downstream_system_id = k.owner)) end),
+			exists (select 1 from match_ended e where e.type = 'observation' and e.service_id = a.service and e.key_id = a.key_id
+				and e.value = a.value and e.target_id = k.target),
+			false
+		from asked a join kept k on k.qn = a.qn left join sound on sound.rel = k.rel
+		where k.rel is null or (sound.rel is not null and (a.link is null or not a.link = any(sound.through)))
+		group by a.n, k.target, a.service, a.key_id, a.value, a.link
+		union all
+		select a.n, '', '', false, false, false, true from asked a join crowded c on c.qn = a.qn
 		order by 1, 2`, services, keyIDs, values, links, kinds, members, cands, says)
 	if err != nil {
-		return nil, fmt.Errorf("storage: look up what records match: %w", err)
+		return nil, nil, fmt.Errorf("storage: look up what records match: %w", err)
 	}
 	defer rows.Close()
-	out := make([][]matchCandidate, len(asks))
+	out, crowded := make([][]matchCandidate, len(asks)), make([]bool, len(asks))
 	for rows.Next() {
 		var n int
 		var c matchCandidate
-		var own bool
-		if err := rows.Scan(&n, &c.id, &c.proof, &own, &c.torn, &c.ended); err != nil {
-			return nil, fmt.Errorf("storage: look up what records match: %w", err)
+		var own, more bool
+		if err := rows.Scan(&n, &c.id, &c.proof, &own, &c.torn, &c.ended, &more); err != nil {
+			return nil, nil, fmt.Errorf("storage: look up what records match: %w", err)
+		}
+		if more {
+			crowded[n-1] = true
+			continue
 		}
 		if own {
 			c.proof = ""
 		}
 		out[n-1] = append(out[n-1], c)
 	}
-	return out, rows.Err()
+	return out, crowded, rows.Err()
 }
 
 // holdWholeLine evaluates the whole of each line that asks more than its
@@ -460,9 +634,9 @@ func holdWholeLine(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int, h
 			union all
 			select w.*, f.said_value, r.id from want w
 			join observation_relationship r on (r.downstream_component_id = w.owner or r.downstream_system_id = w.owner) and r.ended_at is null
-			join service_record_field f on f.service_id = r.upstream_component_id and f.key_id = r.key_id and f.value = r.value and f.field_key_id = w.key_id
+			join service_record_field f on f.service_id = r.upstream_component_id and f.key_id = r.key_id and f.value = r.value and f.field_key_id = w.key_id and f.compared
 			where not exists (select 1 from match_value v where v.owner_id = w.owner and v.key_id = w.key_id and v.value is not null)
-		), `+soundLinksSQL+`
+		), `+soundLinks("hits")+`
 		select h.n, h.cand::text, h.owner::text, h.member, h.name, min(h.says)
 		from hits h left join sound on sound.rel = h.rel
 		where h.rel is null or (sound.rel is not null and (h.link is null or not h.link = any(sound.through)))
@@ -536,6 +710,94 @@ func holdWholeLine(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int, h
 	return out, nil
 }
 
+// markShared makes several of the records of one service that would link to
+// one component or system: two of them that match it here, or one that does
+// while another record of the service is linked to it or was found to match
+// it. Neither links, so the component's values never come from two records
+// by turns. Another record that has not been told so yet is looked at again,
+// so a link it already has says the match now differs; a match never ends it.
+func markShared(ctx context.Context, tx pgx.Tx, recs []*matchRecord) error {
+	type at struct{ service, target string }
+	count := map[at]int{}
+	var services, targets []string
+	for _, r := range recs {
+		if r.outcome != MatchMatched {
+			continue
+		}
+		k := at{r.service, r.found[0].id}
+		if count[k] == 0 {
+			services, targets = append(services, k.service), append(targets, k.target)
+		}
+		count[k]++
+	}
+	if len(services) == 0 {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `
+		select u.service::text, u.target::text, r.key_id::text, r.value, coalesce(s.outcome, ''), true
+		from unnest($1::uuid[], $2::uuid[]) as u(service, target)
+		join observation_relationship r on r.upstream_component_id = u.service and r.ended_at is null
+			and (r.downstream_component_id = u.target or r.downstream_system_id = u.target)
+		left join service_record s on s.service_id = r.upstream_component_id and s.key_id = r.key_id and s.value = r.value
+		union
+		select u.service::text, u.target::text, s.key_id::text, s.value, s.outcome, false
+		from unnest($1::uuid[], $2::uuid[]) as u(service, target)
+		join service_record s on s.service_id = u.service and s.candidate_ids[1] = u.target and s.outcome in ('matched', 'shared')`, services, targets)
+	if err != nil {
+		return fmt.Errorf("storage: read what else of the service is on the same thing: %w", err)
+	}
+	// linked is another record's live link; one that is not is what the pass
+	// found for it before, which a record in this round has just been found
+	// again for.
+	type other struct {
+		keyID, value, outcome string
+		linked                bool
+	}
+	inRound := map[[3]string]bool{}
+	for _, r := range recs {
+		inRound[[3]string{r.service, r.keyID, r.value}] = true
+	}
+	others := map[at][]other{}
+	var service, target string
+	var o other
+	if _, err := pgx.ForEachRow(rows, []any{&service, &target, &o.keyID, &o.value, &o.outcome, &o.linked}, func() error {
+		k := at{service, target}
+		others[k] = append(others[k], o)
+		return nil
+	}); err != nil {
+		return fmt.Errorf("storage: read what else of the service is on the same thing: %w", err)
+	}
+	var tellService, tellKey, tellValue []string
+	told := map[[3]string]bool{}
+	for _, r := range recs {
+		if r.outcome != MatchMatched {
+			continue
+		}
+		k := at{r.service, r.found[0].id}
+		shared := count[k] > 1
+		for _, x := range others[k] {
+			if (x.keyID == r.keyID && x.value == r.value) || (!x.linked && inRound[[3]string{r.service, x.keyID, x.value}]) {
+				continue
+			}
+			shared = true
+			if x.outcome != MatchShared && !told[[3]string{r.service, x.keyID, x.value}] {
+				told[[3]string{r.service, x.keyID, x.value}] = true
+				tellService, tellKey, tellValue = append(tellService, r.service), append(tellKey, x.keyID), append(tellValue, x.value)
+			}
+		}
+		if shared {
+			r.outcome = MatchShared
+		}
+	}
+	if len(tellService) > 0 {
+		if _, err := tx.Exec(ctx, `insert into match_due (service_id, key_id, value) select * from unnest($1::uuid[], $2::uuid[], $3::text[])`,
+			tellService, tellKey, tellValue); err != nil {
+			return fmt.Errorf("storage: look again at what else of the service is on the same thing: %w", err)
+		}
+	}
+	return nil
+}
+
 // writeMatches links each record one candidate was found for and that has no
 // link yet, with its management relationship when the driver manages by the
 // same record key, and keeps what was found for every record. A link a record
@@ -545,6 +807,18 @@ func writeMatches(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, err
 	if len(recs) == 0 {
 		return 0, nil
 	}
+	// The rows a landing writes too, taken in the landing's order: the
+	// unmatched records, then the records, each sorted.
+	var services, keyIDs, values []string
+	for _, r := range recs {
+		services, keyIDs, values = append(services, r.service), append(keyIDs, r.keyID), append(values, r.value)
+	}
+	for _, table := range []string{"unmatched_record m join unnest($1::uuid[], $2::uuid[], $3::text[]) as u(service, key_id, value) on m.observed_by_id = u.service and m.key_id = u.key_id and m.value = u.value order by m.observed_by_id, m.key_id, m.value for update of m",
+		"service_record m join unnest($1::uuid[], $2::uuid[], $3::text[]) as u(service, key_id, value) on m.service_id = u.service and m.key_id = u.key_id and m.value = u.value order by m.service_id, m.key_id, m.value for update of m"} {
+		if _, err := tx.Exec(ctx, `select 1 from `+table, services, keyIDs, values); err != nil {
+			return 0, fmt.Errorf("storage: hold the records the pass writes: %w", err)
+		}
+	}
 	linked, err := linkMatched(ctx, tx, recs)
 	if err != nil {
 		return 0, err
@@ -552,7 +826,7 @@ func writeMatches(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, err
 	if err := manageMatched(ctx, tx, recs); err != nil {
 		return 0, err
 	}
-	var services, keyIDs, values, outcomes, lines, fields, says, kinds, cands []string
+	var outcomes, lines, fields, says, kinds, cands []string
 	var found []int32
 	for _, r := range recs {
 		line, field, kind := "", "", ""
@@ -565,9 +839,13 @@ func writeMatches(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, err
 		for _, c := range r.found[:min(len(r.found), matchCandidatesKept)] {
 			ids = append(ids, c.id)
 		}
-		services, keyIDs, values = append(services, r.service), append(keyIDs, r.keyID), append(values, r.value)
+		counted := len(r.found)
+		if r.outcome == MatchSeveral {
+			// Counting stops at two.
+			counted = matchCountedMost
+		}
 		outcomes, lines, fields, says = append(outcomes, r.outcome), append(lines, line), append(fields, field), append(says, r.fields[field])
-		kinds, found, cands = append(kinds, kind), append(found, int32(len(r.found))), append(cands, pgTextArray(ids))
+		kinds, found, cands = append(kinds, kind), append(found, int32(counted)), append(cands, pgTextArray(ids))
 	}
 	if _, err := tx.Exec(ctx, `
 		update service_record s set outcome = u.outcome, line = nullif(u.line, ''), field_key_id = t.id, said_value = nullif(u.says, ''),
@@ -578,15 +856,6 @@ func writeMatches(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, err
 		where s.service_id = u.service and s.key_id = u.key_id and s.value = u.value`,
 		services, keyIDs, values, outcomes, lines, fields, says, kinds, found, cands); err != nil {
 		return 0, fmt.Errorf("storage: keep what the records matched: %w", err)
-	}
-	// A record that is neither linked nor unmatched is gone: its link ended and
-	// the service has not named it since.
-	if _, err := tx.Exec(ctx, `delete from service_record s using unnest($1::uuid[], $2::uuid[], $3::text[]) as u(service, key_id, value)
-		where s.service_id = u.service and s.key_id = u.key_id and s.value = u.value
-			and not exists (select 1 from observation_relationship r where r.upstream_component_id = s.service_id and r.key_id = s.key_id and r.value = s.value and r.ended_at is null)
-			and not exists (select 1 from unmatched_record m where m.observed_by_id = s.service_id and m.key_id = s.key_id and m.value = s.value)`,
-		services, keyIDs, values); err != nil {
-		return 0, fmt.Errorf("storage: let go of records nothing names: %w", err)
 	}
 	return linked, nil
 }
@@ -629,12 +898,15 @@ func linkMatched(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, erro
 		return 0, nil
 	}
 	rows, err := tx.Query(ctx, `
+		with recursive aimed as materialized (
+			select u.service, u.key_id, u.value, t.component, t.system
+			from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::uuid[]) as u(service, key_id, value, kind, target)
+			cross join lateral (select case when u.kind = 'component' then u.target end as component, case when u.kind = 'system' then u.target end as system) t
+		), `+inMatchScopeSQL+`
 		insert into observation_relationship (upstream_component_id, upstream_instance, downstream_component_id, downstream_system_id, key_id, value, by)
-		select u.service, u.value, t.component, t.system, u.key_id, u.value, '`+relationship.ByMatch+`'
-		from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::uuid[]) as u(service, key_id, value, kind, target)
-		cross join lateral (select case when u.kind = 'component' then u.target end as component, case when u.kind = 'system' then u.target end as system) t
-		where match_scope_holds(u.service, t.component, t.system)
-		order by u.service, u.key_id, u.value
+		select service, value, component, system, key_id, value, '`+relationship.ByMatch+`'
+		from scoped
+		order by service, key_id, value
 		on conflict do nothing
 		returning id::text, upstream_component_id::text, key_id::text, value`,
 		services, keyIDs, values, kinds, targets)
@@ -663,6 +935,12 @@ func linkMatched(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, erro
 	if _, err := tx.Exec(ctx, `delete from unmatched_record m using observation_relationship r
 		where r.id = any($1::uuid[]) and m.observed_by_id = r.upstream_component_id and m.key_id = r.key_id and m.value = r.value`, ids); err != nil {
 		return 0, fmt.Errorf("storage: let go of the unmatched records: %w", err)
+	}
+	// Its values land on what it is linked to now, so those it kept for a
+	// person to read go.
+	if _, err := tx.Exec(ctx, `delete from service_record_field f using observation_relationship r
+		where r.id = any($1::uuid[]) and f.service_id = r.upstream_component_id and f.key_id = r.key_id and f.value = r.value and not f.compared`, ids); err != nil {
+		return 0, fmt.Errorf("storage: let go of the values kept to read: %w", err)
 	}
 	return len(ids), nil
 }
@@ -698,7 +976,9 @@ func manageMatched(ctx context.Context, tx pgx.Tx, recs []*matchRecord) error {
 		from o
 		where not exists (select 1 from up where up.service = o.upstream_component_id and up.id = o.downstream_component_id)
 			and not exists (select 1 from management_relationship m where m.upstream_component_id = o.upstream_component_id and m.key_id = o.key_id
-				and m.value = o.value and (m.ended_at is null or (m.by = 'match' and m.downstream_component_id = o.downstream_component_id)))
+				and m.value = o.value and m.ended_at is null)
+			and not exists (select 1 from match_ended e where e.type = 'management' and e.service_id = o.upstream_component_id and e.key_id = o.key_id
+				and e.value = o.value and e.target_id = o.downstream_component_id)
 		order by o.upstream_component_id, o.value
 		on conflict do nothing`, links); err != nil {
 		return fmt.Errorf("storage: manage what matched: %w", err)

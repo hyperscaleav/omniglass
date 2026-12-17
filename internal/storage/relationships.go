@@ -665,6 +665,9 @@ func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc Relatio
 		if _, err := tx.Exec(ctx, `update `+relationshipTable(was.Type)+` set ended_at = greatest(now(), created_at) where id = $1`, was.ID); err != nil {
 			return fmt.Errorf("storage: end relationship: %w", err)
 		}
+		if err := keepEnded(ctx, tx, was); err != nil {
+			return err
+		}
 		after, err := readRelationship(ctx, tx, was.Type, was.ID)
 		if err != nil {
 			return fmt.Errorf("storage: read ended relationship: %w", err)
@@ -675,6 +678,27 @@ func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc Relatio
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("storage: commit end relationship: %w", err)
+	}
+	return nil
+}
+
+// keepEnded remembers a record's relationship a person ended, whoever made
+// it, so the driver's match never makes it again, even once the ended row is
+// purged (#3760). A relationship that names no record has nothing to remember.
+func keepEnded(ctx context.Context, tx pgx.Tx, r *Relationship) error {
+	system := "null::uuid"
+	switch r.Type {
+	case relationship.TypeObservation:
+		system = "downstream_system_id"
+	case relationship.TypeManagement:
+	default:
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `insert into match_ended (type, service_id, key_id, value, component_id, system_id)
+		select $2, upstream_component_id, key_id, value, downstream_component_id, `+system+` from `+relationshipTable(r.Type)+`
+		where id = $1 and key_id is not null and value is not null
+		on conflict do nothing`, r.ID, r.Type); err != nil {
+		return fmt.Errorf("storage: remember what a person ended: %w", err)
 	}
 	return nil
 }

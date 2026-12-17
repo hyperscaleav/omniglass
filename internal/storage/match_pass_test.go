@@ -248,16 +248,18 @@ func TestAnEmptyFieldSkipsItsLine(t *testing.T) {
 	r := newMatchRig(t)
 	r.at("cloud", "platform", "")
 	r.at("codec", "", "")
+	r.at("codec-2", "", "")
 	r.at("blank", "", "")
 	r.says("codec", "mac-address", "02:00:00:00:00:01")
+	r.says("codec-2", "mac-address", "02:00:00:00:00:02")
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=", "mac-address=02:00:00:00:00:01")
 	r.hears("cloud", "ucc-device-id", "d2", "manufacturer=Acme")
-	r.hears("cloud", "ucc-device-id", "d3", "serial-number=SN9", "mac-address=02:00:00:00:00:01")
+	r.hears("cloud", "ucc-device-id", "d3", "serial-number=SN9", "mac-address=02:00:00:00:00:02")
 	r.match()
 	r.wantLink("no serial number", "cloud", "d1", "codec by match")
 	r.wantLink("nothing to compare", "cloud", "d2", "")
 	r.wantFound("nothing to compare", "cloud", "d2", storage.MatchNoField, 0)
-	r.wantLink("a serial number nothing has", "cloud", "d3", "codec by match")
+	r.wantLink("a serial number nothing has", "cloud", "d3", "codec-2 by match")
 }
 
 // Two components with the value are never guessed between. The record stays

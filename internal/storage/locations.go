@@ -229,6 +229,9 @@ type LocationMove struct {
 	ParentName *string
 	// Secrets is as ComponentMove.Secrets (#3514).
 	Secrets SecretUse
+	// Match is the caller's update scopes: a move under a service's location
+	// gives it more to match (guardMatchedMove, #3760).
+	Match MatchUse
 }
 
 // LocationType is a catalog row classifying a location: a stable id, the
@@ -1402,6 +1405,12 @@ func (p *PG) moveLocationOnce(ctx context.Context, actorID, name string, move Lo
 	if err != nil {
 		return nil, err
 	}
+	// A move under a service that matches gives it what is placed here to
+	// match (#3760).
+	matchedBefore, err := servicesOver(ctx, tx, &before.ID)
+	if err != nil {
+		return nil, err
+	}
 	after, err := scanLocation(tx.QueryRow(ctx, `
 		update location set
 			parent_id = $2,
@@ -1434,6 +1443,15 @@ func (p *PG) moveLocationOnce(ctx context.Context, actorID, name string, move Lo
 	}
 	reachAfter, err := placementReach(ctx, tx, "location", &after.ID)
 	if err != nil {
+		return nil, err
+	}
+	matchedAfter, err := servicesOver(ctx, tx, &after.ID)
+	if err != nil {
+		return nil, err
+	}
+	if err := guardMatchedMove(ctx, tx, matchedBefore, matchedAfter, func() ([]string, []string, error) {
+		return placedUnder(ctx, tx, after.ID)
+	}, move.Match); err != nil {
 		return nil, err
 	}
 	if err := p.guardMovedSecrets(ctx, tx, reachBefore, reachAfter, move.Secrets); err != nil {

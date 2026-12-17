@@ -392,7 +392,7 @@ describe("RelationshipsPanel", () => {
     describe("what the driver's match says", () => {
       const codec9 = { ...annex, key: "ucc-device-id", value: "dev-9",
         says: [{ key: "manufacturer", label: "Manufacturer", value: "Acme" }, { key: "model-number", label: "Model number", value: "Kit 5" }, { key: "serial-number", label: "Serial number", value: "SN1" }],
-        match: { outcome: "several", found: 3, disagrees: false, field: "Serial number", reason: "Three components have serial number SN1",
+        match: { outcome: "several", found: 2, differs_from_link: false, field: "Serial number", reason: "More than one component has serial number SN1",
           candidates: [{ kind: "component", id: CODEC, name: "codec-1", label: "Codec 1" }] } };
 
       it("says what an unmatched thing is, and why it is not linked, naming only those the server named", async () => {
@@ -400,14 +400,14 @@ describe("RelationshipsPanel", () => {
         const u = q.getByTestId("unmatched-ucc-device-id-dev-9");
         expect(flat(u)).toContain("Acme Kit 5");
         expect(flat(u)).toContain("Serial number SN1");
-        expect(flat(u)).toContain("Three components have serial number SN1");
+        expect(flat(u)).toContain("More than one component has serial number SN1");
         expect(within(u).getByRole("link", { name: "Codec 1" }).getAttribute("href")).toBe(`/components/${CODEC}`);
         expect(flat(u)).toContain("and 2 more");
         expect(q.getByTestId("relationships").textContent).not.toMatch(/record/i);
       });
 
       it("keeps a serial number on one line, so it can be read and compared whole", async () => {
-        const reason = "Three components have serial number SN-4BE6B5B0E6";
+        const reason = "More than one component has serial number SN-4BE6B5B0E6";
         const q = await mount({ rels: bound, unmatched: inbox({ ...codec9, match: { ...codec9.match, reason } }) });
         const u = q.getByTestId("unmatched-ucc-device-id-dev-9");
         expect(flat(u)).toContain(reason);
@@ -423,7 +423,7 @@ describe("RelationshipsPanel", () => {
       });
 
       const matched = (over: object = {}, r: Partial<Relationship> = {}) =>
-        rel("dev-42", { by: "match", last_reported_at: ago(5), ...r, match: { outcome: "matched", found: 1, candidates: [], disagrees: false, field: "Serial number", ...over } } as Partial<Relationship>);
+        rel("dev-42", { by: "match", last_reported_at: ago(5), ...r, match: { outcome: "matched", found: 1, candidates: [], differs_from_link: false, field: "Serial number", ...over } } as Partial<Relationship>);
 
       it("says a link was made by the driver's match, and by which field", async () => {
         const r = matched();
@@ -438,9 +438,9 @@ describe("RelationshipsPanel", () => {
       });
 
       it("says when the match no longer agrees, and links what it finds instead", async () => {
-        const r = matched({ disagrees: true, reason: "The driver matches it to another component, by serial number SN1", candidates: [{ kind: "component", id: uuidFor("panel-1"), name: "panel-1" }] });
+        const r = matched({ differs_from_link: true, reason: "The driver matches it to another component, by serial number SN1", candidates: [{ kind: "component", id: uuidFor("panel-1"), name: "panel-1" }] });
         const q = await mount({ rels: { relationships: [r] } });
-        const note = within(row(q, r)).getByTestId("match-disagrees");
+        const note = within(row(q, r)).getByTestId("match-differs");
         expect(flat(note)).toBe("The driver matches it to another component, by serial number SN1: panel-1");
         expect(within(note).getByRole("link", { name: "panel-1" })).toBeTruthy();
       });
