@@ -208,8 +208,7 @@ Cause before arithmetic:
 - The build a system did not choose never renders; choices are the standard editor's
   vocabulary, not an operator's.
 - **Relationships** follow the components when the system has any: one line for each service that
-  observes it, such as **Observed by Meeting Platform as R-415A** with when it **last reported**, and a
-  count of any you cannot see. The service reads by its label, or its name when it has none, and
+  observes it, such as **Observed by Meeting Platform**, and a count of any you cannot see. The service reads by its label, or its name when it has none, and
   links to its page. The section is absent when there are none. See
   [relationships](/concepts/fleet/relationships/#the-relationships-panel).
 - **Event rules** and **Calc rules** follow the components: the rules evaluated on the system, each
@@ -513,10 +512,12 @@ reporting on, and the values land there, not on the service
 ([shared-API collection](/concepts/collection/#shared-api-collection-one-component-many-owners)). A
 component with no relationships shows no panel, unless you may update it: then the panel stays, to add one.
 
-Each line is a sentence from this page's side: **Observed by UCC Platform** on a codec,
-**Observes Codec** on the platform, with when the service **last reported** on it. Point at the name to
-see the ID the service uses for it, for when you have to find it in the service's own console. On a
-service, **Systems** and **Components** are listed apart, each with how many there are.
+Each line is a sentence from this page's side: **Observed by UCC Platform** on a codec, **Observes
+Codec** on the platform. Point at the name to see when the service last reported it and the ID the
+service uses for it, for when you have to find it in the service's own console. A line shows a time only
+when something is off: **missing 5m** when the service stopped listing it, or a clock and an age when the
+service itself has gone quiet. On a service, **Systems** and **Components** are listed apart, each with how
+many there are.
 A relationship whose other end you cannot read is counted (**and 2 more you cannot see**), never named.
 **Unmatched**, on a service, lists what it reports on that is not linked to a system or component yet:
 the ID the service uses, how many times it was heard, when it was last heard and which values it sent.

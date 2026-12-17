@@ -5,6 +5,7 @@ import { useRead, revalidated } from "../lib/read";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
 import HealthBadge from "./HealthBadge";
+import Freshness, { LastReported, type FreshnessState } from "./Freshness";
 import SystemName from "./SystemName";
 import Truncate from "./ui/Truncate";
 import Tooltip from "./ui/Tooltip";
@@ -428,30 +429,43 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
     }
   }
 
-  // The words after a row's sentence, in the API's own words for presence. An
-  // observed row says when its service last reported the record while it is
-  // live, and when it went missing once it is. Any other row says nothing while
-  // it is live, "not reported yet" when its upstream has never listed the row it
-  // is on, and when the row went missing. A row whose service is not heard says
-  // so, since then its record cannot be told.
-  const status = (row: PanelRow): { text: string; warn?: boolean } | undefined => {
+  // How fresh a row is. A row that is fresh says nothing: its time is on its
+  // name's tip. A managed row has no reports of its own to be late with. A
+  // service that has gone quiet can tell nothing about any of its rows, so its
+  // own page says that once, and only the other end's page marks the row.
+  const freshness = (row: PanelRow): FreshnessState => {
     const r = row.rel;
-    if (r.type !== "observation") {
-      if (r.presence === "missing") return { text: r.missing_since ? `missing since ${rel(r.missing_since, now())}` : "missing", warn: true };
-      if (r.presence === "never_reported") return { text: "not reported yet" };
-      return undefined;
-    }
-    const reported = r.last_reported_at ? `last reported ${rel(r.last_reported_at, now())}` : undefined;
-    switch (r.presence) {
-      case "missing":
-        return { text: r.missing_since ? `missing since ${rel(r.missing_since, now())}` : "missing", warn: true };
-      case "never_reported":
-        return { text: "not reported yet" };
-      case "unknown":
-        return { text: reported ? `${reported}, service not heard` : "service not heard" };
-      default:
-        return { text: reported ?? "not reported yet" };
-    }
+    if (r.presence === "missing") return "missing";
+    if (r.presence === "never_reported") return "never";
+    if (r.type !== "observation") return "fresh";
+    if (!r.last_reported_at) return "never";
+    return r.presence === "unknown" && row.side === "downstream" ? "late" : "fresh";
+  };
+  const notHeard = createMemo(() => rows().some((r) => r.side === "upstream" && r.rel.presence === "unknown"));
+  // The last time it reported on anything, for the line that says it has gone quiet.
+  const lastOfAll = createMemo(() =>
+    rows()
+      .filter((r) => r.side === "upstream")
+      .map((r) => r.rel.last_reported_at ?? "")
+      .reduce((a, b) => (Date.parse(b) > (Date.parse(a) || 0) ? b : a), ""),
+  );
+
+  // What a name's tip says: the ID its service uses, and when it last reported.
+  const nameTip = (row: PanelRow) => {
+    const id = instanceTip(row);
+    const at = row.rel.last_reported_at;
+    return (id || at) && (
+      <span class="flex flex-col gap-0.5">
+        <Show when={id}>
+          {(tip) => (
+            <span>
+              {tip().label} <span class="inline-block break-all font-data text-[11px]">{tip().id}</span>
+            </span>
+          )}
+        </Show>
+        <Show when={at}>{(t) => <LastReported at={t()} now={now()} />}</Show>
+      </span>
+    );
   };
 
   const failure = () => relsQ.error ?? unmatchedQ.error;
@@ -465,7 +479,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
         <li data-testid={`relationship-${p.id}`} class="flex min-h-6 items-start gap-x-2">
           <span class="min-w-0 flex-1">
             {capital(row().verb)}{" "}
-            <Tooltip as="a" content={instanceTip(row())} href={withBase(endHref(row().other.kind, row().other.id))} class="font-medium hover:underline">
+            <Tooltip as="a" content={nameTip(row())} href={withBase(endHref(row().other.kind, row().other.id))} class="font-medium hover:underline">
               <Show when={row().other.kind === "system" || addressOf(row())} fallback={otherLabel(row())}>
                 <SystemName label={otherLabel(row())} address={addressOf(row())} />
               </Show>
@@ -485,9 +499,14 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
               )}
             </Show>
             <Show when={details().get(p.id)}>{(d) => <span class="ml-1.5 font-data text-xs text-muted break-all">{d()}</span>}</Show>
-            <Show when={status(row())}>
-              {(s) => <span class={`ml-2 text-xs ${s().warn ? "text-warning" : "text-faint"}`}>{s().text}</span>}
-            </Show>
+            <Freshness
+              class="ml-2"
+              state={freshness(row())}
+              at={row().rel.last_reported_at}
+              since={row().rel.missing_since}
+              why={freshness(row()) === "late" ? `${otherLabel(row())} has gone quiet, so this may be out of date.` : undefined}
+              now={now()}
+            />
             <Show when={rowMark(row())}>
               {(m) => (
                 <Tooltip as="span" tabIndex={0} data-testid="relationship-mark" class="badge badge-error badge-sm badge-outline ml-2 whitespace-nowrap" content={m().tip}>
@@ -531,7 +550,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
         <Eyebrow
           class="flex-wrap gap-y-2"
           label="Relationships"
-          hint="What this is joined to. Upstream is what this relies on: what powers it, what it is connected through, what hosts it and what sends it a signal, and the services that report on it or send it commands. Downstream is what relies on this. When an upstream stops answering, it holds what relies on it and is named as the cause when those stop answering too. A service, such as a UCC platform, reports on things: the values land on that component or system. Each row says who, the row it is on, and when it was last reported. Point at a name for the ID the service uses. Making or ending one needs update on both ends, except where a type asks only for read on its upstream."
+          hint="What this is joined to. What it relies on comes first: what powers it, what it is connected through, what hosts it, what sends it a signal and the services that report on it. Below are the systems and components that rely on it, or that it reports on or manages. When an upstream stops answering, it holds what relies on it and is named as the cause when those stop answering too. A service, such as a meeting platform, reports on things: the values land on that component or system. A row says nothing about time while it is fresh. Point at a name for when it was last reported and the ID the service uses. Making or ending one needs update on both ends, except where a type asks only for read on its upstream."
           right={
             <span class="flex items-center gap-3">
               <Show when={rows().length > 0 || unmatched().length > 0}>
@@ -612,6 +631,13 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
             value={filter()}
             onInput={(e) => typing(e.currentTarget.value)}
           />
+        </Show>
+
+        <Show when={notHeard()}>
+          <p data-testid="service-quiet" class="mt-3 text-xs text-muted">
+            This service has gone quiet, so what is below may be out of date.
+            <Show when={lastOfAll()}>{(at) => <Freshness class="ml-2" state="late" at={at()} now={now()} />}</Show>
+          </p>
         </Show>
 
         <Show when={!content() && !failure()}>

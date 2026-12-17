@@ -14,6 +14,7 @@ import { uuidFor } from "../lib/testids";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { reply, serve, type Req, type Table } from "../testing/server";
 import { ago as agoMs, freezeClock } from "../testing/clock";
+import { fmtTime } from "../lib/format";
 
 // The Relationships panel on a component's or a system's page (#3633, Epic
 // #3624): one sentence per live relationship from this page's side, a
@@ -161,46 +162,57 @@ describe("RelationshipsPanel", () => {
       expect(q.getByTestId("relationships").textContent).not.toMatch(/record/i);
       fireEvent.keyDown(document.body, { key: "Tab" });
       within(row(q, observed)).getByRole("link", { name: "UCC Platform" }).focus();
-      expect((await screen.findByRole("tooltip")).textContent).toBe("ID in UCC Platform: dev-42");
+      expect((await screen.findByRole("tooltip")).textContent).toContain("ID in UCC Platform: dev-42");
     });
 
-    it("says when the service last reported an observed row, and not on a managed one", async () => {
-      const q = await mount({ id: CODEC, rels: { relationships: [observed, manages] } });
-      expect(flat(row(q, observed))).toContain("last reported 2m ago");
-      expect(flat(row(q, manages))).not.toContain("last reported");
-      cleanup();
-      const never = await mount({ id: CODEC, rels: { relationships: [rel("dev-42")] } });
-      expect(never.container.textContent).toContain("not reported yet");
-    });
-
-    it("says missing since when a record is missing, in the warning tone", async () => {
-      const gone = rel("dev-42", { last_reported_at: ago(900), presence: "missing", missing_since: ago(300) });
-      const q = await mount({ id: CODEC, rels: { relationships: [gone] } });
-      expect(flat(row(q, gone))).toContain("missing since 5m ago");
-      expect(flat(row(q, gone))).not.toContain("last reported");
-      const words = within(row(q, gone)).getByText("missing since 5m ago");
-      expect(words.className).toContain("text-warning");
-    });
-
-    it("keeps last reported for a live row and not reported yet for one never reported", async () => {
+    it("says nothing about time on a row that is fresh, and when it last reported on the name's tip", async () => {
       const live = rel("dev-42", { last_reported_at: ago(7), presence: "live" });
       const q = await mount({ id: CODEC, rels: { relationships: [live] } });
-      expect(flat(row(q, live))).toContain("last reported 7s ago");
-      expect(within(row(q, live)).getByText("last reported 7s ago").className).not.toContain("text-warning");
-      cleanup();
+      expect(flat(row(q, live))).toBe("Observed by UCC Platform");
+      fireEvent.keyDown(document.body, { key: "Tab" });
+      within(row(q, live)).getByRole("link", { name: "UCC Platform" }).focus();
+      const tip = (await screen.findByRole("tooltip")).textContent!;
+      expect(tip).toContain("ID in UCC Platform: dev-42");
+      expect(tip).toContain("Last reported 7s ago");
+      expect(tip).toContain(fmtTime(ago(7)));
+    });
+
+    it("says how long a record has been missing, in the warning tone", async () => {
+      const gone = rel("dev-42", { last_reported_at: ago(900), presence: "missing", missing_since: ago(300) });
+      const q = await mount({ id: CODEC, rels: { relationships: [gone] } });
+      expect(within(row(q, gone)).getByTestId("freshness").textContent).toBe("missing 5m");
+      expect(within(row(q, gone)).getByTestId("freshness").className).toContain("text-warning");
+    });
+
+    it("says not reported yet for one never reported", async () => {
       const never = rel("dev-43", { presence: "never_reported" });
       const n = await mount({ id: CODEC, rels: { relationships: [never] } });
       expect(flat(row(n, never))).toContain("not reported yet");
     });
 
-    it("says the service is not heard when its record cannot be told", async () => {
+    it("marks a row late when its service has gone quiet, and says so", async () => {
       const unknown = rel("dev-42", { last_reported_at: ago(120), presence: "unknown" });
       const q = await mount({ id: CODEC, rels: { relationships: [unknown] } });
-      expect(flat(row(q, unknown))).toContain("last reported 2m ago, service not heard");
+      const mark = within(row(q, unknown)).getByTestId("freshness");
+      expect(mark.textContent).toBe("2m");
+      expect(mark.getAttribute("aria-label")).toContain("UCC Platform has gone quiet");
       cleanup();
       const none = rel("dev-43", { presence: "unknown" });
       const n = await mount({ id: CODEC, rels: { relationships: [none] } });
-      expect(flat(row(n, none))).toContain("service not heard");
+      expect(flat(row(n, none))).toContain("not reported yet");
+    });
+
+    it("says once on the service's own page that it has gone quiet, not on every row", async () => {
+      const a = rel("dev-42", { last_reported_at: ago(300), presence: "unknown" });
+      const b = onSystem("R-1", "annex", "Annex", { last_reported_at: ago(240), presence: "unknown" });
+      const q = await mount({ rels: { relationships: [a, b] } });
+      const panel = within(q.getByTestId("relationships"));
+      expect(panel.getAllByTestId("freshness")).toHaveLength(1);
+      expect(panel.getByTestId("service-quiet").textContent).toContain("This service has gone quiet");
+      expect(panel.getByTestId("freshness").textContent).toBe("4m");
+      cleanup();
+      const ok = await mount({ rels: { relationships: [rel("dev-42", { last_reported_at: ago(7), presence: "live" })] } });
+      expect(ok.queryByTestId("service-quiet")).toBeNull();
     });
 
     it("says nothing on a managed row that is live, and the same words for the others", async () => {
@@ -278,11 +290,10 @@ describe("RelationshipsPanel", () => {
     const SYS = uuidFor("boardroom-a");
     const obs = onSystem("R-415A", "boardroom-a", undefined, { last_reported_at: ago(120) });
 
-    it("reads Observed by the service on the record, with when it last reported", async () => {
+    it("reads Observed by the service on the record", async () => {
       const q = await mount({ kind: "system", id: SYS, systemRels: { relationships: [obs], hidden: 1 } });
       const line = flat(row(q, obs));
-      expect(line).toContain("Observed by ucc-platform");
-      expect(line).toContain("last reported 2m ago");
+      expect(line).toBe("Observed by ucc-platform");
       expect(q.container.textContent).toContain("and 1 more you cannot see");
       expect(within(row(q, obs)).getByRole("link", { name: "ucc-platform" }).getAttribute("href")).toBe(`/components/${PLATFORM}`);
     });
@@ -790,8 +801,7 @@ describe("RelationshipsPanel", () => {
       const live = poweredBy("1", { presence: "live" });
       const q = await mountBar([never, gone, live]);
       expect(flat(row(q, never))).toContain("not reported yet");
-      expect(flat(row(q, gone))).toContain("missing since 5m ago");
-      expect(within(row(q, gone)).getByText("missing since 5m ago").className).toContain("text-warning");
+      expect(flat(row(q, gone))).toContain("missing 5m");
       expect(flat(row(q, live))).not.toMatch(/reported|missing/);
     });
 

@@ -206,10 +206,10 @@ export const sentence = (row: PanelRow, detail?: string) => `${capital(row.verb)
 
 // instanceTip says the ID the service knows the thing by, for a person who has
 // to find it in the service's own console.
-export function instanceTip(row: PanelRow): string | undefined {
+export function instanceTip(row: PanelRow): { label: string; id: string } | undefined {
   if (!row.rel.key) return undefined;
   const service = entityLabel({ label: row.rel.upstream_label, name: row.rel.upstream });
-  return `ID in ${service}: ${row.instance}`;
+  return { label: `ID in ${service}:`, id: row.instance };
 }
 
 // rowDetails tells apart the lines that would read the same, by relationship

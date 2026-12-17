@@ -320,15 +320,19 @@ names the other end:
 The other end reads by its label (its name when it has none) and links to its page. On a service's page a
 system also reads with its location and a component with the system it is in, so five components called
 Conferencing Bar can be told apart. Two lines that would still read the same also show the name, or the
-ID when one component is linked twice. Point at a name, or move to it with the keyboard, to see the ID the
-service uses for it. A component driven through a control processor's port reads
-**on port 3**. When a service both observes and manages one component, there are two lines, one for each
-fact, so each has its own time and its own **End**. An observed line ends with its state in the API's
-words: **last reported 7s ago** while the service lists it, **missing since 5m ago** (in the warning tone)
-once the service stops listing it, **not reported yet** when it never has, and **last reported 2m ago,
-service not heard** when the service itself is silent, since then nobody can tell. A managed
-line says nothing while the service lists it, and **missing** or **not reported yet** when it is not. A relationship whose other end you cannot read is counted ("and 2
-more you cannot see"), never named. A page with none shows no panel.
+ID when one component is linked twice. A component driven through a control processor's port reads **on
+port 3**. When a service both observes and manages one component, there are two lines, one for each fact,
+so each has its own **End**. A relationship whose other end you cannot read is counted ("and 2 more you
+cannot see"), never named. A page with none shows no panel.
+
+A line says nothing about time while all is well. Point at a name, or move to it with the keyboard, to
+see when the service last reported it and the ID the service uses for it. A line says more only when
+something is off:
+
+- **missing 5m** (in the warning tone): the service stopped listing it five minutes ago.
+- **not reported yet**: the service has never reported it.
+- A clock and an age, such as **2m** (in the warning tone): the service itself has gone quiet, so nobody
+  can tell. The service's own page says this once, at the top of the panel, and not on every line.
 
 The same panel lists what a component relies on, and what relies on it, for power, connection, host and
 signal. A line reads in the type's own words and names the row: **Powered by Power Conditioner on outlet
