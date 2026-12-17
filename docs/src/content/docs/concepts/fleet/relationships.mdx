@@ -165,7 +165,7 @@ history keeps the names even after an end is gone.
 
 `GET /systems/{name}/relationships` (`system:read`) lists a system's live relationships.
 `GET /components/{name}/relationships` (`component:read`) lists a component's, at either end: what it
-observes or manages, and what observes or manages it (`?type=observation` narrows it to one type). `GET /relationships` lists them across the fleet, filtered by type or by either end. You see a
+observes or manages, and what observes or manages it (`?type=observation` narrows it to one type, and the panel asks for both). `GET /relationships` lists them across the fleet, filtered by type or by either end. You see a
 relationship only when you can read both of its ends. One whose other end is outside your read is
 never named: it is counted in `hidden` instead. A component's list counts each end on its own:
 `hidden_downstreams` for the ones it is the upstream of, such as the records it observes, and
@@ -173,18 +173,43 @@ never named: it is counted in `hidden` instead. A component's list counts each e
 
 ## The Relationships panel
 
-A system's page lists its live relationships in a **Relationships** panel, under its components.
-Each is one line that reads from the system's side, in the type's own words:
-**Observed by Meeting Platform as R-415A**. The service reads by its label (its name when it has
-none) and is a link to its page, the value is the record
-it reports under, and the line ends with when the service **last reported** it, or **not reported
-yet**. A relationship whose other end you cannot read is counted ("and 2 more you cannot see"),
-never named. A system with no relationships shows no panel, and this panel only reads.
+A component's or a system's page lists its live observation and management relationships in one
+**Relationships** panel. Each is a line that reads from that page's side, in the type's own words, and
+names the other end and the row it is on:
 
-A service's page has a **Records** card instead. It lists the records the service observes and its
-unmatched ones, and you can make or end an observation relationship there
-([fleet](/user-guide/basics/fleet/)). The API and the CLI (`omniglass relationship create` and
-`delete`) do the same.
+- On a codec: **Observed by UCC Platform on record dev-42** and **Managed by UCC Platform on record dev-42**.
+- On the platform: **Observes Codec on record dev-42** and **Manages Codec on record dev-42**.
+- On a system: **Observed by Meeting Platform on record R-415A**.
+
+The other end reads by its label (its name when it has none) and links to its page. The word before the
+value is the row's own noun: **record** for a record a service lists, **port** for a port a control
+processor drives. When a service both observes and manages one record, there are two lines, one for each
+fact, so each has its own time and its own **End**. An observed line ends with when the service **last
+reported** it, or **not reported yet**. A relationship whose other end you cannot read is counted ("and 2
+more you cannot see"), never named. A page with none shows no panel.
+
+A service's page lists the records it observes and manages the same way, and adds **Unmatched** under
+them: every record the service reported that no relationship names, with how many times it was heard,
+when it was last heard and the keys it carried. A service can hold hundreds of records, so each list
+shows the first 25 and a **Show more** button. Once there are more than a dozen rows, a filter appears
+that looks in each record, name and label.
+
+You can make and end relationships from a service's page, with the same two update permissions the API
+asks for (update on this page and on the other end):
+
+- **Relate** on an unmatched row opens a picker in place. Choose the system or component the record is
+  about and confirm. The row moves up to an **Observes** line.
+- **Manage** on an observed component's line makes a management relationship on the same record, so
+  commands for that component can go through the service. A system takes no command, so its line has no
+  such button.
+- The X on any line ends that one fact after a confirm. Values already landed stay. An ended observation
+  puts the record back under Unmatched.
+
+When the server says no, the panel says why in plain words: **Not allowed** (a permission you lack on one
+end), **Not found** (it is gone, or outside what you can see) or **Not a valid relationship** (the rules
+refuse it). The API and the CLI (`omniglass relationship create` and `delete`) do the same. A management
+relationship on a port, or one made from the managed component's own page, is made with the CLI or the
+API: the panel makes one only from the service's list.
 
 ## Relationships in a driver
 
@@ -276,10 +301,9 @@ slot assignments and system membership, not from relationships.
 - **Moving a record takes two steps.** You end its relationship, then make the new one. Values that
   arrive in between do not land, and they are not kept to land later. A single step that moves a
   record comes with [#3639](https://github.com/hyperscaleav/omniglass/issues/3639).
-- **An observed or managed device does not say so on its page.** The values a service reports name the
-  service in their source, and `GET /components/{name}/relationships` lists what observes and manages a
-  component, but its page has no Relationships panel yet
-  ([#1396](https://github.com/hyperscaleav/omniglass/issues/1396)).
+- **The panel shows no live or missing state yet.** A line says when its service last reported the
+  record, but not whether the record is live, missing or never reported
+  ([#3633](https://github.com/hyperscaleav/omniglass/issues/3633)).
 - **A missing record raises nothing.** A driver may say how often each record should come
   (`record_every`), but nothing reads it yet: a service that is heard and leaves one record out raises
   no alarm ([#3633](https://github.com/hyperscaleav/omniglass/issues/3633)).

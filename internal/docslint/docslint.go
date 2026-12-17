@@ -576,7 +576,7 @@ var operatorStrings = []string{
 	filepath.Join("..", "..", "web", "src", "pages", "Roles.tsx"),
 	filepath.Join("..", "..", "web", "src", "pages", "RoleDetail.tsx"),
 	filepath.Join("..", "..", "web", "src", "pages", "Profile.tsx"),
-	filepath.Join("..", "..", "web", "src", "components", "IdentitiesPanel.tsx"),
+	filepath.Join("..", "..", "web", "src", "components", "RelationshipsPanel.tsx"),
 	filepath.Join("..", "..", "web", "src", "lib", "users.ts"),
 	filepath.Join("..", "..", "web", "src", "lib", "groups.ts"),
 	filepath.Join("..", "..", "README.md"),
