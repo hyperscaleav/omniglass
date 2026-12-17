@@ -648,7 +648,7 @@ func TestViewsWatchTopicsNameAChange(t *testing.T) {
 	w.until(t, "the stream's opening mark", func(ev sseEvent) bool { return ev.Event == "mark" })
 
 	at := time.Now()
-	if _, err := f.gw.SetSystemSlot(f.ctx, "", "system", "sys-a", storage.SystemSlotSpec{Name: "display", Quorum: 1}); err != nil {
+	if _, err := f.gw.SetSystemSlot(f.ctx, "", "system", "sys-a", storage.SystemSlotSpec{Name: "display", Quorum: new(1)}); err != nil {
 		t.Fatalf("declare a slot: %v", err)
 	}
 	w.until(t, "the system's change", func(ev sseEvent) bool {

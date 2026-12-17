@@ -24,7 +24,6 @@ type declaredSlotWire struct {
 	PositionLabels []string `json:"position_labels"`
 	AcceptedTypes  []string `json:"accepted_types"`
 	PinnedProducts []string `json:"pinned_products"`
-	Impact         string   `json:"impact"`
 	Alternate      string   `json:"alternate"`
 }
 
@@ -52,7 +51,7 @@ func slotMaskFixture(t *testing.T) (*apiClient, string, string) {
 	}, http.StatusCreated)
 	pinned := storagetest.MintProduct(t, ctx, gw, "display")
 	c.do(ownerTok, http.MethodPatch, "/standards/local/mask-room/slots/main-display", map[string]any{
-		"label": "Main Display", "quorum": 2, "capacity": 3, "impact": "outage",
+		"label": "Main Display", "quorum": 2, "capacity": 3,
 		"position_labels": []string{"left", "right"},
 		"accepted_types":  []string{"display"}, "pinned_products": []string{pinned.Name},
 	}, http.StatusOK)
@@ -92,9 +91,6 @@ func TestSlotPatchWithNoMaskLeavesOmittedFieldsAlone(t *testing.T) {
 	if got.Label != "Main Display (renamed)" {
 		t.Fatalf("label = %q, want the edit to take", got.Label)
 	}
-	if got.Impact != "outage" {
-		t.Fatalf("impact = %q, want outage: an omitted field is not a cleared field (#639)", got.Impact)
-	}
 	if got.Quorum != 2 || got.Capacity == nil || *got.Capacity != 3 {
 		t.Fatalf("quorum/capacity = %d/%v, want 2/3 untouched", got.Quorum, got.Capacity)
 	}
@@ -117,7 +113,7 @@ func TestSlotPatchWithAMaskClearsCapacity(t *testing.T) {
 	if got.Capacity != nil {
 		t.Fatalf("capacity = %v, want it cleared back to unbounded (#638)", *got.Capacity)
 	}
-	if got.Impact != "outage" || got.Quorum != 2 || got.Label != "Main Display" {
+	if got.Quorum != 2 || got.Label != "Main Display" {
 		t.Fatalf("slot after a capacity-only mask = %+v, want everything the mask does not name untouched", got)
 	}
 }
@@ -158,11 +154,11 @@ func TestSlotPatchWithAnEmptyMaskWritesNothing(t *testing.T) {
 	c, tok, path := slotMaskFixture(t)
 
 	c.do(tok, http.MethodPatch, path, map[string]any{
-		"update_mask": []string{}, "label": "Ignored", "quorum": 1, "impact": "none",
+		"update_mask": []string{}, "label": "Ignored", "quorum": 0,
 	}, http.StatusOK)
 
 	got := readDeclaredSlot(t, c, tok, "main-display")
-	if got.Label != "Main Display" || got.Quorum != 2 || got.Impact != "outage" {
+	if got.Label != "Main Display" || got.Quorum != 2 {
 		t.Fatalf("slot after an empty mask = %+v, want it exactly as declared: the mask named no fields", got)
 	}
 }
@@ -178,7 +174,7 @@ func TestSlotPatchWithAStarMaskReplacesEverything(t *testing.T) {
 	}, http.StatusOK)
 
 	got := readDeclaredSlot(t, c, tok, "main-display")
-	if got.Label != "Wiped" || got.Quorum != 1 || got.Capacity != nil || got.Impact != "degraded" {
+	if got.Label != "Wiped" || got.Quorum != 1 || got.Capacity != nil {
 		t.Fatalf("slot after a full replacement = %+v, want every omitted field back to its default", got)
 	}
 	if len(got.AcceptedTypes) != 0 || len(got.PinnedProducts) != 0 || len(got.PositionLabels) != 0 {
@@ -211,7 +207,7 @@ func TestSlotPatchRefusesAMaskItCannotHonor(t *testing.T) {
 	}
 
 	// The refusal is a refusal: nothing moved.
-	if got := readDeclaredSlot(t, c, tok, "main-display"); got.Impact != "outage" || got.Quorum != 2 {
+	if got := readDeclaredSlot(t, c, tok, "main-display"); got.Quorum != 2 {
 		t.Fatalf("slot after a refused mask = %+v, want it exactly as declared", got)
 	}
 }
@@ -336,7 +332,7 @@ func TestSystemSlotPatchTakesTheSameMask(t *testing.T) {
 	c.do(tok, http.MethodPost, "/systems", map[string]any{"name": "mask-sys"}, http.StatusCreated)
 	const path = "/systems/mask-sys/slots/table-mic"
 	c.do(tok, http.MethodPatch, path, map[string]any{
-		"label": "Table Mic", "quorum": 2, "capacity": 4, "impact": "outage",
+		"label": "Table Mic", "quorum": 2, "capacity": 4,
 		"accepted_types": []string{"video-bar"},
 	}, http.StatusOK)
 
@@ -351,8 +347,8 @@ func TestSystemSlotPatchTakesTheSameMask(t *testing.T) {
 	if mic.Capacity != nil {
 		t.Fatalf("capacity = %v, want the system arc's mask to clear it too (#638)", *mic.Capacity)
 	}
-	if mic.Impact != "outage" || mic.Quorum != 2 || mic.Label != "Table Mic (renamed)" {
-		t.Fatalf("system-declared slot = %+v, want the rename kept and impact and quorum untouched (#639)", mic)
+	if mic.Quorum != 2 || mic.Label != "Table Mic (renamed)" {
+		t.Fatalf("system-declared slot = %+v, want the rename kept and quorum untouched (#639)", mic)
 	}
 	if len(mic.AcceptedTypes) != 1 || mic.AcceptedTypes[0] != "video-bar" {
 		t.Fatalf("accepted_types = %v, want the typed slot to survive both edits", mic.AcceptedTypes)

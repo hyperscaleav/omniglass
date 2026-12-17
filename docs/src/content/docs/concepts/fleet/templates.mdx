@@ -108,9 +108,9 @@ to: each slot given a product gets a component of it, filled to the slot's quoru
 same transaction as the system, every piece in the caller's own scope with its own audit row. The
 product must be one the slot takes: one of its pinned products when it pins any (a slot may pin
 several), else a product of a type it accepts; anything else is a 422 naming the slot, as are products
-chosen in two alternates of one choice. Any slot may be left out: it lands empty and understaffed,
-listed in `empty_slots`, and the system reads short on it until it is filled, as any understaffed
-system does. Nothing is chosen for the caller. The standard must already be held; one the fleet lacks is
+chosen in two alternates of one choice. Any slot may be left out: it lands empty,
+listed in `empty_slots`, and the system's `system-incomplete` rule opens a Warning until it is filled, as
+for any system with a slot short of its quorum. Nothing is chosen for the caller. The standard must already be held; one the fleet lacks is
 the create's own 422. Given slots, the create also needs `component:create`, `component:update`,
 `system:read` and `system:update`, and `endpoint:create` when a slot attaches (an `outpost` and an
 address per component); without slots it is the plain create, gated by `system:create` alone. It is the

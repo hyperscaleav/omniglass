@@ -537,6 +537,22 @@ func checkCalcGraph(ctx context.Context, q txQuerier, r CalcRule, outIDs [2]any)
 	if err := rows.Err(); err != nil {
 		return fmt.Errorf("storage: read the calc graph: %w", err)
 	}
+	rows.Close()
+	// A system event rule reading a value on its system leads that value to
+	// health (#3655): an alarm moves health, so a calc rule making that value
+	// from health closes a loop through the rule's own alarm.
+	health, err := healthOutpost(ctx, q)
+	if err != nil {
+		return err
+	}
+	if health != "" {
+		names[health] = healthKey
+		ev, err := eventRuleEdges(ctx, q, "", health, names)
+		if err != nil {
+			return err
+		}
+		graph = append(graph, ev...)
+	}
 	candidate := rules.CalcEdge{Rule: r.Name, Output: string(r.OutputLane) + ":" + r.outputID}
 	names[candidate.Output] = r.OutputKey
 	for _, in := range r.Inputs {
@@ -749,7 +765,7 @@ func (p *PG) CreateCalcRule(ctx context.Context, actorID string, spec CalcRuleSp
 		return nil, err
 	}
 	if spec.OwnerKind == rules.OwnerSystem {
-		if err := holdRuleToMemberRead(spec.ComponentRead, ErrCalcRuleReduceForbidden); err != nil {
+		if err := holdRuleToMemberRead(componentsOnly(spec.ComponentRead), ErrCalcRuleReduceForbidden); err != nil {
 			return nil, err
 		}
 	}
@@ -915,7 +931,7 @@ func (p *PG) UpdateCalcRule(ctx context.Context, actorID, kind, ref string, patc
 		return p.withCalcFault(ctx, &old)
 	}
 	if kind == rules.OwnerSystem && (!sameRuleJSON(r.Inputs, old.Inputs) || !sameRuleJSON(r.Reduce, old.Reduce)) {
-		if err := holdRuleToMemberRead(patch.ComponentRead, ErrCalcRuleReduceForbidden); err != nil {
+		if err := holdRuleToMemberRead(componentsOnly(patch.ComponentRead), ErrCalcRuleReduceForbidden); err != nil {
 			return nil, err
 		}
 	}

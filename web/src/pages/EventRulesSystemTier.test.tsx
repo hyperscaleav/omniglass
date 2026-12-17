@@ -48,7 +48,7 @@ const rec = (fn: (req: Req) => unknown) => (req: Req) => {
 // counted, not named.
 const ago = (s: number) => new Date(Date.now() - s * 1000).toISOString();
 const state = {
-  firings: [{ system: "boardroom", system_id: uuidFor("sys-boardroom"), members: [{ slot: "display", component: "proj-1", component_id: uuidFor("proj-1") }, { slot: "mic" }], members_hidden: 1, since: ago(300) }],
+  firings: [{ system: "boardroom", system_id: uuidFor("sys-boardroom"), members: [{ slot: "display", component: "proj-1", component_id: uuidFor("proj-1") }, { slot: "codecs", system: "codec-a", system_id: uuidFor("sys-codec-a") }, { slot: "mic" }], members_hidden: 1, since: ago(300) }],
   open: [{ system: "boardroom", system_id: uuidFor("sys-boardroom"), members: [{ slot: "display", component: "proj-1", component_id: uuidFor("proj-1") }], members_hidden: 0, alarm_id: uuidFor("alarm-1"), severity: "high", raised_at: ago(280) }],
   pending: [{ system: "huddle", system_id: uuidFor("sys-huddle"), members: [{ slot: "display", component: "tv-2", component_id: uuidFor("tv-2") }], members_hidden: 0, pending: "fire", since: ago(5) }],
 };
@@ -63,7 +63,7 @@ const comp = { id: uuidFor("er-hot"), name: "too-hot", namespace: "local", offic
   firing: 0, alarms_open: 0, streaks_pending: 0, variables: [], created_at: "", updated_at: "" } as unknown as EventRule;
 
 let current: Server;
-async function mount(me: Me = admin, url = "/event-rules", list: SystemEventRule[] = rules) {
+async function mount(me: Me = admin, url = "/event-rules", list: SystemEventRule[] = rules, live: unknown = state) {
   window.history.pushState({}, "", url);
   calls = [];
   const written = (status: number) => rec((req) => reply({ ...rule({}), ...(req.body as object), ...(status === 201 ? { id: uuidFor("ser-new") } : {}) }, status));
@@ -80,10 +80,10 @@ async function mount(me: Me = admin, url = "/event-rules", list: SystemEventRule
     "/components": { components: [] },
     "/products": { products: [] },
     "POST /system-event-rules:preview": rec(() => ({ rule: "no-picture", owners_judged: 1, owners_total: 1, owner_cap: 200, truncated: false, owners: [{ owner: "boardroom", owner_id: uuidFor("sys-boardroom"), bound: true, fills: [
-      { applies: true, would: "fire", slots: [{ slot: "display", component: "proj-1", values: { "power-state": "on", "signal-state": "absent" } }] },
+      { applies: true, would: "fire", slots: [{ slot: "display", component: "proj-1", values: { "power-state": "on", "signal-state": "absent" } }, { slot: "codecs", system: "codec-a" }] },
     ] }] })),
     "/views/{kind}/{namespace}/{name}/bindings": rec(() => ({ bindings: [], bind_points: ["standard", "system"] })),
-    "/system-event-rules/{namespace}/{name}/state": rec(() => state),
+    "/system-event-rules/{namespace}/{name}/state": rec(() => live),
     "/event-rules/{namespace}/{name}/state": { firings: [], open: [], pending: [] },
     "POST /system-event-rules/{namespace}/{name}:rename": written(200),
     "PATCH /system-event-rules/{namespace}/{name}": written(200),
@@ -194,7 +194,7 @@ describe("Event rules page, system tier", () => {
     expect(within(row).getByText("boardroom")).toBeTruthy();
     expect(within(row).getByText("bound here")).toBeTruthy();
     expect(within(row).getByTestId("preview-outcome")).toHaveTextContent("would fire");
-    expect(within(row).getByTestId("preview-line")).toHaveTextContent("display: proj-1");
+    expect(within(row).getByTestId("preview-line")).toHaveTextContent("display: proj-1; codecs: codec-a");
     calls = [];
     await pickInPicker(within(region).getByLabelText("Preview at"), "Boardroom");
     fireEvent.click(within(region).getByRole("button", { name: "Preview" }));
@@ -238,6 +238,8 @@ describe("Event rules page, system tier", () => {
     expect(within(firing).getByText("Firing (1)")).toBeTruthy();
     expect(within(firing).getByText("boardroom").closest("a")!.getAttribute("href")).toBe(`/systems/${uuidFor("sys-boardroom")}`);
     expect(within(firing).getByText("proj-1").closest("a")!.getAttribute("href")).toBe(`/components/${uuidFor("proj-1")}`);
+    // A child system in a slot links to its own page (#3657).
+    expect(within(firing).getByText("codec-a").closest("a")!.getAttribute("href")).toBe(`/systems/${uuidFor("sys-codec-a")}`);
     expect(within(firing).getByText(/1 member you cannot read/)).toBeTruthy();
     const open = within(b).getByRole("region", { name: "Open alarms" });
     expect(within(open).getByText("Open alarms (1)")).toBeTruthy();
@@ -246,6 +248,16 @@ describe("Event rules page, system tier", () => {
     const pending = within(b).getByRole("region", { name: "Pending streaks" });
     expect(within(pending).getByText("huddle")).toBeTruthy();
     expect(within(pending).getByText("to fire")).toBeTruthy();
+  });
+
+  // A rule that reads only lists (members, unslotted, slots) names no slot of
+  // its own, so its Slots fact reads as the whole system (#3697).
+  it("shows the slots of a rule that reads only lists as the whole system", async () => {
+    const whole = rule({ id: uuidFor("ser-whole"), name: "component-outage", label: "Component outage", slots: [], reads: [] });
+    await mount(admin, "/event-rules?open=system%3Alocal%2Fcomponent-outage", [whole]);
+    const b = await blade();
+    expect(b.querySelector('[data-testid="system-rule-slots"]')?.textContent).toBe("the whole system");
+    expect(screen.getByText("Component outage", { selector: "tr *" }).closest("tr")!.textContent).toContain("whole system");
   });
 
   it("shows a system rule's version and the criteria's warnings, as a component rule's blade does", async () => {

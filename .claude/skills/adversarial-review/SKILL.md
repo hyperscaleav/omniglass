@@ -36,6 +36,9 @@ a concrete failure scenario, or an explicit "swept, nothing survived". Anything 
    every applicable query scoped, every privileged mutation audited in-transaction,
    migrations idempotent and never edited, no fixed test ports, tests prove behavior
    fresh (no mocking the system under test).
+   When the diff changes a query, a lock, an index, a migration, or a loop around one, run the
+   **query check** too ([references/queries.md](references/queries.md)): does the work Postgres is
+   asked to do grow with the fleet?
 4. Refute in both directions (posture above). Keep survivors only.
 5. **Neighbor check:** if the diff flips a behavior, grep the docs tree for the claim it
    falsifies and add a finding per stale claim.
@@ -70,7 +73,7 @@ rolled-up diff before the PR.
 ## In CI
 
 agent-review runs this skill as parallel lenses (`scripts/agent-review.sh lenses`): the
-catalog in shards (step 2), the invariants (step 3) and the neighbor check (step 5), each in its
+catalog in shards (step 2), the invariants (step 3), the query check (step 3) and the neighbor check (step 5), each in its
 own job and context. A lens does only its part, posts nothing, and returns its survivors as
 JSON; the workflow posts them as one review. The guide is
 [agents in CI](../contribute/references/agents-in-ci.md).

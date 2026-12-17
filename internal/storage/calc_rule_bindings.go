@@ -527,7 +527,7 @@ func holdReduceToMemberRead(ctx context.Context, q querier, pt calcPoint, ov Cal
 	if (pt.kind != bindSystem && pt.kind != bindStandard) || ov.Reduce == nil {
 		return nil
 	}
-	return holdOverrideToMemberRead(ctx, q, pt.kind == bindStandard, pt.narrowID, nil, compRead, ErrCalcRuleReduceForbidden)
+	return holdOverrideToMemberRead(ctx, q, pt.kind == bindStandard, pt.narrowID, nil, false, componentsOnly(compRead), ErrCalcRuleReduceForbidden)
 }
 
 // calcBindingVariables holds the variables an overriding reduce reads to the

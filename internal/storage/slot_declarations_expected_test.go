@@ -34,7 +34,7 @@ func TestASlotExpectsAnInputAndASystemOverridesIt(t *testing.T) {
 		t.Fatalf("declared expected input = %q (overridden %v), want hdmi1 from the standard", got.ExpectedInput, got.ExpectedInputOverridden)
 	}
 	v := "hdmi3"
-	if err := f.gw.SetSlotOverride(f.ctx, "", "room-101", "projection", &v, f.all, f.all); err != nil {
+	if err := f.gw.SetSlotOverride(f.ctx, "", "room-101", "projection", storage.SlotOverrideSpec{ExpectedInput: &v}, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "classroom-std", storage.SystemSlotSpec{Name: "projection", ExpectedInput: "hdmi2"}); err != nil {
@@ -44,14 +44,14 @@ func TestASlotExpectsAnInputAndASystemOverridesIt(t *testing.T) {
 	if got.ExpectedInput != "hdmi3" || !got.ExpectedInputOverridden || got.ExpectedInputDefault != "hdmi2" {
 		t.Fatalf("after the standard moved to hdmi2 the system reads %q (default %q, overridden %v), want its hdmi3 override", got.ExpectedInput, got.ExpectedInputDefault, got.ExpectedInputOverridden)
 	}
-	if err := f.gw.SetSlotOverride(f.ctx, "", "room-101", "projection", nil, f.all, f.all); err != nil {
+	if err := f.gw.SetSlotOverride(f.ctx, "", "room-101", "projection", storage.SlotOverrideSpec{Withdraw: []string{"expected_input"}}, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
 	if got := effectiveSlot(t, f, "projection"); got.ExpectedInput != "hdmi2" || got.ExpectedInputOverridden {
 		t.Fatalf("after withdrawing the override = %q, want the standard's hdmi2", got.ExpectedInput)
 	}
 	// An override outside the caller's update scope is refused.
-	if err := f.gw.SetSlotOverride(f.ctx, "", "room-101", "projection", &v, f.all, scope.Set{}); err == nil {
+	if err := f.gw.SetSlotOverride(f.ctx, "", "room-101", "projection", storage.SlotOverrideSpec{ExpectedInput: &v}, f.all, scope.Set{}); err == nil {
 		t.Fatal("an override outside system:update was accepted")
 	}
 }

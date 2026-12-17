@@ -28,16 +28,16 @@ const decl = JSON.stringify({
 const vm = {
   unconditional: [
     {
-      name: "room-mic", label: "Room Microphone", quorum: 2, satisfying: 1, short: 1, spare: 0,
-      impact: "degraded", impaired: true, active: true, acceptedTypes: [], pinnedProducts: [],
+      name: "room-mic", label: "Room Microphone", quorum: 2, satisfying: 1, healthy: 1, short: 1, spare: 0,
+      impaired: true, active: true, acceptedTypes: [], pinnedProducts: [],
       gap: "occupant-down",
       occupants: [
         { name: "mic-1", componentId: "c-mic", position: 1, down: true, sharedWith: [], positionLabel: "Left" },
       ],
     },
     {
-      name: "main-display", label: "Main Display", quorum: 1, satisfying: 0, short: 1, spare: 0,
-      impact: "outage", impaired: true, active: true, acceptedTypes: [], pinnedProducts: [],
+      name: "main-display", label: "Main Display", quorum: 1, satisfying: 0, healthy: 0, short: 1, spare: 0,
+      impaired: true, active: true, acceptedTypes: [], pinnedProducts: [],
       gap: "unstaffed", occupants: [],
     },
   ],

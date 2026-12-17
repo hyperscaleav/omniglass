@@ -378,7 +378,7 @@
    "name": "health",
    "data_type": "string",
    "label": "Health",
-   "description": "The rolled-up health for a component, system, or location, worst-wins over its inputs (a component's active alarms, a system's slots, the systems under a location). Recorded transition-only, so the series is the transitions: when it broke and when it came back, not a sample per check. incomplete ranks between healthy and degraded and means a commissioning gap: a slot short because its hardware was never installed, which no alarm will ever fire for."
+   "description": "The health of a component, system or location. A component's and a system's is the worst of its own open alarms; a location's is the worst of the systems under it. Recorded transition-only, so the series is the transitions: when it broke and when it came back, not a sample per check. incomplete is written no more: it stays readable in the history an older release recorded, where it meant a slot short of parts never put in. The system-incomplete rule's alarm says that now."
   },
   {
    "name": "server-version",
@@ -4297,7 +4297,6 @@
      {
       "name": "main-display",
       "label": "Main Display",
-      "impact": "outage",
       "accepted_types": [
        "display"
       ],
@@ -5646,7 +5645,6 @@
      {
       "name": "main-display",
       "label": "Main Display",
-      "impact": "outage",
       "accepted_types": [
        "display"
       ],
@@ -5742,7 +5740,6 @@
      {
       "name": "main-display",
       "label": "Main Display",
-      "impact": "outage",
       "accepted_types": [
        "display"
       ],
@@ -5809,7 +5806,6 @@
      {
       "name": "main-display",
       "label": "Main Display",
-      "impact": "outage",
       "accepted_types": [
        "display"
       ],
@@ -5876,7 +5872,6 @@
      {
       "name": "main-display",
       "label": "Main Display",
-      "impact": "outage",
       "accepted_types": [
        "display"
       ],
@@ -5943,7 +5938,6 @@
      {
       "name": "main-display",
       "label": "Main Display",
-      "impact": "outage",
       "accepted_types": [
        "display"
       ],
@@ -6259,7 +6253,7 @@
    "label": "Warning",
    "color": "yellow",
    "rank": 20,
-   "health_effect": "degraded"
+   "health_effect": "none"
   },
   {
    "name": "average",
@@ -6535,6 +6529,35 @@
    "sample_key": "queue-saturation-days",
    "fire": "value \u003c= var[\"capacity-saturation-horizon-days\"]",
    "clear": "value \u003e var[\"capacity-saturation-horizon-days\"] + 1",
+   "severity": "warning",
+   "fire_event_type": "rule-fired",
+   "clear_event_type": "rule-cleared"
+  }
+ ],
+ "system_event_rules": [
+  {
+   "name": "component-outage",
+   "label": "Component outage",
+   "description": "A component is down, and its slot has fewer working components than it needs. A component in no slot always counts.",
+   "fire": "any(slots, .satisfying \u003c .quorum \u0026\u0026 any(.members, .alarm_effect == \"outage\")) || any(unslotted, .alarm_effect == \"outage\")",
+   "severity": "high",
+   "fire_event_type": "rule-fired",
+   "clear_event_type": "rule-cleared"
+  },
+  {
+   "name": "component-degraded",
+   "label": "Component degraded",
+   "description": "A component is degraded, and its slot has fewer healthy components than it needs. A component in no slot always counts.",
+   "fire": "any(slots, .healthy \u003c .quorum \u0026\u0026 any(.members, .alarm_effect == \"degraded\")) || any(unslotted, .alarm_effect == \"degraded\")",
+   "severity": "average",
+   "fire_event_type": "rule-fired",
+   "clear_event_type": "rule-cleared"
+  },
+  {
+   "name": "system-incomplete",
+   "label": "System incomplete",
+   "description": "A slot has fewer components in it than it needs.",
+   "fire": "any(slots, len(.members) \u003c .quorum)",
    "severity": "warning",
    "fire_event_type": "rule-fired",
    "clear_event_type": "rule-cleared"

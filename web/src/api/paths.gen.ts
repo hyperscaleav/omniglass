@@ -3540,6 +3540,24 @@ export interface paths {
       error: og.setSystemSlotRouteResponseError["data"];
     };
   };
+  "/systems/{name}/slots/{slot}/system-assignments/{child}": {
+    put: {
+      path: { "name": string; "slot": string; "child": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.assignSystemSlotChildResponseSuccess["data"];
+      error: og.assignSystemSlotChildResponseError["data"];
+    };
+    delete: {
+      path: { "name": string; "slot": string; "child": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.unassignSystemSlotChildResponseSuccess["data"];
+      error: og.unassignSystemSlotChildResponseError["data"];
+    };
+  };
   "/systems/{name}/slots/{slot}:override": {
     post: {
       path: { "name": string; "slot": string };

@@ -247,8 +247,8 @@ services:
 # rooms the marketing captures visit, each down a few times, each time for the
 # reason an alarm named. The headquarters boardroom (hq-mr86-1) lost its main
 # display twice; the room the credential capture fixes (hq-mr65-59) lost its
-# video bar once. Each health is the one that failure rolls up to live: these
-# rooms' slots carry the default degraded impact. Each instance is an endpoint
+# video bar once. Each health is the one that failure rolls up to live: the
+# alarm is High and the slot has no spare, so its system is down. Each instance is an endpoint
 # the component has (the boardroom display's snmp agent, the video bar's https
 # API), which the seed checks.
 health_history:
@@ -260,7 +260,7 @@ health_history:
       instance: snmp
       severity: high
       message: Reachability lost
-      health: degraded
+      health: outage
       days_ago: 23
       minutes: 47
     - system: hq-mr86-1
@@ -269,7 +269,7 @@ health_history:
       instance: snmp
       severity: high
       message: Reachability lost
-      health: degraded
+      health: outage
       days_ago: 9
       minutes: 18
     # The room the credential capture fixes is the headquarters' 59th mr65,
@@ -281,7 +281,7 @@ health_history:
       instance: https
       severity: high
       message: Reachability lost
-      health: degraded
+      health: outage
       days_ago: 16
       minutes: 25
       from_systems: 335

@@ -1,7 +1,7 @@
 ---
 title: "A parent's outage explains its dependents' alarms, along every kind of dependency"
 date: 2026-12-03
-status: Accepted
+status: "Accepted, amended (#3697)"
 summary: "A fourth dependency kind, signal, says a component's function depends on its upstream, with a role (media, audio, control) for wording; it holds nothing. An alarm whose upstream (any kind, transitively) is in outage is consequential: it names its root alarm (the nearest upstream in outage, a chain flattened to one root), stays its own row, and its notifications are written suppressed with a neutral reason, the root named at read time within the reader's scope, its clear only when its raise was. When the root clears, a consequence that cleared closes quietly, and one still failing once its rule's fire sustain has run since is promoted to a root and notifies. Health is severity plus a cause: each recorded transition carries own or impacted and the root it sits under, which is what #2607's availability reads."
 refs: [2895, 3099, 3100, 3101, 3102, 3108, 2607, 1648, 1652, 2875, 1318, 2927]
 ---
@@ -110,3 +110,7 @@ refs: [2895, 3099, 3100, 3101, 3102, 3108, 2607, 1648, 1652, 2875, 1318, 2927]
   is the declared discovery rules of #3087, so `dependency_proposal` keeps its three kinds until then.
 - **Rejected:** `function` or `service` as the kind's name (`signal` is AV's word for what flows);
   a role that changes behavior (one rule for every role keeps the correlation one function).
+- **Amended (2026-12-16, #3697):** a system's cause is read from its own alarms: `impacted` only when every alarm
+  holding it is a consequence of a root outside the system. A system alarm has an outside root only when
+  every component alarm behind it does, and otherwise names the earliest inside root. The health row
+  names the root of the earliest-opened holding alarm ([ADR-3331](/developer/architecture/decisions/adr-3331/)).

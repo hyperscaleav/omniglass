@@ -5,11 +5,10 @@ import type { HealthMemberBody } from "../api/api.gen";
 import { withBase } from "../lib/base";
 
 // OutsideSlotNotice (#2459): the members of a system that fill no slot, said
-// plainly with what that means for health and the way to change it. A member
-// outside every slot is tracked and its alarms show on the system, but it does
-// not count toward the system's health: health comes only from rules someone
-// declared (the slots and their impact today), never from an alarm merely
-// existing (ADR-2459). The action opens the system's Configure tab, where a slot
+// plainly with what that means for health and the way to change it. Nothing
+// covers for a component in no slot, so an alarm on it that means outage or
+// degraded counts against the system's health through the shipped rules (a
+// Warning does not). The action opens the system's Configure tab, where a slot
 // is declared and filled. placeHref is omitted for a caller who may not
 // configure the system.
 export default function OutsideSlotNotice(props: { members?: HealthMemberBody[]; placeHref?: string }): JSX.Element {
@@ -32,9 +31,8 @@ export default function OutsideSlotNotice(props: { members?: HealthMemberBody[];
         </span>
         <span class="text-muted">
           {outside().length === 1
-            ? "Its alarms show here, but it does not count toward this system's health until placed in a slot."
-            : "Their alarms show here, but they do not count toward this system's health until placed in a slot."}{" "}
-          A system's health comes only from rules someone declared: its slots, and what each slot says losing it costs.
+            ? "Nothing covers for it, so an alarm on it that means outage or degraded counts against this system's health."
+            : "Nothing covers for them, so an alarm on one that means outage or degraded counts against this system's health."}
           <Show when={alarmed() > 0}> {alarmed() === 1 ? (outside().length === 1 ? "It has" : "1 of them has") : `${alarmed()} of them have`} an open alarm now.</Show>
         </span>
         <Show when={props.placeHref}>

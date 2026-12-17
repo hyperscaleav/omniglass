@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -50,7 +52,7 @@ func TestSystemEventRuleAPI(t *testing.T) {
 	if err := gw.UpsertStandard(ctx, storage.Standard{Name: "ser-bare"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.SetSystemSlot(ctx, "", "standard", "ser-std", storage.SystemSlotSpec{Name: "projection", Quorum: 1}); err != nil {
+	if _, err := gw.SetSystemSlot(ctx, "", "standard", "ser-std", storage.SystemSlotSpec{Name: "projection", Quorum: new(1)}); err != nil {
 		t.Fatal(err)
 	}
 	std := "ser-std"
@@ -171,9 +173,53 @@ func TestSystemEventRuleAPI(t *testing.T) {
 	if err := json.Unmarshal(c.do(deployer, http.MethodGet, "/systems/ser-room-a/system-event-rules", nil, http.StatusOK), &eff); err != nil {
 		t.Fatal(err)
 	}
+	// The shipped system rules reach every system from the platform (#3656);
+	// this test is about the rule bound here.
+	own := eff.SystemEventRules[:0]
+	for _, r := range eff.SystemEventRules {
+		if strings.Join(r.BoundVia, ",") != "platform" {
+			own = append(own, r)
+		}
+	}
+	eff.SystemEventRules = own
 	if len(eff.SystemEventRules) != 1 || eff.SystemEventRules[0].Severity != "high" || eff.SystemEventRules[0].Fields["fire_sustain"].From != "system" ||
 		eff.SystemEventRules[0].Fields["severity"].From != "rule" || strings.Join(eff.SystemEventRules[0].BoundVia, ",") != "standard,system" {
 		t.Fatalf("ser-room-a's effective rules = %+v", eff)
+	}
+	// A field the platform's binding overrides says so, and the API's own
+	// contract names every level a field can come from.
+	c.do(ownerTok, http.MethodPatch, "/system-event-rules/builtin/component-outage/bindings/platform", map[string]any{"severity": "warning"}, http.StatusOK)
+	if err := json.Unmarshal(c.do(deployer, http.MethodGet, "/systems/ser-room-a/system-event-rules", nil, http.StatusOK), &eff); err != nil {
+		t.Fatal(err)
+	}
+	from := ""
+	for _, r := range eff.SystemEventRules {
+		if r.Rule == "component-outage" {
+			from = r.Fields["severity"].From
+		}
+	}
+	if from != "platform" {
+		t.Fatalf("component-outage's severity comes from %q, want the platform", from)
+	}
+	raw, err := os.ReadFile("../../api/openapi.json")
+	if err != nil {
+		t.Fatalf("read openapi.json (run make gen): %v", err)
+	}
+	var spec struct {
+		Components struct {
+			Schemas map[string]struct {
+				Properties map[string]struct {
+					Enum []any `json:"enum"`
+				} `json:"properties"`
+			} `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(raw, &spec); err != nil {
+		t.Fatalf("parse openapi.json: %v", err)
+	}
+	levels := spec.Components.Schemas["EffectiveFieldBody"].Properties["from"].Enum
+	if !slices.Contains(levels, any(from)) {
+		t.Errorf("the API says a field comes from one of %v, and a read answered %q", levels, from)
 	}
 	c.do(deployer, http.MethodGet, "/systems/ser-room-b/system-event-rules", nil, http.StatusNotFound)
 	c.do(viewer, http.MethodGet, "/standards/local/ser-std/system-event-rules", nil, http.StatusOK)
@@ -205,8 +251,8 @@ func TestSystemEventRuleAPI(t *testing.T) {
 		from audit_log`).Scan(&audited, &rules); err != nil {
 		t.Fatal(err)
 	}
-	if audited != 5 || rules != 2 {
-		t.Errorf("%d binding and %d rule audit rows, want 5 (two creates, one override, two deletes) and 2 (a create, a delete)", audited, rules)
+	if audited != 6 || rules != 2 {
+		t.Errorf("%d binding and %d rule audit rows, want 6 (two creates, two overrides, two deletes) and 2 (a create, a delete)", audited, rules)
 	}
 }
 
@@ -223,7 +269,7 @@ func TestASystemBindingCriteriaOverrideTakesTheMembersRead(t *testing.T) {
 	if err := f.gw.UpsertStandard(f.ctx, storage.Standard{Name: "blind-std"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "blind-std", storage.SystemSlotSpec{Name: "projection", Quorum: 1}); err != nil {
+	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "blind-std", storage.SystemSlotSpec{Name: "projection", Quorum: new(1)}); err != nil {
 		t.Fatal(err)
 	}
 	std := "blind-std"
@@ -239,7 +285,7 @@ func TestASystemBindingCriteriaOverrideTakesTheMembersRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	fire, fired := `slot.projection["power-state"] == "on"`, "rule-fired"
-	if _, err := f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "blind-rule", FireCriteria: &fire, FireEventType: &fired}, all); err != nil {
+	if _, err := f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "blind-rule", FireCriteria: &fire, FireEventType: &fired}, all); err != nil {
 		t.Fatal(err)
 	}
 	// Update over the room alone: its member is outside the caller's read.
@@ -268,7 +314,7 @@ func TestARuleCreatedBoundToAStandardIsOneWrite(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "atomic-std", storage.SystemSlotSpec{Name: "projection", Quorum: 1}); err != nil {
+	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "atomic-std", storage.SystemSlotSpec{Name: "projection", Quorum: new(1)}); err != nil {
 		t.Fatal(err)
 	}
 	rule := map[string]any{"name": "atomic-dark", "fire_criteria": map[string]any{"expr": `slot.projection["signal-state"] == "absent"`}, "fire_event_type": "rule-fired",

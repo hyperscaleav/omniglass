@@ -12,7 +12,7 @@ import (
 // These tests are the specification of AIP-134's mask rules, one test per rule,
 // written against the worked example the primitive was built for: a slot
 // declaration whose patchable fields are these.
-var slotPatchable = []string{"label", "quorum", "capacity", "position_labels", "impact", "alternate"}
+var slotPatchable = []string{"label", "quorum", "capacity", "position_labels", "accepted_types", "alternate"}
 
 // RULE: an absent mask is the implied mask of the populated fields. This is the
 // rule that keeps every route and every test that predates the mask valid, so
@@ -49,7 +49,7 @@ func TestTheImpliedMaskDoesNotAliasThePopulatedSet(t *testing.T) {
 // RULE: a present mask writes exactly the fields it names, and nothing else,
 // however populated the rest of the body is.
 func TestAPresentMaskWritesOnlyTheFieldsItNames(t *testing.T) {
-	populated := updatemask.Of("label", "quorum", "impact")
+	populated := updatemask.Of("label", "quorum", "accepted_types")
 	got, err := updatemask.Resolve([]string{"quorum"}, slotPatchable, populated)
 	if err != nil {
 		t.Fatalf("resolve an explicit mask: %v", err)

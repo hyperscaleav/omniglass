@@ -95,7 +95,9 @@ func TestRuleCatalogsSplitByTierCarryEveryRow(t *testing.T) {
 	count("the alarm it raised", `select count(*) from alarm a join component_event_rule r on r.id = a.raised_by_rule_id where a.dedup_key = 'tier-comp'`, 1)
 	count("the system rule's read", `select count(*) from system_event_rule_read x join system_event_rule r on r.id = x.rule_id where r.name = 'tier-sys-rule'`, 1)
 	count("its streak", `select count(*) from system_event_rule_state s join system_event_rule r on r.id = s.rule_id where r.name = 'tier-sys-rule'`, 1)
-	count("the system's due mark", `select count(*) from system_event_rule_due d join system s on s.id = d.system_id where s.name = 'tier-room'`, 1)
+	// Its own mark, and the one the move to health from alarms gives every
+	// system (#3697).
+	count("the system's due marks", `select count(*) from system_event_rule_due d join system s on s.id = d.system_id where s.name = 'tier-room'`, 2)
 	count("the system alarm it raised", `select count(*) from alarm a join system_event_rule r on r.id = a.system_event_rule_id where a.dedup_key = 'tier-sys'`, 1)
 
 	// The binding tables: a rule binds to exactly one point of its tier,

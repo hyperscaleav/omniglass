@@ -112,9 +112,9 @@ func checkHealthHistory(m *Manifest) []Problem {
 			add(s.Line, "the stretch on %q names no component, rule, severity or message", s.System.Name)
 		}
 		switch s.Health {
-		case "degraded", "outage", "incomplete":
+		case "degraded", "outage":
 		default:
-			add(s.Line, "the stretch on %q has health %q, not degraded, outage or incomplete", s.System.Name, s.Health)
+			add(s.Line, "the stretch on %q has health %q, not degraded or outage", s.System.Name, s.Health)
 		}
 		if s.DaysAgo < 1 || s.DaysAgo >= h.Days {
 			add(s.Line, "the stretch on %q is days_ago %d, not inside the %d-day window", s.System.Name, s.DaysAgo, h.Days)

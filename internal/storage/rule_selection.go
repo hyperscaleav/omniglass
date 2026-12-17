@@ -323,7 +323,7 @@ func (p *PG) rebind(ctx context.Context, tx pgx.Tx, actorID string, r EventRule,
 // no longer evaluates (with its clear event and the alarm it resolves) and
 // drops its streak there, under the series lock.
 func (p *PG) releaseRuleInstance(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, comp Component, instance string) error {
-	if err := lockAdvisory(ctx, tx, ruleSeriesLockKey(r.ID, comp.ID, instance)); err != nil {
+	if err := lockRuleSeries(ctx, tx, r.ID, comp.ID, instance); err != nil {
 		return err
 	}
 	if err := p.endFiring(ctx, tx, actorID, r, &comp, instance, transitionSample{}, clearCause{}); err != nil {
@@ -335,7 +335,7 @@ func (p *PG) releaseRuleInstance(ctx context.Context, tx pgx.Tx, actorID string,
 // dropRuleStreak drops a rule's streak on one component and instance, under
 // the series lock.
 func dropRuleStreak(ctx context.Context, tx pgx.Tx, r EventRule, componentID, instance string) error {
-	if err := lockAdvisory(ctx, tx, ruleSeriesLockKey(r.ID, componentID, instance)); err != nil {
+	if err := lockRuleSeries(ctx, tx, r.ID, componentID, instance); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `delete from component_event_rule_state where rule_id = $1::uuid and component_id = $2::uuid and instance = $3`,

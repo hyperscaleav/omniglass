@@ -1,6 +1,6 @@
 # Read a component at a glance (#3069): a driver stars the values worth seeing
 # first, and a value is At a glance when the driver that read it stars its key.
-# A component's Overview opens on them below Why, each as its Telemetry row;
+# A component's Overview opens on them below Alarms, each as its Telemetry row;
 # the same keys open the Timeline's Properties and Metrics lanes. A system's
 # Overview leads with its own (the meeting platform's ucc-rooms driver stars
 # the room status and call state it fans out to the room), then its members'
@@ -14,7 +14,7 @@ ready:
   wait: { selector: '[data-testid=at-a-glance] [data-testid^=key-row-]', timeout: 120000 }
 steps:
   - goto: /components/hq-huddle-room-1-conf-bar-1?range=1h
-    caption: The Huddle 1 video bar. Its Overview opens At a glance, below Why.
+    caption: The Huddle 1 video bar. Its Overview opens At a glance, below Alarms.
   - wait: { selector: '[data-testid=at-a-glance] [data-testid=key-row-call-state]' }
     caption: The values its driver stars, in the driver's order, each its Telemetry row with when it was last observed and its trend.
     hold: 2500

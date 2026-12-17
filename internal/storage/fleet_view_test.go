@@ -76,8 +76,8 @@ func newFleetFixture(t *testing.T) *fleetFixture {
 		}
 	}
 	if _, err := gw.SetSystemSlot(ctx, "", "standard", "fleet-huddle", storage.SystemSlotSpec{
-		Name: "table-mic", Label: "Table microphone", Quorum: 1,
-		AcceptedTypes: []string{"video-bar"}, Impact: "degraded",
+		Name: "table-mic", Label: "Table microphone", Quorum: new(1),
+		AcceptedTypes: []string{"video-bar"},
 	}); err != nil {
 		t.Fatalf("declare slot: %v", err)
 	}

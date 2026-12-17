@@ -1,44 +1,31 @@
 import { test, expect, type Page, type Request } from "@playwright/test";
 
-// The system page holds still when an alarm opens (#2568): the Why slot is sized
-// by layout, so the Components section and the map keep their y and height
-// whether the system is quiet or carries one, two or three alarms. Measured in a
-// real browser, since jsdom has no layout. The alarm count is set by trimming the
-// system's own health read (the same real console, only the count varies), so
-// the check does not depend on the lab's fault timing. Skips without the e2e
-// login (make test-e2e); fails on a lab with no system carrying two open alarms
-// (the default lab's training scene has one).
+// The system page's Alarms box fits what it holds (ADR-3203, reversing #2568):
+// nothing while nothing is alarming, every alarm in full up to three, a scroll
+// past that. Measured in a real browser, since jsdom has no layout. The alarm
+// count is set on the system's own health read (the same real console, only the
+// count varies), so the check does not depend on the lab's fault timing. Skips
+// without the e2e login (make test-e2e); fails on a lab with no system carrying
+// two open alarms (the default lab's training scene has one).
 const USER = process.env.OG_E2E_USER;
 const PASSWORD = process.env.OG_E2E_PASSWORD;
 
 type Json = Record<string, unknown>;
 
-// trimAlarms keeps the first n distinct alarms (in document order) in every
-// alarms array of a system health read, so the page shows exactly n.
-function trimAlarms(body: Json, n: number): Json {
+// setAlarms makes a system health read carry exactly n distinct alarms: the
+// first n of its own in document order, and past those, copies of its first
+// list's first alarm under new ids, beside it.
+function setAlarms(body: Json, n: number): Json {
   const keep = new Set<string>();
-  const collect = (o: unknown): void => {
-    if (Array.isArray(o)) o.forEach(collect);
-    else if (o && typeof o === "object") {
-      for (const [k, v] of Object.entries(o as Json)) {
-        if (k === "alarms" && Array.isArray(v)) {
-          for (const a of v) if (keep.size < n) keep.add(String((a as Json).id));
-        } else collect(v);
-      }
-    }
-  };
-  collect(body);
-  const prune = (o: unknown): void => {
-    if (Array.isArray(o)) o.forEach(prune);
-    else if (o && typeof o === "object") {
-      const rec = o as Json;
-      for (const [k, v] of Object.entries(rec)) {
-        if (k === "alarms" && Array.isArray(v)) rec[k] = v.filter((a) => keep.has(String((a as Json).id)));
-        prune(rec[k]);
-      }
-    }
-  };
-  prune(body);
+  const lists: Json[][] = [];
+  JSON.stringify(body, (k, v) => {
+    if (k === "alarms" && Array.isArray(v)) lists.push(v as Json[]);
+    return v;
+  });
+  for (const list of lists) for (const a of list) if (keep.size < n) keep.add(String(a.id));
+  for (const list of lists) list.splice(0, list.length, ...list.filter((a) => keep.has(String(a.id))));
+  const first = lists.find((l) => l.length > 0);
+  for (let i = keep.size; first && i < n; i++) first.push({ ...first[0], id: `copy-${i}` });
   return body;
 }
 
@@ -65,13 +52,13 @@ function trackApi(page: Page) {
 async function measure(page: Page, path: string, n: number) {
   await page.route(/\/api\/v1\/systems\/[^/?]+\/health(\?.*)?$/, async (route) => {
     const res = await route.fetch();
-    await route.fulfill({ response: res, json: trimAlarms(await res.json(), n) });
+    await route.fulfill({ response: res, json: setAlarms(await res.json(), n) });
   });
   const api = trackApi(page);
   await page.goto(path);
   await expect(page.getByTestId("overview-tab")).toBeVisible();
-  if (n > 0) await expect(page.getByTestId("alarm-strip")).toBeVisible();
-  else await expect(page.getByTestId("alarm-strip-clear")).toBeVisible();
+  if (n > 0) await expect(page.getByTestId("alarms-box")).toBeVisible();
+  else await expect(page.getByTestId("alarms-box")).toHaveCount(0);
   // Settled is a condition, not a delay: no API read in flight, none finished
   // while measuring, and the layout unchanged for a run of consecutive frames.
   // A read that lands, or a shift that lands late (the alarm opening, the map
@@ -92,14 +79,18 @@ async function measure(page: Page, path: string, n: number) {
 async function stillLayout(page: Page) {
   return page.evaluate(
     () =>
-      new Promise<{ components: number | null; map: number | null; mapHeight: number | null; why: number | null; scrollWidth: number; vw: number }>((resolve) => {
-        const top = (el: Element | null) => (el ? Math.round(el.getBoundingClientRect().top + scrollY) : null);
-        const h = (el: Element | null) => (el ? Math.round(el.getBoundingClientRect().height) : null);
+      new Promise<{ box: number; listHeight: number; listContent: number; rows: number; scrollWidth: number; vw: number }>((resolve) => {
         const sample = () => {
-          const components = [...document.querySelectorAll("h2, h3, span, div")].find((e) => e.children.length === 0 && e.textContent?.trim() === "Components");
-          const map = document.querySelector('[data-testid="system-map"]');
-          const why = document.querySelector('[data-testid="alarm-strip"], [data-testid="alarm-strip-clear"]');
-          return { components: top(components ?? null), map: top(map), mapHeight: h(map), why: h(why), scrollWidth: document.documentElement.scrollWidth, vw: innerWidth };
+          const box = document.querySelector('[data-testid="alarms-box"]');
+          const list = document.querySelector('[data-testid="alarms-box-list"]');
+          return {
+            box: Math.round(box?.getBoundingClientRect().height ?? 0),
+            listHeight: list?.clientHeight ?? 0,
+            listContent: list?.scrollHeight ?? 0,
+            rows: document.querySelectorAll('[data-testid="alarms-box-row"]').length,
+            scrollWidth: document.documentElement.scrollWidth,
+            vw: innerWidth,
+          };
         };
         let prev = JSON.stringify(sample());
         let still = 0;
@@ -119,7 +110,7 @@ for (const [label, viewport] of [["desktop", { width: 1320, height: 860 }], ["ph
   test.describe(`the system page, ${label}`, () => {
     test.skip(!USER || !PASSWORD, "set OG_E2E_USER/OG_E2E_PASSWORD (run via `make test-e2e`)");
 
-    test("the Components section and the map keep their place as alarms open @simulator", async ({ page }) => {
+    test("the Alarms box fits its alarms, and scrolls past three @simulator", async ({ page }) => {
       // The training scene's faults open their alarms only after their sustain,
       // about half a minute into the lab's life (#3050), so the wait for two open
       // alarms below (up to 90 s) must fit in the test's own budget, which the
@@ -161,15 +152,20 @@ for (const [label, viewport] of [["desktop", { width: 1320, height: 860 }], ["ph
 
       const quiet = await measure(page, path, 0);
       const one = await measure(page, path, 1);
-      const two = await measure(page, path, 2);
+      const three = await measure(page, path, 3);
+      const six = await measure(page, path, 6);
 
-      for (const s of [quiet, one, two]) {
-        expect(s.scrollWidth).toBe(s.vw);
-        expect(s.components).toBe(quiet.components);
-        expect(s.map).toBe(quiet.map);
-        expect(s.mapHeight).toBe(quiet.mapHeight);
-        expect(s.why).toBe(quiet.why);
-      }
+      for (const s of [quiet, one, three, six]) expect(s.scrollWidth).toBe(s.vw);
+      expect([quiet.rows, one.rows, three.rows, six.rows]).toEqual([0, 1, 3, 6]);
+      // No box, and no room held, for alarms that are not there.
+      expect(quiet.box).toBe(0);
+      expect(one.box).toBeLessThan(three.box);
+      // Up to three, nothing is hidden.
+      expect(one.listContent).toBe(one.listHeight);
+      expect(three.listContent).toBe(three.listHeight);
+      // Past three the list scrolls, and takes about the room three do.
+      expect(six.listContent).toBeGreaterThan(six.listHeight);
+      expect(six.box).toBeLessThanOrEqual(three.box * 1.5);
     });
   });
 }

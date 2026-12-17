@@ -381,7 +381,7 @@ describe("the leaf's dispatch facts (#786)", () => {
 
   it("renders the active alarms with severity, message and ack state, and never the cleared history", async () => {
     await mount();
-    const card = screen.getByTestId("leaf-alarms");
+    const card = screen.getByTestId("alarms-box");
     expect(within(card).getByText("No route to host")).toBeTruthy();
     expect(within(card).getByText(/unacknowledged/)).toBeTruthy();
     expect(within(card).queryByText("Cleared last week")).toBeNull();
@@ -395,11 +395,11 @@ describe("the leaf's dispatch facts (#786)", () => {
     ["high", "High", true],
     ["disaster", "Disaster", true],
     ["average", "Average", false],
-  ])("tones the Why strip by the outage flag of %s", async (severity, label, outage) => {
+  ])("tones the Alarms box by the outage flag of %s", async (severity, label, outage) => {
     await mount(undefined, undefined, undefined, undefined, [
       { id: "al-x", component: "videobar-1", component_id: uuidFor("cf-c-bar"), severity, message: "Something", raised_at: iso(60), active: true, acknowledged: false },
     ]);
-    const card = screen.getByTestId("leaf-alarms");
+    const card = screen.getByTestId("alarms-box");
     expect(card.classList.contains("border-error/40")).toBe(outage);
     expect(card.classList.contains("border-warning/40")).toBe(!outage);
     expect(within(card).getByText(label)).toBeTruthy();
@@ -696,54 +696,55 @@ describe("the miss face (#800)", () => {
 // panel on Configure only, a caller holding alarm:acknowledge without
 // component:update had no way left to acknowledge (#872 review). Why carries
 // it, on its own permission.
-describe("acknowledging from Why (#872)", () => {
+describe("acknowledging from the Alarms box (#872)", () => {
   const ackOnly: Me = { user: { id: "u-ack", kind: "person" }, person: { username: "ack" }, permissions: ["component:read", "system:read", "location:read", "alarm:read", "alarm:acknowledge"], grants: [] };
 
   it("offers Acknowledge on an unacknowledged alarm to a caller holding only the acknowledge permission", async () => {
     acked.length = 0;
     await mount(undefined, undefined, bar, ackOnly);
-    const why = screen.getByTestId("leaf-alarms");
-    fireEvent.click(within(why).getByRole("button", { name: "Acknowledge" }));
+    const box = screen.getByTestId("alarms-box");
+    fireEvent.click(within(box).getByRole("button", { name: "Acknowledge" }));
     await waitFor(() => expect(acked).toEqual([`${uuidFor("cf-c-bar")}:al-1`]));
   });
 
   // A zero-basis message never wraps onto its own line, so a long word
   // overflowed into the "by rule" label beside it. It needs a real basis.
-  it("gives the Why message a flex basis so it wraps instead of overflowing its neighbours", async () => {
+  it("gives an alarm's message a flex basis so it wraps instead of overflowing its neighbours", async () => {
     await mount(undefined, undefined, bar, ackOnly);
-    const msg = screen.getByTestId("leaf-alarms").querySelector("[data-testid=alarm-message]") as HTMLElement;
+    const msg = screen.getByTestId("alarms-box").querySelector("[data-testid=alarm-message]") as HTMLElement;
     expect(msg.className).toContain("basis-48");
     expect(msg.className).toContain("break-words");
   });
 
-  // #2115: Acknowledge, Snooze and the timeline toggle are one non-wrapping
-  // group on one center line, not three flex items on a baseline row.
+  // #2115: Acknowledge, Snooze and the timeline toggle are one group on one
+  // center line, not three flex items on a baseline row. It wraps inside itself
+  // only where the row is narrower than the group (#2568).
   it("renders Acknowledge, Snooze and the timeline toggle in one center-aligned group", async () => {
     const withSnooze: Me = { ...ackOnly, permissions: [...ackOnly.permissions, "alarm:snooze"] };
     await mount(undefined, undefined, bar, withSnooze);
-    const groups = screen.getByTestId("leaf-alarms").querySelectorAll("[data-alarm-actions]");
+    const groups = screen.getByTestId("alarms-box").querySelectorAll("[data-alarm-actions]");
     expect(groups).toHaveLength(1);
     const group = groups[0] as HTMLElement;
     expect(group.className).toContain("items-center");
-    expect(group.className).toContain("flex-nowrap");
+    expect(group.className).toContain("max-w-full");
     expect(within(group).getByRole("button", { name: "Acknowledge" })).toBeTruthy();
     expect(within(group).getByRole("button", { name: /^Snooze/ })).toBeTruthy();
     expect(within(group).getByRole("button", { name: /^Timeline of/ })).toBeTruthy();
     // Nothing of the three sits outside the group on the row.
-    expect(screen.getByTestId("leaf-alarms").querySelectorAll("button.btn-xs")).toHaveLength(group.querySelectorAll("button.btn-xs").length);
+    expect(screen.getByTestId("alarms-box").querySelectorAll("button.btn-xs")).toHaveLength(group.querySelectorAll("button.btn-xs").length);
   });
 
   it("offers nothing to a caller without the acknowledge permission", async () => {
     const readOnly: Me = { ...ackOnly, permissions: ["component:read", "system:read", "location:read"] };
     await mount(undefined, undefined, bar, readOnly);
-    expect(within(screen.getByTestId("leaf-alarms")).queryByRole("button", { name: "Acknowledge" })).toBeNull();
+    expect(within(screen.getByTestId("alarms-box")).queryByRole("button", { name: "Acknowledge" })).toBeNull();
   });
 });
 
 // Two alarms on one component each carry a Snooze control (#1404): a screen
 // reader's list of buttons, and a script's locator, must tell them apart by the
 // alarm each acts on, not by a bare "Snooze" twice over.
-describe("snoozing from Why (#1404)", () => {
+describe("snoozing from the Alarms box (#1404)", () => {
   const twoAlarms = [
     { id: "al-1", component: "videobar-1", component_id: uuidFor("cf-c-bar"), severity: "high", message: "No route to host", raised_at: iso(9600), active: true, acknowledged: false },
     { id: "al-2", component: "videobar-1", component_id: uuidFor("cf-c-bar"), severity: "high", message: "Touch input lost", raised_at: iso(600), active: true, acknowledged: false },
@@ -751,18 +752,18 @@ describe("snoozing from Why (#1404)", () => {
 
   it("names each alarm's Snooze button for the alarm, so two are never both plainly Snooze", async () => {
     await mount(undefined, undefined, bar, me, twoAlarms);
-    const why = screen.getByTestId("leaf-alarms");
-    const names = within(why).getAllByRole("button", { name: /^Snooze/ }).map((b) => b.getAttribute("aria-label")).sort();
+    const box = screen.getByTestId("alarms-box");
+    const names = within(box).getAllByRole("button", { name: /^Snooze/ }).map((b) => b.getAttribute("aria-label")).sort();
     expect(names).toEqual(["Snooze No route to host", "Snooze Touch input lost"]);
-    expect(within(why).getByRole("button", { name: "Snooze Touch input lost" })).toBeTruthy();
+    expect(within(box).getByRole("button", { name: "Snooze Touch input lost" })).toBeTruthy();
   });
 
   it("names a snoozed alarm's Unsnooze button for the alarm too", async () => {
     const snoozed = twoAlarms.map((a, i) => (i === 1 ? { ...a, snoozed_until: agoMs(-3600_000) } : a));
     await mount(undefined, undefined, bar, me, snoozed);
-    const why = screen.getByTestId("leaf-alarms");
-    expect(within(why).getByRole("button", { name: "Unsnooze Touch input lost" })).toBeTruthy();
-    expect(within(why).getByRole("button", { name: "Snooze No route to host" })).toBeTruthy();
+    const box = screen.getByTestId("alarms-box");
+    expect(within(box).getByRole("button", { name: "Unsnooze Touch input lost" })).toBeTruthy();
+    expect(within(box).getByRole("button", { name: "Snooze No route to host" })).toBeTruthy();
   });
 });
 
@@ -823,7 +824,7 @@ describe("the component leaf refreshes (#934)", () => {
     expect(input?.nextElementSibling?.textContent).toBe("hdmi1");
 
     expect(screen.getByTestId("collection-ssh").textContent).toBe("collecting");
-    expect(screen.getByTestId("leaf-alarms").textContent).toContain("Reachability lost");
+    expect(screen.getByTestId("alarms-box").textContent).toContain("Reachability lost");
     // The health is the component's own, off its alarms read.
     expect(screen.getByTestId("leaf-header").textContent).toContain("degraded");
     const gets = server.calls.slice(atMount).filter((c) => c.method === "GET").map((c) => c.path);
@@ -856,7 +857,7 @@ describe("the component leaf refreshes (#934)", () => {
       expect(paths.filter((x) => x.startsWith("/components/") && x.endsWith(p)).length).toBeLessThanOrEqual(1);
     }
     expect(paths.some((x) => x.includes("videobar-1"))).toBe(false);
-    expect(screen.getByTestId("leaf-alarms").textContent).toContain("No route to host");
+    expect(screen.getByTestId("alarms-box").textContent).toContain("No route to host");
   });
 
   it("holds the poll while the tab is hidden", async () => {

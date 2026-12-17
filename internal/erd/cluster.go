@@ -10,7 +10,7 @@ var Subsystems = []Cluster{
 		"users", "person", "machine", "user_grant", "user_group",
 		"user_group_member", "user_group_idp_mapping", "impersonation_session",
 		"role", "system_slot", "system_slot_assignment",
-		"system_slot_type", "system_slot_product",
+		"system_slot_type", "system_slot_product", "system_slot_standard",
 		"slot_choice", "choice_alternate",
 		// A system's own value of a slot declaration over its standard's
 		// (#3206): the expected input this room's slot shows.
@@ -35,7 +35,10 @@ var Subsystems = []Cluster{
 		"property_type", "metric_type", "metric", "metric_series", "metric_declared", "metric_trend", "metric_trend_dirty", "metric_trend_mark", "metric_block", "metric_block_mark", "property",
 		// The property time-in-state rollup (#3169), the trend tier's twin.
 		"property_state_trend", "property_state_trend_dirty", "property_state_trend_end", "property_state_trend_mark",
-		"event_type", "event", "log_line", "alarm", "alarm_snooze", "severity_level", "component_event_rule", "component_event_rule_state", "component_event_rule_live", "component_event_due", "evaluation_partition_pass", "health_recompute_due",
+		"event_type", "event", "log_line", "alarm", "alarm_snooze", "severity_level", "component_event_rule", "component_event_rule_state", "component_event_rule_live", "component_event_due", "evaluation_partition_pass", "health_recompute_due", "alarm_root_recheck_due",
+		// The switch to health from alarms alone (#3656): one row, kept only on
+		// an install upgraded from health worked out from slots.
+		"system_health_switch",
 		"component_event_rule_firing", "component_event_rule_binding", "component_event_rule_variable_read", "rule_reconcile_mark", "calc_fold_dirty",
 		// Calc rules by tier (#3256): each catalog with its inputs, pending
 		// marks, state, kept fold hours, bindings and variable reads.
@@ -46,7 +49,7 @@ var Subsystems = []Cluster{
 		// A system event rule over a standard's slots (#3200, #3224): the rule, the keys it
 		// reads, each binding's pending streak, the systems due an
 		// evaluation, and the slots and members a system alarm names.
-		"system_event_rule", "system_event_rule_read", "system_event_rule_state", "system_event_rule_due", "system_event_rule_binding", "system_event_rule_firing", "system_event_rule_variable_read", "alarm_slot",
+		"system_event_rule", "system_event_rule_read", "system_event_rule_state", "system_event_rule_due", "system_event_rule_change", "system_event_rule_binding", "system_event_rule_firing", "system_event_rule_variable_read", "alarm_slot",
 		"command_type", "command",
 		// The outbound notification lane (#618): what a message says.
 		"notification_type", "notification_target", "action_rule", "action_rule_target", "action_rule_opt_out", "notification",

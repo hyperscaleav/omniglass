@@ -147,7 +147,7 @@ func TestRefusedDeleteCountsWhatTheCallerCannotSee(t *testing.T) {
 		t.Fatalf("decode system: %v", err)
 	}
 	all := scope.Set{All: true}
-	if _, err := gw.SetSystemSlot(ctx, "", "system", "secret-room", storage.SystemSlotSpec{Name: "mic", Label: "Mic", Quorum: 1, Impact: "degraded"}); err != nil {
+	if _, err := gw.SetSystemSlot(ctx, "", "system", "secret-room", storage.SystemSlotSpec{Name: "mic", Label: "Mic", Quorum: new(1)}); err != nil {
 		t.Fatalf("declare slot: %v", err)
 	}
 	if err := gw.AssignSlot(ctx, "", "secret-room", "mic", "dsp", all, all, all, all); err != nil {

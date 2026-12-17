@@ -1,7 +1,8 @@
 # The official severity levels (#917, ADR-0050): named, labelled, colored,
 # and ranked for comparison, spaced so an operator inserts a level between
 # two without renumbering. health_effect declares what an open alarm at the
-# level does to its own component: none, degraded or outage (#2558). Authoritative: the boot
+# level does to the health of what it is on: none, degraded or outage (#2558). A
+# Warning shows and moves no health (#3697). Authoritative: the boot
 # seed upserts these on every start, and an operator's own levels are left
 # alone.
 levels:
@@ -14,7 +15,7 @@ levels:
     label: Warning
     color: yellow
     rank: 20
-    health_effect: degraded
+    health_effect: none
   - name: average
     label: Average
     color: orange

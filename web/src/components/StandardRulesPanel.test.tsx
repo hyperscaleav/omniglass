@@ -40,13 +40,13 @@ function previewOf(preview: Record<string, unknown>, name: string) {
   return { owners_judged: 1, owners_total: 1, owner_cap: 200, truncated: false, owners: [{ owner: "hq.boardroom", owner_id: "s1", fills: [], ...((preview[name] as object) ?? {}) }] };
 }
 
-async function mount(opts: { me?: Me; editing?: boolean; official?: boolean; actions?: string[]; preview?: Record<string, unknown> } = {}) {
+async function mount(opts: { me?: Me; editing?: boolean; official?: boolean; actions?: string[]; rules?: StandardRule[]; preview?: Record<string, unknown> } = {}) {
   // The read's actions are the server's answer to what the caller may do here.
   const actions = opts.actions ?? ["bind"];
   const server = serve({
     "/auth/me": opts.me ?? owner,
     "/severity-levels": { severity_levels: SEEDED_LEVELS },
-    [`/views/standards/${STD.namespace}/{id}/system-event-rules`]: { system_event_rules: rules, actions },
+    [`/views/standards/${STD.namespace}/{id}/system-event-rules`]: { system_event_rules: opts.rules ?? rules, actions },
     [`/views/standards/${STD.namespace}/{id}/system-calc-rules`]: { calc_rules: [], actions },
     "/system-event-rules": { system_event_rules: rules },
     "/system-calc-rules": { calc_rules: [] },
@@ -103,7 +103,7 @@ describe("a standard's rules (#3211)", () => {
     expect(within(a).queryByTestId("rule-via")).toBeNull();
     expect(screen.getByTestId("rule-via-shared")).toHaveTextContent("Each bound here.");
     const b = row("routing-mismatch");
-    expect(within(b).getByText("disabled")).toBeInTheDocument();
+    expect(within(b).getByText("disabled here")).toBeInTheDocument();
     expect(within(b).getByRole("alert")).toHaveTextContent("slot switcher is not declared");
   });
 
@@ -159,6 +159,15 @@ describe("a standard's rules (#3211)", () => {
     expect(bindings[0]).toHaveTextContent("would fire");
     expect(bindings[1]).toHaveTextContent("not applicable: slot source has no member");
     expect(within(out).getByText(/slot switcher is not declared/)).toBeInTheDocument();
+  });
+
+  it("names the child system a slot holds in the preview, as it names a component", async () => {
+    const preview = { "no-picture": { bound: true, fills: [{ applies: true, would: "fire", slots: [{ slot: "halves", system: "half-a", system_id: uuidFor("half-a") }] }] } };
+    await mount({ preview });
+    await pickInPicker(screen.getByLabelText("Preview against system"), "Boardroom");
+    const fill = (await within(await screen.findByTestId("rule-preview")).findAllByTestId("rule-fill"))[0];
+    expect(fill).toHaveTextContent("halves: half-a");
+    expect(fill).not.toHaveTextContent("no member in reach");
   });
 
   it("only offers the systems built to this standard", async () => {
@@ -250,5 +259,79 @@ describe("a standard's rules (#3211)", () => {
     await mount({ editing: true, official: true });
     expect(screen.queryByRole("button", { name: /Edit no-picture/ })).toBeNull();
     expect(screen.getByText("official rules, read-only")).toBeInTheDocument();
+  });
+});
+
+// The rules that decide the health of every system built to the standard
+// (#3697): the shipped ones, bound to every system, and the standard's own.
+// Changing one is the same override every rule takes.
+describe("a standard's health rules (#3697)", () => {
+  const shipped = (over: Partial<StandardRule>): StandardRule => rule({
+    name: "component-outage", rule: "component-outage", rule_namespace: "builtin", official: true, label: "Component outage", severity: "high",
+    description: "A component with a High or Disaster alarm leaves its slot with too few working components.",
+    fire_criteria: { expr: "any(slots, .satisfying < .quorum && any(.members, .alarm_effect == \"outage\")) || any(unslotted, .alarm_effect == \"outage\")" }, reads: [], bound_via: ["platform"], here_binding_id: undefined, ...over,
+  });
+  const down = shipped({});
+  const degraded = shipped({ name: "component-degraded", rule: "component-degraded", label: "Component degraded", severity: "average", description: "A component with an Average alarm leaves its slot with too few healthy components." });
+  const incomplete = shipped({ name: "system-incomplete", rule: "system-incomplete", label: "System incomplete", severity: "warning", description: "A slot has fewer components than it needs." });
+  const note = rule({ name: "source-changed", rule: "source-changed", label: "Source changed", severity: undefined, fields: {} });
+  const health = () => screen.getByRole("list", { name: "Health rules" });
+
+  it("lists the shipped rules and the standard's own together: name, severity, what it checks, where it is bound", async () => {
+    await mount({ rules: [down, degraded, rules[0]] });
+    expect(screen.getByText("Health rules (3)")).toBeInTheDocument();
+    const a = within(health()).getByTestId("effective-rule-component-outage");
+    expect(a).toHaveTextContent("Component outage");
+    expect(a).toHaveTextContent("High");
+    expect(a).toHaveTextContent("A component with a High or Disaster alarm leaves its slot with too few working components.");
+    expect(within(a).getByTestId("rule-via")).toHaveTextContent("bound to every system");
+    expect(within(within(health()).getByTestId("effective-rule-no-picture")).getByTestId("rule-via")).toHaveTextContent("bound here");
+  });
+
+  it("lists the Warning rule with the other rules, since a Warning moves no health, and still shows it is in force", async () => {
+    await mount({ rules: [down, degraded, incomplete] });
+    expect(screen.getByText("Health rules (2)")).toBeInTheDocument();
+    expect(within(health()).queryByTestId("effective-rule-system-incomplete")).toBeNull();
+    const other = screen.getByRole("list", { name: "Other event rules" });
+    const w = within(other).getByTestId("effective-rule-system-incomplete");
+    expect(w).toHaveTextContent("System incomplete");
+    expect(screen.getByTestId("rule-via-shared")).toHaveTextContent("bound to every system");
+  });
+
+  it("keeps a rule whose severity moves no health out of the health list", async () => {
+    await mount({ rules: [down, note, { ...note, name: "minor", rule: "minor", severity: "info" }] });
+    expect(screen.getByText("Health rules (1)")).toBeInTheDocument();
+    expect(within(health()).queryByTestId("effective-rule-source-changed")).toBeNull();
+    const other = screen.getByRole("list", { name: "Other event rules" });
+    expect(within(other).getByTestId("effective-rule-source-changed")).toBeInTheDocument();
+    expect(within(other).getByTestId("effective-rule-minor")).toBeInTheDocument();
+  });
+
+  it("draws no second list when every rule moves health", async () => {
+    await mount({ rules: [down] });
+    expect(screen.queryByText(/Other event rules/)).toBeNull();
+  });
+
+  it("says a rule this standard disabled, and one it overrides", async () => {
+    const at = { from: "standard" as const, binding_id: SB1 };
+    await mount({ rules: [
+      shipped({ enabled: false, fields: { enabled: at }, bound_via: ["platform", "standard"], here_binding_id: SB1 }),
+      { ...degraded, severity: "high", fields: { severity: at }, bound_via: ["platform", "standard"], here_binding_id: SB1 },
+    ] });
+    const off = screen.getByTestId("effective-rule-component-outage");
+    expect(within(off).getByText("disabled here")).toBeInTheDocument();
+    expect(within(off).queryByText(/overridden here/)).toBeNull();
+    const over = screen.getByTestId("effective-rule-component-degraded");
+    expect(within(over).getByText("1 overridden here")).toBeInTheDocument();
+  });
+
+  it("turns a shipped rule off for this standard by binding it here, the override every rule takes", async () => {
+    const server = await mount({ rules: [down] });
+    server.set("POST /system-event-rules/{namespace}/{name}/bindings", {});
+    open("component-outage");
+    fireEvent.click(await screen.findByRole("button", { name: "Disable component-outage here" }));
+    const path = "/system-event-rules/builtin/component-outage/bindings";
+    await waitFor(() => expect(server.callsTo("POST", path)).toHaveLength(1));
+    expect(server.callsTo("POST", path)[0].body).toEqual({ standard: uuidFor("std"), enabled: false });
   });
 });

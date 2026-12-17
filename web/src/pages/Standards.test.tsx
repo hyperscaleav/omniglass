@@ -32,7 +32,7 @@ const catalog: PropertyRow[] = [
 // The slots the custom standard declares (SlotEditor keys the query on the
 // standard's uuid, which is what the page passes it), plus the component_type
 // and product catalogs its typed-slot pickers read (#626).
-const slots: DeclaredSlot[] = [{ name: "table-mic", label: "Table microphone", quorum: 2, accepted_types: ["video-bar"], pinned_products: [], position_labels: [], impact: "degraded" }];
+const slots: DeclaredSlot[] = [{ name: "table-mic", label: "Table microphone", quorum: 2, accepted_types: ["video-bar"], pinned_products: [], holds: "components", accepted_standards: [], position_labels: [] }];
 const componentTypes: ComponentType[] = [{ id: uuidFor("ct-video-bar"), name: "video-bar", label: "Video Bar", namespace: "builtin", official: true, forked: false, default_tags: [] }];
 const products: Product[] = [{ id: uuidFor("prod-cisco-room-bar"), name: "cisco-room-bar", label: "Cisco Room Bar", kind: "device", component_type: "video-bar", component_type_id: uuidFor("ct-video-bar"), namespace: "builtin", official: true }];
 
@@ -161,7 +161,7 @@ describe("Standards page", () => {
     expect(within(blade).getByText("seat_count")).toBeInTheDocument();
     expect(within(blade).getByText("8")).toBeInTheDocument();
     expect(within(blade).getByText("table-mic")).toBeInTheDocument();
-    expect(within(blade).getByText("2 wanted")).toBeInTheDocument();
+    expect(within(blade).getByText("Quorum 2")).toBeInTheDocument();
     // ...and nothing shaped like a mutating control renders, even for an admin.
     expect(within(blade).queryByLabelText("Property to declare")).not.toBeInTheDocument();
     expect(within(blade).queryByLabelText("Metric to declare")).not.toBeInTheDocument();

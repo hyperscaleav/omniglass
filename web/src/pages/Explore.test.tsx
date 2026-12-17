@@ -42,7 +42,7 @@ const view = {
   systems: [
     sys("s-huddle", "Huddle", "huddle", "healthy", [dot("bar-1")]),
     sys("s-class", "Classroom", "lab", "healthy", [dot("cam-1")]),
-    sys("s-class2", "Classroom 2", "lab", "incomplete", [dot("disp-2", "incomplete")]),
+    sys("s-class2", "Classroom 2", "lab", "outage", [dot("disp-2", "outage")]),
     sys("s-aud", "Auditorium AV", "aud", "degraded", [dot("dsp-1", "outage"), dot("mic-1")]),
     sys("s-bay", "Bay AV", "bay", "healthy", [dot("bay-dsp")]),
     sys("s-hidden", "Hidden AV", "elsewhere", "healthy"),
@@ -260,7 +260,7 @@ describe("arrival", () => {
     const hq = row("Headquarters");
     expect(hq.textContent).toContain("Campus");
     expect(hq.textContent).toContain("2 buildings");
-    expect(within(hq).getByTestId("health").getAttribute("aria-label")).toBe("2 healthy, 1 incomplete, 1 degraded");
+    expect(within(hq).getByTestId("health").getAttribute("aria-label")).toBe("2 healthy, 1 degraded, 1 outage");
   });
 
   // Healthy reads green (#1067), muted in the dense outline so a calm fleet
@@ -272,7 +272,8 @@ describe("arrival", () => {
     expect(slots.querySelector("[data-slot=healthy]")!.className).toContain("text-healthy");
     expect(slots.querySelector("[data-slot=healthy]")!.className).not.toMatch(/text-base-content/);
     expect(slots.querySelector("[data-slot=degraded]")!.className).toContain("text-warning");
-    expect(slots.querySelector("[data-slot=incomplete]")!.className).toContain("text-incomplete");
+    expect(slots.querySelector("[data-slot=outage]")!.className).toContain("text-error");
+    expect(slots.querySelector("[data-slot=incomplete]")).toBeNull();
   });
 });
 
@@ -759,7 +760,7 @@ describe("the outline's columns", () => {
     const slots = [...within(row("Auditorium")).getByTestId("health").querySelectorAll("[data-slot]")];
     expect(slots.map((s) => [s.getAttribute("data-slot"), s.textContent])).toEqual([["degraded", "1"]]);
     const hq = [...within(row("Headquarters")).getByTestId("health").querySelectorAll("[data-slot]")].map((s) => s.getAttribute("data-slot"));
-    expect(hq).toEqual(["healthy", "incomplete", "degraded"]);
+    expect(hq).toEqual(["healthy", "degraded", "outage"]);
   });
 
   it("puts a place's system count under Detail, not Standard or product", async () => {

@@ -32,8 +32,6 @@ import { fromSystemEventPreview } from "../lib/rule_preview";
 import { confirmDelete } from "../lib/confirm";
 import { entityNameError } from "../lib/names";
 import { changedFields } from "../lib/standard_rules";
-import { SYSTEM_HEALTH_PREFIX } from "../lib/health";
-import { FLEET_ALARMS_PREFIX } from "../lib/alarms";
 import { alarmsForRuleHref } from "../lib/alarmqueue";
 import { eventTypesQuery } from "../lib/event_types";
 import { hiddenWords } from "../lib/calc_rules";
@@ -66,18 +64,18 @@ import { withBase } from "../lib/base";
 // binding.
 
 export const SYSTEM_RULE_HINTS = {
-  page: "A system event rule evaluates a system's slots together: it reads what the members filling them report and, on every system it is bound to, writes its events on the system and, with a severity, opens the system's alarm, naming the slots and members it evaluated.",
-  criteria: "Criteria read a slot's member by its exact key name, slot.display[\"power-state\"], one instance of it, slot.core[\"selected-source\"][\"out1\"], and the slot's declarations, slot.display.expected_input. A rule whose slot is empty, or whose member has not reported a key it reads, neither fires nor clears.",
+  page: "A system event rule evaluates a system as a whole: it reads its slots, the components in them and the ones in none, and what they report, and, on every system it is bound to, writes its events on the system and, with a severity, opens the system's alarm, naming the slots and members it evaluated.",
+  criteria: "Criteria can read: one slot's member by its exact key name, slot.display[\"power-state\"] (the rule then runs once for each member), one instance of it, slot.core[\"selected-source\"][\"out1\"], and the slot's declarations, slot.display.expected_input. The slot as a whole: slot.display.members, .quorum, .satisfying (members with no open alarm that means outage) and .healthy (members with no open alarm that means outage or degraded). The lists slots (each with .name, .quorum, .satisfying, .healthy and .members), members (every component and child system in the system) and unslotted (the ones in no slot), where each member has .name, .slot, .alarm_effect (outage, degraded or none) and its values as m[\"key\"]. The system's own values: system[\"key\"]. A rule cannot read health. A rule that names a slot whose member has not reported a key it reads neither fires nor clears.",
   sustain: "How long the criteria must hold before the rule fires (or clears); one contrary reading starts the wait over. 0s acts at once.",
   severity: "The level the system's alarm opens at while the rule is fired. Events only writes its events and opens no alarm.",
   official: "Shipped with Omniglass and updated with it: read-only here. Override it where it is bound instead.",
-  previewDraft: "Evaluates this draft as the systems read now, writing nothing: at the standard or system you pick, else, for a saved rule, on the systems its bindings reach. For each way its slots are filled it shows what each member reports and whether the draft would fire, clear or hold.",
-  preview: "Evaluates the rule as the systems read now, writing nothing: at the standard or system you pick, else on the systems its bindings reach. For each way its slots are filled it shows what each member reports and whether the rule would fire, clear or hold.",
+  previewDraft: "Evaluates this draft as the systems read now, writing nothing: at the standard or system you pick, else, for a saved rule, on the systems its bindings reach. For each way its slots are filled (or, for a rule that reads only the lists, for the whole system) it shows what each member reports and whether the draft would fire, clear or hold.",
+  preview: "Evaluates the rule as the systems read now, writing nothing: at the standard or system you pick, else on the systems its bindings reach. For each way its slots are filled (or, for a rule that reads only the lists, for the whole system) it shows what each member reports and whether the rule would fire, clear or hold.",
   unbound: "A new rule is bound nowhere, so it evaluates nothing until a binding on its blade puts it on a standard or a system. An edit applies wherever the rule is bound.",
   explains: "Rules whose alarms this rule's alarm explains on a slot and member both name: their alarms become its consequences, their notifications held while they are.",
   events: "The events the rule writes on the system: one when it fires (after the fire sustain), one when it clears (after the clear sustain). rule-fired and rule-cleared are the generic pair; a type of your own says what happened.",
-  firings: "A rule is firing on a system, for the members filling the slots it reads, from the moment its fire criteria have held for the sustain until its clear criteria have. Every rule fires; one with a severity also holds the system's alarm open beside each firing.",
-  open: "The system alarms the rule holds open, one per system and fill: the members named are the ones it evaluated.",
+  firings: "A rule is firing on a system, for the members filling the slots it reads (or, for a rule that reads only the lists, for the whole system), from the moment its fire criteria have held for the sustain until its clear criteria have. Every rule fires; one with a severity also holds the system's alarm open beside each firing.",
+  open: "The system alarms the rule holds open: the members named are the ones behind the alarm, with the slot each fills, or \"not in a slot\".",
   pending: "A streak is a system waiting out a sustain: what its members report points at fire or clear, and once the streak has held for the sustain the rule fires or clears.",
   version: "Each edit of the rule counts up its version, and the rule evaluates again in place: what it holds stays until the new criteria say otherwise.",
   name: "A lowercase kebab name, e.g. no-picture-main-display: the address an operator types and a link carries. Renaming it breaks bookmarks and external references by design; inside the platform nothing moves, since the rule's firings, alarms and events hold its uuid.",
@@ -117,7 +115,7 @@ export const systemEventRuleBlade: BladeDef = {
 // read them, so both refresh with the lists.
 function useRefresh() {
   return () => Promise.all([
-    revalidated([SYSTEM_EVENT_RULES_KEY, SYSTEM_HEALTH_PREFIX, FLEET_ALARMS_PREFIX]),
+    revalidated([SYSTEM_EVENT_RULES_KEY]),
     invalidateRuleReads(),
   ]);
 }
@@ -223,7 +221,7 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
             <KVStacked label="Severity" value={<span class="inline-flex items-center gap-1.5"><RuleSeverity severity={r().severity} /><InfoTip label="severity" text={SYSTEM_RULE_HINTS.severity} /></span>} />
             <KVStacked label="Fires after" value={<span class="font-data text-[12px]">{r().fire_sustain === "0s" ? "at once" : r().fire_sustain}</span>} />
             <KVStacked label="Clears after" value={<span class="font-data text-[12px]">{r().clear_sustain === "0s" ? "at once" : r().clear_sustain}</span>} />
-            <KVStacked label="Slots" value={<span class="font-data text-[12px]">{(r().slots ?? []).join(", ") || "none"}</span>} />
+            <KVStacked label="Slots" value={<span data-testid="system-rule-slots" class={["text-[12px]", { "font-data": (r().slots ?? []).length > 0 }]}>{(r().slots ?? []).join(", ") || "the whole system"}</span>} />
             <KVStacked label="Version" value={<span class="inline-flex items-center gap-1.5"><span class="tabular-nums" data-testid="system-rule-version">{r().version}</span><InfoTip label="version" text={SYSTEM_RULE_HINTS.version} /></span>} />
           </div>
           <Show when={r().description}>
@@ -332,10 +330,15 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
 // few rows, then a count of the rest.
 const STATE_ROWS = 8;
 
+// One system can hold several of a rule's entries, one for each slot or fill, so
+// an entry is known by its system and what it names there.
+const memberKey = (m: SystemRuleFiring["members"][number]): string => `${m.slot}:${m.component_id ?? m.system_id ?? ""}`;
+const stateKey = (it: Pick<SystemRuleFiring, "system_id" | "members">): string => [it.system_id, ...it.members.map(memberKey)].join("|");
+
 // SystemStateList renders one of a rule's live lists, the system rule's form
 // of the component blade's: each row names its system, linked, and under it
-// the members filling the slots the rule reads, each linked, a member the
-// caller may not read counted rather than named.
+// the slots the rule reads with the member filling each, linked. A slot with no
+// member to name stands alone, and a member the caller may not read is counted rather than named.
 function SystemStateList<T extends Pick<SystemRuleFiring, "system" | "system_id" | "members" | "members_hidden">>(p: {
   items: T[];
   empty: string;
@@ -345,24 +348,27 @@ function SystemStateList<T extends Pick<SystemRuleFiring, "system" | "system_id"
   return (
     <Show when={p.items.length > 0} fallback={<span class="text-[12px] text-faint">{p.empty}</span>}>
       <ul class="flex flex-col divide-y divide-base-300 rounded-box border border-base-300">
-        <For each={shown()} keyed={(it) => it.system_id}>
+        <For each={shown()} keyed={stateKey}>
           {(it) => (
             <li class="flex flex-col gap-1.5 px-3 py-2 text-sm">
               <span class="flex items-center gap-2">
                 <span class="flex min-w-0 flex-col">
                   <a href={withBase(`/systems/${it().system_id}`)} class="truncate font-medium hover:underline">{it().system}</a>
                   <span class="truncate text-[11px] text-faint">
-                    <For each={it().members.filter((m) => m.component_id)} keyed={(m) => `${m.slot}:${m.component_id}`}>
+                    <For each={it().members} keyed={memberKey}>
                       {(m, i) => (
                         <>
                           {i() > 0 ? ", " : ""}
-                          <span class="font-data">{m().slot}</span>{" "}
-                          <a href={withBase(`/components/${m().component_id}`)} class="hover:underline">{m().component}</a>
+                          <span class="font-data">{m().slot}</span>
+                          <Show when={m().component_id || m().system_id}>
+                            {" "}
+                            <a href={withBase(m().system_id ? `/systems/${m().system_id}` : `/components/${m().component_id}`)} class="hover:underline">{m().system ?? m().component}</a>
+                          </Show>
                         </>
                       )}
                     </For>
                     <Show when={it().members_hidden > 0}>
-                      {it().members.some((m) => m.component_id) ? "; " : ""}
+                      {it().members.length > 0 ? "; " : ""}
                       {hiddenWords(it().members_hidden, "member")}
                     </Show>
                   </span>

@@ -30,7 +30,7 @@ import (
 type fleetDotBody struct {
 	Component string `json:"component" doc:"The component's uuid: what a renderer navigates to when a dot is clicked"`
 	Name      string `json:"name" doc:"The component's name, for the dot's hover title"`
-	Health    string `json:"health" doc:"healthy, incomplete, degraded, or outage: the component's own health, which is the only thing that colours the dot"`
+	Health    string `json:"health" doc:"healthy, degraded, or outage: the component's own health, which is the only thing that colours the dot"`
 	Primary   bool   `json:"primary" doc:"True in the component's primary system, the one cluster that draws it solid. A shared component is a ghost outline everywhere else, so the fleet never counts one physical device twice"`
 	Shared    bool   `json:"shared" doc:"True when the component belongs to more than one system, which is what earns it a ring"`
 }

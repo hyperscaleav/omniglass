@@ -1,26 +1,50 @@
 import { describe, it, expect } from "vitest";
-import { staffingLabel, standardSlotsQuery, swapPath, systemSlotsQuery } from "./system_slots";
+import { overrideBody, overrideValue, quorumText, staffingLabel, standardSlotsQuery, swapPath, systemSlotsQuery, type EffectiveSlot } from "./system_slots";
 
 // The staffing line every slots surface reads a quorum through. It is pure, so it
 // is tested without a server.
 describe("staffingLabel", () => {
   it("reads the quorum against the fill count", () => {
-    expect(staffingLabel({ quorum: 2, assigned: 1 })).toBe("2 wanted, 1 assigned");
+    expect(staffingLabel({ quorum: 2, assigned: 1 })).toBe("Quorum 2, 1 assigned");
   });
 
   it("says so when a slot wants one and has none", () => {
-    expect(staffingLabel({ quorum: 1, assigned: 0 })).toBe("1 wanted, 0 assigned");
+    expect(staffingLabel({ quorum: 1, assigned: 0 })).toBe("Quorum 1, 0 assigned");
   });
 
   // Over-staffing is reported, not hidden: a slot with more than its quorum still
   // reads what it wanted beside what it got.
   it("reports a slot filled past its quorum as it stands", () => {
-    expect(staffingLabel({ quorum: 1, assigned: 3 })).toBe("1 wanted, 3 assigned");
+    expect(staffingLabel({ quorum: 1, assigned: 3 })).toBe("Quorum 1, 3 assigned");
   });
 });
 
 // One cache namespace per arc, so a standard and a system that share an address
 // never collide.
+describe("a slot with a quorum of 0 is optional (#3697)", () => {
+  it("reads Optional, in the staffing line and as a quorum", () => {
+    expect(staffingLabel({ quorum: 0, assigned: 0 })).toBe("Optional, 0 assigned");
+    expect(quorumText(0)).toBe("Optional");
+    expect(quorumText(2)).toBe("2");
+  });
+
+  it("accepts 0 as an override, up to the capacity, and refuses what is not a whole number from 0 to it", () => {
+    expect(overrideBody("quorum", "0", 3)).toEqual({ quorum: 0 });
+    expect(overrideBody("quorum", " 3 ", 3)).toEqual({ quorum: 3 });
+    expect(overrideBody("quorum", "4", 3)).toBe("Quorum is a whole number from 0 to 3. Use 0 to make the slot optional.");
+    expect(overrideBody("quorum", "-1", 3)).toContain("from 0 to 3");
+    expect(overrideBody("quorum", "", null)).toBe("Quorum is a whole number, 0 or more. Use 0 to make the slot optional.");
+    expect(overrideBody("quorum", "2")).toEqual({ quorum: 2 });
+  });
+
+  it("keeps the quorum and expected input overrides separate, and draws a quorum of 0 as Optional", () => {
+    const r = { quorum: 0, quorum_default: 2, quorum_overridden: true, expected_input: "hdmi1", expected_input_default: "hdmi1" } as EffectiveSlot;
+    expect(overrideValue(r, "quorum")).toMatchObject({ value: "0", shown: "Optional", declared: "2", declaredShown: "2", overridden: true });
+    expect(overrideValue(r, "expected_input")).toMatchObject({ value: "hdmi1", shown: "hdmi1", overridden: false });
+    expect(overrideBody("expected_input", "hdmi3")).toEqual({ expected_input: "hdmi3" });
+  });
+});
+
 describe("slot cache keys", () => {
   it("keeps the system arc and the standard arc apart", () => {
     expect(systemSlotsQuery.keyFor("meeting-room")).not.toEqual(standardSlotsQuery.keyFor("meeting-room", "local"));

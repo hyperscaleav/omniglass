@@ -214,6 +214,10 @@ func (p *PG) queueSystemNotificationsTx(ctx context.Context, tx pgx.Tx, systemID
 }
 
 func (p *PG) queueOwnerNotificationsTx(ctx context.Context, tx pgx.Tx, owner alarmOwner, alarmID, transition string) error {
+	if s := settlingFrom(ctx); s != nil && owner.kind == "component" {
+		s.notices = append(s.notices, alarmNotice{owner: owner.id, alarm: alarmID, transition: transition})
+		return nil
+	}
 	ctx = context.WithValue(ctx, outboxWriteKey{}, true)
 	// Everything a notification writes runs under a savepoint: whatever goes
 	// wrong in it (a rule deleted between the read and the insert, a value
