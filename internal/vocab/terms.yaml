@@ -138,6 +138,12 @@ terms:
     plural: observations
     definition: A relationship type where one component reports the actual state of a system, such as a UCC platform observing a system's call state.
     audience: operator
+    retired:
+      # The component a value came through is called observed by (the upstream of an observation).
+      - word: conduit
+        pattern: '(?i)(?:\b|_)conduit(?:s|_id|Id)?\b'
+        origin: ADR-3624
+        replacement: observed by (the component a value was observed by; observed_by and observed_by_id on the wire)
   - word: record
     plural: records
     definition: One row a driver reads from a list, such as a UCC platform's entry for a system, named by the service's own ID.
