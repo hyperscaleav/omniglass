@@ -692,3 +692,26 @@ func TestARecordLeftOutWhileAPassWritesLiveEndsMissing(t *testing.T) {
 		t.Fatalf("state %q, %v; want missing", st, err)
 	}
 }
+
+// A relationship ended after a sync has worked out "missing" and before it
+// writes: the sync must not note the end as written, or no later pass would
+// write it and the alarm would stay open.
+func TestARelationshipEndedWhileAPassWritesStillEndsItsPresence(t *testing.T) {
+	t.Parallel()
+	r := newPresenceRig(t)
+	r.sweep(time.Now().UTC().Add(-time.Hour))
+	r.subject("codec-1", "D-1")
+	r.report("D-1")
+	r.sweep(r.last.Add(15 * time.Second))
+	storagetest.StopClock(t, r.dsn, r.last.Add(5*time.Second))
+	storage.OnRecordPresenceWrite(r.svc, func() { r.end("codec-1", "D-1") })
+	r.read("left-out", "other")
+	r.sweep(r.last.Add(30 * time.Second))
+	r.sweep(r.last.Add(15 * time.Second))
+	if got := r.lastWritten("codec-1"); got != "ended@ucc" {
+		t.Fatalf("the relationship ended, but the last value is %q (all: %s)", got, r.written("codec-1"))
+	}
+	if _, open, _ := r.alarms("codec-1"); open != 0 {
+		t.Fatalf("%d alarms left open for a relationship that ended", open)
+	}
+}

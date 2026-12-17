@@ -112,6 +112,10 @@ func (p *PG) clearRecordsReported(ctx context.Context, ids []string) error {
 // its write, keyed by service id. A hook runs once.
 var recordPresenceAfterRead sync.Map
 
+// recordPresenceBeforeWrite is the same, stopping it inside the write, after
+// it has worked out each presence.
+var recordPresenceBeforeWrite sync.Map
+
 // recordPresenceBatch bounds the properties one write of presence carries.
 const recordPresenceBatch = 5000
 
@@ -121,16 +125,20 @@ const recordPresenceBatch = 5000
 const relationshipPresenceSQL = `case when r.ended_at is not null then 'ended' when l.missing_since is not null then 'missing' else 'live' end`
 
 // presencePairsSQL reads, for each (service, owner) pair, the presence it has
-// now, the instance and presence last noted, and the service's name. It is run
-// inside the write, after the pair's live rows are locked.
+// now, the instance and presence last noted, the service's name, and each of
+// the pair's relationships with its own presence. It is run inside the write,
+// after the pair's live rows are locked.
 const presencePairsSQL = `
-	select c.service::text, c.kind, c.owner::text, coalesce(svc.name, st.instance), d.presence, st.instance, st.presence
+	select c.service::text, c.kind, c.owner::text, coalesce(svc.name, st.instance), d.presence, st.instance, st.presence,
+		coalesce(d.rels, '{}'), coalesce(d.rel_presences, '{}')
 	from unnest($1::uuid[], $2::uuid[], $3::text[]) c(service, owner, kind)
 	left join component svc on svc.id = c.service
 	left join record_presence_state st on st.service_id = c.service and st.owner_id = c.owner
 	left join lateral (
 		select case when bool_or(r.ended_at is null and l.missing_since is not null) then 'missing'
-			when bool_or(r.ended_at is null) then 'live' else 'ended' end as presence
+			when bool_or(r.ended_at is null) then 'live' else 'ended' end as presence,
+			array_agg(l.relationship_id::text order by l.relationship_id) as rels,
+			array_agg(` + relationshipPresenceSQL + ` order by l.relationship_id) as rel_presences
 		from observation_relationship r
 		join observation_relationship_live l on l.relationship_id = r.id
 		where r.upstream_component_id = c.service
@@ -204,11 +212,7 @@ func (p *PG) syncRecordPresence(ctx context.Context, services, ids []string) err
 		if len(pairService) == 0 {
 			return nil
 		}
-		for _, sv := range pairService {
-			if f, ok := recordPresenceAfterRead.LoadAndDelete(sv); ok {
-				f.(func())()
-			}
-		}
+		runPresenceHooks(&recordPresenceAfterRead, pairService)
 		err = p.sampleWrite(ctx, "record presence", func(ctx context.Context, tx pgx.Tx) error {
 			// The pairs above are only a hint. Lock the live rows of the pairs
 			// in a fixed order, then work out each presence, so that no
@@ -228,7 +232,9 @@ func (p *PG) syncRecordPresence(ctx context.Context, services, ids []string) err
 			}
 			var sv, k, o, n string
 			var now, oi, op *string
-			if _, err := pgx.ForEachRow(rows, []any{&sv, &k, &o, &n, &now, &oi, &op}, func() error {
+			var rel, relPresence, relIDs, relPresences []string
+			if _, err := pgx.ForEachRow(rows, []any{&sv, &k, &o, &n, &now, &oi, &op, &relIDs, &relPresences}, func() error {
+				rel, relPresence = append(rel, relIDs...), append(relPresence, relPresences...)
 				rowService, kind, owner, svcName = append(rowService, sv), append(kind, k), append(owner, o), append(svcName, n)
 				presence = append(presence, textOf(now))
 				oldInstance, oldPresence = append(oldInstance, textOf(oi)), append(oldPresence, textOf(op))
@@ -236,6 +242,7 @@ func (p *PG) syncRecordPresence(ctx context.Context, services, ids []string) err
 			}); err != nil {
 				return err
 			}
+			runPresenceHooks(&recordPresenceBeforeWrite, pairService)
 			dbTime, err := dbNow(ctx, tx)
 			if err != nil {
 				return err
@@ -284,14 +291,12 @@ func (p *PG) syncRecordPresence(ctx context.Context, services, ids []string) err
 					return err
 				}
 			}
-			// Each relationship of these pairs has now been looked at.
+			// Note each relationship's presence as it was read above, not as it
+			// is now: one that ended or was made since then still differs from
+			// what is noted, so the next pass looks at its pair again.
 			_, err = tx.Exec(ctx, `update observation_relationship_live l set presence_written = x.presence
-				from (select l2.relationship_id, case when r.ended_at is not null then 'ended' when l2.missing_since is not null then 'missing' else 'live' end as presence
-					from observation_relationship r
-					join observation_relationship_live l2 on l2.relationship_id = r.id
-					join unnest($1::uuid[], $2::uuid[]) c(service, owner)
-						on r.upstream_component_id = c.service and (r.downstream_component_id = c.owner or r.downstream_system_id = c.owner)) x
-				where l.relationship_id = x.relationship_id and l.presence_written is distinct from x.presence`, rowService, owner)
+				from unnest($1::uuid[], $2::text[]) x(id, presence)
+				where l.relationship_id = x.id and l.presence_written is distinct from x.presence`, rel, relPresence)
 			return err
 		})
 		if err != nil {
@@ -299,6 +304,15 @@ func (p *PG) syncRecordPresence(ctx context.Context, services, ids []string) err
 		}
 		if len(pairService) < recordPresenceBatch {
 			return nil
+		}
+	}
+}
+
+// runPresenceHooks runs, once, the hook a test set for any of the services.
+func runPresenceHooks(hooks *sync.Map, services []string) {
+	for _, sv := range services {
+		if f, ok := hooks.LoadAndDelete(sv); ok {
+			f.(func())()
 		}
 	}
 }
