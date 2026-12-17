@@ -370,6 +370,37 @@ func TestARoutedCommandIsRefusedWhileTheManagerCannotPassItOn(t *testing.T) {
 	r.mustIssue(t, "reboot", "", "")
 }
 
+// A record its platform has stopped listing is missing, and a command through
+// the platform for it still goes: the platform may well still manage it, and a
+// missing record is the one an operator most wants to reboot. One never
+// reported, or ended, is refused with the reason (#3633).
+func TestARoutedCommandStillGoesForARecordThePlatformDoesNotList(t *testing.T) {
+	t.Parallel()
+	r := newRouteRig(t, codecSpec)
+	refused := func(want string) {
+		t.Helper()
+		_, err := r.issue("reboot", "", "")
+		var no *storage.CommandRouteRefusal
+		if !errors.As(err, &no) || no.Forbidden || !strings.Contains(no.Reason, want) {
+			t.Errorf("issue = %v, want refused with %q", err, want)
+		}
+	}
+	obs, err := r.gw.CreateRelationship(r.ctx, r.actor, observe("D-1", "room-a"), allRelScopes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused("never reported")
+	r.exec(t, `insert into observation_relationship_live (relationship_id, last_reported_at, missing_since) values ($1, now(), now())`, obs.ID)
+	cmd := r.mustIssue(t, "reboot", "", "")
+	if d := r.pull(t, "outpost-a"); len(d) != 1 || d[0].ID != cmd.ID {
+		t.Errorf("the platform's outpost pulled %+v, want the reboot", d)
+	}
+	if err := r.gw.EndRelationship(r.ctx, r.actor, obs.ID, allRelScopes()); err != nil {
+		t.Fatal(err)
+	}
+	refused("has ended there")
+}
+
 // Params the platform's own command refuses are refused at the door, and so is
 // one that would name another record.
 func TestARoutedCommandsParamsAreHeldToWhatTheManagerSends(t *testing.T) {
