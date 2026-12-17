@@ -276,8 +276,8 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
               {(id) => (
                 <Show when={rowById().get(id)}>
                   {(row) => (
-                    <li data-testid={`relationship-${id}`} class="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1">
-                      <span class="min-w-0">
+                    <li data-testid={`relationship-${id}`} class="flex min-h-6 items-start gap-x-2">
+                      <span class="min-w-0 flex-1">
                         {capital(row().verb)}{" "}
                         <a href={withBase(endHref(row().other.kind, row().other.id))} class="font-medium hover:underline">
                           <Show when={row().other.kind === "system"} fallback={otherLabel(row())}>
@@ -287,9 +287,9 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                         {" on "}
                         {row().noun}{" "}
                         <span class="font-data text-xs break-all">{row().instance}</span>
+                        <Show when={status(row())}>{(s) => <span class="ml-2 text-xs text-faint">{s()}</span>}</Show>
                       </span>
-                      <Show when={status(row())}>{(s) => <span class="text-xs text-faint">{s()}</span>}</Show>
-                      <span class="ml-auto flex items-center gap-1">
+                      <span class="flex shrink-0 items-center gap-1">
                         <Show when={canManage(row())}>
                           <Button size="xs" icon={Plus} label={`Manage ${otherLabel(row())} on record ${row().instance}`} disabled={busy()} onClick={() => void makeManaged(row())}>
                             Manage
