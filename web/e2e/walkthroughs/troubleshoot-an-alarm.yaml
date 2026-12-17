@@ -22,7 +22,7 @@ steps:
     caption: The video bar has a High alarm.
   - click: { role: button, name: Video feed lost, exact: true }
     caption: Click it to open it. Everything you can do about an alarm is here, and omnibot is offered to a person who may ask it.
-  - click: { role: button, name: Troubleshoot Video feed lost with omnibot }
+  - click: '[data-testid=alarm-detail] >> role=button[name="Ask omnibot"]'
     caption: Troubleshoot hands omnibot this alarm by its component and when it was raised, never what the screen shows.
   - wait: { selector: '[data-testid=omnibot-thinking]', timeout: 30000 }
     caption: Omnibot runs the triage skill. Its reasoning and its calls fold into one line, so the answer is what you read.

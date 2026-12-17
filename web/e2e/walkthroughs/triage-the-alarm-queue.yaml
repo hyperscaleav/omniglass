@@ -34,7 +34,7 @@ steps:
     poster: true
   - click: { role: button, name: Queue demo input lost, exact: true }
     caption: Click the third to open it beside the list, with its full text, its history and everything you can do about it.
-  - click: { role: button, name: Troubleshoot Queue demo input lost with omnibot, exact: true }
+  - click: '[data-testid=alarm-detail] >> role=button[name="Ask omnibot"]'
     caption: Hand it to omnibot. It is given the alarm by its component and when it was raised, never what the screen shows.
   - wait: { selector: '[data-testid=omnibot-thinking]', timeout: 30000 }
     caption: Omnibot runs the triage skill. Its reasoning and its calls fold into one line, so the answer is what you read.

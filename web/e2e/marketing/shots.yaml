@@ -264,9 +264,10 @@ shots:
         expect: ["set-input issued to hq-mr86-1-main-display-1"]
         zoom: 2.2
         hold: 900
-      # 14. Straight back up to the display's own health while its alarm is
-      # still there, then the alarm clearing and leaving its list (sped up under
-      # the clock).
+      # 14. Close the alarm, then straight back up to the display's own health
+      # while its alarm is still there, then the alarm clearing and leaving its
+      # list (sped up under the clock).
+      - click: '[role=dialog]:has([data-testid=alarm-full-message]) button[aria-label=Close]'
       - wait: { selector: 'aside[data-blade] [data-testid=leaf-header]' }
         focus: 'aside[data-blade] [data-testid=component-card]'
         expect: ["What it is"]
