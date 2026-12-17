@@ -8782,6 +8782,10 @@ components:
           format: uri
           readOnly: true
           type: string
+        approvable:
+          description: "How many of the waiting items the caller may approve or reject now, whatever the filter: it reads every end of the item and holds the update each end asks for. A reader who can decide nothing sees 0. The console's menu badge shows this"
+          format: int64
+          type: integer
         hidden:
           description: "How many more items match whose other end is outside the caller's read: counted, never named"
           format: int64
@@ -8804,6 +8808,7 @@ components:
         - items
         - hidden
         - waiting
+        - approvable
         - more
       type: object
     ListAssistantConversationsOutputBody:

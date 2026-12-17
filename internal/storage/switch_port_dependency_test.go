@@ -473,7 +473,7 @@ func TestAProposalIsVisibleAndDecidableOnlyWithinScope(t *testing.T) {
 	readOnly := inboxOf(barAndSwitch)
 	readOnly.ComponentUpdate = scope.Set{}
 	var refusal *storage.ApprovalRefusal
-	if err := r.gw.DecideApprovals(context.Background(), r.actor, storage.ApprovalReject, []string{waiting[0].ID}, readOnly)[0].Err; !errors.As(err, &refusal) || refusal.Reason != "Needs update on bar-r" {
+	if err := r.gw.DecideApprovals(context.Background(), r.actor, storage.ApprovalReject, []string{waiting[0].ID}, readOnly)[0].Err; !errors.As(err, &refusal) || refusal.Reason != "You need update access to bar-r" {
 		t.Fatalf("reject without update on the bar = %v, want it to need update on bar-r", err)
 	}
 	if got := proposed(r.proposals(t, storage.ApprovalWaiting, all)); got != "bar-r@ge1,cam-r@ge2" {

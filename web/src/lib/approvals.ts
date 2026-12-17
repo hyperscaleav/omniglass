@@ -31,7 +31,7 @@ export function kindLabel(kind: string): string {
   return KIND_LABELS[kind] ?? kind.replace(/_/g, " ");
 }
 
-export type ApprovalList = { items: Approval[]; hidden: number; waiting: number; more: boolean };
+export type ApprovalList = { items: Approval[]; hidden: number; waiting: number; approvable: number; more: boolean };
 
 export type ApprovalFilter = { state: ApprovalState | ""; kind: string; location: string; component?: string };
 
@@ -40,7 +40,7 @@ export async function listApprovals(f: ApprovalFilter, offset: number, limit: nu
     params: { query: { state: f.state || undefined, kind: f.kind || undefined, location: f.location || undefined, component: f.component || undefined, limit, offset } },
   });
   if (error) throw error;
-  return { items: (data?.items ?? []) as Approval[], hidden: data?.hidden ?? 0, waiting: data?.waiting ?? 0, more: data?.more ?? false };
+  return { items: (data?.items ?? []) as Approval[], hidden: data?.hidden ?? 0, waiting: data?.waiting ?? 0, approvable: data?.approvable ?? 0, more: data?.more ?? false };
 }
 
 export const approvalsQuery = query(
@@ -48,18 +48,19 @@ export const approvalsQuery = query(
   `${APPROVALS_PREFIX}/list`,
 );
 
-// waitingCount asks for one item: the answer's waiting count covers every
-// item the reader can see, whatever the page holds.
-export async function waitingCount(): Promise<number> {
-  return (await listApprovals({ state: "waiting", kind: "", location: "" }, 0, 1)).waiting;
+// approvableCount asks for one item: the answer's approvable count is how many
+// waiting items this reader may decide, whatever the page holds. It is the menu
+// badge, so a reader who can decide nothing sees none.
+export async function approvableCount(): Promise<number> {
+  return (await listApprovals({ state: "waiting", kind: "", location: "" }, 0, 1)).approvable;
 }
 
-export const waitingCountQuery = query(waitingCount, `${APPROVALS_PREFIX}/count`);
+export const approvableCountQuery = query(approvableCount, `${APPROVALS_PREFIX}/count`);
 
 // The menu's badge read: polled, and never asked by a reader the server would refuse.
-export function useWaitingCount() {
+export function useApprovableCount() {
   const me = useMe();
-  return useRead(waitingCountQuery, () => (can(me.data, "component", "read") || can(me.data, "system", "read")) && ([] as const), {
+  return useRead(approvableCountQuery, () => (can(me.data, "component", "read") || can(me.data, "system", "read")) && ([] as const), {
     refetchInterval: APPROVALS_POLL_MS,
     retry: false,
   });
@@ -80,7 +81,7 @@ export function canTick(a: Approval): boolean {
 }
 
 // needsWords says what a reader lacks on a row they may not decide, such as
-// "Needs update on Switch 1 and Camera 1": one phrase for each permission, naming
+// "You need update access to Switch 1 and Camera 1": one phrase for each permission, naming
 // every component or system they lack it on.
 export function needsWords(a: Approval): string {
   const byVerb = new Map<string, string[]>();
@@ -89,7 +90,7 @@ export function needsWords(a: Approval): string {
     const verb = r.permission.split(":")[1] ?? r.permission;
     byVerb.set(verb, [...(byVerb.get(verb) ?? []), entityLabel(r.subject)]);
   }
-  return [...byVerb].map(([verb, names]) => `Needs ${verb} on ${joinNames(names)}`).join(". ");
+  return [...byVerb].map(([verb, names]) => `You need ${verb} access to ${joinNames(names)}`).join(". ");
 }
 
 function joinNames(names: string[]): string {

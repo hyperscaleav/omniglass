@@ -6918,6 +6918,8 @@ export type ListAlarmsOutputBody = {
 export type ListApprovalsOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /** How many of the waiting items the caller may approve or reject now, whatever the filter: it reads every end of the item and holds the update each end asks for. A reader who can decide nothing sees 0. The console's menu badge shows this */
+  approvable: number;
   /** How many more items match whose other end is outside the caller's read: counted, never named */
   hidden: number;
   /**

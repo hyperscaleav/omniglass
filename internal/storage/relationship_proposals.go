@@ -185,7 +185,7 @@ func (d *RelationshipProposal) needs(end *RelationshipEndError) error {
 	if end.End == "upstream" {
 		name, perm = d.UpstreamName, t.UpstreamPermission
 	}
-	return &ApprovalRefusal{Reason: fmt.Sprintf("Needs %s on %s", perm, name)}
+	return &ApprovalRefusal{Reason: fmt.Sprintf("You need %s access to %s", perm, name)}
 }
 
 // decideRelationshipProposal stamps the decision on a locked proposal, with
@@ -301,4 +301,30 @@ func withdrawRelationshipProposals(ctx context.Context, tx pgx.Tx, upID, downID,
 		return fmt.Errorf("storage: withdraw the relationship's proposal: %w", err)
 	}
 	return nil
+}
+
+// approvableRelationshipProposals counts the waiting proposals the caller may
+// decide: every end inside its read, update on the downstream, and update on
+// the upstream when the type asks for it (a type that asks only for read there
+// is held by the read). It reads the waiting rows by their index.
+func approvableRelationshipProposals(ctx context.Context, q querier, sc ApprovalScopes) (int, error) {
+	rc := newNamedReadFilter(componentTable, sc.ComponentRead, 1, "rd_comp")
+	rs := newNamedReadFilter(systemTable, sc.SystemRead, 1+len(rc.Args), "rd_sys")
+	uc := newNamedReadFilter(componentTable, sc.ComponentUpdate, 1+len(rc.Args)+len(rs.Args), "upd_comp")
+	us := newNamedReadFilter(systemTable, sc.SystemUpdate, 1+len(rc.Args)+len(rs.Args)+len(uc.Args), "upd_sys")
+	args := append(append(append(append([]any{}, rc.Args...), rs.Args...), uc.Args...), us.Args...)
+	var n int
+	err := q.QueryRow(ctx, joinReadFilters(rc, rs, uc, us)+` select count(*) from relationship_proposal p
+		join relationship_type t on t.name = p.relationship_type
+		where p.state = 'waiting'
+		  and `+rc.Pred("p.upstream_component_id")+`
+		  and (p.downstream_component_id is null or `+rc.Pred("p.downstream_component_id")+`)
+		  and (p.downstream_system_id is null or `+rs.Pred("p.downstream_system_id")+`)
+		  and (p.downstream_component_id is null or `+uc.Pred("p.downstream_component_id")+`)
+		  and (p.downstream_system_id is null or `+us.Pred("p.downstream_system_id")+`)
+		  and (t.upstream_permission = 'read' or `+uc.Pred("p.upstream_component_id")+`)`, args...).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("storage: count approvable proposals: %w", err)
+	}
+	return n, nil
 }

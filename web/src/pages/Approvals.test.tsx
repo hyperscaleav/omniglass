@@ -68,7 +68,7 @@ describe("Approvals", () => {
     await mount({ "/approvals": list([item("1"), locked]) });
     const row = within(await screen.findByTestId("approval-3"));
     expect(row.queryByRole("checkbox")).toBeNull();
-    expect(row.getByTestId("approval-needs").textContent).toBe("Needs update on Switch 1");
+    expect(row.getByTestId("approval-needs").textContent).toBe("You need update access to Switch 1");
     expect(within(screen.getByTestId("approval-1")).getByRole("checkbox")).toBeTruthy();
   });
 
@@ -106,7 +106,7 @@ describe("Approvals", () => {
     await mount({
       "/approvals": list([item("1"), item("2")]),
       "POST /approvals:approve": () => ({
-        results: [done("approved", "1"), { id: "2", result: "refused", reason: "Needs update on Switch 1" }],
+        results: [done("approved", "1"), { id: "2", result: "refused", reason: "You need update access to Switch 1" }],
         decided: 1,
         approved: 1,
         rejected: 0,
@@ -120,7 +120,7 @@ describe("Approvals", () => {
     expect(out.textContent).toContain("1 approved, 1 refused.");
     const refusals = within(out).getAllByTestId("approvals-refusal");
     expect(refusals).toHaveLength(1);
-    expect(refusals[0].textContent).toBe("Switch 1 connects Camera 2 on port ge2: Needs update on Switch 1");
+    expect(refusals[0].textContent).toBe("Switch 1 connects Camera 2 on port ge2: You need update access to Switch 1");
   });
 
   it("asks for the state, kind and location a reader picks", async () => {
@@ -168,6 +168,47 @@ describe("Approvals", () => {
     await mount({ "/approvals": list([item("1", { can_approve: false })]) });
     await screen.findByTestId("approval-1");
     expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
+  it("steps back a page when deciding everything on the last page leaves it empty", async () => {
+    let second = [item("2")];
+    const server = await mount({
+      "/approvals": (req: { query: URLSearchParams }) => {
+        const off = req.query.get("offset");
+        return off === "0" ? { items: [item("1")], hidden: 0, waiting: 1 + second.length, more: second.length > 0 } : { items: second, hidden: 0, waiting: 1 + second.length, more: false };
+      },
+      "POST /approvals:approve": () => {
+        second = [];
+        return { results: [done("approved", "2")], decided: 1, approved: 1, rejected: 0, refused: 0 };
+      },
+    });
+    await screen.findByTestId("approval-1");
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Tick: .*Camera 2/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await screen.findByTestId("approval-1");
+    expect(screen.queryByTestId("approvals-empty")).toBeNull();
+    expect(new URLSearchParams(server.callsTo("GET", "/approvals").at(-1)!.query).get("offset")).toBe("0");
+  });
+
+  it("clears the ticks when the page changes, so a decision holds only what is on screen", async () => {
+    const server = await mount({
+      "/approvals": (req: { query: URLSearchParams }) => ({ items: [item(req.query.get("offset") === "0" ? "1" : "2")], hidden: 0, waiting: 2, more: req.query.get("offset") === "0" }),
+      "POST /approvals:approve": () => ({ results: [done("approved", "2")], decided: 1, approved: 1, rejected: 0, refused: 0 }),
+    });
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Tick: Switch 1/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Tick: .*Camera 2/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await screen.findByTestId("approvals-outcome");
+    expect(server.callsTo("POST", "/approvals:approve").map((c) => c.body)).toEqual([{ ids: ["2"] }]);
+  });
+
+  it("draws no Approve or Reject where the reader can decide nothing", async () => {
+    await mount({ "/approvals": list([item("1", { can_approve: false })]) });
+    await screen.findByTestId("approval-1");
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reject" })).toBeNull();
   });
 
   it("teaches in one line when nothing waits", async () => {

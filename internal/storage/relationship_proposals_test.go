@@ -291,7 +291,7 @@ func TestApprovalsKeepToTheCallersScope(t *testing.T) {
 
 	for _, verb := range []string{storage.ApprovalApprove, storage.ApprovalReject} {
 		var refusal *storage.ApprovalRefusal
-		if err := f.decide(verb, power, some).Err; !errors.As(err, &refusal) || refusal.Reason != "Needs update on up-1" {
+		if err := f.decide(verb, power, some).Err; !errors.As(err, &refusal) || refusal.Reason != "You need update access to up-1" {
 			t.Errorf("%s power with read on the upstream = %v, want it to need update on up-1", verb, err)
 		}
 		if err := f.decide(verb, power, upOnly).Err; !errors.Is(err, storage.ErrApprovalNotFound) {
@@ -334,7 +334,7 @@ func TestABulkDecisionDecidesEachIdOnItsOwn(t *testing.T) {
 	}
 	var refusal *storage.ApprovalRefusal
 	var done *storage.ApprovalDecidedError
-	for i, want := range []string{"approved", "needs update on up-2", "not found", "already rejected", "already has a live host", "approved", "already approved"} {
+	for i, want := range []string{"approved", "you need update access to up-2", "not found", "already rejected", "already has a live host", "approved", "already approved"} {
 		r := got[i]
 		if r.ID != ids[i] {
 			t.Errorf("result %d is for %s, want %s", i, r.ID, ids[i])
@@ -344,8 +344,8 @@ func TestABulkDecisionDecidesEachIdOnItsOwn(t *testing.T) {
 			if r.Err != nil || r.Done.Relationship == nil {
 				t.Errorf("result %d = %+v, want approved", i, r)
 			}
-		case "needs update on up-2":
-			if !errors.As(r.Err, &refusal) || !strings.EqualFold(refusal.Reason, "Needs update on up-2") {
+		case "you need update access to up-2":
+			if !errors.As(r.Err, &refusal) || !strings.EqualFold(refusal.Reason, "You need update access to up-2") {
 				t.Errorf("result %d = %v, want %q", i, r.Err, want)
 			}
 		case "not found":
@@ -414,6 +414,16 @@ func TestApprovalsFilterByLocationAndPage(t *testing.T) {
 	if err != nil || len(l2.Items) != 1 || l2.More || l2.Items[0].ID == l.Items[0].ID {
 		t.Errorf("second page = %+v, %v", l2, err)
 	}
+	// Asking by a component and a location together must not show where a
+	// component the caller cannot read is: the count leaves that item out.
+	part := allRelScopes()
+	part.ComponentRead = scope.Set{IDs: []string{f.rooms["sw"], f.rooms["cam-a"]}}
+	if _, hidden := f.proposals(t, storage.ApprovalFilter{Component: "sw"}, part); hidden != 2 {
+		t.Errorf("hidden by component alone = %d, want 2 (cam-b and cam-c)", hidden)
+	}
+	if _, hidden := f.proposals(t, storage.ApprovalFilter{Component: "sw", Location: "site"}, part); hidden != 0 {
+		t.Errorf("hidden by component and location = %d, want 0: it would show where an unreadable component is", hidden)
+	}
 	// A caller who cannot read locations sees the items without their place.
 	none := inbox(allRelScopes())
 	none.LocationRead = scope.Set{}
@@ -443,5 +453,42 @@ func TestAProposalReadsItsRowNouns(t *testing.T) {
 	p := l.Items[0]
 	if p.Relationship.UpstreamRow != "outlet" || p.Relationship.DownstreamRow != "" || string(p.Evidence) != `[{"property": "mac-address"}]` || p.Summary != "pdu-1 powers down-1 on outlet 1" {
 		t.Errorf("item = %+v; want outlet 1 with its evidence and its sentence", p)
+	}
+}
+
+// Approvable counts the waiting items the caller may decide now: it reads
+// every end and holds the update each end asks for. A reader who can decide
+// nothing counts 0 though they still see every item.
+func TestApprovableCountsOnlyWhatTheCallerMayDecide(t *testing.T) {
+	t.Parallel()
+	f := managedFixture(t, "sw", "cam-a", "cam-b")
+	f.propose(t, join("connection", "sw", "ge1", "cam-a"))
+	f.propose(t, join("connection", "sw", "ge2", "cam-b"))
+	count := func(update ...string) (waiting, approvable int) {
+		t.Helper()
+		sc := allRelScopes()
+		var ids []string
+		for _, n := range update {
+			ids = append(ids, f.rooms[n])
+		}
+		sc.ComponentUpdate = scope.Set{IDs: ids}
+		l, err := f.gw.ListApprovals(f.ctx, storage.ApprovalFilter{State: "approved"}, inbox(sc))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l.Waiting, l.Approvable
+	}
+	for _, c := range []struct {
+		update     []string
+		approvable int
+	}{
+		{nil, 0},
+		{[]string{"cam-a"}, 0}, // a connection also needs update on the switch
+		{[]string{"sw", "cam-a"}, 1},
+		{[]string{"sw", "cam-a", "cam-b"}, 2},
+	} {
+		if waiting, got := count(c.update...); waiting != 2 || got != c.approvable {
+			t.Errorf("update on %v: waiting %d, approvable %d; want 2 and %d", c.update, waiting, got, c.approvable)
+		}
 	}
 }

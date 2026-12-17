@@ -4,7 +4,7 @@ import { useRead } from "../lib/read";
 import { navItems, filterNav, filterWhen, navAllow, type NavItem } from "../lib/nav";
 import { simulationQuery, sidebarPollMs, simulatorConnected } from "../lib/simulation";
 import { useMe, useLogout, can, myAvatarQuery } from "../lib/auth";
-import { useWaitingCount } from "../lib/approvals";
+import { useApprovableCount } from "../lib/approvals";
 import { useShowcase } from "../lib/authStatus";
 import { userName } from "../lib/users";
 import { PanelLeft, LogOut } from "./icons";
@@ -59,8 +59,8 @@ export default function Sidebar(props: { collapsed: boolean; onToggle: () => voi
     refetchInterval: sidebarPollMs,
     retry: false,
   });
-  // The Approvals door shows how many items wait on this reader, none at zero.
-  const waiting = useWaitingCount();
+  // The Approvals door shows how many waiting items this reader may decide, none at zero.
+  const approvable = useApprovableCount();
   const items = createMemo(() =>
     filterWhen(filterNav(navItems, navAllow(me.data)), (c) => c === "simulator" && simulatorConnected(me.data, sim.data, showcase())),
   );
@@ -88,7 +88,7 @@ export default function Sidebar(props: { collapsed: boolean; onToggle: () => voi
       <ul class="menu min-h-0 w-full flex-1 flex-nowrap gap-0.5 overflow-y-auto [&_li>*]:rounded-field">
         <For each={items()}>
           {(item) => (
-            <Show when={item.children} fallback={<Leaf item={item} collapsed={props.collapsed} badge={item.path === "/approvals" ? waiting.data : undefined} />}>
+            <Show when={item.children} fallback={<Leaf item={item} collapsed={props.collapsed} badge={item.path === "/approvals" ? approvable.data : undefined} />}>
               <Group item={item} rel={rel()} collapsed={props.collapsed} />
             </Show>
           )}
