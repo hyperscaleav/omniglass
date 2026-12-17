@@ -747,3 +747,43 @@ func TestQueryCostOfSettlingBulkPowerCycles(t *testing.T) {
 		},
 	})
 }
+
+// A component fed by many supplies is asked which power cycles it has: the
+// answer is read in the same few statements however many feed it (#3753).
+func TestQueryCostOfListingTheCyclesAComponentHas(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "list the power cycles of a component fed by many outlets",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into driver (name, label, version, spec) values ('a-pdu', 'a-pdu', '1.0.0',
+				'{"version": 1, "transport": "https", "commands": [{"command_type": "set-outlet", "request": {"method": "POST", "path": "/o", "body": {"outlet": "${arg.outlet}", "state": "${arg.state}"}}}],
+				 "provides": [{"type": "power", "instances": "outlets", "values": ["outlet-state"], "state": {"key": "outlet-state", "off": ["off"]},
+				 "operations": {"power-cycle": {"command": "set-outlet", "outlet": "$instance", "state": "reboot"}}}]}')`)
+			db.Exec(t, `insert into component (name, product_id) select 'display', (select id from product limit 1)`)
+			db.Exec(t, `insert into component (name, product_id) select 'pdu-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+			db.Exec(t, `insert into endpoint (component, name, transport, driver_id) select c.id, 'api', 'https', d.id from component c, driver d where c.name like 'pdu-%' and d.name = 'a-pdu'`)
+			db.Exec(t, `insert into power_relationship (upstream_component_id, upstream_instance, downstream_component_id, by)
+				select c.id, '1', (select id from component where name = 'display'), 'hand' from component c where c.name like 'pdu-%'`)
+			var display string
+			if err := db.Conn.QueryRow(ctx, `select id::text from component where name = 'display'`).Scan(&display); err != nil {
+				t.Fatal(err)
+			}
+			all := scope.Set{All: true}
+			return func() error {
+				got, err := gw.ListDerivedCommands(ctx, display, storage.CommandRouteScopes{ComponentRead: all, CommandIssue: all})
+				if err != nil {
+					return err
+				}
+				if len(got) != items {
+					return fmt.Errorf("%d cycles listed, want %d", len(got), items)
+				}
+				return nil
+			}
+		},
+	})
+}

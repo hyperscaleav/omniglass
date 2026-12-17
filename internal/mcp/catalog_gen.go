@@ -321,6 +321,18 @@ var catalog = []tooldef.Def{
 		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"id\":{\"description\":\"The command's id, as its issue answered it\",\"examples\":[42],\"format\":\"int64\",\"type\":\"integer\"},\"name\":{\"description\":\"The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)\",\"examples\":[\"hq.west.level-2.boardroom-a.$comp.videobar-1\"],\"type\":\"string\"}},\"required\":[\"id\",\"name\"],\"type\":\"object\"}",
 	},
 	{
+		Name:        "list-component-derived-commands",
+		Title:       "List the commands a component has through what feeds it",
+		Description: "The commands the component can be given through what powers it, which its own driver does not bind: a power cycle through the PDU outlet, or a PoE cycle through the switch port, that a live power relationship names, one for each relationship, each worded for the person who picks it. Issue one with the issue call by its command_type. A feeding component outside your component:read is left out, and one you may not send commands to is listed with allowed false and the reason, since issuing through it is a 403. Whether the cycle can go now (an outlet that feeds other components, one never reported, a supply that is down) is answered when it is issued, as a 409 with the reason. Gated by command:issue, resolved on the component tier like the issue it lists; a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403.",
+		Method:      "GET",
+		Path:        "/components/{name}/commands:derived",
+		Permission:  "command:issue",
+		PathParams:  []string{"name"},
+		Annotations: tooldef.Annotations{ReadOnly: true, Destructive: false, Idempotent: true, OpenWorld: false},
+		Class:       tooldef.ClassRead,
+		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"name\":{\"description\":\"The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)\",\"examples\":[\"hq.west.level-2.boardroom-a.$comp.videobar-1\"],\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}",
+	},
+	{
 		Name:        "issue-component-command",
 		Title:       "Issue a command to a component",
 		Description: "Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer), which needs command:issue on that component too (else a 403). A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component. A power cycle (power-cycle, poe-cycle) goes through the PDU outlet or switch port that feeds the component, and needs command:issue on that PDU or switch too (else a 403); a 409 says nothing is known to power it, or it is fed by more than one supply, or that its outlet or port is not one the PDU or switch has reported, or that it is down.",

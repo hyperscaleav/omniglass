@@ -5143,6 +5143,44 @@ export type DeleteRefusal = {
   type?: string;
 };
 
+export type DerivedVia = {
+  /** The feeding component, by name */
+  component: string;
+  /** The feeding component's uuid */
+  component_id: string;
+};
+
+export type DerivedCommandBody = {
+  /** False when you may not send commands to the component that feeds this one: issuing it is refused with a 403 */
+  allowed: boolean;
+  /** The command type to issue (power-cycle, poe-cycle) */
+  command_type: string;
+  /** Which outlet or port it is */
+  instance: string;
+  /** The choice in plain words, such as Power cycle through Power Conditioner, outlet 3 */
+  label: string;
+  /** What the feed is called there (outlet, port) */
+  noun: string;
+  /** Why it is not allowed, in words */
+  reason?: string;
+  /** The power relationship it goes through */
+  relationship_id: string;
+  /** The component that feeds this one and sends the command */
+  via: DerivedVia;
+};
+
+export type DerivedCommandsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * The commands it has through what feeds it, one for each live power relationship
+     * @nullable
+     */
+  commands: DerivedCommandBody[] | null;
+  /** The component, by name */
+  component: string;
+};
+
 export type DownloadFileOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -18173,6 +18211,50 @@ export const getComponentCommand = async (name: string,
     id: number, options?: Parameters<typeof ogFetch>[1]): Promise<getComponentCommandResponse> => {
 
   return ogFetch<getComponentCommandResponse>(getGetComponentCommandUrl(name,id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type listComponentDerivedCommandsResponse200 = {
+  data: DerivedCommandsOutputBody
+  status: 200
+}
+
+export type listComponentDerivedCommandsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listComponentDerivedCommandsResponseSuccess = (listComponentDerivedCommandsResponse200) & {
+  headers: Headers;
+};
+export type listComponentDerivedCommandsResponseError = (listComponentDerivedCommandsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listComponentDerivedCommandsResponse = (listComponentDerivedCommandsResponseSuccess | listComponentDerivedCommandsResponseError)
+
+export const getListComponentDerivedCommandsUrl = (name: string,) => {
+
+
+
+
+  return `/components/${name}/commands:derived`
+}
+
+/**
+ * The commands the component can be given through what powers it, which its own driver does not bind: a power cycle through the PDU outlet, or a PoE cycle through the switch port, that a live power relationship names, one for each relationship, each worded for the person who picks it. Issue one with the issue call by its command_type. A feeding component outside your component:read is left out, and one you may not send commands to is listed with allowed false and the reason, since issuing through it is a 403. Whether the cycle can go now (an outlet that feeds other components, one never reported, a supply that is down) is answered when it is issued, as a 409 with the reason. Gated by command:issue, resolved on the component tier like the issue it lists; a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403.
+ * @summary List the commands a component has through what feeds it
+ */
+export const listComponentDerivedCommands = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentDerivedCommandsResponse> => {
+
+  return ogFetch<listComponentDerivedCommandsResponse>(getListComponentDerivedCommandsUrl(name),
   {
     ...options,
     method: 'GET'

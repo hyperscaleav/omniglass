@@ -144,6 +144,35 @@ type listCommandsOutput struct {
 	}
 }
 
+type derivedCommandsInput struct {
+	Name string `path:"name" doc:"The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)" example:"hq.west.level-2.boardroom-a.$comp.videobar-1"`
+}
+
+// derivedVia is the component that feeds a component and would send a cycle.
+type derivedVia struct {
+	Component   string `json:"component" doc:"The feeding component, by name"`
+	ComponentID string `json:"component_id" doc:"The feeding component's uuid"`
+}
+
+// derivedCommandBody is one command a component has through what feeds it.
+type derivedCommandBody struct {
+	CommandType    string     `json:"command_type" doc:"The command type to issue (power-cycle, poe-cycle)"`
+	Label          string     `json:"label" doc:"The choice in plain words, such as Power cycle through Power Conditioner, outlet 3"`
+	RelationshipID string     `json:"relationship_id" doc:"The power relationship it goes through"`
+	Via            derivedVia `json:"via" doc:"The component that feeds this one and sends the command"`
+	Noun           string     `json:"noun" doc:"What the feed is called there (outlet, port)"`
+	Instance       string     `json:"instance" doc:"Which outlet or port it is"`
+	Allowed        bool       `json:"allowed" doc:"False when you may not send commands to the component that feeds this one: issuing it is refused with a 403"`
+	Reason         string     `json:"reason,omitempty" doc:"Why it is not allowed, in words"`
+}
+
+type derivedCommandsOutput struct {
+	Body struct {
+		Component string               `json:"component" doc:"The component, by name"`
+		Commands  []derivedCommandBody `json:"commands" doc:"The commands it has through what feeds it, one for each live power relationship"`
+	}
+}
+
 // Waiting on an issue holds a request open, so it is bounded: in time (the
 // wait_timeout ceiling), in how many waits run at once across the server,
 // and in how many one user holds, so one caller cannot take every slot.
@@ -266,6 +295,37 @@ func registerCommandRoutes(api huma.API, a *authenticator, gw storage.Gateway, w
 		}
 		out := &commandOutput{Body: toCommandBody(rec)}
 		out.Body.Settlement = string(verdict)
+		return out, nil
+	})
+
+	huma.Register(api, a.gated(huma.Operation{
+		OperationID: "list-component-derived-commands",
+		Extensions:  mcpExposed(),
+		Method:      http.MethodGet,
+		Path:        "/components/{name}/commands:derived",
+		Summary:     "List the commands a component has through what feeds it",
+		Description: "The commands the component can be given through what powers it, which its own driver does not bind: a power cycle through the PDU outlet, or a PoE cycle through the switch port, that a live power relationship names, one for each relationship, each worded for the person who picks it. Issue one with the issue call by its command_type. A feeding component outside your component:read is left out, and one you may not send commands to is listed with allowed false and the reason, since issuing through it is a 403. Whether the cycle can go now (an outlet that feeds other components, one never reported, a supply that is down) is answered when it is issued, as a 409 with the reason. Gated by command:issue, resolved on the component tier like the issue it lists; a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403.",
+	}, "command", "issue"), func(ctx context.Context, in *derivedCommandsInput) (*derivedCommandsOutput, error) {
+		compID, err := gw.ResolveActionTarget(ctx, "component", in.Name,
+			a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "command", "issue"))
+		if err != nil {
+			return nil, mapComponentErr(err)
+		}
+		recs, err := gw.ListDerivedCommands(ctx, compID, storage.CommandRouteScopes{ComponentRead: a.scopeFor(ctx, "component", "read"), CommandIssue: a.scopeFor(ctx, "command", "issue")})
+		if err != nil {
+			return nil, mapCommandErr(err)
+		}
+		comp, err := gw.GetComponent(ctx, compID, a.scopeFor(ctx, "component", "read"))
+		if err != nil {
+			return nil, mapComponentErr(err)
+		}
+		out := &derivedCommandsOutput{}
+		out.Body.Component = comp.Name
+		out.Body.Commands = make([]derivedCommandBody, 0, len(recs))
+		for _, d := range recs {
+			out.Body.Commands = append(out.Body.Commands, derivedCommandBody{CommandType: d.CommandType, Label: d.Label, RelationshipID: d.RelationshipID,
+				Via: derivedVia{Component: d.ViaName, ComponentID: d.ViaID}, Noun: d.Noun, Instance: d.Instance, Allowed: d.Allowed, Reason: d.Reason})
+		}
 		return out, nil
 	})
 

@@ -107,7 +107,7 @@
     {
       "id": "add-a-relationship",
       "title": "Add and end a relationship",
-      "description": "Read what a power device feeds, try a relationship that would close a loop and read the server's refusal, then add a real upstream and end it again.",
+      "description": "Read what a power device feeds, add the network switch as a real upstream, then end it again.",
       "lab": [],
       "setup": []
     },

@@ -84,6 +84,51 @@ func TestPowerCycleOverHTTP(t *testing.T) {
 	}
 	both := f.user("both-commander", on("operator", "display-1"), on("operator", "pdu-1"))
 
+	// The console asks which cycles the display has before it offers one
+	// (#3753): the same permissions, and a caller who may not command the PDU
+	// reads why instead of an offer.
+	const derived = "/components/display-1/commands:derived"
+	type derivedWire struct {
+		Component string `json:"component"`
+		Commands  []struct {
+			CommandType    string `json:"command_type"`
+			Label          string `json:"label"`
+			RelationshipID string `json:"relationship_id"`
+			Via            struct {
+				Component   string `json:"component"`
+				ComponentID string `json:"component_id"`
+			} `json:"via"`
+			Noun     string `json:"noun"`
+			Instance string `json:"instance"`
+			Allowed  bool   `json:"allowed"`
+			Reason   string `json:"reason"`
+		} `json:"commands"`
+	}
+	var offered derivedWire
+	mustJSON(t, f.c.do(both, http.MethodGet, derived, nil, http.StatusOK), &offered)
+	if len(offered.Commands) != 1 || offered.Component != "display-1" {
+		t.Fatalf("the cycles of a display with both grants = %+v", offered)
+	}
+	if c := offered.Commands[0]; c.CommandType != "power-cycle" || c.Label != "Power cycle through pdu-1, outlet 3" || c.Via.Component != "pdu-1" ||
+		c.Via.ComponentID != f.ids["pdu-1"] || c.Noun != "outlet" || c.Instance != "3" || !c.Allowed || c.Reason != "" || c.RelationshipID == "" {
+		t.Errorf("the offered cycle = %+v", c)
+	}
+	offered = derivedWire{}
+	mustJSON(t, f.c.do(readsAll, http.MethodGet, derived, nil, http.StatusOK), &offered)
+	if len(offered.Commands) != 1 || offered.Commands[0].Allowed || !strings.Contains(offered.Commands[0].Reason, "pdu-1") {
+		t.Errorf("the cycles for a caller who reads the PDU but may not command it = %+v, want one with a reason", offered)
+	}
+	if raw := f.c.do(displayOnly, http.MethodGet, derived, nil, http.StatusOK); strings.Contains(string(raw), "pdu-1") || strings.Contains(string(raw), f.ids["pdu-1"]) {
+		t.Errorf("the cycles for a caller who may not read the PDU name it: %s", raw)
+	}
+	viewer := f.user("display-viewer", grant{role: "viewer", scopeKind: "all"})
+	if st, raw := f.c.send(viewer, http.MethodGet, derived, nil); st != http.StatusForbidden {
+		t.Errorf("the cycles for a caller who may command nothing = %d %s, want a 403", st, raw)
+	}
+	if st, raw := f.c.send(pduOnly, http.MethodGet, derived, nil); st != http.StatusNotFound {
+		t.Errorf("the cycles of a display the caller cannot read = %d %s, want a 404", st, raw)
+	}
+
 	// An outlet the PDU never listed is not one it can cycle.
 	if st, raw := f.c.send(both, http.MethodPost, issue, cycle); st != http.StatusConflict || !strings.Contains(string(raw), "never reported") {
 		t.Errorf("before the PDU lists its outlets = %d %s, want a 409 saying it never reported it", st, raw)

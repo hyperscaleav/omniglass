@@ -429,6 +429,9 @@ func (UnimplementedGateway) DeleteCommandType(context.Context, string, string) e
 func (UnimplementedGateway) IssueComponentCommand(context.Context, string, string, string, string, json.RawMessage, json.RawMessage, CommandRouteScopes) (*Command, error) {
 	return nil, nil
 }
+func (UnimplementedGateway) ListDerivedCommands(context.Context, string, CommandRouteScopes) ([]DerivedCommand, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) IssueCommand(context.Context, string, string, string, string, string, json.RawMessage, json.RawMessage) (*Command, error) {
 	return nil, nil
 }

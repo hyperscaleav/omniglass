@@ -733,6 +733,11 @@ type Gateway interface {
 	// IssueComponentCommand issues a command to a component its own way, or
 	// through a component that manages it (#3633), checking sc against that one.
 	IssueComponentCommand(ctx context.Context, actorID, componentID, commandType, instance string, value, params json.RawMessage, sc CommandRouteScopes) (*Command, error)
+	// ListDerivedCommands is the commands a component has through what feeds
+	// it (power-cycle, poe-cycle), one per live power relationship, for the
+	// caller to pick from (#3753). A feeding component the caller cannot read
+	// is left out, and one it may not command is listed with the reason.
+	ListDerivedCommands(ctx context.Context, componentID string, sc CommandRouteScopes) ([]DerivedCommand, error)
 	CommandSettlement(ctx context.Context, ownerKind, ownerID, commandType, instance string) (Settlement, error)
 	// GetComponentCommand and ListComponentCommands read a component's
 	// commands back whole (#1155): the state machine with a time per
