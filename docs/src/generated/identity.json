@@ -338,6 +338,12 @@
       "labelled": false
     },
     {
+      "table": "match_ended",
+      "shape": "id only",
+      "reason": "a link a person ended that a match must never make again (#3760), one row per service, record and target; read by the pass, never named",
+      "labelled": false
+    },
+    {
       "table": "match_key",
       "shape": "id only",
       "reason": "a property type some driver matches records by (#3760), keyed by its uuid; nothing addresses it by name",

@@ -274,6 +274,7 @@ var IdentityShapes = map[string]TableIdentity{
 	"match_key":                         {Shape: ShapeIDOnly, Reason: "a property type some driver matches records by (#3760), keyed by its uuid; nothing addresses it by name"},
 	"match_value":                       {Shape: ShapeIDOnly, Reason: "what a component or system says of itself for a field drivers compare (#3760), keyed by owner, field and who said it; looked up by value, never addressed by name"},
 	"match_due":                         {Shape: ShapeIDOnly, Reason: "one mark per write the matching pass has to look at again (#3760); its work list, never named"},
+	"match_ended":                       {Shape: ShapeIDOnly, Reason: "a link a person ended that a match must never make again (#3760), one row per service, record and target; read by the pass, never named"},
 	"service_record":                    {Shape: ShapeIDOnly, Reason: "a record a service reported and what its driver's match found for it (#3760), one row per service, key and value; read through the service, never addressed by name"},
 	"service_record_field":              {Shape: ShapeIDOnly, Reason: "one field a service's record said (#3760), keyed by the record and the field; looked up by value, never addressed by name"},
 	"observation_match":                 {Shape: ShapeIDOnly, Reason: "what a link made by a match stands on (#3760), keyed by the link; read through it, never addressed by name"},

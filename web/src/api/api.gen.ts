@@ -6800,8 +6800,8 @@ export type RecordMatchBody = {
      * @nullable
      */
   candidates: MatchedThingBody[] | null;
-  /** For a relationship, whether the match no longer agrees with it. Nothing moves or ends it: a person decides */
-  disagrees: boolean;
+  /** For a relationship, whether the match now says something else of it: another component or system, none, or more than one. Nothing moves or ends it: a person decides */
+  differs_from_link: boolean;
   /** The property that line looks things up by, as an operator reads it, such as Serial number */
   field?: string;
   /** How many components or systems the line found, those the caller cannot read too */
@@ -10441,6 +10441,30 @@ export type RecordFieldBody = {
   value: string;
 };
 
+/**
+ * Whether it is a metric or a property
+ */
+export type RecordValueBodyKind = typeof RecordValueBodyKind[keyof typeof RecordValueBodyKind];
+
+
+export const RecordValueBodyKind = {
+  metric: 'metric',
+  property: 'property',
+} as const;
+
+export type RecordValueBody = {
+  /** The metric or property type's name */
+  key: string;
+  /** Whether it is a metric or a property */
+  kind: RecordValueBodyKind;
+  /** The type's label */
+  label: string;
+  /** A metric's unit, when its type has one */
+  unit?: string;
+  /** The latest value it sent, as text */
+  value: string;
+};
+
 export type RenameCalcRuleInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -12038,6 +12062,11 @@ export type UnmatchedRecordBody = {
   says: RecordFieldBody[] | null;
   /** The record's value: the service's own id for what it reported on */
   value: string;
+  /**
+     * The latest value of each metric and property its samples sent, with no history: what it is and how it is doing before it links. Its events and logs are not kept
+     * @nullable
+     */
+  values: RecordValueBody[] | null;
 };
 
 export type UnmatchedRecordsOutputBody = {
@@ -19443,7 +19472,7 @@ export const getListUnmatchedRecordsUrl = (name: string,) => {
 }
 
 /**
- * A service component reports records about other systems and components. A record's values land on the system or component its observation relationship names. A record with no relationship lands on nothing and is kept here, one row per key and value, with how many samples named it, when it was first and last heard, what its samples carried, what the service says the thing is, and, when the service's driver matches records to components and systems by itself, why this one did not match. A component or system it found that the caller cannot read is counted, never named. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making an observation relationship for a record (POST /relationships) takes it off this list, and its next values land. Gated by component:read; a service outside it is a non-disclosing 404.
+ * A service component reports records about other systems and components. A record's values land on the system or component its observation relationship names. A record with no relationship lands on nothing and is kept here, one row per key and value, with how many samples named it, when it was first and last heard, what its samples carried, what the service says the thing is, the latest value of each metric and property it sent, and, when the service's driver matches records to components and systems by itself, why this one did not match. A component or system it found that the caller cannot read is counted, never named. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making an observation relationship for a record (POST /relationships) takes it off this list, and its next values land. Gated by component:read; a service outside it is a non-disclosing 404.
  * @summary List the records a service reported that no relationship names
  */
 export const listUnmatchedRecords = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listUnmatchedRecordsResponse> => {

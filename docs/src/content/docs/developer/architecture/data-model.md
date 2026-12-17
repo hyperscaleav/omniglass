@@ -717,6 +717,16 @@ collection: {
     shape: sql_table
     id: bigint {constraint: primary_key}
   }
+  match_ended: {
+    shape: sql_table
+    key_id: uuid {constraint: primary_key}
+    service_id: uuid {constraint: primary_key}
+    target_id: uuid {constraint: primary_key}
+    type: text {constraint: primary_key}
+    value: text {constraint: primary_key}
+    component_id: uuid {constraint: foreign_key}
+    system_id: uuid {constraint: foreign_key}
+  }
   match_key: {
     shape: sql_table
     id: uuid {constraint: primary_key}
@@ -814,6 +824,8 @@ collection: {
     key_id: uuid {constraint: primary_key}
     service_id: uuid {constraint: primary_key}
     value: text {constraint: primary_key}
+    metric_type_id: uuid {constraint: foreign_key}
+    property_type_id: uuid {constraint: foreign_key}
   }
   sim_impairment: {
     shape: sql_table
@@ -983,6 +995,10 @@ collection.deleted_endpoint_instance.component_id -> fleet.component.id
 collection.management_relationship.downstream_component_id -> fleet.component.id
 collection.management_relationship.key_id -> telemetry.property_type.id
 collection.management_relationship.upstream_component_id -> fleet.component.id
+collection.match_ended.component_id -> fleet.component.id
+collection.match_ended.key_id -> telemetry.property_type.id
+collection.match_ended.service_id -> fleet.component.id
+collection.match_ended.system_id -> fleet.system.id
 collection.match_key.id -> telemetry.property_type.id
 collection.match_value.component_id -> fleet.component.id
 collection.match_value.key_id -> collection.match_key.id
@@ -1010,8 +1026,9 @@ collection.record_presence_watch.component_id -> fleet.component.id
 collection.service_record.field_key_id -> telemetry.property_type.id
 collection.service_record.key_id -> telemetry.property_type.id
 collection.service_record.service_id -> fleet.component.id
-collection.service_record_field.field_key_id -> telemetry.property_type.id
 collection.service_record_field.key_id -> collection.service_record.key_id
+collection.service_record_field.metric_type_id -> telemetry.metric_type.id
+collection.service_record_field.property_type_id -> telemetry.property_type.id
 collection.service_record_field.service_id -> collection.service_record.service_id
 collection.service_record_field.value -> collection.service_record.value
 collection.sim_impairment.component_id -> fleet.component.id
