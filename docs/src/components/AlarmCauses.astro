@@ -1,0 +1,34 @@
+---
+// The defined causes of an alarm, rendered from the code's own list
+// (docs/src/generated/causes.json, written by make gen via cmd/causegen from
+// internal/correlate, ADR-3737): the list the server names a root alarm by.
+//
+// Usage: <AlarmCauses />
+import facts from '../generated/causes.json';
+
+if (!facts.causes.length) {
+  throw new Error('AlarmCauses: causes.json has no causes; run make gen');
+}
+---
+
+<table>
+  <thead>
+    <tr>
+      <th>When</th>
+      <th>Along</th>
+      <th>It causes</th>
+    </tr>
+  </thead>
+  <tbody>
+    {facts.causes.map((c) => (
+      <tr>
+        <td>{c.says} (<code>{c.key}</code>)</td>
+        <td>{c.along.map((k, i) => (<>{i ? ', ' : ''}<code>{k}</code></>))}{c.on_port ? ', on that port only' : ''}</td>
+        <td>{c.then} (<code>{c.causes}</code>)</td>
+      </tr>
+    ))}
+  </tbody>
+</table>
+<p>
+  An alarm that opened more than {facts.notice_gap_minutes} minutes before the outage is not caused by it.
+</p>

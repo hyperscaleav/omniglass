@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/hyperscaleav/omniglass/internal/correlate"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -378,7 +379,7 @@ func (p *PG) ListComponentDependencies(ctx context.Context, component string, re
 // PortLinkKey is the property a switch reports each port's link on, one
 // instance per port named as its port table names it (link-state[ge3]): the
 // state a path edge's port reads as (#2875).
-const PortLinkKey = "link-state"
+const PortLinkKey = correlate.LinkKey
 
 // dependentPortsSQL is the ports of component col that a path dependency
 // names, sorted: a rule's component.dependent_ports (#2895).

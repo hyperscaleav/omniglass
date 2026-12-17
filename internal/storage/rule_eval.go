@@ -1150,11 +1150,12 @@ func (p *PG) sweepEventRulesWith(ctx context.Context, now time.Time, streaks fun
 		return err
 	}
 	streaks(ctx, dues)
-	// The caused alarms whose relationship to their root was removed (#3663),
-	// before the promotions, which tell the ones nothing explains now. A
+	// The caused alarms whose root may no longer cause them (a relationship
+	// removed, #3663; an upgrade to the defined causes, #3737), before the
+	// promotions, which tell the ones nothing causes now. A
 	// failure keeps its marks for the next sweep and holds up nothing else.
 	if err := p.recheckRoots(ctx); err != nil {
-		slog.Warn("the alarms under a removed relationship could not be checked; the next sweep tries again", "facility", "rules", "error", err.Error())
+		slog.Warn("the alarms whose cause may have gone could not be checked; the next sweep tries again", "facility", "rules", "error", err.Error())
 	}
 	// The order of resolution (#3101): caused alarms whose root cleared and
 	// which are still failing past their sustain become roots. Then the
