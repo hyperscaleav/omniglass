@@ -191,6 +191,45 @@ The hold ends when the codec is back (an endpoint reads up again and none reads 
 `hold_seconds` after the last delivery, whichever is first. A codec that answers and refuses is not
 held, and neither is an out-of-band endpoint.
 
+## Power cycled through what feeds it
+
+A display cannot be asked to cut its own power, but the PDU outlet that feeds it can. A camera is fed
+by a switch port the same way. Two command types do this: `power-cycle` for an outlet and `poe-cycle`
+for a port. You still ask the component, with the same `POST /components/{name}/commands:issue`, and
+send no params. The server finds the live power relationship that feeds it and the driver of the PDU
+or the switch says which of its own commands does the job: a `power-cycle` becomes the PDU's
+`set-outlet` with `reboot` on that outlet, and a `poe-cycle` becomes the switch's `set-poe` with
+`cycle` on that port.
+
+The command stays on the component. Its row, its events and its outcome are the component's, so the
+cycle shows on its timeline. The read says which supply sent it, as `via`, under the same rules as
+[any command sent through another component](#sent-through-another-component).
+
+**It settles on the outlet or the port.** The want is the outlet or port on again after it was off,
+so the PDU or switch, not the component, is what is read back. It settles only after the outlet or
+port was seen off, and a complete read of its table after the 10 s settle delay shows it on. An
+outlet or port that was on before the cycle does not settle it.
+
+**It takes permission on both ends.** You need `command:issue` on the component and on the PDU or
+switch. Without the second the answer is a 403, and it names the PDU or switch only if you may read it.
+
+**It is refused with one plain sentence** (409) when:
+
+- the component has more than one live power relationship, since which supply to cut is not for the
+  server to guess;
+- the PDU or switch has never listed that outlet or port. A first complete read that did not list it
+  counts too;
+- the outlet or port has ended there;
+- the PDU or switch has an open alarm that means outage, or its endpoint that would send last read down.
+
+An outlet or port that the PDU or switch listed and now leaves out is still sent, since it may still be there.
+
+**What it holds.** While the cycle runs, `command_hold` holds the reachability alarm of the component,
+of everything that runs on it (the host relationships below it), and of everything its loss of power
+takes down (the power relationships below it, and so on down). A component that another supply in the
+same quorum group keeps up is not held. The PDU or switch that sends the cycle is not held. The
+holds end as described [above](#what-it-holds).
+
 ## Actuation: the wire to the device
 
 The issue records; the wire actuates
@@ -398,7 +437,8 @@ neither reply nor error.
 
 ## Limits today
 
-- **A command sent through another component holds only the component it is for.** What that component powers, hosts or feeds is not held yet. Tracked in [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
+- **Only a power cycle holds what loses power with the component.** A reboot sent through a managing component holds the component it is for, and what runs on it, but not what its loss of power takes down, except where its driver says a reboot drops the power it feeds. Tracked in [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
+- **A power cycle needs its power relationship made by hand in the database.** The routes that make power relationships, and a button in the console, come in later phases of [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
 - **No cross-outpost gates.** A hold set closes the gates of endpoints served by the delivering outpost only. A command sent through another component holds the alarm on every outpost, but a second outpost still polls the component while it is down. Tracked in [#1655](https://github.com/hyperscaleav/omniglass/issues/1655).
 - **Operator and agent issue only.** A rule cannot issue a command as a step in an action rule's flow, and a command cannot run on a schedule. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344) and [#419](https://github.com/hyperscaleav/omniglass/issues/419).
 - **Heartbeat-paced delivery.** An outpost pulls its command queue once a heartbeat, so a settle window shorter than the heartbeat can time a command out before any outpost takes it. Tracked in [#1635](https://github.com/hyperscaleav/omniglass/issues/1635).
