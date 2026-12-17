@@ -156,12 +156,12 @@ func TestTheLabKeepsItsHealthAcrossTheSwitch(t *testing.T) {
 		where s.name = 'high-fault' and a.raised_at = m.raised_at`); n != 1 {
 		t.Error("high-fault's alarm does not open when its component's did")
 	}
-	// Changes 8 and 9: the hand-written rule's alarm is a consequence of its
+	// Changes 8 and 9: the hand-written rule's alarm is caused by its
 	// component's root.
 	for _, s := range []string{"outside-root", "hand-written"} {
 		if n := r.count(t, `select count(*) from alarm a join system s on s.id = a.system_id join system_event_rule x on x.id = a.system_event_rule_id
 			where s.name = '`+s+`' and not x.official and a.cleared_at is null and a.root_alarm_id is not null`); n != 1 {
-			t.Errorf("%s's own rule's alarm stands under no root, want it a consequence", s)
+			t.Errorf("%s's own rule's alarm stands under no root, want it a caused alarm", s)
 		}
 	}
 }
@@ -259,7 +259,7 @@ func (r *rootRig) listedChanges(t *testing.T) []listedCase {
 	upstream("inside-root-part", "inside-switch")
 	alarm("inside-switch", "high")
 	alarm("inside-root-part", "high")
-	// 8. An outside root makes a system's own alarm a consequence too.
+	// 8. An outside root makes a system's own alarm a caused alarm too.
 	component("outside-switch", "")
 	build("outside-root", "part", "outage own to outage impacted")
 	upstream("outside-root-part", "outside-switch")

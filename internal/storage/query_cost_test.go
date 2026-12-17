@@ -85,13 +85,13 @@ func TestQueryCostOfEndingExpiredSnoozes(t *testing.T) {
 			}
 		},
 		PerItem: map[string]string{
-			"from alarm_snooze s left join component c": own,
-			"with lockable_rule as":                     own,
-			"select id::text from alarm where":          own,
-			"delete from alarm_snooze where":            own,
-			"from system_member where component_id":     own,
-			"from unnest($1::uuid[]) as t(o) where":     own,
-			"advisory_xact_lock(hashtextextended(":      own,
+			"select $3 from alarm_snooze":           own,
+			"with lockable_rule as":                 own,
+			"select id::text from alarm where":      own,
+			"delete from alarm_snooze where":        own,
+			"from system_member where component_id": own,
+			"from unnest($1::uuid[]) as t(o) where": own,
+			"advisory_xact_lock(hashtextextended(":  own,
 		},
 		Verify: func(t testing.TB, db *querycost.DB, items int) {
 			var left int

@@ -104,7 +104,7 @@ func TestARecoveryHoldingItsClearPagesNobody(t *testing.T) {
 			t.Fatalf("the projector recovered and the rule holds its clear: told %s, want nothing", got)
 		}
 		open := f.open(t)
-		if len(open) != 1 || !open[0].Consequential() || open[0].RootAlarmID != dead.ID {
+		if len(open) != 1 || !open[0].Caused() || open[0].RootAlarmID != dead.ID {
 			t.Fatalf("open = %+v, want the alarm still under the projector's cleared one", open)
 		}
 		if got, want := f.health(t), "outage own "+dead.ID; got != want {
@@ -137,14 +137,14 @@ func TestAnAlarmOutlastingItsRootIsToldOnceAfterItsSustain(t *testing.T) {
 		f.passes(t, 9*time.Minute)
 		f.sweep(t)
 		open := f.open(t)
-		if len(open) != 1 || !open[0].Consequential() || f.paged(t) != 0 {
+		if len(open) != 1 || !open[0].Caused() || f.paged(t) != 0 {
 			t.Fatalf("nine minutes after its root cleared, open = %+v (%d paged), want it quiet under its old root", open, f.paged(t))
 		}
 		f.idle(t)
 		f.passes(t, 2*time.Minute)
 		f.sweep(t)
 		open = f.open(t)
-		if len(open) != 1 || open[0].Consequential() || open[0].PromotedAt == nil || open[0].RootAlarmID != dead.ID {
+		if len(open) != 1 || open[0].Caused() || open[0].PromotedAt == nil || open[0].RootAlarmID != dead.ID {
 			t.Fatalf("eleven minutes after its root cleared, open = %+v, want it promoted, its old root kept", open)
 		}
 		if got, want := f.health(t), "outage own "+alarm.ID; got != want {
@@ -235,7 +235,7 @@ func TestAnAlarmTakenOverBeforeItIsDueIsNotTold(t *testing.T) {
 		f.passes(t, 11*time.Minute)
 		f.sweep(t)
 		open := f.open(t)
-		if len(open) != 1 || open[0].ID != alarm.ID || !open[0].Consequential() || open[0].RootAlarmID != again.ID {
+		if len(open) != 1 || open[0].ID != alarm.ID || !open[0].Caused() || open[0].RootAlarmID != again.ID {
 			t.Fatalf("open = %+v, want the same alarm under the projector's new one %s", open, again.ID)
 		}
 		if got := f.told(t, alarm.ID); got != "0 raised 0 cleared" {

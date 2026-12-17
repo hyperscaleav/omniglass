@@ -15,7 +15,7 @@ import { alarmFilterKeys, chipsFromParams, paramsFromChips, queryFromChips, stat
 import { FLEET_ALARMS_PAGE, alarmDuration, fleetAlarmsQuery, isSystemAlarm, type Alarm } from "../lib/alarms";
 import { withBase } from "../lib/base";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
-import { groupByCause } from "../lib/consequence";
+import { groupByCause } from "../lib/caused";
 import type { Chip } from "../lib/predicate";
 import { useRead } from "../lib/read";
 import { useSeverity } from "../lib/severity";

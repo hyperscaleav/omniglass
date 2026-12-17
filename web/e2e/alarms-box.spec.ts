@@ -29,9 +29,9 @@ function setAlarms(body: Json, n: number, caused = false): Json {
   for (let i = keep.size; first && i < n; i++) first.push({ ...first[0], id: `copy-${i}` });
   const all = lists.flat();
   for (const a of all) {
-    delete a.consequential;
+    delete a.caused;
     delete a.root_alarm;
-    if (caused && a !== all[0]) Object.assign(a, { consequential: true, root_alarm: { id: all[0].id, component: "", component_id: "", message: all[0].message, raised_at: all[0].raised_at } });
+    if (caused && a !== all[0]) Object.assign(a, { caused: true, root_alarm: { id: all[0].id, component: "", component_id: "", message: all[0].message, raised_at: all[0].raised_at } });
   }
   return body;
 }

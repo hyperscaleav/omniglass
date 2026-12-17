@@ -241,6 +241,7 @@ questions are in
 [queries.md](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/adversarial-review/references/queries.md):
 
 - a statement that runs once per item of a list
+- such a statement reading the whole list on every run, even when running per item is right
 - locks taken one per item, or held while slow work runs
 - a filter, join or foreign key with no index, and a new index nothing uses
 - a read with no limit on a table that grows
@@ -249,7 +250,8 @@ questions are in
 
 **What blocks:** statements, locks, or the time locks are held, that grow with the size of the fleet on
 a path that runs often (a landing, the evaluation tick, the sweep, the notification worker, a
-list the console polls). Everything else is advice. No time limit blocks, because a time changes
+list the console polls), and a statement that runs once per item and reads the whole list each
+time. Everything else is advice. No time limit blocks, because a time changes
 from machine to machine and a count does not.
 
 Reading cannot find everything, so the author measures too. `make query-cost` prints what each

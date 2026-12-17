@@ -478,7 +478,7 @@ func (p *PG) sweepStandardRulesWith(ctx context.Context, now time.Time, evaluate
 // dueStandardSystems is the systems this process holds whose rules are to be
 // evaluated at now: the durable marks, the streaks whose sustain has run, the
 // alarms due to stand on their own now their root has cleared
-// (dueSystemConsequenceSQL), and the marks held in memory (drained here). housekeeping also reloads the keys
+// (dueSystemCausedSQL), and the marks held in memory (drained here). housekeeping also reloads the keys
 // the rules read and reconciles the marks a lost write left (the pipeline's
 // tick does it every standardHousekeepingEvery, not every second).
 func (p *PG) dueStandardSystems(ctx context.Context, now time.Time, housekeeping bool) ([]string, error) {
@@ -513,7 +513,7 @@ func (p *PG) dueStandardSystems(ctx context.Context, now time.Time, housekeeping
 		union
 		select system_id::text from system_event_rule_state where due_at is null or due_at <= $1
 		union
-		`+dueSystemConsequenceSQL, now)
+		`+dueSystemCausedSQL, now)
 	if err != nil {
 		return nil, fmt.Errorf("storage: standard rule sweep: %w", err)
 	}
@@ -1471,8 +1471,8 @@ const systemClearPendingSQL = `exists (select 1 from system_event_rule_state st 
 // leaves its root_alarm_id null as an alarm that never had a root.
 const systemRootLostSQL = `(a.root_alarm_id is null and a.root_gone)`
 
-// dueSystemConsequenceSQL is the systems with an alarm due for promotion at
-// $1, the test dueConsequenceSQL makes for a component's: its root cleared,
+// dueSystemCausedSQL is the systems with an alarm due for promotion at
+// $1, the test dueCausedSQL makes for a component's: its root cleared,
 // its rule's fire sustain run since, no clear pending; or its root deleted.
 // (A root still open that stops explaining an alarm does so by a write that
 // marks the system due: a slot, a member's health, a rule.) One with a failing
@@ -1480,7 +1480,7 @@ const systemRootLostSQL = `(a.root_alarm_id is null and a.root_gone)`
 // (failingMemberRoots). dueStandardSystems reads it, so a due alarm's system
 // is evaluated and correlateSystemAlarmsMany, which tests each again, acts on
 // it; a waiting alarm brings no system back.
-var dueSystemConsequenceSQL = `select a.system_id::text from alarm a
+var dueSystemCausedSQL = `select a.system_id::text from alarm a
 		left join alarm r on r.id = a.root_alarm_id
 		join system_event_rule sr on sr.id = a.system_event_rule_id
 		where a.system_id is not null and a.cleared_at is null and a.promoted_at is null
@@ -1580,7 +1580,7 @@ func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems [
 			}
 			alarmID := c.id
 			if err := writeAlarmAudit(ctx, tx, "", "promote", alarmID, map[string]any{"promoted_at": nil},
-				map[string]any{"system": c.system, "Message": ConsequencePromoted}); err != nil {
+				map[string]any{"system": c.system, "Message": CausedPromoted}); err != nil {
 				return err
 			}
 			if err := p.queueSystemNotificationsTx(ctx, tx, c.system, c.id, TransitionRaised); err != nil {
@@ -1593,7 +1593,7 @@ func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems [
 		return err
 	}
 	// A mid rule evaluated before its own explainer raised unrooted and its
-	// consequences were rooted under it; rooting it since leaves them two
+	// caused alarms were rooted under it; rooting it since leaves them two
 	// levels deep. The chains of roots below the systems' open alarms are
 	// read in one statement, the chooser lifts each alarm onto the top of its
 	// chain (correlate.Lift), and the lifted are written in one.

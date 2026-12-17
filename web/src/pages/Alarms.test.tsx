@@ -7,6 +7,7 @@ import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
 import { serve, reply, type Req, type Server, type Table } from "../testing/server";
 import { ago, freezeClock } from "../testing/clock";
+import { revalidated } from "../lib/read";
 
 // The alarm queue (#2333): the fleet's active alarms as one list. A fake server
 // answers the API, so the page is driven as an operator drives it.
@@ -43,6 +44,8 @@ function api(who: Me, list: (req: Req) => unknown, over: Table = {}) {
   server = serve({
     "/auth/me": who,
     "/severity-levels": { severity_levels: [] },
+    "/endpoints": { endpoints: [] },
+    "/drivers": { drivers: [] },
     "/alarms": list,
     "POST /components/{name}/alarms/{id}:acknowledge": alarm({ message: "no signal", acknowledged: true }),
     "POST /components/{name}/alarms/{id}:snooze": {},
@@ -332,7 +335,7 @@ describe("Alarms page history (#2426)", () => {
 describe("Alarms page, a storm", () => {
   const sw = alarm({ message: "switch down", component: "switch-1", component_id: uuidFor("switch-1") });
   const root = { id: sw.id, component: "switch-1", component_id: uuidFor("switch-1"), message: "switch down", raised_at: sw.raised_at };
-  const kid = (c: string) => alarm({ message: `${c} unreachable`, component: c, component_id: uuidFor(c), consequential: true, root_alarm: root });
+  const kid = (c: string) => alarm({ message: `${c} unreachable`, component: c, component_id: uuidFor(c), caused: true, root_alarm: root });
   const storm = [kid("display-1"), sw, kid("display-2"), alarm({ message: "fan slow", component: "dsp-1", component_id: uuidFor("dsp-1") })];
 
   it("folds what an alarm caused under it, counted, and the count line holds them all", async () => {
@@ -353,7 +356,7 @@ describe("Alarms page, a storm", () => {
   });
 
   it("lists an alarm whose cause is not on the page after the rest, and says in its panel it was caused", async () => {
-    await mount(me(OPERATOR), "/", [alarm({ message: "decoder dark", component: "dec-1", component_id: uuidFor("dec-1"), consequential: true }), sw]);
+    await mount(me(OPERATOR), "/", [alarm({ message: "decoder dark", component: "dec-1", component_id: uuidFor("dec-1"), caused: true }), sw]);
     await screen.findByText("decoder dark");
     expect(screen.getAllByTestId("alarm-message").map((m) => m.textContent)).toEqual(["switch down", "decoder dark"]);
     expect(within(await openPanel("decoder dark")).getByTestId("alarm-root")).toHaveTextContent("an upstream outage");
@@ -417,9 +420,27 @@ describe("Alarms page, a system's alarm", () => {
 
   it("names a system's alarm as the cause by what it says", async () => {
     const root = { id: sysAlarm.id, component: "", component_id: "", message: "routing mismatch", raised_at: sysAlarm.raised_at };
-    await mount(me(OPERATOR), "/", [alarm({ message: "decoder dark", consequential: true, root_alarm: root })]);
+    await mount(me(OPERATOR), "/", [alarm({ message: "decoder dark", caused: true, root_alarm: root })]);
     await screen.findByText("decoder dark");
     expect(within(await openPanel("decoder dark")).getByTestId("alarm-root")).toHaveTextContent(/^routing mismatch$/);
     for (const a of document.querySelectorAll("a")) expect(a.getAttribute("href") ?? "").not.toContain("/components//");
+  });
+
+  it("keeps its rows, and a focused button, when the queue is read again (#3394)", async () => {
+    await mount(me([...OPERATOR, "command:issue"]));
+    await screen.findAllByTestId("alarm-row");
+    const row = rowOf("no signal");
+    const snooze = within(row).getAllByRole("button").find((b) => /snooze/i.test(b.getAttribute("aria-label") ?? ""))!;
+    snooze.focus();
+    const reads = listReads().length;
+    const catalog = () => calls().filter((c) => ["/endpoints", "/drivers"].includes(c.url.pathname)).length;
+    const before = catalog();
+    await revalidated();
+    await waitFor(() => expect(listReads().length).toBeGreaterThan(reads));
+    await server.settle();
+    expect(rowOf("no signal")).toBe(row);
+    expect(snooze.isConnected).toBe(true);
+    expect(document.activeElement).toBe(snooze);
+    expect(catalog()).toBe(before);
   });
 });

@@ -1,5 +1,5 @@
 import { isSystemAlarm, type Alarm } from "./alarms";
-import type { AlarmRoot } from "./consequence";
+import type { AlarmRoot } from "./caused";
 
 // RowAlarm is one alarm as the console's alarm rows read it (#3671), whatever
 // read it came from: the fleet's queue, a component's alarms, or a system's
@@ -24,7 +24,7 @@ export type RowAlarm = {
   snoozedBy?: string;
   // Another alarm caused this one, and which (null where the reader may not
   // open it).
-  consequential: boolean;
+  caused: boolean;
   root: AlarmRoot | null;
 };
 
@@ -46,7 +46,7 @@ export function rowOfAlarm(a: Alarm): RowAlarm {
     acknowledgedBy: a.acknowledged_by,
     snoozedUntil: a.snoozed_until,
     snoozedBy: a.snoozed_by,
-    consequential: !!a.consequential,
+    caused: !!a.caused,
     root: a.root_alarm ?? null,
   };
 }
@@ -72,7 +72,7 @@ export function alarmOfRow(r: RowAlarm): Alarm {
     acknowledged_by: r.acknowledgedBy || undefined,
     snoozed_until: r.snoozedUntil ?? undefined,
     snoozed_by: r.snoozedBy || undefined,
-    consequential: r.consequential,
+    caused: r.caused,
     root_alarm: r.root ?? undefined,
   } as Alarm;
 }

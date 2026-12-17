@@ -69,7 +69,7 @@ describe("an alarm in the side panel", () => {
   });
 
   it("drops a snooze and a cause the row knew once the alarm no longer has them, and keeps its place", async () => {
-    const row = { ...onComponent, snoozed_until: "2099-01-01T00:00:00Z", snoozed_by: "bob", consequential: true, location_path: "HQ / Floor 2", systems: ["boardroom"] } as Alarm;
+    const row = { ...onComponent, snoozed_until: "2099-01-01T00:00:00Z", snoozed_by: "bob", caused: true, location_path: "HQ / Floor 2", systems: ["boardroom"] } as Alarm;
     await mount(row, { component: [onComponent] });
     expect(await screen.findByRole("button", { name: "Snooze No route to host" })).toBeTruthy();
     expect(screen.queryByText("Snoozed")).toBeNull();
@@ -90,7 +90,7 @@ describe("an alarm in the side panel", () => {
 
   it("reads a system's alarm from its system: its slots, its cause, and no timeline", async () => {
     const cause = { id: "al-1", component: "bar-1", component_id: CID, message: "No route to host", raised_at: base.raised_at };
-    const { server } = await mount(onSystem, { system: [{ ...onSystem, raised_by_rule: "no-picture", raised_by_rule_kind: "system_event_rule", slots: [{ slot: "display", component: "bar-1", component_id: CID }], consequential: true, root_alarm: cause }] });
+    const { server } = await mount(onSystem, { system: [{ ...onSystem, raised_by_rule: "no-picture", raised_by_rule_kind: "system_event_rule", slots: [{ slot: "display", component: "bar-1", component_id: CID }], caused: true, root_alarm: cause }] });
     expect(await screen.findByText("Raised by system rule")).toBeTruthy();
     expect(value("System")).toBe("boardroom");
     expect(value("Slots")).toContain("display");
@@ -101,7 +101,7 @@ describe("an alarm in the side panel", () => {
   });
 
   it("says an alarm was caused by something the reader may not see, without naming it", async () => {
-    await mount({ ...onComponent, consequential: true } as Alarm);
+    await mount({ ...onComponent, caused: true } as Alarm);
     expect(screen.getByTestId("alarm-root").textContent).toBe("an upstream outage");
   });
 });
