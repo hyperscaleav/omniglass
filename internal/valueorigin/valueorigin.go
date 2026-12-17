@@ -1,12 +1,12 @@
 // Package valueorigin says where a value the console shows came from: an
 // operator declared it, a calc rule derived it, a driver's poll read it, a
-// listener heard it, a sender pushed it, or a conduit's poll read it and fanned
+// listener heard it, a sender pushed it, or an observing component's poll read it and fanned
 // it out to its owner (#2864, ADR-1282, ADR-2877). It is the one place the
 // answer is worked out, so every read that returns a value (metric, property,
 // instance, event) carries the same Origin and the console renders it rather
 // than re-deriving it from a source string.
 //
-// The package is pure: the Storage Gateway loads the endpoints and conduits an
+// The package is pure: the Storage Gateway loads the endpoints and observing components an
 // owner's values name (Lookup) and this package reads the driver specs among
 // them, so the poll or listener that emits a key is a fact of the catalog, not
 // a guess. A sample stamps its observer (its source), not the function that
@@ -72,23 +72,23 @@ func Kinds() []Kind {
 
 // Origin is where one value came from. The zero value says nothing.
 type Origin struct {
-	Kind      Kind
-	Driver    string   // the driver of the endpoint that read it
-	Polls     []string // every poll of that driver that emits the key
-	Listeners []string // every listener of that driver that emits the key
-	Endpoint  string   // the endpoint that observed it
-	Conduit   string   // the conduit component it was fanned out through
-	ConduitID string   // its uuid; internal, for the caller's scope check
-	Sender    string   // a push's own name for itself
-	Rule      string   // the calc rule or event rule
-	RuleID    string
-	// Restricted marks an origin whose conduit the caller cannot read: the
-	// conduit is named and nothing of its driver or endpoint is.
+	Kind         Kind
+	Driver       string   // the driver of the endpoint that read it
+	Polls        []string // every poll of that driver that emits the key
+	Listeners    []string // every listener of that driver that emits the key
+	Endpoint     string   // the endpoint that observed it
+	ObservedBy   string   // the observing component it was fanned out through
+	ObservedByID string   // its uuid; internal, for the caller's scope check
+	Sender       string   // a push's own name for itself
+	Rule         string   // the calc rule or event rule
+	RuleID       string
+	// Restricted marks an origin whose observing component the caller cannot read: the
+	// observing component is named and nothing of its driver or endpoint is.
 	Restricted bool
 	// Star is the key's place in the producing driver's stars, from 1 (#3069);
 	// 0 when that driver does not star it. It is what puts a value At a
 	// glance: the driver that read the value decides, wherever the value
-	// landed (a conduit's star shows on the owner it fanned out to).
+	// landed (an observing component's star shows on the owner it fanned out to).
 	Star int
 	// Every is how often the producing driver polls the key: its shortest
 	// poll schedule that emits it, 0 when no scheduled poll does. A value is
@@ -123,18 +123,18 @@ type Endpoint struct {
 	Spec      *driver.Spec
 }
 
-// Conduit is a component whose endpoints read values it fans out to others.
-type Conduit struct {
+// Observer is a component whose endpoints read values it fans out to others.
+type Observer struct {
 	ID        string
 	Name      string
 	Endpoints map[string]Endpoint
 }
 
 // Lookup is what an owner's observed values can name: its own endpoints, and
-// the conduits that fan values out to it, each with its endpoints.
+// the observing components that fan values out to it, each with its endpoints.
 type Lookup struct {
 	Endpoints map[string]Endpoint
-	Conduits  map[string]Conduit
+	Observers map[string]Observer
 	// Transports are the names an endpoint can take (an endpoint is named by
 	// its transport): a source naming one is an endpoint's, even one since
 	// deleted, and never a push sender's own name.
@@ -197,7 +197,7 @@ func (e Endpoint) every(polls []string) time.Duration {
 }
 
 // Observed is the origin of a value some observer saw. source is the sample's
-// source as a read renders it (an endpoint of the owner, `<conduit>/<endpoint>`
+// source as a read renders it (an endpoint of the owner, `<component>/<endpoint>`
 // for a fanned value, a push sender's own name, or empty), instance the
 // sample's instance (a probe key's is the endpoint probed), and class the key's
 // writer class.
@@ -219,9 +219,9 @@ func (l Lookup) Observed(key, source, instance string, class writerclass.Class) 
 		return Origin{Kind: KindPushed}
 	}
 	if name, epName, ok := strings.Cut(source, "/"); ok {
-		c, found := l.Conduits[name]
+		c, found := l.Observers[name]
 		if !found {
-			return Origin{Kind: KindCollected, Conduit: name, Endpoint: epName}
+			return Origin{Kind: KindCollected, ObservedBy: name, Endpoint: epName}
 		}
 		return c.endpointOrigin(key, epName)
 	}
@@ -246,11 +246,11 @@ func (l Lookup) seeded(source string) bool {
 	return !slices.Contains(l.Transports, source)
 }
 
-func (c Conduit) endpointOrigin(key, epName string) Origin {
-	o := Origin{Kind: KindCollected, Conduit: c.Name, ConduitID: c.ID, Endpoint: epName}
+func (c Observer) endpointOrigin(key, epName string) Origin {
+	o := Origin{Kind: KindCollected, ObservedBy: c.Name, ObservedByID: c.ID, Endpoint: epName}
 	if ep, ok := c.Endpoints[epName]; ok {
 		o = endpointOrigin(ep, key)
-		o.Conduit, o.ConduitID = c.Name, c.ID
+		o.ObservedBy, o.ObservedByID = c.Name, c.ID
 	}
 	return o
 }
@@ -267,16 +267,16 @@ func endpointOrigin(ep Endpoint, key string) Origin {
 	return o
 }
 
-// Restrict is the origin as a caller who cannot read its conduit sees it: the
-// conduit's name stays (a source names it anyway) and its driver, endpoint and
+// Restrict is the origin as a caller who cannot read its observing component sees it: the
+// observing component's name stays (a source names it anyway) and its driver, endpoint and
 // functions go.
 func (o Origin) Restrict() Origin {
-	if o.Conduit == "" {
+	if o.ObservedBy == "" {
 		return o
 	}
 	// The star stays (it only selects a value the caller may read); the
 	// cadence goes with the driver it would describe.
-	return Origin{Kind: o.Kind, Conduit: o.Conduit, Restricted: true, Star: o.Star}
+	return Origin{Kind: o.Kind, ObservedBy: o.ObservedBy, Restricted: true, Star: o.Star}
 }
 
 // poss is a name's possessive: an apostrophe after an s, else 's.
@@ -360,8 +360,8 @@ func (o Origin) Label() string {
 	if len(parts) == 0 && o.Endpoint != "" {
 		parts = append(parts, o.Endpoint)
 	}
-	if o.Conduit != "" {
-		parts = append(parts, "via "+o.Conduit)
+	if o.ObservedBy != "" {
+		parts = append(parts, "observed by "+o.ObservedBy)
 	}
 	return strings.Join(parts, ", ")
 }
@@ -398,7 +398,7 @@ func (o Origin) Summary() string {
 		return "Pushed to the API."
 	}
 	if o.Restricted {
-		return "Fanned out through " + o.Conduit + ", a component outside your scope, to the owner bound to it."
+		return "Observed by " + o.ObservedBy + ", a component outside your scope, which fans the value out to the owner bound to it."
 	}
 	var how string
 	switch {
@@ -408,13 +408,13 @@ func (o Origin) Summary() string {
 		how = "Heard by " + poss(o.Driver) + " " + names(o.Listeners) + " " + plural(o.Listeners, "listener")
 	default:
 		how = "Collected by " + o.Endpoint
-		if o.Conduit != "" {
-			return how + ", via " + o.Conduit + "."
+		if o.ObservedBy != "" {
+			return how + ", observed by " + o.ObservedBy + "."
 		}
 		return how + "."
 	}
-	if o.Conduit != "" {
-		return how + ", via " + o.Conduit + ", which fans each record out to the owner bound to it."
+	if o.ObservedBy != "" {
+		return how + ", observed by " + o.ObservedBy + ", which fans each record out to the owner bound to it."
 	}
 	return how + " over " + o.Endpoint + "."
 }

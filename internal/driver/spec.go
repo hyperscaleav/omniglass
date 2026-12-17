@@ -529,7 +529,7 @@ func emitsStatic(emits []Emit) bool {
 // registered property type, such as a cloud service's room id) and the
 // extract that reads its value off each record. Every metric, property and
 // event a record yields carries the identity it read, which the server
-// resolves only against the bindings of the conduit the batch is confined
+// resolves only against the bindings of the observing component the batch is confined
 // to; a log line carries none.
 type IdentitySpec struct {
 	Key     string  `json:"key"`
@@ -570,7 +570,7 @@ type Listener struct {
 	// the whole payload is the one record.
 	Records string `json:"records,omitempty"`
 	// Identity names each record's owner-side identity (#1386); absent,
-	// samples carry none and land on the conduit as before.
+	// samples carry none and land on the observing component as before.
 	Identity *IdentitySpec `json:"identity,omitempty"`
 	Emits    []Emit        `json:"emits"`
 	// Log is whether a message this listener claims also lands as its raw
@@ -1207,12 +1207,12 @@ func validateTable(p Poll) error {
 func validateIdentity(family, fn string, id *IdentitySpec, records string, emits []Emit, cat Catalog) error {
 	if records != "" && id == nil && family != "poll" {
 		// Without an identity every record's samples would land on one
-		// conduit series, each record overwriting the last. A poll's
+		// observing component series, each record overwriting the last. A poll's
 		// records with no identity are a table instead (validateTable): a
 		// complete read of every row, which a pushed message is not.
 		for _, em := range emits {
 			if em.Log == nil {
-				return fmt.Errorf("driver: %s %q declares records and emits %q with no identity, so every record would land on the one conduit series; declare an identity, or emit only log lines", family, fn, em.Name)
+				return fmt.Errorf("driver: %s %q declares records and emits %q with no identity, so every record would land on the one observing component series; declare an identity, or emit only log lines", family, fn, em.Name)
 			}
 		}
 	}

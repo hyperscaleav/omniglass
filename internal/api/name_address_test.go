@@ -70,8 +70,8 @@ var referenceFields = map[string]string{
 	"key_id": "key",
 	// The calc rule that writes a key (#1019), by name beside its uuid.
 	"rule_id": "rule",
-	// An identity binding's conduit component (#1385), by name beside its uuid.
-	"conduit_id": "conduit",
+	// An identity binding's observing component (#1385), by name beside its uuid.
+	"observed_by_id": "observed_by",
 	// An inherited grant's source group (#1135), by name beside its uuid.
 	"group_id": "group",
 }

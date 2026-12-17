@@ -15,10 +15,10 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// TestUnboundIdentitiesAPI drives the conduit's inbox read (#1282): an owner
-// reads what the conduit heard that no binding places (key, value, count, last
-// heard, the keys carried); a viewer out of scope on the conduit gets the
-// non-disclosing 404, and an in-scope one its own conduit's empty inbox.
+// TestUnboundIdentitiesAPI drives the observing component's inbox read (#1282): an owner
+// reads what the observing component heard that no binding places (key, value, count, last
+// heard, the keys carried); a viewer out of scope on the observing component gets the
+// non-disclosing 404, and an in-scope one its own observing component's empty inbox.
 func TestUnboundIdentitiesAPI(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -47,13 +47,13 @@ func TestUnboundIdentitiesAPI(t *testing.T) {
 	if _, err := gw.CreatePropertyType(ctx, "", storage.PropertyTypeSpec{Name: "test-room-id", DataType: "string"}); err != nil {
 		t.Fatalf("create the match key: %v", err)
 	}
-	conduit, err := gw.GetComponent(ctx, "meetings-cloud", all)
+	observedBy, err := gw.GetComponent(ctx, "meetings-cloud", all)
 	if err != nil {
 		t.Fatal(err)
 	}
 	heard := time.Now().UTC().Add(-time.Minute).Truncate(time.Second)
 	if _, err := gw.LandBatch(ctx, storage.IngestBatch{BatchID: "t1", Writer: storage.PushWriter(), Unbound: []storage.UnboundIdentityWrite{
-		{ConduitID: conduit.ID, Key: "test-room-id", Value: "r-404", Count: 3, FirstAt: heard, LastAt: heard, Keys: []string{"call-state", "call-started"}},
+		{ObservedByID: observedBy.ID, Key: "test-room-id", Value: "r-404", Count: 3, FirstAt: heard, LastAt: heard, Keys: []string{"call-state", "call-started"}},
 	}}); err != nil {
 		t.Fatalf("land: %v", err)
 	}

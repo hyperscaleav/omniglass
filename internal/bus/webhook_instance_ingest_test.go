@@ -10,7 +10,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/scope"
 )
 
-// A webhook post's unidentified emits are the conduit's own values (ADR-2877
+// A webhook post's unidentified emits are the observing component's own values (ADR-2877
 // point 2): through the real consumer they land at the empty instance, the
 // endpoint their source, and an owner-level read shows them; an emit that
 // authored an instance (#1252) lands at it. Stamped at the endpoint's name,
@@ -31,7 +31,7 @@ func TestAWebhooksValuesReadOnTheirOwner(t *testing.T) {
 		},
 	}}
 	msg := driver.WebhookMessage([]byte(`{"kind":"report","total":7,"lobby":2}`), driver.FormatJSON, nil)
-	b := ingress.Batch(f.conduit, "http", ingress.Route(fns, msg, time.Now().UTC()))
+	b := ingress.Batch(f.observedBy, "http", ingress.Route(fns, msg, time.Now().UTC()))
 	f.deliver(t, collection.APITelemetrySubject, b, "")
 
 	ms, err := f.gw.EffectiveMetrics(f.ctx, "component", "meetings-cloud", scope.Set{All: true})
@@ -43,7 +43,7 @@ func TestAWebhooksValuesReadOnTheirOwner(t *testing.T) {
 			continue
 		}
 		if m.InstanceCount != 2 {
-			t.Fatalf("participant-count on the conduit: %d live instances (%+v), want the empty one and lobby", m.InstanceCount, m)
+			t.Fatalf("participant-count on the observing component: %d live instances (%+v), want the empty one and lobby", m.InstanceCount, m)
 		}
 		got := map[string]string{}
 		for _, in := range m.Instances {
@@ -54,5 +54,5 @@ func TestAWebhooksValuesReadOnTheirOwner(t *testing.T) {
 		}
 		return
 	}
-	t.Fatal("participant-count reads on no owner-level read of the conduit")
+	t.Fatal("participant-count reads on no owner-level read of the observing component")
 }

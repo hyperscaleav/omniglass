@@ -21,7 +21,7 @@
 // the system the room belongs to, with that room's booking state, booked meetings
 // today and left, the organizer holding it now and the next start. A driver polls it
 // and each record's values land on the system its room id is bound to; the
-// unassigned-room record is bound to nothing and lands in the conduit's unbound
+// unassigned-room record is bound to nothing and lands in the observing component's unbound
 // inbox.
 //
 // The family replaced the scheduling-service YAML profile; its wire matched the profile's before
@@ -70,7 +70,7 @@ const (
 )
 
 // unassigned is the room the platform knows and nobody bound: its values land in
-// the conduit's unbound inbox.
+// the observing component's unbound inbox.
 const unassigned = "unassigned-room"
 
 // fixedToday is the day's meetings of a service with no room to serve.

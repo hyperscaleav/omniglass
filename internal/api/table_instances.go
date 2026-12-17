@@ -48,7 +48,7 @@ type keyInstanceBody struct {
 	Instance       string           `json:"instance" doc:"Which value of the key it is (a port, an outlet, a channel), empty for the component's own value"`
 	Value          json.RawMessage  `json:"value" doc:"Its latest value: the newest live observer's, or a missing row's last"`
 	TS             time.Time        `json:"ts" doc:"When that value was taken"`
-	Source         string           `json:"source" doc:"Who observed that value: the endpoint whose task collected it, a push sender, or <conduit>/<endpoint>"`
+	Source         string           `json:"source" doc:"Who observed that value: the endpoint whose task collected it, a push sender, or <component>/<endpoint>"`
 	Sources        []string         `json:"sources" doc:"Every live observer of the instance, newest first; a missing row's last observer alone"`
 	Endpoint       bool             `json:"endpoint" doc:"True when the instance names an endpoint of the component (a probe key's instance)"`
 	Presence       string           `json:"presence" enum:"live,missing" doc:"live while some observer still reads it (a table's row: while its table's latest complete read saw it); missing once a complete read of its table no longer did"`
@@ -58,7 +58,7 @@ type keyInstanceBody struct {
 	MissingSince   *time.Time       `json:"missing_since,omitempty" required:"false" doc:"When the first complete read of its table without the row arrived; missing rows only"`
 	ExpirySeconds  int64            `json:"expiry_seconds,omitempty" required:"false" doc:"A missing row's table expiry: it ends this long after it was last observed unless a read sees it again; missing rows only"`
 	EndsAt         *time.Time       `json:"ends_at,omitempty" required:"false" doc:"When a missing row ends unless it returns: last_observed_at plus the expiry; missing rows only"`
-	ValueOrigin    *valueOriginBody `json:"value_origin,omitempty" required:"false" doc:"Where the shown value came from (#2864): for a table's row the driver and the very poll that read the table, with the conduit it was fanned through when it was"`
+	ValueOrigin    *valueOriginBody `json:"value_origin,omitempty" required:"false" doc:"Where the shown value came from (#2864): for a table's row the driver and the very poll that read the table, with the observing component it was fanned through when it was"`
 }
 
 type keyInstancesBody struct {

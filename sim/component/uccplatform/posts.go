@@ -13,7 +13,7 @@ import (
 
 // The account's webhook posts: where each goes, how it is signed, and what each
 // event says. A post names its room by id, so each value lands on the system its
-// room id is bound to; an id nobody bound lands in the conduit's unbound inbox.
+// room id is bound to; an id nobody bound lands in the observing component's unbound inbox.
 
 // Event names the platform posts.
 const (

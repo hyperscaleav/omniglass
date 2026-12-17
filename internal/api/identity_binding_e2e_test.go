@@ -10,29 +10,29 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Identity bindings over HTTP (#1385, ADR-1282): a binding ties a conduit
+// Identity bindings over HTTP (#1385, ADR-1282): a binding ties an observing component
 // component's reported identity to the system or component it names, and it
 // costs a write on both of its ends (the ADR-0510 rule). Each test drives the
 // routes as an operator or an integrator would, with users built from
 // grants the way the slot-staffing tests build theirs.
 
 type bindingWire struct {
-	Conduit   string `json:"conduit"`
-	ConduitID string `json:"conduit_id"`
-	Key       string `json:"key"`
-	Value     string `json:"value"`
-	OwnerKind string `json:"owner_kind"`
-	Owner     string `json:"owner_name"`
-	OwnerID   string `json:"owner_id"`
+	ObservedBy   string `json:"observed_by"`
+	ObservedByID string `json:"observed_by_id"`
+	Key          string `json:"key"`
+	Value        string `json:"value"`
+	OwnerKind    string `json:"owner_kind"`
+	Owner        string `json:"owner_name"`
+	OwnerID      string `json:"owner_id"`
 }
 
 type bindingListWire struct {
-	Conduit  string        `json:"conduit"`
-	Bindings []bindingWire `json:"bindings"`
-	Hidden   int           `json:"hidden"`
+	ObservedBy string        `json:"observed_by"`
+	Bindings   []bindingWire `json:"bindings"`
+	Hidden     int           `json:"hidden"`
 }
 
-// bindingE2E is the fixture: a conduit (ucc-cloud), two rooms, a panel, and
+// bindingE2E is the fixture: an observing component (ucc-cloud), two rooms, a panel, and
 // the custom roles the users are built from, inserted before the first
 // request builds the role index.
 type bindingE2E struct {
@@ -47,7 +47,7 @@ func newBindingE2E(t *testing.T) *bindingE2E {
 		t.Fatalf("connect: %v", err)
 	}
 	for _, r := range []string{
-		`insert into role (name, official, permissions, inherits) values ('conduit-editor', false, '{"component:read,update"}', '{}')`,
+		`insert into role (name, official, permissions, inherits) values ('observer-editor', false, '{"component:read,update"}', '{}')`,
 		`insert into role (name, official, permissions, inherits) values ('room-editor', false, '{"system:read,update"}', '{}')`,
 	} {
 		if _, err := conn.Exec(f.ctx, r); err != nil {
@@ -71,18 +71,18 @@ func (f *bindingE2E) user(label string, grants ...grant) string {
 	return userWithGrants(f.t, f.ctx, f.dsn, label, grants)
 }
 
-func bindPath(conduit, key, value string) string {
-	return "/components/" + conduit + "/identity-bindings/" + key + "/" + value
+func bindPath(observedBy, key, value string) string {
+	return "/components/" + observedBy + "/identity-bindings/" + key + "/" + value
 }
 
 func ownerBody(kind, name string) map[string]any {
 	return map[string]any{"owner_kind": kind, "owner": name}
 }
 
-func (f *bindingE2E) list(tok, conduit string) bindingListWire {
+func (f *bindingE2E) list(tok, observedBy string) bindingListWire {
 	f.t.Helper()
 	var w bindingListWire
-	if err := json.Unmarshal(f.c.do(tok, http.MethodGet, "/components/"+conduit+"/identity-bindings", nil, http.StatusOK), &w); err != nil {
+	if err := json.Unmarshal(f.c.do(tok, http.MethodGet, "/components/"+observedBy+"/identity-bindings", nil, http.StatusOK), &w); err != nil {
 		f.t.Fatalf("decode bindings: %v", err)
 	}
 	return w
@@ -96,7 +96,7 @@ func TestIdentityBindingRoundTripsOverHTTP(t *testing.T) {
 	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPut, bindPath("ucc-cloud", "ucc-room-id", "R-100"), ownerBody("system", "room-a"), http.StatusOK), &b); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if b.Conduit != "ucc-cloud" || b.ConduitID != f.ids["ucc-cloud"] || b.Key != "ucc-room-id" || b.Value != "R-100" ||
+	if b.ObservedBy != "ucc-cloud" || b.ObservedByID != f.ids["ucc-cloud"] || b.Key != "ucc-room-id" || b.Value != "R-100" ||
 		b.OwnerKind != "system" || b.Owner != "room-a" || b.OwnerID != f.ids["room-a"] {
 		t.Fatalf("put = %+v, want both ends named", b)
 	}
@@ -108,21 +108,21 @@ func TestIdentityBindingRoundTripsOverHTTP(t *testing.T) {
 	f.c.do(f.owner, http.MethodDelete, bindPath("ucc-cloud", "ucc-room-id", "R-100"), nil, http.StatusNotFound)
 }
 
-// The conduit end alone cannot bind onto a system: holding no system:update
+// The observing component end alone cannot bind onto a system: holding no system:update
 // at all is a 403 naming it, a system outside the caller's read is the
 // non-disclosing 404, and one it reads but cannot write is a 403 naming the
 // system:update scope.
 func TestIdentityBindingNeedsTheOwnerEnd(t *testing.T) {
 	t.Parallel()
 	f := newBindingE2E(t)
-	conduit := grant{role: "conduit-editor", scopeKind: "component", scopeID: f.ids["ucc-cloud"]}
-	conduitOnly := f.user("conduit-only", conduit)
-	otherRoom := f.user("conduit-other-room", conduit, grant{role: "room-editor", scopeKind: "system", scopeID: f.ids["room-b"]})
-	reader := f.user("conduit-room-reader", conduit,
+	observedBy := grant{role: "observer-editor", scopeKind: "component", scopeID: f.ids["ucc-cloud"]}
+	observerOnly := f.user("observer-only", observedBy)
+	otherRoom := f.user("observer-other-room", observedBy, grant{role: "room-editor", scopeKind: "system", scopeID: f.ids["room-b"]})
+	reader := f.user("observer-room-reader", observedBy,
 		grant{role: "room-editor", scopeKind: "system", scopeID: f.ids["room-b"]}, grant{role: "viewer", scopeKind: "all"})
 	path := bindPath("ucc-cloud", "ucc-room-id", "R-1")
 
-	if st, raw := f.c.send(conduitOnly, http.MethodPut, path, ownerBody("system", "room-a")); st != http.StatusForbidden || !strings.Contains(string(raw), "system:update") {
+	if st, raw := f.c.send(observerOnly, http.MethodPut, path, ownerBody("system", "room-a")); st != http.StatusForbidden || !strings.Contains(string(raw), "system:update") {
 		t.Errorf("bind with no system:update = %d %s, want 403 naming system:update", st, raw)
 	}
 	if st, raw := f.c.send(otherRoom, http.MethodPut, path, ownerBody("system", "room-a")); st != http.StatusNotFound {
@@ -143,15 +143,15 @@ func TestIdentityBindingNeedsTheOwnerEnd(t *testing.T) {
 	f.c.do(otherRoom, http.MethodPut, path, ownerBody("system", "room-b"), http.StatusOK)
 }
 
-// The owner end alone cannot bind from a conduit: system:update on the room
-// and no update on the conduit is refused.
-func TestIdentityBindingNeedsTheConduitEnd(t *testing.T) {
+// The owner end alone cannot bind from an observing component: system:update on the room
+// and no update on the observing component is refused.
+func TestIdentityBindingNeedsTheObserverEnd(t *testing.T) {
 	t.Parallel()
 	f := newBindingE2E(t)
 	room := grant{role: "room-editor", scopeKind: "system", scopeID: f.ids["room-a"]}
 	roomOnly := f.user("room-only", room)
-	roomPanel := f.user("room-panel", room, grant{role: "conduit-editor", scopeKind: "component", scopeID: f.ids["panel-1"]})
-	roomReader := f.user("room-reader", room, grant{role: "conduit-editor", scopeKind: "component", scopeID: f.ids["panel-1"]}, grant{role: "viewer", scopeKind: "all"})
+	roomPanel := f.user("room-panel", room, grant{role: "observer-editor", scopeKind: "component", scopeID: f.ids["panel-1"]})
+	roomReader := f.user("room-reader", room, grant{role: "observer-editor", scopeKind: "component", scopeID: f.ids["panel-1"]}, grant{role: "viewer", scopeKind: "all"})
 	path := bindPath("ucc-cloud", "ucc-room-id", "R-1")
 
 	// component:update is the route's own gate, so this is the middleware's
@@ -160,10 +160,10 @@ func TestIdentityBindingNeedsTheConduitEnd(t *testing.T) {
 		t.Errorf("bind with no component:update = %d %s, want 403", st, raw)
 	}
 	if st, raw := f.c.send(roomPanel, http.MethodPut, path, ownerBody("system", "room-a")); st != http.StatusNotFound {
-		t.Errorf("bind from a conduit outside read = %d %s, want 404", st, raw)
+		t.Errorf("bind from an observing component outside read = %d %s, want 404", st, raw)
 	}
 	if st, raw := f.c.send(roomReader, http.MethodPut, path, ownerBody("system", "room-a")); st != http.StatusForbidden {
-		t.Errorf("bind from a readable, unwritable conduit = %d %s, want 403", st, raw)
+		t.Errorf("bind from a readable, unwritable observing component = %d %s, want 403", st, raw)
 	}
 	if l := f.list(f.owner, "ucc-cloud"); len(l.Bindings) != 0 {
 		t.Fatalf("bindings = %+v, want none", l.Bindings)
@@ -192,9 +192,9 @@ func TestIdentityBindingMoveNeedsBothOwners(t *testing.T) {
 	f := newBindingE2E(t)
 	path := bindPath("ucc-cloud", "ucc-room-id", "R-1")
 	f.c.do(f.owner, http.MethodPut, path, ownerBody("system", "room-a"), http.StatusOK)
-	conduit := grant{role: "conduit-editor", scopeKind: "component", scopeID: f.ids["ucc-cloud"]}
-	onlyB := f.user("only-b", conduit, grant{role: "room-editor", scopeKind: "system", scopeID: f.ids["room-b"]})
-	both := f.user("both", conduit,
+	observedBy := grant{role: "observer-editor", scopeKind: "component", scopeID: f.ids["ucc-cloud"]}
+	onlyB := f.user("only-b", observedBy, grant{role: "room-editor", scopeKind: "system", scopeID: f.ids["room-b"]})
+	both := f.user("both", observedBy,
 		grant{role: "room-editor", scopeKind: "system", scopeID: f.ids["room-a"]},
 		grant{role: "room-editor", scopeKind: "system", scopeID: f.ids["room-b"]})
 
@@ -212,7 +212,7 @@ func TestIdentityBindingMoveNeedsBothOwners(t *testing.T) {
 	f.c.do(onlyB, http.MethodDelete, path, nil, http.StatusNoContent)
 }
 
-// Deleting the owner or the conduit deletes the binding.
+// Deleting the owner or the observing component deletes the binding.
 func TestIdentityBindingGoesWithEitherEndOverHTTP(t *testing.T) {
 	t.Parallel()
 	f := newBindingE2E(t)
@@ -224,7 +224,7 @@ func TestIdentityBindingGoesWithEitherEndOverHTTP(t *testing.T) {
 	}
 	f.c.do(f.owner, http.MethodDelete, "/components/ucc-cloud", nil, http.StatusNoContent)
 	if n := f.count(`select count(*) from identity_binding`); n != 0 {
-		t.Fatalf("bindings after deleting the conduit = %d, want 0", n)
+		t.Fatalf("bindings after deleting the observing component = %d, want 0", n)
 	}
 }
 
@@ -236,7 +236,7 @@ func TestIdentityBindingListCountsUnreadableOwners(t *testing.T) {
 	f.c.do(f.owner, http.MethodPut, bindPath("ucc-cloud", "ucc-room-id", "R-B"), ownerBody("system", "room-b"), http.StatusOK)
 	f.c.do(f.owner, http.MethodPut, bindPath("ucc-cloud", "ucc-room-id", "R-P"), ownerBody("component", "panel-1"), http.StatusOK)
 	narrow := f.user("narrow-reader",
-		grant{role: "conduit-editor", scopeKind: "component", scopeID: f.ids["ucc-cloud"]},
+		grant{role: "observer-editor", scopeKind: "component", scopeID: f.ids["ucc-cloud"]},
 		grant{role: "room-editor", scopeKind: "system", scopeID: f.ids["room-a"]})
 	l := f.list(narrow, "ucc-cloud")
 	if len(l.Bindings) != 1 || l.Bindings[0].Owner != "room-a" || l.Hidden != 2 {
@@ -252,13 +252,13 @@ func TestIdentityBindingListCountsUnreadableOwners(t *testing.T) {
 	}
 }
 
-// A binding whose owner is its own conduit is a 422.
-func TestIdentityBindingRefusesTheConduitAsOwnerOverHTTP(t *testing.T) {
+// A binding whose owner is its own observing component is a 422.
+func TestIdentityBindingRefusesTheObserverAsOwnerOverHTTP(t *testing.T) {
 	t.Parallel()
 	f := newBindingE2E(t)
 	st, raw := f.c.send(f.owner, http.MethodPut, bindPath("ucc-cloud", "ucc-room-id", "R-1"), ownerBody("component", "ucc-cloud"))
-	if st != http.StatusUnprocessableEntity || !strings.Contains(string(raw), "conduit") {
-		t.Errorf("binding the conduit to itself = %d %s, want 422 naming the conduit", st, raw)
+	if st != http.StatusUnprocessableEntity || !strings.Contains(string(raw), "observing component") {
+		t.Errorf("binding the observing component to itself = %d %s, want 422 naming the observing component", st, raw)
 	}
 }
 

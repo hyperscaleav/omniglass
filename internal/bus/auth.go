@@ -90,7 +90,7 @@ type Store interface {
 	// the ids ResolveTaskOwners left out.
 	GoneTasks(ctx context.Context, taskIDs []string) (map[string]bool, error)
 	// ResolveIdentityBindings resolves the identities one batch names on each
-	// conduit against that conduit's bindings, every conduit in one read
+	// observing component against that observing component's bindings, every observing component in one read
 	// (#1282, #1582), in system mode.
 	ResolveIdentityBindings(ctx context.Context, ids map[string][]storage.IdentityKey) (map[string]*storage.IdentityResolution, error)
 	ListMetricTypes(ctx context.Context) ([]storage.MetricType, error)

@@ -75,9 +75,9 @@ var Subsystems = []Cluster{
 		// The webhook transport (#1024): a webhook endpoint's token binding,
 		// and the inbox of senders no endpoint claims.
 		"webhook_token", "unclaimed_source",
-		// identity_binding ties a conduit component's reported identity to
+		// identity_binding ties an observing component's reported identity to
 		// the system or component it names (#1385, ADR-1282); unbound_identity
-		// is the conduit's inbox of identities no binding places (#1388).
+		// is the observing component's inbox of identities no binding places (#1388).
 		"identity_binding", "unbound_identity",
 		// The relationship model (#3632, Epic #3624): the type catalog, the
 		// observation type's own table (a service observing a system on a

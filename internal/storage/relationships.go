@@ -340,7 +340,7 @@ func (p *PG) CreateRelationship(ctx context.Context, actorID string, spec Relati
 	}
 	var bound, taken bool
 	if err := tx.QueryRow(ctx, `select
-			exists (select 1 from identity_binding where conduit_id = $1 and property_type_id = $2 and value = $3),
+			exists (select 1 from identity_binding where observed_by_id = $1 and property_type_id = $2 and value = $3),
 			exists (select 1 from observation_relationship where upstream_component_id = $1 and key_id = $2 and value = $3 and ended_at is null)`,
 		upID, keyID, spec.Value).Scan(&bound, &taken); err != nil {
 		return nil, fmt.Errorf("storage: read the record's routes: %w", err)
@@ -368,7 +368,7 @@ func (p *PG) CreateRelationship(ctx context.Context, actorID string, spec Relati
 	}
 	// The record is placed now: its row in the upstream's inbox of unbound
 	// identities is let go in the same transaction, as a binding's is.
-	if _, err := tx.Exec(ctx, `delete from unbound_identity where conduit_id = $1 and property_type_id = $2 and value = $3`,
+	if _, err := tx.Exec(ctx, `delete from unbound_identity where observed_by_id = $1 and property_type_id = $2 and value = $3`,
 		upID, keyID, spec.Value); err != nil {
 		return nil, fmt.Errorf("storage: let go of the unbound identity: %w", err)
 	}

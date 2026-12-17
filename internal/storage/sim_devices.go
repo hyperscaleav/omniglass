@@ -273,17 +273,17 @@ func (p *PG) OutpostSimWebhooks(ctx context.Context, name string) (map[string]Si
 }
 
 // boundValues reads the distinct identity values routed to a system on each
-// conduit (bound, or observed through a live observation relationship,
-// #3632), in order, keyed by conduit id: the room ids a platform account
+// observing component (bound, or observed through a live observation relationship,
+// #3632), in order, keyed by observing component id: the room ids a platform account
 // lists. A value bound to a component is a device's id, which the account
 // lists as a device, never as a room (#2757).
-func (p *PG) boundValues(ctx context.Context, conduits []string) (map[string][]string, error) {
-	if len(conduits) == 0 {
+func (p *PG) boundValues(ctx context.Context, observers []string) (map[string][]string, error) {
+	if len(observers) == 0 {
 		return nil, nil
 	}
 	rows, err := p.pool.Query(ctx, `
-		select distinct conduit_id::text, value from `+identityRoutesSQL+` b
-		where conduit_id = any($1::uuid[]) and owner_kind = 'system' order by 1, 2`, conduits)
+		select distinct observed_by_id::text, value from `+identityRoutesSQL+` b
+		where observed_by_id = any($1::uuid[]) and owner_kind = 'system' order by 1, 2`, observers)
 	if err != nil {
 		return nil, err
 	}

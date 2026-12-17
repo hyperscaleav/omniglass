@@ -15,7 +15,7 @@ import (
 // per owner. A value is here when the driver that produced it stars its key,
 // worked out on the server from the value's provenance (glance.Select), so
 // the console never reads the endpoint list or the driver catalog to decide,
-// and a conduit's star shows on the owner it fanned the value out to.
+// and an observing component's star shows on the owner it fanned the value out to.
 
 type glanceKeyBody struct {
 	Key          string `json:"key" doc:"The starred key"`
@@ -82,7 +82,7 @@ func (a *authenticator) glanceOf(ctx context.Context, gw storage.Gateway, kind, 
 		}
 	}
 	// Redacted first, so the picker sees only what the caller may: a
-	// conduit outside their scope orders by its name and lends no cadence.
+	// observing component outside their scope orders by its name and lends no cadence.
 	origins := append(append(propertyOriginPtrs(props), metricOriginPtrs(metrics)...), instanceOriginPtrs(instances)...)
 	if err := a.redactOrigins(ctx, gw, origins); err != nil {
 		return GlanceFields{}, errRedact
@@ -107,7 +107,7 @@ func registerGlanceViewRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		Method:      http.MethodGet,
 		Path:        "/views/components/{name}/glance",
 		Summary:     "Read a component's values worth seeing first",
-		Description: "The component's At a glance: every key some value of which the driver that produced it stars (its own endpoints' drivers, and a conduit's driver for a value it fanned out here), ordered by that driver's name then its star order, with the component's property, metric and instance rows for those keys exactly as its properties, metrics and instances reads answer them. Starring is worked out from each value's stored provenance, so the caller needs no driver:read. Gated by component:read; an out-of-scope component is a non-disclosing 404.",
+		Description: "The component's At a glance: every key some value of which the driver that produced it stars (its own endpoints' drivers, and an observing component's driver for a value it fanned out here), ordered by that driver's name then its star order, with the component's property, metric and instance rows for those keys exactly as its properties, metrics and instances reads answer them. Starring is worked out from each value's stored provenance, so the caller needs no driver:read. Gated by component:read; an out-of-scope component is a non-disclosing 404.",
 	}, "component", "read"), func(ctx context.Context, in *componentPathInput) (*componentGlanceOutput, error) {
 		b, err := a.glanceOf(ctx, gw, "component", in.Name, "component")
 		if errors.Is(err, errRedact) {
@@ -126,7 +126,7 @@ func registerGlanceViewRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		Method:      http.MethodGet,
 		Path:        "/views/systems/{name}/glance",
 		Summary:     "Read a system's values worth seeing first, and each member's",
-		Description: "The system's At a glance: its own starred values (a value a conduit's driver stars and fanned out to the system, a room's call state say) and, for each member the caller's component:read admits, that member's, each as the component glance view answers it. A member holding no starred value is left out. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
+		Description: "The system's At a glance: its own starred values (a value an observing component's driver stars and fanned out to the system, a room's call state say) and, for each member the caller's component:read admits, that member's, each as the component glance view answers it. A member holding no starred value is left out. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
 	}, "system", "read"), func(ctx context.Context, in *systemPathInput) (*systemGlanceOutput, error) {
 		own, err := a.glanceOf(ctx, gw, "system", in.Name, "system")
 		if errors.Is(err, errRedact) {

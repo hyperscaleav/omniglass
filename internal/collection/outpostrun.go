@@ -76,7 +76,7 @@ type RunSample struct {
 	Labels   map[string]string `json:"labels,omitempty" doc:"The sample's labels"`
 	TS       time.Time         `json:"ts" doc:"When the sample was taken"`
 	// Identity is the record's identity a driver function read (#1386).
-	Identity *RunIdentity `json:"identity,omitempty" doc:"The identity the sample's record carried (a match key and its value), when its function declares one; the server lands it on the owner the conduit's binding names"`
+	Identity *RunIdentity `json:"identity,omitempty" doc:"The identity the sample's record carried (a match key and its value), when its function declares one; the server lands it on the owner the observing component's binding names"`
 }
 
 // RunIdentity is a sample's identity on the run wire (#1386).

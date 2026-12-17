@@ -102,9 +102,9 @@ func TestALandedTallyCountsDeduplicatedAsHandled(t *testing.T) {
 	}
 }
 
-// TestALandedUnboundItemReadsNoLoss: an identity a conduit reports that no
+// TestALandedUnboundItemReadsNoLoss: an identity an observing component reports that no
 // binding places is the operator's unassigned configuration, which the
-// conduit's unbound inbox surfaces, not an item the hop dropped. It counts
+// observing component's unbound inbox surfaces, not an item the hop dropped. It counts
 // in and out, so a healthy fleet with an unassigned identity reads 0; a
 // refusal beside it still reads as loss.
 func TestALandedUnboundItemReadsNoLoss(t *testing.T) {

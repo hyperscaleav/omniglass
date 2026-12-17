@@ -18,7 +18,7 @@ import (
 // (ruled 2026-10-29):
 //   - a driver counts when its endpoint reads up (a push endpoint: it has
 //     heard a post) AND a value it emits has landed from it, on its own
-//     component under its endpoint, or on an owner its conduit binds;
+//     component under its endpoint, or on an owner its observing component binds;
 //   - a driverless transport counts on its connection tier: up;
 //   - the push lane (POST /telemetry:push) counts on its collected tier alone,
 //     having no endpoint: a system holds the booking service's pushed values.
@@ -205,7 +205,7 @@ func systemPushed(ctx context.Context, get func(string, any) error) (bool, error
 // metric or property sample on its component under its endpoint (its
 // instance, or, for a whole-component key, its source, which names the
 // endpoint that observed it, ADR-2877), or a property sample on an owner its
-// component (a conduit) binds, whose source names the endpoint.
+// component (an observing component) binds, whose source names the endpoint.
 func landed(get func(string, any) error, compID, comp, ep string, keys []string) (bool, error) {
 	var m metricsRead
 	if err := get("/components/"+compID+"/metrics", &m); err != nil {

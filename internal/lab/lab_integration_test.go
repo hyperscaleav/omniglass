@@ -118,7 +118,7 @@ func corporateLabConfig(t *testing.T, systems int) Config {
 
 // corporateTierGaps are devseed.TierGaps as the corporate world holds them
 // (#2932, with the dev fleet gone in #2935 this is the only list in use): the
-// account-wide scheduling service is a conduit like the meeting platform, its
+// account-wide scheduling service is an observing component like the meeting platform, its
 // room values fanning out to the systems (#1515), and the gooseneck carries a
 // collected class signal in the corporate rooms (the check reads one on every
 // placed one), so its collected gap is closed there.

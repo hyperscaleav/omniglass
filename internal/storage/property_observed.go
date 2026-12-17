@@ -19,27 +19,27 @@ const observedEvery = liveStampEvery
 
 // seriesObserver is the observer a property series' stamp names
 // (property_observed.observer): the row's source, or for a fanned row its
-// conduit's uuid and endpoint, the endpoint being the source's last segment
-// (observerKeySQL's), so a conduit renamed between two batches keeps one
+// observing component's uuid and endpoint, the endpoint being the source's last segment
+// (observerKeySQL's), so an observing component renamed between two batches keeps one
 // stamp. observerStampSQL is its SQL twin. Pure.
-func seriesObserver(source, conduit string) string {
-	if conduit == "" {
+func seriesObserver(source, observedBy string) string {
+	if observedBy == "" {
 		return source
 	}
-	return conduit + "/" + source[strings.LastIndex(source, "/")+1:]
+	return observedBy + "/" + source[strings.LastIndex(source, "/")+1:]
 }
 
 // observerStampSQL is seriesObserver over a stored row's source and
-// source_conduit_id SQL expressions, what a read joins a row's stamp on.
-func observerStampSQL(source, conduit string) string {
-	return fmt.Sprintf(`(case when %[2]s is null then %[1]s else %[2]s::text || '/' || regexp_replace(%[1]s, '^.*/', '') end)`, source, conduit)
+// observed_by_id SQL expressions, what a read joins a row's stamp on.
+func observerStampSQL(source, observedBy string) string {
+	return fmt.Sprintf(`(case when %[2]s is null then %[1]s else %[2]s::text || '/' || regexp_replace(%[1]s, '^.*/', '') end)`, source, observedBy)
 }
 
 // observedStampSQL is the stamp of the series of the property row aliased
 // alias, owned by the arc expression arc: when its value was last observed,
 // NULL when no batch has stamped it.
 func observedStampSQL(alias, arc string) string {
-	return observedLookupSQL(arc, alias+".property_type_id", alias+".instance", alias+".provenance", alias+".source", alias+".source_conduit_id")
+	return observedLookupSQL(arc, alias+".property_type_id", alias+".instance", alias+".provenance", alias+".source", alias+".observed_by_id")
 }
 
 // observedLookupSQL is the one read of a series' stamp, every reader's
@@ -47,10 +47,10 @@ func observedStampSQL(alias, arc string) string {
 // the series. A move of the stamp out of Postgres changes it, stampObserved
 // (the write), the table-instance retention prunes in table_instances.go, and
 // the owner and property type cascades the table's foreign keys carry (#3091).
-func observedLookupSQL(owner, typeID, instance, provenance, source, conduit string) string {
+func observedLookupSQL(owner, typeID, instance, provenance, source, observedBy string) string {
 	return fmt.Sprintf(`(select o.observed_at from property_observed o
 			where o.owner_id = %s and o.property_type_id = %s and o.instance = %s
-			  and o.provenance = %s and o.observer = %s)`, owner, typeID, instance, provenance, observerStampSQL(source, conduit))
+			  and o.provenance = %s and o.observer = %s)`, owner, typeID, instance, provenance, observerStampSQL(source, observedBy))
 }
 
 // observedSeries is one series a batch observed, at the latest time the batch
@@ -64,11 +64,11 @@ type observedSeries struct {
 // once at its latest time, in a fixed order. A series is the transition
 // guard's (propertySeriesLockKey), so every one is locked when this runs.
 // Pure.
-func observedSeriesOf(evs []PropertySampleWrite, arcs []string, stamps []time.Time, conduit string) []observedSeries {
+func observedSeriesOf(evs []PropertySampleWrite, arcs []string, stamps []time.Time, observedBy string) []observedSeries {
 	type id struct{ kind, arc, key, instance, observer string }
 	at := make(map[id]time.Time, len(evs))
 	for i, ev := range evs {
-		k := id{ev.OwnerKind, arcs[i], ev.Key, ev.Instance, seriesObserver(ev.Source, conduit)}
+		k := id{ev.OwnerKind, arcs[i], ev.Key, ev.Instance, seriesObserver(ev.Source, observedBy)}
 		if t, ok := at[k]; !ok || stamps[i].After(t) {
 			at[k] = stamps[i]
 		}

@@ -106,7 +106,7 @@ func recordSystemChanges(ctx context.Context, tx pgx.Tx, changes map[string]time
 }
 
 // noteSystemSampledDue marks due the systems that just took a sample of
-// their own (pushed, or fanned from a conduit) of a key a system rule reads
+// their own (pushed, or fanned from an observing component) of a key a system rule reads
 // on its system, as system["<key>"] (#3655 review). A batch with no key any
 // system rule reads costs no statement; one with such a key writes durable
 // marks (markSystemValueReaders), since the skip's fingerprint holds no

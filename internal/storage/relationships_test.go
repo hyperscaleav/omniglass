@@ -20,8 +20,8 @@ import (
 // pushing endpoint-less self, and two systems (room-a, room-b).
 type relFixture struct {
 	writerFixture
-	conduit string
-	rooms   map[string]string
+	observedBy string
+	rooms      map[string]string
 }
 
 func newRelFixture(t *testing.T) relFixture {
@@ -32,7 +32,7 @@ func newRelFixture(t *testing.T) relFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rf := relFixture{writerFixture: f, conduit: c.ID, rooms: map[string]string{}}
+	rf := relFixture{writerFixture: f, observedBy: c.ID, rooms: map[string]string{}}
 	for _, name := range []string{"room-a", "room-b"} {
 		s, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: name}, all, all, all)
 		if err != nil {
@@ -178,24 +178,24 @@ func TestARecordLandsOnItsSystemThroughAnObservationRelationship(t *testing.T) {
 		t.Skip("integration test needs Postgres")
 	}
 	r := newSystemFoldRig(t)
-	conduit := r.ids["m4"]
+	observedBy := r.ids["m4"]
 	write := func(ts ...time.Time) error {
 		var ws []storage.MetricSampleWrite
 		for i, at := range ts {
 			ws = append(ws, storage.MetricSampleWrite{OwnerKind: "system", OwnerID: r.ids["sys-1"], Key: "participant-count",
 				Value: float64(2 * (i + 1)), Source: "m4/http", TS: at})
 		}
-		return r.gw.InsertMetricSamples(r.ctx, storage.FanoutWriter(conduit), ws)
+		return r.gw.InsertMetricSamples(r.ctx, storage.FanoutWriter(observedBy), ws)
 	}
 	now := time.Now()
 	if err := write(now.Add(-3 * time.Hour)); err == nil {
 		t.Fatal("a record with no route landed on the system")
 	}
-	if _, err := r.conn.Exec(r.ctx, `insert into unbound_identity (conduit_id, property_type_id, value, heard_count, first_heard_at, last_heard_at)
-		values ($1, (select id from property_type where name = 'ucc-room-id'), 'R-415A', 3, now(), now())`, conduit); err != nil {
+	if _, err := r.conn.Exec(r.ctx, `insert into unbound_identity (observed_by_id, property_type_id, value, heard_count, first_heard_at, last_heard_at)
+		values ($1, (select id from property_type where name = 'ucc-room-id'), 'R-415A', 3, now(), now())`, observedBy); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.conn.Exec(r.ctx, `update component set label = 'Meeting Platform' where id = $1`, conduit); err != nil {
+	if _, err := r.conn.Exec(r.ctx, `update component set label = 'Meeting Platform' where id = $1`, observedBy); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.conn.Exec(r.ctx, `update system set label = 'Boardroom' where id = $1`, r.ids["sys-1"]); err != nil {
@@ -213,11 +213,11 @@ func TestARecordLandsOnItsSystemThroughAnObservationRelationship(t *testing.T) {
 	if n := count(t, r.conn, `select count(*) from unbound_identity where value = 'R-415A'`); n != 0 {
 		t.Fatal("the new relationship left its record in the unbound inbox")
 	}
-	res, err := r.gw.ResolveIdentityBindings(r.ctx, map[string][]storage.IdentityKey{conduit: {{Key: "ucc-room-id", Value: "R-415A"}}})
+	res, err := r.gw.ResolveIdentityBindings(r.ctx, map[string][]storage.IdentityKey{observedBy: {{Key: "ucc-room-id", Value: "R-415A"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o := res[conduit].Owners[storage.IdentityKey{Key: "ucc-room-id", Value: "R-415A"}]; o.Kind != "system" || o.ID != r.ids["sys-1"] || o.RelationshipID != rel.ID {
+	if o := res[observedBy].Owners[storage.IdentityKey{Key: "ucc-room-id", Value: "R-415A"}]; o.Kind != "system" || o.ID != r.ids["sys-1"] || o.RelationshipID != rel.ID {
 		t.Fatalf("resolved owner = %+v, want sys-1 through %s", o, rel.ID)
 	}
 	l, err := r.gw.ListSystemRelationships(r.ctx, "sys-1", allRelScopes())
@@ -229,7 +229,7 @@ func TestARecordLandsOnItsSystemThroughAnObservationRelationship(t *testing.T) {
 	}
 	var landed int
 	if err := r.conn.QueryRow(r.ctx, `select count(*) from `+storagetest.MetricRows+` metric
-		where system_id = $1 and provenance = 'observed' and source = 'm4/http' and source_conduit_id = $2`, r.ids["sys-1"], conduit).Scan(&landed); err != nil {
+		where system_id = $1 and provenance = 'observed' and source = 'm4/http' and observed_by_id = $2`, r.ids["sys-1"], observedBy).Scan(&landed); err != nil {
 		t.Fatal(err)
 	}
 	if landed != 3 {
@@ -335,7 +335,7 @@ func resolveOwner(t *testing.T, f relFixture, key, value string) (string, bool) 
 	var owner string
 	err := f.conn.QueryRow(f.ctx, `select downstream_system_id::text from observation_relationship r
 		join property_type pt on pt.id = r.key_id
-		where r.upstream_component_id = $1 and pt.name = $2 and r.value = $3 and r.ended_at is null`, f.conduit, key, value).Scan(&owner)
+		where r.upstream_component_id = $1 and pt.name = $2 and r.value = $3 and r.ended_at is null`, f.observedBy, key, value).Scan(&owner)
 	return owner, err == nil
 }
 
@@ -592,7 +592,7 @@ func TestRelationshipListsSearchTheDownstreamIndex(t *testing.T) {
 	f := newRelFixture(t)
 	for _, sc := range []storage.RelationshipScopes{
 		allRelScopes(),
-		{ComponentRead: scope.Set{IDs: []string{f.conduit}}, SystemRead: scope.Set{IDs: []string{f.rooms["room-a"]}}},
+		{ComponentRead: scope.Set{IDs: []string{f.observedBy}}, SystemRead: scope.Set{IDs: []string{f.rooms["room-a"]}}},
 	} {
 		sysRows, sysHidden, sysArgs := storage.ExportSystemRelationshipsSQL(f.rooms["room-a"], sc)
 		fleetRows, fleetHidden, fleetArgs := storage.ExportRelationshipsSQL("system", f.rooms["room-a"], sc)

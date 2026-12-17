@@ -561,7 +561,7 @@ func TestSeedPlanSeedsTheMeetingPlatformItsWebhookRoomsAndDevices(t *testing.T) 
 		join property_type pt on pt.id = b.property_type_id
 		left join system s on s.id = b.system_id
 		left join component c on c.id = b.component_id
-		where b.conduit_id = $1::uuid`, comp)
+		where b.observed_by_id = $1::uuid`, comp)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -655,7 +655,7 @@ func TestSeedPlanBindsTheRecordingServiceToEveryRoom(t *testing.T) {
 		select b.value, coalesce(s.name, '') from identity_binding b
 		join property_type pt on pt.id = b.property_type_id
 		left join system s on s.id = b.system_id
-		where b.conduit_id = $1::uuid and pt.name = 'recording-room-id' and b.owner_kind = 'system'`, comp)
+		where b.observed_by_id = $1::uuid and pt.name = 'recording-room-id' and b.owner_kind = 'system'`, comp)
 	if err != nil {
 		t.Fatal(err)
 	}

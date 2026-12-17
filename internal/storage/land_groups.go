@@ -228,49 +228,49 @@ func (p *PG) preloadArcs(ctx context.Context, bt *batchTx, groups []landGroup, o
 }
 
 // fanGroups is the fanned rows' fence, read once for every group: which of
-// their owners each group's conduit routes to (an identity binding or a live
+// their owners each group's observing component routes to (an identity binding or a live
 // observation relationship, identityRoutesSQL), in one statement however many
-// groups and conduits, held on a copy of each group's fan-out writer (the
+// groups and observing components, held on a copy of each group's fan-out writer (the
 // caller's rows are untouched) for every lane, and each bound owner's arc
 // known without a read of its own (a binding's owner exists, by its foreign
 // key). A row whose owner is no longer bound (an operator unbound it, or
 // deleted the owner, after the ingest resolved it) is stale, not refused:
-// refusing it would drop the conduit's own rows and every other owner's with
+// refusing it would drop the observing component's own rows and every other owner's with
 // it. The batch fails transiently, writing nothing, and its redelivery
 // resolves the bindings afresh.
 func fanGroups(ctx context.Context, bt *batchTx, groups []landGroup) error {
-	var conduits, owners []string
+	var observers, owners []string
 	for _, g := range groups {
 		if g.Fanned == nil || !isUUID(g.Fanned.Writer.Component) {
 			continue
 		}
 		for _, r := range g.Fanned.keyed() {
 			if isUUID(r.owner) {
-				conduits, owners = append(conduits, g.Fanned.Writer.Component), append(owners, r.owner)
+				observers, owners = append(observers, g.Fanned.Writer.Component), append(owners, r.owner)
 			}
 		}
 	}
 	bound := map[string]map[string]bool{}
-	if len(conduits) > 0 {
-		rows, err := bt.Query(ctx, `select b.conduit_id::text, b.owner_kind, coalesce(b.component_id, b.system_id)::text
-			from `+identityRoutesSQL+` b join unnest($1::uuid[], $2::uuid[]) as t(conduit, owner)
-			on b.conduit_id = t.conduit and coalesce(b.component_id, b.system_id) = t.owner`, conduits, owners)
+	if len(observers) > 0 {
+		rows, err := bt.Query(ctx, `select b.observed_by_id::text, b.owner_kind, coalesce(b.component_id, b.system_id)::text
+			from `+identityRoutesSQL+` b join unnest($1::uuid[], $2::uuid[]) as t(observed_by, owner)
+			on b.observed_by_id = t.observed_by and coalesce(b.component_id, b.system_id) = t.owner`, observers, owners)
 		if err != nil {
-			return fmt.Errorf("storage: read the conduit's bindings: %w", err)
+			return fmt.Errorf("storage: read the observing component's bindings: %w", err)
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var conduit, kind, id string
-			if err := rows.Scan(&conduit, &kind, &id); err != nil {
-				return fmt.Errorf("storage: read the conduit's bindings: %w", err)
+			var observedBy, kind, id string
+			if err := rows.Scan(&observedBy, &kind, &id); err != nil {
+				return fmt.Errorf("storage: read the observing component's bindings: %w", err)
 			}
-			if bound[conduit] == nil {
-				bound[conduit] = map[string]bool{}
+			if bound[observedBy] == nil {
+				bound[observedBy] = map[string]bool{}
 			}
-			bound[conduit][fanEvalKey(kind, id)] = true
+			bound[observedBy][fanEvalKey(kind, id)] = true
 		}
 		if err := rows.Err(); err != nil {
-			return fmt.Errorf("storage: read the conduit's bindings: %w", err)
+			return fmt.Errorf("storage: read the observing component's bindings: %w", err)
 		}
 	}
 	for i, g := range groups {
@@ -426,7 +426,7 @@ func byWriteIdentity[S any](sets []S, writer func(S) KeyWriter) [][]S {
 	return out
 }
 
-// mergeUnbound folds rows naming one identity (conduit, key and value) into
+// mergeUnbound folds rows naming one identity (observing component, key and value) into
 // one, in the order each first appears: counts summed, the first and last
 // heard the earliest and latest, the carried keys their union. One upsert
 // cannot touch a row twice, and a tick's groups can each hear the same
@@ -435,7 +435,7 @@ func mergeUnbound(us []UnboundIdentityWrite) []UnboundIdentityWrite {
 	at := map[[3]string]int{}
 	out := make([]UnboundIdentityWrite, 0, len(us))
 	for _, u := range us {
-		k := [3]string{u.ConduitID, u.Key, u.Value}
+		k := [3]string{u.ObservedByID, u.Key, u.Value}
 		i, ok := at[k]
 		if !ok {
 			at[k] = len(out)

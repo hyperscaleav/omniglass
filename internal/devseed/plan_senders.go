@@ -25,7 +25,7 @@ import (
 // an observation relationship for a key in observedKeys (#3632), else an
 // identity binding. The simulator learns the routed names and adds each as a
 // room, so its report names every system. The account keeps the rooms its
-// profile ships with too, and those land in the conduit's unbound inbox
+// profile ships with too, and those land in the observing component's unbound inbox
 // (#1756). Everything is read from the profile and the driver spec: nothing
 // here knows the platform by name.
 

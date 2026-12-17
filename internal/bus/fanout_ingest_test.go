@@ -34,18 +34,18 @@ func (c *countingStore) ResolveIdentityBindings(ctx context.Context, ids map[str
 	return c.PG.ResolveIdentityBindings(ctx, ids)
 }
 
-// fanIngest is a conduit (meetings-cloud) polled by outpost-a's task t-rooms
+// fanIngest is an observing component (meetings-cloud) polled by outpost-a's task t-rooms
 // over its http endpoint, two of its room ids bound to systems, and a second
 // outpost holding a task of its own on another component.
 type fanIngest struct {
-	ctx     context.Context
-	gw      *storage.PG
-	store   *countingStore
-	conn    *pgx.Conn
-	srv     *Server
-	conduit string
-	actor   string
-	seq     int
+	ctx        context.Context
+	gw         *storage.PG
+	store      *countingStore
+	conn       *pgx.Conn
+	srv        *Server
+	observedBy string
+	actor      string
+	seq        int
 }
 
 func newFanIngest(t *testing.T, opts ...storage.Option) *fanIngest {
@@ -91,7 +91,7 @@ func newFanIngest(t *testing.T, opts ...storage.Option) *fanIngest {
 		t.Fatalf("endpoints and tasks: %v", err)
 	}
 	f := &fanIngest{ctx: ctx, gw: gw, conn: conn}
-	if err := conn.QueryRow(ctx, `select id::text from component where name = 'meetings-cloud'`).Scan(&f.conduit); err != nil {
+	if err := conn.QueryRow(ctx, `select id::text from component where name = 'meetings-cloud'`).Scan(&f.observedBy); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := gw.BootstrapOwner(ctx, storage.OwnerSpec{Username: "root", SecretHash: make([]byte, 32), Prefix: "root0000"}); err != nil {
@@ -139,7 +139,7 @@ func (f *fanIngest) deliver(t *testing.T, subject string, ev *ogv1.TelemetryBatc
 }
 
 // rooms is the room list as both arrivals carry it: each room's call state,
-// named by its room id, and one unidentified sample about the conduit itself.
+// named by its room id, and one unidentified sample about the observing component itself.
 func rooms(ids ...string) *ogv1.TelemetryBatch {
 	ev := &ogv1.TelemetryBatch{Metrics: []*ogv1.MetricSample{{Name: "participant-count", Value: 1}}}
 	for i, id := range ids {
@@ -159,7 +159,7 @@ func (f *fanIngest) outpostLane(ev *ogv1.TelemetryBatch) (string, *ogv1.Telemetr
 }
 
 func (f *fanIngest) webhookLane(ev *ogv1.TelemetryBatch) (string, *ogv1.TelemetryBatch) {
-	ev.Owner, ev.Source = &ogv1.Owner{Kind: "component", Ref: f.conduit}, "http"
+	ev.Owner, ev.Source = &ogv1.Owner{Kind: "component", Ref: f.observedBy}, "http"
 	return collection.APITelemetrySubject, ev
 }
 
@@ -198,11 +198,11 @@ func (f *fanIngest) count(t *testing.T, sql string, args ...any) int {
 }
 
 // TestBothArrivalsFanOutTheSameRows is the epic's acceptance (#1282): a
-// outpost polling the conduit's room list and the conduit posting the same
+// outpost polling the observing component's room list and the observing component posting the same
 // list to its webhook land the same rows, each room's values on its bound
-// system, observed, at the empty instance, naming the conduit and its
-// endpoint in source; the unidentified sample stays on the conduit; the
-// unbound room lands nowhere and waits in the conduit's inbox.
+// system, observed, at the empty instance, naming the observing component and its
+// endpoint in source; the unidentified sample stays on the observing component; the
+// unbound room lands nowhere and waits in the observing component's inbox.
 func TestBothArrivalsFanOutTheSameRows(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
@@ -216,11 +216,11 @@ func TestBothArrivalsFanOutTheSameRows(t *testing.T) {
 		}
 		f.deliver(t, subject, ev, "")
 		got[lane] = f.landed(t)
-		if n := f.count(t, `select count(*) from `+storagetest.MetricRows+` metric where component_id = $1`, f.conduit); n != 1 {
-			t.Errorf("%s: the conduit holds %d metric rows, want its one unidentified sample", lane, n)
+		if n := f.count(t, `select count(*) from `+storagetest.MetricRows+` metric where component_id = $1`, f.observedBy); n != 1 {
+			t.Errorf("%s: the observing component holds %d metric rows, want its one unidentified sample", lane, n)
 		}
-		if n := f.count(t, `select count(*) from property where component_id = $1`, f.conduit); n != 0 {
-			t.Errorf("%s: an identified value landed on the conduit (%d rows)", lane, n)
+		if n := f.count(t, `select count(*) from property where component_id = $1`, f.observedBy); n != 0 {
+			t.Errorf("%s: an identified value landed on the observing component (%d rows)", lane, n)
 		}
 		// The owner-level read shows it: an empty instance is the owner's
 		// own series, never a retired observer.
@@ -319,12 +319,12 @@ func TestConfinementComesBeforeTheFanOut(t *testing.T) {
 		t.Errorf("an orphan batch landed %v on the bound owners", rows)
 	}
 	// And an outpost's own task on another component cannot reach this
-	// conduit's bindings: its identities resolve on its own conduit.
+	// observing component's bindings: its identities resolve on its own observing component.
 	ev = rooms("zr-a")
 	ev.TaskId, ev.OutpostId = "t-other", "outpost-b"
 	f.deliver(t, collection.TelemetrySubject("outpost-b"), asTick(ev), "")
 	if rows := f.landed(t); len(rows) != 0 {
-		t.Errorf("another conduit's batch landed %v on meetings-cloud's owners", rows)
+		t.Errorf("another observing component's batch landed %v on meetings-cloud's owners", rows)
 	}
 }
 
@@ -372,7 +372,7 @@ func TestFanOutResolvesOwnersInOneRead(t *testing.T) {
 
 // TestAnOwnersRuleJudgesAFannedValue: a fanned value is the owner's sample
 // like any other, so an event rule over its key raises the alarm on the
-// owner it fanned out to, never on the conduit. Owned here by a component:
+// owner it fanned out to, never on the observing component. Owned here by a component:
 // event rules do not yet judge a system's samples (#1002), so a system
 // owner's rule waits on that issue.
 func TestAnOwnersRuleJudgesAFannedValue(t *testing.T) {
@@ -392,7 +392,7 @@ func TestAnOwnersRuleJudgesAFannedValue(t *testing.T) {
 		Fire: rules.Criteria{Expr: `value == "active"`}, Severity: "high", FireEventType: "rule-fired"}, all); err != nil {
 		t.Fatal(err)
 	}
-	// The component reports call-state only as the conduit fans it in, which
+	// The component reports call-state only as the observing component fans it in, which
 	// a binding's fit check does not read, so it is bound directly (#3252).
 	if _, err := f.conn.Exec(f.ctx, `insert into component_event_rule_binding (rule_id, component_id)
 		select r.id, c.id from component_event_rule r, component c where r.name = $1 and c.name = $2`, "in-a-call", "bar-p"); err != nil {
@@ -405,18 +405,18 @@ func TestAnOwnersRuleJudgesAFannedValue(t *testing.T) {
 	if err != nil || len(got) != 1 {
 		t.Fatalf("alarms on the owner = %+v (%v), want the rule's one alarm", got, err)
 	}
-	if conduit, _ := f.gw.ListAlarms(f.ctx, "meetings-cloud", storage.AlarmFilter{}); len(conduit) != 0 {
-		t.Errorf("the conduit raised %d alarms for a value it fanned out", len(conduit))
+	if observedBy, _ := f.gw.ListAlarms(f.ctx, "meetings-cloud", storage.AlarmFilter{}); len(observedBy) != 0 {
+		t.Errorf("the observing component raised %d alarms for a value it fanned out", len(observedBy))
 	}
 }
 
-// TestARulesFannedAlarmClearsAcrossAConduitRename (#2885): a rule reduces
+// TestARulesFannedAlarmClearsAcrossAObserverRename (#2885): a rule reduces
 // across an instance's observers, and a fanned row's observer is its
-// conduit and endpoint, never the conduit's name when it was written. So
-// after a rename the conduit's clearing value is the same observer as its
+// observing component and endpoint, never the observing component's name when it was written. So
+// after a rename the observing component's clearing value is the same observer as its
 // firing one, not a second observer whose frozen reading holds the alarm
 // open.
-func TestARulesFannedAlarmClearsAcrossAConduitRename(t *testing.T) {
+func TestARulesFannedAlarmClearsAcrossAObserverRename(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
 	}
@@ -433,7 +433,7 @@ func TestARulesFannedAlarmClearsAcrossAConduitRename(t *testing.T) {
 		Fire: rules.Criteria{Expr: `value == "active"`}, Severity: "high", FireEventType: "rule-fired"}, all); err != nil {
 		t.Fatal(err)
 	}
-	// The component reports call-state only as the conduit fans it in, which
+	// The component reports call-state only as the observing component fans it in, which
 	// a binding's fit check does not read, so it is bound directly (#3252).
 	if _, err := f.conn.Exec(f.ctx, `insert into component_event_rule_binding (rule_id, component_id)
 		select r.id, c.id from component_event_rule r, component c where r.name = $1 and c.name = $2`, "in-a-call-r", "bar-r"); err != nil {
@@ -455,22 +455,22 @@ func TestARulesFannedAlarmClearsAcrossAConduitRename(t *testing.T) {
 		t.Fatalf("the fanned call active: %d alarms on the owner, want 1", n)
 	}
 	if _, err := f.gw.RenameComponent(f.ctx, f.actor, "meetings-cloud", "rooms-cloud", all, all, false); err != nil {
-		t.Fatalf("rename the conduit: %v", err)
+		t.Fatalf("rename the observing component: %v", err)
 	}
 	subject, ev = f.webhookLane(callState("idle"))
 	f.deliver(t, subject, ev, "")
 	if n := open(); n != 0 {
 		var dump string
-		_ = f.conn.QueryRow(f.ctx, `select string_agg(p.instance || '|' || p.source || '|' || coalesce(p.source_conduit_id::text,'-') || '|' || (p.value #>> '{}'), ' ; ') from property p join component c on c.id = p.component_id where c.name = 'bar-r'`).Scan(&dump)
-		t.Fatalf("the renamed conduit's call idle: %d alarms on the owner, want the alarm cleared; rows %s", n, dump)
+		_ = f.conn.QueryRow(f.ctx, `select string_agg(p.instance || '|' || p.source || '|' || coalesce(p.observed_by_id::text,'-') || '|' || (p.value #>> '{}'), ' ; ') from property p join component c on c.id = p.component_id where c.name = 'bar-r'`).Scan(&dump)
+		t.Fatalf("the renamed observing component's call idle: %d alarms on the owner, want the alarm cleared; rows %s", n, dump)
 	}
 }
 
-// TestAFannedSampleNamesItsConduitAcrossARename: a fanned sample records its
-// conduit by uuid, so renaming the conduit never orphans the history that
+// TestAFannedSampleNamesItsObserverAcrossARename: a fanned sample records its
+// observing component by uuid, so renaming the observing component never orphans the history that
 // says where a value came from: the sample still resolves to it and reads
 // with its new name.
-func TestAFannedSampleNamesItsConduitAcrossARename(t *testing.T) {
+func TestAFannedSampleNamesItsObserverAcrossARename(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
 	}
@@ -478,11 +478,11 @@ func TestAFannedSampleNamesItsConduitAcrossARename(t *testing.T) {
 	all := scope.Set{All: true}
 	subject, ev := f.outpostLane(rooms("zr-a"))
 	f.deliver(t, subject, ev, "")
-	if n := f.count(t, `select count(*) from property where source_conduit_id = $1::uuid`, f.conduit); n != 1 {
-		t.Fatalf("%d fanned property rows record the conduit by uuid, want one", n)
+	if n := f.count(t, `select count(*) from property where observed_by_id = $1::uuid`, f.observedBy); n != 1 {
+		t.Fatalf("%d fanned property rows record the observing component by uuid, want one", n)
 	}
 	if _, err := f.gw.RenameComponent(f.ctx, f.actor, "meetings-cloud", "rooms-cloud", all, all, false); err != nil {
-		t.Fatalf("rename the conduit: %v", err)
+		t.Fatalf("rename the observing component: %v", err)
 	}
 	props, err := f.gw.ListPropertySeries(f.ctx, "system", "room-a", "call-state", 0, 10)
 	if err != nil || len(props) != 1 {
@@ -497,11 +497,11 @@ func TestAFannedSampleNamesItsConduitAcrossARename(t *testing.T) {
 	}
 }
 
-// TestATickResolvesEveryConduitInOneRead: an outpost tick whose groups poll two
-// conduits, each naming identities bound on its own conduit, resolves them
+// TestATickResolvesEveryObserverInOneRead: an outpost tick whose groups poll two
+// observing components, each naming identities bound on its own observing component, resolves them
 // all in one read (#1582), and each value still lands on the owner its own
-// conduit binds: a value fans out only through its group's conduit.
-func TestATickResolvesEveryConduitInOneRead(t *testing.T) {
+// observing component binds: a value fans out only through its group's observing component.
+func TestATickResolvesEveryObserverInOneRead(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
 	}
@@ -515,7 +515,7 @@ func TestATickResolvesEveryConduitInOneRead(t *testing.T) {
 			('http-r', 'http', (select id from component where name = 'rooms-cloud'), (select user_id from outpost where name = 'outpost-a'), '{"target":"127.0.0.1:443"}'::jsonb);
 		insert into task (id, mode, endpoint_id, enabled) values
 			('t-rooms-2', 'poll', (select id from endpoint where name = 'http-r'), true)`); err != nil {
-		t.Fatalf("second conduit: %v", err)
+		t.Fatalf("second observing component: %v", err)
 	}
 	// zr-b is bound on meetings-cloud to room-b; on rooms-cloud the same id
 	// is another room's, so a mixed-up resolution lands it on the wrong one.
@@ -529,7 +529,7 @@ func TestATickResolvesEveryConduitInOneRead(t *testing.T) {
 	tick.Groups = append(tick.Groups, asTick(other).GetGroups()...)
 	f.deliver(t, collection.TelemetrySubject("outpost-a"), tick, "")
 	if n := f.store.resolves.Load(); n != 1 {
-		t.Errorf("a tick fanning on two conduits read its identities %d times, want once", n)
+		t.Errorf("a tick fanning on two observing components read its identities %d times, want once", n)
 	}
 	want := []string{
 		"room-a call-state active [] meetings-cloud/http observed",
@@ -542,14 +542,14 @@ func TestATickResolvesEveryConduitInOneRead(t *testing.T) {
 	}
 }
 
-// TestAFannedValueIsLiveWhileItsConduitStillReportsIt holds ADR-2877 point 6
-// for a conduit-fanned value: its source names the conduit's endpoint, not
+// TestAFannedValueIsLiveWhileItsObserverStillReportsIt holds ADR-2877 point 6
+// for a observer-fanned value: its source names the observing component's endpoint, not
 // one of the owner's, so it is live while that endpoint exists and the
-// conduit's binding for the owner exists. Removing the binding ends it, as
-// deleting the conduit's endpoint does: the value is frozen (nothing
+// observing component's binding for the owner exists. Removing the binding ends it, as
+// deleting the observing component's endpoint does: the value is frozen (nothing
 // refreshes it) and the owner-level read leaves it out, while its rows stay
 // on their series.
-func TestAFannedValueIsLiveWhileItsConduitStillReportsIt(t *testing.T) {
+func TestAFannedValueIsLiveWhileItsObserverStillReportsIt(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
 	}
@@ -582,26 +582,26 @@ func TestAFannedValueIsLiveWhileItsConduitStillReportsIt(t *testing.T) {
 		t.Fatalf("the binding removed: room-a holds %d property rows, want its one row kept", n)
 	}
 
-	// Bound again it is live again; its conduit's endpoint deleted ends it.
+	// Bound again it is live again; its observing component's endpoint deleted ends it.
 	f.bind(t, "zr-a", "room-a")
 	if got := callState(f); got != `"active"` {
 		t.Fatalf("rebound: call-state is %q, want active", got)
 	}
 	if _, err := f.conn.Exec(f.ctx, `delete from endpoint where name = 'http'`); err != nil {
-		t.Fatalf("delete the conduit's endpoint: %v", err)
+		t.Fatalf("delete the observing component's endpoint: %v", err)
 	}
 	if got := callState(f); got != "" {
-		t.Fatalf("the conduit's endpoint deleted: call-state is %q, want no live value", got)
+		t.Fatalf("the observing component's endpoint deleted: call-state is %q, want no live value", got)
 	}
 }
 
-// TestARenamedConduitIsStillOneObserver: a fanned value's source carries the
-// conduit's name as it was when written, so the observer it names is the
-// conduit by id and its endpoint, never the name. Across a rename, an
-// unchanged value is no transition of the conduit's series, and a changed
+// TestARenamedObserverIsStillOneObserver: a fanned value's source carries the
+// observing component's name as it was when written, so the observer it names is the
+// observing component by id and its endpoint, never the name. Across a rename, an
+// unchanged value is no transition of the observing component's series, and a changed
 // one replaces the old reading rather than standing beside it as a second
 // live observer whose frozen value holds the owner in drift.
-func TestARenamedConduitIsStillOneObserver(t *testing.T) {
+func TestARenamedObserverIsStillOneObserver(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
 	}
@@ -620,7 +620,7 @@ func TestARenamedConduitIsStillOneObserver(t *testing.T) {
 		t.Fatalf("declare call-state: %v", err)
 	}
 	if _, err := f.gw.RenameComponent(f.ctx, f.actor, "meetings-cloud", "rooms-cloud", all, all, false); err != nil {
-		t.Fatalf("rename the conduit: %v", err)
+		t.Fatalf("rename the observing component: %v", err)
 	}
 	subject, ev = f.outpostLane(callState("active"))
 	f.deliver(t, subject, ev, "")
@@ -636,7 +636,7 @@ func TestARenamedConduitIsStillOneObserver(t *testing.T) {
 	for _, e := range effs {
 		if e.PropertyTypeName == "call-state" {
 			if r := e.Reconciliation; r == nil || string(r.Is) != `"idle"` || r.Drift {
-				t.Fatalf("the renamed conduit agreeing with want: want is=idle and no drift, got %+v", r)
+				t.Fatalf("the renamed observing component agreeing with want: want is=idle and no drift, got %+v", r)
 			}
 			return
 		}

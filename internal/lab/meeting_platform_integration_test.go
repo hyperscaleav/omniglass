@@ -18,7 +18,7 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/world"
 )
 
-// The fleet's one meeting platform is a conduit that speaks for every room and
+// The fleet's one meeting platform is an observing component that speaks for every room and
 // lists every device (#2790, ADR-1282): on a corporate lab, one poll of its
 // paged room list lands each room's call state and headcount on the system
 // the lab's installer bound that room's id to, and one poll of its paged
@@ -27,7 +27,7 @@ import (
 // scenario resolved at the same size, the world of the headquarters, and the
 // calendar it implies. A signed meeting-started post lands on the system its
 // room id names, and a room id and a device id nobody bound land in the
-// conduit's unbound inbox.
+// observing component's unbound inbox.
 func TestIntegrationCorporateMeetingPlatformFansOut(t *testing.T) {
 	ctx := context.Background()
 	const systems = 20
@@ -53,23 +53,23 @@ func TestIntegrationCorporateMeetingPlatformFansOut(t *testing.T) {
 	if cal == nil {
 		t.Fatal("the corporate world holds no calendar")
 	}
-	var conduit string
+	var observedBy string
 	var covers []string
 	for _, svc := range w.Services {
 		if svc.Webhook && svc.Polled {
-			conduit = svc.Name
+			observedBy = svc.Name
 			for _, c := range svc.Covers {
 				covers = append(covers, c.System)
 			}
 		}
 	}
-	if conduit == "" || len(covers) != systems {
-		t.Fatalf("the headquarters' world holds the meeting platform %q covering %d rooms, want it covering all %d", conduit, len(covers), systems)
+	if observedBy == "" || len(covers) != systems {
+		t.Fatalf("the headquarters' world holds the meeting platform %q covering %d rooms, want it covering all %d", observedBy, len(covers), systems)
 	}
 	// The platform lists the components it manages; a camera or a microphone
 	// is a room's peripheral on it (#2865).
 	var listed []world.Listing
-	for _, l := range w.Listed(conduit) {
+	for _, l := range w.Listed(observedBy) {
 		if scenario.PlatformManages(l.Type) {
 			listed = append(listed, l)
 		}
@@ -220,7 +220,7 @@ func TestIntegrationCorporateMeetingPlatformFansOut(t *testing.T) {
 	var comp struct {
 		ID string `json:"id"`
 	}
-	if err := get("/components/"+url.PathEscape(conduit), &comp); err != nil {
+	if err := get("/components/"+url.PathEscape(observedBy), &comp); err != nil {
 		t.Fatal(err)
 	}
 	body := fmt.Sprintf(`{"room":%q,"id":"m-lab-2790","participants":3}`, quiet)
@@ -249,7 +249,7 @@ func TestIntegrationCorporateMeetingPlatformFansOut(t *testing.T) {
 		time.Sleep(15 * time.Second)
 	}
 
-	// An unbound room id and an unbound device id land in the conduit's unbound inbox.
+	// An unbound room id and an unbound device id land in the observing component's unbound inbox.
 	var unbound struct {
 		Identities []struct {
 			Key, Value string
@@ -257,7 +257,7 @@ func TestIntegrationCorporateMeetingPlatformFansOut(t *testing.T) {
 	}
 	deadline = time.Now().Add(6 * time.Minute)
 	for {
-		if err := get("/components/"+url.PathEscape(conduit)+"/unbound-identities", &unbound); err == nil {
+		if err := get("/components/"+url.PathEscape(observedBy)+"/unbound-identities", &unbound); err == nil {
 			room, device := false, false
 			for _, u := range unbound.Identities {
 				room = room || (u.Key == "ucc-room-id" && strings.HasPrefix(u.Value, "zr-"))
@@ -268,18 +268,18 @@ func TestIntegrationCorporateMeetingPlatformFansOut(t *testing.T) {
 				// bound as a device, so it never waits as a room (#2757).
 				for _, u := range unbound.Identities {
 					if u.Key == "ucc-room-id" && strings.HasPrefix(u.Value, "dev-") {
-						t.Fatalf("the conduit %s holds %q unbound as a room id, want device ids only as devices", conduit, u.Value)
+						t.Fatalf("the observing component %s holds %q unbound as a room id, want device ids only as devices", observedBy, u.Value)
 					}
 				}
 				break
 			}
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("after six minutes the conduit %s holds %v unbound, want a room and a device nobody bound", conduit, unbound.Identities)
+			t.Fatalf("after six minutes the observing component %s holds %v unbound, want a room and a device nobody bound", observedBy, unbound.Identities)
 		}
 		time.Sleep(10 * time.Second)
 	}
-	t.Logf("%s: %d call-state samples agree with the calendar over %d rooms; %d of %d devices judged; a started post landed on %s", conduit, states, len(judgedRooms), len(judgedDevices), len(listed), quiet)
+	t.Logf("%s: %d call-state samples agree with the calendar over %d rooms; %d of %d devices judged; a started post landed on %s", observedBy, states, len(judgedRooms), len(judgedDevices), len(listed), quiet)
 }
 
 func idsOf(ls []world.Listing) []string {

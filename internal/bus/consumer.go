@@ -451,7 +451,7 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 	}
 
 	// The tick's resolved groups, and every identity they name on each
-	// group's conduit, so the fan-out reads once for the whole tick (#1582).
+	// group's observing component, so the fan-out reads once for the whole tick (#1582).
 	type resolvedGroup struct {
 		view  *ogv1.TelemetryBatch
 		owner storage.TaskOwner
@@ -480,7 +480,7 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 		bind := outpostBinding(outpost, owner)
 		if sampleCount(v) > 0 {
 			sampled = append(sampled, v)
-			identityWants(wants, v, bind.Conduit)
+			identityWants(wants, v, bind.ObservedBy)
 		}
 		resolved = append(resolved, resolvedGroup{view: v, owner: owner, bind: bind, table: tables[i]})
 	}
@@ -603,19 +603,19 @@ func groupView(ev *ogv1.TelemetryBatch, g *ogv1.TaskGroup) *ogv1.TelemetryBatch 
 
 // outpostBinding is a resolved task group's binding on the outpost lane. The outpost's
 // writer is bound to the task's endpoint: the only instance an outpost-probe key
-// lands under (ADR-0161). The task's component is the conduit a fanned
+// lands under (ADR-0161). The task's component is the observing component a fanned
 // sample's identity resolves against, and only it (#1282): the outpost is
 // already confined to it.
 func outpostBinding(outpost string, owner storage.TaskOwner) ingestBinding {
 	w := storage.OutpostWriter(owner.ComponentID, owner.EndpointName)
 	w.Outpost = owner.OutpostID
 	return ingestBinding{
-		LogOutpost:      outpost,
-		SampleOwner:     &owner,
-		Arc:             componentArc(owner),
-		Writer:          w,
-		Conduit:         owner.ComponentID,
-		ConduitEndpoint: owner.EndpointName,
+		LogOutpost:         outpost,
+		SampleOwner:        &owner,
+		Arc:                componentArc(owner),
+		Writer:             w,
+		ObservedBy:         owner.ComponentID,
+		ObservedByEndpoint: owner.EndpointName,
 	}
 }
 
@@ -648,17 +648,17 @@ func apiBinding(ev *ogv1.TelemetryBatch) (ingestBinding, bool) {
 	switch o.GetKind() {
 	case "component":
 		owner := storage.TaskOwner{ComponentID: o.GetRef()}
-		// The component the route authorized is the conduit an identified
+		// The component the route authorized is the observing component an identified
 		// sample resolves against (#1282): the webhook token's one endpoint's
 		// component, its endpoint the batch's source. The push route never
 		// sets an identity.
 		return ingestBinding{
-			LogComponent:    o.GetRef(),
-			SampleOwner:     &owner,
-			Arc:             componentArc(owner),
-			Writer:          storage.PushWriter(),
-			Conduit:         o.GetRef(),
-			ConduitEndpoint: ev.GetSource(),
+			LogComponent:       o.GetRef(),
+			SampleOwner:        &owner,
+			Arc:                componentArc(owner),
+			Writer:             storage.PushWriter(),
+			ObservedBy:         o.GetRef(),
+			ObservedByEndpoint: ev.GetSource(),
 		}, true
 	case "system":
 		if len(ev.GetLogs()) > 0 {
@@ -711,11 +711,11 @@ type ingestBinding struct {
 	SampleOwner  *storage.TaskOwner
 	Arc          sampleArc
 	Writer       storage.KeyWriter
-	// Conduit is the component an identified sample's identity resolves
-	// against (its id) and ConduitEndpoint the endpoint it arrived through
+	// ObservedBy is the component an identified sample's identity resolves
+	// against (its id) and ObservedByEndpoint the endpoint it arrived through
 	// (#1282); empty where no identity may fan out (a system push).
-	Conduit         string
-	ConduitEndpoint string
+	ObservedBy         string
+	ObservedByEndpoint string
 }
 
 // sampleCount is how many catalog-resolved observations a batch carries across
@@ -784,7 +784,7 @@ func (s *Server) land(ctx context.Context, id string, ev *ogv1.TelemetryBatch, b
 		}
 		batch.CommandTargeted = targeted
 		wants := map[string][]storage.IdentityKey{}
-		identityWants(wants, ev, bind.Conduit)
+		identityWants(wants, ev, bind.ObservedBy)
 		identities, err := s.resolveIdentities(ctx, wants)
 		if err != nil {
 			return err
@@ -832,9 +832,9 @@ type sampleRows struct {
 // guard held in the insert itself (LandBatch), so a restart that re-emits an
 // unchanged verdict adds no row, under any dispatch (#455).
 //
-// An identified sample is the conduit's report about another owner (#1282):
+// An identified sample is the observing component's report about another owner (#1282):
 // it is split off here and lands only through the fan-out, never on the
-// conduit, placed by identities, the batch's (or its tick's) one read.
+// observing component, placed by identities, the batch's (or its tick's) one read.
 // Every sample that derives no row is counted in t under its outcome
 // (#1641); nil counts nothing.
 func (s *Server) deriveSamples(ev *ogv1.TelemetryBatch, bind ingestBinding, reg collection.Catalog, identities map[string]*storage.IdentityResolution, t *delivery.Tally) sampleRows {
@@ -845,37 +845,37 @@ func (s *Server) deriveSamples(ev *ogv1.TelemetryBatch, bind ingestBinding, reg 
 		Events:     deriveEvents(own, bind.Arc, *bind.SampleOwner, reg, bind.Writer, t),
 	}
 	if fanned != nil {
-		rows.Fanned, rows.Unbound = s.fanOut(fanned, bind, reg, identities[bind.Conduit], t)
+		rows.Fanned, rows.Unbound = s.fanOut(fanned, bind, reg, identities[bind.ObservedBy], t)
 	}
 	return rows
 }
 
 // identityWants adds what one batch's identified samples name to wants,
-// under the conduit they resolve on, once each: a tick gathers every group's
-// so its fan-out reads once (#1582). A batch with no conduit, or no
+// under the observing component they resolve on, once each: a tick gathers every group's
+// so its fan-out reads once (#1582). A batch with no observing component, or no
 // identified sample, adds nothing.
-func identityWants(wants map[string][]storage.IdentityKey, ev *ogv1.TelemetryBatch, conduit string) {
-	if conduit == "" {
+func identityWants(wants map[string][]storage.IdentityKey, ev *ogv1.TelemetryBatch, observedBy string) {
+	if observedBy == "" {
 		return
 	}
 	_, fanned := splitIdentified(ev)
 	if fanned == nil {
 		return
 	}
-	have := make(map[storage.IdentityKey]bool, len(wants[conduit]))
-	for _, k := range wants[conduit] {
+	have := make(map[storage.IdentityKey]bool, len(wants[observedBy]))
+	for _, k := range wants[observedBy] {
 		have[k] = true
 	}
 	for _, k := range identityKeys(fanned) {
 		if !have[k] {
 			have[k] = true
-			wants[conduit] = append(wants[conduit], k)
+			wants[observedBy] = append(wants[observedBy], k)
 		}
 	}
 }
 
 // resolveIdentities is the fan-out's one read: every identity wanted,
-// resolved against its own conduit's bindings (#1282). Nothing wanted reads
+// resolved against its own observing component's bindings (#1282). Nothing wanted reads
 // nothing. A returned error is the read's, transient.
 func (s *Server) resolveIdentities(ctx context.Context, wants map[string][]storage.IdentityKey) (map[string]*storage.IdentityResolution, error) {
 	if len(wants) == 0 {
@@ -884,28 +884,28 @@ func (s *Server) resolveIdentities(ctx context.Context, wants map[string][]stora
 	return s.store.ResolveIdentityBindings(ctx, wants)
 }
 
-// fanOut derives a batch's identified samples from res, their conduit's
+// fanOut derives a batch's identified samples from res, their observing component's
 // resolution: the rows that land on their bound owners (nil when none), and
-// what the conduit heard that no binding places, for its inbox. A batch with
-// no conduit to resolve against (a system push, which never carries an
-// identity) lands none of them, nor does one whose conduit resolved nothing:
+// what the observing component heard that no binding places, for its inbox. A batch with
+// no observing component to resolve against (a system push, which never carries an
+// identity) lands none of them, nor does one whose observing component resolved nothing:
 // those count unidentified in t, an unbound one unbound (#1641).
 func (s *Server) fanOut(fanned *ogv1.TelemetryBatch, bind ingestBinding, reg collection.Catalog, res *storage.IdentityResolution, t *delivery.Tally) (*storage.FannedRows, []storage.UnboundIdentityWrite) {
 	n := sampleCount(fanned)
-	if bind.Conduit == "" {
-		slog.Warn("identified samples on a batch with no conduit, dropped", "facility", "ingest", "samples", n)
+	if bind.ObservedBy == "" {
+		slog.Warn("identified samples on a batch with no observing component, dropped", "facility", "ingest", "samples", n)
 		tallySamples(t, fanned, delivery.Unidentified)
 		return nil, nil
 	}
 	if res == nil {
-		// The conduit is no component any longer, or nothing the batch named
+		// The observing component is no component any longer, or nothing the batch named
 		// is a valid identity: nothing to land and nothing to keep.
-		slog.Warn("identified samples dropped: no conduit to resolve them on, or no valid identity",
-			"facility", "ingest", "conduit", bind.Conduit, "samples", n)
+		slog.Warn("identified samples dropped: no observing component to resolve them on, or no valid identity",
+			"facility", "ingest", "observed_by", bind.ObservedBy, "samples", n)
 		tallySamples(t, fanned, delivery.Unidentified)
 		return nil, nil
 	}
-	plan := planFanOut(fanned, bind.Conduit, res.ConduitName, bind.ConduitEndpoint, res.Owners, reg, time.Now().UTC(), t)
+	plan := planFanOut(fanned, bind.ObservedBy, res.ObservedByName, bind.ObservedByEndpoint, res.Owners, reg, time.Now().UTC(), t)
 	var rows *storage.FannedRows
 	if len(plan.rows.Metrics)+len(plan.rows.Properties)+len(plan.rows.Events) > 0 {
 		rows = &plan.rows
@@ -915,10 +915,10 @@ func (s *Server) fanOut(fanned *ogv1.TelemetryBatch, bind ingestBinding, reg col
 		for _, u := range plan.unbound {
 			heard += int(u.Count)
 		}
-		s.unboundWarn.note(bind.Conduit, res.ConduitName, heard, len(plan.unbound), time.Now())
+		s.unboundWarn.note(bind.ObservedBy, res.ObservedByName, heard, len(plan.unbound), time.Now())
 	}
 	if plan.invalid > 0 {
-		slog.Warn("samples naming no valid identity dropped", "facility", "ingest", "conduit", res.ConduitName, "samples", plan.invalid)
+		slog.Warn("samples naming no valid identity dropped", "facility", "ingest", "observed_by", res.ObservedByName, "samples", plan.invalid)
 	}
 	return rows, plan.unbound
 }

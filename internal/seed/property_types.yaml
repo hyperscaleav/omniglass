@@ -500,7 +500,7 @@ property_types:
     data_type: string
     label: IP address
     description: The primary IP address the device reports it holds.
-  # Identity match keys (#1282): the key an identity binding ties a conduit's
+  # Identity match keys (#1282): the key an identity binding ties an observing component's
   # reported value to an owner by. A key is a registered property type, so
   # every driver reporting it shares one name.
   - name: ucc-room-id

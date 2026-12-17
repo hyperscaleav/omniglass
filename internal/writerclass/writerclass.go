@@ -62,10 +62,10 @@ const (
 	Outpost Writer = "outpost"
 	// Push is the telemetry push lane, observed.
 	Push Writer = "push"
-	// Fanout is a conduit's value fanned out to the owner an identity
+	// Fanout is an observing component's value fanned out to the owner an identity
 	// binding names (#1282, ADR-1282), on the outpost lane or the webhook lane,
 	// observed. It speaks only for a collected key, held to an owner the
-	// conduit's bindings name.
+	// observing component's bindings name.
 	Fanout Writer = "fan-out"
 	// CalcRule is a calc rule's tick writing its own output, calculated.
 	CalcRule Writer = "calc-rule"
@@ -643,7 +643,7 @@ func Pinnable(key string) bool { return pinnable[key] != "" }
 //   - calc: the rule that outputs it, and an operator's declared value, which
 //     resolves ahead of the calculated one by design (properties page).
 //   - collected: every observer (the outpost lane carrying a driver's emits, a
-//     push, a conduit's value fanned out to its bound owner, a command's
+//     push, an observing component's value fanned out to its bound owner, a command's
 //     reply), a command's intended value, an operator's
 //     declared value, an event rule's event. A calc rule never: its output is a
 //     key it owns, so a collected key is never one.
@@ -770,7 +770,7 @@ var classDoc = map[Class]string{
 var writerDoc = map[Writer]string{
 	Outpost:      "the outpost lane, under the endpoint whose task the outpost ran",
 	Push:         "the telemetry push lane",
-	Fanout:       "a conduit's value fanned out to the owner its identity binding names (ADR-1282)",
+	Fanout:       "an observing component's value fanned out to the owner its identity binding names (ADR-1282)",
 	CalcRule:     "the calc rule's tick",
 	Process:      "the Omniglass process: the health rollup, the webhook receiver, and the platform's self-monitoring, an outpost's self-report landed on its platform component",
 	Command:      "a command's intended value and caused event",
