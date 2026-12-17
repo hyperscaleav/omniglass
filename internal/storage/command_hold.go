@@ -17,8 +17,9 @@ import (
 //
 // A hold starts with the command's first delivery, and a redelivery adds no
 // row. It is over once the component has come back (an endpoint read up after
-// the command ran, and none reads down), and never outlasts the command type's
-// hold_seconds from its last delivery.
+// the command ran, and none reads down) or the manager answered that it would
+// not do it, and never outlasts the command type's hold_seconds from its last
+// delivery. A send with no answer keeps its hold: the command may have run.
 
 // startCommandHolds writes the hold of each of these commands the caller's
 // transaction has just claimed for delivery. In the claim's transaction, a
@@ -37,10 +38,15 @@ func startCommandHolds(ctx context.Context, tx pgx.Tx, holds, claimed map[int64]
 	return holdTargets(ctx, tx, ids)
 }
 
+// commandRefusedSQL is whether command c was answered with a refusal: a reply
+// came back, and it failed the command.
+const commandRefusedSQL = `(c.reply is not null and (c.exec_error is not null or c.status = 'failed'))`
+
 // holdRunningSQL is whether command c of type ct is inside its hold at now
-// (an SQL expression): its last delivery plus the type's hold_seconds.
+// (an SQL expression): its last delivery plus the type's hold_seconds, unless
+// it was refused.
 func holdRunningSQL(now string) string {
-	return `c.dispatched_at + make_interval(secs => ct.hold_seconds) > ` + now
+	return `(not ` + commandRefusedSQL + ` and c.dispatched_at + make_interval(secs => ct.hold_seconds) > ` + now + `)`
 }
 
 // backUpSinceSQL is whether an endpoint (component and name SQL expressions)

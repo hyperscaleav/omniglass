@@ -178,6 +178,11 @@ func TestASystemFiringNamesEveryServiceBehindTheValuesItRead(t *testing.T) {
 		if got := r.alarmSet(t); !slices.Equal(got, []string{"ucc-a"}) {
 			t.Fatalf("the alarm's copy after b left = %v, want [ucc-a]", got)
 		}
+		// Its last value still counts, but the next evaluation does not name it again.
+		r.evaluate(t)
+		if set, _ = r.firingSet(t); !slices.Equal(set, []string{"ucc-a"}) {
+			t.Fatalf("evaluated again after b left: %v, want [ucc-a]", set)
+		}
 	})
 }
 

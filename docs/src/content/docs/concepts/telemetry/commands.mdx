@@ -188,7 +188,8 @@ is live, a rule on the codec's `endpoint-reachable` does not raise its alarm, wh
 the codec.
 
 The hold ends when the codec is back (an endpoint reads up again and none reads down), or
-`hold_seconds` after the last delivery, whichever is first. A codec that answers and refuses is not
+`hold_seconds` after the last delivery, whichever is first. It also ends at once when the platform
+answers that it will not do it. When no answer comes back, the hold stays, since the command may have run. A codec that answers and refuses is not
 held, and neither is an out-of-band endpoint.
 
 ## Power cycled through what feeds it

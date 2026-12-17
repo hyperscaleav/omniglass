@@ -17,7 +17,7 @@ import (
 // A meeting platform that stops listing a component it still has (#3633): the
 // platform's complete read of its component list leaves one out, so the
 // component it is about gets one warning alarm from the shipped
-// record-not-listed rule. When the platform lists it again the alarm clears
+// not-listed-by-service rule. When the platform lists it again the alarm clears
 // with nobody touching it. The fault is the platform's own left-out route,
 // fired through the lab as an operator would.
 func TestIntegrationAPlatformThatStopsListingAComponentRaisesOneAlarm(t *testing.T) {
@@ -73,7 +73,7 @@ func TestIntegrationAPlatformThatStopsListingAComponentRaisesOneAlarm(t *testing
 		}
 		n := 0
 		for _, a := range alarms {
-			if a.Rule == "record-not-listed" && a.ComponentID == component.ID {
+			if a.Rule == "not-listed-by-service" && a.ComponentID == component.ID {
 				n++
 			}
 		}
@@ -96,14 +96,14 @@ func TestIntegrationAPlatformThatStopsListingAComponentRaisesOneAlarm(t *testing
 				Value any `json:"value"`
 			} `json:"samples"`
 		}
-		path := "/api/v1/components/" + url.PathEscape(target.Name) + "/properties/record-presence/samples?hours=1"
+		path := "/api/v1/components/" + url.PathEscape(target.Name) + "/properties/listed-by-service/samples?hours=1"
 		if err := getJSON(ctx, client, base+path, &series); err != nil || len(series.Samples) == 0 {
 			return false
 		}
 		return fmt.Sprint(series.Samples[len(series.Samples)-1].Value) == "live"
 	})
 	if n := notListed(); n != 0 {
-		t.Fatalf("%s has %d record-not-listed alarms while the platform lists it, want none", target.Name, n)
+		t.Fatalf("%s has %d not-listed-by-service alarms while the platform lists it, want none", target.Name, n)
 	}
 
 	leftOut(target.ID)
@@ -111,7 +111,7 @@ func TestIntegrationAPlatformThatStopsListingAComponentRaisesOneAlarm(t *testing
 	// A later poll leaves it out again; it stays one alarm.
 	time.Sleep(90 * time.Second)
 	if n := notListed(); n != 1 {
-		t.Errorf("%s has %d record-not-listed alarms after more polls, want one", target.Name, n)
+		t.Errorf("%s has %d not-listed-by-service alarms after more polls, want one", target.Name, n)
 	}
 
 	leftOut("")

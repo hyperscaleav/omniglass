@@ -13,7 +13,7 @@ import (
 // service's list marks the records it left out as missing, and a record
 // reported again is live. A record not reported for the driver's record_every
 // is missing too, unless the service is not heard. The server writes
-// record-presence on the subject, only when the presence changes, and the
+// listed-by-service on the subject, only when the presence changes, and the
 // shipped rule raises one alarm below outage on that component.
 
 // listingSpec is a service that lists component records and says each must be
@@ -91,13 +91,13 @@ func (r *presenceRig) missing() string {
 	return out
 }
 
-// written is the record-presence values the server wrote on a subject, oldest
+// written is the listed-by-service values the server wrote on a subject, oldest
 // first, joined by a comma.
 func (r *presenceRig) written(subject string) string {
 	r.t.Helper()
 	rows, err := r.conn.Query(r.ctx, `select p.value #>> '{}' || '@' || p.instance from property p
 		join property_type t on t.id = p.property_type_id
-		where t.name = 'record-presence' and p.component_id = $1 order by p.ts, p.id`, r.ids[subject])
+		where t.name = 'listed-by-service' and p.component_id = $1 order by p.ts, p.id`, r.ids[subject])
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func (r *presenceRig) run(until time.Time) {
 	}
 }
 
-// alarms is the record-not-listed alarms ever raised on a component, and those open.
+// alarms is the not-listed-by-service alarms ever raised on a component, and those open.
 func (r *presenceRig) alarms(name string) (ever, open int, severity string) {
 	r.t.Helper()
 	list, err := r.gw.ListAlarms(r.ctx, name, storage.AlarmFilter{IncludeCleared: true})
@@ -143,8 +143,8 @@ func (r *presenceRig) alarms(name string) (ever, open int, severity string) {
 		r.t.Fatal(err)
 	}
 	for _, a := range list {
-		if a.RaisedByRule == nil || *a.RaisedByRule != "record-not-listed" {
-			r.t.Errorf("%s has an alarm raised by %v, want only record-not-listed", name, a.RaisedByRule)
+		if a.RaisedByRule == nil || *a.RaisedByRule != "not-listed-by-service" {
+			r.t.Errorf("%s has an alarm raised by %v, want only not-listed-by-service", name, a.RaisedByRule)
 			continue
 		}
 		ever++
@@ -190,6 +190,13 @@ func TestACompleteReadMarksTheRecordsItLeftOut(t *testing.T) {
 	}
 	if got := r.written("codec-3"); got != "" {
 		t.Fatalf("a record never reported has presence written: %q", got)
+	}
+
+	// Being on the list is enough, even when no value came with the record.
+	r.read("left-out-again", "D-1")
+	r.read("listed-with-no-value", "D-1", "D-2")
+	if got := r.written("codec-2"); r.missing() != "" || !strings.HasSuffix(got, "missing@ucc,live@ucc") {
+		t.Fatalf("a record back on the list: missing %q, written %q, want none missing and live again", r.missing(), got)
 	}
 
 	// An empty list that read well is a complete read of nothing.
@@ -333,6 +340,50 @@ func TestAServerAwayDoesNotMakeARecordMissing(t *testing.T) {
 	r.run(back.Add(10*time.Minute + 15*time.Second))
 	if got := r.missing(); got != "D-1" {
 		t.Fatalf("missing %q, want D-1 once record_every has passed after the gap", got)
+	}
+}
+
+// A record a complete read lists is reported, whether or not a value came with
+// it, so it does not go missing for want of a value.
+func TestARecordStillListedDoesNotGoMissingWithTime(t *testing.T) {
+	t.Parallel()
+	r := newPresenceRig(t)
+	start := time.Now().UTC().Add(-3 * time.Hour)
+	r.sweep(start)
+	r.subject("codec-1", "D-1")
+	storagetest.StopClock(t, r.dsn, start)
+	r.report("D-1")
+	r.run(start.Add(8 * time.Minute))
+	storagetest.StopClock(t, r.dsn, r.last)
+	r.read("still-listed", "D-1")
+	r.run(start.Add(17 * time.Minute))
+	if got := r.missing(); got != "" {
+		t.Fatalf("missing %q nine minutes after a read listed it", got)
+	}
+	r.run(start.Add(18*time.Minute + 30*time.Second))
+	if got := r.missing(); got != "D-1" {
+		t.Fatalf("missing %q, want D-1 a whole record_every after the last read that listed it", got)
+	}
+}
+
+// The first pass after an upgrade finds records whose last report was filled
+// in by the migration, from when a value last changed. It gives each a whole
+// record_every before it can go missing, as it does after any time away.
+func TestTheFirstPassMarksNoRecordMissing(t *testing.T) {
+	t.Parallel()
+	r := newPresenceRig(t)
+	start := time.Now().UTC().Add(-3 * time.Hour)
+	r.subject("codec-1", "D-1")
+	storagetest.StopClock(t, r.dsn, start)
+	r.report("D-1")
+	first := start.Add(time.Hour)
+	r.sweep(first)
+	if got := r.missing(); got != "" {
+		t.Fatalf("the first pass marked %q missing", got)
+	}
+	r.run(first.Add(10*time.Minute + 15*time.Second))
+	if got := r.missing(); got != "D-1" {
+		t.Fatalf("missing %q, want D-1 once a whole record_every has passed", got)
 	}
 }
 
@@ -609,8 +660,8 @@ func TestARecordNotListedAlarmCausesNothingAndIsCausedByNothing(t *testing.T) {
 	}
 	var rooted, roots int
 	if err := r.conn.QueryRow(r.ctx, `select
-		(select count(*) from alarm a join component_event_rule e on e.id = a.raised_by_rule_id where e.name = 'record-not-listed' and a.root_alarm_id is not null),
-		(select count(*) from alarm a join alarm root on root.id = a.root_alarm_id join component_event_rule e on e.id = root.raised_by_rule_id where e.name = 'record-not-listed')`).Scan(&rooted, &roots); err != nil {
+		(select count(*) from alarm a join component_event_rule e on e.id = a.raised_by_rule_id where e.name = 'not-listed-by-service' and a.root_alarm_id is not null),
+		(select count(*) from alarm a join alarm root on root.id = a.root_alarm_id join component_event_rule e on e.id = root.raised_by_rule_id where e.name = 'not-listed-by-service')`).Scan(&rooted, &roots); err != nil {
 		t.Fatal(err)
 	}
 	if rooted != 0 || roots != 0 {
@@ -638,7 +689,7 @@ func TestDeletingTheComponentOfAMissingRecordLeavesThePassWell(t *testing.T) {
 	}
 }
 
-// lastWritten is the last record-presence value written on the subject.
+// lastWritten is the last listed-by-service value written on the subject.
 func (r *presenceRig) lastWritten(subject string) string {
 	r.t.Helper()
 	parts := strings.Split(r.written(subject), ",")

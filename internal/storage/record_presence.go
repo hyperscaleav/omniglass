@@ -17,7 +17,7 @@ import (
 // service reported is missing in two cases: a complete read of the service's
 // list left it out, or it was not reported for as long as its driver's
 // record_every. Either sets missing_since on the record's live row, and any
-// report of the record clears it. The server then writes record-presence on
+// report of the record clears it. The server then writes listed-by-service on
 // the component or system the record is about, with the service as the
 // instance, only when the presence changes to live, missing or ended. A record
 // the service never reported has no live row, so no read marks it.
@@ -69,26 +69,30 @@ func recordReadServices(reads []recordRead) []string {
 	return out
 }
 
-// markRecordsLeftOut sets missing_since, at the landing's own time, on each
-// live record of the service on the read's key that the read left out and
-// that is not missing already. One statement for each read, writing only the
-// rows that change. The listed values are a hashed anti-join, not a compare
-// against each value for each record: a plan made without the values (a
-// generic one) cannot hash an `<> all` array. A record never reported has no
-// live row, so it stays never reported.
-func markRecordsLeftOut(ctx context.Context, tx pgx.Tx, reads []recordRead) error {
+// noteRecordsRead applies each complete read to the service's live records on
+// the read's key, at the landing's own time. One the read left out is missing
+// from now on. One it listed is reported, with or without a value of its own,
+// so it is not missing. One statement for each read, writing only the rows
+// that change: a listed record whose values were just stamped is left alone.
+// The listed values are joined as a set, not compared one by one with each
+// record. A record never reported has no live row, so it stays never reported.
+func noteRecordsRead(ctx context.Context, tx pgx.Tx, reads []recordRead) error {
 	for _, r := range reads {
 		values := r.read.Values
 		if values == nil {
 			values = []string{}
 		}
-		if _, err := tx.Exec(ctx, `update observation_relationship_live l set missing_since = now()
+		if _, err := tx.Exec(ctx, `update observation_relationship_live l
+			set missing_since = case when v.value is null then now() end,
+				last_reported_at = case when v.value is null then l.last_reported_at else now() end
 			from observation_relationship r
+			left join (select distinct u.value from unnest($3::text[]) u(value)) v on v.value = r.value
 			where l.relationship_id = r.id and r.upstream_component_id = $1::uuid and r.ended_at is null
 			  and r.key_id = (select t.id from property_type_in_effect() t where t.name = $2)
-			  and l.missing_since is null
-			  and not exists (select 1 from unnest($3::text[]) v where v = r.value)`, r.service, r.read.Key, values); err != nil {
-			return fmt.Errorf("storage: land batch: mark the records the read of %s left out: %w", r.read.Key, err)
+			  and case when v.value is null then l.missing_since is null
+				else l.missing_since is not null or l.last_reported_at < now() - $4::interval end`,
+			r.service, r.read.Key, values, liveStampEvery); err != nil {
+			return fmt.Errorf("storage: land batch: note the records the read of %s listed: %w", r.read.Key, err)
 		}
 	}
 	return nil
@@ -146,7 +150,7 @@ const presencePairsSQL = `
 		having count(*) > 0) d on true
 	order by c.service, c.owner`
 
-// syncRecordPresence writes record-presence where it changed, then notes what
+// syncRecordPresence writes listed-by-service where it changed, then notes what
 // it wrote, so a presence is written once however often this runs.
 //
 // The property has one value for each owner and service, however many records
@@ -217,11 +221,13 @@ func (p *PG) syncRecordPresence(ctx context.Context, services, ids []string) err
 			// The pairs above are only a hint. Lock the live rows of the pairs
 			// in a fixed order, then work out each presence, so that no
 			// landing changes a row between the read and the write. A pass
-			// that waits here reads what the one before it committed.
+			// that waits here reads what the one before it committed. The
+			// subject is one column or the other, read as one value so the
+			// pairs join by hash: an "or" compares every pair with every row.
 			if _, err := tx.Exec(ctx, `select l.relationship_id from observation_relationship_live l
 				join observation_relationship r on r.id = l.relationship_id
 				join unnest($1::uuid[], $2::uuid[]) c(service, owner)
-					on r.upstream_component_id = c.service and (r.downstream_component_id = c.owner or r.downstream_system_id = c.owner)
+					on r.upstream_component_id = c.service and coalesce(r.downstream_component_id, r.downstream_system_id) = c.owner
 				order by l.relationship_id for update of l`, pairService, pairOwner); err != nil {
 				return err
 			}
@@ -256,14 +262,14 @@ func (p *PG) syncRecordPresence(ctx context.Context, services, ids []string) err
 				}
 				renamed := oldInstance[i] != "" && oldInstance[i] != svcName[i]
 				if renamed && oldPresence[i] != "ended" {
-					writes = append(writes, PropertySampleWrite{OwnerKind: kind[i], OwnerID: owner[i], Key: writerclass.RecordPresence, Instance: oldInstance[i], Value: "ended", TS: dbTime})
+					writes = append(writes, PropertySampleWrite{OwnerKind: kind[i], OwnerID: owner[i], Key: writerclass.ListedByService, Instance: oldInstance[i], Value: "ended", TS: dbTime})
 				}
 				written := oldPresence[i]
 				if renamed || oldInstance[i] == "" {
 					written = ""
 				}
 				if want != written && !(want == "ended" && written == "") {
-					writes = append(writes, PropertySampleWrite{OwnerKind: kind[i], OwnerID: owner[i], Key: writerclass.RecordPresence, Instance: svcName[i], Value: want, TS: dbTime})
+					writes = append(writes, PropertySampleWrite{OwnerKind: kind[i], OwnerID: owner[i], Key: writerclass.ListedByService, Instance: svcName[i], Value: want, TS: dbTime})
 				}
 				if want == "ended" && written == "" && oldInstance[i] == "" {
 					continue // nothing was ever written, so there is nothing to end
@@ -373,7 +379,7 @@ func recordDueArrays(ctx context.Context, q querier) (ids, keys, kinds []string,
 // outage is the service's, so no record goes missing, and when the service is
 // heard again each record has a whole record_every to be reported before it is
 // missing. Time when no server was listening (a gap longer than HeardGap since
-// the last pass) counts the same way, as it does for heard ages.
+// the last pass, or no pass yet) counts the same way, as it does for heard ages.
 //
 // It returns how many records it marked missing.
 func (p *PG) RecordPresencePass(ctx context.Context) (int, error) {
@@ -400,7 +406,9 @@ func (p *PG) RecordPresencePass(ctx context.Context) (int, error) {
 			on conflict (only_row) do update set checked_at = excluded.checked_at`, now); err != nil {
 			return 0, fmt.Errorf("storage: note the record presence pass: %w", err)
 		}
-		gap := last != nil && now.Sub(*last) > HeardGap
+		// The first pass of all is a gap too: nobody knows how long the records
+		// went unwatched before it.
+		gap := last == nil || now.Sub(*last) > HeardGap
 		if _, err := tx.Exec(ctx, `
 			insert into record_presence_watch as w (component_id, unheard_since, resumed_at)
 			select s.id, case when `+serviceUnheardSQL("s.id")+` then $5::timestamptz end, case when $6 then $5::timestamptz end

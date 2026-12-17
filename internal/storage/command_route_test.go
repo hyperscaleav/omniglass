@@ -555,6 +555,43 @@ func TestAManagedRebootHoldsTheAlarmReadOnAnotherOutpost(t *testing.T) {
 			t.Errorf("%d ended holds past the hold, want 1", n)
 		}
 	})
+	t.Run("not once the platform refused it", func(t *testing.T) {
+		t.Parallel()
+		r := newRouteRig(t, codecSpec)
+		r.read(t, r.codec, r.codecEP, "endpoint-reachable", "up")
+		cmd := r.mustIssue(t, "reboot", "", "")
+		if d := r.pull(t, "outpost-a"); len(d) != 1 {
+			t.Fatalf("pulled %+v, want the reboot", d)
+		}
+		if err := r.gw.RecordCommandExecution(r.ctx, "outpost-a", cmd.ID, "http status 403", `{"error": "not allowed"}`); err != nil {
+			t.Fatal(err)
+		}
+		r.read(t, r.codec, r.codecEP, "endpoint-reachable", "down")
+		if sweep(t, r, 4*time.Minute); !alarmed(t, r) {
+			t.Error("a reboot the platform refused holds the alarm of a codec that then went down")
+		}
+		if err := r.gw.SweepCommandSettlements(r.ctx); err != nil {
+			t.Fatal(err)
+		}
+		if n := r.count(t, ended, r.codec); n != 1 {
+			t.Errorf("%d ended holds after the refusal, want 1", n)
+		}
+	})
+	t.Run("still when no answer came back", func(t *testing.T) {
+		t.Parallel()
+		r := newRouteRig(t, codecSpec)
+		r.read(t, r.codec, r.codecEP, "endpoint-reachable", "up")
+		cmd := r.mustIssue(t, "reboot", "", "")
+		r.pull(t, "outpost-a")
+		// The platform may have passed the reboot on before the answer was lost.
+		if err := r.gw.RecordCommandExecution(r.ctx, "outpost-a", cmd.ID, "timed out waiting for the answer", ""); err != nil {
+			t.Fatal(err)
+		}
+		r.read(t, r.codec, r.codecEP, "endpoint-reachable", "down")
+		if sweep(t, r, 4*time.Minute); alarmed(t, r) {
+			t.Error("a reboot whose answer was lost raised an alarm inside its hold")
+		}
+	})
 	t.Run("not before delivery", func(t *testing.T) {
 		t.Parallel()
 		r := reboot(t, false)
@@ -570,6 +607,27 @@ func TestAManagedRebootHoldsTheAlarmReadOnAnotherOutpost(t *testing.T) {
 			t.Error("a refusal is held by the reboot")
 		}
 	})
+}
+
+// A key only a management relationship uses is in use: its delete is refused
+// with the count, live or ended.
+func TestAManagementRecordKeyInUseIsNotDeleted(t *testing.T) {
+	t.Parallel()
+	r := newRouteRig(t, codecSpec)
+	if _, err := r.gw.CreatePropertyType(r.ctx, "", storage.PropertyTypeSpec{Name: "amp-channel", DataType: "string", Label: "Amp channel"}); err != nil {
+		t.Fatal(err)
+	}
+	r.exec(t, `update management_relationship set key_id = (select id from property_type where name = 'amp-channel')`)
+	refused := func(when string) {
+		t.Helper()
+		var inUse *storage.RecordKeyInUseError
+		if err := r.gw.DeletePropertyType(r.ctx, "", "amp-channel"); !errors.As(err, &inUse) || inUse.Relationships != 1 {
+			t.Fatalf("delete the key %s = %v, want RecordKeyInUseError counting 1", when, err)
+		}
+	}
+	refused("of a live management relationship")
+	r.exec(t, `update management_relationship set ended_at = now()`)
+	refused("once it has ended")
 }
 
 // A volume sent through the platform is confirmed by the volume the codec's
