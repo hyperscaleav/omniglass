@@ -13,11 +13,10 @@ import { describeError, rel } from "../lib/format";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
 import { useMe } from "../lib/auth";
 import { withBase } from "../lib/base";
-import { entityLabel } from "../lib/entities";
 import { componentsQuery } from "../lib/components";
 import { systemsQuery, type System } from "../lib/systems";
 import { locationsQuery } from "../lib/locations";
-import { systemAddress, systemWithAddress } from "../lib/system_name";
+import { componentAddress, componentWithAddress, systemAddress, systemWithAddress } from "../lib/system_name";
 import { confirmAction } from "../lib/confirm";
 import {
   endHref,
@@ -103,11 +102,22 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   const systems = useRead(systemsQuery, need);
   const components = useRead(componentsQuery, need);
   const locations = useRead(locationsQuery, need);
-  const placeOf = (s: System) => (s.location_id ? (locations.data ?? []).find((l) => l.id === s.location_id) : undefined);
+  const byId = <T extends { id: string }>(list: T[] | undefined) => new Map((list ?? []).map((x) => [x.id, x]));
+  const systemById = createMemo(() => byId(systems.data));
+  const componentById = createMemo(() => byId(components.data));
+  const locationById = createMemo(() => byId(locations.data));
+  const placeOf = (s: System) => (s.location_id ? locationById().get(s.location_id) : undefined);
+  // What tells two ends with one name apart: a system's place, and the system a
+  // component is in. A service that observes this page is named alone, since a
+  // page has few of those and their names differ.
   const addressOf = (row: PanelRow) => {
-    if (row.other.kind !== "system") return undefined;
-    const hit = (systems.data ?? []).find((s) => s.id === row.other.id);
-    return hit ? systemAddress(hit, placeOf(hit)) : undefined;
+    if (row.other.kind === "system") {
+      const hit = systemById().get(row.other.id);
+      return hit ? systemAddress(hit, placeOf(hit)) : undefined;
+    }
+    if (row.side === "downstream") return undefined;
+    const hit = componentById().get(row.other.id);
+    return hit ? componentAddress(hit, systemById(), locationById()) : undefined;
   };
 
   // The filter and how many rows of each list show.
@@ -116,7 +126,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   const [unmatchedLimit, setUnmatchedLimit] = createSignal(PAGE);
   const filterShown = () => rows().length + unmatched().length > FILTER_FROM;
   const text = () => filter().trim().toLowerCase();
-  const keptRows = createMemo(() => rows().filter((r) => matches(r, filter())));
+  const keptRows = createMemo(() => rows().filter((r) => matches(r, filter(), addressOf(r))));
   const keptUnmatched = createMemo(() => unmatched().filter((u) => !text() || u.value.toLowerCase().includes(text()) || u.key.toLowerCase().includes(text())));
   const shownRows = createMemo(() => keptRows().slice(0, rowLimit()).map((r) => r.rel.id), stableKeys);
   const rowById = createMemo(() => new Map(rows().map((r) => [r.rel.id, r])));
@@ -138,8 +148,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   // What the caller may write: this page, and the row's other end.
   const mayWrite = (row: PanelRow) => {
     if (!props.canUpdate) return false;
-    const list: { id: string; actions?: string[] }[] = (row.other.kind === "system" ? systems.data : components.data) ?? [];
-    const hit = list.find((x) => x.id === row.other.id);
+    const hit = (row.other.kind === "system" ? systemById() : componentById()).get(row.other.id);
     return !!hit && mayUpdateEnd(me.data, row.other.kind as DownstreamKind, hit.actions);
   };
   // A component this service observes on a record can also be managed through
@@ -150,7 +159,15 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   const canManage = (row: PanelRow) =>
     row.side === "upstream" && row.rel.type === "observation" && row.other.kind === "component" && !!row.rel.key && !managedKeys().has(`${row.other.id}\u0000${row.instance}`) && mayWrite(row);
 
-  const choices = createMemo(() => downstreamChoices(systems.data ?? [], components.data ?? [], props.id, me.data));
+  const choices = createMemo(() => {
+    const { systems: s, components: c } = downstreamChoices(systems.data ?? [], components.data ?? [], props.id, me.data);
+    return {
+      systems: s,
+      components: c
+        .map((x) => ({ id: x.id, text: componentWithAddress(x, systemById(), locationById()) }))
+        .sort((a, b) => a.text.localeCompare(b.text, undefined, { numeric: true })),
+    };
+  });
 
   // One picker open at a time: the row it belongs to, what was picked, and
   // the server's refusal when it said no.
@@ -280,7 +297,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                       <span class="min-w-0 flex-1">
                         {capital(row().verb)}{" "}
                         <a href={withBase(endHref(row().other.kind, row().other.id))} class="font-medium hover:underline">
-                          <Show when={row().other.kind === "system"} fallback={otherLabel(row())}>
+                          <Show when={row().other.kind === "system" || addressOf(row())} fallback={otherLabel(row())}>
                             <SystemName label={otherLabel(row())} address={addressOf(row())} />
                           </Show>
                         </a>
@@ -398,7 +415,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                                           </Show>
                                           <Show when={choices().components.length > 0}>
                                             <optgroup label="Components">
-                                              <For each={choices().components}>{(c) => <option value={`component:${c.id}`}>{entityLabel(c)}</option>}</For>
+                                              <For each={choices().components}>{(c) => <option value={`component:${c.id}`}>{c.text}</option>}</For>
                                             </optgroup>
                                           </Show>
                                         </select>

@@ -116,10 +116,10 @@ const capital = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 // Codec on record dev-42".
 export const sentence = (row: PanelRow) => `${capital(row.verb)} ${otherLabel(row)} on ${row.noun} ${row.instance}`;
 
-// matches is the filter: the text is looked for in the other end's name and
-// label and in the record.
-export function matches(row: PanelRow, text: string): boolean {
+// matches is the filter: the text is looked for in the other end's name, label
+// and address (the place or system beside its name), and in the record.
+export function matches(row: PanelRow, text: string, address?: string): boolean {
   const t = text.trim().toLowerCase();
   if (!t) return true;
-  return [row.other.name, row.other.label ?? "", row.instance].some((s) => s.toLowerCase().includes(t));
+  return [row.other.name, row.other.label ?? "", address ?? "", row.instance].some((s) => s.toLowerCase().includes(t));
 }

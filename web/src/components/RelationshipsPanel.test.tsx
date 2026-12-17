@@ -80,6 +80,7 @@ async function mount(opts: {
   canUpdate?: boolean;
   settle?: boolean;
   systems?: System[];
+  components?: Comp[];
   locations?: Location[];
   routes?: Table;
 } = {}) {
@@ -90,7 +91,7 @@ async function mount(opts: {
     [UNMATCHED]: opts.unmatched ?? inbox(),
     "/systems": { systems: opts.systems ?? systems },
     "/locations": { locations: opts.locations ?? [] },
-    "/components": { components },
+    "/components": { components: opts.components ?? components },
     "/auth/me": admin,
     ...opts.routes,
   });
@@ -234,6 +235,24 @@ describe("RelationshipsPanel", () => {
       const q = await mount({ systems: placed, locations: [room], rels: { relationships: [onSystem("zr-boardroom-a", "boardroom-a", "Curie")] } });
       const link = within(q.getByTestId("relationships")).getByRole("link", { name: /^Curie/ });
       expect(within(link).getByText("Hq Tower 12 01", { selector: "[data-system-address]" })).toBeTruthy();
+    });
+
+    it("tells components that share a label apart by the system each is in, on a row, in the picker and in the filter", async () => {
+      const bars: Comp[] = ["boardroom-a", "annex"].map((system) => ({
+        id: uuidFor(`bar-${system}`), name: `bar-${system}`, label: "Conferencing Bar", system, system_id: uuidFor(system), system_count: 1, actions: ["update"],
+      }));
+      const rels = bars.map((b, i) => rel(`dev-${i}`, { downstream: b.name, downstream_id: b.id, downstream_label: b.label }));
+      const many = Array.from({ length: 12 }, (_, i) => rel(`other-${i}`));
+      const q = await mount({ rels: { relationships: [...rels, ...many] }, unmatched: inbox(annex), components: [...components, ...bars] });
+      expect(flat(row(q, rels[0]!))).toMatch(/^Observes Conferencing Bar ?· ?Boardroom A on record dev-0/);
+      expect(flat(row(q, rels[1]!))).toMatch(/^Observes Conferencing Bar ?· ?Annex on record dev-1/);
+      fireEvent.click(q.getByRole("button", { name: "Relate zr-annex-1" }));
+      const options = [...q.getByRole("combobox").querySelectorAll("option")].map((o) => o.textContent);
+      expect(options).toContain("Conferencing Bar · Annex");
+      expect(options).toContain("Conferencing Bar · Boardroom A");
+      fireEvent.input(q.getByRole("searchbox"), { target: { value: "boardroom" } });
+      expect(q.queryByTestId(`relationship-${rels[1]!.id}`)).toBeNull();
+      expect(row(q, rels[0]!)).toBeTruthy();
     });
 
     it("links a component to its page", async () => {
