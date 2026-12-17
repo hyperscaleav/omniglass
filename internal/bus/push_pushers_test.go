@@ -16,6 +16,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/devseed"
 	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
 	"github.com/hyperscaleav/omniglass/internal/labfootprint"
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/secret"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -160,6 +161,32 @@ func TestAMeasuredCorporateLabReadsItsPushLane(t *testing.T) {
 	to := time.Now().UTC()
 	time.Sleep(5 * time.Millisecond)
 
+	// The seed leaves the platform's rooms to its driver's match (#3760), which
+	// needs the devices it lists. Nothing polls it here, so a person's hand links
+	// each room, a room a sign shares once (#2934).
+	planRooms := map[string]bool{}
+	for _, site := range plan.Sites {
+		for _, ps := range site.Pushers {
+			if !ps.Webhook {
+				continue
+			}
+			for _, of := range plan.Sites {
+				for _, sys := range of.Systems {
+					if planRooms[sys.Room] {
+						continue
+					}
+					planRooms[sys.Room] = true
+					if _, err := seedGW.CreateRelationship(f.ctx, "", storage.RelationshipSpec{
+						Type: relationship.TypeObservation, UpstreamKind: relationship.KindComponent, Upstream: ps.Name,
+						DownstreamKind: relationship.KindSystem, Downstream: sys.Name, Key: "ucc-room-id", Value: sys.Name, By: relationship.ByHand,
+					}, storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}); err != nil {
+						t.Fatalf("link the platform's room %s: %v", sys.Name, err)
+					}
+				}
+			}
+		}
+	}
+
 	// The platforms' window: each subscribed and given its site's rooms as
 	// the simulator does from its device list, then its report posted.
 	hooks, err := seedGW.OutpostSimWebhooks(f.ctx, outpost)
@@ -197,15 +224,6 @@ func TestAMeasuredCorporateLabReadsItsPushLane(t *testing.T) {
 		}
 		rooms += len(h.Identities)
 		operate(t, d, "/api/rooms/report", "{}")
-	}
-	// The account's service seed binds its devices' ids beside every room's
-	// (#2790), so the platforms hold at least one identity for each room; a
-	// room a sign shares is one room (#2934).
-	planRooms := map[string]bool{}
-	for _, site := range plan.Sites {
-		for _, sys := range site.Systems {
-			planRooms[sys.Room] = true
-		}
 	}
 	if rooms < len(planRooms) {
 		t.Fatalf("the platforms speak for %d rooms, want every one of the plan's %d rooms", rooms, len(planRooms))
