@@ -300,6 +300,9 @@ func scanCommandRecord(row pgx.Row, specs specCache) (*CommandRecord, error) {
 	r.Issuer = userIdent(username, service, outpostName)
 	if r.RelationshipType == relationship.TypePower {
 		r.SeriesID, r.SeriesInstance = r.ViaID, targetInstance
+		if r.SeriesID == "" {
+			r.SeriesID = r.ComponentID
+		}
 	}
 	// A row stored before replies were masked carries its execution error as
 	// the outpost reported it; the labeled-pair pass runs on every read, a

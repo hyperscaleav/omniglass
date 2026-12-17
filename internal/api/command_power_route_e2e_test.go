@@ -1,0 +1,124 @@
+package api_test
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/jackc/pgx/v5"
+)
+
+// A display power cycled through the PDU outlet that feeds it, over HTTP
+// (#3634): it needs command:issue on the display and on the PDU, tells only
+// a reader of the PDU which one it is, and is refused with one plain sentence
+// when the outlet cannot be cycled.
+func TestPowerCycleOverHTTP(t *testing.T) {
+	t.Parallel()
+	f := newRelationshipE2E(t)
+	gw, err := storage.NewPG(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(gw.Close)
+	conn, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close(f.ctx) })
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := conn.Exec(f.ctx, sql, args...); err != nil {
+			t.Fatalf("%v\n%s", err, sql)
+		}
+	}
+	for _, c := range []string{"pdu-1", "pdu-2", "display-1"} {
+		f.component(c, f.display)
+		f.ids[c] = entityID(t, f.c, f.owner, "/components", c)
+	}
+	all := scope.Set{All: true}
+	if _, err := gw.CreateOutpost(f.ctx, "", storage.OutpostSpec{Name: "edge-pdu"}, all, all); err != nil {
+		t.Fatal(err)
+	}
+	for name, spec := range map[string]string{
+		"pdu-reader": `{"version": 1, "transport": "http", "inputs": [{"name": "host", "kind": "string", "required": true}],
+			"polls": [{"name": "outlets", "schedule": {"every": "30s"}, "request": {"path": "/outlets"}, "records": "outlets", "row": "outlet",
+				"instance": {"jsonpath": "id"}, "emits": [{"name": "outlet-state", "extract": {"jsonpath": "state"}}]}]}`,
+		"pdu-api": `{"version": 1, "transport": "https", "inputs": [{"name": "host", "kind": "string", "required": true}, {"name": "tls-mode", "kind": "string", "default": "pin"}],
+			"commands": [{"command_type": "set-outlet", "request": {"method": "POST", "path": "/api/outlets/state", "body": {"outlet": "${arg.outlet}", "state": "${arg.state}"}}}],
+			"provides": [{"type": "power", "instances": "outlets", "values": ["outlet-state"], "state": {"key": "outlet-state", "off": ["off"]},
+				"operations": {"power-cycle": {"command": "set-outlet", "outlet": "$instance", "state": "reboot"}}}]}`,
+	} {
+		if _, err := gw.CreateDriver(f.ctx, "", storage.Driver{Name: name, Label: name, Version: "1.0.0", Spec: []byte(spec)}); err != nil {
+			t.Fatal(err)
+		}
+		d, c, o := name, "pdu-1", "edge-pdu"
+		if _, err := gw.CreateEndpoint(f.ctx, "", storage.EndpointSpec{Driver: &d, Component: &c, Outpost: &o, Inputs: map[string]string{"host": "10.20.9.71"}}, all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`insert into power_relationship (upstream_component_id, upstream_instance, downstream_component_id, by) values ($1, '3', $2, 'hand')`, f.ids["pdu-1"], f.ids["display-1"])
+	cycle := map[string]any{"command_type": "power-cycle"}
+	const issue = "/components/display-1/commands:issue"
+	on := func(role, component string) grant {
+		return grant{role: role, scopeKind: "component", scopeID: f.ids[component]}
+	}
+
+	// One end is not enough, and what each is told is only what it may know.
+	displayOnly := f.user("display-commander", on("operator", "display-1"))
+	if st, raw := f.c.send(displayOnly, http.MethodPost, issue, cycle); st != http.StatusForbidden || strings.Contains(string(raw), "pdu-1") {
+		t.Errorf("commanding the display alone = %d %s, want a 403 that does not name the PDU", st, raw)
+	}
+	pduOnly := f.user("pdu-commander", on("operator", "pdu-1"))
+	st, raw := f.c.send(pduOnly, http.MethodPost, issue, cycle)
+	missing, none := f.c.send(pduOnly, http.MethodPost, "/components/no-such/commands:issue", cycle)
+	if st != http.StatusNotFound || missing != st || string(raw) != string(none) {
+		t.Errorf("commanding the PDU alone = %d %s, want the 404 an unknown component gets (%s)", st, raw, none)
+	}
+	readsAll := f.user("display-commander-reads-all", on("operator", "display-1"), grant{role: "viewer", scopeKind: "all"})
+	if st, raw := f.c.send(readsAll, http.MethodPost, issue, cycle); st != http.StatusForbidden || !strings.Contains(string(raw), "pdu-1") {
+		t.Errorf("reading the PDU without commanding it = %d %s, want a 403 naming it", st, raw)
+	}
+	both := f.user("both-commander", on("operator", "display-1"), on("operator", "pdu-1"))
+
+	// An outlet the PDU never listed is not one it can cycle.
+	if st, raw := f.c.send(both, http.MethodPost, issue, cycle); st != http.StatusConflict || !strings.Contains(string(raw), "never reported") {
+		t.Errorf("before the PDU lists its outlets = %d %s, want a 409 saying it never reported it", st, raw)
+	}
+	exec(`insert into table_read (endpoint_id, function_name, read_at) select e.id, 'outlets', now() from endpoint e where e.component = $1::uuid and e.transport = 'http'`, f.ids["pdu-1"])
+	exec(`insert into table_instance (endpoint_id, function_name, instance, last_observed_at) select e.id, 'outlets', '3', now() from endpoint e where e.component = $1::uuid and e.transport = 'http'`, f.ids["pdu-1"])
+
+	// Both ends: it is sent, and says through what.
+	var sent routedWire
+	mustJSON(t, f.c.do(both, http.MethodPost, issue, cycle, http.StatusOK), &sent)
+	if sent.CommandType != "power-cycle" || sent.Component != "display-1" || sent.Status != "issued" || sent.Outpost != "edge-pdu" || sent.Driver != "pdu-api" ||
+		string(sent.Intended) != `"on"` || sent.Settlement != "pending" ||
+		sent.Via == nil || sent.Via.Component != "pdu-1" || sent.Via.ComponentID != f.ids["pdu-1"] || sent.Via.RelationshipType != "power" || sent.Via.Hidden {
+		t.Errorf("the cycle = %+v via %+v", sent, sent.Via)
+	}
+	// A reader of the display alone sees the command and nothing of the PDU.
+	body := f.c.do(displayOnly, http.MethodGet, "/components/display-1/commands", nil, http.StatusOK)
+	for _, secret := range []string{"pdu-1", "edge-pdu", f.ids["pdu-1"]} {
+		if strings.Contains(string(body), secret) {
+			t.Errorf("the list for someone who may not read the PDU holds %q: %s", secret, body)
+		}
+	}
+
+	// Two supplies are not ours to choose between, and a PDU that is out cannot send.
+	second := ""
+	if err := conn.QueryRow(f.ctx, `insert into power_relationship (upstream_component_id, upstream_instance, downstream_component_id, by) values ($1, '1', $2, 'hand') returning id::text`,
+		f.ids["pdu-2"], f.ids["display-1"]).Scan(&second); err != nil {
+		t.Fatal(err)
+	}
+	if st, raw := f.c.send(both, http.MethodPost, issue, cycle); st != http.StatusConflict || !strings.Contains(string(raw), "more than one power supply") {
+		t.Errorf("a display on two supplies = %d %s, want a 409 saying so", st, raw)
+	}
+	exec(`update power_relationship set ended_at = now() where id = $1::uuid`, second)
+	if _, err := gw.RaiseAlarm(f.ctx, "", "pdu-1", storage.AlarmSpec{Severity: "high", Message: "the PDU is out"}); err != nil {
+		t.Fatal(err)
+	}
+	if st, raw := f.c.send(both, http.MethodPost, issue, cycle); st != http.StatusConflict || !strings.Contains(string(raw), "open outage alarm") {
+		t.Errorf("a cycle while the PDU is out = %d %s, want a 409 saying so", st, raw)
+	}
+}

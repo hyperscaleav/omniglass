@@ -79,9 +79,10 @@ const (
 )
 
 // seriesOwnerSQL is the id of whose series command c is judged on, the owner's
-// own column col or, for a power cycle, the upstream.
+// own column col or, for a power cycle, the upstream (the owner's own again
+// once the upstream is deleted, so the cycle still times out).
 func seriesOwnerSQL(col string) string {
-	return `(case when c.relationship_type = 'power' then c.via_component_id else c.` + col + ` end)`
+	return `(case when c.relationship_type = 'power' then coalesce(c.via_component_id, c.` + col + `) else c.` + col + ` end)`
 }
 
 // IssueComponentCommand issues a command to a component the way it can be
