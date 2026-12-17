@@ -65,6 +65,13 @@ import (
 // exactly as #671's defect was pinned before it was fixed, and reducing it is
 // explicitly out of scope: a reduction with no measurement in front of it cannot
 // be shown to have worked. This file is that measurement.
+//
+// Amended (#3366): the ancestor locations are now one batch. Their health
+// locks are taken in one statement, the recorded health of every child of
+// every location is read in one, the rollup between levels is folded in Go,
+// and the new verdicts are recorded in one. So the L term is gone: a raise or
+// a clear costs 23 statements however many rooms, buildings and campuses sit
+// above the systems it moves, and the pin below holds that constant.
 
 // alarmProbe is a fleet whose two growth dimensions are set independently:
 // `staffs` systems, spread across `roomsN` rooms under one building under one
@@ -188,7 +195,9 @@ func TestAlarmRecomputeCostIsFlatInAlarmCount(t *testing.T) {
 	// alarms (#3204), one statement per staffed system.
 	// Health from the system's alarms alone reads neither its slots nor its
 	// members' alarms, two fewer (#3697).
-	const ceiling = 31
+	// The ancestor locations are one batch of statements (#3366), so the
+	// ceiling is the cost at every shape, not the cost at the smallest one.
+	const ceiling = 23
 	const correlation = 0
 
 	quiet, qc := alarmProbe(t, 1, 1)
@@ -211,27 +220,26 @@ func TestAlarmRecomputeCostIsFlatInAlarmCount(t *testing.T) {
 	}
 }
 
-// TestAlarmRecomputeCostGrowsWithTheOwnersItTouches PINS A DEFECT, not a target,
-// and the name says so the way #671's pin did.
+// TestAlarmRecomputeCostIsFlatInTheOwnersItTouches holds what
+// TestAlarmRecomputeCostGrowsWithTheOwnersItTouches used to pin as a defect
+// (#674): the alarm write path cost 19 + 4*L statements per raise and the
+// same per clear for the system's own actor (a person's pays one more, its
+// audit row, #3357), where L is the number of distinct locations above the
+// systems the component's slots are in. Every ancestor location paid a lock,
+// a health read and a record.
 //
-// The alarm write path is NOT constant. It costs 19 + 4*L statements per
-// raise and the same per clear for the system's own actor (a person's pays
-// one more, its audit row, #3357), where L is the number of distinct locations
-// above the systems the component's slots are in. The staffed systems are
-// recomputed as one batch (#3447): their locks, their own open alarms (#3204)
-// and their recorded health states are a statement each whatever their number
-// (their slots and their members' alarms were one each too, until health came
-// from the system's own alarms alone, #3697), so the slots the component fills
-// (S, 6 statements each before #3447) no longer move it. Every ancestor
-// location pays a lock, a health state query and a record.
+// It is now a constant. The staffed systems were already one batch (#3447:
+// their locks, their own open alarms, #3204, and their recorded health are a
+// statement each whatever their number). The locations are one batch too
+// (#3366): their locks in one statement, their children's recorded health in
+// one, and their records in one, with the rollup between levels folded in Go,
+// so a deep chain costs no more than a shallow one. The four statements the
+// batch costs are the same at one room and at three, over one slot and over six.
 //
-// Whether that is reducible is deliberately NOT decided here: some of it is
-// genuinely per-owner work, and #674 puts a reduction explicitly out of scope
-// because a reduction with no measurement in front of it cannot be shown to have
-// worked. The number is pinned as an EQUATION rather than as a table of constants
-// so that a change is reported as which term moved, and so that a ceiling
-// generous enough to look comfortable can never hide the slope underneath it.
-func TestAlarmRecomputeCostGrowsWithTheOwnersItTouches(t *testing.T) {
+// The number is held as one value, the way the equation it replaced was, so a
+// change is reported as a term that moved. If a term grows back (a per-owner
+// read, a lock taken one at a time), this fails and names the shape that did it.
+func TestAlarmRecomputeCostIsFlatInTheOwnersItTouches(t *testing.T) {
 	t.Parallel()
 	// A room's ancestors are the building and the campus above it, so L is the
 	// room count plus two.
@@ -245,11 +253,14 @@ func TestAlarmRecomputeCostGrowsWithTheOwnersItTouches(t *testing.T) {
 			// transition so a fleet component skips the shipped rule's facts.
 			// A raise's root choosing nets zero (#3632): its one read balances
 			// the component lookup its recompute no longer makes (#3102).
-			// Before #3632 #3100's correlation cost a raise a net two.
-			want := 19 + 4*(tc.rooms+2)
+			// The ancestor locations add four statements in all, whatever their
+			// number (#3366): their locks, their children's recorded health,
+			// the records' own lock (taken again, free since it is held) and
+			// the records.
+			const want = 19 + 4
 			if raise != want || clear != want {
-				t.Errorf("the alarm recompute cost %d statements to raise and %d to clear with %d slots filled over %d ancestor locations, want %d to raise and %d to clear (19 + 4*locations, #674, #3447's batched systems, #3204's system alarm read, #618's savepointed action rule read and #1987's platform flag; a raise's root choosing nets zero, #3632).\n"+
-					"If this failed because the write path was REDUCED, that is a fix and this pin should move with it, stating the new equation. If a term grew, the write path got worse in a dimension nothing else measures.",
+				t.Errorf("the alarm recompute cost %d statements to raise and %d to clear with %d slots filled over %d ancestor locations, want %d to raise and %d to clear whatever the slots and locations (19, #674, #3447's batched systems, #3204's system alarm read, #618's savepointed action rule read and #1987's platform flag, and the four #3366's batched locations cost; a raise's root choosing nets zero, #3632).\n"+
+					"If a term grew with the owners, the write path got worse in a dimension nothing else measures: a lock, a read or a record is being made one owner at a time again.",
 					raise, clear, tc.staffs, tc.rooms+2, want, want)
 			}
 		})

@@ -79,7 +79,7 @@ func TestHealthReadsReachTheSystemOwnerIndex(t *testing.T) {
 	}{
 		{"SystemHealths, the bulk read a system list paints its column from", "distinct on (v.system_id)",
 			map[string]string{"": "property_system_owner_idx"}},
-		{"locationHealth, the rollup every recompute pays per location", "ld.location_id = c.id",
+		{"locationChildren, the rollup read every recompute pays for its locations", "ld.location_id = c.id",
 			map[string]string{"sd": "property_system_owner_idx", "ld": "property_location_owner_idx"}},
 	} {
 		t.Run(read.name, func(t *testing.T) {
