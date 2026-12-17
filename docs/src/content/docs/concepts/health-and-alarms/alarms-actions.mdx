@@ -730,7 +730,7 @@ event rule over samples is the only way a derived event enters the log. The loop
 **data-mediated control loop**: an action commands a device, the new state arrives as a sample, opens an
 alarm, and fires the action again. Two rules close it:
 
-1. **A rule never routes on its own caused alarms.** Every caused alarm write is labeled
+1. **A rule never routes on its own consequences.** Every consequence write is labeled
    `provenance='calculated'` with its producer named (the health rollup's `property` row is
    `source_rule='health-rollup'`), and a calc rule's write never marks the rule that produced it
    ([ADR-0069](/developer/architecture/decisions/adr-0069/)).
@@ -746,7 +746,7 @@ The [dependency graph](/concepts/fleet/core-entities/#dependency-edges-what-a-co
 is what makes it automatic: an alarm on a component whose upstream is in outage, along any kind of
 edge (`power`, `host`, `path` or `signal`) and transitively, is a **caused alarm**, linked to its
 **root alarm**. A down network switch raises its own alarm, and the reachability alarms of the
-displays, decoders and codecs reached through it are its caused alarms; a down video server explains
+displays, decoders and codecs reached through it are alarms it caused; a down video server explains
 its decoders' "no signal", though their polls are not held (a `signal` edge holds nothing).
 
 - **The root is the nearest upstream in outage.** "In outage" is an open alarm whose
@@ -797,7 +797,7 @@ its decoders' "no signal", though their polls are not held (a `signal` edge hold
   Its raise is suppressed always; its clear only when its raise was, so an alarm already announced
   before its parent went down always has its clear told. The delivery tick judges a queued raise again
   before sending, so a child raised in the same instant as its root is not paged.
-- **The parent first, then whatever is still wrong.** When a root clears, its caused alarms are judged
+- **The parent first, then whatever is still wrong.** When a root clears, its caused alarms are checked
   again by their own rules (#3101). One whose condition cleared with it closes quietly, its timeline
   saying it closed with the upstream outage that explained it. One still failing once its rule's
   `fire_sustain` has run since the root's clear (judged on the rule sweep: its rule still firing, no
@@ -857,7 +857,7 @@ not mutually exclusive.
     severity: 'A severity level by name (FK, ON UPDATE CASCADE); the rollup and the console sort on its rank',
     raised_by_rule_id: 'The event rule that raised it; NULL for a hand-raised alarm or once the rule is deleted',
     dedup_key: 'The alarm\'s identity (ADR-0075): one open alarm per (component, dedup_key), or per (system, dedup_key) for a system\'s own, each enforced by a partial unique index while open',
-    root_alarm_id: 'The root alarm an upstream\'s outage makes this one caused by it (ADR-2895); NULL for a root',
+    root_alarm_id: 'The root alarm that caused this one (ADR-2895); NULL for a root',
     root_gone: 'True once this alarm lost its root (the root alarm was deleted, or a removed dependency left nothing to explain it), so it is told apart from an alarm that never had a root',
     promoted_at: 'When a caused alarm whose root cleared, still failing past its rule\'s fire sustain, became a root of its own (#3101)',
     raised_at: 'When the alarm was raised',

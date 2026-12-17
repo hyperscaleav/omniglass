@@ -8220,7 +8220,7 @@ export type SystemEventRuleBody = {
   /** The rule's global switch: off, it evaluates nowhere, whatever its bindings say */
   enabled: boolean;
   /**
-     * The rules whose alarms this rule's alarm explains on a slot and member both name: a routing mismatch explains the no-picture it causes, so the no-picture alarm is its caused alarm, its notifications suppressed while it is one
+     * The rules whose alarms this rule's alarm explains on a slot and member both name: a routing mismatch explains the no-picture it causes, so the no-picture alarm is caused by it, and its notifications are suppressed while it is
      * @nullable
      */
   explains: string[] | null;

@@ -327,7 +327,7 @@ Once, in order, on a real system:
    That is the whole point: come back in three weeks and the answer is still exact.
 
 An alarm storm behind one dead switch already pages once: the alarms of everything that depends on the
-switch are its caused alarms, grouped under it and written suppressed
+switch are alarms it caused, grouped under it and written suppressed
 ([a parent's outage explains its dependents' alarms](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)).
 
 ## Limits today
