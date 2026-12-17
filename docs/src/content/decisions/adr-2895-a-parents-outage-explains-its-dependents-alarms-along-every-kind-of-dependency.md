@@ -2,7 +2,7 @@
 title: "A parent's outage explains its dependents' alarms, along every kind of dependency"
 date: 2026-12-03
 status: "Accepted, amended (#3697, #3737)"
-summary: "A fourth dependency kind, signal, says a component's function depends on its upstream, with a role (media, audio, control) for wording; it holds nothing. An alarm whose upstream (any kind, transitively) is in outage is consequential: it names its root alarm (the nearest upstream in outage, a chain flattened to one root), stays its own row, and its notifications are written suppressed with a neutral reason, the root named at read time within the reader's scope, its clear only when its raise was. When the root clears, a consequence that cleared closes quietly, and one still failing once its rule's fire sustain has run since is promoted to a root and notifies. Health is severity plus a cause: each recorded transition carries own or impacted and the root it sits under, which is what #2607's availability reads."
+summary: "A fourth dependency kind, signal, says a component's function depends on its upstream, with a role (media, audio, control) for wording; it holds nothing. An alarm whose upstream (any kind, transitively) is in outage is consequential (since #3737, only where that cause is defined): it names its root alarm (the nearest upstream in outage, a chain flattened to one root), stays its own row, and its notifications are written suppressed with a neutral reason, the root named at read time within the reader's scope, its clear only when its raise was. When the root clears, a consequence that cleared closes quietly, and one still failing once its rule's fire sustain has run since is promoted to a root and notifies. Health is severity plus a cause: each recorded transition carries own or impacted and the root it sits under, which is what #2607's availability reads."
 refs: [2895, 3099, 3100, 3101, 3102, 3108, 2607, 1648, 1652, 2875, 1318, 2927]
 ---
 
@@ -116,4 +116,5 @@ refs: [2895, 3099, 3100, 3101, 3102, 3108, 2607, 1648, 1652, 2875, 1318, 2927]
   names the root of the earliest-opened holding alarm ([ADR-3331](/developer/architecture/decisions/adr-3331/)).
 - **Amended (2026-12-17, #3737):** points 2 and 3 no longer hold as written. An upstream's outage explains an alarm below it only where
   that cause is defined, and not one that opened more than five minutes before it
-  ([ADR-3737](/developer/architecture/decisions/adr-3737/)).
+  ([ADR-3737](/developer/architecture/decisions/adr-3737/)). An alarm raised by hand now always stands
+  alone, so point 6's "a hand-raised one is due at the root's clear" no longer applies.
