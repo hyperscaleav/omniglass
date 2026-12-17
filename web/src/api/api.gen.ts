@@ -10644,6 +10644,8 @@ export const ReportedValueBodyOwnerKind = {
 } as const;
 
 export type ReportedValueBody = {
+  /** The service's endpoint the value came through. A service that reports one key through two endpoints has two rows, and this tells them apart */
+  endpoint?: string;
   /** The row it describes, for a value read per row; empty for the owner's own value */
   instance?: string;
   /** The metric or property type's name */
@@ -10658,6 +10660,8 @@ export type ReportedValueBody = {
   owner_id: string;
   /** What the value landed on */
   owner_kind: ReportedValueBodyOwnerKind;
+  /** True when every relationship that placed the value on its owner has ended, so it is history and not current */
+  relationship_ended?: boolean;
   /** When that value was reported */
   ts: string;
   /** The metric's unit, when it has one */

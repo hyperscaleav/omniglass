@@ -27,35 +27,43 @@ import (
 type reportedOwners struct {
 	components, systems             []string // viewable
 	hiddenComponents, hiddenSystems []string // the rest
+	// ended holds the owners (viewable or not) whose every relationship with the
+	// service has ended: what they hold arrived, and is no longer being reported.
+	ended map[string]bool
 }
 
 // reportedOwnersOf reads the owners the service's observation relationships
 // point to (ended ones too) and splits them by the reader's view.
 func reportedOwnersOf(ctx context.Context, q querier, serviceID string, comp, sys scope.Set) (reportedOwners, error) {
-	rows, err := q.Query(ctx, `select distinct downstream_component_id::text, downstream_system_id::text
-		from observation_relationship where upstream_component_id = $1::uuid`, serviceID)
+	rows, err := q.Query(ctx, `select downstream_component_id::text, downstream_system_id::text, bool_or(ended_at is null)
+		from observation_relationship where upstream_component_id = $1::uuid
+		group by downstream_component_id, downstream_system_id`, serviceID)
 	if err != nil {
 		return reportedOwners{}, fmt.Errorf("storage: read what %s observes: %w", serviceID, err)
 	}
 	var comps, syss []string
+	ended := map[string]bool{}
 	for rows.Next() {
 		var c, s *string
-		if err := rows.Scan(&c, &s); err != nil {
+		var live bool
+		if err := rows.Scan(&c, &s, &live); err != nil {
 			rows.Close()
 			return reportedOwners{}, fmt.Errorf("storage: read what %s observes: %w", serviceID, err)
 		}
 		if c != nil {
 			comps = append(comps, *c)
+			ended[*c] = !live
 		}
 		if s != nil {
 			syss = append(syss, *s)
+			ended[*s] = !live
 		}
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return reportedOwners{}, err
 	}
-	var out reportedOwners
+	out := reportedOwners{ended: ended}
 	for _, side := range []struct {
 		tbl         scopeTable
 		set         scope.Set
@@ -89,6 +97,13 @@ type ReportedValue struct {
 	OwnerKind string // "component" or "system"
 	OwnerID   string
 	Owner     string // its current name
+	// Endpoint is the service's endpoint the series came through: a service
+	// that reports one key through two endpoints keeps two series, and this tells
+	// them apart.
+	Endpoint string
+	// RelationshipEnded is true when every relationship that placed the value on
+	// its owner has ended, so the value is history and not current.
+	RelationshipEnded bool
 }
 
 // ReportedValues is the page of values a service reported, the number the
@@ -142,16 +157,16 @@ func (p *PG) ReportedValues(ctx context.Context, serviceID string, limit int, co
 	metrics, err := p.pool.Query(ctx, `
 		with picked as (
 			select s.id, s.owner_kind, s.owner_id, `+ownerNameSQL("s.owner_id")+` as owner, mt.name as key, coalesce(mt.label, '') as label,
-				coalesce(mt.unit, '') as unit, s.instance
+				coalesce(mt.unit, '') as unit, s.instance, regexp_replace(s.source, '^.*/', '') as endpoint
 			from metric_series s
 			join metric_type mt on mt.id = s.metric_type_id
 			where s.observed_by_id = $1::uuid and s.provenance = 'observed' and s.owner_id = any($2::uuid[])
-			order by owner, mt.name, s.instance
+			order by owner, mt.name, s.instance, endpoint
 			limit $3)
-		select 'metric', p.owner_kind, p.owner_id::text, p.owner, p.key, p.label, p.unit, p.instance, n.ts, to_jsonb(n.value)
+		select 'metric', p.owner_kind, p.owner_id::text, p.owner, p.key, p.label, p.unit, p.instance, n.ts, to_jsonb(n.value), p.endpoint
 		from picked p
 		cross join lateral (`+metricNewestSQL("p.id", lane)+`) n
-		order by p.owner, p.key, p.instance`, serviceID, viewable, limit)
+		order by p.owner, p.key, p.instance, p.endpoint`, serviceID, viewable, limit)
 	if err != nil {
 		return out, fmt.Errorf("storage: read the metrics %s reported: %w", serviceID, err)
 	}
@@ -169,25 +184,30 @@ func (p *PG) ReportedValues(ctx context.Context, serviceID string, limit int, co
 		// the newest value of each from the owner's own property index.
 		props, err := p.pool.Query(ctx, fmt.Sprintf(`
 			with picked as (
-				select o.%[2]s as owner_id, o.property_type_id, o.instance, `+ownerNameSQL("o."+arm.col)+` as owner, pt.name as key, coalesce(pt.label, '') as label
+				select o.%[2]s as owner_id, o.property_type_id, o.instance, `+ownerNameSQL("o."+arm.col)+` as owner, pt.name as key, coalesce(pt.label, '') as label,
+					regexp_replace(o.observer, '^.*/', '') as endpoint
 				from property_observed o
 				join property_type pt on pt.id = o.property_type_id
 				where o.observer like $1::text || '/%%' and o.provenance = 'observed' and o.%[2]s = any($2::uuid[])
-				order by owner, pt.name, o.instance
+				order by owner, pt.name, o.instance, endpoint
 				limit $3)
-			select 'property', '%[1]s', p.owner_id::text, p.owner, p.key, p.label, '', p.instance, n.ts, n.value
+			select 'property', '%[1]s', p.owner_id::text, p.owner, p.key, p.label, '', p.instance, n.ts, n.value, p.endpoint
 			from picked p
 			cross join lateral (select pr.ts, pr.value from property pr
 				where pr.%[2]s = p.owner_id and pr.property_type_id = p.property_type_id and pr.instance = p.instance
 				  and pr.provenance = 'observed' and pr.observed_by_id = $1::uuid
+				  and regexp_replace(pr.source, '^.*/', '') = p.endpoint
 				order by pr.ts desc, pr.id desc limit 1) n
-			order by p.owner, p.key, p.instance`, arm.kind, arm.col), serviceID, arm.ids, limit)
+			order by p.owner, p.key, p.instance, p.endpoint`, arm.kind, arm.col), serviceID, arm.ids, limit)
 		if err != nil {
 			return out, fmt.Errorf("storage: read the properties %s reported: %w", serviceID, err)
 		}
 		if out.Rows, err = collectReportedValues(props, out.Rows); err != nil {
 			return out, err
 		}
+	}
+	for i := range out.Rows {
+		out.Rows[i].RelationshipEnded = owners.ended[out.Rows[i].OwnerID]
 	}
 	sort.SliceStable(out.Rows, func(i, j int) bool {
 		a, b := out.Rows[i], out.Rows[j]
@@ -197,7 +217,10 @@ func (p *PG) ReportedValues(ctx context.Context, serviceID string, limit int, co
 		if a.Key != b.Key {
 			return a.Key < b.Key
 		}
-		return a.Instance < b.Instance
+		if a.Instance != b.Instance {
+			return a.Instance < b.Instance
+		}
+		return a.Endpoint < b.Endpoint
 	})
 	if len(out.Rows) > limit {
 		out.Rows = out.Rows[:limit]
@@ -216,7 +239,7 @@ func collectReportedValues(rows pgx.Rows, into []ReportedValue) ([]ReportedValue
 	for rows.Next() {
 		var v ReportedValue
 		var raw []byte
-		if err := rows.Scan(&v.Kind, &v.OwnerKind, &v.OwnerID, &v.Owner, &v.Key, &v.Label, &v.Unit, &v.Instance, &v.TS, &raw); err != nil {
+		if err := rows.Scan(&v.Kind, &v.OwnerKind, &v.OwnerID, &v.Owner, &v.Key, &v.Label, &v.Unit, &v.Instance, &v.TS, &raw, &v.Endpoint); err != nil {
 			return nil, fmt.Errorf("storage: scan a reported value: %w", err)
 		}
 		v.Value = copyRaw(raw)

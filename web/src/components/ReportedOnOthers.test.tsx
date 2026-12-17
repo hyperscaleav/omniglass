@@ -31,6 +31,21 @@ describe("ReportedValues", () => {
     expect(q.getByTestId("reported-hidden").textContent).toBe("and 12 more you cannot see");
   });
 
+  it("says which endpoint two rows of one key came through, and marks a value whose relationship ended", async () => {
+    const twinA = { ...sysValue, endpoint: "https", value: "idle" };
+    const twinB = { ...sysValue, endpoint: "webhook", value: "active" };
+    const old = { ...value, key: "old-key", label: "Old", relationship_ended: true };
+    const server = serve({ "/components/{name}/reported/values": { component: "ucc", values: [twinA, twinB, old], total: 3, hidden: 0 } });
+    const q = render(() => <ReportedValues component="ucc" />);
+    await server.settle();
+    const rows = q.getAllByTestId("reported-value-row");
+    expect(rows[0].textContent).toContain("via https");
+    expect(rows[1].textContent).toContain("via webhook");
+    expect(rows[2].textContent).not.toContain("via");
+    expect(rows[2].textContent).toContain("relationship ended");
+    expect(rows[0].textContent).not.toContain("relationship ended");
+  });
+
   it("says only the count when every row is out of view", async () => {
     const server = serve({ "/components/{name}/reported/values": { component: "ucc", values: null, total: 0, hidden: 3 } });
     const q = render(() => <ReportedValues component="ucc" />);

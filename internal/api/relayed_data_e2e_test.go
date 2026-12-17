@@ -324,3 +324,94 @@ func TestAComponentSaysWhetherItReportsOnOthersOverHTTP(t *testing.T) {
 		t.Errorf("after its relationship ended: %+v, %v, want reports_on_others still", one, err)
 	}
 }
+
+// A service that reports one key on one system through two of its endpoints
+// keeps two series. The list shows both, each with the endpoint it came through
+// and its own newest value, so two rows never look like one repeated (#3739).
+func TestTwoEndpointsOfOneServiceAreTwoRowsEachWithItsOwnValueOverHTTP(t *testing.T) {
+	t.Parallel()
+	r := newRelayedRig(t)
+	all := scope.Set{All: true}
+	if _, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "observation", Upstream: "meetings-cloud",
+		DownstreamKind: "system", Downstream: "boardroom", Key: "ucc-room-id", Value: "zr-9"},
+		storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := pgx.Connect(r.ctx, r.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(r.ctx)
+	var sysID, rel string
+	if err := conn.QueryRow(r.ctx, `select id::text from system where name = 'boardroom'`).Scan(&sysID); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.QueryRow(r.ctx, `select id::text from observation_relationship where downstream_system_id = $1`, sysID).Scan(&rel); err != nil {
+		t.Fatal(err)
+	}
+	for i, ep := range []struct{ source, value string }{{"meetings-cloud/https", "idle"}, {"meetings-cloud/webhook", "active"}} {
+		if _, err := r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: "two-endpoints-" + ep.value, Writer: storage.PushWriter(), Fanned: &storage.FannedRows{
+			Writer: storage.FanoutWriter(r.service), Relationships: []string{rel},
+			Properties: []storage.PropertySampleWrite{{OwnerKind: "system", OwnerID: sysID, Key: "call-state", Value: ep.value, Source: ep.source, TS: time.Now().UTC().Add(time.Duration(i-5) * time.Minute)}}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out struct {
+		Values []struct {
+			Key, Owner, Endpoint string
+			Value                json.RawMessage
+		} `json:"values"`
+	}
+	if err := json.Unmarshal(r.c.do(r.owner, http.MethodGet, "/components/meetings-cloud/reported/values", nil, http.StatusOK), &out); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, v := range out.Values {
+		if v.Key == "call-state" {
+			got[v.Endpoint] = string(v.Value)
+		}
+	}
+	if len(got) != 2 || got["https"] != `"idle"` || got["webhook"] != `"active"` {
+		t.Errorf("call-state rows by endpoint = %v, want https idle and webhook active", got)
+	}
+}
+
+// A value whose relationship has ended still shows, since it did arrive, but it
+// says so and does not look current (#3739).
+func TestAValueFromAnEndedRelationshipSaysSoOverHTTP(t *testing.T) {
+	t.Parallel()
+	r := newRelayedRig(t)
+	ended := func() bool {
+		t.Helper()
+		var out struct {
+			Values []struct {
+				Key               string
+				RelationshipEnded bool `json:"relationship_ended"`
+			} `json:"values"`
+		}
+		if err := json.Unmarshal(r.c.do(r.owner, http.MethodGet, "/components/meetings-cloud/reported/values", nil, http.StatusOK), &out); err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range out.Values {
+			if v.Key == "participant-count" {
+				return v.RelationshipEnded
+			}
+		}
+		t.Fatalf("no participant-count row in %+v", out)
+		return false
+	}
+	if ended() {
+		t.Fatal("a live relationship's value says its relationship ended")
+	}
+	conn, err := pgx.Connect(r.ctx, r.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(r.ctx)
+	if _, err := conn.Exec(r.ctx, `update observation_relationship set ended_at = now() where upstream_component_id = $1`, r.service); err != nil {
+		t.Fatal(err)
+	}
+	if !ended() {
+		t.Error("a value from an ended relationship does not say so")
+	}
+}

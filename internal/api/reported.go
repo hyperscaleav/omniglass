@@ -23,16 +23,18 @@ import (
 const reportedValuesLimit = 200
 
 type reportedValueBody struct {
-	Kind      string          `json:"kind" enum:"metric,property" doc:"Whether the value is a metric or a property"`
-	Key       string          `json:"key" doc:"The metric or property type's name"`
-	Label     string          `json:"label,omitempty" doc:"The type's label, when it has one"`
-	Unit      string          `json:"unit,omitempty" doc:"The metric's unit, when it has one"`
-	Instance  string          `json:"instance,omitempty" doc:"The row it describes, for a value read per row; empty for the owner's own value"`
-	Value     json.RawMessage `json:"value" doc:"The newest value the service reported"`
-	TS        time.Time       `json:"ts" doc:"When that value was reported"`
-	OwnerKind string          `json:"owner_kind" enum:"component,system" doc:"What the value landed on"`
-	Owner     string          `json:"owner" doc:"The component or system it landed on, by its current name"`
-	OwnerID   string          `json:"owner_id" doc:"Its uuid, the stable form of owner"`
+	Kind              string          `json:"kind" enum:"metric,property" doc:"Whether the value is a metric or a property"`
+	Key               string          `json:"key" doc:"The metric or property type's name"`
+	Label             string          `json:"label,omitempty" doc:"The type's label, when it has one"`
+	Unit              string          `json:"unit,omitempty" doc:"The metric's unit, when it has one"`
+	Instance          string          `json:"instance,omitempty" doc:"The row it describes, for a value read per row; empty for the owner's own value"`
+	Endpoint          string          `json:"endpoint,omitempty" doc:"The service's endpoint the value came through. A service that reports one key through two endpoints has two rows, and this tells them apart"`
+	RelationshipEnded bool            `json:"relationship_ended,omitempty" doc:"True when every relationship that placed the value on its owner has ended, so it is history and not current"`
+	Value             json.RawMessage `json:"value" doc:"The newest value the service reported"`
+	TS                time.Time       `json:"ts" doc:"When that value was reported"`
+	OwnerKind         string          `json:"owner_kind" enum:"component,system" doc:"What the value landed on"`
+	Owner             string          `json:"owner" doc:"The component or system it landed on, by its current name"`
+	OwnerID           string          `json:"owner_id" doc:"Its uuid, the stable form of owner"`
 }
 
 type reportedValuesInput struct {
@@ -140,7 +142,7 @@ func registerReportedRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		out.Body.Component, out.Body.Total, out.Body.Hidden = v.name, res.Total, res.Hidden
 		out.Body.Values = make([]reportedValueBody, 0, len(res.Rows))
 		for _, r := range res.Rows {
-			out.Body.Values = append(out.Body.Values, reportedValueBody{Kind: r.Kind, Key: r.Key, Label: r.Label, Unit: r.Unit, Instance: r.Instance,
+			out.Body.Values = append(out.Body.Values, reportedValueBody{Kind: r.Kind, Key: r.Key, Label: r.Label, Unit: r.Unit, Instance: r.Instance, Endpoint: r.Endpoint, RelationshipEnded: r.RelationshipEnded,
 				Value: r.Value, TS: r.TS, OwnerKind: r.OwnerKind, Owner: r.Owner, OwnerID: r.OwnerID})
 		}
 		return out, nil

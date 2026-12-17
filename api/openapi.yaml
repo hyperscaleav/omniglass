@@ -14473,6 +14473,9 @@ components:
     ReportedValueBody:
       additionalProperties: false
       properties:
+        endpoint:
+          description: The service's endpoint the value came through. A service that reports one key through two endpoints has two rows, and this tells them apart
+          type: string
         instance:
           description: The row it describes, for a value read per row; empty for the owner's own value
           type: string
@@ -14500,6 +14503,9 @@ components:
             - component
             - system
           type: string
+        relationship_ended:
+          description: True when every relationship that placed the value on its owner has ended, so it is history and not current
+          type: boolean
         ts:
           description: When that value was reported
           format: date-time

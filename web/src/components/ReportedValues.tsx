@@ -1,4 +1,5 @@
-import { For, Show } from "solid-js";
+import { For, Show, createMemo } from "solid-js";
+import type { ReportedValueBody } from "../api/api.gen";
 import type { JSX } from "@solidjs/web";
 import { withBase } from "../lib/base";
 import { hiddenWords, reportedValuesQuery } from "../lib/reported";
@@ -27,6 +28,14 @@ export default function ReportedValues(props: { component: string }): JSX.Elemen
   const read = useRead(reportedValuesQuery, () => [props.component] as const, { retry: false });
   const rows = () => read.data?.rows ?? [];
   const hidden = () => read.data?.hidden ?? 0;
+  // Two rows for one key on one place are two endpoints of the service: the
+  // endpoint is what tells them apart, so it shows only then.
+  const keyOf = (r: ReportedValueBody) => `${r.owner_id} ${r.kind} ${r.key} ${r.instance ?? ""}`;
+  const twins = createMemo(() => {
+    const n = new Map<string, number>();
+    for (const r of rows()) n.set(keyOf(r), (n.get(keyOf(r)) ?? 0) + 1);
+    return n;
+  });
   const more = () => Math.max(0, (read.data?.total ?? 0) - rows().length);
   return (
     <Show when={rows().length > 0 || hidden() > 0}>
@@ -41,11 +50,11 @@ export default function ReportedValues(props: { component: string }): JSX.Elemen
               <tbody>
                 <For each={rows()}>
                   {(r) => (
-                    <tr data-testid="reported-value-row">
+                    <tr data-testid="reported-value-row" class={r.relationship_ended ? "text-faint" : ""}>
                       <td><OwnerLink kind={r.owner_kind} id={r.owner_id} name={r.owner} /></td>
-                      <td class="font-data text-xs">{entityLabel({ name: r.key, label: r.label })}{r.instance ? ` (${r.instance})` : ""}</td>
+                      <td class="font-data text-xs">{entityLabel({ name: r.key, label: r.label })}{r.instance ? ` (${r.instance})` : ""}<Show when={r.endpoint && (twins().get(keyOf(r)) ?? 0) > 1}><span data-testid="reported-endpoint" class="text-faint">{` via ${r.endpoint}`}</span></Show></td>
                       <td class="font-data text-xs">{show(r.value)}{r.unit ? ` ${r.unit}` : ""}</td>
-                      <td class="whitespace-nowrap text-xs text-muted">{fmtTime(r.ts)}</td>
+                      <td class="whitespace-nowrap text-xs text-muted">{fmtTime(r.ts)}<Show when={r.relationship_ended}><span data-testid="reported-ended">{", relationship ended"}</span></Show></td>
                     </tr>
                   )}
                 </For>
