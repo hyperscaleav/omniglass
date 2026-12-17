@@ -15,12 +15,15 @@ import (
 // deliver lands one sample of disp-1's record zr-race as the ingest does: it
 // resolves the record, lands the sample on what the record is about or keeps
 // it as unmatched, and on any failure that is no refusal (a stale batch, a
-// series another batch is starting) is redelivered and resolves again.
-// It returns the system the sample landed on, "" when it was unmatched.
+// series another batch is starting) is redelivered and resolves again, for up
+// to a minute: the relationship changes every few milliseconds here, so on a
+// slow host dozens of deliveries in a row can each meet a newer one. It
+// returns the system the sample landed on, "" when it was unmatched.
 func (f fanFixture) deliver(id string, value float64) (string, error) {
 	ctx, key := context.Background(), storage.IdentityKey{Key: "ucc-room-id", Value: "zr-race"}
 	var last error
-	for range 50 {
+	tries := 0
+	for giveUp := time.Now().Add(time.Minute); time.Now().Before(giveUp); tries++ {
 		res, err := f.gw.ResolveRecordOwners(ctx, map[string][]storage.IdentityKey{f.observedBy: {key}})
 		if err != nil {
 			return "", err
@@ -42,7 +45,7 @@ func (f fanFixture) deliver(id string, value float64) (string, error) {
 		}
 		last = err
 	}
-	return "", fmt.Errorf("not landed after 50 deliveries: %w", last)
+	return "", fmt.Errorf("not landed in a minute, after %d deliveries: %w", tries, last)
 }
 
 // TestNoValueIsLostOrDoubledWhileItsRelationshipChanges: while a record's
