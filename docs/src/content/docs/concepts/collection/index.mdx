@@ -505,7 +505,8 @@ one credential. We call it a **service**. Its data lands on the systems and comp
 - **A relationship says what a record is about.** An
   [observation relationship](/concepts/fleet/relationships/#observation-a-service-observes-a-system-or-a-component)
   goes from the service, on that record, to one system or component. The same value on another service
-  is another record.
+  is another record. A person makes it, or the service's driver does
+  ([a match](/concepts/fleet/relationships/#when-a-driver-links-things-by-itself)).
 - **One read per batch.** Ingest looks up every record a batch names in one read, before the batch's
   transaction starts. Inside the transaction, the landing checks that those relationships still say
   the same. If one changed, nothing from the batch lands, and the batch is looked up and landed again.
@@ -517,8 +518,9 @@ one credential. We call it a **service**. Its data lands on the systems and comp
   gathers the records, then places them once. A failed page or a reached bound faults the poll and
   lands nothing.
 - **Nothing in a payload names an owner.** A payload names a record, and only that service's own
-  relationships say where it lands. So a compromised outpost or a leaked webhook token reaches only
-  what its own service observes.
+  relationships say where it lands. Where the driver matches records, what the payload says can make such a
+  relationship, but only at the service's own location and below. So a compromised outpost or a leaked
+  webhook token reaches only what its own service observes or could.
 - **Each value lands once.** It lands on the system or component, never also on the service, and only
   for a `collected` key. It lands at the empty instance, and its `source` names the service and
   endpoint as `<component>/<endpoint>`. A value that names no record lands on the service as before.
@@ -528,7 +530,7 @@ one credential. We call it a **service**. Its data lands on the systems and comp
   no relationship waits in the service's **unmatched records**
   (`GET /components/{name}/unmatched`, `component:read`): one row per key and value, with a count and
   when it was first and last heard. A service keeps at most 1024, and lets go of one it has not heard
-  for seven days. Make the relationship and the next value naming the record lands, with no restart.
+  for seven days. Once the relationship is made, the next value naming the record lands, with no restart.
 
 Treat a vendor's own status as an input to a system's health, not the health: corroborate a reported
 "offline" before marking the system down ([health](/concepts/health-and-alarms/health/)). A
@@ -590,4 +592,4 @@ the list is on [transports](/concepts/collection/transports/). The physical layo
 
 - **Fixed transforms.** A spec cannot compute with an expression, guard a function or share functions across drivers. Tracked in [#1331](https://github.com/hyperscaleav/omniglass/issues/1331).
 - **No cadence cascade.** A poll's interval is its driver spec's and every endpoint shares one report window, so an operator cannot override a cadence per entity. Tracked in [#1373](https://github.com/hyperscaleav/omniglass/issues/1373).
-- **No discovery rule.** A service's unmatched records are not turned into proposed relationships or new systems for you, so a platform that reports many rooms needs each one related by hand. Tracked in [#1395](https://github.com/hyperscaleav/omniglass/issues/1395).
+- **No new components or systems from a record.** A driver's match links a record to a component or system that is already there. A record of something nobody added waits in the service's unmatched records, and nothing proposes adding it. Tracked in [#1395](https://github.com/hyperscaleav/omniglass/issues/1395).

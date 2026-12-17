@@ -576,6 +576,48 @@ polls:
 
 What the services push is on [relationships](/concepts/fleet/relationships/#a-service-that-sends-its-own-records).
 
+## A driver that matches its records
+
+A driver can say which component or system a record is, so nobody has to link each one by hand. Add
+`match` to the record's entry under `provides`:
+
+```yaml
+provides:
+  - type: observation
+    instances: records
+    for: component
+    record_key: { key: ucc-device-id, unique: true }
+    match:
+      - 'record["serial-number"] == component["serial-number"]'
+      - 'record["mac-address"] == component["mac-address"]'
+  - type: observation
+    instances: records
+    for: system
+    record_key: { key: ucc-room-id, unique: true }
+    match:
+      - 'any(members, #["ucc-room-id"] == record["ucc-room-id"])'
+```
+
+The lines are tried in order, and the first that finds anything settles it. What happens then is on
+[relationships](/concepts/fleet/relationships/#when-a-driver-links-things-by-itself).
+
+| In a line | What it reads |
+|---|---|
+| `record["key"]` | A value this driver reads for the record, after its transform, or the record's own ID under its record key |
+| `component["key"]` | The component's own value now, on an entry `for: component` |
+| `system["key"]` | The system's own value now, on an entry `for: system` |
+| `any(members, ...)` | True when one component in the system fits; `#["key"]` is that component's value. Only on an entry `for: system` |
+
+- **Each line needs one plain `==`** between a value of the record and a value of the component, system or
+  member. That is what Omniglass looks up, so a line never compares every record with every component.
+  Join more conditions with `&&`.
+- **The driver must emit what it compares.** A line that reads a `record` key that no function with that
+  `record_key` emits is refused at save, as is a key that is not a property type, and a name: names are never compared.
+- **Quote the line.** In YAML, a `#` after a space starts a comment, so an unquoted `any(members, #[...])` is cut short.
+- **A value lands once it is linked.** In the example, each device's record also says its room, so once a
+  codec is linked it holds its room's ID, and the room can be matched through it.
+- **A management entry has no lines of its own.** On the same record key, it follows the observation.
+
 ## A poll that lists every record
 
 A poll that reads `records` and a `record_key` can say it returns the service's whole list, with

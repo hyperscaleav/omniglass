@@ -469,6 +469,19 @@ scope by:
   ([ADR-0034](/developer/architecture/decisions/adr-0034/),
   [settings](/concepts/values/settings/)).
 
+### Placing a service that links things by itself
+
+A service whose driver [matches its records](/concepts/fleet/relationships/#a-service-only-matches-where-it-is)
+links them to components and systems at its own location and below. So where the service sits decides where
+its values can land, and whom it can be asked to send commands for. A write that gives it more to match
+(making it, moving it, or giving a component its product) takes `component:update` and `system:update` over
+everything it newly reaches, on top of the write's own permission. Without it the write is refused (403), and
+the reason names what is missing.
+
+A match gives no one a right they did not have. Sending a command through a service still takes
+`command:issue` on the component and on the service
+([commands](/concepts/telemetry/commands/#sent-through-another-component)).
+
 ### Coverage grows with the surface, by test
 
 - An **authorization conformance matrix** runs the full set (the 403 on a missing permission, the

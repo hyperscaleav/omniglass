@@ -109,6 +109,12 @@ Where the reference is silent, and what the simulator does there:
   held in. The simulated posts are that envelope; the room is the meeting's host, the room's own
   account, whose user id the simulator makes the room's id, so the room's observation relationship places
   it. A participant post names the participant (`participant.user_name`), not the headcount.
+- **MAC addresses.** The reference writes one as `01-23-45-67-89-AB`. The simulator writes it as every
+  simulated component does, `01:23:45:67:89:ab`, since a driver cannot rewrite one into the other yet, and a
+  match compares the two as they are written (#3760).
+- **Which rooms the account holds.** A room is listed when something in it is signed in (a codec, a bar, a
+  controller or a scheduling panel), so a sign's room is not. One device, `zd-spare-bar`, is in no room and
+  stands for a device nobody has added to Omniglass (#3760).
 - **Device status changes post nothing.** The reference has no device-status event; a
   disconnected controller or scheduling display is a room issue post. The simulated
   `device.status.changed` post stays a route-driven extension.

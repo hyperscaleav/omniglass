@@ -43,12 +43,14 @@ outpost runs them:
   `services:` entry) pushes a system's ticket state when it changes. Its health check is polled, so a
   quiet hour still shows it is up.
 - **A webhook sender.** `corporate` also places one meeting platform account for the whole fleet
-  (`ucc-platform`, a `services:` entry), at the headquarters, which speaks for every system of every
-  site. The lab seeds the account as a component with a `ucc-webhook` endpoint and a signing key minted
-  on every run (beside the product's polled `ucc-rooms` endpoint on the headquarters' outpost), and
-  ties each system's room id to its system with an
-  [observation relationship](/concepts/fleet/relationships/) and binds each device the account lists to
-  its component, as an installer would; the simulator subscribes the account to the endpoint, and the account posts a
+  (`ucc-platform`, a `services:` entry), which speaks for every system of every site, so it is seeded at no
+  location. The lab seeds the account as a component with a `ucc-webhook` endpoint and a signing key minted
+  on every run (beside the product's polled `ucc-rooms` endpoint on the headquarters' outpost). It links
+  nothing: the driver [matches](/concepts/fleet/relationships/#when-a-driver-links-things-by-itself) each device by its serial
+  number and each room through its devices. Two are left wrong on purpose, for a learner to find: a video bar
+  nobody added, and a scheduling panel whose serial number was also typed on another component in its system (in a plan
+  with a training room). The booking, scheduling, recording and support services keep links the seed makes, since they say
+  nothing of a room but an ID of their own. The simulator subscribes the account to the endpoint, and the account posts a
   signed report naming every room's meeting state every 30 seconds, besides the meeting boundaries the
   calendar sets. Its key is sealed in the server and handed to the simulator alone: neither the plan,
   the seed's output nor a log shows it.
