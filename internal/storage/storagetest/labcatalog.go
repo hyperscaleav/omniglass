@@ -24,7 +24,8 @@ func SeedLabCatalog(t testing.TB, gw storage.Gateway) {
 // did before ADR-3250, for a test that stands up an install an earlier
 // release seeded: builtin, official rows through the seed's unaudited upserts,
 // each contract line resolved in builtin. The services that push their data
-// (#3633) came after it and were never builtin, so they are left out.
+// (#3633) and the switch's PoE face (#3634) came after it and were never
+// builtin, so they are left out.
 func PlantLabCatalogAsBuiltin(t testing.TB, gw storage.Gateway) {
 	t.Helper()
 	ctx := context.Background()
@@ -33,7 +34,7 @@ func PlantLabCatalogAsBuiltin(t testing.TB, gw storage.Gateway) {
 			t.Fatal(err)
 		}
 	}
-	added := map[string]bool{"booking-service": true, "booking-service-push": true, "support-desk": true, "support-desk-api": true}
+	added := map[string]bool{"booking-service": true, "booking-service-push": true, "support-desk": true, "support-desk-api": true, "gantry-poe-api": true}
 	for _, d := range labcatalog.Drivers() {
 		if added[d.Name] {
 			continue
