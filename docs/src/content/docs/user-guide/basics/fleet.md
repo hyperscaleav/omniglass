@@ -547,7 +547,7 @@ When the holder is further up a chain (a core switch behind the switch this one 
 is named under the list as **Held through**, or, when it is a component you cannot open, the hold is stated
 without naming it. A mark says what the upstream last reported for the row when that explains a dark
 component: **port ge2 down**, **outlet 3 off**. A row its upstream has never listed reads **not reported
-yet**, and one it stopped listing reads **missing since 5m ago**. "The switch is down, which holds these six
+yet**, and one it stopped listing reads **missing 5m** in amber. "The switch is down, which holds these six
 devices" reads off the switch's page, under Components.
 
 ::screenshot{#fleet-component-relationships}
