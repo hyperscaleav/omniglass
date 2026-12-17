@@ -88,6 +88,7 @@ function world(over: { actions?: string[]; health?: unknown; slots?: unknown[]; 
     },
     "/systems/{name}/members": { members: over.members ?? [] },
     "/systems/{name}/system-event-rules": { system_event_rules: over.rules ?? [] },
+    "/relationship-types": { relationship_types: [] },
     "/systems/{name}/relationships": over.relationships ?? { system: "boardroom", relationships: [], hidden: 0 },
     "/systems": { systems: over.systems ?? [{ id: SID, name: "boardroom", label: "Boardroom", standard: "huddle-room", location_id: room, actions: over.actions ?? ["update", "delete", "rename"] }] },
     "/components": { components: [{ id: MIC, name: "mic-1", label: "", actions: [] }] },
