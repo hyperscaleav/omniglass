@@ -311,47 +311,43 @@ reach: a parent's reboot holds none of its children for being its children.
 
 ### Dependency edges: what a component needs, apart from where it sits
 
-What a component **needs** is a separate fact from where it sits: a `component_dependency` row from
-the dependent to its upstream, of one kind.
+What a component **needs** is a separate fact from where it sits. Four
+[relationship](/concepts/fleet/relationships/) types write it down, each from the **upstream** (what is
+needed) to the **downstream** (what needs it). Each type does something of its own:
 
-| Kind | Reads as | What it widens |
+| Type | Reads as | What it does |
 |---|---|---|
-| `power` | fed from the named `outlet` of the upstream | a power command on that outlet holds the dependent |
-| `host` | hosted by the upstream (a panel paired to a codec, a card in a chassis) | a reboot of the upstream holds the dependent too |
-| `path` | reached through the upstream (a peripheral behind a gateway, a device plugged into a network switch, optionally at a named `port`) | while the upstream's gates are closed, the dependent's in-band endpoints hold too ([outposts](/concepts/collection/outposts/#implicit-reachability)); a `port` the upstream reports down explains the dependent being dark |
-| `signal` | its function depends on the upstream, with a `role` saying what flows: `media` (a decoder on a video server or encoder), `audio` (a speaker on an amplifier and a DSP) or `control` (a touch panel on a control processor) | nothing: the dependent stays reachable and polled, and its "no signal" is worth seeing |
+| `power` | the upstream powers the component, from a named outlet or port | a power command on that outlet holds the component |
+| `host` | the component runs on the upstream (a panel paired to a codec, a card in a chassis) | a reboot of the upstream holds the component too |
+| `connection` | the component is connected through the upstream (a peripheral behind a gateway, a device plugged into a network switch, optionally at a named port) | while the upstream's gates are closed, the component's in-band endpoints hold too ([outposts](/concepts/collection/outposts/#implicit-reachability)); a port the upstream reports down explains the component being dark |
+| `signal` | the component gets a signal from the upstream, with `carries` saying what flows: `media` (a decoder on a video server or encoder), `audio` (a speaker on an amplifier and a DSP) or `control` (a touch panel on a control processor) | nothing: the component stays reachable and polled, and its "no signal" is worth seeing |
 
-A `power` edge names its outlet and no other kind does; a `path` edge may name the upstream's
-`port` (#2875) and no other kind does; a `signal` edge names its `role` and no other kind does
-(#3099); one pair may carry several kinds (a decoder's switch is both its management path and its
-stream's transport); a component never depends on itself; an edge that would close
-a cycle within its kind is refused; deleting either end deletes the edge.
-Recording one costs `component:update` on the dependent and `component:read` on the upstream. The
-edges feed a disruptive command's [hold set](/concepts/telemetry/commands/#the-hold-set-follows-dependency-edges).
+One pair of components may have several: a decoder's switch is both what it is reached through and what
+its stream runs over. Only live relationships count. An ended one stays in the history and holds, explains
+and gates nothing.
+[What is refused](/concepts/fleet/relationships/#power-connection-host-and-signal-what-a-component-relies-on)
+is on the Relationships page. They feed a disruptive command's
+[hold set](/concepts/telemetry/commands/#the-hold-set-follows-dependency-edges).
 
 ```bash
-omniglass component dependency create codec-1 --upstream pdu-1 --kind power --outlet 3
-omniglass component dependency create camera-1 --upstream switch-1 --kind path --port ge2
-omniglass component dependency create decoder-1 --upstream video-server-1 --kind signal --role media
-omniglass component dependency list codec-1
-omniglass component dependency delete codec-1 power pdu-1
+omniglass relationship create --type power --upstream pdu-1 --upstream-instance 3 --downstream-kind component --downstream codec-1
+omniglass relationship create --type connection --upstream switch-1 --upstream-instance ge2 --downstream-kind component --downstream camera-1
+omniglass relationship create --type signal --upstream video-server-1 --carries media --downstream-kind component --downstream decoder-1
+omniglass component relationship list codec-1
+omniglass relationship delete <id>
 ```
 
 A switch port is named the way the switch's port table names it (its ifName, `ge2`), the same word
 its `link-state[ge2]` instance carries ([instances](/concepts/telemetry/properties/)). So a port is to a
-switch what an outlet is to a PDU: the list of a component's dependencies reads each named port's
-link as the switch last reported it (`port_state`: `up`, `down`, or `unknown` while the switch
-reports none), and a port that is down explains the component plugged into it being dark, the way an
-outlet switched off does. It holds nothing on its own: a down port is an explanation, and the path
-edge's hold still follows the switch's own gate.
+switch what an outlet is to a PDU: a port that is down explains the component plugged into it being dark,
+the way an outlet switched off does. It holds nothing on its own. A down port is an explanation, and the
+connection's hold still follows the switch's own gate.
 
-Every kind also says which alarm caused which. When a component stops answering, what depends on it by
-`power`, `host` or `path` stops answering because of it, and what it feeds by `signal` has no signal
-because of it. Any other alarm on the dependent stands alone
+Every type also says which alarm caused which. When a component stops answering, what it powers,
+hosts or connects stops answering because of it, and what it sends a signal to has no signal
+because of it. Any other alarm on the downstream stands alone
 ([the causes Omniglass knows](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)).
-A `signal` edge exists for that alone: its role says what flows, and every role behaves the same.
-
-<SchemaTable table="component_dependency" notes={{ component_id: 'The dependent', upstream_id: 'What it depends on', outlet: 'The upstream outlet that feeds it; power edges only', port: "The upstream's port it is plugged into; path edges only, optional", signal: 'What flows from the upstream, the edge\'s role (media, audio or control); signal edges only, required there' }} />
+A `signal` relationship exists for that alone: what it carries says what flows, and all three behave the same.
 
 ### Proposed dependencies: discovery proposes, an operator decides
 
