@@ -188,7 +188,9 @@ describe("TimelineOverlay", () => {
     // Every lane shows it, from the window's start to the first record (a third of the way in).
     expect(bands.length).toBeGreaterThan(1);
     expect(bands[0].getAttribute("width")).toBe(String(Math.round(640 / 2)));
-    expect(screen.getByTestId("timeline-history-begins").textContent).toMatch(/^History begins /);
+    // The start time shows on hover of the band, not as page text.
+    expect(bands[0].querySelector("title")?.textContent).toMatch(/^History begins /);
+    expect(screen.queryByTestId("timeline-history-begins")).toBeNull();
     cursor.set(now - 50 * MIN);
     await waitFor(() => expect(screen.getByTestId("timeline-readout").textContent).toContain("before this component's history began"));
     expect(screen.getByTestId("timeline-readout").textContent).not.toContain("no alarm raised");
@@ -202,7 +204,6 @@ describe("TimelineOverlay", () => {
     mount(() => hour);
     await screen.findByTestId("timeline-alarm-span");
     expect(screen.queryByTestId("timeline-history-band")).toBeNull();
-    expect(screen.queryByTestId("timeline-history-begins")).toBeNull();
   });
 
   it("reads a preset through now, so what happened seconds ago is on it", async () => {
