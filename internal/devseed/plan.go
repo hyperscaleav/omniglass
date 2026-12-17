@@ -619,7 +619,8 @@ func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows plan
 			return nil, nil, nil, nil, fmt.Errorf("devseed: look up component %q: %w", c.Key, err)
 		}
 		prod, loc := c.Product, locIDs[c.Room]
-		made, err := gw.CreateComponent(ctx, actorID, storage.ComponentSpec{Name: c.Name, Label: c.label(typeLabels), ProductName: &prod, LocationName: &loc}, all, all, all, all, all)
+		made, err := gw.CreateComponent(ctx, actorID, storage.ComponentSpec{Name: c.Name, Label: c.label(typeLabels), ProductName: &prod, LocationName: &loc,
+			Match: storage.MatchUse{ComponentUpdate: all, SystemUpdate: all}}, all, all, all, all, all)
 		if err != nil {
 			return nil, nil, nil, nil, fmt.Errorf("devseed: create component %q: %w", c.Key, err)
 		}

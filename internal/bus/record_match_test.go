@@ -107,7 +107,7 @@ func TestAPushLandsOnlyOnWhatMatchesInItsServicesLocation(t *testing.T) {
 		must(err)
 	}
 	for c, spec := range map[string]storage.ComponentSpec{
-		name:     {ProductName: &name, LocationName: &north},
+		name:     {ProductName: &name, LocationName: &north, Match: storage.MatchUse{ComponentUpdate: all, SystemUpdate: all}},
 		"inside": {LocationName: &north}, "outside": {LocationName: &south}} {
 		spec.Name = c
 		made, err := f.gw.CreateComponent(f.ctx, "", spec, all, all, all, all, all)

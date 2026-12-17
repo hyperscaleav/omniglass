@@ -761,3 +761,58 @@ func TestADeletedManagerLeavesTheCommand(t *testing.T) {
 		t.Errorf("the relationship's history = %v", h)
 	}
 }
+
+// A management relationship a match made hands nobody a command (#3760): one
+// sent through it takes command:issue on both components, as through a
+// relationship made by hand.
+func TestAMatchGivesNobodyACommand(t *testing.T) {
+	t.Parallel()
+	r := newRouteRig(t, codecSpec)
+	all := scope.Set{All: true}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(r.gw.EndRelationship(r.ctx, r.actor, r.rel, allRelScopes()))
+	name := "ucc-matching"
+	spec := strings.Replace(uccSpec, `"provides": [`, `"provides": [{"type": "observation", "instances": "records", "for": "component",
+		"record_key": {"key": "ucc-room-id"}, "match": ["record[\"ucc-room-id\"] == component[\"ucc-room-id\"]"]}, `, 1)
+	_, err := r.gw.CreateDriver(r.ctx, "", storage.Driver{Name: name, Label: name, Version: "1.0.0", Spec: []byte(spec)})
+	must(err)
+	_, err = r.gw.CreateProduct(r.ctx, "", storage.Product{Name: name, Label: name, Kind: string(storage.ProductService), DriverID: &name, ComponentType: "display"})
+	must(err)
+	_, err = r.gw.UpdateComponent(r.ctx, "", r.ucc, storage.ComponentPatch{ProductName: &name, Match: storage.MatchUse{ComponentUpdate: all, SystemUpdate: all}}, all, all)
+	must(err)
+	_, err = r.gw.SetProperty(r.ctx, r.actor, "component", r.codec, "ucc-room-id", "", []byte(`"D-1"`), all, all)
+	must(err)
+	now := time.Now()
+	_, err = r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: "records", Writer: storage.PushWriter(),
+		Unmatched: []storage.UnmatchedRecordWrite{{ObservedByID: r.ucc, Key: "ucc-room-id", Value: "D-1", Count: 1, FirstAt: now, LastAt: now}},
+		Records:   []storage.ServiceRecordWrite{{ServiceID: r.ucc, Key: "ucc-room-id", Value: "D-1", Fields: map[string]string{"ucc-room-id": "D-1"}}}})
+	must(err)
+	_, err = r.gw.MatchRecords(r.ctx)
+	must(err)
+	if n := r.count(t, `select count(*) from management_relationship where by = 'match' and ended_at is null and downstream_component_id = $1`, r.codec); n != 1 {
+		t.Fatalf("the match made %d management relationships, want one", n)
+	}
+	r.report(t, "D-1")
+	for who, issue := range map[string]scope.Set{"the codec alone": {IDs: []string{r.codec}}, "the platform alone": {IDs: []string{r.ucc}}, "neither": {}} {
+		// The issue route's two steps: the component, then what manages it.
+		id, err := r.gw.ResolveActionTarget(r.ctx, "component", r.codec, all, issue)
+		if err == nil {
+			_, err = r.gw.IssueComponentCommand(r.ctx, r.actor, id, "reboot", "", nil, nil, storage.CommandRouteScopes{ComponentRead: all, CommandIssue: issue})
+		}
+		var refused *storage.CommandRouteRefusal
+		if !(errors.As(err, &refused) && refused.Forbidden) && !errors.Is(err, storage.ErrComponentForbidden) {
+			t.Errorf("a caller with command:issue on %s = %v, want forbidden", who, err)
+		}
+	}
+	if n := r.count(t, `select count(*) from command where component_id = $1`, r.codec); n != 0 {
+		t.Errorf("refusals recorded %d commands", n)
+	}
+	if v := r.command(t, r.mustIssue(t, "reboot", "", `{"reason": "hung"}`).ID).Via; v != "ucc-cloud" {
+		t.Errorf("with both the reboot went through %q, want the platform", v)
+	}
+}

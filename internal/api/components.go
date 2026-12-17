@@ -360,6 +360,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 			LocationName: in.Body.Location,
 			ProductName:  in.Body.Product,
 			ExpectedName: in.Body.ExpectedName,
+			Match:        a.matchUse(ctx),
 		}, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "create"), a.scopeFor(ctx, "location", "read"),
 			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update"))
 		if err != nil {
@@ -382,6 +383,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		c, err := gw.UpdateComponent(ctx, actorID(ctx), in.Name, storage.ComponentPatch{
 			Label:       in.Body.Label,
 			ProductName: in.Body.Product,
+			Match:       a.matchUse(ctx),
 		}, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "update"))
 		if err != nil {
 			return nil, mapComponentErr(err)
@@ -403,6 +405,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 			LocationName: in.Body.Location,
 			ParentName:   in.Body.Parent,
 			Secrets:      a.secretBind(ctx),
+			Match:        a.matchUse(ctx),
 		}, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "move"), a.scopeFor(ctx, "location", "read"))
 		if err != nil {
 			switch {
@@ -530,6 +533,12 @@ func componentEndpointsMessage(err error) string {
 	return "component still owns endpoints: delete or reassign its endpoints first"
 }
 
+// matchUse is the caller's update scopes, for a component write that may give
+// a service more to match (#3760).
+func (a *authenticator) matchUse(ctx context.Context) storage.MatchUse {
+	return storage.MatchUse{ComponentUpdate: a.scopeFor(ctx, "component", "update"), SystemUpdate: a.scopeFor(ctx, "system", "update")}
+}
+
 func mapComponentErr(err error) error {
 	// A move that would hand an attached secret to another collector takes
 	// secret:bind over it (#3514).
@@ -538,6 +547,10 @@ func mapComponentErr(err error) error {
 	}
 	if errors.Is(err, storage.ErrSecretForbidden) {
 		return huma.Error403Forbidden(strings.TrimPrefix(err.Error(), "storage: "))
+	}
+	// More for a service to match takes update over what is added (#3760).
+	if errors.Is(err, storage.ErrMatchScopeForbidden) {
+		return huma.Error403Forbidden(err.Error())
 	}
 	if platErr, ok := mapPlatformErr(err); ok {
 		return platErr

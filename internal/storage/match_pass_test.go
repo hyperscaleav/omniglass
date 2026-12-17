@@ -36,6 +36,9 @@ const matchingSpec = `{"version": 1, "transport": "https",
 		{"type": "observation", "instances": "records", "for": "system", "record_key": {"key": "ucc-room-id"}, "match": [
 			"any(members, #[\"ucc-room-id\"] == record[\"ucc-room-id\"])"]}]}`
 
+// anyMatch is a caller who may update the whole fleet.
+var anyMatch = storage.MatchUse{ComponentUpdate: all, SystemUpdate: all}
+
 type matchRig struct {
 	*heardRig
 	batch int
@@ -78,7 +81,7 @@ func ptrOr(s string) *string {
 // empty.
 func (r *matchRig) at(name, product, location string) {
 	r.t.Helper()
-	c, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: name, ProductName: ptrOr(product), LocationName: ptrOr(location)}, all, all, all, all, all)
+	c, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: name, ProductName: ptrOr(product), LocationName: ptrOr(location), Match: anyMatch}, all, all, all, all, all)
 	if err != nil {
 		r.t.Fatalf("component %s: %v", name, err)
 	}
@@ -320,7 +323,7 @@ func TestARecordNeverLandsOutsideItsServicesLocation(t *testing.T) {
 
 	// The component moves in, and the record links.
 	north := "north"
-	_, err := r.gw.MoveComponent(r.ctx, "", "outside", storage.ComponentMove{LocationName: &north}, all, all, all)
+	_, err := r.gw.MoveComponent(r.ctx, "", "outside", storage.ComponentMove{LocationName: &north, Match: anyMatch}, all, all, all)
 	r.must(err)
 	r.match()
 	want("after it moved in", "north-cloud", "below by match", "outside by match", "")
@@ -376,7 +379,7 @@ func TestAServiceInsideAnotherNeverReachesTheWholeFleetByAccident(t *testing.T) 
 	r.says("elsewhere", "serial-number", "SN2")
 	product := "platform"
 	for svc, parent := range map[string]string{"racked": "rack", "lost": "adrift"} {
-		c, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: svc, ProductName: &product, ParentName: &parent}, all, all, all, all, all)
+		c, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: svc, ProductName: &product, ParentName: &parent, Match: anyMatch}, all, all, all, all, all)
 		r.must(err)
 		r.ids[svc] = c.ID
 		r.hears(svc, "ucc-device-id", "d1", "serial-number=SN1")
@@ -389,7 +392,7 @@ func TestAServiceInsideAnotherNeverReachesTheWholeFleetByAccident(t *testing.T) 
 	r.wantFound("no location above it", "lost", "d1", storage.MatchNoLocation, 0)
 	// Its rack gets a location, so it has a scope.
 	north := "north"
-	_, err := r.gw.MoveComponent(r.ctx, "", "adrift", storage.ComponentMove{LocationName: &north}, all, all, all)
+	_, err := r.gw.MoveComponent(r.ctx, "", "adrift", storage.ComponentMove{LocationName: &north, Match: anyMatch}, all, all, all)
 	r.must(err)
 	r.match()
 	r.wantLink("once its rack is placed", "lost", "d1", "in-north by match")
