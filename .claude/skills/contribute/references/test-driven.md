@@ -223,19 +223,19 @@ brand; and a test whose assertions read the **type tree** (stems, labels,
 inherited facts) mints a product under the type it needs, because the walk
 under test never looked at the product anyway.
 
-## Six performance instruments, four of which gate
+## Seven performance instruments, five of which gate
 
-Performance has six instruments in this repo, and they are deliberately not the same
+Performance has seven instruments in this repo, and they are deliberately not the same
 thing. Knowing which answers a given question is most of the value:
 
-| | **Round-trip counting** | **Access-path assertions** | **Ingest footprint** | **Scale lab gate** | **Lab footprint** | **Wall-clock benchmarks** |
-|---|---|---|---|---|---|---|
-| Catches | N+1s: cost that grows with row count | A read that cannot reach the index it was built for | What one outpost batch costs the database: statements, rows per observation, bytes per row | A fleet that loses work or costs more to run than the committed baseline: closed-loop gaps, delivery loss, rows and bytes per system, latency, CPU and memory | What a running lab costs per container and per day: CPU, memory, rows a minute, growth, read latency | Cost inside one statement: a recursive CTE that stops being bounded, a plan that degrades on real volume |
-| Blind to | Anything a single statement does | Everything except one relation's access path | Reads, and time | A regression smaller than its tolerance or the runs' spread; times and usage on a host other than the baseline's | Anything smaller than the host's neighbours move it by | Anything smaller than the host's own noise |
-| Determinism | Exact. Same number every run | Exact. Independent of the fixture's size | Exact, except index bytes, which are bounded | Exact for the loss figures; the rest a median of N runs against a spread | Noisy. A median of N windows, with the range beside it | Noisy. Interpreted by comparison, never by threshold |
-| Gates a merge | **Yes.** Ordinary tests in `make test` | **Yes.** Ordinary tests in `make test` | **Yes.** An ordinary test in `make test` | **Opt in.** Fails the change it runs on; never a required check | **No.** A diagnostic | **No.** Inert without `-bench` |
-| Fleet it reads | The test's own fixture | The test's own fixture | The corporate scenario at 20 systems, one standard workload | The corporate scenario at a named rung (`300` or `1000` systems), stated in the baseline it compares with | The corporate scenario at 20 systems by default, read from the lab's labels | The benchmark's own fixture |
-| How you run it | `make test` | `make test` | `make test`; `make footprint` prints it | `make perf-check SIZE=300`, by hand on a test VM | `make lab-footprint` | `make bench`, deliberately, before and after |
+| | **Round-trip counting** | **Path cost** | **Access-path assertions** | **Ingest footprint** | **Scale lab gate** | **Lab footprint** | **Wall-clock benchmarks** |
+|---|---|---|---|---|---|---|---|
+| Catches | N+1s: cost that grows with row count | Everything one storage path asks of Postgres as the fleet grows ten times: a statement or a lock per item, compile time, rows read for few returned | A read that cannot reach the index it was built for | What one outpost batch costs the database: statements, rows per observation, bytes per row | A fleet that loses work or costs more to run than the committed baseline: closed-loop gaps, delivery loss, rows and bytes per system, latency, CPU and memory | What a running lab costs per container and per day: CPU, memory, rows a minute, growth, read latency | Cost inside one statement: a recursive CTE that stops being bounded, a plan that degrades on real volume |
+| Blind to | Anything a single statement does | A path nobody measures; what several paths do to each other | Everything except one relation's access path | Reads, and time | A regression smaller than its tolerance or the runs' spread; times and usage on a host other than the baseline's | Anything smaller than the host's neighbours move it by | Anything smaller than the host's own noise |
+| Determinism | Exact. Same number every run | Exact for calls; times, rows and plans are reported, never held | Exact. Independent of the fixture's size | Exact, except index bytes, which are bounded | Exact for the loss figures; the rest a median of N runs against a spread | Noisy. A median of N windows, with the range beside it | Noisy. Interpreted by comparison, never by threshold |
+| Gates a merge | **Yes.** Ordinary tests in `make test` | **Yes.** Ordinary tests in `make test`, on the counts | **Yes.** Ordinary tests in `make test` | **Yes.** An ordinary test in `make test` | **Opt in.** Fails the change it runs on; never a required check | **No.** A diagnostic | **No.** Inert without `-bench` |
+| Fleet it reads | The test's own fixture | The path's own, at 20 and 200 items; 500 and 5,000 from `make query-cost` | The test's own fixture | The corporate scenario at 20 systems, one standard workload | The corporate scenario at a named rung (`300` or `1000` systems), stated in the baseline it compares with | The corporate scenario at 20 systems by default, read from the lab's labels | The benchmark's own fixture |
+| How you run it | `make test` | `make test`; `make query-cost` prints it | `make test` | `make test`; `make footprint` prints it | `make perf-check SIZE=300`, by hand on a test VM | `make lab-footprint` | `make bench`, deliberately, before and after |
 
 They are complements, not alternatives. A dropped index issues exactly as many statements
 as the index scan it replaced, so counting never moves; an N+1 that doubles from twenty to
@@ -273,6 +273,32 @@ Three rules, and an assertion that breaks one of them is worse than none:
    each captured statement WITH its arguments, so the guard replays the gateway's own SQL
    rather than a copy maintained beside it; a copy is exactly what stops failing when the
    original changes.
+
+### Measuring what a path asks of Postgres
+
+`internal/storage/storagetest/querycost` runs one storage path at two sizes, ten times apart, each on
+a fresh Postgres that records every statement (#3707). The author names the path and never its
+queries, so the report also holds the ones nobody thought of. It shows each statement's calls at
+both sizes, its time, the part of that spent compiling, the rows it read against the rows it
+returned, the pages one call read at both sizes, and the plan of the costliest. It also shows the most locks held and how long one
+transaction held its rows.
+
+Growth fails the test and time never does. A statement whose calls follow the items is the N+1 that
+a fixture of two rows hides. A path that has to run one statement per item gives its reason in
+`Path.PerItem`, and the reason prints in the table. The reason covers the runs, not what each one
+reads: a statement that runs once per item and reads more pages on every run as the list grows fails
+whatever the reason, and the table says it reads more each time (#3729).
+
+A change to a query does three things:
+
+1. **Find its path** in `internal/storage/query_cost_test.go`, or add it: fill the database, return
+   the function that runs the path.
+2. **Measure it large.** `make query-cost PATHS=<part of the test's name>` uses 5,000 items
+   (`ITEMS` changes that). The 200 that `make test` uses show growth in calls, and are too few to show a
+   slow plan, a compile, or a run that reads the whole list.
+3. **Paste the table** into the PR's details, outside a code fence, with the numbers from before the
+   change beside it when the change is about speed. The `query-cost` check looks for it. Where the
+   cost cannot matter, such as a path that runs once, say so: `query-cost: none (<reason>)`.
 
 ### Counting what ingest costs
 

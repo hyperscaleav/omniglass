@@ -125,7 +125,7 @@ CLI is generated the same way. `make gen` regenerates all of it; a non-empty dif
   iterate stable string keys, so a rebuild (a toggle, a health read arriving) keeps each row's
   element, its focus and an open menu. Its columns answer the outline's own width through
   container queries rather than the window's, since the sidebar and the blade take their share
-  first. Health is four fixed slots (healthy, incomplete, degraded, outage), glyph and count,
+  first. Health is three fixed slots (healthy, degraded, outage), glyph and count,
   where healthy wears a muted green beside the full trouble hues (ADR-0154).
 - **A detail view is one per system, its location as context.** Systems are the unit; locations are
   folders and metadata; components are pieces of systems (#872). A system's view
@@ -276,7 +276,7 @@ closing closes the dialog first and clears the address after. Every chart in it 
 `components/DrawerPlot.tsx`: lines (a metric, each instance, or a median over a band), a strip (a
 property) or swimlanes (a property's instances under an **All** share row), over a time axis and,
 for a metric, a value axis on nice steps (`lib/axis.ts`). Its cursor snaps to samples and to
-transition edges and names the edge (`lib/plot_cursor.ts`); a drawer passes one cursor to every
+transitions and names the transition (`lib/plot_cursor.ts`); a drawer passes one cursor to every
 chart in it. The drawer draws a steady value in its own colour: only the list draws it grey. The Timeline's Properties lane draws every band in the same palette, so a value is one colour in the list, the drawer and the Timeline.
 Spacing in the drawer: 20px from the actions to the chart, 12px from the axis to the legend, 16px to
 the next section.
@@ -338,14 +338,18 @@ badge-success` for up/enabled/responding, `badge-soft badge-error` for down, `ba
 badge-warning` for stale). A **neutral** state (an outpost that has never checked in, a disabled task,
 an unknown health) does **not** use `badge-neutral`: against this theme's dark `base-100`
 (`#080c16`) it renders near-black, and `theme-badges.test.ts` bans it. The app's neutral chip is
-`badge-ghost`, which `app.css` restyles from daisyUI's transparent default into a soft grey fill
-tinted from the text color, so it reads as a visible pill at the same weight as the soft hues. The
-same reason keeps `type` values (endpoint/task `type`) as plain `font-data` text, not a
-`badge-neutral` chip. A **healthy** health wears green from one token, `--og-healthy` (ADR-0154):
+`badge-ghost`, a soft grey tinted from the text color. The same reason keeps `type` values
+(endpoint/task `type`) as plain `font-data` text, not a `badge-neutral` chip. A **healthy** health wears green from one token, `--og-healthy` (ADR-0154):
 `badge-healthy` on a pill and `bg-healthy` on a strip at the trouble hues' weight, `text-healthy`
 (muted) on dense views such as the outline and the map. A glyph that stands for one component (an
 outline slot, a map marker's icon) takes its hue from `healthHue`, every health in its own colour,
 so a known healthy health never reads as the grey unknown chip.
+
+Every tinted badge (the soft hues, the grey, the house badges such as `badge-healthy`, and the tag
+pill) takes its fill and border from **one rule** in `app.css`, so badges in one list look like one
+set. A badge only names its color (`--badge-hue`) and, where that color is hard to read as text, a
+darker or lighter `--badge-ink`. Never give a badge its own fill or border: `contrast.test.ts` fails
+it, and also checks that the text is readable and that each box shows about as clearly as the next.
 
 A **severity** wears its level's color, one map for the whole console (`SEVERITY_BADGE` beside
 `SeverityBadge`): gray is the `badge-ghost` neutral chip, blue `badge-info`, green `badge-success`,
@@ -355,7 +359,7 @@ from a high. The chip shows the level's label; whether it takes a component out 
 `outage` flag, never a comparison against a level name.
 
 A held **session** wears `SessionPill` (#1059), on `HealthBadge`'s recipe of glyph, word and hue:
-establishing the incomplete look (a dashed ring: not yet, not broken), up `badge-success`,
+establishing a dashed ring (not yet, not broken), up `badge-success`,
 recovering `badge-info` (the outpost is working on it), down `badge-error`, and rejected
 `badge-warning` with a refusal glyph, because it is the one state that waits on an operator and must
 not read as down. Beside it sits its age, and a state whose endpoint has delivered nothing for the
@@ -418,7 +422,7 @@ values. The rules for each are under [Rows with actions](#rows-with-actions); th
 | `Menu` | `components/ui/Menu.tsx` | a row's **⋯** actions, grouped under eyebrow headings, with a detail swapped into the same panel (Back); the one wrapper over Kobalte's dropdown |
 | `TelemetryTrend` | `components/TelemetryTrend.tsx` | the Trend cell: a sparkline, a state strip, an envelope or a share over time in one 16px box, all on one shared cursor with a readout tooltip |
 | `lib/state_palette` | `lib/state_palette.ts` | a property value's colour: its position in the catalog's declared values (blue, copper, berry, then the same hues at a quieter step), a steady value grey in the list, the same colour in the drawer and the Timeline's Properties lane. No green, amber or red |
-| `DrawerPlot` | `components/DrawerPlot.tsx` | the one chart of the value drawer: lines, a strip or swimlanes on a time axis (and a nice-step value axis for a metric), with a cursor that snaps to samples and named edges |
+| `DrawerPlot` | `components/DrawerPlot.tsx` | the one chart of the value drawer: lines, a strip or swimlanes on a time axis (and a nice-step value axis for a metric), with a cursor that snaps to samples and named transitions |
 | `ValueDrawer` | `components/ValueDrawer.tsx` | a value's chart, its instances and its paged history over its own range, addressed in the page's URL (`?value=`) and opened by a row click or the menu's **History** |
 
 ### Interactive primitives are wrappers over Kobalte

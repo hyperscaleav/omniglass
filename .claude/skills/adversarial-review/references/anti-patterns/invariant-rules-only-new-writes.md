@@ -17,3 +17,10 @@
   changes. A binding's override criteria were compiled against the rule's key at bind time only; a
   later edit to the rule's key left an override that no longer compiles holding its component silently.
   Re-check every dependent row in the transaction that changes what it depends on.
+- **Also (#3656):** a system's slot override refused a quorum above the slot's capacity, but only
+  when the override was written. Lowering the capacity on the declaration later was accepted, so a
+  system kept a quorum it could never reach: its `system-incomplete` Warning stayed open for good and
+  `component-outage` fired on the first failure. Fixed by refusing, in the declaration's transaction, a capacity below any
+  system's quorum override (`quorumOverridesFit`, internal/storage/slot_overrides.go), listing the
+  systems as `CapacityShortfall` does (#1216), and by reading capacity `for share` in the override
+  write so the two serialize.
