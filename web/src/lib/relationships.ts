@@ -147,20 +147,41 @@ export function rowMark(row: PanelRow): { text: string; tip: string } | undefine
 
 export const otherLabel = (row: PanelRow) => entityLabel({ label: row.other.label, name: row.other.name });
 
+// The lists the panel draws its rows in, in order: what this page relies on
+// (always a component, so it needs no heading), then the systems and the
+// components it is the upstream of, which a name alone does not tell apart.
+export type RowGroup = "upstream" | "systems" | "components";
+export const ROW_GROUPS: { key: RowGroup; label?: string }[] = [
+  { key: "upstream" },
+  { key: "systems", label: "Systems" },
+  { key: "components", label: "Components" },
+];
+export const rowGroup = (row: PanelRow): RowGroup =>
+  row.side === "downstream" ? "upstream" : row.other.kind === "system" ? "systems" : "components";
+
 const TYPE_ORDER: Record<string, number> = { observation: 0, management: 1 };
 const byText = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
 // panelRows lists what this page relies on first (what powers, connects, hosts,
 // observes or manages it), then what relies on it. Within each, the types the
 // page relies on by come first, by type; a page's own rows (a PDU's outlets, a
-// switch's ports) in the order of the row, and the rest by the other end. Then
-// the other end, the ID and the type, so the two facts about one thing
-// (observed, managed) sit next to each other.
-export function panelRows(rels: Relationship[] | undefined, kind: SubjectKind, subjectId: string, catalog?: Catalog): PanelRow[] {
+// switch's ports) in the order of the row, and the rest by the other end: its
+// label, then where it is (the address, once the system or location is read),
+// so five Conferencing Bars read Huddle 1, Huddle 2 in order. Then the name,
+// the ID and the type, so the two facts about one thing (observed, managed) sit
+// next to each other.
+export function panelRows(
+  rels: Relationship[] | undefined,
+  kind: SubjectKind,
+  subjectId: string,
+  catalog?: Catalog,
+  address?: (row: PanelRow) => string | undefined,
+): PanelRow[] {
   const relied = (row: PanelRow) => relies(catalog?.get(row.rel.type));
   return (rels ?? [])
     .map((r) => panelRow(r, kind, subjectId, catalog))
-    .sort((a, b) => {
+    .map((row) => ({ row, at: address?.(row) ?? "" }))
+    .sort(({ row: a, at: aAt }, { row: b, at: bAt }) => {
       if (a.side !== b.side) return a.side === "downstream" ? -1 : 1;
       if (relied(a) !== relied(b)) return relied(a) ? -1 : 1;
       if (relied(a) && a.rel.type !== b.rel.type) return a.rel.type.localeCompare(b.rel.type);
@@ -168,10 +189,13 @@ export function panelRows(rels: Relationship[] | undefined, kind: SubjectKind, s
       return (
         (ownRows ? byText.compare(a.instance, b.instance) : 0) ||
         byText.compare(otherLabel(a), otherLabel(b)) ||
+        byText.compare(aAt, bAt) ||
+        byText.compare(a.other.name, b.other.name) ||
         byText.compare(a.instance, b.instance) ||
         (TYPE_ORDER[a.rel.type] ?? 9) - (TYPE_ORDER[b.rel.type] ?? 9)
       );
-    });
+    })
+    .map(({ row }) => row);
 }
 
 const capital = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);

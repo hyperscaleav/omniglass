@@ -36,7 +36,9 @@ import {
   relationshipTypesQuery,
   relies,
   rowDetails,
+  rowGroup,
   rowMark,
+  ROW_GROUPS,
   sentence,
   subjectRelationshipsQuery,
   upstreamChoices,
@@ -79,12 +81,15 @@ import {
 //                  Managed by UCC Platform
 //   on a platform: Observes Codec
 //
-// The rows sit in two groups, Upstream (what this page relies on) and
-// Downstream (what relies on it), and a group with no rows takes no space.
 // Two facts about one record (observed and managed) are two rows, side by side,
 // each with its own time and its own End. A sentence that joins them ("Observed
 // and managed by") would have to give up either the exact words a reader looks
 // for or the one control that ends one fact and not the other.
+//
+// What this page relies on comes first, with no heading: that end is always a
+// component. What it observes, manages, powers, connects, hosts or feeds is a
+// system or a component, and a name alone does not say which, so each has its
+// own heading and count.
 //
 // A row says what its upstream last reported for the row it is on, when that is
 // off ("port ge2 down", "outlet 3 off"), which is what explains the component
@@ -97,8 +102,9 @@ import {
 // port), each with the table entries behind it, to approve or reject. A service
 // also lists here its records with no relationship, under Unmatched, and can
 // relate one in place. A service can hold hundreds of records and a switch
-// dozens of ports, so each list shows the first rows and a button for more, and
-// a filter appears once there are enough rows to need one.
+// dozens of ports, so each list shows the first rows and a button of its own
+// for more (many systems never push the components out of sight), and one
+// filter for them all appears once there are enough rows to need it.
 //
 // A relationship whose other end the caller cannot read is counted, never
 // named (the server already leaves it out). Making or ending one writes onto
@@ -113,11 +119,17 @@ import {
 // open picker and its focus survive the next poll.
 
 const PAGE = 25;
+// How many lines each heading starts with.
+const GROUP_PAGE = 10;
 const FILTER_FROM = 12;
 // A record can carry a dozen keys; the row names the first few and the tip the rest.
 const KEYS_SHOWN = 4;
 
 const stableKeys = { equals: (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]) };
+
+// What a button for more says: how many it shows, and of how many when that is
+// not all of them.
+const moreWords = (left: number) => (left > PAGE ? `Show ${PAGE} more of ${left}` : `Show ${left} more`);
 
 const capital = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 
@@ -196,24 +208,35 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
 
   // The filter and how many rows of each list show.
   const [filter, setFilter] = createSignal("");
-  const [rowLimit, setRowLimit] = createSignal(PAGE);
   const [unmatchedLimit, setUnmatchedLimit] = createSignal(PAGE);
   const filterShown = () => rows().length + unmatched().length > FILTER_FROM;
   const text = () => filter().trim().toLowerCase();
   const details = createMemo(() => rowDetails(rows(), addressOf));
-  const keptRows = createMemo(() => rows().filter((r) => matches(r, filter(), addressOf(r))));
+  // The rows again, in the order of the addresses the lists above gave.
+  const ordered = createMemo(() => panelRows(rawRows(), props.kind, props.id, catalog(), addressOf));
+  const keptRows = createMemo(() => ordered().filter((r) => matches(r, filter(), addressOf(r))));
   const keptUnmatched = createMemo(() => unmatched().filter((u) => !text() || u.value.toLowerCase().includes(text()) || u.key.toLowerCase().includes(text())));
+  const groups = ROW_GROUPS.map((g) => {
+    const [limit, setLimit] = createSignal(GROUP_PAGE);
+    const kept = createMemo(() => keptRows().filter((r) => rowGroup(r) === g.key));
+    return {
+      key: g.key,
+      label: g.label,
+      kept,
+      // A component both observed and managed is two lines and one component.
+      ends: () => new Set(kept().map((r) => r.other.id)).size,
+      shown: createMemo(() => kept().slice(0, limit()).map((r) => r.rel.id), stableKeys),
+      left: () => kept().length - limit(),
+      more: () => setLimit(limit() + PAGE),
+      reset: () => setLimit(GROUP_PAGE),
+    };
+  });
   const rowById = createMemo(() => new Map(rows().map((r) => [r.rel.id, r])));
-  // Each group's rows that show: the first of the ordered list, split by which
-  // end this page is. A page is the downstream of what it relies on.
-  const shownOf = (side: PanelRow["side"]) => createMemo(() => keptRows().slice(0, rowLimit()).filter((r) => r.side === side).map((r) => r.rel.id), stableKeys);
-  const shownUp = shownOf("downstream");
-  const shownDown = shownOf("upstream");
   const shownUnmatched = createMemo(() => keptUnmatched().slice(0, unmatchedLimit()).map((u) => recordRowKey(u.key, u.value)), stableKeys);
   const unmatchedByKey = createMemo(() => new Map(unmatched().map((u) => [recordRowKey(u.key, u.value), u])));
   const typing = (v: string) => {
     setFilter(v);
-    setRowLimit(PAGE);
+    groups.forEach((g) => g.reset());
     setUnmatchedLimit(PAGE);
   };
 
@@ -595,54 +618,48 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
           <p class="mt-2 text-muted">Nothing is related to it yet.</p>
         </Show>
 
-        <Show when={shownUp().length > 0}>
-          <div class="mt-3 flex flex-col gap-1.5">
-            <Eyebrow label="Upstream" hint="What this relies on. If one of these stops, a power, connection or host relationship holds this component and explains why it stopped answering, and a signal relationship explains why it has no signal. Its other alarms stand alone." />
-            <ul data-testid="relationships-upstream" class="flex flex-col gap-1.5">
-              <For each={shownUp()}>{(id) => <RowLine id={id} />}</For>
-            </ul>
-            <Show when={further().length > 0}>
-              <p data-testid="relationship-held-through" class="text-xs text-base-content/70">
-                Held through{" "}
-                <For each={further()}>
-                  {(h, i) => (
-                    <>
-                      {i() > 0 ? ", " : ""}
-                      <Show when={h.id} fallback={<>a component you cannot open</>}>
-                        <a href={withBase(`/components/${h.id}`)} class="underline">{entityLabel(componentById().get(h.id) ?? { name: h.name })}</a>
-                      </Show>
-                    </>
-                  )}
-                </For>
-                , further up the chain.
-              </p>
-            </Show>
-          </div>
-        </Show>
-        <Show when={shownDown().length > 0}>
-          <div class="mt-3 flex flex-col gap-1.5">
-            <Eyebrow label="Downstream" hint="What relies on this. If this one stops, it holds those that rely on it by power, connection or host and explains why they stopped answering, and explains why those on a signal have none. Their other alarms stand alone." />
-            <ul data-testid="relationships-downstream" class="flex flex-col gap-1.5">
-              <For each={shownDown()}>{(id) => <RowLine id={id} />}</For>
-            </ul>
-          </div>
-        </Show>
-        <Show when={keptRows().length > rowLimit() || (filter().trim() && keptRows().length === 0 && rows().length > 0) || hidden() > 0}>
-          <ul class="mt-1.5 flex flex-col gap-1.5">
-            <Show when={keptRows().length > rowLimit()}>
-              <li>
-                <Button size="xs" onClick={() => setRowLimit(rowLimit() + PAGE)}>
-                  Show {Math.min(PAGE, keptRows().length - rowLimit())} more of {keptRows().length - rowLimit()}
-                </Button>
-              </li>
-            </Show>
+        <Show when={rows().length + hidden() > 0}>
+          <div class="mt-3 flex flex-col gap-4">
+            {groups.map((g) => (
+              <Show when={g.kept().length > 0}>
+                <div class="flex flex-col gap-1.5">
+                  <Show when={g.label}>{(label) => <Eyebrow label={`${label()} (${g.ends()})`} />}</Show>
+                  <ul class="flex flex-col gap-1.5" aria-label={g.label ?? "Relies on"} data-testid={`relationships-${g.key}`}>
+                    <For each={g.shown()}>{(id) => <RowLine id={id} />}</For>
+                  </ul>
+                  <Show when={!g.label && further().length > 0}>
+                    <p data-testid="relationship-held-through" class="text-xs text-base-content/70">
+                      Held through{" "}
+                      <For each={further()}>
+                        {(h, i) => (
+                          <>
+                            {i() > 0 ? ", " : ""}
+                            <Show when={h.id} fallback={<>a component you cannot open</>}>
+                              <a href={withBase(`/components/${h.id}`)} class="underline">{entityLabel(componentById().get(h.id) ?? { name: h.name })}</a>
+                            </Show>
+                          </>
+                        )}
+                      </For>
+                      , further up the chain.
+                    </p>
+                  </Show>
+                  <Show when={g.left() > 0}>
+                    <div>
+                      <Button size="xs" onClick={g.more}>
+                        {moreWords(g.left())}
+                      </Button>
+                    </div>
+                  </Show>
+                </div>
+              </Show>
+            ))}
             <Show when={filter().trim() && keptRows().length === 0 && rows().length > 0}>
-              <li class="text-xs text-muted">No relationship matches.</li>
+              <p class="text-xs text-muted">No relationship matches.</p>
             </Show>
             <Show when={hidden() > 0}>
-              <li class="text-xs text-muted">and {hidden()} more you cannot see</li>
+              <p class="text-xs text-muted">and {hidden()} more you cannot see</p>
             </Show>
-          </ul>
+          </div>
         </Show>
         <Show when={actionRefusal()}>
           {(r) => <div role="alert" class="mt-2 rounded-box border border-error/40 bg-error/5 px-3 py-2 text-xs text-error">{r()}</div>}
@@ -817,7 +834,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
             <Show when={keptUnmatched().length > unmatchedLimit()}>
               <div>
                 <Button size="xs" onClick={() => setUnmatchedLimit(unmatchedLimit() + PAGE)}>
-                  Show {Math.min(PAGE, keptUnmatched().length - unmatchedLimit())} more of {keptUnmatched().length - unmatchedLimit()}
+                  {moreWords(keptUnmatched().length - unmatchedLimit())}
                 </Button>
               </div>
             </Show>

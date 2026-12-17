@@ -322,12 +322,15 @@ service not heard** when the service itself is silent, since then nobody can tel
 line says nothing while the service lists it, and **missing** or **not reported yet** when it is not. A relationship whose other end you cannot read is counted ("and 2
 more you cannot see"), never named. A page with none shows no panel.
 
-A service's page lists what it observes and manages the same way, and adds **Unmatched** under
-them: everything it reports on that is not linked yet, with the ID the service uses, how many times it was
-heard, when it was last heard and which values it sent. The ID shows here because it is all Omniglass knows
-about the thing. A service can report on hundreds of things, so each list
-shows the first 25 and a **Show more** button. Once there are more than a dozen rows, a filter appears
-that looks in each ID, name and label, and in the location or system beside the name.
+A service's page lists what it observes and manages under two headings, **Systems** and **Components**, each
+with how many there are. A component it both observes and manages counts once. A heading with nothing under
+it does not show. What the page itself relies on, such as **Observed by UCC Platform**, comes first with no
+heading, since that is always a component. Under them comes **Unmatched**: everything it reports on that is
+not linked yet, with the ID the service uses, how many times it was heard, when it was last heard and which
+values it sent. The ID shows here because it is all Omniglass knows about the thing. A service can report on
+hundreds of things, so Systems and Components each start with 10 lines and Unmatched with 25, and each has
+its own **Show more** button. Once there are more than a dozen rows, one filter for all of them appears. It
+looks in each ID, name and label, and in the location or system beside the name.
 
 You can make and end relationships from a service's page, with the same two update permissions the API
 asks for (update on this page and on the other end):

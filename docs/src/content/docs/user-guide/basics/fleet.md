@@ -512,13 +512,14 @@ component nothing observes or manages shows no panel.
 
 Each line is a sentence from this page's side: **Observed by UCC Platform** on a codec,
 **Observes Codec** on the platform, with when the service **last reported** on it. Point at the name to
-see the ID the service uses for it, for when you have to find it in the service's own console.
+see the ID the service uses for it, for when you have to find it in the service's own console. On a
+service, **Systems** and **Components** are listed apart, each with how many there are.
 A relationship whose other end you cannot read is counted (**and 2 more you cannot see**), never named.
 **Unmatched**, on a service, lists what it reports on that is not linked to a system or component yet:
 the ID the service uses, how many times it was heard, when it was last heard and which values it sent.
 Those values land nowhere until you relate it (the raw log line of a webhook post is still kept on the
 service). A row leaves the list seven days after it was last heard. A service that reports on hundreds of
-things shows the first 25 of each list and a **Show more** button, and a filter appears to find one by
+things shows the first few of each list and a **Show more** button, and a filter appears to find one by
 its name or ID.
 
 **Relate** on an unmatched row opens a picker in place. Choose the system or component it is
