@@ -491,10 +491,13 @@ func quorumOf(s CatalogStandard, slot string) int {
 	return 1
 }
 
-// alarmEpisodes is how many alarms a second, of the effect a rule reads, take
-// a slot below its quorum (a member in no slot always counts).
+// alarmEpisodes is how many times a second a platform rule opens on the
+// system. A member's alarm of the effect the rule reads holds it while the
+// alarm takes the member's slot below its quorum (a member in no slot always
+// counts). The rule holds one alarm on the system, so an alarm opens it only
+// when no other one holds it; alarms are taken as independent.
 func alarmEpisodes(s CatalogStandard, r CatalogSystemRule) float64 {
-	total := 0.0
+	var perS, open []float64
 	for _, m := range s.Members {
 		if m.Slot != "" && membersIn(s, m.Slot)-1 >= quorumOf(s, m.Slot) {
 			continue
@@ -504,8 +507,18 @@ func alarmEpisodes(s CatalogStandard, r CatalogSystemRule) float64 {
 			if !ok || cr.Effect != r.Alarm || !fires(cr, ser.Fault) || ser.Fault.DurationS < r.FireSustainS {
 				continue
 			}
-			total += ser.Fault.PerS
+			perS = append(perS, ser.Fault.PerS)
+			open = append(open, math.Min(1, ser.Fault.PerS*(ser.Fault.DurationS-cr.FireSustainS+cr.ClearSustainS)))
 		}
+	}
+	total := 0.0
+	for i, rate := range perS {
+		for j, share := range open {
+			if j != i {
+				rate *= 1 - share
+			}
+		}
+		total += rate
 	}
 	return total
 }
