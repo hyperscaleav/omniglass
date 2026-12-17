@@ -808,8 +808,9 @@ func TestQueryCostOfLandingAPDUThatDisplaysRead(t *testing.T) {
 	})
 }
 
-// The event pass after that landing evaluates each display it marked, in
-// batches: its statements grow with the batches, not with the displays.
+// The event pass after that landing evaluates each display it marked, in one
+// batch as large as a pass takes (2,000 marks), so what it runs is once per
+// pass, whatever the pass holds. A smaller batch only runs it more times.
 func TestQueryCostOfEvaluatingTheDisplaysAPDUWoke(t *testing.T) {
 	t.Parallel()
 	querycost.Check(t, querycost.Path{
@@ -823,10 +824,11 @@ func TestQueryCostOfEvaluatingTheDisplaysAPDUWoke(t *testing.T) {
 			db.Exec(t, `analyze`)
 			gw := db.Gateway(t)
 			gw.EventKicks() // the pass runs when asked, not inside the landing
+			pass := storage.NewPipeline(gw, storage.PipelineOptions{BatchSize: items})
 			return func() error {
-				// A tick evaluates one batch; the pass is done when no mark is left.
+				// A backlog larger than a pass drains over passes.
 				for range 50 {
-					if err := gw.EventTick(context.Background()); err != nil {
+					if err := pass.EventTick(context.Background()); err != nil {
 						return err
 					}
 					var left int
@@ -837,7 +839,7 @@ func TestQueryCostOfEvaluatingTheDisplaysAPDUWoke(t *testing.T) {
 						return nil
 					}
 				}
-				return errors.New("marks still left after 50 ticks")
+				return errors.New("marks still left after 50 passes")
 			}
 		},
 		Verify: func(t testing.TB, db *querycost.DB, items int) {
