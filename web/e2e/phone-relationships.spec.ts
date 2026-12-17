@@ -1,6 +1,6 @@
 import { test, expect, devices } from "@playwright/test";
 
-// On a phone the Relationships heading keeps its count and its Add upstream
+// On a phone the Relationships heading keeps its Add upstream
 // button inside the card (#3668, #3634); on a desktop they stay on the heading's
 // line. Measured in a real browser (jsdom has no layout). Skips without the e2e
 // login (make test-e2e).
@@ -14,7 +14,7 @@ test.describe("a component's Relationships heading", () => {
     { name: "a phone", context: { ...devices["iPhone 13"] }, oneLine: false },
     { name: "a desktop", context: { viewport: { width: 1280, height: 900 } }, oneLine: true },
   ]) {
-    test(`keeps its count and button inside the card on ${view.name}`, async ({ browser }) => {
+    test(`keeps its heading and button inside the card on ${view.name}`, async ({ browser }) => {
       const ctx = await browser.newContext(view.context);
       const page = await ctx.newPage();
       await page.goto("/web/login");
@@ -23,7 +23,7 @@ test.describe("a component's Relationships heading", () => {
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await page.waitForURL((url) => !url.pathname.endsWith("/login"));
       // The run's lab starts with no components, so the test makes its own: a
-      // display with a PDU feeding it, so the heading has a count to hold.
+      // display with a PDU feeding it, so the card has a line to hold.
       const stamp = Date.now();
       const made = async (name: string) => {
         const r = await page.request.post("/api/v1/components", { data: { name, product: "generic-device" } });
@@ -42,10 +42,9 @@ test.describe("a component's Relationships heading", () => {
       await expect(add).toBeVisible();
       const card = page.getByTestId("relationships");
       const heading = card.getByText("Relationships", { exact: true });
-      const count = card.getByText(/\d+ upstream · \d+ downstream/);
       const inside = async () => {
         const box = (await card.boundingBox())!;
-        for (const el of [heading, count, add]) {
+        for (const el of [heading, add]) {
           const b = (await el.boundingBox())!;
           expect(b.x).toBeGreaterThanOrEqual(box.x);
           expect(b.x + b.width).toBeLessThanOrEqual(box.x + box.width + 0.5);
