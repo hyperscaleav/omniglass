@@ -136,8 +136,9 @@ func previewUnjudgeable(j *rules.Judge) bool { return j.ReadsWindow() || j.Reads
 // previewJudges compiles each pair of criteria a preview meets once, and
 // reads each component's bindings of the rule once.
 type previewJudges struct {
-	lane     rules.Lane
-	dataType string
+	rule EventRule
+	// keys are the keys any of them reads through a relationship.
+	keys     upstreamKeys
 	base     *rules.Judge
 	fire     rules.Criteria
 	clear    *rules.Criteria
@@ -145,7 +146,7 @@ type previewJudges struct {
 	bound    map[string][]bindingRow
 }
 
-func (pj *previewJudges) of(fire rules.Criteria, clear *rules.Criteria) (*rules.Judge, error) {
+func (pj *previewJudges) of(ctx context.Context, q querier, fire rules.Criteria, clear *rules.Criteria) (*rules.Judge, error) {
 	key, _ := json.Marshal([]any{fire, clear})
 	if string(key) == mustJSON([]any{pj.fire, pj.clear}) {
 		return pj.base, nil
@@ -153,10 +154,11 @@ func (pj *previewJudges) of(fire rules.Criteria, clear *rules.Criteria) (*rules.
 	if j, ok := pj.compiled[string(key)]; ok {
 		return j, nil
 	}
-	j, err := rules.Compile(pj.lane, pj.dataType, fire, clear)
+	j, keys, err := compileEventRule(ctx, q, pj.rule, fire, clear)
 	if err != nil {
 		return nil, err
 	}
+	pj.keys = pj.keys.with(keys)
 	if pj.compiled == nil {
 		pj.compiled = map[string]*rules.Judge{}
 	}
@@ -211,7 +213,9 @@ type previewSample struct {
 // out of force is a fire transition, a clear in force a clear transition; the series in
 // force at the end are in force now. The criteria compile once and every
 // sample runs under the criteria budget (a sample it cannot judge holds).
-// The window reads stop, a whole series at a time, at the row cap.
+// The window reads stop, a whole series at a time, at the row cap. Criteria that
+// read a value through a relationship follow that value's history too
+// (upstream_preview.go).
 func (p *PG) PreviewEventRule(ctx context.Context, spec RulePreviewSpec, visible scope.Set) (*RulePreview, error) {
 	tx, err := p.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
@@ -223,7 +227,7 @@ func (p *PG) PreviewEventRule(ctx context.Context, spec RulePreviewSpec, visible
 	if err := resolveRuleLane(ctx, tx, &r); err != nil {
 		return nil, err
 	}
-	judge, err := rules.Compile(r.SampleLane, r.dataType, spec.Fire, spec.Clear)
+	judge, keys, err := compileEventRule(ctx, tx, r, spec.Fire, spec.Clear)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrEventRuleInvalid, err)
 	}
@@ -237,10 +241,9 @@ func (p *PG) PreviewEventRule(ctx context.Context, spec RulePreviewSpec, visible
 	if err != nil {
 		return nil, err
 	}
-	_, typeTable, _ := laneTables(r.SampleLane)
-	var typeID string
-	if err := tx.QueryRow(ctx, `select t.id::text from `+catalogRows(typeTable, "")+` t where t.name = $1`, r.SampleKey).Scan(&typeID); err != nil {
-		return nil, fmt.Errorf("storage: rule preview key: %w", err)
+	typeID, err := previewTypeID(ctx, tx, r.SampleLane, r.SampleKey)
+	if err != nil {
+		return nil, err
 	}
 	until, err := dbNow(ctx, tx)
 	if err != nil {
@@ -292,10 +295,11 @@ func (p *PG) PreviewEventRule(ctx context.Context, spec RulePreviewSpec, visible
 	// criteria in force read window or age. Criteria reading variables
 	// evaluate each component by its own (#3255), and only a component the
 	// caller may read them on: the outcome would read their values back.
-	judges := previewJudges{lane: r.SampleLane, dataType: r.dataType, base: judge, fire: spec.Fire, clear: spec.Clear}
+	judges := previewJudges{rule: r, keys: keys, base: judge, fire: spec.Fire, clear: spec.Clear}
 	judgeOf := map[series]*rules.Judge{}
 	vars := map[string]map[string]float64{}
 	var covered map[string]bool
+	var ends upstreamEnds
 	var all []series
 	for _, k := range found {
 		if spec.Transport != "" && !slices.Contains(byID[k.component].transportEndpoints, k.instance) {
@@ -323,7 +327,7 @@ func (p *PG) PreviewEventRule(ctx context.Context, spec RulePreviewSpec, visible
 			if spec.ClearGiven {
 				clear = spec.Clear
 			}
-			if j, err = judges.of(fire, clear); err != nil || previewUnjudgeable(j) {
+			if j, err = judges.of(ctx, tx, fire, clear); err != nil || previewUnjudgeable(j) {
 				continue
 			}
 		}
@@ -345,6 +349,16 @@ func (p *PG) PreviewEventRule(ctx context.Context, spec RulePreviewSpec, visible
 				if vars[k.component], err = ownerVariables(ctx, tx, k.component, ""); err != nil {
 					return nil, err
 				}
+			}
+		}
+		if reads := j.UpstreamReads(); len(reads) > 0 {
+			if ends == nil {
+				if ends, err = previewUpstreamEnds(ctx, tx, candIDs, visible); err != nil {
+					return nil, err
+				}
+			}
+			if ends.hides(k.component, reads) {
+				continue
 			}
 		}
 		judgeOf[k] = j
@@ -383,6 +397,7 @@ func (p *PG) PreviewEventRule(ctx context.Context, spec RulePreviewSpec, visible
 		pending[k.component]++
 	}
 
+	typeIDs := map[string]string{}
 	read := 0
 	for _, k := range all {
 		if ownerAt[k.component] >= rulePreviewOwnerCap {
@@ -390,34 +405,50 @@ func (p *PG) PreviewEventRule(ctx context.Context, spec RulePreviewSpec, visible
 			break
 		}
 		c := byID[k.component]
-		sample := func(v any) rules.Sample {
-			return rules.Sample{Value: v, Key: r.SampleKey, Instance: k.instance, Component: rules.Component{Name: c.name, Type: c.typeName, RelationshipInstances: instances[c.id]},
-				Variables: vars[c.id]}
-		}
 		j := judgeOf[k]
-		decide := func(v any) rules.Action {
-			a, err := j.Decide(sample(v))
+		decide := func(s previewStep) rules.Action {
+			a, err := j.Decide(rules.Sample{Value: s.value, Key: r.SampleKey, Instance: k.instance,
+				Component: rules.Component{Name: c.name, Type: c.typeName, RelationshipInstances: instances[c.id]},
+				Variables: vars[c.id], Upstream: s.upstream})
 			if err != nil {
 				return rules.Hold
 			}
 			return a
 		}
-		window, err := previewProbe(ctx, tx, previewWindowSQL(r.SampleLane, days), k.component, typeID, k.instance, since, rulePreviewRowCap-read+1)
+		own, n, more, err := previewSeries(ctx, tx, r.SampleLane, days, k.component, typeID, k.instance, since, rulePreviewRowCap-read, j.ReadsUpstream(), false)
 		if err != nil {
 			return nil, err
 		}
-		if read+len(window) > rulePreviewRowCap {
+		// What the rule reads through relationships has samples of its own to
+		// follow, which count toward the cap with the series'.
+		ups := map[rules.UpstreamKey][]previewSample{}
+		for _, u := range j.UpstreamReads() {
+			end, ok := ends[k.component][u.Type]
+			if !ok || more {
+				continue
+			}
+			lane := judges.keys[u.Key].lane
+			if typeIDs[u.Key] == "" {
+				if typeIDs[u.Key], err = previewTypeID(ctx, tx, lane, u.Key); err != nil {
+					return nil, err
+				}
+			}
+			var m int
+			if ups[u], m, more, err = previewSeries(ctx, tx, lane, days, end.component, typeIDs[u.Key], end.instance, since, rulePreviewRowCap-read-n, true, true); err != nil {
+				return nil, err
+			}
+			n += m
+		}
+		if more {
 			out.Truncated = true
 			break
 		}
-		read += len(window)
-		seeds, err := previewProbe(ctx, tx, previewSeedSQL(r.SampleLane, days), k.component, typeID, k.instance, since, since.Add(-RulePreviewSeedLookback), RulePreviewSeedProbe)
-		if err != nil {
-			return nil, err
-		}
+		read += n
+		steps := previewSteps(own, ups, ends.related(k.component))
+		begins, _ := slices.BinarySearchFunc(steps, since, func(s previewStep, at time.Time) int { return s.ts.Compare(at) })
 		known, inForce := false, false
-		for _, s := range seeds { // newest first
-			switch decide(s.value) {
+		for _, s := range slices.Backward(steps[:begins]) {
+			switch decide(s) {
 			case rules.Fire:
 				known, inForce = true, true
 			case rules.Clear:
@@ -431,8 +462,8 @@ func (p *PG) PreviewEventRule(ctx context.Context, spec RulePreviewSpec, visible
 			out.StateUnknown = append(out.StateUnknown, RulePreviewSeries{ComponentID: k.component, ComponentName: c.name, Instance: k.instance})
 		}
 		var firedAt *time.Time
-		for _, s := range judgedInArrival(window) {
-			a := decide(s.value)
+		for _, s := range steps[begins:] {
+			a := decide(s)
 			switch {
 			case a == rules.Hold:
 				continue
@@ -462,6 +493,16 @@ func (p *PG) PreviewEventRule(ctx context.Context, spec RulePreviewSpec, visible
 		out.Owners = out.Owners[:rulePreviewOwnerCap]
 	}
 	return out, nil
+}
+
+// previewTypeID is the catalog id of a key on a lane.
+func previewTypeID(ctx context.Context, q querier, lane rules.Lane, key string) (string, error) {
+	_, typeTable, _ := laneTables(lane)
+	var id string
+	if err := q.QueryRow(ctx, `select t.id::text from `+catalogRows(typeTable, "")+` t where t.name = $1`, key).Scan(&id); err != nil {
+		return "", fmt.Errorf("storage: rule preview key: %w", err)
+	}
+	return id, nil
 }
 
 // judgedInArrival is the window samples the ingest would have judged, in the
@@ -625,7 +666,11 @@ func previewInstancesSQL(lane rules.Lane, _ string) string {
 // the lookback's start, $6 the probe's bound): an index probe. days is the
 // metric lane's days (metricLane): the metric lane reads through the series
 // read (ADR-1530), so a folded day seeds as its raw rows did.
-func previewSeedSQL(lane rules.Lane, days string) string {
+func previewSeedSQL(lane rules.Lane, days string) string { return previewSeedWhereSQL(lane, days, "") }
+
+// previewSeedWhereSQL is previewSeedSQL over the property lane's samples that
+// also meet where, an SQL condition on s ("" for all).
+func previewSeedWhereSQL(lane rules.Lane, days, where string) string {
 	if lane == rules.LaneMetric {
 		return `select r.ord, r.ts, r.value, r.folded from metric_series s
 		cross join lateral (` + metricReadSQL("s.id", "$5", "$4", days) + `) r
@@ -635,14 +680,20 @@ func previewSeedSQL(lane rules.Lane, days string) string {
 	}
 	table, typeTable, value := laneTables(lane)
 	return fmt.Sprintf(`select s.id, s.ts, %[3]s, false from %[1]s s
-		where s.component_id = $1::uuid and s.%[2]s_id = $2::uuid and s.instance = $3 and s.ts < $4 and s.ts >= $5
-		order by s.ts desc limit $6`, table, typeTable, value)
+		where s.component_id = $1::uuid and s.%[2]s_id = $2::uuid and s.instance = $3 and s.ts < $4 and s.ts >= $5%[4]s
+		order by s.ts desc limit $6`, table, typeTable, value, andWhere(where))
 }
 
 // previewWindowSQL reads a series' samples in the window ($1 component, $2
 // type id, $3 instance, $4 since, $5 the bound): an index probe. days is the
 // metric lane's days, as previewSeedSQL takes it.
 func previewWindowSQL(lane rules.Lane, days string) string {
+	return previewWindowWhereSQL(lane, days, "")
+}
+
+// previewWindowWhereSQL is previewWindowSQL as previewSeedWhereSQL is
+// previewSeedSQL.
+func previewWindowWhereSQL(lane rules.Lane, days, where string) string {
 	if lane == rules.LaneMetric {
 		return `select r.ord, r.ts, r.value, r.folded from metric_series s
 		cross join lateral (` + metricReadSQL("s.id", "$4", "'infinity'::timestamptz", days) + `) r
@@ -652,8 +703,15 @@ func previewWindowSQL(lane rules.Lane, days string) string {
 	}
 	table, typeTable, value := laneTables(lane)
 	return fmt.Sprintf(`select s.id, s.ts, %[3]s, false from %[1]s s
-		where s.component_id = $1::uuid and s.%[2]s_id = $2::uuid and s.instance = $3 and s.ts >= $4
-		order by s.ts desc limit $5`, table, typeTable, value)
+		where s.component_id = $1::uuid and s.%[2]s_id = $2::uuid and s.instance = $3 and s.ts >= $4%[4]s
+		order by s.ts desc limit $5`, table, typeTable, value, andWhere(where))
+}
+
+func andWhere(where string) string {
+	if where == "" {
+		return ""
+	}
+	return " and " + where
 }
 
 // previewProbe runs one per-series probe.

@@ -186,20 +186,15 @@ func (p *PG) upstreamLanes(r EventRule) []upstreamLane {
 // upstreamValueSQL is the newest value, as text with its time, of the key k
 // (its name and lane) on the component l.upstream at l.instance: the newest of
 // its live observers, observed or calculated. A value an operator declared or
-// a command intended is not a reading. at bounds it ("" for now): only samples
-// before that SQL expression count.
-func upstreamValueSQL(days, at string) string {
+// a command intended is not a reading.
+func upstreamValueSQL(days string) string {
 	transports, native := textArrayLiteral(transportNames()), textArrayLiteral(nativeKeys())
 	live := func(s string) string {
 		return `(` + s + `.provenance = 'calculated' or k.key = any(` + native + `) or ` +
 			observerLiveSQL(s+".instance", s+".source", s+".observed_by_id", "'component'", "l.upstream", transports, "k.key", native) + `)`
 	}
-	newest, before := metricNewestSQL("s.id", days), ""
-	if at != "" {
-		newest, before = metricAsOfSQL("s.id", at, days), " and s.ts < "+at
-	}
 	return `select v.value, v.ts from (
-			(select n.value::text as value, n.ts from metric_series s cross join lateral (` + newest + `) n
+			(select n.value::text as value, n.ts from metric_series s cross join lateral (` + metricNewestSQL("s.id", days) + `) n
 				where k.lane = 'metric' and s.owner_kind = 'component' and s.owner_id = l.upstream and s.instance = l.instance
 					and s.metric_type_id = (select t.id from metric_type_in_effect() t where t.name = k.key)
 					and s.provenance in ('observed', 'calculated') and ` + live("s") + `
@@ -208,7 +203,7 @@ func upstreamValueSQL(days, at string) string {
 			(select s.value #>> '{}', s.ts from property s
 				where k.lane = 'property' and s.component_id = l.upstream and s.instance = l.instance
 					and s.property_type_id = (select t.id from property_type_in_effect() t where t.name = k.key)
-					and s.provenance in ('observed', 'calculated') and ` + live("s") + before + `
+					and s.provenance in ('observed', 'calculated') and ` + live("s") + `
 				order by s.ts desc, s.id desc limit 1)) v`
 }
 
@@ -240,7 +235,7 @@ func (p *PG) readUpstream(ctx context.Context, q querier, comps []string, keys [
 	rows, err := q.Query(ctx, `select l.downstream::text, l.type, coalesce(k.key, ''), v.value
 		from (`+onlyUpstreamSQL()+`) l
 		left join unnest($2::text[], $3::text[], $4::text[]) as k(type, key, lane) on k.type = l.type
-		left join lateral (`+upstreamValueSQL(days, "")+`) v on true`, comps, types, names, lanes)
+		left join lateral (`+upstreamValueSQL(days)+`) v on true`, comps, types, names, lanes)
 	if err != nil {
 		return nil, fmt.Errorf("storage: values read through relationships: %w", err)
 	}
