@@ -214,8 +214,8 @@ var relationshipReads = map[string]relationshipSQL{
 	case when r.downstream_system_id is not null then 'system' else 'component' end,
 	coalesce(r.downstream_component_id, r.downstream_system_id)::text, coalesce(ds.name, dc.name) as down_name, coalesce(ds.label, dc.label, ''), r.downstream_instance,
 	pt.name as key_name, r.value, r.by, r.created_at, r.ended_at, l.last_reported_at, l.missing_since,
-	` + heardPresenceSQL(`case when r.ended_at is not null then '`+presenceEnded+`' when l.last_reported_at is null then '`+presenceNeverReported+`'
-		when l.missing_since is not null then '`+presenceMissing+`' else '`+presenceLive+`' end`, "r.upstream_component_id"),
+	case when r.ended_at is not null then '` + presenceEnded + `' when l.last_reported_at is null then '` + presenceNeverReported + `'
+		when l.missing_since is not null then '` + presenceMissing + `' else '` + presenceLive + `' end`,
 		from: ` from observation_relationship r
 	join component uc on uc.id = r.upstream_component_id
 	left join component dc on dc.id = r.downstream_component_id
@@ -227,7 +227,7 @@ var relationshipReads = map[string]relationshipSQL{
 		cols: `r.id::text as rel_id, 'management' as rel_type, 'component', r.upstream_component_id::text, uc.name as up_name, coalesce(uc.label, ''), r.upstream_instance as up_instance,
 	'component', r.downstream_component_id::text, dc.name as down_name, coalesce(dc.label, ''), r.downstream_instance,
 	coalesce(pt.name, '') as key_name, coalesce(r.value, ''), r.by, r.created_at, r.ended_at, null::timestamptz, null::timestamptz,
-	` + heardPresenceSQL(`case when r.ended_at is not null then '`+presenceEnded+`' else `+managedPresenceSQL("r.upstream_component_id", "r.key_id", "r.upstream_instance")+` end`, "r.upstream_component_id"),
+	case when r.ended_at is not null then '` + presenceEnded + `' else '` + presenceUnknown + `' end`,
 		from: ` from management_relationship r
 	join component uc on uc.id = r.upstream_component_id
 	join component dc on dc.id = r.downstream_component_id
@@ -235,18 +235,116 @@ var relationshipReads = map[string]relationshipSQL{
 	},
 }
 
-// heardPresenceSQL is a presence expression read as unknown when it says live
-// or missing and the service component (an SQL expression) is not heard: the
-// outage is the service's, so what it lists cannot be told.
-func heardPresenceSQL(presence, service string) string {
-	return `(select case when p in ('` + presenceLive + `', '` + presenceMissing + `') and ` + serviceUnheardSQL(service) + ` then '` + presenceUnknown + `' else p end
-		from (select ` + presence + ` as p) x)`
+// readManagedPresence fills the presence of each live management relationship:
+// that of the record it is on, as the observation relationships on the same
+// record and the upstream's table rows say (managedPresenceSQL says how). It
+// reads them all in one statement, joined, and not one lookup for each
+// relationship.
+func readManagedPresence(ctx context.Context, q querier, rels []*Relationship) error {
+	var at []int
+	var up, key, inst []string
+	for i, r := range rels {
+		if r.Type == relationship.TypeManagement && r.EndedAt == nil {
+			at = append(at, i)
+			up, key, inst = append(up, r.UpstreamID), append(key, r.Key), append(inst, r.UpstreamInstance)
+		}
+	}
+	if len(at) == 0 {
+		return nil
+	}
+	rows, err := q.Query(ctx, `
+		with m as (
+			select m.n, m.up, t.id as key_id, m.inst
+			from unnest($1::uuid[], $2::text[], $3::text[]) with ordinality as m(up, key, inst, n)
+			left join property_type_in_effect() t on t.name = m.key and m.key <> ''
+		), obs as (
+			select m.n, case
+				when bool_or(ro.ended_at is null and lo.last_reported_at is not null and lo.missing_since is null) then '`+presenceLive+`'
+				when bool_or(ro.ended_at is null and lo.missing_since is not null) then '`+presenceMissing+`'
+				when bool_or(ro.ended_at is null) then '`+presenceNeverReported+`'
+				else '`+presenceEnded+`' end as presence
+			from m join observation_relationship ro on ro.upstream_component_id = m.up and ro.key_id = m.key_id and ro.value = m.inst
+			left join observation_relationship_live lo on lo.relationship_id = ro.id
+			group by m.n
+		), tab as (
+			select m.n, case
+				when bool_or(ti.ended_at is null and ti.missing_since is null) then '`+presenceLive+`'
+				when bool_or(ti.ended_at is null) then '`+presenceMissing+`'
+				else '`+presenceEnded+`' end as presence
+			from m join endpoint eo on eo.component = m.up join table_instance ti on ti.endpoint_id = eo.id and ti.instance = m.inst
+			group by m.n
+		)
+		select m.n, coalesce(obs.presence, tab.presence, '`+presenceUnknown+`')
+		from m left join obs on obs.n = m.n left join tab on tab.n = m.n`, up, key, inst)
+	if err != nil {
+		return fmt.Errorf("storage: the presence of what is managed: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var n int
+		var presence string
+		if err := rows.Scan(&n, &presence); err != nil {
+			return fmt.Errorf("storage: the presence of what is managed: %w", err)
+		}
+		rels[at[n-1]].Presence = presence
+	}
+	return rows.Err()
+}
+
+// readUnheardPresence reads live or missing as unknown on each relationship
+// whose service is not heard: the outage is the service's, so what it lists
+// cannot be told. It asks once for all the services of the list, not once for
+// each relationship.
+func readUnheardPresence(ctx context.Context, q querier, rels []*Relationship) error {
+	var ids []string
+	seen := map[string]bool{}
+	for _, r := range rels {
+		if (r.Presence == presenceLive || r.Presence == presenceMissing) && !seen[r.UpstreamID] {
+			seen[r.UpstreamID] = true
+			ids = append(ids, r.UpstreamID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := q.Query(ctx, `select s.id::text from unnest($1::uuid[]) s(id) where `+serviceUnheardSQL("s.id"), ids)
+	if err != nil {
+		return fmt.Errorf("storage: which services are not heard: %w", err)
+	}
+	defer rows.Close()
+	unheard := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return fmt.Errorf("storage: which services are not heard: %w", err)
+		}
+		unheard[id] = true
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, r := range rels {
+		if unheard[r.UpstreamID] && (r.Presence == presenceLive || r.Presence == presenceMissing) {
+			r.Presence = presenceUnknown
+		}
+	}
+	return nil
 }
 
 // readRelationship reads one relationship of a type by id, live or ended.
 func readRelationship(ctx context.Context, q querier, relType, id string) (*Relationship, error) {
 	rd := relationshipReads[relType]
-	return scanRelationship(q.QueryRow(ctx, `select `+rd.cols+rd.from+` where r.id = $1`, id))
+	r, err := scanRelationship(q.QueryRow(ctx, `select `+rd.cols+rd.from+` where r.id = $1`, id))
+	if err != nil {
+		return nil, err
+	}
+	if err := readManagedPresence(ctx, q, []*Relationship{r}); err != nil {
+		return nil, err
+	}
+	if err := readUnheardPresence(ctx, q, []*Relationship{r}); err != nil {
+		return nil, err
+	}
+	return r, nil
 }
 
 func scanRelationship(row pgx.Row, extra ...any) (*Relationship, error) {
@@ -946,7 +1044,21 @@ func (p *PG) runRelationshipList(ctx context.Context, q relationshipListQuery) (
 		}
 		out.Relationships = append(out.Relationships, *r)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	ptrs := make([]*Relationship, len(out.Relationships))
+	for i := range out.Relationships {
+		ptrs[i] = &out.Relationships[i]
+	}
+	if err := readManagedPresence(ctx, p.pool, ptrs); err != nil {
+		return nil, err
+	}
+	if err := readUnheardPresence(ctx, p.pool, ptrs); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func validBy(by string) bool {
