@@ -419,7 +419,7 @@ func (o Origin) Summary() string {
 		return how + "."
 	}
 	if o.ObservedBy != "" {
-		return how + ", observed by " + o.ObservedBy + ", which reports on this as one of its records."
+		return how + ", observed by " + o.ObservedBy + "."
 	}
 	return how + " over " + o.Endpoint + "."
 }

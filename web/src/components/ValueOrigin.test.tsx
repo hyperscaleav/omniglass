@@ -6,7 +6,7 @@ import type { ValueOriginBody } from "../api/api.gen";
 const fanned: ValueOriginBody = {
   kind: "polled",
   label: "ucc-rooms, poll rooms, observed by Meeting Platform",
-  summary: "Read by ucc-rooms' rooms poll, observed by Meeting Platform, which reports on this as one of its records.",
+  summary: "Read by ucc-rooms' rooms poll, observed by Meeting Platform.",
   driver: "ucc-rooms",
   polls: ["rooms"],
   endpoint: "https",
