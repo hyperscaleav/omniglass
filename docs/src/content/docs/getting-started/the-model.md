@@ -73,8 +73,8 @@ An **action rule** decides when a **notification** about an alarm is sent and to
 instruction sent to a component (power on, select an input), typed by a **command type**, with its
 outcome recorded.
 
-An alarm storm behind one dead switch pages once already: the dependency graph makes every alarm it
-causes downstream a consequence of the switch's outage, grouped under it and never paged on its own.
+An alarm storm behind one dead switch pages once already: the dependency graph groups every alarm the
+switch's outage causes under it, as a caused alarm that is never paged on its own.
 
 ## Seeing it
 
