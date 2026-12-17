@@ -67,8 +67,8 @@ opens the form to attach one.
 
 ### From an alarm
 
-An alarm's row carries **Send command** beside **Acknowledge** and **Snooze**, wherever the alarm is
-listed: the component's Overview, the Alarms page and a system's alarms. It opens the same form with
+Click an alarm, wherever it is listed (the component's Overview, the Alarms page or a system's alarms), and
+its side panel has **Send command** beside **Acknowledge** and **Snooze**. It opens the same form with
 the component already filled in, so a display that went dark is told to turn on from the alarm that
 says so, without leaving it. The button is drawn only for a person with `command:issue`, and only
 where a driver on one of the component's endpoints binds a command. The alarm clears when the

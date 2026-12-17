@@ -11,7 +11,8 @@ import ImpactedBy from "./ImpactedBy";
 import CascadeSource from "./CascadeSource";
 import { placementSource } from "../lib/placement";
 import Eyebrow from "./Eyebrow";
-import AlarmsBox, { componentBoxAlarm } from "./AlarmsBox";
+import AlarmsBox from "./AlarmsBox";
+import { rowOfAlarm } from "../lib/alarm_row";
 import AtAGlance from "./AtAGlance";
 import DetailGate from "./DetailGate";
 import LocationCard from "./LocationCard";
@@ -174,7 +175,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   const pageNow = createClock(CLOCK_TICK_MS);
   const scale = useSeverity();
   const activeAlarms = createMemo(() => splitAlarms(alarmsQ.data?.alarms ?? [], scale().levels).active);
-  const boxAlarms = createMemo(() => (alarmsQ.data ? activeAlarms().map(componentBoxAlarm(component()?.id ?? id())) : undefined));
+  const boxAlarms = createMemo(() => (alarmsQ.data ? activeAlarms().map(rowOfAlarm) : undefined));
   // The Alarms box reads red when any active alarm is at an outage level (the
   // level's declared health effect, #2558), amber when they only degrade, and
   // neutral when every one declares no effect.
@@ -351,11 +352,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                   onRetry={() => void alarmsQ.refetch()}
                   health={inOutage() ? "outage" : affectsHealth() ? "degraded" : undefined}
                   now={pageNow()}
-                  about={(a) => (
-                    <Show when={a().raisedByRule}>
-                      {(rule) => <span class="shrink-0 text-[11px] text-faint">by rule <span class="font-data">{rule()}</span></span>}
-                    </Show>
-                  )}
+                  record={(a) => activeAlarms().find((x) => x.id === a.id)}
                 />
                 {/* At a glance (#3162, #3069): its starred values, below Alarms. */}
                 <AtAGlance

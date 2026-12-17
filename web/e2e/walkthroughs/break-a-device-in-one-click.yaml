@@ -5,27 +5,25 @@
 # the chip there. The component is hq-mr86-1-touch-control-1, the Hubble room's
 # touch panel (a world name, unique across the fleet). The wait for the alarm is real time (the rule holds a down for
 # its 15s fire sustain), and the 60s budget counts it. Powering a display off is
-# the same menu; the lab's seeded rules do not read a display's power yet.
+# the same menu; the lab's seeded rules do not read a display's power yet. The
+# page opens already filtered to the panel, which keeps the story under 60s.
 title: Break a device in one click
-description: Unplug a simulated panel from its row's Break menu, watch the fault chip and the reachability alarm it causes, then clear the fault from the chip.
+description: Unplug a simulated panel, watch the alarm it causes, then clear the fault.
 steps:
-  - goto: /simulation
-    caption: The Simulation page lists every simulated component. Each row has a Break menu.
-  - type: { target: { role: combobox }, text: hq-mr86-1-touch-control-1 }
-    caption: The list filters as you type.
+  - goto: /simulation?chips=%5B%7B%22key%22%3A%22search%22%2C%22op%22%3A%22contains%22%2C%22values%22%3A%5B%22hq-mr86-1-touch-control-1%22%5D%7D%5D
+    caption: Every simulated component has a Break menu.
   - click: { role: button, name: Break hq-mr86-1-touch-control-1, exact: true }
-    caption: The menu is generated from what the panel's profile can do.
+    caption: The menu lists what this panel can do.
   - click: { role: button, name: Unplug }
-    caption: Unplug it. No request typed, nothing to edit.
+    caption: Unplug it.
   - wait: { selector: '[data-testid="sim-row"] [data-testid="sim-fault-chip"]', timeout: 15000 }
-    caption: The row now carries a fault chip, read from the simulator, with how long it has held.
+    caption: The row shows the fault, and for how long.
     poster: true
   - goto: /components/hq-mr86-1-touch-control-1
     caption: The panel's own page shows the same chip beside its health.
-  - wait: { selector: '[data-testid="alarms-box"]', timeout: 50000 }
-    caption: The down held, so the official rule opened an alarm, with the fault chip beside it.
-    hold: 1200
+  - wait: { selector: '[data-testid="alarms-box"] >> text=Reachability lost', timeout: 50000 }
+    caption: It stayed down, so the rule raised an alarm.
   - click: '[data-testid="leaf-header"] [data-testid="sim-fault-clear"] button'
-    caption: Clear the fault from the chip. The panel is plugged back in; the next reading clears the alarm.
+    caption: Clear the fault here.
   - wait: { selector: '[data-testid="leaf-header"]:not(:has([data-testid="sim-fault-chip"]))', timeout: 15000 }
     caption: The chip is gone.

@@ -1,4 +1,3 @@
-import Tooltip from "./ui/Tooltip";
 import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
 
 import { revalidate } from "@solidjs/router";
@@ -24,9 +23,6 @@ import { fleetViewQuery, childrenIndex } from "../lib/fleet";
 import { systemHealthLive, healthOf, hiddenNote } from "../lib/health";
 import { systemSlotsLive } from "../lib/system_slots";
 import { standardsQuery } from "../lib/standards";
-import { ruleLabel, systemRulesQuery } from "../lib/standard_rules";
-import { drawerHref } from "../lib/drawer_address";
-import { catalogAddress } from "../lib/catalog_key";
 import { mapMarkers, parseStandardMap } from "../lib/system_map";
 import SystemMap from "./SystemMap";
 import { createLeaveGuard } from "../lib/leave_guard";
@@ -59,7 +55,7 @@ import { deleteSystem } from "../lib/systems";
 import { deleteLocation, locationsQuery } from "../lib/locations";
 
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
-import { useNavigate, withBase } from "../lib/base";
+import { useNavigate } from "../lib/base";
 
 // The system's detail view (#636, reoriented in #872). Systems are the unit
 // Omniglass monitors; locations are folders and metadata; components are the
@@ -161,47 +157,26 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
   });
 
   const scale = useSeverity();
-  const alarms = createMemo(() => (health.data ? alarmRows(health.data, scale().levels) : []).map((a) => (a.owner === "system" ? { ...a, systemId: id() } : a)));
+  const alarms = createMemo(() => (health.data ? alarmRows(health.data, scale().levels) : []).map((a) => (a.owner === "system" ? { ...a, systemId: id(), component: systemName() ?? "" } : a)));
   // The Alarms box takes its tone from the recorded health (#3645): red in an
   // outage, amber while degraded, neutral when the alarms in it move nothing.
   const recorded = () => healthOf(health.data?.health);
   const bodyOf = createMemo(() => (vm() ? componentCards(vm()!) : undefined));
   const standards = useRead(standardsQuery);
   const standardRow = createMemo(() => (standards.data ?? []).find((x) => x.name === standard()));
-  // The system's own alarms name their rule (#3211, #3253): its label among
-  // the rules bound to the system, else its name.
   const systemName = () => systemsList.data?.find((s) => s.id === id())?.name;
-  const standardRules = useRead(systemRulesQuery, () => !!systemName() && can(me.data, "system", "read") && ([systemName()!] as const));
-  const ruleWords = (name: string) => {
-    const r = (standardRules.data ?? []).find((x) => x.name === name);
-    return r ? ruleLabel(r) : name;
-  };
-  // A system alarm's rule opens on the Event rules page, on its system tier
-  // (#3329), by its namespace and name where the system's rules name it.
-  const ruleHref = (name: string) => {
-    const r = (standardRules.data ?? []).find((x) => x.name === name);
-    return drawerHref("system_event_rule", r?.rule_namespace ? catalogAddress({ namespace: r.rule_namespace, name }) : name);
-  };
-  // What an alarm is on: its component or child system, which opens over the
-  // page, or, for the system's own (#3211), the rule and the slots it evaluated.
-  const aboutAlarm = (a: () => AlarmRow) => (
-    <Show
-      when={a().owner === "system"}
-      fallback={
-        <Show when={a().componentId ?? a().systemId} fallback={<span class="font-data text-xs text-muted">{a().component}</span>}>
-          {(on) => <button type="button" class="cursor-pointer font-data text-xs text-base-content/80 hover:underline" onClick={() => openMember(on(), a().owner === "child" ? "system" : "component")}>{a().component}</button>}
-        </Show>
-      }
-    >
-      {/* The rule's label only where it adds to the message: a shipped rule's
-          label is often its message. */}
-      <Show when={a().rule && ruleWords(a().rule).trim().toLowerCase() !== a().message.trim().toLowerCase()}>
-        <a data-testid="alarm-rule" href={withBase(ruleHref(a().rule))} class="font-data text-xs text-base-content/80 hover:underline">{ruleWords(a().rule)}</a>
-      </Show>
-      {/* The slots by name: on the system's own page a slot names its member;
-          the members ride the tooltip. */}
-      <Show when={a().slotNames}>
-        <Tooltip as="span" tabIndex={0} data-testid="alarm-slots" class="font-data text-xs text-muted" content={a().slots}>{a().slotNames}</Tooltip>
+  // What an alarm is on: this system, or the component or child system it names,
+  // which opens over the page. On a narrow row the name is too small to aim at,
+  // and the panel the row opens has it.
+  const alarmOn = (a: AlarmRow) => (
+    <Show when={a.owner !== "system"} fallback="This system">
+      <Show when={a.componentId ?? a.systemId} fallback={a.component}>
+        {(on) => (
+          <button type="button" class="pointer-events-none max-w-full cursor-pointer truncate align-bottom hover:underline @lg:pointer-events-auto"
+            onClick={(e) => { e.stopPropagation(); openMember(on(), a.owner === "child" ? "system" : "component"); }}>
+            {a.component}
+          </button>
+        )}
       </Show>
     </Show>
   );
@@ -275,8 +250,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
     const comp = new Map((comps.data ?? []).map((c) => [c.id, c] as const));
     const prod = new Map((prods.data ?? []).map((p) => [p.name, p] as const));
     const types = new Map((ctypes.data ?? []).map((t) => [t.name, t] as const));
-    // A member's row says its worst alarm. The list is not worst first all the
-    // way down, since a consequence is drawn under its root, so compare.
+    // A member's row says its worst alarm.
     const worse = compareSeverity(scale().levels);
     const worst = new Map<string, AlarmRow>();
     for (const a of alarms()) {
@@ -455,7 +429,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                 <div data-testid="overview-tab" class="flex flex-col gap-5 p-4">
                   {/* Cause before arithmetic (#785): what is wrong, on which
                       component, in which slot, since when. */}
-                  <AlarmsBox alarms={alarms()} health={recorded()} now={now()} about={aboutAlarm} onOpenComponent={openComponent} />
+                  <AlarmsBox alarms={alarms()} health={recorded()} now={now()} on={alarmOn} where={(a) => (a.owner === "system" ? undefined : a.where.replace(/^in /, ""))} />
                   {/* At a glance (#3163, #3069): the system's own starred
                       values (a platform's fanned out to the room), then each
                       member's, in the Components section's order. The heading

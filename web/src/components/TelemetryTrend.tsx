@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, createMemo, createSignal, onCleanup } from "solid-js";
+import { For, Match, Show, Switch, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import StateStrip from "./StateStrip";
 import TimeseriesChart from "./TimeseriesChart";
@@ -8,6 +8,7 @@ import { BUSY_TONE, EMPTY_TONE, STEADY_FILL, STEADY_TONE, stateFill, stateTone }
 import { cursorStep } from "../lib/timeline_lanes";
 import { atWords, envelope, seriesReach, envelopeAt, shareOverTime, stripModel, trendBuckets, type TrendWindow } from "../lib/trends";
 import type { RowTrend } from "../lib/telemetry_trends";
+import { createSizeWatch } from "../lib/size_watch";
 
 // The Telemetry list's Trend cell (#3094, the #3061 design). Every trend sits
 // in one 16px box at the cell's real width, over the page's range:
@@ -34,12 +35,7 @@ export type ColorOf = (key: string, value: string, seen: readonly string[]) => n
 
 function useWidth(): [() => number, (el: HTMLElement) => void] {
   const [w, setW] = createSignal(0);
-  const ref = (el: HTMLElement) => {
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(([e]) => setW(Math.round(e.contentRect.width)));
-    ro.observe(el);
-    onCleanup(() => ro.disconnect());
-  };
+  const ref = createSizeWatch((e) => setW(Math.round(e.contentRect.width)));
   // jsdom lays nothing out: the narrowest a trend draws.
   return [() => w() || 96, ref];
 }

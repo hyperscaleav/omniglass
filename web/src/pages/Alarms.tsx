@@ -1,35 +1,30 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
-import AlarmInstance from "../components/AlarmInstance";
-import Page from "../components/Page";
+import type { JSX } from "@solidjs/web";
 import { useSearchParams } from "@solidjs/router";
-import SegmentedControl from "../components/ui/SegmentedControl";
-import AlarmDuration from "../components/AlarmDuration";
-import { useRead } from "../lib/read";
-import FlatList, { type FlatColumn } from "../components/FlatList";
+import AlarmDetail, { alarmTitle } from "../components/AlarmDetail";
+import AlarmRows, { ALARM_GRID, alarmGrid, createFolds, type RowAlarm } from "../components/AlarmRows";
 import Button from "../components/Button";
-import SeverityBadge from "../components/SeverityBadge";
-import AlarmActions from "../components/AlarmActions";
-import { SnoozedBadge } from "../components/SnoozeButton";
-import AlarmTimeline from "../components/AlarmTimeline";
-import KVStacked from "../components/KVStacked";
-import { FLEET_ALARMS_PAGE, alarmDuration, alarmOwnerName, fleetAlarmsQuery, isSystemAlarm, slotWords, type Alarm } from "../lib/alarms";
-import { drawerHref } from "../lib/drawer_address";
-import { alarmFilterKeys, chipsFromParams, paramsFromChips, queryFromChips, stateFromParams, type AlarmState } from "../lib/alarmqueue";
-import { LEAF_POLL_MS } from "../lib/component_leaf";
-import { can, useMe } from "../lib/auth";
-import Time from "../components/Time";
-import { fmtTime, rel } from "../lib/format";
-import { useSeverity } from "../lib/severity";
-import type { Chip } from "../lib/predicate";
+import FlatList, { type FlatColumn } from "../components/FlatList";
+import Page from "../components/Page";
+import { evenWidth } from "../components/SeverityBadge";
+import { ChevronDown } from "../components/icons";
+import SegmentedControl from "../components/ui/SegmentedControl";
 import Tooltip from "../components/ui/Tooltip";
-import { groupByRoot, rootWords } from "../lib/consequence";
+import { rowOfAlarm } from "../lib/alarm_row";
+import { alarmFilterKeys, chipsFromParams, paramsFromChips, queryFromChips, stateFromParams, type AlarmState } from "../lib/alarmqueue";
+import { FLEET_ALARMS_PAGE, alarmDuration, fleetAlarmsQuery, isSystemAlarm, type Alarm } from "../lib/alarms";
 import { withBase } from "../lib/base";
+import { LEAF_POLL_MS } from "../lib/component_leaf";
+import { groupByCause } from "../lib/consequence";
+import type { Chip } from "../lib/predicate";
+import { useRead } from "../lib/read";
+import { useSeverity } from "../lib/severity";
 
 // Alarms (#2333): the fleet's alarm queue, the page an operator triages from.
 // Every active alarm the caller may read, worst severity first and newest first
-// within a level, one row each, with where it is (component, systems, location),
-// since when, and where it stands (acknowledged, snoozed). It wears the shared
-// list stack (FlatList over ListShell and FilterBar, as the audit trail does).
+// within a level. Its rows are the Alarms box's (AlarmRows, #3671), one line
+// each with where the thing is, inside the shared list stack (FlatList over
+// ListShell and FilterBar, as the audit trail does).
 //
 // The filter is the address. Severity, location (a subtree), ack and snoozed
 // are chips, and the chips are `?severity=&location=&ack=&snoozed=`, so the
@@ -40,42 +35,23 @@ import { withBase } from "../lib/base";
 //
 // The state (#2426) is held in the address too, `state=active|cleared|all`: the
 // queue an operator works, the history of what cleared (each row with when it
-// cleared and how long it was raised), or both. A cleared row opens the same
-// drawer with its history; an open row's Duration ticks.
+// cleared and how long it lasted), or both.
 //
-// A storm reads as one outage (#3102, ADR-2895): an alarm an upstream's
-// outage explains (consequential) is grouped under its root alarm. The root's
-// row counts its consequences and opens them in place; closed, they are out
-// of the operator's way. A consequence whose root is not on the page (another
-// page, cleared, or on a component the reader cannot open) is listed after
-// every root, naming the root as far as the reader may see it.
+// A storm reads as one outage (#3102, ADR-2895): what an alarm caused is folded
+// under it, counted, and out of the operator's way. An alarm whose cause is not
+// on the page (another page, cleared, or on a component the reader cannot open)
+// is listed after every alarm that stands on its own.
 //
 // A system's own alarm (#3200, #3253), a system event rule's evaluation over
-// its slots together, has no component: its row links the system, names the
-// slots it is about with the member evaluated in each (a member outside the
-// reader's component:read unnamed), and its Acknowledge and Snooze write to
-// the system's routes. An alarm links to the rule that raised it on that
-// rule's catalog page (#3329): both event rule tiers on Event rules, the
-// system tier's address naming it (drawerHref), by the catalog its kind names.
+// its slots together, has no component: its row names the system, and its
+// actions are written to the system's routes. The slots, the rule, the full
+// location and the rest are in the side panel (AlarmDetail).
 //
 // Live means a poll: no alarm stream exists and the ingest tail does not carry
 // rule-derived transitions, so the queue refetches at the leaf cadence, and an
 // acknowledge or snooze refreshes it at once (FLEET_ALARMS_PREFIX).
 
-const ACTIONS_SURFACE = "alarm-queue";
-// The row and its drawer offer the same actions: a drawer never offers less than the page.
-const ROW_ACTIONS = { ack: true, snooze: true, troubleshoot: true, command: true };
-// A cleared alarm has nothing left to acknowledge; a snooze still applies, since
-// it is stored on the component and dedup key and quiets a flapping one.
-const CLEARED_ACTIONS = { snooze: true, troubleshoot: true };
-const actionsFor = (a: Alarm) => (a.cleared_at ? CLEARED_ACTIONS : ROW_ACTIONS);
-// ruleHrefOf is where the rule that raised an alarm opens: its catalog's
-// page, by the rule's uuid when the alarm carries it, else its name.
-const ruleHrefOf = (a: Alarm, name: string) =>
-  drawerHref(a.raised_by_rule_kind === "system_event_rule" ? "system_event_rule" : "event_rule", a.raised_by_rule_id || name);
-const ruleTip = (a: Alarm) =>
-  a.raised_by_rule_kind === "system_event_rule" ? "The system event rule that raised this alarm, an evaluation over the system's slots together" : "The rule that raised this alarm";
-const systemOf = (a: Alarm) => (isSystemAlarm(a) && a.system ? { names: [a.system], ids: a.system_id ? [a.system_id] : [] } : { names: a.systems ?? [], ids: a.system_ids ?? [] });
+const SURFACE = "alarm-queue";
 
 const STATE_OPTIONS: { value: AlarmState; label: string }[] = [
   { value: "active", label: "Open" },
@@ -91,8 +67,42 @@ const EMPTY: Record<AlarmState, string> = {
 
 const ms = (iso: string) => new Date(iso).getTime();
 
+// A row and the record it came from.
+type QueueRow = RowAlarm & { of: Alarm };
+const queueRow = (a: Alarm): QueueRow => ({ ...rowOfAlarm(a), of: a });
+
+// A name on a row that opens its page. On a narrow row it is too small to aim
+// at, and the panel the row opens has it.
+const NameLink = (p: { href?: string; tip?: string; children: JSX.Element }) => (
+  <Show when={p.href} fallback={<>{p.children}</>}>
+    {(href) => (
+      <Tooltip as="a" href={withBase(href())} class="pointer-events-none hover:underline @lg:pointer-events-auto" content={p.tip} onClick={(e: MouseEvent) => e.stopPropagation()}>{p.children}</Tooltip>
+    )}
+  </Show>
+);
+
+const on = (r: QueueRow) => (
+  <NameLink href={isSystemAlarm(r.of) ? r.of.system_id && `/systems/${r.of.system_id}` : `/components/${r.of.component_id}`}>{r.component}</NameLink>
+);
+
+// Where the thing is: the system it is in, else its location. A system's own
+// alarm is on the system already, so this says that it is one.
+const place = (r: QueueRow) => {
+  const a = r.of;
+  if (isSystemAlarm(a)) return <span data-testid="alarm-system-owner">system</span>;
+  const names = a.systems ?? [];
+  if (names.length === 0) return <NameLink href={a.location_id ? `/locations/${a.location_id}` : undefined} tip={a.location_path}>{a.location}</NameLink>;
+  return <For each={names}>{(name, i) => <>{i() > 0 ? ", " : ""}<NameLink href={a.system_ids?.[i()] ? `/systems/${a.system_ids[i()]}` : undefined}>{name}</NameLink></>}</For>;
+};
+
+// The columns that sort; the rows draw themselves.
+const COLUMNS: FlatColumn<Alarm>[] = [
+  { key: "raised", label: "Raised", sortVal: (a) => ms(a.raised_at) },
+  { key: "cleared", label: "Cleared", sortVal: (a) => (a.cleared_at ? ms(a.cleared_at) : Number.MAX_SAFE_INTEGER) },
+  { key: "lasted", label: "Lasted", sortVal: (a) => alarmDuration(a) },
+];
+
 export default function Alarms() {
-  const me = useMe();
   const scale = useSeverity();
   const [params, setParams] = useSearchParams();
   const chips = createMemo(() => chipsFromParams(params));
@@ -109,153 +119,13 @@ export default function Alarms() {
 
   // A new filter or page keeps the rows in view until the new ones land.
   const queue = useRead(fleetAlarmsQuery, () => [queryFromChips(chips(), state()), pages()], { refetchInterval: LEAF_POLL_MS, keepPrevious: true });
-  const groups = createMemo(() => groupByRoot(queue.data?.alarms ?? []));
-  const [opened, setOpened] = createSignal<ReadonlySet<string>>(new Set());
-  const toggle = (id: string) => {
-    const next = new Set(opened());
-    if (!next.delete(id)) next.add(id);
-    setOpened(next);
-  };
-  const kids = createMemo(() => new Map(groups().flatMap((g) => (g.root ? [[g.root.id, g.children.length] as const] : []))));
-  const rows = () => groups().flatMap((g) => (g.root ? [g.root, ...(opened().has(g.root.id) ? g.children : [])] : g.children));
-  const canAck = () => can(me.data, "alarm", "acknowledge");
-  const canSnooze = () => can(me.data, "alarm", "snooze");
-  // Reading the data ties the relative times to each poll; the value is the
-  // current time.
+  const folds = createFolds();
+  // Reading the data ties the ages to each poll; the value is the current time.
   const now = () => {
     void queue.data;
     return Date.now();
   };
-
-  const columns: FlatColumn<Alarm>[] = [
-    { key: "severity", label: "Severity", width: "80px", cell: (a) => <SeverityBadge name={a.severity} /> },
-    {
-      key: "component", label: "Component", cell: (a) => (
-        <span class={["flex flex-col gap-0.5", { "-ml-3 border-l-2 border-base-300 pl-2.5": !!a.consequential }]} data-testid={a.consequential ? "alarm-consequence" : undefined}>
-          <span class="flex flex-wrap items-baseline gap-1.5">
-            <Show
-              when={isSystemAlarm(a)}
-              fallback={<a href={withBase(`/components/${a.component_id}`)} class="font-data text-sm hover:underline" onClick={(e) => e.stopPropagation()}>{a.component}</a>}
-            >
-              <span data-testid="alarm-system-owner" class="flex items-baseline gap-1.5">
-                <Tooltip as="span" tabIndex={0} class="badge badge-ghost badge-xs" content="This alarm is the system's own: a rule evaluated its slots together">system</Tooltip>
-                <Show when={a.system_id} fallback={<span class="font-data text-sm">{a.system}</span>}>
-                  {(sid) => <a href={withBase(`/systems/${sid()}`)} class="font-data text-sm hover:underline" onClick={(e) => e.stopPropagation()}>{a.system}</a>}
-                </Show>
-              </span>
-            </Show>
-            <Show when={(kids().get(a.id) ?? 0) > 0}>
-              <Tooltip
-                as="button"
-                type="button"
-                data-testid="alarm-consequences"
-                aria-expanded={opened().has(a.id) ? "true" : "false"}
-                class="badge badge-soft badge-error badge-xs cursor-pointer whitespace-nowrap"
-                content={isSystemAlarm(a)
-                  ? "Alarms this alarm explains, on a slot and member both name, among the alarms loaded here (Load more brings the rest under it). Their notifications are held back while it is open; this alarm pages for them."
-                  : "Alarms this alarm explains, on components that depend on this one, among the alarms loaded here (Load more brings the rest under it). Their notifications are held back while it is open; this alarm pages for them."}
-                onClick={(e: MouseEvent) => { e.stopPropagation(); toggle(a.id); }}
-              >
-                {opened().has(a.id) ? "hide" : "+"} {kids().get(a.id)} {kids().get(a.id) === 1 ? "consequence" : "consequences"}
-              </Tooltip>
-            </Show>
-          </span>
-          <Show when={a.consequential}>
-            <span data-testid="alarm-root" class="text-[11px] text-faint">
-              consequence of{" "}
-              <Show when={a.root_alarm} fallback="an upstream outage">
-                {(r) => (
-                  <Show when={r().component_id} fallback={<span>{r().message || "the system's alarm"}</span>}>
-                    <a href={withBase(`/components/${r().component_id}`)} class="font-data hover:underline" onClick={(e) => e.stopPropagation()}>{r().component}</a>
-                  </Show>
-                )}
-              </Show>
-            </span>
-          </Show>
-          <Show when={isSystemAlarm(a) && (a.slots ?? []).length > 0}>
-            <span data-testid="alarm-slots" class="text-[11px] text-faint">{slotWords(a.slots)}</span>
-          </Show>
-          <span class="flex min-w-0 max-w-[15rem] items-baseline gap-1.5 text-xs text-muted">
-            <Tooltip as="span" class="min-w-0 truncate" content={a.instance ? `${a.message} on ${a.instance}` : a.message}>{a.message}<AlarmInstance instance={a.instance} /></Tooltip>
-            <Show when={a.raised_by_rule}>
-              {(rule) => (
-                <Tooltip as="a" href={withBase(ruleHrefOf(a, rule()))} class="min-w-0 shrink-[4] truncate font-data text-[11px] text-faint hover:text-base-content hover:underline" content={ruleTip(a)} onClick={(e) => e.stopPropagation()}>{rule()}</Tooltip>
-              )}
-            </Show>
-          </span>
-        </span>
-      ),
-    },
-    {
-      key: "system", label: "System", cell: (a) => (
-        <span class="font-data text-xs text-base-content/70">
-          <For each={systemOf(a).names}>
-            {(name, i) => (
-              <>
-                <Show when={i() > 0}>, </Show>
-                <Show when={systemOf(a).ids[i()]} fallback={name}>
-                  {(id) => <a href={withBase(`/systems/${id()}`)} class="hover:underline" onClick={(e) => e.stopPropagation()}>{name}</a>}
-                </Show>
-              </>
-            )}
-          </For>
-        </span>
-      ),
-    },
-    {
-      key: "location", label: "Location", cell: (a) => (
-        <Show
-          when={a.location_id}
-          fallback={<Tooltip as="span" tabIndex={0} class="font-data text-xs text-base-content/70" content={a.location_path}>{a.location}</Tooltip>}
-        >
-          {(id) => <Tooltip as="a" href={withBase(`/locations/${id()}`)} class="font-data text-xs text-base-content/70 hover:underline" content={a.location_path} onClick={(e: MouseEvent) => e.stopPropagation()}>{a.location}</Tooltip>}
-        </Show>
-      ),
-    },
-    {
-      key: "raised", label: "Raised", width: "84px", sortVal: (a) => ms(a.raised_at), cell: (a) => (
-        // A fixed-width box: the age reads from the clock (9s, 17m ago), and its
-        // width must not size the column, or the columns after it move between
-        // two captures of the same page (the docs shot masks this cell).
-        <Time iso={a.raised_at} now={now()} class="inline-block w-[8ch] whitespace-nowrap text-xs text-muted" />
-      ),
-    },
-    {
-      key: "cleared", label: "Cleared", width: "84px", sortVal: (a) => (a.cleared_at ? ms(a.cleared_at) : Number.MAX_SAFE_INTEGER), cell: (a) => (
-        <Tooltip as="span" tabIndex={0} class="inline-block w-[8ch] whitespace-nowrap text-xs tnum text-muted" data-testid="alarm-cleared" content={a.cleared_at ? fmtTime(a.cleared_at) : "Still raised"}>
-          <Show when={a.cleared_at} fallback="open">{(at) => rel(at(), now())}</Show>
-        </Tooltip>
-      ),
-    },
-    {
-      key: "duration", label: "Duration", width: "80px", sortVal: (a) => alarmDuration(a, now()), cell: (a) => <AlarmDuration alarm={a} class="text-xs text-base-content/70" />,
-    },
-    {
-      key: "state", label: "State", width: "160px", cell: (a) => (
-        <span class="flex flex-wrap items-center gap-1">
-          <Show when={a.acknowledged} fallback={<Tooltip as="span" tabIndex={0} class="badge badge-ghost badge-xs" content="Nobody has recorded seeing this alarm">new</Tooltip>}>
-            <Tooltip as="span" tabIndex={0} class="badge badge-soft badge-success badge-xs whitespace-nowrap" content={a.acknowledged_by ? `Acknowledged by ${a.acknowledged_by}` : "Acknowledged"}>{a.acknowledged_by ? `acked by ${a.acknowledged_by}` : "acked"}</Tooltip>
-          </Show>
-          <SnoozedBadge alarm={a} />
-        </span>
-      ),
-    },
-    {
-      key: "actions", label: "", width: "236px", cell: (a) => (
-        // The row opens its drawer on click; the actions are their own targets.
-        <span class="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()} data-testid="alarm-actions">
-          <AlarmActions componentId={a.component_id} systemId={isSystemAlarm(a) ? a.system_id : undefined} alarm={a} surface={ACTIONS_SURFACE} show={actionsFor(a)} allow={{ snooze: canSnooze() }} />
-        </span>
-      ),
-    },
-  ];
-  // A viewer sees state and no actions: the column is not drawn at all.
-  const shownColumns = () => {
-    let cols = canAck() || canSnooze() || can(me.data, "assistant", "use") ? columns : columns.filter((c) => c.key !== "actions");
-    // The Cleared column is the history's: the open queue has nothing to show in it.
-    if (state() === "active") cols = cols.filter((c) => c.key !== "cleared");
-    return cols;
-  };
+  const times = () => (state() === "active" ? "raised" : state() === "cleared" ? "cleared" : "all");
 
   return (
     <Page route="/alarms" fill>
@@ -263,7 +133,7 @@ export default function Alarms() {
       <FlatList<Alarm>
         config={{
           entity: { name: "alarm", plural: "alarms" },
-          rows,
+          rows: () => queue.data?.alarms ?? [],
           loading: () => queue.isLoading,
           loadingRows: 8,
           fill: true,
@@ -272,7 +142,29 @@ export default function Alarms() {
           filterPlaceholder: "filter by severity, location, ack, snoozed, or a component",
           chips,
           onChips: setChips,
-          get columns() { return shownColumns(); },
+          columns: COLUMNS,
+          body: ({ rows, open, sort, onSort }) => {
+            const groups = createMemo(() => groupByCause(rows().map(queueRow), "last"));
+            const Sort = (p: { by: string; label: string }) => (
+              <button type="button" class="inline-flex cursor-pointer items-center justify-end gap-0.5" aria-pressed={sort()?.key === p.by ? "true" : "false"} onClick={() => onSort(p.by)}>
+                {p.label}
+                <Show when={sort()?.key === p.by}><span class="inline-flex text-primary" style={{ transform: sort()!.dir === -1 ? "rotate(180deg)" : undefined }}><ChevronDown size={12} /></span></Show>
+              </button>
+            );
+            return (
+              <div class="@container">
+                <div data-testid="alarm-head" style={alarmGrid({ on: true, place: true, times: times() })} class={["sticky top-0 z-10 hidden items-center border-b border-base-300 bg-base-200 py-2 text-xs font-semibold text-muted", ALARM_GRID]}>
+                  <span class="flex gap-3"><span class="shrink-0" style={{ width: evenWidth(scale()) }}>Severity</span>Alarm</span>
+                  <span>On</span>
+                  <span class="hidden @4xl:block">System or location</span>
+                  <Show when={times() !== "cleared"}><Sort by="raised" label="Raised" /></Show>
+                  <Show when={times() !== "raised"}><Sort by="cleared" label="Cleared" /><Sort by="lasted" label="Lasted" /></Show>
+                  <span />
+                </div>
+                <AlarmRows groups={groups()} folds={folds} now={now()} on={on} place={place} times={times()} roomy onOpen={(r) => open(r.of)} surface={SURFACE} />
+              </div>
+            );
+          },
           get empty() { return EMPTY[state()]; },
           railExtra: () => (
             <SegmentedControl
@@ -285,49 +177,7 @@ export default function Alarms() {
             />
           ),
           rowId: (a) => a.id,
-          detail: (a) => ({
-            title: <span class="font-data text-sm">{alarmOwnerName(a)}: {a.message}</span>,
-            wide: true,
-            body: (
-              <div class="flex flex-col gap-4">
-                <div class="grid grid-cols-2 gap-3 text-sm">
-                  <KVStacked label="Severity" value={<SeverityBadge name={a.severity} />} />
-                  <KVStacked label="Raised" value={<span class="text-xs"><Time iso={a.raised_at} now={now()} /></span>} />
-                  <Show when={a.cleared_at}>
-                    {(at) => <KVStacked label="Cleared" value={<span class="tnum text-xs">{fmtTime(at())}</span>} />}
-                  </Show>
-                  <KVStacked label={a.cleared_at ? "Lasted" : "Raised for"} value={<AlarmDuration alarm={a} class="text-xs" />} />
-                  <KVStacked label="Location" value={<span class="font-data text-xs">{a.location_path || "unplaced"}</span>} />
-                  <Show
-                    when={isSystemAlarm(a)}
-                    fallback={<KVStacked label="Systems" value={<span class="font-data text-xs">{(a.systems ?? []).join(", ") || "none"}</span>} />}
-                  >
-                    <KVStacked label="System" value={<Show when={a.system_id} fallback={<span class="font-data text-xs">{a.system}</span>}>{(sid) => <a href={withBase(`/systems/${sid()}`)} class="link font-data text-xs">{a.system}</a>}</Show>} />
-                    <KVStacked label="Slots" value={<span class="font-data text-xs">{slotWords(a.slots) || "none named"}</span>} />
-                  </Show>
-                  <Show when={a.raised_by_rule}>
-                    {(rule) => (
-                      <KVStacked
-                        label={a.raised_by_rule_kind === "system_event_rule" ? "Raised by system rule" : "Raised by rule"}
-                        value={<a href={withBase(ruleHrefOf(a, rule()))} class="link font-data text-xs">{rule()}</a>}
-                      />
-                    )}
-                  </Show>
-                  <Show when={a.consequential}>
-                    <KVStacked label="Explained by" value={<span data-testid="alarm-explained-by" class="text-xs">{rootWords(a.root_alarm, fmtTime)}{a.root_alarm ? `: ${a.root_alarm.message}` : ""}</span>} />
-                  </Show>
-                  <Show when={a.promoted_at && a.root_alarm}>
-                    {(_) => <KVStacked label="Was a consequence of" value={<span class="text-xs">{a.root_alarm!.component || a.root_alarm!.message}, still failing after it cleared</span>} />}
-                  </Show>
-                </div>
-                <div class="flex"><AlarmActions componentId={a.component_id} systemId={isSystemAlarm(a) ? a.system_id : undefined} alarm={a} surface={`${ACTIONS_SURFACE}:drawer`} show={actionsFor(a)} allow={{ snooze: canSnooze() }} /></div>
-                {/* The history route is a component's; a system's alarm has none yet. */}
-                <Show when={!isSystemAlarm(a)}>
-                  <AlarmTimeline component={a.component_id} alarmId={a.id} label={a.message} />
-                </Show>
-              </div>
-            ),
-          }),
+          detail: (a) => ({ title: alarmTitle(a), wide: true, body: <AlarmDetail alarm={a} surface={`${SURFACE}:drawer`} /> }),
           footer: ({ shown, total, filtering }) => (
             <>
               <span data-testid="alarm-count">
