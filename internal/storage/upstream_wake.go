@@ -220,3 +220,84 @@ func (p *PG) readersMarked(ctx context.Context) {
 	p.kickEvents()
 	p.settleEvents(ctx)
 }
+
+// readersOfSamplesSQL is the series whose rules read, through a relationship,
+// a value on lane $1 with a sample whose id is in ($2, $3]: the reconcile
+// pass's window. It is how a lost mark heals (ReconcileEventRules), the same
+// way a series' own samples in the window do. A metric's samples are found
+// through the id block range index, as the pass's own read finds them.
+func readersOfSamplesSQL(lane rules.Lane) string {
+	touched := `select distinct s.component_id as component, s.instance, t.name as key
+			from property s join property_type t on t.id = s.property_type_id
+			where s.id > $2 and s.id <= $3 and s.component_id is not null
+				and t.name in (select u.key from component_event_rule_upstream_read u where u.lane = $1)`
+	if lane == rules.LaneMetric {
+		touched = `select distinct s.owner_id as component, s.instance, t.name as key
+			from (select distinct series_id from metric where id > $2 and id <= $3) m
+			join metric_series s on s.id = m.series_id
+			join metric_type t on t.id = s.metric_type_id
+			where s.owner_kind = 'component'
+				and t.name in (select u.key from component_event_rule_upstream_read u where u.lane = $1)`
+	}
+	return `with touched as materialized (` + touched + `),
+	rel as materialized (
+		select r.type, r.upstream, r.upstream_instance, r.downstream from (select distinct component as id from touched) k
+		` + joinLiveSQL(rules.ReadableTypes(), "r.upstream = k.id") + `),
+	hit as (
+		select distinct r.downstream, u.rule_id, u.binding_id from touched l
+		join rel r on r.upstream = l.component and r.upstream_instance = l.instance
+		join component_event_rule_upstream_read u on u.relationship_type = r.type and u.key = l.key and u.lane = $1)
+	` + readerSeriesSQL
+}
+
+// lanesReadThrough is the lanes on which an enabled rule reads a value through
+// a relationship: none on most installs, where the reconcile pass then reads
+// nothing more.
+func (p *PG) lanesReadThrough(ctx context.Context) (map[rules.Lane]bool, error) {
+	rows, err := p.pool.Query(ctx, `select distinct u.lane from component_event_rule_upstream_read u
+		join component_event_rule r on r.id = u.rule_id and r.enabled`)
+	if err != nil {
+		return nil, fmt.Errorf("storage: lanes read through a relationship: %w", err)
+	}
+	lanes, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("storage: lanes read through a relationship: %w", err)
+	}
+	out := make(map[rules.Lane]bool, len(lanes))
+	for _, l := range lanes {
+		out[rules.Lane(l)] = true
+	}
+	return out, nil
+}
+
+// reconcileReaders marks the series whose rules read a value with a sample in
+// the reconcile pass's window on a lane, and has the event pass evaluate them.
+// A value that changed at no landing (a metric polled the same) is evaluated
+// again too: the pass cannot tell a lost mark from one never written, and an
+// evaluation that agrees changes nothing.
+func (p *PG) reconcileReaders(ctx context.Context, lane rules.Lane, from, to int64) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("storage: begin reconcile readers: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	// Postgres would compile this short read, which takes longer than it does.
+	if _, err := tx.Exec(ctx, `set local jit = off`); err != nil {
+		return fmt.Errorf("storage: turn jit off: %w", err)
+	}
+	marks, err := scanReaders(tx.Query(ctx, readersOfSamplesSQL(lane), string(lane), from, to))
+	if err != nil {
+		return err
+	}
+	if len(marks) == 0 {
+		return nil
+	}
+	if err := p.markReaders(ctx, tx, marks); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("storage: commit reconcile readers: %w", err)
+	}
+	p.readersMarked(ctx)
+	return nil
+}

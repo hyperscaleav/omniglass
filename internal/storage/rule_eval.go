@@ -2124,6 +2124,10 @@ func (p *PG) ReconcileEventRules(ctx context.Context, st *RuleReconcileState) er
 	if err != nil {
 		return err
 	}
+	readThrough, err := p.lanesReadThrough(ctx)
+	if err != nil {
+		return err
+	}
 	var drifted, rejudge []ruleCandidate
 	for _, lane := range []struct {
 		lane     rules.Lane
@@ -2131,6 +2135,11 @@ func (p *PG) ReconcileEventRules(ctx context.Context, st *RuleReconcileState) er
 	}{{rules.LaneProperty, from.Property, to.Property}, {rules.LaneMetric, from.Metric, to.Metric}} {
 		if lane.to <= lane.from {
 			continue
+		}
+		if readThrough[lane.lane] {
+			if err := p.reconcileReaders(ctx, lane.lane, lane.from, lane.to); err != nil {
+				return err
+			}
 		}
 		cands, err := ruleCandidates(ctx, p.pool, lane.lane, lane.from, lane.to, days)
 		if err != nil {

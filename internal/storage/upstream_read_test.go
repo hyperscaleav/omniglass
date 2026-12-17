@@ -577,3 +577,73 @@ func TestAKeyARuleReadsThroughARelationshipIsNotDeleted(t *testing.T) {
 		t.Errorf("deleting the key once no rule reads it: %v", err)
 	}
 }
+
+// A mark the landing left for what reads a value can be lost (a crash between
+// the commit and the pass, a pass that gave up). The minute's reconcile pass
+// finds the value among the samples it reads and evaluates what reads it, as
+// it does for a series' own samples.
+func TestTheReconcilePassEvaluatesWhatReadsAPropertyWhoseMarkWasLost(t *testing.T) {
+	t.Parallel()
+	r := newDrawRig(t)
+	r.rule(t, "on-a-dead-port", `value == "on" && upstream.connection["link-state"] == "down"`)
+	unrelate(t, r.gw, "connection", "display-1", "switch-1")
+	relate(t, r.gw, "connection", "display-1", "switch-1", "ge1")
+	r.link(t, "ge1", "up")
+	r.is(t, "display-1", "on")
+	if r.holds(t, "on-a-dead-port", "display-1") {
+		t.Fatal("an alarm before the link went down")
+	}
+	r.gw.EventKicks() // the test drives the passes
+	// Passes that read the display's own sample, and move past it.
+	st := &storage.RuleReconcileState{}
+	for range 3 {
+		if err := r.gw.ReconcileEventRules(r.ctx, st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.link(t, "ge1", "down")
+	mustExec(t, r.conn, `delete from component_event_due`) // the lost mark
+	if r.holds(t, "on-a-dead-port", "display-1") {
+		t.Fatal("the landing evaluated the display itself: the mark was never lost")
+	}
+	for range 2 {
+		if err := r.gw.ReconcileEventRules(r.ctx, st); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.gw.EventTick(r.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !r.holds(t, "on-a-dead-port", "display-1") {
+		t.Error("the port went down and its mark was lost, and the reconcile pass never evaluated the display")
+	}
+}
+
+// The same on the metric lane: the outlet's current drops, and its mark is lost.
+func TestTheReconcilePassEvaluatesWhatReadsAMetricWhoseMarkWasLost(t *testing.T) {
+	t.Parallel()
+	r := newDrawRig(t)
+	relate(t, r.gw, "power", "display-1", "server-1", "3")
+	r.draws(t, "server-1", "3", 2)
+	r.is(t, "display-1", "on")
+	r.want(t, "display-1", false, "the outlet draws 2 A")
+	r.gw.EventKicks()
+	st := &storage.RuleReconcileState{}
+	for range 3 {
+		if err := r.gw.ReconcileEventRules(r.ctx, st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.draws(t, "server-1", "3", 0)
+	mustExec(t, r.conn, `delete from component_event_due`)
+	r.want(t, "display-1", false, "the mark was lost, and nothing has evaluated the display yet")
+	for range 2 {
+		if err := r.gw.ReconcileEventRules(r.ctx, st); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.gw.EventTick(r.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.want(t, "display-1", true, "the outlet draws nothing and its mark was lost: the reconcile pass evaluates the display")
+}
