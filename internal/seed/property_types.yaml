@@ -149,6 +149,20 @@ property_types:
       check. incomplete is written no more: it stays readable in the history
       an older release recorded, where it meant a slot short of parts never
       put in. The system-incomplete rule's alarm says that now.
+  # Whether a service still lists a record about this component or system
+  # (#3633). The server writes it, with the service as the instance, only when
+  # the record goes live, goes missing or ends. It never writes unknown. The
+  # platform writer class reserves it, so no driver, rule or operator writes it.
+  - name: record-presence
+    data_type: string
+    validation: { enum: [live, missing, ended] }
+    label: Record Presence
+    description: >-
+      Whether a service still lists the record it keeps about this component or
+      system, one value for each service (the instance). live means it lists
+      it, missing means a complete read of its list left it out or it was not
+      reported for as long as its driver allows, ended means the relationship
+      to the service ended. Written by the server only when this changes.
   # The server's identity (#1644), on the server's own platform component:
   # its boot writes both, the version when it changes and the start time on
   # every boot. The platform writer class reserves them to the boot.

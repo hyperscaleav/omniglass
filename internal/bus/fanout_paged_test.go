@@ -60,7 +60,7 @@ func (c *pagedObserver) poll(t *testing.T) (*ogv1.TelemetryBatch, []error) {
 	pg := *req.Paginate
 	pg.Size = 2
 	req.Paginate = &pg
-	fn := &driver.BakedFunction{Driver: "ucc-rooms", Function: poll.Name, Request: &req, Records: poll.Records, Identity: poll.Identity}
+	fn := &driver.BakedFunction{Driver: "ucc-rooms", Function: poll.Name, Request: &req, Records: poll.Records, RecordKey: poll.RecordKey}
 	lanes := map[string]string{"call-state": driver.LaneProperty, "room-status": driver.LaneProperty}
 	for _, e := range poll.Emits {
 		fn.Emits = append(fn.Emits, driver.BakedEmit{Name: e.Name, Lane: lanes[e.Name], Extract: e.Extract, Transform: e.Transform})

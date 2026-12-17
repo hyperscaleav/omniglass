@@ -104,7 +104,7 @@ func TestTheShippedFerritePDUAPIDriverSwitchesAnOutlet(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, poll.Request.Path, nil)
 	r.SetBasicAuth("ferrite", "ferrite")
 	dev.ServeHTTP(rec, r)
-	got, faults := bake(poll.Name, poll.Records, poll.Identity, poll.Emits).Interpret(driver.HTTPPayload(rec.Body.Bytes(), &poll.Request), time.Now())
+	got, faults := bake(poll.Name, poll.Records, poll.RecordKey, poll.Emits).Interpret(driver.HTTPPayload(rec.Body.Bytes(), &poll.Request), time.Now())
 	if len(faults) > 0 {
 		t.Fatalf("identity poll faulted: %v", faults)
 	}

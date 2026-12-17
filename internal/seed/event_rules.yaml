@@ -181,6 +181,22 @@ rules:
     severity: high
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
+  # A service that lists a component's record has stopped listing it (#3633):
+  # the server writes record-presence on the component, with the service as the
+  # instance, when a complete read of the service's list leaves the record out
+  # or it was not reported for as long as its driver allows. The alarm is the
+  # component's own and sits below outage, so the component keeps its place in
+  # any system it fills. It raises nothing on the service and roots nothing.
+  # It clears when the record is listed again, or when the relationship ends.
+  - name: record-not-listed
+    label: Not listed by its service
+    description: A service that keeps a record about this component has stopped listing it. The alarm's instance names the service. The record may have been removed there, or its id may have changed.
+    sample_key: record-presence
+    fire_criteria: { expr: 'value == "missing"' }
+    clear_criteria: { expr: 'value == "live" || value == "ended"' }
+    severity: warning
+    fire_event_type: rule-fired
+    clear_event_type: rule-cleared
   # An outpost on the wrong release (#3421, ADR-3403): the server's check-in
   # timer writes each outpost's release-skew beside its checkin-age. 2 means the
   # outpost does not work with this server and its collection is paused; 1 means

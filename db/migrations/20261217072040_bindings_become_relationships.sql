@@ -69,6 +69,43 @@ BEGIN
             CASE WHEN already_routed THEN greatest(now(), created_at) END
         FROM moved_binding;
 
+        -- A binding kept no time of its own for when its service last reported
+        -- the record, and a command through a manager is refused for a record
+        -- never reported. So each moved record takes the time of the newest
+        -- value its service landed on the same owner (the tables hold it for
+        -- values that changed, which is a time the service certainly reported
+        -- at or after). A record the service landed nothing for stays never
+        -- reported until it reports again.
+        INSERT INTO public.observation_relationship_live (relationship_id, last_reported_at)
+        SELECT m.id, l.at
+        FROM moved_binding m
+        CROSS JOIN LATERAL (
+            SELECT max(p.ts) AS at FROM public.property p
+              WHERE p.observed_by_id = m.observed_by_id AND p.provenance = 'observed'
+                AND p.component_id IS NOT DISTINCT FROM m.component_id AND p.system_id IS NOT DISTINCT FROM m.system_id
+        ) l
+        WHERE l.at IS NOT NULL AND l.at <= now()
+        ON CONFLICT (relationship_id) DO NOTHING;
+        -- The same for the newest sample of each metric series the service
+        -- landed on the owner, taking the later of the two times. A database
+        -- with no metric series table has none to read.
+        IF to_regclass('public.metric_series') IS NOT NULL THEN
+            EXECUTE $q$
+                INSERT INTO public.observation_relationship_live (relationship_id, last_reported_at)
+                SELECT m.id, l.at
+                FROM moved_binding m
+                CROSS JOIN LATERAL (
+                    SELECT max(x.ts) AS at FROM public.metric_series s
+                        CROSS JOIN LATERAL (SELECT ts FROM public.metric WHERE series_id = s.id ORDER BY ts DESC, id DESC LIMIT 1) x
+                      WHERE s.observed_by_id = m.observed_by_id AND s.provenance = 'observed'
+                        AND s.component_id IS NOT DISTINCT FROM m.component_id AND s.system_id IS NOT DISTINCT FROM m.system_id
+                ) l
+                WHERE l.at IS NOT NULL AND l.at <= now()
+                ON CONFLICT (relationship_id) DO UPDATE
+                    SET last_reported_at = greatest(observation_relationship_live.last_reported_at, excluded.last_reported_at)
+            $q$;
+        END IF;
+
         -- The history trigger wrote a row for each, naming both ends. It is
         -- dated when the binding was made, not when this ran, and an ended
         -- one gets its second row, dated now.

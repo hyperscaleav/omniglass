@@ -533,6 +533,24 @@
       "labelled": false
     },
     {
+      "table": "record_presence_pass",
+      "shape": "id only",
+      "reason": "when the record presence pass last ran (#3633): one row, keyed by a constant true; nothing addresses it by name",
+      "labelled": false
+    },
+    {
+      "table": "record_presence_state",
+      "shape": "id only",
+      "reason": "the record-presence the server last wrote for one owner and one service, and the instance it wrote it under (#3633), keyed by both; nothing addresses it by name",
+      "labelled": false
+    },
+    {
+      "table": "record_presence_watch",
+      "shape": "id only",
+      "reason": "since when a service that lists records has been unheard, and when it was last heard again (#3633), keyed by the component's uuid; nothing addresses it by name",
+      "labelled": false
+    },
+    {
       "table": "relationship_history",
       "shape": "id only",
       "reason": "one write to a relationship, both ends' names copied at the write (#3632); read through its relationship, never addressed on its own",

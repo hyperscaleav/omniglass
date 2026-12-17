@@ -915,6 +915,22 @@ audit: {
   }
 }
 
+unclustered: {
+  record_presence_pass: {
+    shape: sql_table
+    only_row: boolean {constraint: primary_key}
+  }
+  record_presence_state: {
+    shape: sql_table
+    owner_id: uuid {constraint: primary_key}
+    service_id: uuid {constraint: primary_key}
+  }
+  record_presence_watch: {
+    shape: sql_table
+    component_id: uuid {constraint: primary_key}
+  }
+}
+
 audit.audit_log.actor_user_id -> identity.users.id
 audit.audit_log.real_actor_user_id -> identity.users.id
 catalog.component_type.parent_id -> catalog.component_type.id
@@ -1191,6 +1207,7 @@ telemetry.system_event_rule_state.rule_id -> telemetry.system_event_rule.id
 telemetry.system_event_rule_state.system_id -> fleet.system.id
 telemetry.system_event_rule_variable_read.binding_id -> telemetry.system_event_rule_binding.id
 telemetry.system_event_rule_variable_read.rule_id -> telemetry.system_event_rule.id
+unclustered.record_presence_watch.component_id -> fleet.component.id
 ```
 
 <!-- erd:end -->

@@ -656,7 +656,13 @@ type TaskGroup struct {
 	// (#2886, ADR-2877 point 3): the instance of every row it saw. Absent when
 	// the task reads no table, or its read failed or was capped, which says
 	// nothing of which rows exist; present and empty for an empty table.
-	TableRead     *TableRead `protobuf:"bytes,7,opt,name=table_read,json=tableRead,proto3" json:"table_read,omitempty"`
+	TableRead *TableRead `protobuf:"bytes,7,opt,name=table_read,json=tableRead,proto3" json:"table_read,omitempty"`
+	// record_read is a complete read of the list a service gives of its
+	// records (#3633): the value of every record it listed, under the key that
+	// names them. Absent when the task lists no records, or its read failed,
+	// was capped or left a record unnamed, which says nothing of which records
+	// exist; present and empty for an empty list.
+	RecordRead    *RecordRead `protobuf:"bytes,8,opt,name=record_read,json=recordRead,proto3" json:"record_read,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -740,6 +746,68 @@ func (x *TaskGroup) GetTableRead() *TableRead {
 	return nil
 }
 
+func (x *TaskGroup) GetRecordRead() *RecordRead {
+	if x != nil {
+		return x.RecordRead
+	}
+	return nil
+}
+
+// RecordRead names the records one complete read of a service's list saw,
+// each by its value under one key. The server marks a record the service
+// reported before and the read left out as missing.
+type RecordRead struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Key           string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Values        []string               `protobuf:"bytes,2,rep,name=values,proto3" json:"values,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RecordRead) Reset() {
+	*x = RecordRead{}
+	mi := &file_proto_og_v1_telemetry_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RecordRead) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RecordRead) ProtoMessage() {}
+
+func (x *RecordRead) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_og_v1_telemetry_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RecordRead.ProtoReflect.Descriptor instead.
+func (*RecordRead) Descriptor() ([]byte, []int) {
+	return file_proto_og_v1_telemetry_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *RecordRead) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *RecordRead) GetValues() []string {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
 // TableRead names the rows one complete read of a table saw, each by the
 // instance its samples land at. The server keeps which rows its task's
 // latest complete read saw, and a row instance is live while that read
@@ -753,7 +821,7 @@ type TableRead struct {
 
 func (x *TableRead) Reset() {
 	*x = TableRead{}
-	mi := &file_proto_og_v1_telemetry_proto_msgTypes[7]
+	mi := &file_proto_og_v1_telemetry_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -765,7 +833,7 @@ func (x *TableRead) String() string {
 func (*TableRead) ProtoMessage() {}
 
 func (x *TableRead) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_og_v1_telemetry_proto_msgTypes[7]
+	mi := &file_proto_og_v1_telemetry_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -778,7 +846,7 @@ func (x *TableRead) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TableRead.ProtoReflect.Descriptor instead.
 func (*TableRead) Descriptor() ([]byte, []int) {
-	return file_proto_og_v1_telemetry_proto_rawDescGZIP(), []int{7}
+	return file_proto_og_v1_telemetry_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *TableRead) GetInstances() []string {
@@ -802,7 +870,7 @@ type Owner struct {
 
 func (x *Owner) Reset() {
 	*x = Owner{}
-	mi := &file_proto_og_v1_telemetry_proto_msgTypes[8]
+	mi := &file_proto_og_v1_telemetry_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -814,7 +882,7 @@ func (x *Owner) String() string {
 func (*Owner) ProtoMessage() {}
 
 func (x *Owner) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_og_v1_telemetry_proto_msgTypes[8]
+	mi := &file_proto_og_v1_telemetry_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -827,7 +895,7 @@ func (x *Owner) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Owner.ProtoReflect.Descriptor instead.
 func (*Owner) Descriptor() ([]byte, []int) {
-	return file_proto_og_v1_telemetry_proto_rawDescGZIP(), []int{8}
+	return file_proto_og_v1_telemetry_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *Owner) GetKind() string {
@@ -885,7 +953,7 @@ type MetricSample struct {
 
 func (x *MetricSample) Reset() {
 	*x = MetricSample{}
-	mi := &file_proto_og_v1_telemetry_proto_msgTypes[9]
+	mi := &file_proto_og_v1_telemetry_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -897,7 +965,7 @@ func (x *MetricSample) String() string {
 func (*MetricSample) ProtoMessage() {}
 
 func (x *MetricSample) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_og_v1_telemetry_proto_msgTypes[9]
+	mi := &file_proto_og_v1_telemetry_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -910,7 +978,7 @@ func (x *MetricSample) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MetricSample.ProtoReflect.Descriptor instead.
 func (*MetricSample) Descriptor() ([]byte, []int) {
-	return file_proto_og_v1_telemetry_proto_rawDescGZIP(), []int{9}
+	return file_proto_og_v1_telemetry_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *MetricSample) GetName() string {
@@ -991,7 +1059,7 @@ type PropertySample struct {
 
 func (x *PropertySample) Reset() {
 	*x = PropertySample{}
-	mi := &file_proto_og_v1_telemetry_proto_msgTypes[10]
+	mi := &file_proto_og_v1_telemetry_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1003,7 +1071,7 @@ func (x *PropertySample) String() string {
 func (*PropertySample) ProtoMessage() {}
 
 func (x *PropertySample) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_og_v1_telemetry_proto_msgTypes[10]
+	mi := &file_proto_og_v1_telemetry_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1016,7 +1084,7 @@ func (x *PropertySample) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PropertySample.ProtoReflect.Descriptor instead.
 func (*PropertySample) Descriptor() ([]byte, []int) {
-	return file_proto_og_v1_telemetry_proto_rawDescGZIP(), []int{10}
+	return file_proto_og_v1_telemetry_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *PropertySample) GetName() string {
@@ -1095,7 +1163,7 @@ type EventSample struct {
 
 func (x *EventSample) Reset() {
 	*x = EventSample{}
-	mi := &file_proto_og_v1_telemetry_proto_msgTypes[11]
+	mi := &file_proto_og_v1_telemetry_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1107,7 +1175,7 @@ func (x *EventSample) String() string {
 func (*EventSample) ProtoMessage() {}
 
 func (x *EventSample) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_og_v1_telemetry_proto_msgTypes[11]
+	mi := &file_proto_og_v1_telemetry_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1120,7 +1188,7 @@ func (x *EventSample) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventSample.ProtoReflect.Descriptor instead.
 func (*EventSample) Descriptor() ([]byte, []int) {
-	return file_proto_og_v1_telemetry_proto_rawDescGZIP(), []int{11}
+	return file_proto_og_v1_telemetry_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *EventSample) GetName() string {
@@ -1186,7 +1254,7 @@ type Identity struct {
 
 func (x *Identity) Reset() {
 	*x = Identity{}
-	mi := &file_proto_og_v1_telemetry_proto_msgTypes[12]
+	mi := &file_proto_og_v1_telemetry_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1198,7 +1266,7 @@ func (x *Identity) String() string {
 func (*Identity) ProtoMessage() {}
 
 func (x *Identity) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_og_v1_telemetry_proto_msgTypes[12]
+	mi := &file_proto_og_v1_telemetry_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1211,7 +1279,7 @@ func (x *Identity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Identity.ProtoReflect.Descriptor instead.
 func (*Identity) Descriptor() ([]byte, []int) {
-	return file_proto_og_v1_telemetry_proto_rawDescGZIP(), []int{12}
+	return file_proto_og_v1_telemetry_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Identity) GetKey() string {
@@ -1252,7 +1320,7 @@ type LogLine struct {
 
 func (x *LogLine) Reset() {
 	*x = LogLine{}
-	mi := &file_proto_og_v1_telemetry_proto_msgTypes[13]
+	mi := &file_proto_og_v1_telemetry_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1264,7 +1332,7 @@ func (x *LogLine) String() string {
 func (*LogLine) ProtoMessage() {}
 
 func (x *LogLine) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_og_v1_telemetry_proto_msgTypes[13]
+	mi := &file_proto_og_v1_telemetry_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1277,7 +1345,7 @@ func (x *LogLine) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogLine.ProtoReflect.Descriptor instead.
 func (*LogLine) Descriptor() ([]byte, []int) {
-	return file_proto_og_v1_telemetry_proto_rawDescGZIP(), []int{13}
+	return file_proto_og_v1_telemetry_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *LogLine) GetMessage() string {
@@ -1394,7 +1462,7 @@ const file_proto_og_v1_telemetry_proto_rawDesc = "" +
 	"\x05count\x18\x02 \x01(\x04R\x05count\x12\x16\n" +
 	"\x06before\x18\x03 \x01(\x04R\x06before\"<\n" +
 	"\vOutpostSelf\x12-\n" +
-	"\ametrics\x18\x01 \x03(\v2\x13.og.v1.MetricSampleR\ametrics\"\xc0\x02\n" +
+	"\ametrics\x18\x01 \x03(\v2\x13.og.v1.MetricSampleR\ametrics\"\xf4\x02\n" +
 	"\tTaskGroup\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12*\n" +
 	"\x02ts\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x02ts\x12-\n" +
@@ -1405,7 +1473,13 @@ const file_proto_og_v1_telemetry_proto_rawDesc = "" +
 	"\x06events\x18\x05 \x03(\v2\x12.og.v1.EventSampleR\x06events\x12+\n" +
 	"\ttask_logs\x18\x06 \x03(\v2\x0e.og.v1.LogLineR\btaskLogs\x12/\n" +
 	"\n" +
-	"table_read\x18\a \x01(\v2\x10.og.v1.TableReadR\ttableRead\")\n" +
+	"table_read\x18\a \x01(\v2\x10.og.v1.TableReadR\ttableRead\x122\n" +
+	"\vrecord_read\x18\b \x01(\v2\x11.og.v1.RecordReadR\n" +
+	"recordRead\"6\n" +
+	"\n" +
+	"RecordRead\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x16\n" +
+	"\x06values\x18\x02 \x03(\tR\x06values\")\n" +
 	"\tTableRead\x12\x1c\n" +
 	"\tinstances\x18\x01 \x03(\tR\tinstances\"-\n" +
 	"\x05Owner\x12\x12\n" +
@@ -1470,7 +1544,7 @@ func file_proto_og_v1_telemetry_proto_rawDescGZIP() []byte {
 	return file_proto_og_v1_telemetry_proto_rawDescData
 }
 
-var file_proto_og_v1_telemetry_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_proto_og_v1_telemetry_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_proto_og_v1_telemetry_proto_goTypes = []any{
 	(*TelemetryBatch)(nil),        // 0: og.v1.TelemetryBatch
 	(*DeliveryLedger)(nil),        // 1: og.v1.DeliveryLedger
@@ -1479,56 +1553,58 @@ var file_proto_og_v1_telemetry_proto_goTypes = []any{
 	(*KindCount)(nil),             // 4: og.v1.KindCount
 	(*OutpostSelf)(nil),           // 5: og.v1.OutpostSelf
 	(*TaskGroup)(nil),             // 6: og.v1.TaskGroup
-	(*TableRead)(nil),             // 7: og.v1.TableRead
-	(*Owner)(nil),                 // 8: og.v1.Owner
-	(*MetricSample)(nil),          // 9: og.v1.MetricSample
-	(*PropertySample)(nil),        // 10: og.v1.PropertySample
-	(*EventSample)(nil),           // 11: og.v1.EventSample
-	(*Identity)(nil),              // 12: og.v1.Identity
-	(*LogLine)(nil),               // 13: og.v1.LogLine
-	nil,                           // 14: og.v1.TelemetryBatch.LabelsEntry
-	nil,                           // 15: og.v1.MetricSample.LabelsEntry
-	nil,                           // 16: og.v1.PropertySample.LabelsEntry
-	(*timestamppb.Timestamp)(nil), // 17: google.protobuf.Timestamp
+	(*RecordRead)(nil),            // 7: og.v1.RecordRead
+	(*TableRead)(nil),             // 8: og.v1.TableRead
+	(*Owner)(nil),                 // 9: og.v1.Owner
+	(*MetricSample)(nil),          // 10: og.v1.MetricSample
+	(*PropertySample)(nil),        // 11: og.v1.PropertySample
+	(*EventSample)(nil),           // 12: og.v1.EventSample
+	(*Identity)(nil),              // 13: og.v1.Identity
+	(*LogLine)(nil),               // 14: og.v1.LogLine
+	nil,                           // 15: og.v1.TelemetryBatch.LabelsEntry
+	nil,                           // 16: og.v1.MetricSample.LabelsEntry
+	nil,                           // 17: og.v1.PropertySample.LabelsEntry
+	(*timestamppb.Timestamp)(nil), // 18: google.protobuf.Timestamp
 }
 var file_proto_og_v1_telemetry_proto_depIdxs = []int32{
-	17, // 0: og.v1.TelemetryBatch.ts:type_name -> google.protobuf.Timestamp
-	14, // 1: og.v1.TelemetryBatch.labels:type_name -> og.v1.TelemetryBatch.LabelsEntry
-	13, // 2: og.v1.TelemetryBatch.logs:type_name -> og.v1.LogLine
-	8,  // 3: og.v1.TelemetryBatch.owner:type_name -> og.v1.Owner
-	9,  // 4: og.v1.TelemetryBatch.metrics:type_name -> og.v1.MetricSample
-	10, // 5: og.v1.TelemetryBatch.properties:type_name -> og.v1.PropertySample
-	11, // 6: og.v1.TelemetryBatch.events:type_name -> og.v1.EventSample
-	13, // 7: og.v1.TelemetryBatch.task_logs:type_name -> og.v1.LogLine
+	18, // 0: og.v1.TelemetryBatch.ts:type_name -> google.protobuf.Timestamp
+	15, // 1: og.v1.TelemetryBatch.labels:type_name -> og.v1.TelemetryBatch.LabelsEntry
+	14, // 2: og.v1.TelemetryBatch.logs:type_name -> og.v1.LogLine
+	9,  // 3: og.v1.TelemetryBatch.owner:type_name -> og.v1.Owner
+	10, // 4: og.v1.TelemetryBatch.metrics:type_name -> og.v1.MetricSample
+	11, // 5: og.v1.TelemetryBatch.properties:type_name -> og.v1.PropertySample
+	12, // 6: og.v1.TelemetryBatch.events:type_name -> og.v1.EventSample
+	14, // 7: og.v1.TelemetryBatch.task_logs:type_name -> og.v1.LogLine
 	6,  // 8: og.v1.TelemetryBatch.groups:type_name -> og.v1.TaskGroup
 	5,  // 9: og.v1.TelemetryBatch.outpost_self:type_name -> og.v1.OutpostSelf
 	1,  // 10: og.v1.TelemetryBatch.ledger:type_name -> og.v1.DeliveryLedger
-	17, // 11: og.v1.DeliveryLedger.minted:type_name -> google.protobuf.Timestamp
+	18, // 11: og.v1.DeliveryLedger.minted:type_name -> google.protobuf.Timestamp
 	4,  // 12: og.v1.DeliveryLedger.kinds:type_name -> og.v1.KindCount
 	2,  // 13: og.v1.DeliveryLedger.dropped:type_name -> og.v1.DroppedRun
 	3,  // 14: og.v1.DeliveryLedger.lost:type_name -> og.v1.LostCount
 	4,  // 15: og.v1.DroppedRun.kinds:type_name -> og.v1.KindCount
-	9,  // 16: og.v1.OutpostSelf.metrics:type_name -> og.v1.MetricSample
-	17, // 17: og.v1.TaskGroup.ts:type_name -> google.protobuf.Timestamp
-	9,  // 18: og.v1.TaskGroup.metrics:type_name -> og.v1.MetricSample
-	10, // 19: og.v1.TaskGroup.properties:type_name -> og.v1.PropertySample
-	11, // 20: og.v1.TaskGroup.events:type_name -> og.v1.EventSample
-	13, // 21: og.v1.TaskGroup.task_logs:type_name -> og.v1.LogLine
-	7,  // 22: og.v1.TaskGroup.table_read:type_name -> og.v1.TableRead
-	17, // 23: og.v1.MetricSample.ts:type_name -> google.protobuf.Timestamp
-	15, // 24: og.v1.MetricSample.labels:type_name -> og.v1.MetricSample.LabelsEntry
-	12, // 25: og.v1.MetricSample.identity:type_name -> og.v1.Identity
-	17, // 26: og.v1.PropertySample.ts:type_name -> google.protobuf.Timestamp
-	16, // 27: og.v1.PropertySample.labels:type_name -> og.v1.PropertySample.LabelsEntry
-	12, // 28: og.v1.PropertySample.identity:type_name -> og.v1.Identity
-	17, // 29: og.v1.EventSample.ts:type_name -> google.protobuf.Timestamp
-	12, // 30: og.v1.EventSample.identity:type_name -> og.v1.Identity
-	17, // 31: og.v1.LogLine.ts:type_name -> google.protobuf.Timestamp
-	32, // [32:32] is the sub-list for method output_type
-	32, // [32:32] is the sub-list for method input_type
-	32, // [32:32] is the sub-list for extension type_name
-	32, // [32:32] is the sub-list for extension extendee
-	0,  // [0:32] is the sub-list for field type_name
+	10, // 16: og.v1.OutpostSelf.metrics:type_name -> og.v1.MetricSample
+	18, // 17: og.v1.TaskGroup.ts:type_name -> google.protobuf.Timestamp
+	10, // 18: og.v1.TaskGroup.metrics:type_name -> og.v1.MetricSample
+	11, // 19: og.v1.TaskGroup.properties:type_name -> og.v1.PropertySample
+	12, // 20: og.v1.TaskGroup.events:type_name -> og.v1.EventSample
+	14, // 21: og.v1.TaskGroup.task_logs:type_name -> og.v1.LogLine
+	8,  // 22: og.v1.TaskGroup.table_read:type_name -> og.v1.TableRead
+	7,  // 23: og.v1.TaskGroup.record_read:type_name -> og.v1.RecordRead
+	18, // 24: og.v1.MetricSample.ts:type_name -> google.protobuf.Timestamp
+	16, // 25: og.v1.MetricSample.labels:type_name -> og.v1.MetricSample.LabelsEntry
+	13, // 26: og.v1.MetricSample.identity:type_name -> og.v1.Identity
+	18, // 27: og.v1.PropertySample.ts:type_name -> google.protobuf.Timestamp
+	17, // 28: og.v1.PropertySample.labels:type_name -> og.v1.PropertySample.LabelsEntry
+	13, // 29: og.v1.PropertySample.identity:type_name -> og.v1.Identity
+	18, // 30: og.v1.EventSample.ts:type_name -> google.protobuf.Timestamp
+	13, // 31: og.v1.EventSample.identity:type_name -> og.v1.Identity
+	18, // 32: og.v1.LogLine.ts:type_name -> google.protobuf.Timestamp
+	33, // [33:33] is the sub-list for method output_type
+	33, // [33:33] is the sub-list for method input_type
+	33, // [33:33] is the sub-list for extension type_name
+	33, // [33:33] is the sub-list for extension extendee
+	0,  // [0:33] is the sub-list for field type_name
 }
 
 func init() { file_proto_og_v1_telemetry_proto_init() }
@@ -1542,7 +1618,7 @@ func file_proto_og_v1_telemetry_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_og_v1_telemetry_proto_rawDesc), len(file_proto_og_v1_telemetry_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   17,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

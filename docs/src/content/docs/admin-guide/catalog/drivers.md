@@ -1,6 +1,6 @@
 ---
 title: Drivers
-description: "The Drivers catalog: official rows read-only, admin-gated custom ones, attaching a driver to an endpoint, built-in and collected data, records and identity, and checking a spec."
+description: "The Drivers catalog: official rows read-only, admin-gated custom ones, attaching a driver to an endpoint, built-in and collected data, records and record keys, and checking a spec."
 sidebar:
   order: 303
 ---
@@ -107,15 +107,15 @@ An endpoint carries two kinds of data, and a driver configures only one of them:
 A device that only pushes, or reports little of its own, still carries its built-in data; what makes
 it worth watching is what its driver collects.
 
-## Records and identity: one answer about many owners
+## Records and record keys: one answer about many owners
 
 A cloud service or a controller fronting many devices answers about all of them at once: one
 request lists every room, one webhook post names two. A poll or a listener reads such an answer
 with two fields:
 
 - `records` names the array in the JSON body (`rooms`, or `data.rooms`). Each element is read as
-  its own payload, so every emit (and the identity) reads once per element.
-- `identity` names the **key**, a registered property type such as `ucc-room-id`, and the
+  its own payload, so every emit (and the record key) reads once per element.
+- `record_key` names the **key**, a registered property type such as `ucc-room-id`, and the
   extract that reads its value off each element.
 
 ```yaml
@@ -124,7 +124,7 @@ polls:
     schedule: { every: 30s }
     request: { path: /rooms }
     records: rooms
-    identity: { key: ucc-room-id, extract: { jsonpath: id } }
+    record_key: { key: ucc-room-id, extract: { jsonpath: id } }
     emits:
       - { name: call-state, extract: { jsonpath: state } }
 ```
@@ -133,12 +133,20 @@ Polled against `{"rooms":[{"id":"r1","state":"in-call"},{"id":"r2","state":"idle
 function yields two `call-state` values, one naming room `r1` and one naming `r2`. An element with
 no `id` lands nothing while the others land; however many elements miss, the run reports one fault
 counting them and naming the first ten. At most 2048 elements are read from one answer, and one
-fault says how many past that were not. A listener reading `records` must declare an `identity`
-unless it emits only log lines; a poll reading `records` with no `identity` reads a table on its own
+fault says how many past that were not. A listener reading `records` must declare a `record_key`
+unless it emits only log lines; a poll reading `records` with no `record_key` reads a table on its own
 component instead (a table, one instance per row; see [the driver spec](/developer/integration/driver-spec/)). Log lines carry no
-identity and land as before. A save refuses a key that is not a registered property type, an
+record key and land as before. A save refuses a key that is not a registered property type, an
 extract the transport cannot read, and `records` on anything but a JSON body. A
-[preview](#check-preview-and-run-a-poll-now) shows each sample's identity.
+[preview](#check-preview-and-run-a-poll-now) shows each sample's record key.
+
+### A poll that lists every record
+
+When a poll returns the service's whole list, add `lists_records: true`. A read that gets every page
+without error then tells Omniglass which records the service no longer lists, and each one is marked
+[missing](/concepts/fleet/relationships/#when-a-service-stops-listing-a-record). Use it on the poll
+that lists every room or every component, and not on one that lists only some, such as a list of
+volumes.
 
 ### Paged lists
 
@@ -160,7 +168,7 @@ polls:
         cursor_from: next_page_token     # where each answer carries the cursor
         cursor_param: next_page_token    # the query parameter it is sent back in
     records: rooms
-    identity: { key: ucc-room-id, extract: { jsonpath: id } }
+    record_key: { key: ucc-room-id, extract: { jsonpath: id } }
     emits:
       - { name: call-state, extract: { jsonpath: state } }
 ```
@@ -246,7 +254,7 @@ scalars as a second read in the same poll. The full field list is in
 
 `row` says what one row of the table is, as an operator counts them: the console names the table's
 first column by it, counts its rows in it (*24 ports live, 2 missing*) and uses it in the remove
-confirm and the alarm rule's field. A poll that reads a table (a walk, or records with no identity)
+confirm and the alarm rule's field. A poll that reads a table (a walk, or records with no record_key)
 must declare it, or the save is refused naming the poll; other polls may omit it, and then read as
 **Instance**. It is one lowercase word of at most 20 letters (`port`, `outlet`, `channel`). For example, the lab's
 `gantry-poe-snmp` declares `row: port` on its `ports` poll.

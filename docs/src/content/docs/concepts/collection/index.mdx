@@ -220,24 +220,24 @@ from the task as every sample is. The Storage Gateway holds every log line to RF
 severities through one alias table (`warn` reads `warning`), keeps a word outside it as the
 `severity_raw` attribute, and bounds the message and attributes at 16 KiB each.
 
-### A function reads records and names each one's identity
+### A function reads records and names each one's key
 
 A service that speaks for many owners answers about all of them at once: one request listing every
 room, one post naming two. A poll or a listener may declare two fields for it:
 
 - **`records`**: a dotted path to an array in a JSON body. Each element is read as its own payload,
-  and the function's emits and identity read once per record, at most 2048 per payload. Records ride a
-  JSON body only. A listener reading records that emits any sample must declare an identity; a poll
+  and the function's emits and record key read once per record, at most 2048 per payload. Records ride a
+  JSON body only. A listener reading records that emits any sample must declare a `record_key`; a poll
   reading records with none reads a table on its own component instead, each record a row named by its
   declared `instance` field or its index ([the driver spec](/developer/integration/driver-spec/), #2886).
-- **`identity`**: a `key` (a registered property type such as `ucc-room-id`) and the extract
+- **`record_key`**: a `key` (a registered property type such as `ucc-room-id`) and the extract
   that reads its value off each record. The value is trimmed and bounded (non-empty, at most 256
   bytes, no control character), or it is a fault. The authoring view, with an example, is on
-[records and identity](/admin-guide/catalog/drivers/#records-and-identity-one-answer-about-many-owners).
+[records and record keys](/admin-guide/catalog/drivers/#records-and-record-keys-one-answer-about-many-owners).
 
-Every sample a record yields carries its identity on the wire. A record whose identity misses lands
+Every sample a record yields carries its record key on the wire. A record whose key misses lands
 nothing, and record faults collapse to one per kind per run, so a renamed id field is one fault rather
-than thousands. A log line never carries an identity: it stays on the service itself. The identity
+than thousands. A log line never carries a record key: it stays on the service itself. The record key
 names a record, never an owner: only the service's
 [observation relationships](/concepts/fleet/relationships/) say what the record is about
 ([below](#shared-api-collection-one-component-many-owners)).
@@ -499,7 +499,7 @@ devices, an amplifier feeding many loudspeakers. The API is **one component** wi
 one credential. We call it a **service**. Its data lands on the systems and components it describes:
 
 - **The service reports; it does not own.** Each thing it reports on is a **record**. Its driver
-  [names each record](#a-function-reads-records-and-names-each-ones-identity) by a **key** (a
+  [names each record](#a-function-reads-records-and-names-each-ones-key) by a **key** (a
   registered property type such as `ucc-room-id`, so every driver reporting that kind of id shares
   one name) and a **value** (the service's own id, such as `R-415A`).
 - **A relationship says what a record is about.** An

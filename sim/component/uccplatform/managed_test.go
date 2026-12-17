@@ -165,3 +165,69 @@ func TestTheVolumesListNamesOnlyWhatHasAVolume(t *testing.T) {
 		t.Errorf("volumes = %+v", doc)
 	}
 }
+
+// The left_out fault makes the platform stop listing a component it still has:
+// the list drops it, and the platform still reboots it (#3633).
+func TestTheManagedListLeavesOutWhatTheFaultNames(t *testing.T) {
+	f, _, _ := managedFake()
+	list := func() []string {
+		res := route(t, "GET /api/devices").Handle(f, spec.HTTPRequest{Query: map[string]string{}})
+		var doc struct {
+			Managed []struct {
+				ID string `json:"device_id"`
+			} `json:"devices"`
+		}
+		if err := json.Unmarshal(res.Body.([]byte), &doc); err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, m := range doc.Managed {
+			ids = append(ids, m.ID)
+		}
+		return ids
+	}
+	if got := strings.Join(list(), " "); got != "dev-a dev-b dev-c" {
+		t.Fatalf("the list = %q, want all three", got)
+	}
+	if res := route(t, "POST /api/devices/left-out").Handle(f, spec.HTTPRequest{Body: map[string]any{"devices": "dev-c"}}); res.Status != 0 {
+		t.Fatalf("the fault route answered %d", res.Status)
+	}
+	if got := strings.Join(list(), " "); got != "dev-a dev-b" {
+		t.Errorf("with dev-c left out the list = %q, want dev-a dev-b", got)
+	}
+}
+
+func TestTheLeftOutFaultIsLiftedByAnEmptyList(t *testing.T) {
+	f, _, _ := managedFake()
+	set := func(ids string) {
+		t.Helper()
+		if res := route(t, "POST /api/devices/left-out").Handle(f, spec.HTTPRequest{Body: map[string]any{"devices": ids}}); res.Status != 0 {
+			t.Fatalf("the fault route answered %d", res.Status)
+		}
+	}
+	set("dev-a")
+	set("")
+	if got := spec.String(f, pathLeftOut); got != "" {
+		t.Errorf("the fault holds %q after an empty list, want it lifted", got)
+	}
+}
+
+// A component left out is left out of every list, the volumes too: a record
+// the platform still reports in another list would never read as missing.
+func TestTheLeftOutFaultLeavesTheComponentOutOfTheVolumesToo(t *testing.T) {
+	f, a, _ := managedFake()
+	a.volume = 0.5
+	if res := route(t, "POST /api/devices/left-out").Handle(f, spec.HTTPRequest{Body: map[string]any{"devices": "dev-a"}}); res.Status != 0 {
+		t.Fatalf("the fault route answered %d", res.Status)
+	}
+	res := route(t, "GET /api/devices/volumes").Handle(f, spec.HTTPRequest{Query: map[string]string{}})
+	var doc struct {
+		Volumes []struct{} `json:"volumes"`
+	}
+	if err := json.Unmarshal(res.Body.([]byte), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Volumes) != 0 {
+		t.Errorf("the volumes still list %d components, want none", len(doc.Volumes))
+	}
+}

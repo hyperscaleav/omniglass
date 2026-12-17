@@ -396,7 +396,8 @@ func bindOfficialRules(t testing.TB, gw *storage.PG, product string) {
 		if !r.Official || r.SampleKey == "endpoint-reachable" {
 			continue
 		}
-		if err := storage.ExportBindRule(context.Background(), gw, r.Name, storage.EventRuleBindingSpec{Product: product}); err != nil {
+		// The seed already binds record-not-listed to every builtin product.
+		if err := storage.ExportBindRule(context.Background(), gw, r.Name, storage.EventRuleBindingSpec{Product: product}); err != nil && !errors.Is(err, storage.ErrEventRuleBindingExists) {
 			t.Fatalf("bind %s to %s: %v", r.Name, product, err)
 		}
 	}

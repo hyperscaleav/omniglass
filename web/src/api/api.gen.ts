@@ -6745,6 +6745,20 @@ export const RelationshipBodyDownstreamKind = {
 } as const;
 
 /**
+ * What the service says of the record: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the service has reported it, unknown while the service is not heard
+ */
+export type RelationshipBodyPresence = typeof RelationshipBodyPresence[keyof typeof RelationshipBodyPresence];
+
+
+export const RelationshipBodyPresence = {
+  live: 'live',
+  missing: 'missing',
+  ended: 'ended',
+  never_reported: 'never_reported',
+  unknown: 'unknown',
+} as const;
+
+/**
  * What kind of thing the upstream is
  */
 export type RelationshipBodyUpstreamKind = typeof RelationshipBodyUpstreamKind[keyof typeof RelationshipBodyUpstreamKind];
@@ -6785,6 +6799,10 @@ export type RelationshipBody = {
   key?: string;
   /** For an observation, when the service last reported the record; absent until it has */
   last_reported_at?: string;
+  /** For an observation, since when the record has been missing; absent while it is not */
+  missing_since?: string;
+  /** What the service says of the record: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the service has reported it, unknown while the service is not heard */
+  presence: RelationshipBodyPresence;
   /** The relationship type, such as observation (GET /relationship-types lists them) */
   type: string;
   /** Name of the upstream end, the thing the relationship starts from: the service that observes, or the component that manages */

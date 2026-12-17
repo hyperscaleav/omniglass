@@ -509,12 +509,12 @@ func bakeEmits(emits []driver.Emit, cat catalogMaps) ([]driver.BakedEmit, error)
 // a registered property type at spec write, and a catalog row deleted since
 // is the one path here, so attaching refuses naming it rather than baking a
 // key no binding can be made for.
-func bakeIdentity(id *driver.IdentitySpec, cat catalogMaps) error {
+func bakeIdentity(id *driver.RecordKeySpec, cat catalogMaps) error {
 	if id == nil {
 		return nil
 	}
 	if lane, ok := cat.LaneOf(id.Key); !ok || lane != driver.LaneProperty {
-		return fmt.Errorf("%w: identity key %q is no longer a registered property type", ErrAttachInvalid, id.Key)
+		return fmt.Errorf("%w: record key %q is no longer a registered property type", ErrAttachInvalid, id.Key)
 	}
 	return nil
 }
@@ -546,14 +546,14 @@ func derivedDriverTasks(endpointID string, d *Driver, sp *driver.Spec, cat catal
 		if err != nil {
 			return nil, err
 		}
-		if err := bakeIdentity(p.Identity, cat); err != nil {
+		if err := bakeIdentity(p.RecordKey, cat); err != nil {
 			return nil, err
 		}
 		sched, req := p.Schedule, p.Request
 		if err := add("poll", driver.BakedFunction{
 			Driver: d.Name, Version: d.Version, Function: p.Name,
 			Schedule: &sched, Request: &req, Emits: emits,
-			Records: p.Records, Identity: p.Identity, Instance: p.Instance,
+			Records: p.Records, RecordKey: p.RecordKey, Instance: p.Instance, ListsRecords: p.ListsRecords,
 		}); err != nil {
 			return nil, err
 		}
@@ -563,14 +563,14 @@ func derivedDriverTasks(endpointID string, d *Driver, sp *driver.Spec, cat catal
 		if err != nil {
 			return nil, err
 		}
-		if err := bakeIdentity(l.Identity, cat); err != nil {
+		if err := bakeIdentity(l.RecordKey, cat); err != nil {
 			return nil, err
 		}
 		match := l.Match
 		if err := add("listen", driver.BakedFunction{
 			Driver: d.Name, Version: d.Version, Function: l.Name,
 			Arm: l.Arm, Match: &match, Emits: emits, Unmatched: sp.Unmatched, Log: l.Log,
-			Records: l.Records, Identity: l.Identity,
+			Records: l.Records, RecordKey: l.RecordKey,
 		}); err != nil {
 			return nil, err
 		}

@@ -793,6 +793,11 @@ func groupFor(taskID string, dps []collection.Sample) *ogv1.TaskGroup {
 			// own account of the table, never a sample.
 			ev.TableRead = &ogv1.TableRead{Instances: d.Rows}
 			continue
+		case driver.LaneRecordRead:
+			// A complete read of a service's record list (#3633): the
+			// records it listed, the group's own account, never a sample.
+			ev.RecordRead = &ogv1.RecordRead{Key: d.Name, Values: d.Rows}
+			continue
 		case driver.LaneEvent:
 			// A driver's event (#1145): its message and payload, validated
 			// against the event type at ingest.

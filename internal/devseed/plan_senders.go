@@ -98,13 +98,13 @@ func senderPlans(rows planRows, profileFor func(product string) (spec.Definition
 func identityKeyOf(sp *driver.Spec) (string, error) {
 	key := ""
 	for _, l := range sp.Listeners {
-		if l.Identity == nil {
+		if l.RecordKey == nil {
 			continue
 		}
-		if key != "" && key != l.Identity.Key {
-			return "", fmt.Errorf("listeners name identity keys %s and %s, want one", key, l.Identity.Key)
+		if key != "" && key != l.RecordKey.Key {
+			return "", fmt.Errorf("listeners name identity keys %s and %s, want one", key, l.RecordKey.Key)
 		}
-		key = l.Identity.Key
+		key = l.RecordKey.Key
 	}
 	if key == "" {
 		return "", fmt.Errorf("no listener names an identity")
@@ -228,8 +228,8 @@ func seedPlanServices(ctx context.Context, gw storage.Gateway, actorID string, r
 		}
 		var keys []string
 		for _, p := range sp.Polls {
-			if p.Records != "" && p.Identity != nil {
-				keys = append(keys, p.Identity.Key)
+			if p.Records != "" && p.RecordKey != nil {
+				keys = append(keys, p.RecordKey.Key)
 			}
 		}
 		if len(keys) == 0 && len(recordKeysOf(sp)) > 0 {

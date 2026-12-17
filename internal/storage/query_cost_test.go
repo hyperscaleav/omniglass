@@ -316,7 +316,8 @@ func TestQueryCostOfEndingExpiredSnoozes(t *testing.T) {
 func TestQueryCostOfLandingAServicesRecords(t *testing.T) {
 	t.Parallel()
 	querycost.Check(t, querycost.Path{
-		Name: "land a push of one record per system",
+		Name:         "land a push of one record per system",
+		LocksPerItem: "the first report of a record writes its presence (live) as a property value under its owner's own lock (ADR-1747), and each record here has an owner of its own",
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
 			gw := db.Gateway(t)
@@ -366,6 +367,106 @@ func TestQueryCostOfLandingAServicesRecords(t *testing.T) {
 			}
 			if landed != items || heard != 1 {
 				t.Errorf("landed %d values and stamped %d services heard, want %d and 1", landed, heard, items)
+			}
+		},
+	})
+}
+
+// A service lists its records of a large fleet, and half of them are gone from
+// the list (#3633). One complete read marks every record it left out, and
+// writes the presence of each, in sets and not one record at a time.
+func TestQueryCostOfACompleteReadOfAServicesList(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name:         "land a complete read that leaves half the records out",
+		LocksPerItem: "the presence of a record is written as a property value under its owner's own lock (ADR-1747), and each record here has an owner of its own",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'bookings', id from product where name = 'generic-service'`)
+			db.Exec(t, `insert into system (name) select 'sys-' || n from generate_series(1, $1::int) n`, items)
+			db.Exec(t, `insert into observation_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
+				select c.id, s.name, s.id, k.id, s.name, 'seed' from component c, system s, property_type k
+				where c.name = 'bookings' and s.name like 'sys-%' and k.name = 'ucc-room-id'`)
+			db.Exec(t, `insert into observation_relationship_live (relationship_id, last_reported_at) select id, now() from observation_relationship`)
+			db.Exec(t, `analyze`)
+			var service string
+			if err := db.Conn.QueryRow(ctx, `select id::text from component where name = 'bookings'`).Scan(&service); err != nil {
+				t.Fatal(err)
+			}
+			listed := make([]string, 0, items/2)
+			for i := 1; i <= items; i += 2 {
+				listed = append(listed, fmt.Sprintf("sys-%d", i))
+			}
+			return func() error {
+				_, err := gw.LandBatch(ctx, storage.IngestBatch{BatchID: "og.read.records.1",
+					Groups: []storage.IngestGroup{{Writer: storage.OutpostWriter(service, "ep"),
+						RecordRead: &storage.RecordReadWrite{Key: "ucc-room-id", Values: listed}}}})
+				return err
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var missing, written int
+			if err := db.Conn.QueryRow(context.Background(), `select
+				(select count(*) from observation_relationship_live where missing_since is not null),
+				(select count(*) from observation_relationship_live where presence_written = 'missing')`).Scan(&missing, &written); err != nil {
+				t.Fatal(err)
+			}
+			if want := items / 2; missing != want || written != want {
+				t.Errorf("%d records marked missing and %d written, want %d of %d", missing, written, want, items)
+			}
+		},
+	})
+}
+
+// The server clock's pass finds the records not reported for their record_every
+// across a large fleet (#3633): one set of statements, however many records.
+func TestQueryCostOfThePassOverRecordsNotReportedInTime(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name:         "mark the records not reported in time",
+		LocksPerItem: "the presence of a record is written as a property value under its owner's own lock (ADR-1747), and each record here has an owner of its own",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			spec := `{"version": 1, "provides": [{"type": "observation", "serves": "booking", "instances": "records", "for": "system",
+				"values": ["booking-count"], "record_key": {"key": "ucc-room-id", "unique": true}, "record_every": "10m"}]}`
+			if _, err := gw.CreateDriver(ctx, "", storage.Driver{Name: "listing", Label: "Listing", Version: "1.0.0", Spec: []byte(spec)}); err != nil {
+				t.Fatal(err)
+			}
+			driver := "listing"
+			if _, err := gw.CreateProduct(ctx, "", storage.Product{Name: "listing", Label: "Listing", Kind: string(storage.ProductService),
+				DriverID: &driver, ComponentType: "display"}); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'bookings', id from product where name = 'listing'`)
+			db.Exec(t, `insert into system (name) select 'sys-' || n from generate_series(1, $1::int) n`, items)
+			db.Exec(t, `insert into observation_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
+				select c.id, s.name, s.id, k.id, s.name, 'seed' from component c, system s, property_type k
+				where c.name = 'bookings' and s.name like 'sys-%' and k.name = 'ucc-room-id'`)
+			db.Exec(t, `insert into observation_relationship_live (relationship_id, last_reported_at)
+				select id, now() - interval '1 hour' from observation_relationship`)
+			db.Exec(t, `analyze`)
+			return func() error {
+				_, err := gw.RecordPresencePass(ctx)
+				return err
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var missing, written int
+			if err := db.Conn.QueryRow(context.Background(), `select
+				(select count(*) from observation_relationship_live where missing_since is not null),
+				(select count(*) from observation_relationship_live where presence_written = 'missing')`).Scan(&missing, &written); err != nil {
+				t.Fatal(err)
+			}
+			if missing != items || written != items {
+				t.Errorf("%d records marked missing and %d written, want %d", missing, written, items)
 			}
 		},
 	})

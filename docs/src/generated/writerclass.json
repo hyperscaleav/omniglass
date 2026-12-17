@@ -148,6 +148,7 @@
       "queue-service-time",
       "queue-utilization",
       "queue-workers",
+      "record-presence",
       "release-skew",
       "retention-behind",
       "retention-deleted-count",

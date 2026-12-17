@@ -224,7 +224,7 @@ func TestATableSpecValidates(t *testing.T) {
 func TestIdentityAndInstanceOnOnePollAreAccepted(t *testing.T) {
 	s := tableHTTPSpec()
 	p := &s.Polls[len(s.Polls)-1]
-	p.Identity = &driver.IdentitySpec{Key: "ucc-room-id", Extract: driver.Extract{JSONPath: "room"}}
+	p.RecordKey = &driver.RecordKeySpec{Key: "ucc-room-id", Extract: driver.Extract{JSONPath: "room"}}
 	p.Row = "port"
 	if err := s.Validate(identityCatalog()); err != nil {
 		t.Fatalf("a poll declaring identity and instance = %v, want it accepted", err)
@@ -244,7 +244,7 @@ func TestIdentityAndInstanceOnOnePollAreAccepted(t *testing.T) {
 func TestAnIdentifiedTableLandsEachRowOnItsOwner(t *testing.T) {
 	fn := &driver.BakedFunction{
 		Driver: "ucc", Function: "peripherals", Request: &driver.Request{Path: "/p"},
-		Records: "peripherals", Identity: &driver.IdentitySpec{Key: "ucc-room-id", Extract: driver.Extract{JSONPath: "room_id"}},
+		Records: "peripherals", RecordKey: &driver.RecordKeySpec{Key: "ucc-room-id", Extract: driver.Extract{JSONPath: "room_id"}},
 		Instance: &driver.Extract{JSONPath: "id"},
 		Emits:    []driver.BakedEmit{{Name: "video-input", Lane: driver.LaneProperty, Extract: driver.Extract{JSONPath: "name"}}},
 	}

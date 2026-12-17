@@ -26,6 +26,22 @@ func TestHeardAgeRunsOnTheClock(t *testing.T) {
 	runsOnTheClock(t, st, "heard-age", func() bool { return st.passes.Load() > 0 })
 }
 
+// presenceStore counts record presence passes.
+type presenceStore struct {
+	fakeStore
+	passes atomic.Int64
+}
+
+func (h *presenceStore) RecordPresencePass(context.Context) (int, error) {
+	h.passes.Add(1)
+	return 0, nil
+}
+
+func TestRecordPresenceRunsOnTheClock(t *testing.T) {
+	st := &presenceStore{}
+	runsOnTheClock(t, st, "record-presence", func() bool { return st.passes.Load() > 0 })
+}
+
 // serviceLane is a push by the service itself: records it names, no endpoint.
 func (f *fanIngest) serviceLane(ev *ogv1.TelemetryBatch, source string) (string, *ogv1.TelemetryBatch) {
 	ev.Owner, ev.Source = &ogv1.Owner{Kind: "component", Ref: f.observedBy}, source

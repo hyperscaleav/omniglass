@@ -5,7 +5,9 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/sim/spec"
@@ -504,6 +506,25 @@ type listed struct {
 // (as it holds them, seen now when it holds no time).
 func components(d spec.Component) []listed {
 	now := d.Now().Unix()
+	out := componentsHeld(d, now)
+	left := leftOut(d)
+	if len(left) == 0 {
+		return out
+	}
+	return slices.DeleteFunc(out, func(l listed) bool { return left[l.id] })
+}
+
+// leftOut is the ids the left_out fault names: components the platform still
+// has and no longer lists, in any list it serves.
+func leftOut(d spec.Component) map[string]bool {
+	out := map[string]bool{}
+	for _, id := range strings.FieldsFunc(spec.String(d, pathLeftOut), func(r rune) bool { return r == ',' || r == ' ' }) {
+		out[id] = true
+	}
+	return out
+}
+
+func componentsHeld(d spec.Component, now int64) []listed {
 	var out []listed
 	known := map[string]bool{}
 	for _, l := range spec.RoomsOf(d).Listed() {

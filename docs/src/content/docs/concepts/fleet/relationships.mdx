@@ -119,6 +119,56 @@ leaves `expect_every` out and names a `health_check` instead: a poll an outpost 
 answers, silence means nothing has changed. When it stops answering, the service's own reachability
 alarm says so.
 
+## When a service stops listing a record
+
+A service can stop knowing about a component or a system and say nothing. The record just stops
+coming. Omniglass notices in two ways, and each one marks the record **missing**.
+
+- **The service lists its records.** A poll that returns the whole list says so with
+  `lists_records: true`
+  ([the driver spec](/developer/integration/driver-spec/#a-poll-that-lists-every-record)). When one
+  read gets every page, with no error and no cap, each live record on that key that the read left
+  out is missing. An empty list that was read to the end counts: it says the service has none.
+- **The service says how often each record should come.** The driver's `record_every` is the
+  longest a record can go without being reported. Past it, the record is missing. This is how a
+  service that only pushes, and so has no list to read, is checked.
+
+A record reported again, by any poll, post or push, is live again. A record the service never
+reported is never reported, and stays that way: there is nothing yet to lose.
+
+**The server writes the presence on the component or system the record is about.** The property is
+`record-presence`, with the observing service as its instance. It reads `live`, `missing` or
+`ended`, and the server writes it only when it changes. No driver, rule or operator can write it.
+
+There is one value for each component and service, however many records the service has about that
+component. It reads `missing` if any live record is missing, else `live` if any is live, else `ended`.
+So a component with two records, one missing, reads missing until that one is reported again, and a
+record that ends while another stays live leaves the value live.
+
+- **A renamed service** keeps its old instance until the server notices, then writes `ended` there and
+  the current value under the new name. An alarm open under the old name clears. If a record is still
+  missing, the new name gets its own alarm.
+- **A deleted service** has its value ended, so its alarm clears. A component that is deleted takes its
+  value with it.
+
+The relationship's own `presence` says one more thing, `unknown`, and only when the service itself is
+not heard, since then Omniglass cannot say whether the record is still listed.
+
+The shipped **Not listed by its service** rule (`record-not-listed`, warning) raises one alarm on that
+component or system when the presence is `missing`, and clears it when the record is live or ended.
+It is below outage, so the component stays up. It causes nothing and nothing causes it: its alarm is
+never put under another alarm, even when something above the component is down, and it never roots
+another. It leaves the service's own health as it was. It comes bound to every built-in and lab product. A command sent
+through the relationship still goes while the record is missing.
+
+- **While the service is not heard**, no record goes missing by time. The service's own
+  [Not heard](#when-a-service-goes-quiet) alarm or its reachability alarm already says what is wrong.
+  When it is heard again, each record gets a whole `record_every` before it can go missing.
+- **After the server was away** for more than 30 seconds, the time it was away is not counted, as for
+  a quiet service.
+- **The relationship API** lists `presence` and `missing_since` on each relationship, on the fleet,
+  system and component lists.
+
 ## Management: one component sends another's commands
 
 Some devices can be controlled through something else. A UCC platform can reboot a codec it lists,
@@ -186,8 +236,11 @@ system also reads with its location and a component with the system it is in, so
 Conferencing Bar can be told apart. The word before the
 value is the row's own noun: **record** for a record a service lists, **port** for a port a control
 processor drives. When a service both observes and manages one record, there are two lines, one for each
-fact, so each has its own time and its own **End**. An observed line ends with when the service **last
-reported** it, or **not reported yet**. A relationship whose other end you cannot read is counted ("and 2
+fact, so each has its own time and its own **End**. An observed line ends with its state in the API's
+words: **last reported 7s ago** while the record is live, **missing since 5m ago** (in the warning tone)
+once the service stops listing it, **not reported yet** when it never has, and **last reported 2m ago,
+service not heard** when the service itself is silent, since then the record cannot be told. A managed
+line says nothing while its record is live, and **missing** or **not reported yet** when it is not. A relationship whose other end you cannot read is counted ("and 2
 more you cannot see"), never named. A page with none shows no panel.
 
 A service's page lists the records it observes and manages the same way, and adds **Unmatched** under
@@ -303,12 +356,6 @@ slot assignments and system membership, not from relationships.
 - **Moving a record takes two steps.** You end its relationship, then make the new one. Values that
   arrive in between do not land, and they are not kept to land later. A single step that moves a
   record comes with [#3639](https://github.com/hyperscaleav/omniglass/issues/3639).
-- **The panel shows no live or missing state yet.** A line says when its service last reported the
-  record, but not whether the record is live, missing or never reported
-  ([#3633](https://github.com/hyperscaleav/omniglass/issues/3633)).
-- **A missing record raises nothing.** A driver may say how often each record should come
-  (`record_every`), but nothing reads it yet: a service that is heard and leaves one record out raises
-  no alarm ([#3633](https://github.com/hyperscaleav/omniglass/issues/3633)).
 - **Rules do not read observed values yet.** A system's event rules read its values through its slots,
   and a slot filled through an observation relationship arrives with the health model work
   ([#3636](https://github.com/hyperscaleav/omniglass/issues/3636)).

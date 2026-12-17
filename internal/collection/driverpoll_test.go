@@ -346,10 +346,10 @@ func TestCollectDriverPollHTTPRecordsCarryIdentity(t *testing.T) {
 	task.Auth, task.Secrets = nil, nil
 	task.Fn = &driver.BakedFunction{
 		Driver: "ucc-api", Function: "rooms",
-		Request:  &driver.Request{Path: "/rooms"},
-		Records:  "rooms",
-		Identity: &driver.IdentitySpec{Key: "ucc-room-id", Extract: driver.Extract{JSONPath: "id"}},
-		Emits:    []driver.BakedEmit{{Name: "call-state", Lane: "property", Extract: driver.Extract{JSONPath: "state"}}},
+		Request:   &driver.Request{Path: "/rooms"},
+		Records:   "rooms",
+		RecordKey: &driver.RecordKeySpec{Key: "ucc-room-id", Extract: driver.Extract{JSONPath: "id"}},
+		Emits:     []driver.BakedEmit{{Name: "call-state", Lane: "property", Extract: driver.Extract{JSONPath: "state"}}},
 	}
 	dps, faults := (&collection.Runner{HTTPFetch: f}).CollectDriverPoll(context.Background(), task)
 	if len(faults) != 0 {

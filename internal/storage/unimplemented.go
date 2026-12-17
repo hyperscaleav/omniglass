@@ -965,6 +965,9 @@ func (UnimplementedGateway) ComponentIsService(context.Context, string) (bool, e
 func (UnimplementedGateway) RecordHeardAges(context.Context) (int, error) {
 	return 0, nil
 }
+func (UnimplementedGateway) RecordPresencePass(context.Context) (int, error) {
+	return 0, nil
+}
 func (UnimplementedGateway) OutpostCheckins(context.Context) ([]OutpostCheckin, error) {
 	return nil, nil
 }

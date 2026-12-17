@@ -37,6 +37,8 @@ type relationshipBody struct {
 	CreatedAt          time.Time  `json:"created_at" doc:"When the relationship was made"`
 	EndedAt            *time.Time `json:"ended_at,omitempty" doc:"When the relationship was ended; absent while it is live"`
 	LastReportedAt     *time.Time `json:"last_reported_at,omitempty" doc:"For an observation, when the service last reported the record; absent until it has"`
+	Presence           string     `json:"presence" enum:"live,missing,ended,never_reported,unknown" doc:"What the service says of the record: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the service has reported it, unknown while the service is not heard"`
+	MissingSince       *time.Time `json:"missing_since,omitempty" doc:"For an observation, since when the record has been missing; absent while it is not"`
 }
 
 func toRelationshipBody(r storage.Relationship) relationshipBody {
@@ -45,7 +47,7 @@ func toRelationshipBody(r storage.Relationship) relationshipBody {
 		ID: r.ID, Type: r.Type, UpstreamVerb: t.UpstreamVerb, DownstreamVerb: t.DownstreamVerb,
 		Upstream: r.UpstreamName, UpstreamLabel: r.UpstreamLabel, UpstreamKind: r.UpstreamKind, UpstreamID: r.UpstreamID, UpstreamInstance: r.UpstreamInstance,
 		Downstream: r.DownstreamName, DownstreamLabel: r.DownstreamLabel, DownstreamKind: r.DownstreamKind, DownstreamID: r.DownstreamID, DownstreamInstance: r.DownstreamInstance,
-		Key: r.Key, Value: r.Value, By: r.By, CreatedAt: r.CreatedAt, EndedAt: r.EndedAt, LastReportedAt: r.LastReportedAt,
+		Key: r.Key, Value: r.Value, By: r.By, CreatedAt: r.CreatedAt, EndedAt: r.EndedAt, LastReportedAt: r.LastReportedAt, Presence: r.Presence, MissingSince: r.MissingSince,
 	}
 }
 

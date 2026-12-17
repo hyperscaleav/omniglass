@@ -46,10 +46,10 @@ func pagedTask(p *driver.Pagination) collection.DriverPollTask {
 	task.Auth, task.Secrets = nil, nil
 	task.Fn = &driver.BakedFunction{
 		Driver: "d", Function: "list",
-		Request:  &driver.Request{Path: "/v1/items", Query: map[string]string{"fixed": "1"}, Paginate: p},
-		Records:  "result.items",
-		Identity: &driver.IdentitySpec{Key: "ucc-room-id", Extract: driver.Extract{JSONPath: "id"}},
-		Emits:    []driver.BakedEmit{{Name: "call-state", Lane: "property", Extract: driver.Extract{JSONPath: "state"}}},
+		Request:   &driver.Request{Path: "/v1/items", Query: map[string]string{"fixed": "1"}, Paginate: p},
+		Records:   "result.items",
+		RecordKey: &driver.RecordKeySpec{Key: "ucc-room-id", Extract: driver.Extract{JSONPath: "id"}},
+		Emits:     []driver.BakedEmit{{Name: "call-state", Lane: "property", Extract: driver.Extract{JSONPath: "state"}}},
 	}
 	return task
 }

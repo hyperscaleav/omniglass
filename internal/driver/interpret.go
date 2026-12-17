@@ -60,8 +60,15 @@ type BakedFunction struct {
 	// Records and Identity are the function's (#1386), omitted when unset so
 	// a function declaring neither bakes to the bytes it always did and its
 	// task keeps its content hash.
-	Records  string        `json:"records,omitempty"`
-	Identity *IdentitySpec `json:"identity,omitempty"`
+	// RecordKey keeps its wire word "identity" in a baked task: the task is
+	// the server's own note to an outpost, not the driver spec, and its word
+	// is part of the task's content hash.
+	Records   string         `json:"records,omitempty"`
+	RecordKey *RecordKeySpec `json:"identity,omitempty"`
+	// ListsRecords makes a complete read of this poll say which records it
+	// listed (#3633). Omitted when unset, so a poll that does not list keeps
+	// its task hash.
+	ListsRecords bool `json:"lists_records,omitempty"`
 	// Instance is a table poll's row name (#2886), omitted when unset.
 	Instance *Extract `json:"instance,omitempty"`
 	// Unmatched rides listen tasks: the spec's unmatched-line policy (#817).
@@ -188,7 +195,7 @@ func (fn *BakedFunction) Interpret(p Payload, ts time.Time) ([]Emitted, []error)
 		out, rf := fn.interpretRecord(p, ts, 0, nil)
 		var faults []error
 		if rf.identity != nil {
-			faults = append(faults, fmt.Errorf("%s identity %q: %w; the record lands nothing", prefix, fn.Identity.Key, rf.identity))
+			faults = append(faults, fmt.Errorf("%s record_key %q: %w; the record lands nothing", prefix, fn.RecordKey.Key, rf.identity))
 		}
 		for _, ef := range rf.emits {
 			faults = append(faults, fmt.Errorf("%s emit %q: %w", prefix, fn.Emits[ef.emit].label(), ef.err))
@@ -228,6 +235,9 @@ func (fn *BakedFunction) Interpret(p Payload, ts time.Time) ([]Emitted, []error)
 			}
 		}
 		out, faults = fn.tableRead(prefix, "records", out, labels, capped == nil, ts)
+	}
+	if fn.ListsRecords && fn.RecordKey != nil {
+		out = fn.recordRead(out, payloads, rt, capped == nil, ts)
 	}
 	if fn.IsIdentifiedTable() {
 		var named []error
@@ -275,7 +285,7 @@ func (fn *BakedFunction) interpretRows(rows []Payload, ts time.Time, skip func(B
 func (rt rowTally) faults(prefix string, fn *BakedFunction, n int, noun string) []error {
 	var faults []error
 	if rt.missed.count > 0 {
-		faults = append(faults, fmt.Errorf("%s identity %q missed on %d of %d %s (%s): %w; those records land nothing", prefix, fn.Identity.Key, rt.missed.count, n, noun, rt.missed.which(noun), rt.missed.first))
+		faults = append(faults, fmt.Errorf("%s record_key %q missed on %d of %d %s (%s): %w; those records land nothing", prefix, fn.RecordKey.Key, rt.missed.count, n, noun, rt.missed.which(noun), rt.missed.first))
 	}
 	for i, em := range fn.Emits {
 		if t := rt.emits[i]; t != nil {
@@ -314,7 +324,7 @@ func (fn *BakedFunction) tableRead(prefix, noun string, out []Emitted, labels []
 // (ADR-2865, amending ADR-2877 point 11): records with an identity and an
 // instance, each record a row of the table of the owner its identity names.
 func (fn *BakedFunction) IsIdentifiedTable() bool {
-	return fn.Records != "" && fn.Identity != nil && fn.Instance != nil
+	return fn.Records != "" && fn.RecordKey != nil && fn.Instance != nil
 }
 
 // identifiedRows names an identified table's rows and stamps each record's
@@ -328,7 +338,7 @@ func (fn *BakedFunction) identifiedRows(prefix string, out []Emitted, payloads [
 	owners := map[string][]int{}
 	var order []string
 	for i, p := range payloads {
-		v, err := identityValue(fn.Identity.Key, fn.Identity.Extract, p)
+		v, err := identityValue(fn.RecordKey.Key, fn.RecordKey.Extract, p)
 		if err != nil {
 			continue // the record landed nothing; its miss is already a fault
 		}
@@ -385,7 +395,7 @@ const MaxRecords = 2048
 // point 3): records with no identity and a sample emit, each record a row on
 // the function's own component. Records with only log emits name no row.
 func (fn *BakedFunction) IsTable() bool {
-	if fn.Records == "" || fn.Identity != nil {
+	if fn.Records == "" || fn.RecordKey != nil {
 		return false
 	}
 	return slices.ContainsFunc(fn.Emits, func(em BakedEmit) bool { return em.Lane != LaneLog })
@@ -564,12 +574,12 @@ func (fn *BakedFunction) interpretRecord(p Payload, ts time.Time, record int, sk
 	var out []Emitted
 	var rf recordFaults
 	var id *Identity
-	if fn.Identity != nil {
-		v, err := identityValue(fn.Identity.Key, fn.Identity.Extract, p)
+	if fn.RecordKey != nil {
+		v, err := identityValue(fn.RecordKey.Key, fn.RecordKey.Extract, p)
 		if err != nil {
 			rf.identity = err
 		} else {
-			id = &Identity{Key: fn.Identity.Key, Value: v}
+			id = &Identity{Key: fn.RecordKey.Key, Value: v}
 		}
 	}
 	for i, em := range fn.Emits {
@@ -629,6 +639,31 @@ func boundedText(v string) error {
 		}
 	}
 	return nil
+}
+
+// recordRead says which records a poll that lists a service's records saw
+// (#3633): one record-read emit naming the key and the value of every record.
+// It is added only for a complete read: every record named, none left unread
+// by the cap. A record whose key could not be read leaves the read out, since
+// the read cannot say which record that was. An empty list is a complete read
+// of no records. Pure.
+func (fn *BakedFunction) recordRead(out []Emitted, payloads []Payload, rt rowTally, uncapped bool, ts time.Time) []Emitted {
+	if !uncapped || rt.missed.count > 0 {
+		return out
+	}
+	seen := make(map[string]bool, len(payloads))
+	values := make([]string, 0, len(payloads))
+	for _, p := range payloads {
+		v, err := identityValue(fn.RecordKey.Key, fn.RecordKey.Extract, p)
+		if err != nil {
+			return out
+		}
+		if !seen[v] {
+			seen[v] = true
+			values = append(values, v)
+		}
+	}
+	return append(out, Emitted{Lane: LaneRecordRead, Name: fn.RecordKey.Key, TS: ts, Rows: values})
 }
 
 // identityValue reads a record's identity value: located like an emit's
