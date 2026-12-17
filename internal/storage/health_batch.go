@@ -322,3 +322,142 @@ func (p *PG) learnHealthSwitch(ctx context.Context) {
 		p.healthSwitched.Store(true)
 	}
 }
+
+// locationKid is one direct child of a location as last recorded: a system
+// placed in it or a location under it, with the verdict and cause its health
+// row holds (#3366). A child with no recorded row has never been unhealthy
+// and is not read.
+type locationKid struct {
+	loc, id string
+	isLoc   bool
+	valued  health.Valued
+}
+
+// locationKids reads, in one statement, the recorded health of every direct
+// child of the locations ids: the systems placed in each and the locations
+// under each, one latest row a child, by the owner indexes. A location is a
+// batch of one when it is read alone (locationHealthCause).
+func locationKids(ctx context.Context, q querier, ids []string) ([]locationKid, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := q.Query(ctx, `
+		with health as (
+			select id from property_type_in_effect() property_type where name = $2
+		), kids as (
+			select s.location_id as loc, s.id as kid, false as is_loc,
+			       (select sd.id from property sd
+			         where sd.property_type_id = (select id from health) and sd.system_id = s.id
+			           and sd.instance = '' and sd.provenance = 'calculated'
+			         order by sd.id desc limit 1) as row_id
+			from system s where s.location_id = any($1::uuid[])
+			union all
+			select c.parent_id, c.id, true,
+			       (select ld.id from property ld
+			         where ld.property_type_id = (select id from health) and ld.location_id = c.id
+			           and ld.instance = '' and ld.provenance = 'calculated'
+			         order by ld.id desc limit 1)
+			from location c where c.parent_id = any($1::uuid[])
+		)
+		select kids.loc::text, kids.kid::text, kids.is_loc, pr.value #>> '{}', coalesce(pr.cause, ''), coalesce(pr.root_alarm_id::text, ''), r.raised_at
+		from kids join property pr on pr.id = kids.row_id
+		left join alarm r on r.id = pr.root_alarm_id
+		order by kids.loc, kids.is_loc, kids.kid`, ids, healthKey)
+	if err != nil {
+		return nil, fmt.Errorf("storage: recorded health of the children of %d locations: %w", len(ids), err)
+	}
+	defer rows.Close()
+	var out []locationKid
+	for rows.Next() {
+		var k locationKid
+		var value, cause, root string
+		var since *time.Time
+		if err := rows.Scan(&k.loc, &k.id, &k.isLoc, &value, &cause, &root, &since); err != nil {
+			return nil, fmt.Errorf("storage: scan recorded health of location children: %w", err)
+		}
+		k.valued = recordedValued(health.ParseValue(value), cause == "impacted", root, since)
+		out = append(out, k)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("storage: iterate recorded health of location children: %w", err)
+	}
+	return out, nil
+}
+
+// recordedValued is a child's health as a reader of its recorded row sees it:
+// impacted by its cause word, and naming a root only while the root's alarm
+// has a start to name. Pure.
+func recordedValued(v health.Value, impacted bool, root string, since *time.Time) health.Valued {
+	k := health.Valued{Value: v, Cause: health.Cause{Impacted: impacted}}
+	if root != "" && since != nil {
+		k.Cause.Root, k.Cause.RootSince = root, *since
+	}
+	return k
+}
+
+// rollUpLocations is each location's verdict and cause over its direct
+// children, for a set of locations at once, in the order given. order must
+// have every location after each of its children in the set (bottomUp), and
+// parents maps a location to its parent, as locationsOver returns them. A
+// child that is itself in the set is read from the verdict this fold just
+// made for it, as the recorded row it would have been read from, so a chain
+// of locations costs no read between its levels. Every other child is read
+// as it was recorded (kids). Pure.
+func rollUpLocations(order []ownerRef, parents map[string]string, kids []locationKid) []healthRecord {
+	inSet := make(map[string]bool, len(order))
+	for _, l := range order {
+		inSet[l.ID] = true
+	}
+	under := make(map[string][]health.Valued, len(order))
+	for _, k := range kids {
+		if k.isLoc && inSet[k.id] {
+			continue
+		}
+		under[k.loc] = append(under[k.loc], k.valued)
+	}
+	recs := make([]healthRecord, 0, len(order))
+	for _, l := range order {
+		children := under[l.ID]
+		values := make([]health.Value, len(children))
+		for i, c := range children {
+			values[i] = c.Value
+		}
+		rec := healthRecord{id: l.ID, value: health.RollUp(values), cause: health.RollUpCause(children)}
+		recs = append(recs, rec)
+		if parent, ok := parents[l.ID]; ok {
+			// What recordHealthMany writes, read back as locationKids reads it.
+			impacted, root, since := false, "", (*time.Time)(nil)
+			if rec.value != health.Healthy {
+				impacted = rec.cause.Word() == "impacted"
+				if rec.cause.Root != "" {
+					root, since = rec.cause.Root, &rec.cause.RootSince
+				}
+			}
+			under[parent] = append(under[parent], recordedValued(rec.value, impacted, root, since))
+		}
+	}
+	return recs
+}
+
+// recomputeLocations recomputes the health of the locations in order, bottom
+// up, as one batch (#3366): their health locks in id order in one statement,
+// the recorded health of all their children in one, and their transitions
+// recorded in one, however many locations and however deep. The caller passes
+// them in the order recomputeChain's lock order sorts them (by id) and in the
+// order the rollup needs (ordered, from bottomUp).
+func (p *PG) recomputeLocations(ctx context.Context, q txQuerier, byID, ordered []ownerRef, parents map[string]string) error {
+	if len(byID) == 0 {
+		return nil
+	}
+	// Every lock is taken first, in the lock order, and only then is the chain
+	// computed bottom-up: the visit order the rollup needs is not the order
+	// the locks must be taken in.
+	if err := lockHealthOwners(ctx, q, "location", refIDs(byID)); err != nil {
+		return err
+	}
+	kids, err := locationKids(ctx, q, refIDs(byID))
+	if err != nil {
+		return err
+	}
+	return recordHealthMany(ctx, q, "location", rollUpLocations(ordered, parents, kids))
+}

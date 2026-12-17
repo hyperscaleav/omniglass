@@ -733,7 +733,7 @@ func standardRuleDedup(ruleID, identity string) string {
 // and the switch never waits for one that does.
 //
 // Health locks are taken in the one global order (components, then systems,
-// then locations, each by id) and once per transaction: a transaction that
+// then locations, each by id, each kind in one statement, #3366) and once per transaction: a transaction that
 // may recompute more than once defers to one recompute at its end
 // (deferHealth, #3489), a settle and a rule delete among them, since a
 // platform binding reaches every system. That order is the cross-holder rule (#3367): two
