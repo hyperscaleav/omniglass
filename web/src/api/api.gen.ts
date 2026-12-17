@@ -688,6 +688,13 @@ export const AlarmBodyRaisedByRuleKind = {
   system_event_rule: 'system_event_rule',
 } as const;
 
+export type AlarmObserverBody = {
+  /** The service's uuid, the stable form of name; left out when the caller may not read the service (component:read) */
+  id?: string;
+  /** The service, by its current name */
+  name: string;
+};
+
 export type AlarmRootBody = {
   /** When the root alarm cleared; absent while it is open */
   cleared_at?: string;
@@ -751,6 +758,11 @@ export type AlarmBody = {
   /** That location's dotted ancestor path, root first (for example boi.17c) */
   location_path?: string;
   message: string;
+  /**
+     * The services whose values hold the alarm's rule firing (#3633), by current name: the observing components that reported a value the rule read. The last set the firing held, kept once the alarm clears. A service the caller may not read is named and its id left out, as a value's observed_by is. Absent for a hand-raised alarm and when the values were the component's own
+     * @nullable
+     */
+  observed_by?: AlarmObserverBody[] | null;
   /** What the alarm is on: a component, or a system for a system event rule's evaluation over its slots together (#3200) */
   owner_kind: AlarmBodyOwnerKind;
   /** When this alarm stopped being a caused alarm and became a root of its own: its root cleared and it was still failing once its rule's fire sustain had run since. root_alarm still names the outage that once explained it. Absent otherwise */

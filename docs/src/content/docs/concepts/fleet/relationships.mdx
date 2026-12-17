@@ -257,6 +257,30 @@ rooted outside reads `impacted`; any root inside makes it `own`
 ([health](/concepts/health-and-alarms/health/#health-carries-its-cause)). Today these facts come from
 slot assignments and system membership, not from relationships.
 
+### Which services observed the values behind an alarm
+
+A rule can read a value that a service reported. When it does, the firing keeps a list of those
+services in `observed_by`, and the alarm carries a copy of it, so you can see who told the platform
+what the rule acted on.
+
+- **A component rule** lists each service whose own newest value fires the rule. A value the component
+  reported itself adds nothing, so a firing held only by its own values has an empty list. A value
+  that sits inside the range where the rule holds, without firing it, is not listed.
+- **A system rule** lists every service behind any value its evaluation read: the system's own values
+  that a service reported, and the values of the components in its slots.
+- **The list changes only when it differs.** A new service joins at the next evaluation that reads its
+  value. A service leaves when its value stops counting, or when its observation relationship ends. The
+  sweep checks relationships on each tick, so an ended relationship drops off within one sweep
+  interval. A firing that keeps the same list writes nothing.
+- **The alarm keeps the last list.** It stays on a cleared alarm as the record of who observed it.
+- **A deleted service drops out.** Reads name services by their current name, so a deleted one is not
+  listed.
+
+The alarm reads (`GET /alarms`, `GET /components/{name}/alarms`, `GET /systems/{name}/alarms` and the
+alarm bodies the acknowledge and snooze routes return) show it as `observed_by`, a list of names with
+ids. A reader who may not read a service (`component:read`) sees its name and not its id, as a value's
+`observed_by` goes.
+
 ## The tables
 
 <SchemaTable
@@ -306,6 +330,12 @@ slot assignments and system membership, not from relationships.
 - **The panel shows no live or missing state yet.** A line says when its service last reported the
   record, but not whether the record is live, missing or never reported
   ([#3633](https://github.com/hyperscaleav/omniglass/issues/3633)).
+- **The list of observing services is not shown in the console yet.** Alarms carry `observed_by` in the
+  API ([#3739](https://github.com/hyperscaleav/omniglass/issues/3739)).
+- **A system's own values show one service for each key.** When two services report the same key on a
+  system, the newest value is the one a system rule reads, so only that service is listed.
+- **A service leaves a list at the next evaluation unless its relationship ended.** If its endpoint is
+  deleted or its driver stops sending the key, it stays on the list until the rule next evaluates.
 - **A missing record raises nothing.** A driver may say how often each record should come
   (`record_every`), but nothing reads it yet: a service that is heard and leaves one record out raises
   no alarm ([#3633](https://github.com/hyperscaleav/omniglass/issues/3633)).
