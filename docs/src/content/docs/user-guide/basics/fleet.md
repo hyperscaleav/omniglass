@@ -516,6 +516,9 @@ see the ID the service uses for it, for when you have to find it in the service'
 A relationship whose other end you cannot read is counted (**and 2 more you cannot see**), never named.
 **Unmatched**, on a service, lists what it reports on that is not linked to a system or component yet:
 the ID the service uses, how many times it was heard, when it was last heard and which values it sent.
+When the service's driver [links things by itself](/concepts/fleet/relationships/#when-a-driver-links-things-by-itself),
+the row also says what the thing is (its make, model and serial number) and why it is not linked, such as
+**Two components have serial number SN-4BE6B5B0E6**. A line the driver linked says **matched**.
 Those values land nowhere until you relate it (the raw log line of a webhook post is still kept on the
 service). A row leaves the list seven days after it was last heard. A service that reports on hundreds of
 things shows the first 25 of each list and a **Show more** button, and a filter appears to find one by
