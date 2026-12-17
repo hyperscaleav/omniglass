@@ -502,13 +502,16 @@ udp or snmp endpoint has nothing to send, so it needs a driver). A stale sample 
 healthy outpost points at the component or the network path, not at collection. An offline outpost
 says nothing about the component. This card is the one place an outpost appears on these pages.
 
-**Relationships** lists what observes or manages this component, and, on a **service**, the systems and
-components it reports on. A service is a component that reports on other things, such as a cloud platform
+**Relationships** lists what this component relies on and what relies on it, in one panel. What it relies on
+comes first, as lines with no heading: **Powered by Power Conditioner on outlet 3**, **Connected through
+Core Switch on port ge2**, **Hosted by Codec**, **Gets signal from Video Server**, **Observed by UCC
+Platform**. Under it, **Systems** and **Components** list what this component powers, connects, hosts,
+feeds a signal to, observes or manages, each heading with how many there are. A service is a component that reports on other things, such as a cloud platform
 reporting every system it runs or a controller in front of many components. An
 [observation relationship](/concepts/fleet/relationships/) says which system or component the service is
 reporting on, and the values land there, not on the service
 ([shared-API collection](/concepts/collection/#shared-api-collection-one-component-many-owners)). A
-component nothing observes or manages shows no panel.
+component with no relationships shows no panel, unless you may update it: then the panel stays, to add one.
 
 Each line is a sentence from this page's side: **Observed by UCC Platform** on a codec,
 **Observes Codec** on the platform, with when the service **last reported** on it. Point at the name to
@@ -537,34 +540,33 @@ port is made with the CLI or the API, not from this panel. The CLI does the same
 `omniglass component relationship list`, `omniglass relationship create` and `delete`, and
 `omniglass component unmatched list`.
 
-**Dependencies** says what this component needs and what needs it, apart from where it sits. A
-dependency edge is one of four kinds: **power** (fed from an outlet of the upstream, a PDU),
-**host** (hosted by the upstream, a codec and the peripheral it reboots), **path** (reached
-through the upstream, a gateway or a switch) or **signal** (its function depends on the upstream, a
-decoder on a video server, a speaker on an amplifier, read with its role: media, audio or control).
-A signal edge holds nothing; it says which component going down leaves this one with no signal. **Upstream** lists what this component depends on,
-each linked, with its kind (and the outlet, on a power edge, the port, on a path edge to a switch, or the role, on a signal edge), its health, and **holding this** when
-that upstream's gate is closed on this component's endpoints right now, so they are held until it
-opens; when the holder is further up a chain (a core switch behind the switch this one depends on), it is named under the list as **Held through**, or, when it is a component you cannot open, the hold is stated without naming it. **Downstream** lists what depends on this component, one row for each, with every kind it
-depends by: when this one goes down it holds them, so "the switch is down, which holds these six
-devices" reads off the switch's page. A component outside your read is counted (**and 2 more you
-cannot see**), never named. A component with no edges says so in one line.
+A line for something this component relies on shows that component's health, and **holding this** when
+that upstream's gate is closed on this component's endpoints right now, so they are held until it opens.
+When the holder is further up a chain (a core switch behind the switch this one is connected through), it
+is named under the list as **Held through**, or, when it is a component you cannot open, the hold is stated
+without naming it. A mark says what the upstream last reported for the row when that explains a dark
+component: **port ge2 down**, **outlet 3 off**. A row its upstream has never listed reads **not reported
+yet**, and one it stopped listing reads **missing since 5m ago**. "The switch is down, which holds these six
+devices" reads off the switch's page, under Components.
 
-::screenshot{#fleet-component-dependencies}
+::screenshot{#fleet-component-relationships}
 
-**Add upstream** (with update on this component) opens a form in place: filter the fleet by label,
-name or product, pick the component it depends on (never the component itself), choose the kind,
-and for a power edge name the outlet that feeds it, for a path edge to a switch, optionally, the
-port it is plugged into, as the switch names it (`ge2`), or for a signal edge its role. The server stays the authority and says why in
-the form when it refuses: an edge that would close a cycle (the upstream already depends on this
-component through edges of the same kind), a repeat of an edge already recorded, or a power edge
-with no outlet. It also refuses when you cannot update the upstream and the kind needs it, as power and path do.
-The X on an upstream row ends that relationship after a confirm, and its history stays. A downstream row is the
-other component's own fact, so it is edited from that component's page; without update on this
-component, the card is read-only. The CLI does the same with `omniglass component relationship list` and
-`omniglass relationship` (`create`, `delete`), where a path is a `connection`.
+**Add upstream** (with update on this component) opens a form in place: choose the type (powered by,
+connected through, hosted by or gets signal from), filter the fleet by label, name or product, pick the
+component (never this one), and name the row the type asks for: the outlet that feeds it for power, the
+port it is plugged into as the switch names it (`ge2`) for a connection, optionally, or what a signal
+carries. The server stays the authority and says why in the form when it refuses: a relationship that would
+close a loop (the upstream already relies on this component through relationships of the same type), a
+repeat of one already recorded, or a power relationship with no outlet. It also refuses when you cannot
+update the upstream and the type needs it, as power and connection do. The X on a line ends that
+relationship after a confirm, and its history stays. A line for what relies on this component is the other
+component's own fact, but you may end it here with update on both ends. Without update on this component,
+the panel is read-only. **Proposed** lists what discovery found evidence for, such as a component plugged into
+a switch port, with the table entries behind it, to approve or reject; the same items wait on the
+[Approvals](/user-guide/daily-work/approvals/) page. The CLI does the same with
+`omniglass component relationship list` and `omniglass relationship` (`create`, `delete`).
 
-::walkthrough{#add-a-dependency}
+::walkthrough{#add-a-relationship}
 
 **Event rules** and **Calc rules** list every rule that applies to this component, each with how it
 reaches it (**bound here**, **through its product**, or through a transport; said once under the

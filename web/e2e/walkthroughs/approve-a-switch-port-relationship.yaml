@@ -1,0 +1,30 @@
+# A switch port is a connection, and the switch's tables propose them (#2875,
+# #3634). The headquarters conference room's network switch reads its LLDP
+# neighbor table and its forwarding table, and the server proposes each
+# component plugged into one of its ports, with the table entries as evidence.
+# Nothing is recorded until an operator approves: the camera's proposal is
+# approved on the Approvals page, and it joins the switch's components on port
+# ge2.
+title: Approve a switch port relationship
+description: Read what the switch's LLDP and forwarding tables say is plugged into each port, approve the camera on its port, and see the relationship recorded.
+# The switch's neighbor table is read every five minutes and discovery runs
+# every minute, so the scene waits off camera for the proposals to appear.
+ready:
+  goto: /components/hq-divisible-conference-1-network-switch-1
+  wait: { selector: '[data-testid=relationship-proposals]', timeout: 180000 }
+steps:
+  - goto: /approvals
+    caption: Approvals lists what waits for a person to decide. The network switch knows what is plugged into each of its ports.
+  - wait: { selector: '[data-testid=approvals-list]:has-text("ge2")' }
+    caption: Discovery proposes each component it found, with its evidence. Nothing is recorded yet.
+  - click: '[data-testid^=approval-]:has-text("PTZ Camera"):has-text("ge2") input[type=checkbox]'
+    caption: The LLDP neighbor on ge2 names itself the camera. Tick it.
+  - click: { role: button, name: Approve, exact: true }
+    caption: Approve it. That makes the relationship, held to the same rules as one made by hand.
+  - wait: { selector: '[data-testid=approvals-outcome]' }
+    caption: The page says what was decided.
+  - goto: /components/hq-divisible-conference-1-network-switch-1
+    caption: The switch's own page.
+  - wait: { selector: '[data-testid=relationships-components]:has-text("ge2")' }
+    caption: The camera is recorded under Components, on port ge2. A port the switch reports down now explains the camera.
+    poster: true

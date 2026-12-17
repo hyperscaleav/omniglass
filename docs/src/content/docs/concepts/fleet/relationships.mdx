@@ -70,6 +70,14 @@ relationship says what the driver calls the row (`upstream_row`, such as `outlet
 upstream still reports it (`presence`): `live`, `missing` with `missing_since`, `never_reported`, or
 `unknown` while the upstream is not heard. A relationship that names no row has no presence.
 
+**What did the upstream last say about it?** For a power or a connection on a row, the relationship
+also carries the last word the upstream reported for that row (`upstream_state`, such as `down` for a
+port or `off` for an outlet) and `upstream_off`, true when that word means the row is off. A switch port
+reads its `link-state`, and a port with power over Ethernet or an outlet reads the state key its driver
+names. The state comes in the same read as the list, one query for the whole list, and only to a caller
+who may read the upstream. A row the upstream never reported has `presence` `never_reported` and no
+state.
+
 ## Observation: a service observes a system or a component
 
 A service such as a UCC platform reports on many systems and components at once. It is
@@ -321,6 +329,22 @@ once the service stops listing it, **not reported yet** when it never has, and *
 service not heard** when the service itself is silent, since then nobody can tell. A managed
 line says nothing while the service lists it, and **missing** or **not reported yet** when it is not. A relationship whose other end you cannot read is counted ("and 2
 more you cannot see"), never named. A page with none shows no panel.
+
+The same panel lists what a component relies on, and what relies on it, for power, connection, host and
+signal. A line reads in the type's own words and names the row: **Powered by Power Conditioner on outlet
+3**, **Connected through Core Switch on port ge2**, **Hosts Touch Panel**. A line for something the page
+relies on carries the other end's health, and **holding this** when that upstream's gate is closed on this
+component's endpoints right now, so they stay held until it opens. When the holder is further up a chain,
+it is named under the list as **Held through**. A mark says what the upstream last reported for the row
+when that explains a dark component: **port ge2 down**, **outlet 3 off**. A row the upstream has never
+listed reads **not reported yet**, and one it stopped listing reads **missing since 5m ago**.
+
+A person who may update a component sees **Add upstream** on its page. It opens a form in place: choose the
+type, filter the fleet, pick the component, and name the row the type asks for (an outlet for power, a port
+for a connection, optionally; what a signal carries). The server stays the authority and says why in the
+form when it refuses. An upstream you may not read is counted (**and 2 more you cannot see**), never named.
+Under the lines, **Proposed** lists what discovery found evidence for, with the table entries behind each,
+to approve or reject. It is the same list as the [approvals](/user-guide/daily-work/approvals/) page.
 
 A service's page lists what it observes and manages under two headings, **Systems** and **Components**, each
 with how many there are. A component it both observes and manages counts once. A heading with nothing under

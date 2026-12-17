@@ -12,7 +12,7 @@ screenshots:
       # walk to the component view this shot teaches.
       - action: click
         selector: "aside[data-blade] button[aria-label=Expand]"
-    alt: "A component's view: the health with its since-line, its alarms, what it is, the systems it serves with its slot in each, collection, and its dependencies."
+    alt: "A component's view: the health with its since-line, its alarms, what it is, the systems it serves with its slot in each, collection, and its relationships."
     # The since-line and the alarm ages count from the capture's own clock.
     #
     # A mask is painted at the size of what it resolves to, and a since-line
@@ -27,11 +27,11 @@ screenshots:
     mask:
       - "[data-testid=since-line] >> xpath=ancestor::div[1]"
       - "[data-testid=alarms-box]"
-  # The conference room's power conditioner is the world's worked dependency
+  # The conference room's power conditioner is the world's worked power
   # example (#2915): the rack's PDU feeds the room outlet by outlet, and each
-  # outlet is a power dependency the seed records on what it feeds. Reached
+  # outlet is a power relationship the seed records on what it feeds. Reached
   # from its system, since the room also holds the sign that shares it.
-  - id: fleet-component-dependencies
+  - id: fleet-component-relationships
     path: /web/systems/hq-divisible-conference-1
     steps:
       - action: click
@@ -39,8 +39,8 @@ screenshots:
       - action: click
         selector: "aside[data-blade] button[aria-label=Expand]"
       - action: wait
-        selector: "[data-testid=dep-downstream]"
-    alt: "A power conditioner's view with its Dependencies card: nothing upstream, and seven downstream components it powers, each on the outlet that feeds it (the displays, the video bar and the codec on outlet 1, the DSP and the control processor on outlet 2, the amplifier on outlet 3) with its health."
+        selector: "[data-testid=relationships-components]"
+    alt: "A power conditioner's view with its Relationships panel: nothing it relies on, and under Components the seven it powers, each on the outlet that feeds it (the displays, the video bar and the codec on outlet 1, the DSP and the control processor on outlet 2, the amplifier on outlet 3) with its health."
     # The docs lab collects nothing, so the conditioner has no since-line or
     # alarm age, and nothing on the page moves with the clock.
   - id: fleet-configure
@@ -150,4 +150,4 @@ screenshots:
     alt: "Explore: the outline of locations, Branch Office 01 and its one building, Main, folded into one row and opened down to Floor 1 / Huddle, the huddle room folded with its floor, which wears its system with the components beneath it; every collapsed location says what it holds and counts its systems by health."
 walkthroughs:
   - id: find-and-fix-a-location
-  - id: add-a-dependency
+  - id: add-a-relationship
