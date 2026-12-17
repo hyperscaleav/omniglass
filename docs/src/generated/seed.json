@@ -1732,6 +1732,14 @@
    "description": "The total current a component reports drawing, in amperes."
   },
   {
+   "name": "outlet-current",
+   "data_type": "float",
+   "unit": "A",
+   "precision": 2,
+   "label": "Outlet Current",
+   "description": "The current one power outlet reports delivering, in amperes, one instance per outlet; 0 when the outlet is off or nothing draws from it."
+  },
+  {
    "name": "link-speed",
    "data_type": "int",
    "unit": "Mbps",
