@@ -31,7 +31,7 @@ export function createCommandReach(target: () => CommandTarget | undefined) {
     return t?.componentId ? commandGap(t.componentId, reach.endpoints(), reach.drivers(), t.productDriver) : undefined;
   });
   // Nothing can reach it: a caller who may issue, both reads landed, no command bound.
-  const unreachable = () => reach.canIssue() && reach.ready() && reach.bound().length === 0;
+  const unreachable = () => reach.canIssue() && reach.ready() && reach.bound().length === 0 && reach.derived().length === 0;
   return { ...reach, gap, unreachable };
 }
 
@@ -40,11 +40,11 @@ export default function IssueCommand(props: { target: CommandTarget; reach: Retu
   const [issuing, setIssuing] = createSignal(false);
   return (
     <>
-      <Show when={props.reach.canIssue() && props.reach.bound().length > 0}>
+      <Show when={props.reach.canIssue() && (props.reach.bound().length > 0 || props.reach.derived().length > 0)}>
         <Button size="xs" intent="action" icon={Zap} onClick={() => setIssuing(true)}>Issue a command</Button>
       </Show>
       <Drawer open={issuing()} onClose={() => setIssuing(false)} title={`Issue a command to ${props.target.name}`}>
-        <IssueCommandForm component={props.target.component} name={props.target.name} componentId={props.target.componentId} types={props.reach.bound()} close={() => setIssuing(false)} />
+        <IssueCommandForm component={props.target.component} name={props.target.name} componentId={props.target.componentId} types={props.reach.bound()} derived={props.reach.derived()} close={() => setIssuing(false)} />
       </Drawer>
     </>
   );

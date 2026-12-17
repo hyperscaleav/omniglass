@@ -99,6 +99,7 @@ function world(w: World = {}): Table {
     "/views/components/{name}/glance": w.glance ?? noGlance,
     "/endpoints": { endpoints: w.endpoints ?? [] },
     "/drivers": { drivers: [] },
+    "/components/{name}/commands:derived": { commands: [] },
     "/outposts": { outposts: [] },
     "/outposts/{name}": (req: Req) => ({ name: req.params.name, enrolled: true, last_heartbeat_at: iso(5), tags: {} }),
     "/systems/{name}/health": { health: "healthy", slots: [] },

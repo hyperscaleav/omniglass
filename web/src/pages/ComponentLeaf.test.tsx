@@ -124,6 +124,7 @@ async function mount(path = `/web/components/${uuidFor("cf-c-bar")}`, membership
     "/components/{name}/simulation": { component: "videobar-1", surfaces: [] },
     "/endpoints": { endpoints: [] },
     "/drivers": { drivers: [] },
+    "/components/{name}/commands:derived": { commands: [] },
     "/outposts": { outposts: (seed?.outposts ?? outposts).map((n) => ({ ...n, effective_tags: {} })) },
     "/transports": { transports: [] },
     "/systems": { systems: [] },

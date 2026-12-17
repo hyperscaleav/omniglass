@@ -101,6 +101,7 @@ function world(over: { actions?: string[]; health?: unknown; slots?: unknown[]; 
     "/tags": { tags: [] },
     "/endpoints": { endpoints: [] },
     "/drivers": { drivers: [] },
+    "/components/{name}/commands:derived": { commands: [] },
     "/views/systems/{name}/system-event-rules": { system_event_rules: [], actions: [] },
     "/views/systems/{name}/system-calc-rules": { calc_rules: [], actions: [] },
     "/system-event-rules": { system_event_rules: [] },
