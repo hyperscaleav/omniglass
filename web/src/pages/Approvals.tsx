@@ -1,8 +1,9 @@
-import { For, Show, createMemo, createSignal } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import Button from "../components/Button";
 import Page from "../components/Page";
 import { Check, X } from "../components/icons";
+import Select from "../components/ui/Select";
 import SegmentedControl from "../components/ui/SegmentedControl";
 import Tooltip from "../components/ui/Tooltip";
 import { withBase } from "../lib/base";
@@ -63,6 +64,21 @@ export default function Approvals(): JSX.Element {
   const tickable = createMemo(() => items().filter(canTick));
   const allTicked = () => tickable().length > 0 && tickable().every((a) => ticked().includes(a.id));
 
+  // A page past the first that comes back empty (every item on it was decided)
+  // steps back, so the reader lands on items that still wait.
+  createEffect(
+    () => ({ data: list.data, loading: list.isLoading, at: offset() }),
+    ({ data, loading, at }) => {
+      if (data && !loading && at > 0 && data.items.length === 0) setOffset(Math.max(0, at - APPROVALS_PAGE));
+    },
+  );
+  // Moving to another page drops the ticks, so a decision holds only the rows
+  // on screen.
+  const goto = (n: number) => {
+    setOffset(n);
+    setTicked([]);
+  };
+
   const change = (set: (v: string) => void) => (v: string) => {
     set(v);
     setOffset(0);
@@ -95,15 +111,16 @@ export default function Approvals(): JSX.Element {
       <div class="flex flex-col gap-3">
         <div class="flex flex-wrap items-center gap-3">
           <SegmentedControl label="State" options={STATES} value={state()} onChange={change(setState)} size="sm" data-testid="approvals-state" />
-          <select
-            aria-label="Kind"
-            class="select select-sm w-auto"
-            value={kind()}
-            onChange={(e) => change(setKind)(e.currentTarget.value)}
-            data-testid="approvals-kind"
-          >
-            <For each={KIND_OPTIONS}>{(o) => <option value={o.value}>{o.label}</option>}</For>
-          </select>
+          <div role="group" aria-label="Kind" data-testid="approvals-kind">
+            <Select
+              options={KIND_OPTIONS}
+              placeholder="All kinds"
+              value={KIND_OPTIONS.find((o) => o.value === kind())}
+              onChange={(o) => change(setKind)(o.value)}
+              optionValue="value"
+              optionLabel="label"
+            />
+          </div>
           <div role="group" aria-label="Location" data-testid="approvals-location">
             <LocationSelect value={location()} onChange={change(setLocation)} addressOf={(l) => l.name} rootLabel="All locations" />
           </div>
@@ -111,8 +128,10 @@ export default function Approvals(): JSX.Element {
             <Show when={ticked().length > 0}>
               <span class="text-sm text-muted" data-testid="approvals-ticked">{ticked().length} ticked</span>
             </Show>
-            <Button size="sm" intent="action" icon={Check} loading={busy()} disabled={busy() || ticked().length === 0} onClick={() => void run("approve")}>Approve</Button>
-            <Button size="sm" icon={X} disabled={busy() || ticked().length === 0} onClick={() => void run("reject")}>Reject</Button>
+            <Show when={tickable().length > 0}>
+              <Button size="sm" intent="action" icon={Check} loading={busy()} disabled={busy() || ticked().length === 0} onClick={() => void run("approve")}>Approve</Button>
+              <Button size="sm" icon={X} disabled={busy() || ticked().length === 0} onClick={() => void run("reject")}>Reject</Button>
+            </Show>
           </div>
         </div>
 
@@ -160,13 +179,13 @@ export default function Approvals(): JSX.Element {
             </li>
             <For each={items()} keyed={(a) => a.id}>{(a) => <Row item={a()} ticked={ticked().includes(a().id)} onToggle={() => toggle(a().id)} />}</For>
           </ul>
+        </Show>
           <Show when={offset() > 0 || list.data?.more}>
             <div class="flex items-center justify-between text-sm">
-              <Button size="xs" disabled={offset() === 0} onClick={() => setOffset(Math.max(0, offset() - APPROVALS_PAGE))}>Previous</Button>
-              <Button size="xs" disabled={!list.data?.more} onClick={() => setOffset(offset() + APPROVALS_PAGE)}>Next</Button>
+              <Button size="xs" disabled={offset() === 0} onClick={() => goto(Math.max(0, offset() - APPROVALS_PAGE))}>Previous</Button>
+              <Button size="xs" disabled={!list.data?.more} onClick={() => goto(offset() + APPROVALS_PAGE)}>Next</Button>
             </div>
           </Show>
-        </Show>
       </div>
     </Page>
   );

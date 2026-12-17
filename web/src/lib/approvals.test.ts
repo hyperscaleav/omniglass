@@ -27,9 +27,9 @@ describe("approvals", () => {
         { permission: "system:update", held: false, subject: { name: "hq" } },
       ],
     } as unknown as Approval;
-    expect(needsWords(a)).toBe("Needs update on Switch 1 and hq");
+    expect(needsWords(a)).toBe("You need update access to Switch 1 and hq");
     const two = { ...a, requires: [{ permission: "component:update", held: false, subject: { name: "a" } }, { permission: "component:update", held: false, subject: { name: "b" } }, { permission: "component:update", held: false, subject: { name: "c" } }] } as unknown as Approval;
-    expect(needsWords(two)).toBe("Needs update on a, b and c");
+    expect(needsWords(two)).toBe("You need update access to a, b and c");
     expect(needsWords(base)).toBe("");
   });
 

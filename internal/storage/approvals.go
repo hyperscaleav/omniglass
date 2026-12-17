@@ -144,6 +144,10 @@ type ApprovalList struct {
 	Hidden int
 	// Waiting is every waiting item the caller can read, whatever the filter.
 	Waiting int
+	// Approvable is how many of the waiting items the caller may decide now:
+	// it reads every end and holds the update each end asks for. Whatever the
+	// filter, like Waiting.
+	Approvable int
 	// More is true when a later page has items.
 	More bool
 }
@@ -175,15 +179,19 @@ type approvalKind struct {
 	load    func(ctx context.Context, q querier, ids []string, sc ApprovalScopes) (map[string]ApprovalDetail, error)
 	approve func(ctx context.Context, tx pgx.Tx, actorID, id string, sc ApprovalScopes) (*ApprovalDone, error)
 	reject  func(ctx context.Context, tx pgx.Tx, actorID, id string, sc ApprovalScopes) (*ApprovalDone, error)
+	// approvable counts this kind's waiting items the caller may decide; nil
+	// counts none.
+	approvable func(ctx context.Context, q querier, sc ApprovalScopes) (int, error)
 }
 
 // approvalKinds is every kind the inbox holds, by name. The relationship
 // proposal is the only one so far.
 var approvalKinds = map[string]approvalKind{
 	ApprovalKindRelationshipProposal: {
-		load:    loadRelationshipProposals,
-		approve: approveRelationshipProposal,
-		reject:  rejectRelationshipProposal,
+		load:       loadRelationshipProposals,
+		approve:    approveRelationshipProposal,
+		reject:     rejectRelationshipProposal,
+		approvable: approvableRelationshipProposals,
 	},
 }
 
@@ -263,7 +271,7 @@ func (p *PG) ListApprovals(ctx context.Context, f ApprovalFilter, sc ApprovalSco
 	b := &pgx.Batch{}
 	b.Queue(with+`select a.id::text, a.kind, a.state, coalesce(a.location_id::text, ''), a.proposed_at, a.decided_at
 		from approval_item a where`+asked+` and `+visible+` order by `+order+fmt.Sprintf(` limit %d offset %d`, limit+1, max(f.Offset, 0)), args...)
-	b.Queue(with+`select count(*) from approval_item a where`+asked+` and not (`+visible+`) and ($3 <> '' or `+subject+`)`, args...)
+	b.Queue(with+`select count(*) from approval_item a where`+asked+` and not (`+visible+`) and (($3 <> '' and $4 = '') or `+subject+`)`, args...)
 	// The waiting count is the caller's whole inbox, so it takes no filter and
 	// binds only the read filters.
 	wcf := newNamedReadFilter(componentTable, sc.ComponentRead, 1, "vis_comp")
@@ -298,6 +306,17 @@ func (p *PG) ListApprovals(ctx context.Context, f ApprovalFilter, sc ApprovalSco
 	}
 	if err := br.QueryRow().Scan(&out.Waiting); err != nil {
 		return nil, fmt.Errorf("storage: count waiting approvals: %w", err)
+	}
+	for name := range approvalKinds {
+		k, ok := p.kind(name)
+		if !ok || k.approvable == nil {
+			continue
+		}
+		n, err := k.approvable(ctx, p.pool, sc)
+		if err != nil {
+			return nil, err
+		}
+		out.Approvable += n
 	}
 	if len(out.Items) > limit {
 		out.Items, out.More = out.Items[:limit], true

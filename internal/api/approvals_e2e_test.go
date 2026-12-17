@@ -46,9 +46,10 @@ type approvalsWire struct {
 		} `json:"details"`
 		DecidedAt *string `json:"decided_at"`
 	} `json:"items"`
-	Hidden  int  `json:"hidden"`
-	Waiting int  `json:"waiting"`
-	More    bool `json:"more"`
+	Hidden     int  `json:"hidden"`
+	Waiting    int  `json:"waiting"`
+	Approvable int  `json:"approvable"`
+	More       bool `json:"more"`
 }
 
 type decisionWire struct {
@@ -137,6 +138,11 @@ func TestApprovalsOverHTTP(t *testing.T) {
 	viewer := f.user("looker", grant{role: "viewer", scopeKind: "all"})
 	if got := f.inbox(viewer, ""); len(got.Items) != 2 || got.Items[0].CanApprove || got.Items[1].CanApprove {
 		t.Errorf("to a reader = %v, want both listed and neither approvable", summaries(got))
+	} else if got.Waiting != 2 || got.Approvable != 0 {
+		t.Errorf("a reader's counts = waiting %d, approvable %d; want 2 and 0", got.Waiting, got.Approvable)
+	}
+	if got := f.inbox(f.owner, ""); got.Approvable != 2 {
+		t.Errorf("an owner's approvable = %d, want 2", got.Approvable)
 	}
 	f.c.do(viewer, http.MethodPost, "/approvals:approve", anyJSON{"ids": []string{power}}, http.StatusForbidden)
 	f.c.do(viewer, http.MethodPost, "/approvals:reject", anyJSON{"ids": []string{power}}, http.StatusForbidden)
@@ -188,7 +194,7 @@ func TestApprovalDecisionsHoldTheCallerToTheItemsEnds(t *testing.T) {
 		if res.Refused != 2 || res.Decided != 0 {
 			t.Fatalf("%s as one who may not write the upstream = %+v", verb, res)
 		}
-		for i, want := range []string{"Needs update on sw-1", "Needs update on pdu-1"} {
+		for i, want := range []string{"You need update access to sw-1", "You need update access to pdu-1"} {
 			if res.Results[i].Result != "refused" || res.Results[i].Reason != want {
 				t.Errorf("%s result %d = %+v, want refused: %s", verb, i, res.Results[i], want)
 			}
@@ -208,7 +214,7 @@ func TestApprovalDecisionsHoldTheCallerToTheItemsEnds(t *testing.T) {
 	editor := f.user("editor", grant{role: "viewer", scopeKind: "all"},
 		grant{role: "observer-editor", scopeKind: "component", scopeID: f.ids["display-1"]}, grant{role: "observer-editor", scopeKind: "component", scopeID: f.ids["sw-1"]})
 	res := f.decide(editor, "approve", http.StatusOK, theirs, mine)
-	if res.Decided != 1 || res.Refused != 1 || res.Results[0].Reason != "Needs update on pdu-1" || res.Results[1].Result != "approved" {
+	if res.Decided != 1 || res.Refused != 1 || res.Results[0].Reason != "You need update access to pdu-1" || res.Results[1].Result != "approved" {
 		t.Errorf("a bulk of one refused and one approved = %+v", res)
 	}
 }

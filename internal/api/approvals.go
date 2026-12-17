@@ -139,10 +139,11 @@ type listApprovalsInput struct {
 
 type listApprovalsOutput struct {
 	Body struct {
-		Items   []approvalBody `json:"items" doc:"The items the caller can read: waiting first, then oldest proposed first"`
-		Hidden  int            `json:"hidden" doc:"How many more items match whose other end is outside the caller's read: counted, never named"`
-		Waiting int            `json:"waiting" doc:"How many items wait in all, whatever the filter, among those the caller can read"`
-		More    bool           `json:"more" doc:"Whether a later page has items"`
+		Items      []approvalBody `json:"items" doc:"The items the caller can read: waiting first, then oldest proposed first"`
+		Hidden     int            `json:"hidden" doc:"How many more items match whose other end is outside the caller's read: counted, never named"`
+		Waiting    int            `json:"waiting" doc:"How many items wait in all, whatever the filter, among those the caller can read"`
+		Approvable int            `json:"approvable" doc:"How many of the waiting items the caller may approve or reject now, whatever the filter: it reads every end of the item and holds the update each end asks for. A reader who can decide nothing sees 0. The console's menu badge shows this"`
+		More       bool           `json:"more" doc:"Whether a later page has items"`
 	}
 }
 
@@ -191,7 +192,7 @@ func registerApprovalRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 			return nil, mapApprovalErr(err)
 		}
 		out := &listApprovalsOutput{}
-		out.Body.Hidden, out.Body.Waiting, out.Body.More = l.Hidden, l.Waiting, l.More
+		out.Body.Hidden, out.Body.Waiting, out.Body.Approvable, out.Body.More = l.Hidden, l.Waiting, l.Approvable, l.More
 		out.Body.Items = make([]approvalBody, 0, len(l.Items))
 		for _, it := range l.Items {
 			out.Body.Items = append(out.Body.Items, toApprovalBody(it))
