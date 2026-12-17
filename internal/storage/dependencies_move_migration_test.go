@@ -15,13 +15,15 @@ import (
 // Every component dependency is copied into the relationship table of its
 // type, and every dependency proposal into relationship_proposal (#3634).
 // These tests stand a database at the schema before the new tables, fill the
-// old ones as the old server did, migrate forward, and compare. The old tables
-// stay: the server still reads and writes them.
+// old ones as the old server did, migrate forward, and compare. The old
+// dependency table is gone at the end, once each row of it is a relationship.
 
 // dependenciesMoveVersion is the migration that copies the rows.
 const (
 	dependenciesMoveVersion = "20261217165000"
 	dependenciesMoveFile    = "migrations/20261217165000_dependencies_become_relationships.sql"
+	// dependencyDropVersion is the migration that drops the old table.
+	dependencyDropVersion = "20261217200500"
 )
 
 // edgeRow is one dependency as either store holds it.
@@ -150,7 +152,9 @@ func TestEveryDependencyBecomesOneRelationship(t *testing.T) {
 	}
 	requireSame(t, "relationships", edges, collect[edgeRow](t, o.conn, newEdgesSQL))
 	requireSame(t, "relationship proposals", props, proposals(t, o, newProposalsSQL))
-	requireSame(t, "dependencies after the move", edges, collect[edgeRow](t, o.conn, oldEdgesSQL))
+	if n := o.scalar(t, `select count(*) from pg_class where relname = 'component_dependency'`); n != 0 {
+		t.Errorf("the component dependency table is still here after the last migration")
+	}
 	requireSame(t, "old proposals after the move", props, proposals(t, o, oldProposalsSQL))
 	for table, want := range map[string]int{"power_relationship": 60, "connection_relationship": 50, "signal_relationship": 30, "host_relationship": 6} {
 		if n := o.scalar(t, `select count(*) from `+table); n != want {
@@ -308,6 +312,7 @@ func TestMovingTheDependenciesTwiceChangesNothing(t *testing.T) {
 	if err := migrate.Run(o.dsn); err != nil {
 		t.Fatalf("migrate forward: %v", err)
 	}
+	bringBackTheOldTable(t, o)
 	image := func() string {
 		t.Helper()
 		var parts []string
@@ -331,7 +336,9 @@ func TestMovingTheDependenciesTwiceChangesNothing(t *testing.T) {
 	if err := migrate.RollbackBelow(o.dsn, dependenciesMoveVersion); err != nil {
 		t.Fatalf("roll the move back: %v", err)
 	}
-	if n := o.scalar(t, `select (select count(*) from relationship) + (select count(*) from host_relationship) + (select count(*) from relationship_proposal) + (select count(*) from relationship_history)`); n != 0 {
+	// The three hosts that ended are in no old row. They go with their table.
+	if n := o.scalar(t, `select (select count(*) from relationship) + (select count(*) from host_relationship where ended_at is null) + (select count(*) from relationship_proposal)
+		+ (select count(*) from relationship_history h where not exists (select 1 from host_relationship r where r.id = h.relationship_id))`); n != 0 {
 		t.Errorf("the rollback left %d relationship rows", n)
 	}
 	if err := migrate.RollbackBelow(o.dsn, powerTypesVersion); err != nil {
@@ -340,8 +347,35 @@ func TestMovingTheDependenciesTwiceChangesNothing(t *testing.T) {
 	if err := migrate.Run(o.dsn); err != nil {
 		t.Fatalf("migrate forward again: %v", err)
 	}
-	requireSame(t, "relationships after the second move", before, collect[edgeRow](t, o.conn, newEdgesSQL))
+	requireSame(t, "relationships after the second move", withoutExtraHosts(before), collect[edgeRow](t, o.conn, newEdgesSQL))
 	requireSame(t, "relationship proposals after the second move", propsBefore, proposals(t, o, newProposalsSQL))
+}
+
+// bringBackTheOldTable rolls back the drop of component_dependency, which
+// fills it from the live relationships.
+func bringBackTheOldTable(t *testing.T, o oldStore) {
+	t.Helper()
+	if err := migrate.RollbackBelow(o.dsn, dependencyDropVersion); err != nil {
+		t.Fatalf("bring the old table back: %v", err)
+	}
+}
+
+// withoutExtraHosts is the dependencies the drop's rollback brings back: each
+// but the hosts that ended because the component has an earlier one.
+func withoutExtraHosts(edges []edgeRow) []edgeRow {
+	first := map[string]edgeRow{}
+	for _, e := range edges {
+		if f, ok := first[e.Downstream]; e.Type == "host" && (!ok || e.CreatedAt.Before(f.CreatedAt) || (e.CreatedAt.Equal(f.CreatedAt) && e.ID < f.ID)) {
+			first[e.Downstream] = e
+		}
+	}
+	var out []edgeRow
+	for _, e := range edges {
+		if e.Type != "host" || first[e.Downstream].ID == e.ID {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 func moveDependencies(t *testing.T, o oldStore) {
@@ -354,8 +388,8 @@ func moveDependencies(t *testing.T, o oldStore) {
 	mustExec(t, o.conn, strings.TrimPrefix(up, "-- migrate:up"))
 }
 
-// TestALaterMoveTakesWhatTheOldServerWroteSince: the old tables still take
-// writes until the readers move, so the copy may run again later. It takes
+// TestALaterMoveTakesWhatTheOldServerWroteSince: the old tables took writes
+// until the readers moved, so the copy may run again later. It takes
 // the rows made since and leaves the ones it already moved. A second host, or
 // a dependency removed and declared again, moves as one that ended, since the
 // relationship already here is live.
@@ -365,6 +399,7 @@ func TestALaterMoveTakesWhatTheOldServerWroteSince(t *testing.T) {
 	if err := migrate.Run(o.dsn); err != nil {
 		t.Fatalf("migrate forward: %v", err)
 	}
+	bringBackTheOldTable(t, o)
 	mustExec(t, o.conn, `insert into component_dependency (component_id, upstream_id, kind, outlet)
 		select d.id, u.id, 'power', '9' from component d, component u where d.name = 'd-60' and u.name = 'up-1'`)
 	mustExec(t, o.conn, `insert into component_dependency (component_id, upstream_id, kind, created_at)
@@ -385,5 +420,79 @@ func TestALaterMoveTakesWhatTheOldServerWroteSince(t *testing.T) {
 	}
 	if n := o.scalar(t, `select count(*) from relationship_proposal`); n != 55 {
 		t.Errorf("%d proposals, want the 54 and the new one", n)
+	}
+}
+
+// TestTheOldTableBringsBackEveryDependencyThatFits: rolling the drop back
+// fills the old table with each live relationship it can hold, as it was.
+func TestTheOldTableBringsBackEveryDependencyThatFits(t *testing.T) {
+	t.Parallel()
+	o := plantDependencies(t)
+	before := collect[edgeRow](t, o.conn, oldEdgesSQL)
+	if err := migrate.Run(o.dsn); err != nil {
+		t.Fatalf("migrate forward: %v", err)
+	}
+	// The old table had no place for a second outlet of one PDU, a row on the
+	// downstream, or a card slot.
+	mustExec(t, o.conn, `insert into power_relationship (upstream_component_id, upstream_instance, downstream_component_id, by)
+		select u.id, '9', d.id, 'hand' from component u, component d where u.name = 'up-1' and d.name = 'd-1'`)
+	mustExec(t, o.conn, `insert into power_relationship (upstream_component_id, upstream_instance, downstream_component_id, downstream_instance, by)
+		select u.id, '1', d.id, 'psu-2', 'hand' from component u, component d where u.name = 'up-4' and d.name = 'd-59'`)
+	mustExec(t, o.conn, `insert into host_relationship (upstream_component_id, upstream_instance, downstream_component_id, by)
+		select u.id, 'slot-2', d.id, 'hand' from component u, component d where u.name = 'up-4' and d.name = 'd-58'`)
+	bringBackTheOldTable(t, o)
+	requireSame(t, "dependencies after the rollback", withoutExtraHosts(before), collect[edgeRow](t, o.conn, oldEdgesSQL))
+	if err := migrate.Run(o.dsn); err != nil {
+		t.Fatalf("migrate forward again: %v", err)
+	}
+	if n := o.scalar(t, `select count(*) from power_relationship where downstream_instance = 'psu-2' and ended_at is null`); n != 1 {
+		t.Errorf("%d supplies on psu-2 after going back and forth, want the one made", n)
+	}
+}
+
+// TestTheOldTableIsNotDroppedWithWhatNobodyMoved: a server built between the
+// move and the drop still wrote the old table. Each thing it could have
+// written since stops the drop and leaves the table, and moving again as the
+// message says takes it.
+func TestTheOldTableIsNotDroppedWithWhatNobodyMoved(t *testing.T) {
+	t.Parallel()
+	o := plantDependencies(t)
+	if err := migrate.Run(o.dsn); err != nil {
+		t.Fatalf("migrate forward: %v", err)
+	}
+	refuses := func(what string) {
+		t.Helper()
+		err := migrate.Run(o.dsn)
+		if err == nil || !strings.Contains(err.Error(), "1 component dependencies were written after they became relationships") {
+			t.Fatalf("%s: migrate = %v, want it refused, naming one dependency", what, err)
+		}
+	}
+	bringBackTheOldTable(t, o)
+
+	mustExec(t, o.conn, `insert into component_dependency (component_id, upstream_id, kind, outlet)
+		select d.id, u.id, 'power', '9' from component d, component u where d.name = 'd-60' and u.name = 'up-1'`)
+	refuses("one made since")
+	mustExec(t, o.conn, `delete from component_dependency where outlet = '9'`)
+
+	mustExec(t, o.conn, `update component_dependency set port = 'ge99' from component d where d.id = component_id and d.name = 'd-1' and kind = 'path'`)
+	refuses("one moved to another port since")
+
+	if err := migrate.RollbackBelow(o.dsn, dependenciesMoveVersion); err != nil {
+		t.Fatalf("roll back below the move: %v", err)
+	}
+	if err := migrate.Run(o.dsn); err != nil {
+		t.Fatalf("migrate again, as the message says: %v", err)
+	}
+	if n := o.scalar(t, `select count(*) from connection_relationship r join component d on d.id = r.downstream_component_id
+		where d.name = 'd-1' and r.upstream_instance = 'ge99' and r.ended_at is null`); n != 1 {
+		t.Errorf("%d connections of d-1 on ge99, want the one the old table held", n)
+	}
+
+	bringBackTheOldTable(t, o)
+	mustExec(t, o.conn, `with gone as (delete from component_dependency d using component c where c.id = d.component_id and c.name = 'd-2' and d.kind = 'path' returning d.id)
+		insert into audit_log (verb, resource, resource_id) select 'delete', 'component_dependency', id::text from gone`)
+	refuses("one removed since")
+	if n := o.scalar(t, `select count(*) from component_dependency`); n == 0 {
+		t.Error("a refused drop left no dependency")
 	}
 }

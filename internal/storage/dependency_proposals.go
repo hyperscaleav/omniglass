@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/discovery"
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/jackc/pgx/v5"
 )
@@ -50,7 +51,24 @@ var (
 	// ErrProposalDecided is an accept or a dismiss of a proposal already
 	// accepted or dismissed.
 	ErrProposalDecided = errors.New("storage: dependency proposal already decided")
+	// ErrDependencyInvalid is a list asked for a state no proposal has.
+	ErrDependencyInvalid = errors.New("storage: dependency proposal is invalid")
 )
+
+// dependencyPath is the kind of a proposal of a switch port. Its relationship
+// is a connection.
+const dependencyPath = "path"
+
+// relationship is what accepting the proposal makes.
+func (d *DependencyProposal) relationship() (relationship.Type, RelationshipSpec) {
+	name := d.Kind
+	if name == dependencyPath {
+		name = relationship.TypeConnection
+	}
+	t, _ := relationship.ByName(name)
+	return t, RelationshipSpec{Type: name, UpstreamKind: relationship.KindComponent, Upstream: d.UpstreamID, UpstreamInstance: d.Outlet + d.Port,
+		DownstreamKind: relationship.KindComponent, Downstream: d.ComponentID, By: relationship.ByProposal}
+}
 
 // ProposalEvidence is one entry behind a proposal: the table it was read
 // from, its row, the field that matched and its value, and the port (or
@@ -212,8 +230,8 @@ func (p *PG) decideProposal(ctx context.Context, id string, read, update scope.S
 	if err != nil {
 		return fail(fmt.Errorf("storage: read dependency proposal: %w", err))
 	}
-	if _, err := resolveUpstream(ctx, tx, d.UpstreamID, read); err != nil {
-		if errors.Is(err, ErrDependencyUpstreamNotFound) {
+	if _, err := scopedByNameInScope(ctx, tx, componentConfig, d.UpstreamID, componentConfig.resource, read); err != nil {
+		if errors.Is(err, ErrComponentNotFound) {
 			return fail(ErrProposalNotFound)
 		}
 		return fail(err)
@@ -241,45 +259,36 @@ func markDecided(ctx context.Context, tx pgx.Tx, actorID string, d *DependencyPr
 	return writeAuditRes(ctx, tx, actorID, verb, "dependency_proposal", d.ID, before.audit(), d.audit())
 }
 
-// AcceptDependencyProposal makes an open proposal the declared edge, in one
-// transaction with its audit rows: the edge is created as a create would
-// (the cycle check included), or, when the two components already have an
-// edge of the kind, that edge moves to the proposed outlet or port. It
-// returns the accepted proposal and the edge as now declared.
-func (p *PG) AcceptDependencyProposal(ctx context.Context, actorID, id string, read, update scope.Set) (*DependencyProposal, *ComponentDependency, error) {
+// AcceptDependencyProposal makes an open proposal's relationship, in one
+// transaction with its audit rows, as AcceptRelationshipProposal does: through
+// a person's create, with update on both ends where the type asks for it, and
+// ending the one relationship between the two on another port or outlet first.
+func (p *PG) AcceptDependencyProposal(ctx context.Context, actorID, id string, read, update scope.Set) (*DependencyProposal, *Relationship, error) {
 	tx, d, err := p.decideProposal(ctx, id, read, update)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	spec := ComponentDependencySpec{Upstream: d.UpstreamID, Kind: d.Kind, Outlet: d.Outlet, Port: d.Port}
-	if err := ValidateDependencyEdge(spec); err != nil {
+	t, spec := d.relationship()
+	ends := relationshipEnds{spec.UpstreamKind, d.UpstreamID, spec.DownstreamKind, d.ComponentID}
+	if err := ends.checkWrite(ctx, tx, t.Name, RelationshipScopes{ComponentRead: read, ComponentUpdate: update}, ErrProposalNotFound); err != nil {
 		return nil, nil, err
 	}
-	before, err := scanDependency(tx.QueryRow(ctx, `select `+dependencyCols+dependencyFrom+`
-		where d.component_id = $1 and d.upstream_id = $2 and d.kind = $3 for update of d`, d.ComponentID, d.UpstreamID, d.Kind))
-	var edge *ComponentDependency
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-		if edge, err = insertDependency(ctx, tx, actorID, d.ComponentID, d.UpstreamID, spec, d.ID); err != nil {
+	if err := spec.check(t); err != nil {
+		return nil, nil, err
+	}
+	from, err := movedFrom(ctx, tx, t, &RelationshipProposal{UpstreamID: d.UpstreamID, UpstreamInstance: spec.UpstreamInstance, DownstreamID: d.ComponentID})
+	if err != nil {
+		return nil, nil, err
+	}
+	if from != nil {
+		if from, err = endRelationship(ctx, tx, actorID, from); err != nil {
 			return nil, nil, err
 		}
-	case err != nil:
-		return nil, nil, fmt.Errorf("storage: read component dependency: %w", err)
-	default:
-		if _, err := tx.Exec(ctx, `update component_dependency set outlet = nullif($2, ''), port = nullif($3, '') where id = $1`,
-			before.ID, spec.Outlet, spec.Port); err != nil {
-			return nil, nil, fmt.Errorf("storage: move component dependency: %w", err)
-		}
-		if edge, err = scanDependency(tx.QueryRow(ctx, `select `+dependencyCols+dependencyFrom+` where d.id = $1`, before.ID)); err != nil {
-			return nil, nil, fmt.Errorf("storage: read component dependency: %w", err)
-		}
-		if err := withdrawDeclaredProposals(ctx, tx, edge, d.ID); err != nil {
-			return nil, nil, err
-		}
-		if err := writeAuditRes(ctx, tx, actorID, "update", "component_dependency", edge.ID, before.audit(), edge.audit()); err != nil {
-			return nil, nil, err
-		}
+	}
+	made, err := insertRelationship(ctx, tx, actorID, t, d.UpstreamID, d.ComponentID, spec)
+	if err != nil {
+		return nil, nil, err
 	}
 	if err := markDecided(ctx, tx, actorID, d, ProposalAccepted, "accept"); err != nil {
 		return nil, nil, err
@@ -287,8 +296,8 @@ func (p *PG) AcceptDependencyProposal(ctx context.Context, actorID, id string, r
 	if err := tx.Commit(ctx); err != nil {
 		return nil, nil, fmt.Errorf("storage: commit accept dependency proposal: %w", err)
 	}
-	p.rejudgePortRules(ctx, edge)
-	return d, edge, nil
+	p.relationshipsMoved(ctx, from, made)
+	return d, made, nil
 }
 
 // DismissDependencyProposal turns an open proposal down, in one transaction
@@ -322,9 +331,10 @@ func reconcileProposals(ctx context.Context, tx pgx.Tx, source, upstreamID strin
 	kept := []string{}
 	for _, e := range found {
 		var declared bool
-		if err := tx.QueryRow(ctx, `select exists(select 1 from component_dependency
-			where component_id = $1 and upstream_id = $2 and kind = $3 and coalesce(outlet, '') = $4 and coalesce(port, '') = $5)`,
-			e.ComponentID, e.UpstreamID, e.Kind, e.Outlet, e.Port).Scan(&declared); err != nil {
+		t, _ := (&DependencyProposal{Kind: e.Kind}).relationship()
+		if err := tx.QueryRow(ctx, `select exists(select 1 from `+t.Table()+`
+			where downstream_component_id = $1 and upstream_component_id = $2 and coalesce(upstream_instance, '') = $3 and ended_at is null)`,
+			e.ComponentID, e.UpstreamID, e.Outlet+e.Port).Scan(&declared); err != nil {
 			return 0, 0, fmt.Errorf("storage: read declared edge: %w", err)
 		}
 		if declared {

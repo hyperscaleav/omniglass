@@ -14,7 +14,7 @@ What a client may assume of each tool, and its agent class, are explained on the
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
 | [`list-dependency-proposals`](#list-dependency-proposals) | List the dependency edges discovery proposes | `component:read` | read-only, idempotent |
-| [`accept-dependency-proposal`](#accept-dependency-proposal) | Accept a proposed dependency, making it the declared edge | `component:update` | adds |
+| [`accept-dependency-proposal`](#accept-dependency-proposal) | Accept a proposed dependency, making it a relationship | `component:update` | adds |
 | [`dismiss-dependency-proposal`](#dismiss-dependency-proposal) | Dismiss a proposed dependency | `component:update` | adds |
 
 ## `list-dependency-proposals`
@@ -35,9 +35,9 @@ The edges a discovery source found evidence for, waiting for an operator or alre
 
 ## `accept-dependency-proposal`
 
-Accept a proposed dependency, making it the declared edge
+Accept a proposed dependency, making it a relationship
 
-Records the proposal's edge as a create of the dependency would (the same cycle check), or, when the two components already have an edge of the kind, moves that edge to the proposed port or outlet; the proposal is marked accepted. Both are audited. A decided proposal is a 409. Gated by component:update on the dependent (read but not writable, a 403); a proposal with either end outside the caller's component:read is a non-disclosing 404.
+Makes the proposal's relationship as a create would (the same cycle check), and ends the one of its type between the two components on another port or outlet, if there is one; the proposal is marked accepted. Each is audited. A decided proposal is a 409. Gated by component:update on the dependent, and on the upstream too for a connection or power (read but not writable, a 403); a proposal with either end outside the caller's component:read is a non-disclosing 404.
 
 - Route: `POST /api/v1/dependency-proposals/{id}:accept`
 - Gate: `component:update`

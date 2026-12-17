@@ -13,13 +13,13 @@ Commands for the dependency-proposal resource
 
 ### `omniglass dependency-proposal accept`
 
-Accept a proposed dependency, making it the declared edge
+Accept a proposed dependency, making it a relationship
 
 ```
 omniglass dependency-proposal accept <id>
 ```
 
-Records the proposal's edge as a create of the dependency would (the same cycle check), or, when the two components already have an edge of the kind, moves that edge to the proposed port or outlet; the proposal is marked accepted. Both are audited. A decided proposal is a 409. Gated by component:update on the dependent (read but not writable, a 403); a proposal with either end outside the caller's component:read is a non-disclosing 404.
+Makes the proposal's relationship as a create would (the same cycle check), and ends the one of its type between the two components on another port or outlet, if there is one; the proposal is marked accepted. Each is audited. A decided proposal is a 409. Gated by component:update on the dependent, and on the upstream too for a connection or power (read but not writable, a 403); a proposal with either end outside the caller's component:read is a non-disclosing 404.
 
 Example:
 

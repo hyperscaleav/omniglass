@@ -77,8 +77,8 @@ type dependencyProposalInput struct {
 
 type acceptDependencyProposalOutput struct {
 	Body struct {
-		Proposal   dependencyProposalBody  `json:"proposal" doc:"The proposal, now accepted"`
-		Dependency componentDependencyBody `json:"dependency" doc:"The edge as now declared: recorded, or the existing edge of the kind between the two components moved to the proposed port or outlet"`
+		Proposal     dependencyProposalBody `json:"proposal" doc:"The proposal, now accepted"`
+		Relationship relationshipBody       `json:"relationship" doc:"The relationship the proposal made. The one relationship of its type between the two components on another port or outlet, if there was one, has ended"`
 	}
 }
 
@@ -115,8 +115,8 @@ func registerDependencyProposalRoutes(api huma.API, a *authenticator, gw storage
 		Extensions:  mcpExposed(),
 		Method:      http.MethodPost,
 		Path:        "/dependency-proposals/{id}:accept",
-		Summary:     "Accept a proposed dependency, making it the declared edge",
-		Description: "Records the proposal's edge as a create of the dependency would (the same cycle check), or, when the two components already have an edge of the kind, moves that edge to the proposed port or outlet; the proposal is marked accepted. Both are audited. A decided proposal is a 409. Gated by component:update on the dependent (read but not writable, a 403); a proposal with either end outside the caller's component:read is a non-disclosing 404.",
+		Summary:     "Accept a proposed dependency, making it a relationship",
+		Description: "Makes the proposal's relationship as a create would (the same cycle check), and ends the one of its type between the two components on another port or outlet, if there is one; the proposal is marked accepted. Each is audited. A decided proposal is a 409. Gated by component:update on the dependent, and on the upstream too for a connection or power (read but not writable, a 403); a proposal with either end outside the caller's component:read is a non-disclosing 404.",
 	}, "component", "update"), func(ctx context.Context, in *dependencyProposalInput) (*acceptDependencyProposalOutput, error) {
 		p, d, err := gw.AcceptDependencyProposal(ctx, actorID(ctx), in.ID, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "update"))
 		if err != nil {
@@ -124,7 +124,7 @@ func registerDependencyProposalRoutes(api huma.API, a *authenticator, gw storage
 		}
 		out := &acceptDependencyProposalOutput{}
 		out.Body.Proposal = toDependencyProposalBody(*p)
-		out.Body.Dependency = toComponentDependencyBody(*d)
+		out.Body.Relationship = toRelationshipBody(*d)
 		return out, nil
 	})
 
@@ -145,7 +145,7 @@ func registerDependencyProposalRoutes(api huma.API, a *authenticator, gw storage
 }
 
 // mapDependencyProposalErr translates the proposal sentinels, then the
-// dependency ones an accept can meet (a cycle, a refused shape).
+// relationship ones an accept can meet (a cycle, a refused shape).
 func mapDependencyProposalErr(err error) error {
 	switch {
 	case errors.Is(err, storage.ErrProposalNotFound):
@@ -153,5 +153,5 @@ func mapDependencyProposalErr(err error) error {
 	case errors.Is(err, storage.ErrProposalDecided):
 		return huma.Error409Conflict("this proposal is already accepted or dismissed")
 	}
-	return mapComponentDependencyErr(err)
+	return mapRelationshipErr(err)
 }

@@ -48,68 +48,6 @@ type NonReadonly<T> = T extends string | number | boolean | bigint | symbol | nu
     : T[P];
 } : DistributeReadOnlyOverUnions<T> : T;
 
-/**
- * How it depends: power (fed from an outlet of the upstream, a PDU), host (hosted by the upstream, a codec and the peripheral it reboots, a chassis and its line card), path (reached through the upstream, a gateway or the network switch it is plugged into) or signal (its function depends on the upstream, a decoder on a video server, a speaker on an amplifier, a touch panel on a control processor; holds nothing)
- */
-export type ComponentDependencyBodyKind = typeof ComponentDependencyBodyKind[keyof typeof ComponentDependencyBodyKind];
-
-
-export const ComponentDependencyBodyKind = {
-  power: 'power',
-  host: 'host',
-  path: 'path',
-  signal: 'signal',
-} as const;
-
-/**
- * The port's link as the upstream last reported it (its link-state of that port): down explains the component being dark, the way an outlet switched off does; unknown while the upstream reports none. Present when port is
- */
-export type ComponentDependencyBodyPortState = typeof ComponentDependencyBodyPortState[keyof typeof ComponentDependencyBodyPortState];
-
-
-export const ComponentDependencyBodyPortState = {
-  up: 'up',
-  down: 'down',
-  unknown: 'unknown',
-} as const;
-
-/**
- * What flows from the upstream on a signal edge (media, audio or control), which says in words what stops when the upstream does; set on a signal edge only
- */
-export type ComponentDependencyBodyRole = typeof ComponentDependencyBodyRole[keyof typeof ComponentDependencyBodyRole];
-
-
-export const ComponentDependencyBodyRole = {
-  media: 'media',
-  audio: 'audio',
-  control: 'control',
-} as const;
-
-export type ComponentDependencyBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /** Name of the dependent component, the one that goes down with the upstream */
-  component: string;
-  /** The dependent component's uuid */
-  component_id: string;
-  /** When the edge was recorded */
-  created_at: string;
-  /** How it depends: power (fed from an outlet of the upstream, a PDU), host (hosted by the upstream, a codec and the peripheral it reboots, a chassis and its line card), path (reached through the upstream, a gateway or the network switch it is plugged into) or signal (its function depends on the upstream, a decoder on a video server, a speaker on an amplifier, a touch panel on a control processor; holds nothing) */
-  kind: ComponentDependencyBodyKind;
-  /** The upstream's outlet that feeds the component; set on a power edge only */
-  outlet?: string;
-  /** The upstream's port the component is plugged into, as the upstream's port table names it (ge3); set on a path edge that names one, absent otherwise */
-  port?: string;
-  /** The port's link as the upstream last reported it (its link-state of that port): down explains the component being dark, the way an outlet switched off does; unknown while the upstream reports none. Present when port is */
-  port_state?: ComponentDependencyBodyPortState;
-  /** What flows from the upstream on a signal edge (media, audio or control), which says in words what stops when the upstream does; set on a signal edge only */
-  role?: ComponentDependencyBodyRole;
-  /** Name of the component it depends on */
-  upstream: string;
-  /** The upstream component's uuid */
-  upstream_id: string;
-};
-
 export type ProposalEvidenceBody = {
   /** The field that matched the component: lldpRemSysName (its name or hostname), lldpRemChassisId or dot1qTpFdbAddress (its MAC address) */
   field: string;
@@ -184,15 +122,6 @@ export type DependencyProposalBody = {
   upstream: string;
   /** The upstream component's uuid */
   upstream_id: string;
-};
-
-export type AcceptDependencyProposalOutputBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /** The edge as now declared: recorded, or the existing edge of the kind between the two components moved to the proposed port or outlet */
-  dependency: ComponentDependencyBody;
-  /** The proposal, now accepted */
-  proposal: DependencyProposalBody;
 };
 
 /**
@@ -315,6 +244,15 @@ export type RelationshipBody = {
   upstream_verb: string;
   /** The record's value: the service's own id for what it observes or manages; absent when the relationship is not on a record */
   value?: string;
+};
+
+export type AcceptDependencyProposalOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The proposal, now accepted */
+  proposal: DependencyProposalBody;
+  /** The relationship the proposal made. The one relationship of its type between the two components on another port or outlet, if there was one, has ended */
+  relationship: RelationshipBody;
 };
 
 /**
@@ -2889,7 +2827,7 @@ export type CommandTypeBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   description?: string;
-  /** The command takes its device down (reboot): its delivery closes the gates of the hold set on the delivering outpost until each reads up again. The hold set is the target and what it hosts (host dependencies, followed down), less any out-of-band endpoint of the target */
+  /** The command takes its device down (reboot): its delivery closes the gates of the hold set on the delivering outpost until each reads up again. The hold set is the target and what it hosts (its host relationships, followed down), less any out-of-band endpoint of the target */
   disruptive: boolean;
   /** Makes a disruptive type hold only for some issues: when the issue's param (a param params_schema declares and requires) is one of the values in, each one that param allows (set-outlet holds on off and reboot, never on). Only on a disruptive type; absent, a disruptive type holds on every issue */
   disruptive_when?: unknown;
@@ -2908,7 +2846,7 @@ export type CommandTypeBody = {
   official: boolean;
   /** A JSON Schema fragment for the invocation params */
   params_schema?: unknown;
-  /** Marks a power command: the name of the param that carries the outlet. Its hold set is the components that outlet feeds (their power dependencies) and what they host, not the target itself. Only on a disruptive type */
+  /** Marks a power command: the name of the param that carries the outlet. Its hold set is the components that outlet feeds (its power relationships) and what they host, not the target itself. Only on a disruptive type */
   power_outlet_param?: string;
   /** A disruptive type's quiet period: how long the outpost runs no poll, probe or session dial against the held endpoints after delivery. 0 on a type that is not disruptive */
   quiet_seconds: number;
@@ -3838,43 +3776,6 @@ export type CreateCommandTypeInputBody = {
   value_param?: string;
 };
 
-/**
- * How it depends: power, host, path or signal
- */
-export type CreateComponentDependencyInputBodyKind = typeof CreateComponentDependencyInputBodyKind[keyof typeof CreateComponentDependencyInputBodyKind];
-
-
-export const CreateComponentDependencyInputBodyKind = {
-  power: 'power',
-  host: 'host',
-  path: 'path',
-  signal: 'signal',
-} as const;
-
-export type CreateComponentDependencyInputBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /** How it depends: power, host, path or signal */
-  kind: CreateComponentDependencyInputBodyKind;
-  /**
-     * The upstream's outlet that feeds this component: required on a power edge, refused on any other
-     * @maxLength 64
-     */
-  outlet?: string;
-  /**
-     * The upstream's port this component is plugged into, as the upstream's port table names it (ge3): optional on a path edge, refused on any other. A port the upstream reports down explains this component
-     * @maxLength 64
-     */
-  port?: string;
-  /** What flows from the upstream on a signal edge: media, audio or control. Required on a signal edge, refused on any other */
-  role?: string;
-  /**
-     * Name or uuid of the component this one depends on, or a dotted address
-     * @minLength 1
-     */
-  upstream: string;
-};
-
 export type CreateComponentTypeInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -3990,7 +3891,7 @@ export const CriteriaInputOp = {
 } as const;
 
 export type CriteriaInput = {
-  /** The criterion as an expression over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports), yielding true or false; give this or op and value */
+  /** The criterion as an expression over the sample (value, key, instance, source, component.name, component.type, component.relationship_instances), yielding true or false; give this or op and value */
   expr?: string;
   /** The short form's comparison: a property compares text with eq or ne; a metric compares numbers with any of them */
   op?: CriteriaInputOp;
@@ -5097,7 +4998,7 @@ export type CreateVendorInputBody = {
 };
 
 export type CriteriaBody = {
-  /** The criterion, an expression over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports) that yields true or false, e.g. value > 80 && instance != "aux" */
+  /** The criterion, an expression over the sample (value, key, instance, source, component.name, component.type, component.relationship_instances) that yields true or false, e.g. value > 80 && instance != "aux" */
   expr: string;
 };
 
@@ -6914,25 +6815,6 @@ export type ListCommandsOutputBody = {
   commands: CommandBody[] | null;
   /** The component, by name */
   component: string;
-};
-
-export type ListComponentDependenciesOutputBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /** The component, as addressed */
-  component: string;
-  /**
-     * What depends on this component, ordered by kind then dependent name
-     * @nullable
-     */
-  dependents: ComponentDependencyBody[] | null;
-  /** How many more edges this component has whose other end is outside the caller's component:read: counted, never named */
-  hidden: number;
-  /**
-     * What this component depends on, ordered by kind then upstream name
-     * @nullable
-     */
-  upstreams: ComponentDependencyBody[] | null;
 };
 
 export type SystemMemberBody = {
@@ -10360,7 +10242,7 @@ export type ReachReadingBody = {
 export type ReachGateReasonBody = {
   /** An upstream reason only: the name of the component source names, when the caller may read it; absent otherwise, and for every other kind */
   component?: string;
-  /** The reason's kind: disrupted, a disruptive command (a reboot) delivered to the endpoint's component, which lifts on the endpoint's first up reading after the command type's quiet period or at its hold backstop; unreachable, two consecutive down readings from the endpoint's reachability probe, which lifts on its next up reading; upstream, a component the endpoint's component is reached through (a path dependency, #1652) has a closed gate on this outpost, which holds the endpoint's probes as well as its polls until the upstream opens, then lifts on the endpoint's own next up reading (at once when it has no probe) */
+  /** The reason's kind: disrupted, a disruptive command (a reboot) delivered to the endpoint's component, which lifts on the endpoint's first up reading after the command type's quiet period or at its hold backstop; unreachable, two consecutive down readings from the endpoint's reachability probe, which lifts on its next up reading; upstream, a component the endpoint's component is reached through (a connection relationship, #1652) has a closed gate on this outpost, which holds the endpoint's probes as well as its polls until the upstream opens, then lifts on the endpoint's own next up reading (at once when it has no probe) */
   kind: string;
   /** When the reason began: for disrupted, the command's delivery; for unreachable, the first of the down readings that closed the gate; for upstream, when the upstream's gate closed this endpoint's */
   since: string;
@@ -18176,141 +18058,6 @@ export const issueComponentCommand = async (name: string,
 
 
 
-export type listComponentDependenciesResponse200 = {
-  data: ListComponentDependenciesOutputBody
-  status: 200
-}
-
-export type listComponentDependenciesResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 200>
-}
-
-export type listComponentDependenciesResponseSuccess = (listComponentDependenciesResponse200) & {
-  headers: Headers;
-};
-export type listComponentDependenciesResponseError = (listComponentDependenciesResponseDefault) & {
-  headers: Headers;
-};
-
-export type listComponentDependenciesResponse = (listComponentDependenciesResponseSuccess | listComponentDependenciesResponseError)
-
-export const getListComponentDependenciesUrl = (name: string,) => {
-
-
-
-
-  return `/components/${name}/dependencies`
-}
-
-/**
- * This component's dependency edges both ways: its upstreams (what it depends on) and its dependents (what depends on it), each of kind power (fed from an outlet of the upstream), host (hosted by it), path (reached through it, at a port of it when the edge names one, with the port's link as the upstream last reported it) or signal (its function depends on it, with the role of what flows: media, audio or control). A disruptive command follows host edges down from its target and a power command follows the power edges from its outlet, so these edges are what a reboot or an outlet cycle holds; a path edge holds the dependent's in-band endpoints while its upstream's gate is closed; a signal edge holds nothing. Containment (a component's parent) is a different fact and never appears here. An edge whose other end is outside the caller's component:read is counted in hidden, never named. Gated by component:read; a component outside it is a non-disclosing 404.
- * @summary List what a component depends on and what depends on it
- */
-export const listComponentDependencies = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentDependenciesResponse> => {
-
-  return ogFetch<listComponentDependenciesResponse>(getListComponentDependenciesUrl(name),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-);}
-
-
-
-export type createComponentDependencyResponse201 = {
-  data: ComponentDependencyBody
-  status: 201
-}
-
-export type createComponentDependencyResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 201>
-}
-
-export type createComponentDependencyResponseSuccess = (createComponentDependencyResponse201) & {
-  headers: Headers;
-};
-export type createComponentDependencyResponseError = (createComponentDependencyResponseDefault) & {
-  headers: Headers;
-};
-
-export type createComponentDependencyResponse = (createComponentDependencyResponseSuccess | createComponentDependencyResponseError)
-
-export const getCreateComponentDependencyUrl = (name: string,) => {
-
-
-
-
-  return `/components/${name}/dependencies`
-}
-
-/**
- * Records that this component depends on the upstream: power (fed from the named outlet of the upstream; the outlet is required on this kind and refused on the others), host (hosted by the upstream, so a reboot of the upstream holds this component's endpoints too) or path (reached through the upstream, so while the upstream's gate is closed on this component's outpost its in-band endpoints are held with an upstream reason naming it; a path edge may name the upstream's port it is plugged into, refused on any other kind) or signal (its function depends on the upstream, a decoder on a video server; it holds nothing, and names its role, media, audio or control, required on this kind and refused on the others). A component never depends on itself, one edge of a kind joins a pair once (a 409 for the second), and an edge whose upstream already depends on this component through edges of the same kind would close a cycle and is a 422. The edge is a fact about the dependent: gated by component:update on it (a dependent the caller reads but cannot write is a 403), with the upstream resolved in the caller's component:read (outside it, a non-disclosing 404).
- * @summary Record that a component depends on another
- */
-export const createComponentDependency = async (name: string,
-    createComponentDependencyInputBody: NonReadonly<CreateComponentDependencyInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createComponentDependencyResponse> => {
-
-  return ogFetch<createComponentDependencyResponse>(getCreateComponentDependencyUrl(name),
-  {
-    ...options,
-    ...jsonRequestOptions('POST', createComponentDependencyInputBody, options?.headers)
-  }
-);}
-
-
-
-export type deleteComponentDependencyResponse204 = {
-  data: void
-  status: 204
-}
-
-export type deleteComponentDependencyResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 204>
-}
-
-export type deleteComponentDependencyResponseSuccess = (deleteComponentDependencyResponse204) & {
-  headers: Headers;
-};
-export type deleteComponentDependencyResponseError = (deleteComponentDependencyResponseDefault) & {
-  headers: Headers;
-};
-
-export type deleteComponentDependencyResponse = (deleteComponentDependencyResponseSuccess | deleteComponentDependencyResponseError)
-
-export const getDeleteComponentDependencyUrl = (name: string,
-    kind: 'power' | 'host' | 'path' | 'signal',
-    upstream: string,) => {
-
-
-
-
-  return `/components/${name}/dependencies/${kind}/${upstream}`
-}
-
-/**
- * Removes this component's edge of the kind to the upstream. Gated by component:update on the dependent (read but not writable, a 403). An upstream outside the caller's component:read is a 404, as an edge that does not exist is: the list does not name it either. Hard delete: the row is removed.
- * @summary Remove a component's dependency on another
- */
-export const deleteComponentDependency = async (name: string,
-    kind: 'power' | 'host' | 'path' | 'signal',
-    upstream: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteComponentDependencyResponse> => {
-
-  return ogFetch<deleteComponentDependencyResponse>(getDeleteComponentDependencyUrl(name,kind,upstream),
-  {
-    ...options,
-    method: 'DELETE'
-
-
-  }
-);}
-
-
-
 export type effectivePlacementResponse200 = {
   data: EffectivePlacementOutputBody
   status: 200
@@ -20100,8 +19847,8 @@ export const getAcceptDependencyProposalUrl = (id: string,) => {
 }
 
 /**
- * Records the proposal's edge as a create of the dependency would (the same cycle check), or, when the two components already have an edge of the kind, moves that edge to the proposed port or outlet; the proposal is marked accepted. Both are audited. A decided proposal is a 409. Gated by component:update on the dependent (read but not writable, a 403); a proposal with either end outside the caller's component:read is a non-disclosing 404.
- * @summary Accept a proposed dependency, making it the declared edge
+ * Makes the proposal's relationship as a create would (the same cycle check), and ends the one of its type between the two components on another port or outlet, if there is one; the proposal is marked accepted. Each is audited. A decided proposal is a 409. Gated by component:update on the dependent, and on the upstream too for a connection or power (read but not writable, a 403); a proposal with either end outside the caller's component:read is a non-disclosing 404.
+ * @summary Accept a proposed dependency, making it a relationship
  */
 export const acceptDependencyProposal = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<acceptDependencyProposalResponse> => {
 
@@ -20948,7 +20695,7 @@ export const getCreateEventRuleUrl = () => {
 }
 
 /**
- * Authors a rule that fires on each component it is bound to (POST /event-rules/{namespace}/{name}/bindings; a new rule is bound nowhere) when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. A product, component or transport in the body binds the new rule there in the same write, as every rule kind's create may: it takes what the bind takes (rule:read and the point's write permission, a product or transport binding an all-scope grant), and a point the rule does not fit refuses the create with the bind's status and leaves no rule. Audited. Gated by rule:create, with an all-scope grant.
+ * Authors a rule that fires on each component it is bound to (POST /event-rules/{namespace}/{name}/bindings; a new rule is bound nowhere) when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, source, component.name, component.type, component.relationship_instances) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. A product, component or transport in the body binds the new rule there in the same write, as every rule kind's create may: it takes what the bind takes (rule:read and the point's write permission, a product or transport binding an all-scope grant), and a point the rule does not fit refuses the create with the bind's status and leaves no rule. Audited. Gated by rule:create, with an all-scope grant.
  * @summary Create an event rule
  */
 export const createEventRule = async (createEventRuleInputBody: NonReadonly<CreateEventRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createEventRuleResponse> => {

@@ -9,7 +9,7 @@ sidebar:
 
 What a client may assume of each tool, and its agent class, are explained on the [MCP tools overview](/reference/mcp/).
 
-32 tools.
+29 tools.
 
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
@@ -26,9 +26,6 @@ What a client may assume of each tool, and its agent class, are explained on the
 | [`list-component-commands`](#list-component-commands) | List a component's commands | `command:read` | read-only, idempotent |
 | [`get-component-command`](#get-component-command) | Read a command | `command:read` | read-only, idempotent |
 | [`issue-component-command`](#issue-component-command) | Issue a command to a component | `command:issue` | destructive, open-world |
-| [`list-component-dependencies`](#list-component-dependencies) | List what a component depends on and what depends on it | `component:read` | read-only, idempotent |
-| [`create-component-dependency`](#create-component-dependency) | Record that a component depends on another | `component:update` | adds |
-| [`delete-component-dependency`](#delete-component-dependency) | Remove a component's dependency on another | `component:update` | destructive, idempotent |
 | [`effective-tags`](#effective-tags) | Effective tags for a component | `component:read` | read-only, idempotent |
 | [`list-component-event-rules`](#list-component-event-rules) | List the event rules bound to a component | `component:read` | read-only, idempotent |
 | [`list-component-events`](#list-component-events) | List a component's recent events | `component:read` | read-only, idempotent |
@@ -272,58 +269,6 @@ Records a command invocation, writes a caused event, and (for a settleable comma
 | `value` | any | no | The intended value for the target property (a settleable command) |
 | `wait` | boolean | no | Block until the command settles, fails or times out, or until wait_timeout passes, and answer with where it stands then. Refused with a 429, before anything is issued, while too many commands are already being waited on |
 | `wait_timeout` | integer | no | How long a wait may block, in seconds (1 to 120). A command still in flight when it passes is answered as it stands, its phase saying where |
-
-## `list-component-dependencies`
-
-List what a component depends on and what depends on it
-
-This component's dependency edges both ways: its upstreams (what it depends on) and its dependents (what depends on it), each of kind power (fed from an outlet of the upstream), host (hosted by it), path (reached through it, at a port of it when the edge names one, with the port's link as the upstream last reported it) or signal (its function depends on it, with the role of what flows: media, audio or control). A disruptive command follows host edges down from its target and a power command follows the power edges from its outlet, so these edges are what a reboot or an outlet cycle holds; a path edge holds the dependent's in-band endpoints while its upstream's gate is closed; a signal edge holds nothing. Containment (a component's parent) is a different fact and never appears here. An edge whose other end is outside the caller's component:read is counted in hidden, never named. Gated by component:read; a component outside it is a non-disclosing 404.
-
-- Route: `GET /api/v1/components/{name}/dependencies`
-- Gate: `component:read`
-- Assume: read-only, idempotent
-- Agent class: read
-
-| Argument | Type | Required | Description |
-|---|---|---|---|
-| `name` | string | yes | Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
-
-## `create-component-dependency`
-
-Record that a component depends on another
-
-Records that this component depends on the upstream: power (fed from the named outlet of the upstream; the outlet is required on this kind and refused on the others), host (hosted by the upstream, so a reboot of the upstream holds this component's endpoints too) or path (reached through the upstream, so while the upstream's gate is closed on this component's outpost its in-band endpoints are held with an upstream reason naming it; a path edge may name the upstream's port it is plugged into, refused on any other kind) or signal (its function depends on the upstream, a decoder on a video server; it holds nothing, and names its role, media, audio or control, required on this kind and refused on the others). A component never depends on itself, one edge of a kind joins a pair once (a 409 for the second), and an edge whose upstream already depends on this component through edges of the same kind would close a cycle and is a 422. The edge is a fact about the dependent: gated by component:update on it (a dependent the caller reads but cannot write is a 403), with the upstream resolved in the caller's component:read (outside it, a non-disclosing 404).
-
-- Route: `POST /api/v1/components/{name}/dependencies`
-- Gate: `component:update`
-- Assume: adds
-- Agent class: write
-
-| Argument | Type | Required | Description |
-|---|---|---|---|
-| `kind` | string | yes | How it depends: power, host, path or signal |
-| `name` | string | yes | Name of the dependent component, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
-| `outlet` | string | no | The upstream's outlet that feeds this component: required on a power edge, refused on any other |
-| `port` | string | no | The upstream's port this component is plugged into, as the upstream's port table names it (ge3): optional on a path edge, refused on any other. A port the upstream reports down explains this component |
-| `role` | string | no | What flows from the upstream on a signal edge: media, audio or control. Required on a signal edge, refused on any other |
-| `upstream` | string | yes | Name or uuid of the component this one depends on, or a dotted address |
-
-## `delete-component-dependency`
-
-Remove a component's dependency on another
-
-Removes this component's edge of the kind to the upstream. Gated by component:update on the dependent (read but not writable, a 403). An upstream outside the caller's component:read is a 404, as an edge that does not exist is: the list does not name it either. Hard delete: the row is removed.
-
-- Route: `DELETE /api/v1/components/{name}/dependencies/{kind}/{upstream}`
-- Gate: `component:update`
-- Assume: destructive, idempotent
-- Agent class: destructive
-
-| Argument | Type | Required | Description |
-|---|---|---|---|
-| `kind` | string | yes | The edge's kind |
-| `name` | string | yes | Name of the dependent component, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
-| `upstream` | string | yes | Name or uuid of the upstream component, or a dotted address |
 
 ## `effective-tags`
 

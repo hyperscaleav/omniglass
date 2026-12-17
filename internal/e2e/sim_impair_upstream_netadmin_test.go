@@ -28,7 +28,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
-// TestImpairingAnUpstreamHoldsItsPathDependent drives a path dependency
+// TestImpairingAnUpstreamHoldsItsPathDependent drives a connection relationship
 // end to end (#1652): two simulated devices on one outpost, the panel reached
 // through the gateway. Unplugging the gateway closes its gate, and the panel's
 // gate takes the upstream reason naming the gateway in the same pass: its
@@ -109,7 +109,7 @@ func TestImpairingAnUpstreamHoldsItsPathDependent(t *testing.T) {
 		as("endpoint", "create", "--component", comp, "--outpost", "edge-u", "--transport", "icmp",
 			"--params", fmt.Sprintf(`{"target":%q}`, ip))
 	}
-	as("component", "dependency", "create", "panel-u", "--kind", "path", "--upstream", "gateway-u")
+	as("relationship", "create", "--type", "connection", "--upstream", "gateway-u", "--downstream-kind", "component", "--downstream", "panel-u")
 
 	outpostEnv := append(os.Environ(), "OMNIGLASS_SERVER="+server, "OMNIGLASS_OUTPOST_NAME=edge-u", "OMNIGLASS_OUTPOST_TOKEN="+outpostTok)
 	for _, args := range [][]string{

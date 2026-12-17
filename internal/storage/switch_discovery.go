@@ -72,7 +72,7 @@ func (p *PG) DiscoverSwitchPorts(ctx context.Context, now time.Time) (Dependency
 		}
 		var found []ProposedEdge
 		for _, m := range discovery.MatchSwitchPorts(tables, known) {
-			e := ProposedEdge{ComponentID: m.Component, UpstreamID: sw, Kind: DependencyPath, Port: m.Port}
+			e := ProposedEdge{ComponentID: m.Component, UpstreamID: sw, Kind: dependencyPath, Port: m.Port}
 			for _, ev := range m.Evidence {
 				e.Evidence = append(e.Evidence, ProposalEvidence(ev))
 			}

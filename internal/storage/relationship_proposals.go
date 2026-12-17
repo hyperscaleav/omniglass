@@ -293,6 +293,7 @@ func (p *PG) AcceptRelationshipProposal(ctx context.Context, actorID, id string,
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit accept relationship proposal: %w", err)
 	}
+	p.relationshipsMoved(ctx, out.Ended, out.Relationship)
 	return out, nil
 }
 

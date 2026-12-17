@@ -39,8 +39,8 @@ type proposalListWire struct {
 }
 
 type acceptWire struct {
-	Proposal   proposalWire   `json:"proposal"`
-	Dependency dependencyWire `json:"dependency"`
+	Proposal     proposalWire     `json:"proposal"`
+	Relationship relationshipWire `json:"relationship"`
 }
 
 // newProposalE2E is newDependencyE2E with a switch, a video bar and a camera,
@@ -84,38 +84,6 @@ func proposedOn(ps []proposalWire) string {
 	return strings.Join(out, ",")
 }
 
-func TestAPathEdgeNamesItsPortOverHTTP(t *testing.T) {
-	t.Parallel()
-	f := newProposalE2E(t)
-	body := map[string]any{"upstream": "sw-1", "kind": "path", "port": "ge2"}
-	var d struct {
-		dependencyWire
-		Port      string `json:"port"`
-		PortState string `json:"port_state"`
-	}
-	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/components/cam-1/dependencies", body, http.StatusCreated), &d); err != nil {
-		t.Fatal(err)
-	}
-	if d.Kind != "path" || d.Port != "ge2" {
-		t.Fatalf("create = %+v, want a path edge on ge2", d)
-	}
-	if st, raw := f.c.send(f.owner, http.MethodPost, "/components/bar-1/dependencies", map[string]any{"upstream": "pdu-1", "kind": "power", "outlet": "1", "port": "ge1"}); st != http.StatusUnprocessableEntity || !strings.Contains(string(raw), "port") {
-		t.Fatalf("a power edge naming a port = %d %s, want a 422 naming the port", st, raw)
-	}
-	var l struct {
-		Upstreams []struct {
-			Port      string `json:"port"`
-			PortState string `json:"port_state"`
-		} `json:"upstreams"`
-	}
-	if err := json.Unmarshal(f.c.do(f.owner, http.MethodGet, "/components/cam-1/dependencies", nil, http.StatusOK), &l); err != nil {
-		t.Fatal(err)
-	}
-	if len(l.Upstreams) != 1 || l.Upstreams[0].Port != "ge2" || l.Upstreams[0].PortState != "unknown" {
-		t.Fatalf("the camera's upstreams = %+v, want ge2, its state unknown until the switch reports it", l.Upstreams)
-	}
-}
-
 func TestADependencyProposalIsAppliedOnlyOnceAcceptedOverHTTP(t *testing.T) {
 	t.Parallel()
 	f := newProposalE2E(t)
@@ -128,8 +96,8 @@ func TestADependencyProposalIsAppliedOnlyOnceAcceptedOverHTTP(t *testing.T) {
 		len(bar.Evidence) != 1 || bar.Evidence[0].Table != "lldpRemTable" || bar.Evidence[0].Value != "bar-1" {
 		t.Fatalf("the bar's proposal = %+v, want a path edge on sw-1 with its LLDP evidence", bar)
 	}
-	if l := f.list(f.owner, "bar-1"); len(l.Upstreams) != 0 {
-		t.Fatalf("an open proposal is an edge already: %+v", l.Upstreams)
+	if l := f.upstreams(f.owner, "bar-1"); len(l) != 0 {
+		t.Fatalf("an open proposal is an edge already: %+v", l)
 	}
 	if got := f.proposals(f.owner, "?component=cam-1"); proposedOn(got) != "cam-1@ge2" {
 		t.Fatalf("the camera's proposals = %s", proposedOn(got))
@@ -139,11 +107,11 @@ func TestADependencyProposalIsAppliedOnlyOnceAcceptedOverHTTP(t *testing.T) {
 	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/dependency-proposals/"+bar.ID+":accept", nil, http.StatusOK), &a); err != nil {
 		t.Fatal(err)
 	}
-	if a.Proposal.State != "accepted" || a.Proposal.DecidedAt == nil || a.Dependency.Upstream != "sw-1" || a.Dependency.Kind != "path" {
+	if a.Proposal.State != "accepted" || a.Proposal.DecidedAt == nil || a.Relationship.Upstream != "sw-1" || a.Relationship.Type != "connection" {
 		t.Fatalf("accept = %+v, want the proposal accepted and a path edge on sw-1", a)
 	}
-	if l := f.list(f.owner, "bar-1"); len(l.Upstreams) != 1 || l.Upstreams[0].Upstream != "sw-1" {
-		t.Fatalf("after accept the bar's upstreams = %+v, want sw-1", l.Upstreams)
+	if l := f.upstreams(f.owner, "bar-1"); len(l) != 1 || l[0].Upstream != "sw-1" {
+		t.Fatalf("after accept the bar's upstreams = %+v, want sw-1", l)
 	}
 	f.c.do(f.owner, http.MethodPost, "/dependency-proposals/"+bar.ID+":accept", nil, http.StatusConflict)
 
@@ -154,8 +122,8 @@ func TestADependencyProposalIsAppliedOnlyOnceAcceptedOverHTTP(t *testing.T) {
 	if d.State != "dismissed" {
 		t.Fatalf("dismiss = %+v", d)
 	}
-	if l := f.list(f.owner, "cam-1"); len(l.Upstreams) != 0 {
-		t.Fatalf("a dismissed proposal recorded an edge: %+v", l.Upstreams)
+	if l := f.upstreams(f.owner, "cam-1"); len(l) != 0 {
+		t.Fatalf("a dismissed proposal recorded an edge: %+v", l)
 	}
 	if got := f.proposals(f.owner, "?state=dismissed"); proposedOn(got) != "cam-1@ge2" {
 		t.Fatalf("dismissed = %s", proposedOn(got))
@@ -193,21 +161,5 @@ func TestDependencyProposalScopeOverHTTP(t *testing.T) {
 	}
 	if got := f.proposals(f.owner, "?state=open"); len(got) != 2 {
 		t.Fatalf("refused decisions changed the proposals: %s", proposedOn(got))
-	}
-}
-
-// Declaring the proposed edge by hand takes the proposal off the list in the
-// same request, and a proposal of another shape stays.
-func TestDeclaringAProposedEdgeWithdrawsItOverHTTP(t *testing.T) {
-	t.Parallel()
-	f := newProposalE2E(t)
-	f.c.do(f.owner, http.MethodPost, "/components/cam-1/dependencies", map[string]any{"upstream": "sw-1", "kind": "path", "port": "ge7"}, http.StatusCreated)
-	if got := proposedOn(f.proposals(f.owner, "?state=open")); got != "bar-1@ge1,cam-1@ge2" {
-		t.Fatalf("after declaring the camera on ge7, open = %s, want both proposals kept", got)
-	}
-	f.c.do(f.owner, http.MethodDelete, "/components/cam-1/dependencies/path/sw-1", nil, http.StatusNoContent)
-	f.c.do(f.owner, http.MethodPost, "/components/cam-1/dependencies", map[string]any{"upstream": "sw-1", "kind": "path", "port": "ge2"}, http.StatusCreated)
-	if got := proposedOn(f.proposals(f.owner, "?state=open")); got != "bar-1@ge1" {
-		t.Fatalf("after declaring the camera on ge2, open = %s, want its proposal gone", got)
 	}
 }

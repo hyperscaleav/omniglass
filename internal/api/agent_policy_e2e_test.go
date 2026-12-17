@@ -206,10 +206,10 @@ func TestAgentPolicyMarksEveryListedTool(t *testing.T) {
 	cs := s.session(t, s.owner, "policy-list")
 
 	want := map[string]string{
-		"list-components":             "read/always",
-		"delete-component-dependency": "destructive/ask",
-		"update-endpoint":             "credential_destination/ask",
-		"get-auth-me-agent-policy":    "read/always",
+		"list-components":          "read/always",
+		"delete-relationship":      "destructive/ask",
+		"update-endpoint":          "credential_destination/ask",
+		"get-auth-me-agent-policy": "read/always",
 	}
 	got := listedPolicy(t, s, cs)
 	for name, w := range want {
@@ -224,8 +224,8 @@ func TestAgentPolicyMarksEveryListedTool(t *testing.T) {
 	}
 
 	s.c.do(s.owner, http.MethodPatch, "/settings/agent", map[string]any{"destructive": "never"}, http.StatusOK)
-	if p := listedPolicy(t, s, cs)["delete-component-dependency"]; p != "destructive/never" {
-		t.Errorf("after setting destructive to never, delete-component-dependency listed as %q", p)
+	if p := listedPolicy(t, s, cs)["delete-relationship"]; p != "destructive/never" {
+		t.Errorf("after setting destructive to never, delete-relationship listed as %q", p)
 	}
 }
 

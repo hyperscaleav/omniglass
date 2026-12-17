@@ -14,7 +14,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | Term | Meaning | API | Permission | Formerly |
 | --- | --- | --- | --- | --- |
 | **alarm** | A raised problem on a component, with a severity, from the moment it raises until it clears. | `/alarms` | `alarm` | incident, alert |
-| **alarm correlation** | Using the dependencies and a short list of defined causes to tell which alarms another alarm caused, so one root alarm stands for an alarm storm. |  |  |  |
+| **alarm correlation** | Using the relationships between components and a short list of defined causes to tell which alarms another alarm caused, so one root alarm stands for an alarm storm. |  |  |  |
 | **caused alarm** | An alarm that a root alarm caused, by one of the defined causes. It is kept as its own alarm, grouped under the root, and its notifications are held back while it is one. |  |  | consequential |
 | **command** | One instruction sent to a component, typed by a command type, and its outcome. |  | `command` |  |
 | **component** | One managed device or service, an instance of a product, placed at a location and usually a member of a system. | `/components` | `component` |  |
