@@ -45,7 +45,7 @@ holds it
 
 A sample is owned by exactly one component, system, location or outpost
 ([the exclusive-arc](/concepts/fleet/core-entities/#ownership-the-exclusive-arc)). A system owns what
-a push or a calc rule reports for it as a whole, and its health; an outpost owns its self-health; a
+a service it is [observed by](/concepts/fleet/relationships/) or a calc rule reports for it as a whole, and its health; an outpost owns its self-health; a
 location owns only an operator's declared values and its calculated health, never an observed sample.
 
 ### The instance dimension: many values of one name on one owner
@@ -285,7 +285,8 @@ so three sensors on one display's power are three observed rows differing only i
 The outpost parses the device's answer at the edge and publishes the sample onto the bus; it never
 writes to Postgres. The raw payload is not kept. Two lanes feed one write path: the **outpost lane**,
 where the server binds the owner from the task's endpoint, and the **push lane**
-(`POST /telemetry:push`), where a scoped caller names the owner and the scope check is the fence.
+(`POST /telemetry:push`), where the caller names the component it pushes as and the scope check is the fence. What a service
+pushes about a system lands through its [relationship](/concepts/fleet/relationships/#a-service-that-sends-its-own-records).
 Both land a batch in one transaction under its receipt, so a redelivered batch lands once
 ([ADR-0311](/developer/architecture/decisions/adr-0311/)).
 

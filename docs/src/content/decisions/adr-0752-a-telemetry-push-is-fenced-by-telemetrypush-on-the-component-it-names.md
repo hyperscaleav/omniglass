@@ -24,6 +24,9 @@ refs: [752, 427, 1200]
      route's only owner kind is a component, and a location- or system-tier root can never match a
      component's ancestor chain, so it reached nothing while telling `scope.Covers` otherwise. The
      day a push may name a system or a location owner (#422), that tier joins, with a test.
+     **Amended (#3633):** the system tier joined with #422 and left again: a push names the service
+     component it comes from, and a relationship places each of its records. The fence is still this one
+     check on that component, and no token decides where a record lands.
   3. **Once per batch.** A batch has one owner, so the fence is one resolve per accepted request (a
      refusal costs a second, to pick its status), never per sample, and the instance check ([ADR-0456](/developer/architecture/decisions/adr-0456/))
      is one read of the owner's endpoint names, made only when a sample names an instance. A

@@ -90,13 +90,12 @@ Beside them:
   endpoint when the lab comes up, as its admin would subscribe it, and posts what its rooms do. Each
   room's record reaches its system through an observation relationship the lab seeds, so the
   endpoint's page reads last heard soon after the lab is up.
-- **An integration pushes.** A simulated booking service at each site pushes bookings for up to four
+- **A service pushes.** A simulated booking service at each site pushes a record of bookings for up to four
   of that site's systems through `POST /telemetry:push`, with a token the lab mints on every run for a
-  machine user that may push to those systems and do nothing else. It is an outside actor, not a
-  device on the network: the scenario declares it as a pusher, and the simulator beside the site's
-  outpost runs it as an emulator device with a
-  [push face](/concepts/collection/simulation/#a-pusher-pushes-on-its-own-cadence). A push carries no
-  endpoint, so there is no reachability to read, only the values.
+  user that may push as that one component and do nothing else. The observation relationships the lab
+  seeds land each record on its system. Nothing polls it, so it has no endpoint and no reachability: the
+  **Not heard** alarm is what says it went quiet, and its `stops-pushing`
+  [fault](/concepts/collection/simulation/#a-service-sends-its-own-data) makes it go quiet.
 
 [Simulation](/concepts/collection/simulation/#the-learners-world) lists every method and where it runs.
 

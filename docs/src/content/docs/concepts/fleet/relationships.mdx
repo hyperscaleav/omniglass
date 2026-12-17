@@ -44,12 +44,74 @@ From then on, the service's values for that record land on the system, not on th
 - The relationship keeps when the service last reported its record (`last_reported_at`). It is
   stamped by the server's clock each time a batch names the record.
 
+The service can report its records in either of two ways. An outpost polls it, or the service sends
+them itself.
+
 **One record has one subject.** A service can tie a record to one system only: a second live
 relationship on the same record is refused (409). A record can also reach its owner through an
 [identity binding](/concepts/collection/#identity-binding-a-conduits-identity-tied-to-its-owner), and
 one record is held by one of the two, never both: a relationship on a record a binding already
 routes is refused (409), and so is the reverse. Making the relationship takes the record off the
 service's list of records it has heard but not placed.
+
+## A service that sends its own records
+
+Some services are never polled. A booking service sends what it knows to Omniglass with
+`POST /telemetry:push`. It is one component, and it pushes as that component. What it knows about
+each system goes in `records`, each with its `record_key` (the key and the service's own id) and its
+values:
+
+```json
+{
+  "owner": { "kind": "component", "ref": "hq-booking-1" },
+  "records": [
+    {
+      "record_key": { "key": "booking-room-id", "value": "R-415A" },
+      "metrics": [{ "name": "booking-count", "value": 3 }]
+    }
+  ]
+}
+```
+
+**The relationship decides where a record lands, never the sender.** Each record lands on the system
+the service's live observation relationship names. A record that matches none lands nowhere and waits
+in the service's list of records not yet placed. The answer is the same either way, so the sender
+learns nothing about the fleet. Someone who steals the service's token can send false values for the
+systems it observes, and for no others.
+
+- A push that names a system as its owner is refused (422). The reason says to send a record instead.
+- Only a component whose product is a service may send records. Any component may still push its own
+  values, with no records.
+- The token needs `telemetry:push` on the one service component, and nothing else
+  ([identity and access](/concepts/access/identity-access/)).
+- A push sent twice with one id lands once.
+
+## When a service goes quiet
+
+A service nobody polls has no endpoint to check, so silence is the only sign that it is down. Its
+driver says how often it should be heard (`expect_every`). Every 15 seconds the server writes a
+**heard age** on the service, `heard-age-ratio`: how long since it last pushed, as a multiple of
+`expect_every`. At 0.5 it is half way to being late, and above 1 it is late.
+
+The shipped **Not heard** rule raises one alarm on the service when the ratio passes 1, and clears it
+when the service is heard again. It is set up for built-in and lab products whose driver only receives
+pushes and declares `expect_every`. For your own product, bind it by hand:
+
+```bash
+omniglass event-rule binding create not-heard --product our-booking-service
+```
+
+- **A new service** gets one whole `expect_every` to push for the first time. If it never does, the
+  alarm raises then.
+- **After the server was away** for more than 30 seconds, each service that was not already late gets
+  one whole `expect_every` again, since nobody was listening. One that was already late keeps its alarm.
+- **Leave room for one lost push.** A service that pushes every 30 seconds might declare
+  `expect_every: 2m`.
+
+**A service that pushes only when something changes** can be quiet for hours and be well. Its driver
+leaves `expect_every` out and names a `health_check` instead: a poll an outpost runs. While that
+answers, silence means nothing has changed. When it stops answering, the service's own reachability
+alarm says so.
 
 ## Making and ending a relationship
 
@@ -95,7 +157,8 @@ A driver says what relationships its components take part in. Under `provides`, 
 component running it can be the upstream of: for a service, the records it observes, each by its key.
 Under `uses`, it lists what a component running it relies on. Both are checked against the type list
 when the driver loads, so a driver naming a type, a key or an instance kind that does not exist does
-not load.
+not load. The [driver spec](/developer/integration/driver-spec/#a-driver-that-only-receives-pushes) has
+the fields.
 
 ## Alarms
 
@@ -141,6 +204,9 @@ slot assignments and system membership, not from relationships.
   later phases of [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
 - **An observation points to a system only.** One to a component is refused (422) until a component
   page lists its relationships ([#3633](https://github.com/hyperscaleav/omniglass/issues/3633)).
+- **A missing record raises nothing.** A driver may say how often each record should come
+  (`record_every`), but nothing reads it yet: a service that is heard and leaves one record out raises
+  no alarm ([#3633](https://github.com/hyperscaleav/omniglass/issues/3633)).
 - **Rules do not read observed values yet.** A system's event rules read its values through its slots,
   and a slot filled through an observation relationship arrives with the health model work
   ([#3636](https://github.com/hyperscaleav/omniglass/issues/3636)).

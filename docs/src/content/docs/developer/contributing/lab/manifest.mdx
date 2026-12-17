@@ -48,11 +48,12 @@ archetypes:
     systems:
       huddle-room: 40
       mr65: 25
-pushers:                        # outside actors that report by pushing, placed at every site
+pushers:                        # services that send their own data, placed at every site
   - name: booking               # each placed one is <site>-booking-<k>
     profile: booking-service    # a simulator profile with a push face
+    label: Booking Service      # optional: what its component reads as in a console
     per_site: 1                 # how many each site has
-    systems: 4                  # how many of the site's systems each one pushes for
+    systems: 4                  # how many of the site's systems each one pushes a record for
 services:                       # polled cloud services: one account for the whole scenario (#2765)
   - name: scheduling            # placed once, at the headquarters, as <hq>-scheduling-1
     profile: scheduling-service # a product the simulator serves; it covers every room of every site, a shared room once
@@ -61,6 +62,8 @@ services:                       # polled cloud services: one account for the who
     profile: ucc-platform       # a profile with a webhook face is a signed-webhook sender as well (#2790)
   - name: recording             # <hq>-recording-1, the one recording service for every room (#2757)
     profile: recording-service  # its list is paged, one record per room; no standard carries a recorder slot
+  - name: support               # <hq>-support-1: pushes on change, polled only for its health (#3633)
+    profile: support-desk       # a profile with a push face pushes as well
 lifecycle:                      # optional: the refresh wave every room sits in (#3052)
   wave: { new: 20, mid: 65, past: 15 }   # percent of rooms in each band, adding to 100
   standards:                    # every standard of the scenario, its rooms' refresh cycle in years
@@ -121,12 +124,11 @@ naming the slots of one alternate. Every product is a catalog product a simulato
 the lab can simulate every component it plans. Exactly one archetype is the headquarters, which takes
 no weight; every other archetype repeats and takes one. The site bounds must have a minimum of at least
 one and a maximum no lower than the minimum. A pusher is declared like the devices are: its profile
-must have a [push face](/concepts/collection/simulation/#a-pusher-pushes-on-its-own-cadence), and it needs
-at least one a site and at least one system to push for, since a pusher scoped to nothing could
-push nowhere; omit `systems` and it is scoped to every system of its site. The profile's face says
-which kind of actor it is. A push face makes a token pusher: a machine user granted
-`telemetry:push` on its systems alone, whose token the lab mints on every run and hands only to the
-simulator that runs it, never the plan or a log. A webhook face (one naming the driver of its
+must have a [push face](/concepts/collection/simulation/#a-service-sends-its-own-data), and it needs
+at least one a site and at least one system to speak for; omit `systems` and it speaks for every system of its site. Each one is a component. The profile's face says
+how its data arrives. A push face sends it: the lab seeds a user granted
+`telemetry:push` on that one component, whose token it mints on every run and hands only to the
+simulator that runs it, never the plan or a log, and an observation relationship for each system, so each record has somewhere to land. A webhook face (one naming the driver of its
 endpoint and the route that adds a room, [simulation](/concepts/collection/simulation/#a-simulated-service-posts-from-the-start))
 makes a webhook sender: a component with an endpoint of that driver, a signing secret minted on
 every run and sealed in the server, and an identity binding per system on the driver's room
@@ -210,8 +212,7 @@ reach a running simulator without the server saying anything about them
 ([the world it holds](/concepts/collection/simulation/#the-world-it-holds)). One pure function turns the plan
 into each site's world (`scenario.SiteWorlds`): the site's rooms with their standard, system and capacity
 (the largest attendance their standard's meeting knobs declare), each room's planned devices by the
-name the world gives them (`<system>-<slot>-<n>`, unique across the plan) and the simulator profile that serves them, the services (a pusher
-or a webhook sender) with the systems each speaks for, the `calendar.meetings` knobs per standard, and a
+name the world gives them (`<system>-<slot>-<n>`, unique across the plan) and the simulator profile that serves them, the services with the systems each speaks for, the `calendar.meetings` knobs per standard, and a
 calendar seed taken from the scenario's name, so a room's meetings do not move when the lab is resized.
 The file is versioned (`version: 1`) and sized to the site, not the fleet.
 

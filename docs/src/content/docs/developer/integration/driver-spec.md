@@ -526,6 +526,57 @@ edit in place on the endpoint's blade or with `omniglass endpoint update <compon
 against the spec's declared inputs; no re-attach. Clearing an optional input restores its default;
 a required one cannot be cleared.
 
+## A driver that only receives pushes
+
+A service that sends its own data needs no endpoint, since nothing connects to it. Its driver names no
+`transport`, and no polls, listeners or commands. It says only what the service reports, under
+`provides`. The lab's booking service is one:
+
+```yaml
+version: 1
+provides:
+  - type: observation
+    serves: booking
+    instances: records
+    for: system
+    record_key: { key: booking-room-id, unique: true }
+    values: [booking-state, booking-count]
+    expect_every: 2m
+    record_every: 2m
+```
+
+| Field | What it says |
+|---|---|
+| `serves` | What the service is for, in a word or two |
+| `record_key` | The key the service names its records by: a registered property type |
+| `values` | The catalog names a record carries |
+| `expect_every` | The longest the service should go without pushing. Past it, the [Not heard](/concepts/fleet/relationships/#when-a-service-goes-quiet) alarm raises |
+| `record_every` | How often each record should come. It is checked and stored, and nothing reads it yet |
+
+The shortest `expect_every` counts when a driver declares more than one. Both times are durations above
+zero, such as `90s` or `2m`. A driver with no transport may not declare inputs, a session, a ladder, a
+collector, stars or a `health_check`: each of those needs an endpoint, and the save says which to drop.
+
+**A service that pushes only on change** leaves `expect_every` out and names a health check instead, at
+the top of the spec. It is one of the driver's own polls, and `every` repeats that poll's schedule, so
+the driver does have a transport:
+
+```yaml
+version: 1
+transport: https
+health_check: { poll: health, every: 30s }
+polls:
+  - name: health
+    schedule: { every: 30s }
+    request: { path: /api/health }
+    emits:
+      - { name: service-state, extract: { jsonpath: status } }
+```
+
+What the services push is on [relationships](/concepts/fleet/relationships/#a-service-that-sends-its-own-records).
+
+## A driver that receives webhooks
+
 A cloud service or a component that posts to omniglass declares `transport: webhook`
 ([push ingress](/concepts/collection/transports/#push-ingress-webhooks-on-the-server)). Nothing is dialed,
 so the spec declares listeners alone (no poll, no command, no ladder), and the server hosts them.

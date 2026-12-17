@@ -387,6 +387,9 @@ the [shipped system rules](#the-shipped-system-rules), by the slot's quorum. `ou
 ([self-monitoring](/developer/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself)).
 `outpost-upgrade-required` (high) and `outpost-version-differs` (warning) read the `release-skew` the server writes
 beside it: 2 when an outpost runs a version that does not work with the server, 1 when it is a patch apart.
+`not-heard` (high) reads the `heard-age-ratio` the server writes on a service that only pushes, and raises when
+it has been quiet for longer than its driver says it should
+([when a service goes quiet](/concepts/fleet/relationships/#when-a-service-goes-quiet)).
 
 ### A trend rule reads a window, not a sample
 

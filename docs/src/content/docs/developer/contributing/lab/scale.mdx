@@ -34,9 +34,14 @@ Not everything a real fleet hears is collected. The scenario also declares each 
 actors**, the services that report to the server on their own, and the simulator beside the site's
 outpost runs them:
 
-- **A token pusher.** `corporate` places one booking service a site, pushing four of its systems'
-  bookings every 30 seconds through `POST /telemetry:push`. The lab mints its bearer token on every
-  run, for a machine user that may push to those systems and do nothing else.
+- **A service that pushes.** `corporate` places one booking service a site. It is a component with nothing
+  to poll: every 30 seconds it pushes a record for each of four of the site's systems through
+  `POST /telemetry:push`, and the [observation relationships](/concepts/fleet/relationships/) the lab
+  seeds land each record on its system. The lab mints its bearer token on every run, for a user that may
+  push as that one component and do nothing else.
+- **A service that pushes only on change.** One support desk for the whole fleet (`support-desk`, a
+  `services:` entry) pushes a system's ticket state when it changes. Its health check is polled, so a
+  quiet hour still shows it is up.
 - **A webhook sender.** `corporate` also places one meeting platform account for the whole fleet
   (`ucc-platform`, a `services:` entry), at the headquarters, which speaks for every system of every
   site. The lab seeds the account as a component with a `ucc-webhook` endpoint and a signing key minted
@@ -145,8 +150,8 @@ training room's chain, system type `collaboration`) and hybrid seminar rooms wit
 standard is a template from the catalog and every product one the simulator serves. Every size holds the breadth: at the learner's
 20 systems the main campus holds 16 (a room on every floor of every building), a satellite campus 3
 and a research station 1, and each grows with `--systems`; more satellites and stations join once the
-size passes the main campus's typical 300 systems, up to nine sites. It runs the same booking pusher and the same
-scheduling, meeting and recording services as `corporate`.
+size passes the main campus's typical 300 systems, up to nine sites. It runs the same booking service at each site and the same
+scheduling, meeting, recording and support services as `corporate`.
 
 The university keeps its place's clock: the manifest's `time_zone` is `America/Denver`, so the class grid below, the term dates and the hours are read in Denver, daylight saving included (an 08:00 period books at 15:00 UTC in winter and 14:00 UTC in summer), and a visitor in a US afternoon finds classes in session. A site kind may set its own `time_zone` for a campus elsewhere ([the manifest format](/developer/contributing/lab/manifest/#the-manifest-format)). `corporate` stays on UTC because the perf baselines pin a UTC simulated instant; moving it needs a re-measure.
 
