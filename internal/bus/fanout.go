@@ -194,7 +194,7 @@ func planFanOut(fanned *ogv1.TelemetryBatch, observedByID, observedByName, endpo
 		o, ok := owners[k]
 		if !ok {
 			hear(k, name, known)
-			t.Add(kind, delivery.Unbound, 1)
+			t.Add(kind, delivery.Unmatched, 1)
 			return storage.IdentityOwner{}, false
 		}
 		return o, true

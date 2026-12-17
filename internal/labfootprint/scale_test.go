@@ -678,16 +678,16 @@ func TestScaleDeliveryCauseAndJSON(t *testing.T) {
 	}
 }
 
-// An unbound sample (an identity no binding places, which the observing component's
-// inbox surfaces) is accounted for, not lost: the row reads 0 and names no
+// An unmatched sample (a record with no relationship, which its service's
+// unmatched records show) is accounted for, not lost: the row reads 0 and names no
 // cause, while a refusal beside it still reads as loss.
-func TestScaleDeliveryUnboundIsNotLoss(t *testing.T) {
+func TestScaleDeliveryUnmatchedIsNotLoss(t *testing.T) {
 	rep := SummarizeScale(deliveryRun(
 		receipt("b1", 1, 100, delivery.Declared{delivery.Metric: {Count: 10}, delivery.Property: {Count: 10}}, func(t *delivery.Tally) {
 			t.Add(delivery.Metric, delivery.Stored, 8)
-			t.Add(delivery.Metric, delivery.Unbound, 2)
+			t.Add(delivery.Metric, delivery.Unmatched, 2)
 			t.Add(delivery.Property, delivery.Stored, 6)
-			t.Add(delivery.Property, delivery.Unbound, 2)
+			t.Add(delivery.Property, delivery.Unmatched, 2)
 			t.Add(delivery.Property, delivery.RefusedWriter, 2)
 		}),
 		receipt("b1", 2, 700, delivery.Declared{delivery.Metric: {Count: 10, Before: 10}, delivery.Property: {Count: 10, Before: 10}}, nil),
@@ -699,8 +699,8 @@ func TestScaleDeliveryUnboundIsNotLoss(t *testing.T) {
 			t.Errorf("the table has no %q:\n%s", want, table)
 		}
 	}
-	if r := rowOn(t, rep, delivery.Ingest, delivery.Metric); r.Outcomes[delivery.Unbound] != 2 {
-		t.Errorf("metric outcomes %v, want the 2 unbound still counted", r.Outcomes)
+	if r := rowOn(t, rep, delivery.Ingest, delivery.Metric); r.Outcomes[delivery.Unmatched] != 2 {
+		t.Errorf("metric outcomes %v, want the 2 unmatched still counted", r.Outcomes)
 	}
 }
 

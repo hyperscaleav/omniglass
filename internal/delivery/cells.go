@@ -23,7 +23,7 @@ var outcomeCodes = []Outcome{
 	"",
 	Stored, Coalesced, Deduplicated,
 	RefusedUnregistered, RefusedWriter, RefusedInstance, RefusedInvalid,
-	RefusedEmpty, RefusedWrite, Orphaned, Unbound, Unidentified,
+	RefusedEmpty, RefusedWrite, Orphaned, Unmatched, Unidentified,
 	RefusedOwner, RefusedTask, RefusedBatch, RefusedMetadata, Abandoned, Missing,
 	Shipped, SpoolOverflow, SpoolExpired, BusRefused, SelfLogOverflow, EncodeFailed,
 	SpoolUnreadable, TaskGone,

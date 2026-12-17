@@ -129,7 +129,7 @@ var outcomeCodes = map[delivery.Outcome]int32{
 	delivery.Stored: 1, delivery.Coalesced: 2, delivery.Deduplicated: 3,
 	delivery.RefusedUnregistered: 4, delivery.RefusedWriter: 5, delivery.RefusedInstance: 6,
 	delivery.RefusedInvalid: 7, delivery.RefusedEmpty: 8, delivery.RefusedWrite: 9,
-	delivery.Orphaned: 10, delivery.Unbound: 11, delivery.Unidentified: 12,
+	delivery.Orphaned: 10, delivery.Unmatched: 11, delivery.Unidentified: 12,
 	delivery.RefusedOwner: 13, delivery.RefusedTask: 14, delivery.RefusedBatch: 15,
 	delivery.RefusedMetadata: 16, delivery.Abandoned: 17, delivery.Missing: 18,
 	delivery.Shipped: 19, delivery.SpoolOverflow: 20, delivery.SpoolExpired: 21,
@@ -142,6 +142,11 @@ var outcomeCodes = map[delivery.Outcome]int32{
 func TestEveryOutcomeHasItsPinnedCode(t *testing.T) {
 	if len(outcomeCodes) != len(delivery.Outcomes) {
 		t.Fatalf("golden codes = %d, outcomes = %d: a new outcome needs the next code", len(outcomeCodes), len(delivery.Outcomes))
+	}
+	// Code 11 reads unmatched, the word the console and the docs use; receipts
+	// stored while it read unbound hold the same code (#3633).
+	if delivery.Unmatched != "unmatched" {
+		t.Errorf("code 11 reads %q, want unmatched", delivery.Unmatched)
 	}
 	for _, o := range delivery.Outcomes {
 		want, ok := outcomeCodes[o]

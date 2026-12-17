@@ -101,11 +101,11 @@ func TestDeriveTalliesEachRefusal(t *testing.T) {
 	}
 }
 
-// TestFanOutTalliesUnboundAndUnidentified: an identified sample the fan-out
-// cannot place counts unidentified (no observing component, nothing resolved, or no valid
-// identity) or unbound (an identity no binding places), and a bound sample
-// its lane refuses counts that refusal (#1641).
-func TestFanOutTalliesUnboundAndUnidentified(t *testing.T) {
+// TestFanOutTalliesUnmatchedAndUnidentified: an identified sample the fan-out
+// cannot place counts unidentified (no service, nothing resolved, or no valid record)
+// or unmatched (a record with no relationship), and a matched sample its lane
+// refuses counts that refusal (#1641).
+func TestFanOutTalliesUnmatchedAndUnidentified(t *testing.T) {
 	reg := outcomeCatalog()
 	fanned := func() *ogv1.TelemetryBatch {
 		return &ogv1.TelemetryBatch{
@@ -152,10 +152,10 @@ func TestFanOutTalliesUnboundAndUnidentified(t *testing.T) {
 		s.fanOut(bad, bound, reg, &storage.IdentityResolution{ObservedByName: "c"}, &tally)
 		everyKind(t, tally, delivery.Unidentified)
 	})
-	t.Run("unbound", func(t *testing.T) {
+	t.Run("unmatched", func(t *testing.T) {
 		var tally delivery.Tally
 		s.fanOut(fanned(), bound, reg, &storage.IdentityResolution{ObservedByName: "c"}, &tally)
-		everyKind(t, tally, delivery.Unbound)
+		everyKind(t, tally, delivery.Unmatched)
 	})
 	t.Run("bound, refused by its lane", func(t *testing.T) {
 		var tally delivery.Tally

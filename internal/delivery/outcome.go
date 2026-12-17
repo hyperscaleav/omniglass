@@ -36,12 +36,12 @@ const (
 	// stored, but it is accounted for, not lost: nothing is left to hold it.
 	// A group for a task that still exists on another outpost stays Orphaned.
 	TaskGone Outcome = "task-gone"
-	// Unbound is an identified sample whose identity has no binding. It is
-	// not stored, but it is accounted for, not lost: the operator has not
-	// assigned the identity, and the observing component's unbound inbox surfaces it
-	// (count, keys, heard count), as configuration state rather than data
-	// the hop dropped.
-	Unbound Outcome = "unbound"
+	// Unmatched is a sample that names a record with no observation
+	// relationship. It is not stored, but it is accounted for, not lost: the
+	// operator has not said what the record is about, and the service's
+	// unmatched records show it, as setup left to do rather than data the hop
+	// dropped.
+	Unmatched Outcome = "unmatched"
 	// Unidentified is an identified sample with no observing component, nothing
 	// resolved, or no valid identity.
 	Unidentified Outcome = "unidentified"
@@ -127,7 +127,7 @@ var SimOutcomes = []Outcome{Returned, Withheld, Dropped, NotReturned}
 // IngestOutcomes is every outcome of the ingest hop, out first, then the
 // dedup count, then loss.
 var IngestOutcomes = []Outcome{
-	Stored, Coalesced, Unbound, TaskGone, Deduplicated,
+	Stored, Coalesced, Unmatched, TaskGone, Deduplicated,
 	RefusedUnregistered, RefusedWriter, RefusedInstance, RefusedInvalid,
 	RefusedEmpty, RefusedWrite, Orphaned, Unidentified,
 	RefusedOwner, RefusedTask, RefusedBatch, RefusedMetadata, Abandoned, Missing,
@@ -158,12 +158,12 @@ func OutcomesOf(h Hop) []Outcome {
 }
 
 // Out reports whether the outcome counts as out: accounted for, in the store
-// or, for an unbound sample, in its observing component's unbound inbox, or, for a task
+// or, for an unmatched sample, in its service's unmatched records, or, for a task
 // the operator deleted, gone with it, or at the outpost
 // hop handed to the stream, or, on the sim hop, back at the outpost, or, on the
 // publish hop, through the turn.
 func (o Outcome) Out() bool {
-	return o == Stored || o == Coalesced || o == Unbound || o == TaskGone || o == Shipped || o == Returned || o == TurnTaken
+	return o == Stored || o == Coalesced || o == Unmatched || o == TaskGone || o == Shipped || o == Returned || o == TurnTaken
 }
 
 // Deduplicated reports whether the outcome is the redelivery count, reported

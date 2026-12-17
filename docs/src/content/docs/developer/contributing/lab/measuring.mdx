@@ -238,7 +238,7 @@ service a site, each pushing its four systems' bookings, and one meeting platfor
 fleet, posting a signed report of its rooms' meeting state, both every 30 seconds from the simulator
 beside the site's outpost. So every corporate lab reads push rows: metrics and properties from the
 bookings, properties and log lines from the reports. A report names the account's own demo rooms
-too, which no system binds, so the push lane's properties read some `unbound`, which is not loss.
+too, which no relationship names, so the push lane's properties read some `unmatched`, which is not loss.
 Anything else that pushes to the lab's server during the window, as
 `omniglass telemetry push` against it does, reads on the same lane. A healthy lab reads exactly 0
 for every kind on both:
@@ -312,8 +312,8 @@ push lane's follow, its publish row ahead of its ingest rows:
   published each push (the batches' ledgers, plus the items of any batch that never landed), and it
   is the push lane's only per-kind row: a push crosses no sim, schedule or outpost hop. **out** is the items
   accounted for (`stored`; for properties `coalesced`, an unchanged value skipped on purpose; and
-  `unbound`, an identity no binding places, which the observing component's unbound inbox holds for the operator
-  to assign).
+  `unmatched`, a value whose record no relationship names, which the service's unmatched records show
+  the operator).
 - The **publish** row is the push lane's front door (#1746). Every push and webhook post waits for
   the server's one publish turn, since the push lane publishes one batch at a time, and a wait past
   5 seconds is refused: the pusher is answered `503` and the server mints nothing for it. The row
@@ -339,8 +339,8 @@ carried one (the sample's push lane has pushed no log line).
   `refused-owner` (it asserted an owner on the outpost lane), `refused-task` (task rows outside its
   groups), `refused-batch` (the gateway refused it whole), `refused-metadata` (its delivery metadata
   was unreadable) or `abandoned` (its fifth delivery failed); a later copy of it that lands replaces
-  that reading with its own. An `unbound` identity is not loss: the operator has not assigned it,
-  and the inbox already shows it, so a room id nobody bound (one a demo adds through the simulated meeting platform's own route) reads 0. A `task-gone` batch is not loss either: its task was deleted while it was on the way, so the operator removed what it measured. A refusal is loss on purpose: the sims emit
+  that reading with its own. An `unmatched` value is not loss: the operator has not said what its record is about,
+  and the service's unmatched records already show it, so a room id with no relationship (one a demo adds through the simulated meeting platform's own route) reads 0. A `task-gone` batch is not loss either: its task was deleted while it was on the way, so the operator removed what it measured. A refusal is loss on purpose: the sims emit
   only valid keys, so any refusal in a lab is a bug worth chasing. The JSON (`delivery`) carries every
   outcome's count on every row, with the same keys for every kind.
 - **missing** is a batch that was shipped and never landed and left no receipt: a hole in a boot's
