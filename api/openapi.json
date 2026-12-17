@@ -4337,7 +4337,8 @@
           "relationship_type": {
             "description": "The relationship type it goes through",
             "enum": [
-              "management"
+              "management",
+              "power"
             ],
             "type": "string"
           }

@@ -1,7 +1,9 @@
 package api_test
 
 import (
+	"encoding/json"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 
@@ -105,6 +107,22 @@ func TestPowerCycleOverHTTP(t *testing.T) {
 		}
 	}
 
+	// Cutting an outlet cuts everything on it: another component on outlet 3
+	// refuses the cycle, which says the way forward and names only what the
+	// caller may read.
+	f.component("codec-9", f.display)
+	f.ids["codec-9"] = entityID(t, f.c, f.owner, "/components", "codec-9")
+	sharer := ""
+	if err := conn.QueryRow(f.ctx, `insert into power_relationship (upstream_component_id, upstream_instance, downstream_component_id, by) values ($1, '3', $2, 'hand') returning id::text`,
+		f.ids["pdu-1"], f.ids["codec-9"]).Scan(&sharer); err != nil {
+		t.Fatal(err)
+	}
+	if st, raw := f.c.send(both, http.MethodPost, issue, cycle); st != http.StatusConflict || !strings.Contains(string(raw), "something else you cannot see") ||
+		!strings.Contains(string(raw), "set-outlet") || !strings.Contains(string(raw), "out of date") || strings.Contains(string(raw), "codec-9") {
+		t.Errorf("a cycle of an outlet that also feeds a component the caller cannot read = %d %s, want a 409 that hides it and says the way forward", st, raw)
+	}
+	exec(`update power_relationship set ended_at = now() where id = $1::uuid`, sharer)
+
 	// Two supplies are not ours to choose between, and a PDU that is out cannot send.
 	second := ""
 	if err := conn.QueryRow(f.ctx, `insert into power_relationship (upstream_component_id, upstream_instance, downstream_component_id, by) values ($1, '1', $2, 'hand') returning id::text`,
@@ -120,5 +138,31 @@ func TestPowerCycleOverHTTP(t *testing.T) {
 	}
 	if st, raw := f.c.send(both, http.MethodPost, issue, cycle); st != http.StatusConflict || !strings.Contains(string(raw), "open outage alarm") {
 		t.Errorf("a cycle while the PDU is out = %d %s, want a 409 saying so", st, raw)
+	}
+}
+
+// A command read says which kind of relationship it went through: the
+// generated spec lists both.
+func TestACommandSaysWhichRelationshipItWentThrough(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile("../../api/openapi.json")
+	if err != nil {
+		t.Fatalf("read openapi.json (run make gen): %v", err)
+	}
+	var doc struct {
+		Components struct {
+			Schemas map[string]struct {
+				Properties map[string]struct {
+					Enum []string `json:"enum"`
+				} `json:"properties"`
+			} `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	got := doc.Components.Schemas["CommandVia"].Properties["relationship_type"].Enum
+	if len(got) != 2 || got[0] != "management" || got[1] != "power" {
+		t.Errorf("CommandVia.relationship_type lists %v, want management and power", got)
 	}
 }

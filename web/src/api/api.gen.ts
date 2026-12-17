@@ -2741,6 +2741,7 @@ export type CommandViaRelationshipType = typeof CommandViaRelationshipType[keyof
 
 export const CommandViaRelationshipType = {
   management: 'management',
+  power: 'power',
 } as const;
 
 export type CommandVia = {

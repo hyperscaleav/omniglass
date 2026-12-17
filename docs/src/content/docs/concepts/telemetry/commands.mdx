@@ -219,6 +219,13 @@ switch. Without the second the answer is a 403, and it names the PDU or switch o
 - nothing says what powers the component: it has no live power relationship, and its own driver does not bind the command (a driver that does is sent it directly);
 - the component has more than one live power relationship, since which supply to cut is not for the
   server to guess;
+- the outlet or port also feeds another component, since cutting it would cut that one too. The answer
+  names the others you may read, says "something else you cannot see" for the rest, and gives the way
+  forward: command the outlet or port itself on the PDU or switch (`set-outlet` or `set-poe`), or end
+  a power relationship that is out of date. The check runs again when an outpost takes the command: a
+  relationship added in between stops it, and the command fails with that reason and holds nothing;
+- what feeds the component cannot do that cycle, such as `power-cycle` on a camera fed by a switch port
+  or `poe-cycle` on a display fed by a PDU. The answer names no PDU or switch;
 - the PDU or switch has never listed that outlet or port. A first complete read that did not list it
   counts too;
 - the outlet or port has ended there;
@@ -440,7 +447,7 @@ neither reply nor error.
 ## Limits today
 
 - **Only a power cycle holds what loses power with the component.** A reboot sent through a managing component holds the component it is for, and what runs on it, but not what its loss of power takes down, except where its driver says a reboot drops the power it feeds. Tracked in [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
-- **A power cycle needs its power relationship made by hand in the database.** The routes that make power relationships, and a button in the console, come in later phases of [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
+- **A power cycle needs its power relationship made first.** Make it with `POST /relationships` or `omniglass relationship create`. Nothing proposes one yet, and the console has no button to cycle a component's power. The button comes in a later phase of [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
 - **No cross-outpost gates.** A hold set closes the gates of endpoints served by the delivering outpost only. A command sent through another component holds the alarm on every outpost, but a second outpost still polls the component while it is down. Tracked in [#1655](https://github.com/hyperscaleav/omniglass/issues/1655).
 - **Operator and agent issue only.** A rule cannot issue a command as a step in an action rule's flow, and a command cannot run on a schedule. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344) and [#419](https://github.com/hyperscaleav/omniglass/issues/419).
 - **Heartbeat-paced delivery.** An outpost pulls its command queue once a heartbeat, so a settle window shorter than the heartbeat can time a command out before any outpost takes it. Tracked in [#1635](https://github.com/hyperscaleav/omniglass/issues/1635).

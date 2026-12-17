@@ -3,6 +3,7 @@ package storage_test
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -670,4 +671,65 @@ func TestQueryCostOfThePageOfApprovals(t *testing.T) {
 	if large > 2*small+20+5*extraRows {
 		t.Errorf("the page reads %d pages a call at %d items and %d at %d: it should not grow with the queue", small, r.Small.Items, large, r.Large.Items)
 	}
+}
+
+// A bulk power cycle: many components fed by one PDU are cycled at once, each
+// through its own outlet. The settlement of each outlet finds its own issued
+// cycle among everyone's, and that find must be an index search, not a read of
+// every issued cycle, or a bulk cycle grows with the square of its size
+// (#3634).
+func TestQueryCostOfSettlingBulkPowerCycles(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "read the settlement of each outlet of one PDU that is cycling its components",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'pdu', (select id from product limit 1)`)
+			db.Exec(t, `insert into component (name, product_id) select 'display-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+			db.Exec(t, `insert into power_relationship (upstream_component_id, upstream_instance, downstream_component_id, by)
+				select (select id from component where name = 'pdu'), substr(c.name, 9), c.id, 'hand' from component c where c.name like 'display-%'`)
+			// Ordinary commands in the same table, which no power series wants.
+			db.Exec(t, `insert into command (owner_kind, component_id, command_type_id, instance, status, ts)
+				select 'component', c.id, (select id from command_type where name = 'reboot'), '', 'issued', now() - interval '1 minute' from component c where c.name like 'display-%'`)
+			db.Exec(t, `insert into command (owner_kind, component_id, command_type_id, instance, status, ts, relationship_type, relationship_id, target_kind, target_id, target_instance, via_component_id)
+				select 'component', r.downstream_component_id, (select id from command_type where name = 'power-cycle'), '', 'issued', now(),
+					'power', r.id, 'component', r.downstream_component_id, r.upstream_instance, r.upstream_component_id
+				from power_relationship r`)
+			var pdu string
+			if err := db.Conn.QueryRow(ctx, `select id::text from component where name = 'pdu'`).Scan(&pdu); err != nil {
+				t.Fatal(err)
+			}
+			return func() error {
+				for i := 1; i <= items; i++ {
+					if _, err := gw.CommandSettlement(ctx, "component", pdu, "power-cycle", strconv.Itoa(i)); err != nil {
+						return err
+					}
+				}
+				return nil
+			}
+		},
+		PerItem: map[string]string{
+			"case when c.relationship_id is not null": "each outlet is its own series, read on its own",
+			"select ts, executed_at is not null":      "each outlet is its own series, read on its own",
+			"select nullif(value":                     "each outlet is its own series, read on its own",
+			"select now()":                            "each outlet is its own series, read on its own",
+			"select id, name, coalesce(label":         "each outlet is its own series, read on its own",
+			"select c.dispatched_at is not null":      "each outlet is its own series, read on its own",
+			"with recursive inst(instance, source)":   "each outlet is its own series, read on its own",
+			"select status, settle_after_seconds":     "each outlet is its own series, read on its own",
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var open int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from command where relationship_type = 'power' and status = 'issued'`).Scan(&open); err != nil {
+				t.Fatal(err)
+			}
+			if open != items {
+				t.Errorf("%d power cycles are still issued, want all %d: each is inside its settle window", open, items)
+			}
+		},
+	})
 }

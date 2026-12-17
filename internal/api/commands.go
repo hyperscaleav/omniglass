@@ -93,7 +93,7 @@ type commandObservation struct {
 
 // commandVia is the managing component a command is sent through.
 type commandVia struct {
-	RelationshipType string `json:"relationship_type" enum:"management" doc:"The relationship type it goes through"`
+	RelationshipType string `json:"relationship_type" enum:"management,power" doc:"The relationship type it goes through"`
 	RelationshipID   string `json:"relationship_id,omitempty" doc:"The relationship's uuid"`
 	Component        string `json:"component,omitempty" doc:"The component that sends it, by name; absent once that component is deleted"`
 	ComponentID      string `json:"component_id,omitempty" doc:"The sending component's uuid"`

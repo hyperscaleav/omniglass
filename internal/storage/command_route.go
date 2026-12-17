@@ -85,6 +85,34 @@ func seriesOwnerSQL(col string) string {
 	return `(case when c.relationship_type = 'power' then coalesce(c.via_component_id, c.` + col + `) else c.` + col + ` end)`
 }
 
+// issuedSeriesSQL is the issued commands of one series owner (the arguments
+// $1 the owner kind, $2 its id, $3 the command type), each as its id and its
+// series (commandSeriesSQL), in id order. It is two searches joined, not one
+// search on seriesOwnerSQL: wrapping the owner column in a case would keep
+// Postgres from using its index, and every settle would read every issued
+// command of the type. Ordinary commands are found on their own column (and
+// a power cycle whose upstream was deleted, which falls back to it); power
+// cycles on via_component_id, through command_issued_power_via_idx. Each arm
+// brings its own test of the rest: plain is the filter on an ordinary
+// command and power the filter on a power cycle, either "" for none.
+func issuedSeriesSQL(col, plain, power string) string {
+	and := func(cond string) string {
+		if cond == "" {
+			return ""
+		}
+		return " and " + cond
+	}
+	return `select * from (
+		select c.id, ` + commandSeriesSQL + ` from command c
+		where c.status = 'issued' and c.owner_kind = $1 and c.` + col + ` = $2 and c.command_type_id = $3
+		  and not (c.relationship_type = 'power' and c.via_component_id is not null)` + and(plain) + `
+		union all
+		select c.id, ` + commandSeriesSQL + ` from command c
+		where c.status = 'issued' and c.relationship_type = 'power' and c.command_type_id = $3
+		  and c.via_component_id = (select $2::uuid where $1::text = 'component')` + and(power) + `) series
+		order by id`
+}
+
 // IssueComponentCommand issues a command to a component the way it can be
 // sent: the component's own command while its own polls are up, else the one a
 // component that manages it can send for it, else the component's own again (it

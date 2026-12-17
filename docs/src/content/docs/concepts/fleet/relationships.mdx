@@ -519,11 +519,14 @@ ids. A reader who may not read a service (`component:read`) sees its name and no
 ## Limits today
 
 - **Alarms, polling and the console still read dependencies.** A power, connection, host or signal
-  relationship is kept and listed, and changes nothing else yet. Make a
-  dependency too when you need its effect. Moving those readers over is part of
+  relationship is kept and listed. Only a power cycle reads one so far: it goes through the power
+  relationship that feeds a component, and holds what runs on it or loses power with it, as
+  [Commands](/concepts/telemetry/commands/#power-cycled-through-what-feeds-it) says. Make a
+  dependency too when you need any other effect. Moving those readers over is part of
   [#3634](https://github.com/hyperscaleav/omniglass/issues/3634).
-- **Nothing new is proposed yet.** The list holds the proposals that were made for dependencies before
-  the upgrade ([#3634](https://github.com/hyperscaleav/omniglass/issues/3634)).
+- **Only a connection is proposed.** Switch port discovery proposes one from a switch's neighbor and
+  forwarding tables. Nothing proposes a power, host or signal relationship yet, so make those by hand
+  ([#3634](https://github.com/hyperscaleav/omniglass/issues/3634)).
 - **Containment and assignment are not relationships yet.** They come in later phases of
   [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
 - **Moving a record takes two steps.** You end its relationship, then make the new one. Values that
