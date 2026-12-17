@@ -268,6 +268,11 @@ sample before the window, so their first reading set their state.*). On a
 fleet past the preview's caps (200 components, and a bound on the samples it reads) it evaluates whole
 components up to them and says how many of how many.
 
+A rule that reads a value [through a relationship](/concepts/rules/expressions/#reading-through-a-relationship)
+(`upstream.power["outlet-current"]`) is evaluated at each reading of that value too, so the preview
+shows when a display's outlet stopped drawing even if the display said nothing new. It reads through the
+relationships as they are now, and leaves out a component whose upstream you may not read.
+
 Every rule kind previews the same way, in the same panel ([calc rules](/admin-guide/automation/calc-rules/)
 and [system event rules](/admin-guide/catalog/standards/#system-event-rules) too): each catalog's
 `:preview` takes a saved rule by `name` (any field the body gives standing in for its own, and

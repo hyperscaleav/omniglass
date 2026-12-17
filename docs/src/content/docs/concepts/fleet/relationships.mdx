@@ -65,6 +65,11 @@ change:
   C cannot power A. Loops that need two types are allowed, since a switch can be powered by a PDU that
   is itself connected through that switch.
 
+**A rule reads through power and connection.** A rule on Display 1 can read
+`upstream.power["outlet-current"]`: the current PDU 1 reports for outlet 3. It is evaluated again each
+time that value changes, and when the relationship is made or ended
+([reading through a relationship](/concepts/rules/expressions/#reading-through-a-relationship)).
+
 **Is the row still there?** When the upstream's driver lists its outlets, ports or slots, the
 relationship says what the driver calls the row (`upstream_row`, such as `outlet`) and whether the
 upstream still reports it (`presence`): `live`, `missing` with `missing_since`, `never_reported`, or
@@ -525,6 +530,9 @@ ids. A reader who may not read a service (`component:read`) sees its name and no
 - **Only a connection is proposed.** Switch port discovery proposes one from a switch's neighbor and
   forwarding tables. Nothing proposes a power, host or signal relationship yet, so make those by hand
   ([#3634](https://github.com/hyperscaleav/omniglass/issues/3634)).
+- **A rule reads through exactly one upstream of a type.** A component with two power supplies has no
+  one outlet to read, so a rule reading `upstream.power` never fires on it. Reading the group together
+  comes with [#3634](https://github.com/hyperscaleav/omniglass/issues/3634).
 - **Containment and assignment are not relationships yet.** They come in later phases of
   [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
 - **Moving a record takes two steps.** You end its relationship, then make the new one. Values that
