@@ -17,6 +17,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/key"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/transport"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 	ogv1 "github.com/hyperscaleav/omniglass/proto/og/v1"
 	"github.com/nats-io/nats.go/jetstream"
@@ -625,13 +626,9 @@ func outpostBinding(outpost string, owner storage.TaskOwner) ingestBinding {
 //
 // It returns false for a batch whose owner is missing or not addressable, which the
 // caller terminates rather than redelivers: a malformed owner will never resolve.
-// A push names a component or a system (ADR-0422); a location or an outpost owner is
-// refused, since no route pushes for one and nothing authorized that arc. A
-// system batch carries no log lines: log_line is component-only (#589, a log line
-// comes off a component), so a system batch with one is refused whole rather
-// than landing half of it; the route refuses the same batch with a 422 before it
-// is ever published. Refusing here with a named error beats writing a row to the
-// wrong home.
+// Only a component can own a push (#3633): a value about a system comes from a
+// service, which is a component, as a record its relationship lands. Any other
+// owner is refused, as the route refuses it with a 422 before it gets here.
 //
 // o.GetRef() is copied through as-is, dual-accept per ADR-0062 (the push
 // route's own input is documented "by name or id"): the route that publishes
@@ -650,8 +647,9 @@ func apiBinding(ev *ogv1.TelemetryBatch) (ingestBinding, bool) {
 		owner := storage.TaskOwner{ComponentID: o.GetRef()}
 		// The component the route authorized is the observing component an identified
 		// sample resolves against (#1282): the webhook token's one endpoint's
-		// component, its endpoint the batch's source. The push route never
-		// sets an identity.
+		// component, its endpoint the batch's source, or the service a push's
+		// token names, whose records (#3633) land only through that
+		// service's own relationships.
 		return ingestBinding{
 			LogComponent:       o.GetRef(),
 			SampleOwner:        &owner,
@@ -660,21 +658,8 @@ func apiBinding(ev *ogv1.TelemetryBatch) (ingestBinding, bool) {
 			ObservedBy:         o.GetRef(),
 			ObservedByEndpoint: ev.GetSource(),
 		}, true
-	case "system":
-		if len(ev.GetLogs()) > 0 {
-			slog.Warn("push batch refused: a system owns no log lines (log_line is component-owned), batch dropped",
-				"ref", o.GetRef(), "logs", len(ev.GetLogs()))
-			return ingestBinding{}, false
-		}
-		// No component and no endpoint: a system's samples are owner-level,
-		// and nothing about this batch is a task's.
-		return ingestBinding{
-			SampleOwner: &storage.TaskOwner{},
-			Arc:         sampleArc{Kind: "system", ID: o.GetRef()},
-			Writer:      storage.PushWriter(),
-		}, true
 	}
-	slog.Warn("push batch refused: a push names a component or a system, batch dropped",
+	slog.Warn("push batch refused: only a component can own a push, batch dropped",
 		"kind", o.GetKind(), "ref", o.GetRef())
 	return ingestBinding{}, false
 }
@@ -698,7 +683,7 @@ func componentArc(owner storage.TaskOwner) sampleArc {
 // reason this is explicit rather than a single owner. On the outpost lane, log
 // lines are the outpost's self-logs (outpost_log) while samples are owned by the
 // task's component. On the push lane, both land under the component the API
-// authorized, or the samples alone under the system it authorized. At most one
+// authorized. At most one
 // of LogOutpost / LogComponent is set per lane; a nil SampleOwner means the
 // batch's samples must not be written (no samples, or an orphan task). Arc is
 // the owner arc the samples land on, set with SampleOwner; SampleOwner itself
@@ -713,7 +698,7 @@ type ingestBinding struct {
 	Writer       storage.KeyWriter
 	// ObservedBy is the component an identified sample's identity resolves
 	// against (its id) and ObservedByEndpoint the endpoint it arrived through
-	// (#1282); empty where no identity may fan out (a system push).
+	// (#1282); empty where no identity may fan out.
 	ObservedBy         string
 	ObservedByEndpoint string
 }
@@ -797,10 +782,16 @@ func (s *Server) land(ctx context.Context, id string, ev *ogv1.TelemetryBatch, b
 	// instanced series, an unchanged property the guard skipped, a sample a
 	// outpost's clock dated ahead, or a copy of a batch that already landed. Its
 	// freshness is the server's receipt (#933), stamped by the batch's own
-	// transaction (#1928). The push lane has no endpoint, so nothing is
-	// stamped there.
+	// transaction (#1928). A push names no endpoint, so it stamps its
+	// component heard instead (#3633), unless its source names a transport,
+	// which is an endpoint of the component with a stamp of its own.
 	if bind.SampleOwner != nil && taskBound(ev) > 0 {
 		batch.SeenEndpoint = bind.SampleOwner.EndpointID
+	}
+	if bind.LogComponent != "" {
+		if _, isEndpoint := transport.ByName(ev.GetSource()); !isEndpoint {
+			batch.PushedBy = bind.LogComponent
+		}
 	}
 	res, err := s.store.LandBatch(ctx, batch)
 	if err != nil {
@@ -887,9 +878,9 @@ func (s *Server) resolveIdentities(ctx context.Context, wants map[string][]stora
 // fanOut derives a batch's samples about other owners from res, what their
 // service's records are about: the rows that land (nil when none), and the
 // unmatched records, which no relationship names. A batch with no service to
-// resolve against (a system push, which never names a record) lands none of
-// them, nor does one whose service resolved nothing: those count unidentified
-// in t, one with no relationship unmatched (#1641).
+// resolve against lands none of them, nor does one whose service resolved
+// nothing: those count unidentified in t, one with no relationship unmatched
+// (#1641).
 func (s *Server) fanOut(fanned *ogv1.TelemetryBatch, bind ingestBinding, reg collection.Catalog, res *storage.IdentityResolution, t *delivery.Tally) (*storage.FannedRows, []storage.UnmatchedRecordWrite) {
 	n := sampleCount(fanned)
 	if bind.ObservedBy == "" {

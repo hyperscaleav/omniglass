@@ -211,14 +211,16 @@ archetypes:
       mr75: 8
       ds55: 5
 
-# The outside actors each site has, declared like its devices (#1743): one
-# booking service a site, an emulator device with a push face, scoped to four
-# of the site's systems. The lab seeds its telemetry:push user and mints
-# its token per run, so every corporate lab pushes and lab measure reads the
-# push lane.
+# The services each site has that send their data themselves (#1743, #3633):
+# one booking service a site, a component with nothing to poll, speaking for
+# four of the site's systems. The lab seeds the component, a user that may push
+# as it and do nothing else (its token minted per run), and the observation
+# relationships that land each record on its system, so every corporate lab
+# pushes and lab measure reads the push lane.
 pushers:
   - name: booking
     profile: booking-service
+    label: Booking Service
     per_site: 1
     systems: 4
 
@@ -228,9 +230,11 @@ pushers:
 # meeting platform, the devices) it covers off its world and reports their
 # booked, held and recorded meetings off the lab calendar, a paged list each. The meeting platform is also a webhook sender
 # (#1747): the lab seeds its webhook endpoint, mints the endpoint's signing key
-# per run, and binds each room to its system and each device to its component
+# per run, and relates each room to its system and each device to its component
 # as an installer would, so the account's signed posts land on the system or
-# component their ids name.
+# component their ids name. The support desk is polled only for its health: it
+# pushes a system's ticket state when that changes (#3633), so it is quiet for
+# hours and its health check shows it is still up.
 services:
   - name: scheduling
     profile: scheduling-service
@@ -241,6 +245,9 @@ services:
   - name: recording
     profile: recording-service
     label: Recording Service
+  - name: support
+    profile: support-desk
+    label: Support Desk
 
 # The past a lab seeded with --health-history carries (#2728, ADR-2726): every
 # system healthy for the 30 days before the lab started, except the showcase

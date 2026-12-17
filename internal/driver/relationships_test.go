@@ -63,13 +63,12 @@ func TestProvidesAndUsesAreHeldToTheCatalog(t *testing.T) {
 		mut  func(*driver.Spec)
 		want string
 	}{
-		"a type not built":           {func(s *driver.Spec) { s.Provides[0].Type = "power" }, "does not build"},
-		"no instances":               {func(s *driver.Spec) { s.Provides[0].Instances = "" }, "names no instances"},
-		"an instance the type lacks": {func(s *driver.Spec) { s.Provides[0].Instances = "outlets" }, `instances "outlets"`},
-		"no for":                     {func(s *driver.Spec) { s.Provides[0].For = "" }, "names no for"},
-		"a location downstream":      {func(s *driver.Spec) { s.Provides[0].For = "location" }, `for "location"`},
-		// Slot filling arrives in phase 4 of #3624; until then no type fills one.
-		"a serves on observation":      {func(s *driver.Spec) { s.Provides[0].Serves = "meeting" }, "fills no slot"},
+		"a type not built":             {func(s *driver.Spec) { s.Provides[0].Type = "power" }, "does not build"},
+		"no instances":                 {func(s *driver.Spec) { s.Provides[0].Instances = "" }, "names no instances"},
+		"an instance the type lacks":   {func(s *driver.Spec) { s.Provides[0].Instances = "outlets" }, `instances "outlets"`},
+		"no for":                       {func(s *driver.Spec) { s.Provides[0].For = "" }, "names no for"},
+		"a location downstream":        {func(s *driver.Spec) { s.Provides[0].For = "location" }, `for "location"`},
+		"a serves nothing is for":      {func(s *driver.Spec) { s.Provides[0].Serves = "lunch" }, "want one of"},
 		"a value in no catalog":        {func(s *driver.Spec) { s.Provides[0].Values = []string{"no-such"} }, "in no catalog"},
 		"a value twice":                {func(s *driver.Spec) { s.Provides[0].Values = []string{"call-state", "call-state"} }, "twice"},
 		"a state not among the values": {func(s *driver.Spec) { s.Provides[0].State = &driver.ProvideState{Key: "uptime", Off: []string{"0"}} }, "not one of its values"},

@@ -178,7 +178,7 @@ func TestFanOutEndToEnd(t *testing.T) {
 	// room, which nothing observes, lands on no system and stays unmatched.
 	operate("/api/rooms/report", map[string]any{})
 	waitFor(t, "huddle-north from the report", func() bool { return callState("huddle-north") == "active" })
-	var inbox struct {
+	var unmatched struct {
 		Records []struct {
 			Key   string `json:"key"`
 			Value string `json:"value"`
@@ -186,8 +186,8 @@ func TestFanOutEndToEnd(t *testing.T) {
 		} `json:"records"`
 	}
 	waitFor(t, "the annex room unmatched", func() bool {
-		mustJSON(t, c.do(owner, http.MethodGet, "/components/meetings-cloud/unmatched", nil, http.StatusOK), &inbox)
-		for _, u := range inbox.Records {
+		mustJSON(t, c.do(owner, http.MethodGet, "/components/meetings-cloud/unmatched", nil, http.StatusOK), &unmatched)
+		for _, u := range unmatched.Records {
 			if u.Key == "ucc-room-id" && u.Value == "zr-boardroom-b" {
 				return true
 			}

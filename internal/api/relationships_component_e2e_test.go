@@ -128,3 +128,36 @@ func TestAComponentsHiddenRelationshipsAreCountedByEnd(t *testing.T) {
 		}
 	}
 }
+
+// A component's list narrows to one type, and its hidden counts with it
+// (#3633): the Records card asks for observations alone, so a component the
+// service only manages is never counted as a record it reports.
+func TestAComponentsHiddenCountsFollowTheTypeAskedFor(t *testing.T) {
+	t.Parallel()
+	f := newRelationshipE2E(t)
+	f.c.do(f.owner, http.MethodPost, "/relationships", manageBody("ucc-cloud", "D-1", "panel-1"), http.StatusCreated)
+	service := f.user("reads-service", grant{role: "observer-editor", scopeKind: "component", scopeID: f.ids["ucc-cloud"]})
+	panel := f.user("reads-panel", grant{role: "observer-editor", scopeKind: "component", scopeID: f.ids["panel-1"]})
+	for _, c := range []struct {
+		tok, component, query string
+		upstreams, downs      int
+	}{
+		{service, "ucc-cloud", "", 0, 1},
+		{service, "ucc-cloud", "?type=management", 0, 1},
+		{service, "ucc-cloud", "?type=observation", 0, 0},
+		{panel, "panel-1", "", 1, 0},
+		{panel, "panel-1", "?type=observation", 0, 0},
+	} {
+		l := f.relationships(c.tok, "/components/"+c.component+"/relationships"+c.query)
+		if len(l.Relationships) != 0 || l.HiddenUpstreams != c.upstreams || l.HiddenDownstreams != c.downs {
+			t.Errorf("%s%s = %+v, want none named, %d hidden upstream and %d hidden downstream", c.component, c.query, l, c.upstreams, c.downs)
+		}
+	}
+	if l := f.relationships(f.owner, "/components/panel-1/relationships"); len(l.Relationships) != 1 || l.Relationships[0].DownstreamVerb != "managed by" {
+		t.Errorf("the panel's list = %+v, want it managed by the service", l)
+	}
+	if l := f.relationships(f.owner, "/components/panel-1/relationships?type=observation"); len(l.Relationships) != 0 {
+		t.Errorf("the panel's observations = %+v, want none", l)
+	}
+	f.c.do(f.owner, http.MethodGet, "/components/panel-1/relationships?type=no-such-type", nil, http.StatusUnprocessableEntity)
+}

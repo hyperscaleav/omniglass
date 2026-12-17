@@ -53,9 +53,11 @@ semantics (how a sample is landed is [metrics and properties](/concepts/telemetr
 - **An outpost** sends one `TelemetryBatch` per tick as a request on `og.v1.telemetry.<outpost>`,
   carrying a task group for each task it ran. The server binds each group's owner from its task's
   endpoint; the outpost names no owner ([collection](/concepts/collection/)).
-- **A push**: `POST /telemetry:push` lets a scoped caller name the owner, and the API lands the batch
+- **A push**: `POST /telemetry:push` lets a scoped caller push as one component, and the API lands the batch
   in the request, through the landing function and pool an outpost's batch uses, and answers after
-  the commit, so a pushed sample lands exactly as a collected one does.
+  the commit, so a pushed sample lands exactly as a collected one does. A service's `records` are
+  placed by [its relationships](/concepts/fleet/relationships/#a-service-that-sends-its-own-records),
+  all of a batch in one read.
 - **A webhook**: `POST /webhooks/{token}`, whose token names one endpoint, is authenticated by its
   driver's scheme and mapped by its listeners, then landed in the request as a push is, with the
   endpoint's component as owner.

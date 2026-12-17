@@ -7,11 +7,11 @@ import (
 	"testing"
 )
 
-// An alarm explained by an upstream's outage reads as consequential over
+// An alarm explained by an upstream's outage reads as caused over
 // HTTP, naming its root alarm (#3100, ADR-2895), and a reader who cannot open
-// the root's component learns it is a consequence, never which component
+// the root's component learns it is a caused alarm, never which component
 // caused it.
-func TestAConsequentialAlarmNamesItsRootWithinScopeOverHTTP(t *testing.T) {
+func TestACausedAlarmNamesItsRootWithinScopeOverHTTP(t *testing.T) {
 	t.Parallel()
 	f := newDependencyE2E(t)
 	codecOnly := userWithGrants(t, f.ctx, f.dsn, "codec-viewer",
@@ -28,8 +28,8 @@ func TestAConsequentialAlarmNamesItsRootWithinScopeOverHTTP(t *testing.T) {
 
 	type wire struct {
 		Alarms []struct {
-			Consequential bool `json:"consequential"`
-			RootAlarm     *struct {
+			Caused    bool `json:"caused"`
+			RootAlarm *struct {
 				ID, Component, Message string
 			} `json:"root_alarm"`
 		} `json:"alarms"`
@@ -46,12 +46,12 @@ func TestAConsequentialAlarmNamesItsRootWithinScopeOverHTTP(t *testing.T) {
 		return w
 	}
 	owner := read(f.owner).Alarms[0]
-	if !owner.Consequential || owner.RootAlarm == nil || owner.RootAlarm.ID != root.ID || owner.RootAlarm.Component != "pdu-1" || owner.RootAlarm.Message != "pdu unreachable" {
-		t.Errorf("owner reads %+v, want consequential of pdu-1's alarm %s", owner, root.ID)
+	if !owner.Caused || owner.RootAlarm == nil || owner.RootAlarm.ID != root.ID || owner.RootAlarm.Component != "pdu-1" || owner.RootAlarm.Message != "pdu unreachable" {
+		t.Errorf("owner reads %+v, want caused of pdu-1's alarm %s", owner, root.ID)
 	}
 	scoped := read(codecOnly).Alarms[0]
-	if !scoped.Consequential || scoped.RootAlarm != nil {
-		t.Errorf("a reader outside pdu-1 reads %+v, want consequential with no root named", scoped)
+	if !scoped.Caused || scoped.RootAlarm != nil {
+		t.Errorf("a reader outside pdu-1 reads %+v, want caused with no root named", scoped)
 	}
 	var fleet wire
 	if err := json.Unmarshal(f.c.do(codecOnly, http.MethodGet, "/alarms", nil, http.StatusOK), &fleet); err != nil {
@@ -64,9 +64,9 @@ func TestAConsequentialAlarmNamesItsRootWithinScopeOverHTTP(t *testing.T) {
 	}
 }
 
-// A consequence's suppressed notification never carries its root's name or
+// A caused alarm's suppressed notification never carries its root's name or
 // message on the row (#3100): a reader who can open the child but not the
-// root reads it as a consequence of an upstream outage, and a reader of
+// root reads it as caused by an upstream outage, and a reader of
 // both reads the root named, resolved at read time.
 func TestASuppressedNotificationNamesItsRootOnlyWithinScopeOverHTTP(t *testing.T) {
 	t.Parallel()
@@ -123,7 +123,7 @@ func TestASuppressedNotificationNamesItsRootOnlyWithinScopeOverHTTP(t *testing.T
 	}
 }
 
-// A component pulled down only by a consequence reads impacted, its root
+// A component pulled down only by a caused alarm reads impacted, its root
 // named on its health and recorded transition within the reader's scope
 // alone (#3102): a reader outside the root's component reads impacted with
 // no root.

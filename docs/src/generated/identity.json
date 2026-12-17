@@ -90,6 +90,12 @@
       "labelled": false
     },
     {
+      "table": "command_hold",
+      "shape": "id only",
+      "reason": "a component a command sent through another holds while it takes it down (#3633), keyed by command and component; read through its command, never named",
+      "labelled": false
+    },
+    {
       "table": "command_type",
       "shape": "keyspace",
       "reason": "set-input, a command name",
@@ -188,6 +194,12 @@
       "table": "component_event_rule_variable_read",
       "shape": "id only",
       "reason": "a variable a component event rule or an overriding binding reads (#3255), derived from criteria at save; what a variable write evaluates again, never named",
+      "labelled": false
+    },
+    {
+      "table": "component_push_live",
+      "shape": "id only",
+      "reason": "when a component last pushed a batch that landed (#3633), keyed by the component's uuid; nothing addresses it by name",
       "labelled": false
     },
     {
@@ -312,6 +324,12 @@
       "reason": "the username analogue for kind=machine: unique like one (#563), on its own rule rather than the entity name rule; a user route takes it beside the uuid, and a word that is both a username and a service name addresses neither (#1133)",
       "labelled": false,
       "no_label": "the identifier IS what every surface shows: userIdent resolves a service user to service.name, and it cannot resolve to a label, which is optional and not unique"
+    },
+    {
+      "table": "management_relationship",
+      "shape": "id only",
+      "reason": "a component managing another on one record or port (#3633); a relationship has no name, so it is addressed by its uuid",
+      "labelled": false
     },
     {
       "table": "metric",
@@ -507,6 +525,12 @@
       "shape": "keyspace",
       "reason": "serial-number, a signal name referenced from drivers and templates",
       "labelled": true
+    },
+    {
+      "table": "pushed_component_watch",
+      "shape": "id only",
+      "reason": "since when the server has waited to hear from a component that only pushes (#3633), keyed by the component's uuid; nothing addresses it by name",
+      "labelled": false
     },
     {
       "table": "relationship_history",

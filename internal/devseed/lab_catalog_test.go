@@ -30,7 +30,7 @@ func TestSeedPlanSeedsTheLabCatalogAsLocalRows(t *testing.T) {
 			want := p.Totals.Components
 			for _, site := range p.Sites {
 				for _, ps := range site.Pushers {
-					if ps.IsComponent() {
+					if ps.HasAddress() {
 						want++
 					}
 				}

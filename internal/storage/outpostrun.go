@@ -136,6 +136,9 @@ func (p *PG) PlanDriverPreview(ctx context.Context, actorID string, in PreviewIn
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrSpecInvalid, err)
 	}
+	if sp.PushedOnly() {
+		return nil, fmt.Errorf("%w: this driver only receives what its service pushes, so it has no poll to run", ErrPreviewUnsupported)
+	}
 	if !slices.Contains(previewableTransports, sp.Transport) || (sp.Transport == "tcp" && sp.Session != nil) {
 		return nil, fmt.Errorf("%w: a preview runs a poll that is its own request (over %s); a %s poll rides a held session or a bound socket that only an attached endpoint has, so attach it and run its poll now instead",
 			ErrPreviewUnsupported, strings.Join(previewableTransports, ", "), sp.Transport)

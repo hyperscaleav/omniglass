@@ -730,6 +730,9 @@ type Gateway interface {
 	// returned. Passing a name here is a caller error: nothing on this path
 	// narrows a resolve by scope any more.
 	IssueCommand(ctx context.Context, actorID, ownerKind, ownerID, commandType, instance string, value, params json.RawMessage) (*Command, error)
+	// IssueComponentCommand issues a command to a component its own way, or
+	// through a component that manages it (#3633), checking sc against that one.
+	IssueComponentCommand(ctx context.Context, actorID, componentID, commandType, instance string, value, params json.RawMessage, sc CommandRouteScopes) (*Command, error)
 	CommandSettlement(ctx context.Context, ownerKind, ownerID, commandType, instance string) (Settlement, error)
 	// GetComponentCommand and ListComponentCommands read a component's
 	// commands back whole (#1155): the state machine with a time per
@@ -819,7 +822,7 @@ type Gateway interface {
 	CreateRelationship(ctx context.Context, actorID string, spec RelationshipSpec, sc RelationshipScopes) (*Relationship, error)
 	ListRelationships(ctx context.Context, f RelationshipFilter, sc RelationshipScopes) (*RelationshipList, error)
 	ListSystemRelationships(ctx context.Context, system string, sc RelationshipScopes) (*RelationshipList, error)
-	ListComponentRelationships(ctx context.Context, component string, sc RelationshipScopes) (*RelationshipList, error)
+	ListComponentRelationships(ctx context.Context, component, relType string, sc RelationshipScopes) (*RelationshipList, error)
 	EndRelationship(ctx context.Context, actorID, id string, sc RelationshipScopes) error
 	PurgeRelationship(ctx context.Context, actorID, id string, sc RelationshipScopes) error
 	// ComponentHealth is one component's own verdict, by its id, from its
@@ -940,6 +943,9 @@ type Gateway interface {
 	// component on the outpost (ADR-1370), keyed by component id: only for the
 	// simulator's own device list, never an operator's read.
 	OutpostSimWebhooks(ctx context.Context, name string) (map[string]SimWebhook, error)
+	// PusherSimImpairments reads what an operator has broken on the simulated
+	// services named that only push their data (#3633), by name.
+	PusherSimImpairments(ctx context.Context, names []string) (map[string]impair.Impairment, error)
 	// WorklistChanges announces each outpost a committed write changed the
 	// worklist of (#1945), until ctx ends; the bus nudges that outpost to pull.
 	WorklistChanges(ctx context.Context) (<-chan string, error)
@@ -1180,6 +1186,12 @@ type Gateway interface {
 	// OutpostCheckins reads every claimed outpost's platform component and the time
 	// it last spoke, the check-in age's input (#1625).
 	OutpostCheckins(ctx context.Context) ([]OutpostCheckin, error)
+	// ComponentIsService is whether a component's product is a service, the
+	// one kind of component that may push records (#3633).
+	ComponentIsService(ctx context.Context, componentID string) (bool, error)
+	// RecordHeardAges writes heard-age-ratio for every component whose driver
+	// only receives pushes and says how often (#3633), and returns how many.
+	RecordHeardAges(ctx context.Context) (int, error)
 	PlatformMetricInstancesAt(ctx context.Context, componentID, key string, value float64) ([]string, error)
 	// QueueForecastInputs reads what the capacity forecast job needs from the
 	// platform metric history and the task table (#3281).

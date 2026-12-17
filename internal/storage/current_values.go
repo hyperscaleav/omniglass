@@ -31,6 +31,10 @@ type CurrentValue struct {
 	// changed or not; nil on a read that does not carry it, and on a series
 	// no batch has stamped.
 	ObservedAt *time.Time
+	// observedBy is the component a fanned value came through (its
+	// observed_by_id), read on the observed reads only: empty for one the
+	// owner's own endpoint or a push wrote.
+	observedBy string
 }
 
 // PropertyReconciliation is one property's want/told/is pivot for an owner, the

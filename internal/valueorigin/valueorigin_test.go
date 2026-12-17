@@ -187,6 +187,22 @@ func TestGoneEndpointIsNotAPush(t *testing.T) {
 	}
 }
 
+// A record a service pushed names the service and no endpoint of it, so it
+// reads as pushed by the service; an endpoint's name after the slash stays a
+// reading, even once the endpoint is gone.
+func TestAPushedRecordNamesTheServiceThatPushedIt(t *testing.T) {
+	l := lookup(t)
+	l.Transports = []string{"https"}
+	l.Observers["bookings"] = valueorigin.Observer{ID: "b", Name: "bookings"}
+	o := l.Observed("booking-count", "bookings/booking-sync", "", writerclass.Collected)
+	if o.Kind != valueorigin.KindPushed || o.Sender != "bookings" {
+		t.Fatalf("a pushed record: %+v, want pushed by bookings", o)
+	}
+	if o := l.Observed("booking-count", "bookings/https", "", writerclass.Collected); o.Kind != valueorigin.KindCollected || o.Endpoint != "https" {
+		t.Fatalf("a gone endpoint of the service: %+v, want collected", o)
+	}
+}
+
 // A seeder's sources are an internal tool's names: a seeded value reads as
 // seeded by the scene that seeded it, never by the tool (#2864).
 func TestSeededSourcesReadAsTheScene(t *testing.T) {

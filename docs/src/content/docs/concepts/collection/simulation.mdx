@@ -358,7 +358,7 @@ the component under exactly that name, so the join is an exact lookup and Omnigl
 never replayed. A component the world names takes its site, building and room from it, which fills the
 identity tokens `{site}`, `{building}`, `{room}` and `{room-component:...}` in its default state and the room
 the component's own reads use; a component it does not name keeps empty room fields. A service
-resolves a push's owner system to a room through the world (`spec.RoomsOf(d)`) and lists the rooms it
+finds the room of each system it pushes a record for through the world (`spec.RoomsOf(d)`) and lists the rooms it
 speaks for (`Covered`).
 
 ### What an endpoint observed
@@ -430,8 +430,10 @@ wire:
   headquarters' divisible conference room;
 - **a webhook sender**, a meeting platform the simulator subscribes to its webhook endpoint
   ([below](#a-simulated-service-posts-from-the-start));
-- **a pusher** at each site, a booking service that pushes its systems' bookings
-  ([below](#a-pusher-pushes-on-its-own-cadence)).
+- **a booking service** at each site, a component nothing polls, that pushes a record of each of its
+  systems' bookings every 30 seconds ([below](#a-service-sends-its-own-data));
+- **a support desk** for the whole fleet that pushes a system's ticket state only when it changes, so it
+  is quiet for hours, and answers a health check that shows it is still up.
 
 ### Every collection method in the learner's world
 
@@ -670,7 +672,7 @@ clock of #1362, which adds a speed to the same `Clock`. A tick reads its own roo
 room's meetings over a window of time, what a charge or a warm-up is built from), and a service, a push body
 included, reads another room by its key through `spec.RoomsOf(d)` (its phase, its meeting now, its bookings). A
 service that speaks for many rooms reads by **room key**, not by system: the calendar is keyed by room, and a
-push's owner is a system, so a service resolves its owner to the room key before it reads, through
+service pushes a record for each system, so it finds the system's room key before it reads, through
 [the world the simulator holds](#the-world-it-holds).
 
 #### The room phase
@@ -732,8 +734,8 @@ Components that read the calendar:
   meeting holds its room from the earlier of its slot's start and its own to the later of its slot's
   end and its own.
   - The **booking service** pushes each system's `booking-count` (booked meetings left in the day, the
-    one running included) and `booking-state` for the room the world places the system in. It pushes
-    for the system names the world gives it, since a grant carries only the server's ids.
+    one running included) and `booking-state` for the room the world places the system in, one record a system, each
+    named by its `booking-room-id`.
   - The **scheduling service** is one account for the whole fleet:
     the lab places it once, at the headquarters, covering every room the plan books. Its rooms list
     is token-paged, one record per room keyed by the room's system and listed by its `name` (the name a
@@ -812,7 +814,7 @@ Components that read the calendar:
     platform's own, naming their `room_id` (and the `device_id` where it applies).
   - **Omniglass learns it from configuration.** The `ucc-rooms` driver walks its lists in one poll each
     (`request.paginate`, [paged lists](/admin-guide/catalog/drivers/#paged-lists)): the room list fans each room's
-    `room-status` and call state to the system bound to its id; the dashboard its `platform-health`, its
+    `room-status` and call state to the system its relationship names; the dashboard its `platform-health`, its
     first `platform-issue`, and its meeting's headcount, topic and host; the dashboard's peripherals,
     read as an identified table
     ([ADR-2865](/developer/architecture/decisions/adr-2865/)),
@@ -1015,23 +1017,38 @@ one service speaking for every room and component on its account, polled as page
 behavior every 30 seconds, so an account no one drives is still heard. One of its rooms has no
 relationship, so it stays an unmatched record until an operator makes one.
 
-### A pusher pushes on its own cadence
+### A service sends its own data
 
-Some outside actors are not on the network at all: a scheduling platform reports what it manages by
-pushing to Omniglass, and nothing polls it. A family models one with a **push face** (`Spec.Push`): a cadence
-(`Every`, at least a second) and a Go func that builds the body for each system the pusher reports
-for. The face holds a bearer token for a machine user granted only `telemetry:push` on those systems,
-reads them off its own grant (`GET /auth/me`), and posts each one's batch through
-`POST /telemetry:push`. A failed push is logged with the component and the reason, never the token, and
-the grant is read again on the next tick. The shipped `booking-service` family is the first pusher.
+Some services are never polled. They send what they know with `POST /telemetry:push`
+([services that push](/concepts/fleet/relationships/#a-service-that-sends-its-own-records)). A family
+models one with a **push face** (`Spec.Push`):
 
-A pusher is declared, not coded.
-The dev fixtures list theirs under `sim_pushers`, a scale scenario under `pushers`
-([the manifest format](/developer/contributing/lab/manifest/#the-manifest-format)). Either way the seed grants each one's
-machine user its systems, the lab mints the token on every run, and the simulator beside the pusher's
-outpost runs it as a component holding that token, which reaches the simulator's environment and nowhere
-else. A scale scenario declares a webhook sender in the same list; the seed makes it a component with
-an endpoint of its family's driver and a signing secret minted for that seed alone.
+- `Every`: how often it pushes, at least a second.
+- `Key`: the key its records name themselves by.
+- `Record`: a Go func that builds the record of one system.
+- `OnChange`: send only the records that changed since the server last took them. A push that failed is
+  sent again.
+- `Holds`: when true, the service sends nothing, so a fault can silence it.
+
+On each tick the face builds a record for every system the [world](#the-world-it-holds) says the service
+covers, and pushes them as the service's own component, up to 200 records at a time. It never says which system a record belongs to: the
+observation relationships the lab seeds do. It holds a bearer token for a user who may push as that one
+component and do nothing else. A failed push is logged with the component and the reason, never the token.
+
+The lab ships two:
+
+- **`booking-service`** only pushes. It has no address, so nothing can poll it. Its fault
+  `stops-pushing` silences it, and two minutes later the [Not heard](/concepts/fleet/relationships/#when-a-service-goes-quiet)
+  alarm raises on it. Plant it with
+  `omniglass component impairment set hq-booking-1 --faults '[{"name":"stops-pushing"}]'`.
+- **`support-desk`** pushes a system's ticket state only when it changes, and answers a health check. An
+  hour of silence raises nothing while the check answers.
+
+A service is declared, not coded. A scenario lists it under `pushers` (some at every site) or `services` (one
+for the whole fleet) ([the manifest format](/developer/contributing/lab/manifest/#the-manifest-format)).
+The seed makes the component, its user and its relationships, the lab mints the token on every run, and
+the simulator beside the service's outpost runs it. The token reaches that simulator's environment and nowhere
+else. A lab with no outpost has no simulator, so its seed leaves out a service that only pushes.
 
 ## Adding a simulated component or system
 

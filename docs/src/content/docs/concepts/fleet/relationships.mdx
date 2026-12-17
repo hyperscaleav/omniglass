@@ -1,6 +1,6 @@
 ---
 title: Relationships
-description: "How components and systems are tied together: a relationship has two ends and a type, and the first type is a service observing a system or a component on one record it reports."
+description: "How components and systems are tied together: a relationship has two ends and a type, and the two types built so far are a service observing a system or a component, and a component managing another one."
 sidebar:
   order: 104
 ---
@@ -45,6 +45,9 @@ service:
 - The relationship keeps when the service last reported its record (`last_reported_at`). It is
   stamped by the server's clock each time a batch names the record.
 
+The service can report its records in either of two ways. An outpost polls it, or the service sends
+them itself.
+
 **One record has one subject.** A service can tie a record to one system or component only: a second
 live relationship on the same record is refused (409). To move a record, end its relationship and
 make a new one. A service does not observe itself (422): its own values already land on it.
@@ -55,18 +58,101 @@ its [unmatched records](/concepts/collection/#shared-api-collection-one-componen
 ending it lets the record show up there again when it is next heard. Values that landed before you
 ended it stay where they are.
 
+## A service that sends its own records
+
+Some services are never polled. A booking service sends what it knows to Omniglass with
+`POST /telemetry:push`. It is one component, and it pushes as that component. What it knows about
+each system goes in `records`, each with its `record_key` (the key and the service's own id) and its
+values:
+
+```json
+{
+  "owner": { "kind": "component", "ref": "hq-booking-1" },
+  "records": [
+    {
+      "record_key": { "key": "booking-room-id", "value": "R-415A" },
+      "metrics": [{ "name": "booking-count", "value": 3 }]
+    }
+  ]
+}
+```
+
+**The relationship decides where a record lands, never the sender.** Each record lands on the system
+or component the service's live observation relationship names. A record that matches none lands nowhere
+and waits in the service's unmatched records. The answer is the same either way, so the sender
+learns nothing about the fleet. Someone who steals the service's token can send false values for what
+it observes, and for nothing else.
+
+- A push that names a system as its owner is refused (422). The reason says to send a record instead.
+- Only a component whose product is a service may send records. Any component may still push its own
+  values, with no records.
+- The token needs `telemetry:push` on the one service component, and nothing else
+  ([identity and access](/concepts/access/identity-access/)).
+- A request sent again is a new push, and its values land again. Set `ts` on what you send, so a value
+  keeps the time it was read.
+
+## When a service goes quiet
+
+A service nobody polls has no endpoint to check, so silence is the only sign that it is down. Its
+driver says how often it should be heard (`expect_every`). Every 15 seconds the server writes a
+**heard age** on the service, `heard-age-ratio`: how long since it last pushed, as a multiple of
+`expect_every`. At 0.5 it is half way to being late, and above 1 it is late.
+
+The shipped **Not heard** rule raises one alarm on the service when the ratio passes 1, and clears it
+when the service is heard again. It is set up for built-in and lab products whose driver only receives
+pushes and declares `expect_every`. For your own product, bind it by hand:
+
+```bash
+omniglass event-rule binding create not-heard --product our-booking-service
+```
+
+- **A new service** gets one whole `expect_every` to push for the first time. If it never does, the
+  alarm raises then.
+- **After the server was away** for more than 30 seconds, the time it was away is not counted, since
+  nobody was listening. Each service's wait goes on from where it was, and one that was already late
+  keeps its alarm.
+- **Leave room for one lost push**, such as one sent while the server was away. A service that pushes
+  every 30 seconds might declare `expect_every: 2m`.
+
+**A service that pushes only when something changes** can be quiet for hours and be well. Its driver
+leaves `expect_every` out and names a `health_check` instead: a poll an outpost runs. While that
+answers, silence means nothing has changed. When it stops answering, the service's own reachability
+alarm says so.
+
+## Management: one component sends another's commands
+
+Some devices can be controlled through something else. A UCC platform can reboot a codec it lists,
+even when nothing else can reach that codec. A control processor can switch a display wired to one
+of its ports.
+
+A **management relationship** writes that down. The component that can send is the upstream (it
+**manages**), and the component it sends for is the downstream (it is **managed by**). The instance
+is where the upstream knows it: a **record**, named by a key and a value (`ucc-device-id` and
+`dev-42`), or a **port**, which has no key.
+
+- **Commands can go through it.** Ask the codec to reboot, and the platform sends it when the codec
+  cannot take the command itself. The command stays on the codec: its history, its timeline and its
+  outcome are all there ([commands](/concepts/telemetry/commands/#sent-through-another-component)).
+- **Values can go through it.** A volume set on the codec can be sent by the platform. It is
+  confirmed when a later reading of the codec's volume agrees.
+
+Both ends must be components. A system as the downstream is refused (422): a command needs one component
+to act on. A record or a port manages one component at a time, so a second live relationship on it is
+refused (409). A chain that comes back to where it started is refused too.
+
 ## Making and ending a relationship
 
 A relationship writes onto both of its ends, so making one **costs a write on both**: update on the
-downstream (`system:update` for a system, `component:update` for a component) and the type's permission on the upstream (`component:update`
-on the service, for an observation). An end you cannot read is answered as if it does not exist (404);
+downstream (`system:update` for a system, `component:update` for a component) and the type's permission
+on the upstream (`component:update` for both types so far). An end you cannot read is answered as if it
+does not exist (404);
 an end you can read but not update is refused (403), naming that end's kind.
 
 | What | Route | What it does |
 |---|---|---|
 | Make one | `POST /relationships` | Makes the relationship and writes one audit row naming you and it. |
 | End one | `DELETE /relationships/{id}` | Sets when it ended. It stops routing values, and it stays in history. |
-| Remove one | `POST /relationships/{id}:purge` | Only for one already ended. Removes it and its history, and writes an audit row naming who removed it. |
+| Remove one | `POST /relationships/{id}:purge` | Only for one already ended. Removes it and its history, and writes an audit row naming who removed it. Refused (409) while a command sent through it has no outcome yet; the refusal names that command. |
 
 A relationship the seed makes writes no audit row. Deleting either end removes the relationship, and
 its history records that it went.
@@ -79,7 +165,7 @@ history keeps the names even after an end is gone.
 
 `GET /systems/{name}/relationships` (`system:read`) lists a system's live relationships.
 `GET /components/{name}/relationships` (`component:read`) lists a component's, at either end: what it
-observes and what observes it. `GET /relationships` lists them across the fleet, filtered by type or by either end. You see a
+observes or manages, and what observes or manages it (`?type=observation` narrows it to one type). `GET /relationships` lists them across the fleet, filtered by type or by either end. You see a
 relationship only when you can read both of its ends. One whose other end is outside your read is
 never named: it is counted in `hidden` instead. A component's list counts each end on its own:
 `hidden_downstreams` for the ones it is the upstream of, such as the records it observes, and
@@ -106,7 +192,31 @@ A driver says what relationships its components take part in. Under `provides`, 
 component running it can be the upstream of: for a service, the records it observes, each by its key.
 Under `uses`, it lists what a component running it relies on. Both are checked against the type list
 when the driver loads, so a driver naming a type, a key or an instance kind that does not exist does
-not load.
+not load. The [driver spec](/developer/integration/driver-spec/#a-driver-that-only-receives-pushes) has
+the fields.
+
+A `management` entry also says what can be sent through it, and how:
+
+```json
+{
+  "type": "management",
+  "instances": "records",
+  "record_key": { "key": "ucc-device-id", "unique": true },
+  "operations": {
+    "reboot": { "command": "device-reboot", "device": "$instance" }
+  },
+  "declared_value_writes": {
+    "volume": { "command": "device-volume", "device": "$instance" }
+  }
+}
+```
+
+- **`operations`** lists commands by the name the managed component is asked for. Here, a `reboot` of
+  the codec is sent as the platform's own `device-reboot`.
+- **`declared_value_writes`** lists the values it can set, by the property or metric each one sets.
+- **`command`** must be a command in the same driver. Every other field is an argument sent with it.
+- **`$instance`** becomes the record or the port of the relationship. Each entry needs it, or the
+  platform would not know which device is meant.
 
 ## Alarms
 
@@ -137,6 +247,19 @@ slot assignments and system membership, not from relationships.
 />
 
 <SchemaTable
+  table="management_relationship"
+  notes={{
+    upstream_component_id: 'The component that sends, such as a UCC platform',
+    upstream_instance: 'The record (named by its value) or the port it knows the other component by',
+    downstream_component_id: 'The component it sends for',
+    key_id: 'The record key, a registered property type; empty on a port',
+    value: "The upstream's own id for the record; empty on a port",
+    by: 'How the relationship was made: hand, proposal, match, derived or seed',
+    ended_at: 'When it was ended; empty while it is live',
+  }}
+/>
+
+<SchemaTable
   table="relationship_history"
   notes={{
     change: 'created, updated, ended or deleted',
@@ -147,15 +270,19 @@ slot assignments and system membership, not from relationships.
 
 ## Limits today
 
-- **Observation is the only type.** Power, connection, host, signal, management, containment and
+- **Observation and management are the only types.** Power, connection, host, signal, containment and
   assignment relationships, and moving dependencies into relationships, come in later phases of
   [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
 - **Moving a record takes two steps.** You end its relationship, then make the new one. Values that
   arrive in between do not land, and they are not kept to land later. A single step that moves a
   record comes with [#3639](https://github.com/hyperscaleav/omniglass/issues/3639).
-- **An observed device does not say so on its page.** Its values name the service in their source, and
-  `GET /components/{name}/relationships` lists what observes it, but its page has no Relationships
-  panel yet ([#1396](https://github.com/hyperscaleav/omniglass/issues/1396)).
+- **An observed or managed device does not say so on its page.** The values a service reports name the
+  service in their source, and `GET /components/{name}/relationships` lists what observes and manages a
+  component, but its page has no Relationships panel yet
+  ([#1396](https://github.com/hyperscaleav/omniglass/issues/1396)).
+- **A missing record raises nothing.** A driver may say how often each record should come
+  (`record_every`), but nothing reads it yet: a service that is heard and leaves one record out raises
+  no alarm ([#3633](https://github.com/hyperscaleav/omniglass/issues/3633)).
 - **Rules do not read observed values yet.** A system's event rules read its values through its slots,
   and a slot filled through an observation relationship arrives with the health model work
   ([#3636](https://github.com/hyperscaleav/omniglass/issues/3636)).

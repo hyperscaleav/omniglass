@@ -296,8 +296,8 @@ within read too: `GET /alarms?location=` naming a location the caller cannot rea
 a location that does not exist does.
 
 Each resource registers which grant kinds can contain it (`applicableKinds` in `internal/scope`): a
-tier (an alarm, a command or an endpoint on the component tier; pushed telemetry on the component and
-system tiers), or fleet-wide, which only an `all` grant confers. `TestEveryGatedResourceRegistersItsScope`
+tier (an alarm, a command or an endpoint on the component tier; pushed telemetry on the component
+tier), or fleet-wide, which only an `all` grant confers. `TestEveryGatedResourceRegistersItsScope`
 reads every permission stamp in the generated spec and fails on a resource registered nowhere, and the
 gateway answers a set resolved for the wrong tier with a wiring error, a 500, never the 404 an empty
 grant would earn.

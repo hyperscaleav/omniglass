@@ -12,6 +12,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/settings"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/sim/impair"
 	"github.com/nats-io/nats-server/v2/server"
 )
 
@@ -49,6 +50,9 @@ func (f fakeStore) OutpostSimDevices(context.Context, string, scope.Set) ([]stor
 	return nil, nil
 }
 func (f fakeStore) WorklistChanges(context.Context) (<-chan string, error) { return nil, nil }
+func (f fakeStore) PusherSimImpairments(context.Context, []string) (map[string]impair.Impairment, error) {
+	return nil, nil
+}
 func (f fakeStore) OutpostSimWebhooks(context.Context, string) (map[string]storage.SimWebhook, error) {
 	return nil, nil
 }
@@ -59,6 +63,9 @@ func (f fakeStore) RecordHeartbeat(context.Context, string, string) error { retu
 
 func (f fakeStore) GetOutpost(context.Context, string, scope.Set) (*storage.Outpost, error) {
 	return &storage.Outpost{}, nil
+}
+func (f fakeStore) RecordHeardAges(context.Context) (int, error) {
+	return 0, nil
 }
 func (f fakeStore) OutpostCheckins(context.Context) ([]storage.OutpostCheckin, error) {
 	return nil, nil

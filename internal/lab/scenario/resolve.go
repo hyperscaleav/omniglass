@@ -71,17 +71,20 @@ type SitePlan struct {
 	Totals    Totals
 }
 
-// PusherPlan is one outside actor placed at a site (#1743): its name (the
-// site's, the declaration's and its index), its emulator profile, and the
-// systems of the site it speaks for. A token pusher (Webhook false) is
-// granted telemetry:push on them and its token is minted per run, never
-// planned. A webhook sender (Webhook true, #1747) is a component whose rooms
-// are bound to them; its signing secret is minted per seed, never planned.
+// PusherPlan is one service placed at a site (#1743, #3633): a component of
+// its own, with its name (the site's, the declaration's and its index), its
+// emulator profile, and the systems it speaks for. How its data arrives is
+// what its profile says: it sends it itself (Pushes), posts signed webhooks
+// (Webhook, #1747), is polled (Service, #2765), or more than one of these. Its
+// token is minted per run and its signing secret per seed, never planned.
 type PusherPlan struct {
 	Name    string
 	Profile string
 	Systems []string
 	Webhook bool
+	// Pushes says it sends its own data through POST /telemetry:push, as a
+	// user who may push as its component and do nothing else.
+	Pushes bool
 	// Service is a polled cloud service (#2765): a component seeded once for
 	// the fleet, covering Systems. It is also a webhook sender (Webhook) when
 	// its profile posts webhooks as well (#2790).
@@ -90,17 +93,18 @@ type PusherPlan struct {
 	Label string
 }
 
-// IsComponent says whether the actor is a component the site's simulator
-// serves (a webhook sender or a polled service) rather than a token user.
-func (p PusherPlan) IsComponent() bool { return p.Webhook || p.Service }
+// HasAddress says whether the site's simulator serves the service at an
+// address (a webhook sender or a polled service). One that only pushes answers
+// on nothing.
+func (p PusherPlan) HasAddress() bool { return p.Webhook || p.Service }
 
 // Simulated is how many components the site's simulator serves: the site's
 // own but its passive ones (#2932), and each webhook sender's (#1747), a component with an address on the
-// site's outpost. A token pusher is no component and is not counted.
+// site's outpost. A service that only pushes has no address and is not counted.
 func (s SitePlan) Simulated() int {
 	n := s.Totals.Components - s.Totals.Passive
 	for _, p := range s.Pushers {
-		if p.IsComponent() {
+		if p.HasAddress() {
 			n++
 		}
 	}
@@ -308,7 +312,8 @@ func Resolve(m *Manifest, cat Catalog, size int) (*Plan, error) {
 			// platform, #2790) is a sender too: its signed posts name the
 			// rooms it covers as a polled list does.
 			sender := cat.Sender != nil && cat.Sender(d.Profile.Name)
-			hq.Pushers = append(hq.Pushers, PusherPlan{Name: fmt.Sprintf("%s-%s-1", hq.Name, d.Name.Name), Profile: d.Profile.Name, Systems: all, Service: true, Webhook: sender, Label: d.Label})
+			pushes := cat.Pusher != nil && cat.Pusher(d.Profile.Name)
+			hq.Pushers = append(hq.Pushers, PusherPlan{Name: fmt.Sprintf("%s-%s-1", hq.Name, d.Name.Name), Profile: d.Profile.Name, Systems: all, Service: true, Webhook: sender, Pushes: pushes, Label: d.Label})
 			plan.Pushers = addCount(plan.Pushers, d.Profile.Name, 1)
 		}
 	}
@@ -328,9 +333,10 @@ func placePushers(decls []Pusher, site string, systems []SystemPlan, c Catalog) 
 	var out []PusherPlan
 	next := 0
 	for _, d := range decls {
-		sender := c.Sender != nil && c.Sender(d.Profile.Name) && (c.Pusher == nil || !c.Pusher(d.Profile.Name))
+		pushes := c.Pusher != nil && c.Pusher(d.Profile.Name)
+		sender := !pushes && c.Sender != nil && c.Sender(d.Profile.Name)
 		for k := 1; k <= d.PerSite; k++ {
-			pp := PusherPlan{Name: fmt.Sprintf("%s-%s-%d", site, d.Name.Name, k), Profile: d.Profile.Name, Webhook: sender}
+			pp := PusherPlan{Name: fmt.Sprintf("%s-%s-%d", site, d.Name.Name, k), Profile: d.Profile.Name, Webhook: sender, Pushes: pushes, Label: d.Label}
 			if d.Systems == nil {
 				for _, s := range systems {
 					pp.Systems = append(pp.Systems, s.Name)

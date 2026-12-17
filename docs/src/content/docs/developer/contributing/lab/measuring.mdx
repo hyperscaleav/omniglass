@@ -232,12 +232,13 @@ Below the endpoints block, the delivery table says how much telemetry the lab lo
 **loss ratio** per kind per hop, `(in - out) / in`, read the same way for every kind
 ([messaging](/developer/architecture/messaging/#accounting-every-item-the-loss-ratio)). Each lane reads apart:
 `outpost` is what the outposts collected and shipped, `push` what was pushed to the server (`POST
-/telemetry:push` and the webhook receivers). The scale lab's push lane comes from the outside actors
-its scenario declares ([the manifest format](/developer/contributing/lab/manifest/#the-manifest-format)): `corporate` places one booking
-service a site, each pushing its four systems' bookings, and one meeting platform account for the
-fleet, posting a signed report of its rooms' meeting state, both every 30 seconds from the simulator
-beside the site's outpost. So every corporate lab reads push rows: metrics and properties from the
-bookings, properties and log lines from the reports. A report names the account's own demo rooms
+/telemetry:push` and the webhook receivers). The scale lab's push lane comes from the services its
+scenario declares ([the manifest format](/developer/contributing/lab/manifest/#the-manifest-format)):
+`corporate` places one booking service a site, each pushing a batch of up to four records, one a system,
+and one meeting platform account for the fleet, posting a signed report of its rooms' meeting state,
+both every 30 seconds from the simulator beside the site's outpost. The fleet's support desk pushes too,
+but only when a ticket opens or closes. So every corporate lab reads push rows: metrics and properties
+from the bookings, properties and log lines from the reports. A report names the account's own demo rooms
 too, which no relationship names, so the push lane's properties read some `unmatched`, which is not loss.
 Anything else that pushes to the lab's server during the window, as
 `omniglass telemetry push` against it does, reads on the same lane. A healthy lab reads exactly 0
@@ -464,8 +465,8 @@ docker compose -p omniglass-scale exec db psql -U omniglass -d omniglass -c "
   order by m.ts, mt.name"
 ```
 
-Every corporate lab pushes, so every corporate lab writes them: a booking service and a meeting
-platform account at each site ([the manifest format](/developer/contributing/lab/manifest/#the-manifest-format)'s `pushers:`), so the
+Every corporate lab pushes, so every corporate lab writes them: a booking service at each site and one meeting
+platform account ([the manifest format](/developer/contributing/lab/manifest/#the-manifest-format)'s `pushers:`), so the
 number of pushers grows with the sites. To read the turn at a size, run that size and measure it:
 
 ```bash

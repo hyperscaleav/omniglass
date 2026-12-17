@@ -183,7 +183,9 @@ var platformReported = sync.OnceValue(func() string {
 // productKeysSQL is the keys the product row p reports, as an SQL relation
 // (key, emitted): those its contract declares (a property or metric), those
 // the platform lands on a platform product's components (platformReported),
-// and those its driver emits (emitted: matched bare or at an instance).
+// those its driver emits (emitted: matched bare or at an instance), and
+// heard-age-ratio when its driver only receives pushes and says how often
+// (#3633), since the server writes that key for exactly those products.
 func productKeysSQL() string {
 	return `select pk.key, false from ` + platformReported() + ` where pk.namespace = p.namespace and pk.product = p.name
 		union all select t.name, false from product_property pp join property_type t on t.id = pp.property_type_id where pp.product_id = p.id
@@ -191,7 +193,8 @@ func productKeysSQL() string {
 		union all select e->>'name', true from driver d
 			cross join lateral jsonb_array_elements(coalesce(d.spec->'polls', '[]'::jsonb) || coalesce(d.spec->'listeners', '[]'::jsonb)) f
 			cross join lateral jsonb_array_elements(coalesce(f->'emits', '[]'::jsonb)) e
-			where d.id = p.driver_id`
+			where d.id = p.driver_id
+		union all select '` + writerclass.HeardAgeRatio + `', false from driver d where d.id = p.driver_id and ` + pushedOnlyExpectingSQL
 }
 
 // reportedBySQL is whether the product row p reports the key k (an SQL

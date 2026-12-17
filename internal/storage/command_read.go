@@ -124,6 +124,32 @@ type CommandRecord struct {
 	Issuer         string
 	CausedEventID  *int64
 	SettledEventID *int64
+	// RelationshipType and RelationshipID are the relationship it was sent
+	// through (#3633), empty for the component's own command. ViaID and Via
+	// are the component that sends it, empty once that one is deleted.
+	RelationshipType string
+	RelationshipID   string
+	ViaID            string
+	Via              string
+	// ViaHidden is a command whose sending component the reader may not read:
+	// what names or quotes that component is left out (HideVia).
+	ViaHidden bool
+}
+
+// HideVia leaves out what a command says of the component that sends it, for
+// a reader who may not read that component: its name, the endpoint, outpost
+// and driver that carry the command, and its answer.
+func (r *CommandRecord) HideVia() {
+	r.ViaHidden, r.ViaID, r.Via, r.RelationshipID = true, "", "", ""
+	r.Endpoint, r.EndpointID, r.Outpost, r.Driver, r.Reply = "", "", "", "", nil
+	if r.ExecError != "" {
+		r.ExecError = "it could not be sent"
+	}
+	// A reason that quotes the execution error, the reply or the outpost says
+	// only how the command ended.
+	if r.Reason != "" && r.SettledBy != SettledByObservation {
+		r.Reason = "it was sent through a component you may not read, so what that component answered is not shown"
+	}
 }
 
 // CommandFilter narrows a component's command history: by recorded status,
@@ -183,16 +209,19 @@ func SettleModeOf(b *driver.CommandBinding, settleable bool) string {
 // commandRideSQL is the endpoint a command rides, as a lateral subquery over
 // command c and command_type ct: the endpoint an outpost took it over, else the
 // endpoint PendingOutpostCommands would pick (the first, by name, of the
-// component's endpoints whose driver binds the type). One row or none.
-const commandRideSQL = `left join lateral (
+// component's endpoints whose driver binds the type, or, for a command sent
+// through a managing component, of that component's endpoints whose driver can
+// send it, #3633). One row or none.
+var commandRideSQL = `left join lateral (
 		select e.id, e.name, pl.outpost_id, e.transport, e.driver_id from endpoint e
 		join lateral endpoint_placement_for(array[e.id]) pl on pl.endpoint_id = e.id
 		where e.id = c.dispatched_endpoint_id
 		union all
 		select cand.id, cand.name, pl.outpost_id, cand.transport, cand.driver_id from (
 			select e.id, e.name, e.transport, e.driver_id from endpoint e join driver dr on dr.id = e.driver_id
-			where c.dispatched_endpoint_id is null and c.owner_kind = 'component' and e.component = c.component_id
-			  and jsonb_path_exists(dr.spec, '$.commands[*] ? (@.command_type == $ct)', jsonb_build_object('ct', ct.name))
+			` + commandRouteJoins + `
+			where c.dispatched_endpoint_id is null and c.owner_kind = 'component' and e.component = ` + carrierSQL + `
+			  and ` + carriesSQL("dr.spec") + `
 			order by e.name limit 1) cand
 		join lateral endpoint_placement_for(array[cand.id]) pl on pl.endpoint_id = cand.id
 		limit 1
@@ -211,21 +240,26 @@ var commandReadCols = `c.id, c.ts, c.component_id::text, comp.name, ct.name, c.i
 	(select m.value from metric_declared m where m.command_id = c.id order by m.id desc limit 1),
 	coalesce(ride.id::text, ''), coalesce(ride.name, ''),
 	coalesce(` + collectorNameSQL("ride.outpost_id", "ride.transport") + `, ''),
-	coalesce(drv.name, ''), drv.spec`
+	coalesce(drv.name, ''), drv.spec,
+	coalesce(c.relationship_type, ''), coalesce(c.relationship_id::text, ''), coalesce(via.id::text, ''), coalesce(via.name, ''),
+	coalesce(route_key.name, '')`
 
 // commandReadFrom joins what the read shape needs.
-const commandReadFrom = `from command c
+var commandReadFrom = `from command c
 	join command_type ct on ct.id = c.command_type_id
 	join component comp on comp.id = c.component_id
 	left join property_type pt on pt.id = ct.target_property_type_id
 	left join metric_type mt on mt.id = ct.target_metric_type_id
 	` + commandRideSQL + `
-	left join driver drv on drv.id = ride.driver_id`
+	left join driver drv on drv.id = ride.driver_id
+	left join component via on via.id = c.via_component_id
+	left join management_relationship route on route.id = c.relationship_id
+	left join property_type route_key on route_key.id = route.key_id`
 
 // specCache parses each driver spec once per read.
 type specCache map[string]*driver.Spec
 
-func (sc specCache) binding(driverName string, raw []byte, commandType string) *driver.CommandBinding {
+func (sc specCache) spec(driverName string, raw []byte) *driver.Spec {
 	if driverName == "" || len(raw) == 0 {
 		return nil
 	}
@@ -237,15 +271,7 @@ func (sc specCache) binding(driverName string, raw []byte, commandType string) *
 		}
 		sc[driverName], sp = parsed, parsed
 	}
-	if sp == nil {
-		return nil
-	}
-	for i := range sp.Commands {
-		if sp.Commands[i].CommandType == commandType {
-			return &sp.Commands[i]
-		}
-	}
-	return nil
+	return sp
 }
 
 func scanCommandRecord(row pgx.Row, specs specCache) (*CommandRecord, error) {
@@ -256,13 +282,15 @@ func scanCommandRecord(row pgx.Row, specs specCache) (*CommandRecord, error) {
 		intendedMetric                 *float64
 		propTarget, metricTarget       string
 		spec                           []byte
+		routeKey                       string
 	)
 	if err := row.Scan(&r.ID, &r.IssuedAt, &r.ComponentID, &r.Component, &r.CommandType, &r.Instance, &r.Params, &r.Status,
 		&r.DeliveredAt, &r.FirstDeliveredAt, &r.DeliveryCount, &r.ExecutedAt, &r.SettledAt, &r.ExecError, &r.Reply, &r.Reason,
 		&r.SettledBy, &r.ObservedValue, &r.ObservedAt, &r.CausedEventID, &r.SettledEventID,
 		&r.IssuerID, &username, &service, &outpostName,
 		&r.SettleWindowSeconds, &propTarget, &metricTarget, &intendedProp, &intendedMetric,
-		&r.EndpointID, &r.Endpoint, &r.Outpost, &r.Driver, &spec); err != nil {
+		&r.EndpointID, &r.Endpoint, &r.Outpost, &r.Driver, &spec,
+		&r.RelationshipType, &r.RelationshipID, &r.ViaID, &r.Via, &routeKey); err != nil {
 		return nil, err
 	}
 	r.Issuer = userIdent(username, service, outpostName)
@@ -286,7 +314,13 @@ func scanCommandRecord(row pgx.Row, specs specCache) (*CommandRecord, error) {
 	case intendedMetric != nil:
 		r.Intended = json.RawMessage(strconv.FormatFloat(*intendedMetric, 'g', -1, 64))
 	}
-	r.SettleMode = SettleModeOf(specs.binding(r.Driver, spec, r.CommandType), r.TargetKind != "" && r.Intended != nil)
+	var binding *driver.CommandBinding
+	if sp := specs.spec(r.Driver, spec); sp != nil {
+		if binding = ownBinding(sp, r.CommandType); r.RelationshipID != "" {
+			_, binding = sp.Managed(routeKey, r.CommandType, r.Target)
+		}
+	}
+	r.SettleMode = SettleModeOf(binding, r.TargetKind != "" && r.Intended != nil)
 	r.Deadline = r.IssuedAt.Add(time.Duration(r.SettleWindowSeconds) * time.Second)
 	if r.SettleMode == SettleModeNone {
 		r.Deadline = r.IssuedAt.Add(CommandDeliveryWindow)

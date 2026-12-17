@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -24,10 +25,10 @@ import (
 
 // TestAMeasuredCorporateLabReadsItsPushLane is the scale lab's push lane end
 // to end (#1743): the corporate plan seeded as the lab seeds it, each pusher
-// it declares holding a token minted for its user, and each one an
-// emulator device of its profile pushing through the real push route. The
-// lab's delivery read over the window carries push-lane rows, the boot
-// settled by a push after it, every item stored, loss 0.
+// it declares holding a token minted for its user, and each one a simulated
+// service of its profile pushing one batch of records through the real push
+// route (#3633). The lab's delivery read over the window carries push-lane
+// rows, the boot settled by a push after it, every item stored, loss 0.
 //
 // Each site's meeting platform (#1747) is the push lane's other outside
 // actor: subscribed, as the simulator subscribes it, to the webhook endpoint
@@ -93,13 +94,22 @@ func TestAMeasuredCorporateLabReadsItsPushLane(t *testing.T) {
 	apiSrv := httptest.NewServer(api.NewHandler(seedGW, api.WithTelemetryPublisher(srv)))
 	defer apiSrv.Close()
 
-	engine := shipped.Engine(t)
-	var snaps []sim.ComponentSnapshot
-	tokens := map[string]string{}
-	pushes := 0
+	worlds, err := scenario.SiteWorlds(m, cat, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Each site's simulator runs its own pushers on its own world, as its
+	// outpost's does.
+	var pushers []*sim.Component
+	metrics, properties := 0, 0
 	for _, site := range plan.Sites {
+		engine := shipped.Engine(t)
+		engine.SetWorld(worlds[scenario.SiteOutpost(site.Name)])
+		var snaps []sim.ComponentSnapshot
+		tokens := map[string]string{}
+		systems := map[string][]string{}
 		for _, p := range site.Pushers {
-			if p.IsComponent() {
+			if !p.Pushes {
 				continue // a webhook sender signs its posts, a polled service is collected: below
 			}
 			tok, hash, prefix, err := auth.NewBearerToken()
@@ -110,23 +120,38 @@ func TestAMeasuredCorporateLabReadsItsPushLane(t *testing.T) {
 				t.Fatalf("set %s's token: %v %v", p.Name, ok, err)
 			}
 			tokens[p.Name] = tok
+			systems[p.Name] = p.Systems
 			snaps = append(snaps, sim.ComponentSnapshot{ComponentID: p.Name, Hostname: p.Name, LoopbackIP: "127.0.0.1", ProfileName: p.Profile, Version: 1})
-			pushes += len(p.Systems)
+		}
+		if err := engine.LoadComponents(snaps); err != nil {
+			t.Fatalf("load %s's pushers: %v", site.Name, err)
+		}
+		for _, d := range engine.Components() {
+			d.SetPushCredential(apiSrv.URL, tokens[d.ComponentID])
+			pushers = append(pushers, d)
+			for _, system := range systems[d.ComponentID] {
+				raw, err := d.RenderRecord(system)
+				if err != nil {
+					t.Fatalf("%s's record for %s: %v", d.ComponentID, system, err)
+				}
+				var rec struct{ Metrics, Properties []json.RawMessage }
+				if err := json.Unmarshal(raw, &rec); err != nil {
+					t.Fatal(err)
+				}
+				metrics += len(rec.Metrics)
+				properties += len(rec.Properties)
+			}
 		}
 	}
-	if err := engine.LoadComponents(snaps); err != nil {
-		t.Fatalf("load the pushers: %v", err)
+	if len(pushers) != res.Pushers || metrics == 0 || properties == 0 {
+		t.Fatalf("the simulators run %d pushers holding %d metrics and %d properties; the seed granted %d pushers",
+			len(pushers), metrics, properties, res.Pushers)
 	}
-	devices := engine.Components()
-	if len(devices) != res.Pushers {
-		t.Fatalf("the engine runs %d pushers, the seed granted %d", len(devices), res.Pushers)
-	}
-	for _, d := range devices {
-		d.SetPushCredential(apiSrv.URL, tokens[d.ComponentID])
-	}
+	// Every service speaks for few enough systems here to send one batch.
+	pushes := len(pushers)
 
 	from := time.Now().UTC().Add(-time.Millisecond)
-	for _, d := range devices {
+	for _, d := range pushers {
 		if err := d.PushOnce(f.ctx); err != nil {
 			t.Fatalf("%s pushed: %v", d.ComponentID, err)
 		}
@@ -190,12 +215,17 @@ func TestAMeasuredCorporateLabReadsItsPushLane(t *testing.T) {
 	time.Sleep(5 * time.Millisecond)
 
 	// One push after the windows settles the server's boot, as the lab's
-	// next cadence does.
-	if err := devices[0].PushOnce(f.ctx); err != nil {
-		t.Fatalf("the settling push: %v", err)
+	// next cadence does. The booking service sends every record each time.
+	settled := false
+	for _, d := range pushers {
+		if strings.Contains(d.ComponentID, "-booking-") && !settled {
+			if err := d.PushOnce(f.ctx); err != nil {
+				t.Fatalf("the settling push: %v", err)
+			}
+			settled = true
+		}
 	}
-	settle := len(plan.Sites[0].Pushers[0].Systems)
-	f.waitPushReceipts(t, srv, pushes+len(hooks)+settle)
+	f.waitPushReceipts(t, srv, pushes+len(hooks)+1)
 
 	rows := pushRows(t, f, delivery.Window{From: from, To: to})
 	if len(rows) == 0 {
@@ -206,8 +236,8 @@ func TestAMeasuredCorporateLabReadsItsPushLane(t *testing.T) {
 			t.Fatalf("row %+v is not the push lane's", r)
 		}
 	}
-	wantRow(t, rows, delivery.Metric, uint64(pushes), uint64(pushes), 0, map[delivery.Outcome]uint64{delivery.Stored: uint64(pushes)})
-	wantRow(t, rows, delivery.Property, uint64(pushes), uint64(pushes), 0, map[delivery.Outcome]uint64{delivery.Stored: uint64(pushes)})
+	wantRow(t, rows, delivery.Metric, uint64(metrics), uint64(metrics), 0, map[delivery.Outcome]uint64{delivery.Stored: uint64(metrics)})
+	wantRow(t, rows, delivery.Property, uint64(properties), uint64(properties), 0, map[delivery.Outcome]uint64{delivery.Stored: uint64(properties)})
 
 	// The reports carry a state for every room on the account: each bound
 	// room stored, the platform's own demo rooms as unmatched records, and

@@ -258,9 +258,9 @@ func TestBothArrivalsFanOutTheSameRows(t *testing.T) {
 		if !shown {
 			t.Errorf("%s: room-a's properties read %+v, want call-state is active", lane, effs)
 		}
-		inbox, err := f.gw.ListUnmatchedRecords(f.ctx, "meetings-cloud", scope.Set{All: true})
-		if err != nil || len(inbox) != 1 || inbox[0].Value != "zr-x" || inbox[0].Count != 2 {
-			t.Errorf("%s: inbox = %+v (%v), want zr-x heard twice", lane, inbox, err)
+		unmatched, err := f.gw.ListUnmatchedRecords(f.ctx, "meetings-cloud", scope.Set{All: true})
+		if err != nil || len(unmatched) != 1 || unmatched[0].Value != "zr-x" || unmatched[0].Count != 2 {
+			t.Errorf("%s: unmatched = %+v (%v), want zr-x heard twice", lane, unmatched, err)
 		}
 	}
 	want := []string{
@@ -288,14 +288,14 @@ func TestFanOutFollowsTheRelationships(t *testing.T) {
 	subject, ev := f.outpostLane(rooms("zr-x"))
 	f.deliver(t, subject, ev, "first")
 	f.deliver(t, subject, ev, "first") // a redelivery
-	inbox, _ := f.gw.ListUnmatchedRecords(f.ctx, "meetings-cloud", scope.Set{All: true})
-	if len(inbox) != 1 || inbox[0].Count != 2 {
-		t.Fatalf("inbox = %+v, want zr-x heard twice once (the redelivery counted nothing)", inbox)
+	unmatched, _ := f.gw.ListUnmatchedRecords(f.ctx, "meetings-cloud", scope.Set{All: true})
+	if len(unmatched) != 1 || unmatched[0].Count != 2 {
+		t.Fatalf("unmatched = %+v, want zr-x heard twice once (the redelivery counted nothing)", unmatched)
 	}
 
 	observed := f.observeRoom(t, "zr-x", "room-c")
-	if inbox, _ := f.gw.ListUnmatchedRecords(f.ctx, "meetings-cloud", scope.Set{All: true}); len(inbox) != 0 {
-		t.Errorf("once observed, the record is still unmatched: %+v", inbox)
+	if unmatched, _ := f.gw.ListUnmatchedRecords(f.ctx, "meetings-cloud", scope.Set{All: true}); len(unmatched) != 0 {
+		t.Errorf("once observed, the record is still unmatched: %+v", unmatched)
 	}
 	probed := rooms("zr-x")
 	probed.Metrics = append(probed.Metrics, &ogv1.MetricSample{Name: "tcp-connect-time", Value: 1, Identity: room("zr-x")})
@@ -314,9 +314,9 @@ func TestFanOutFollowsTheRelationships(t *testing.T) {
 	if n := f.count(t, `select count(*) from `+storagetest.MetricRows+` m join system s on s.id = m.system_id where s.name = 'room-c'`); n != 1 {
 		t.Errorf("after the end, room-c holds %d metric rows, want the one landed while it was observed", n)
 	}
-	inbox, _ = f.gw.ListUnmatchedRecords(f.ctx, "meetings-cloud", scope.Set{All: true})
-	if len(inbox) != 1 || inbox[0].Value != "zr-x" {
-		t.Errorf("after the end, the unmatched records are %+v, want zr-x again", inbox)
+	unmatched, _ = f.gw.ListUnmatchedRecords(f.ctx, "meetings-cloud", scope.Set{All: true})
+	if len(unmatched) != 1 || unmatched[0].Value != "zr-x" {
+		t.Errorf("after the end, the unmatched records are %+v, want zr-x again", unmatched)
 	}
 }
 

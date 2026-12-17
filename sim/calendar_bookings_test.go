@@ -181,7 +181,7 @@ func TestBookingServicePushesTheCalendarsBookings(t *testing.T) {
 	d := bookingEngine(t, cal, "booking-service", true, &at)
 	push := func(owner string) (float64, string) {
 		t.Helper()
-		body, err := d.RenderPush(owner)
+		body, err := d.RenderRecord(owner)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -324,13 +324,11 @@ func TestSlatePanelShowsItsRoomsBookedMeetings(t *testing.T) {
 	}
 }
 
-// A pusher the world covers pushes for the system names the world gives it,
-// whatever uuids its grant names (a grant carries the server's ids, which the
-// simulator does not hold), so the owner resolves to a room; with no world it
-// pushes for its grant.
+// The booking service pushes one record for each system the world says it speaks
+// for, named as the world names it, with that room's bookings off the calendar.
 func TestBookingServicePushesForTheSystemsTheWorldNames(t *testing.T) {
 	cal, _, _, held, _, _ := bookingDay(t)
-	srv := &pushServer{grants: []map[string]string{{"scope_kind": "system", "scope_id": "0b6f3c3e-uuid-1"}, {"scope_kind": "system", "scope_id": "0b6f3c3e-uuid-2"}}}
+	srv := &pushServer{}
 	ts := httptest.NewServer(srv.handler())
 	defer ts.Close()
 	at := held.Start.Add(time.Minute)
@@ -339,18 +337,11 @@ func TestBookingServicePushesForTheSystemsTheWorldNames(t *testing.T) {
 	if err := d.PushOnce(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(srv.refs(), ","); got != "sys-101,sys-102" {
-		t.Fatalf("pushed for %s, want the world's names sys-101,sys-102", got)
+	if got := strings.Join(srv.sent(), ","); got != "component svc-1: sys-101 sys-102" {
+		t.Fatalf("pushed %q, want one batch with the world's names sys-101 and sys-102", got)
 	}
-	var b struct {
-		Properties []struct{ Value string }
-	}
-	srv.mu.Lock()
-	raw, _ := json.Marshal(srv.pushes[0])
-	srv.mu.Unlock()
-	_ = json.Unmarshal(raw, &b)
-	if len(b.Properties) == 0 || b.Properties[0].Value != "booked" {
-		t.Fatalf("the first push says %s, want booked mid meeting", raw)
+	if p := srv.pushes[0].Records[0].Properties; len(p) != 1 || p[0].Value != "booked" {
+		t.Fatalf("the first record says %+v, want booked mid meeting", p)
 	}
 }
 

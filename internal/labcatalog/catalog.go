@@ -27,6 +27,9 @@ import (
 //go:embed vendors.yaml
 var vendorsYAML []byte
 
+//go:embed property_types.yaml
+var propertyTypesYAML []byte
+
 //go:embed drivers.yaml
 var driversYAML []byte
 
@@ -39,6 +42,17 @@ type Vendor struct {
 	Label   string `yaml:"label"`
 	Kind    string `yaml:"kind"`
 	Website string `yaml:"website"`
+}
+
+// PropertyType is one lab property type as property_types.yaml declares it:
+// the id a fictional service gives its records, or a value no shipped type
+// covers.
+type PropertyType struct {
+	Name        string         `yaml:"id"`
+	Label       string         `yaml:"label"`
+	DataType    string         `yaml:"data_type"`
+	Description string         `yaml:"description"`
+	Validation  map[string]any `yaml:"validation"`
 }
 
 // Driver is one lab driver as drivers.yaml declares it: the spec is the
@@ -77,6 +91,15 @@ func Vendors() []Vendor {
 	}
 	mustParse("vendors.yaml", vendorsYAML, &doc)
 	return doc.Vendors
+}
+
+// PropertyTypes returns the lab's property types, in property_types.yaml order.
+func PropertyTypes() []PropertyType {
+	var doc struct {
+		PropertyTypes []PropertyType `yaml:"property_types"`
+	}
+	mustParse("property_types.yaml", propertyTypesYAML, &doc)
+	return doc.PropertyTypes
 }
 
 // Drivers returns the lab's drivers, in drivers.yaml order.

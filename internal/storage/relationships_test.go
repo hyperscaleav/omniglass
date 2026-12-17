@@ -392,19 +392,19 @@ func TestAnObservationRelationshipMayEndOnAComponent(t *testing.T) {
 		t.Fatalf("the record resolves to %+v, want the component disp-1", o)
 	}
 	for _, name := range []string{"ucc-cloud", "disp-1"} {
-		l, err := f.gw.ListComponentRelationships(f.ctx, name, allRelScopes())
+		l, err := f.gw.ListComponentRelationships(f.ctx, name, "", allRelScopes())
 		if err != nil || len(l.Relationships) != 1 || l.Relationships[0].ID != rel.ID || l.Hidden != 0 {
 			t.Errorf("%s's relationships = %+v, %v; want the one", name, l, err)
 		}
 	}
 	for name, id := range map[string]string{"ucc-cloud": f.observedBy, "disp-1": rel.DownstreamID} {
 		one := storage.RelationshipScopes{ComponentRead: scope.Set{IDs: []string{id}}}
-		l, err := f.gw.ListComponentRelationships(f.ctx, name, one)
+		l, err := f.gw.ListComponentRelationships(f.ctx, name, "", one)
 		if err != nil || len(l.Relationships) != 0 || l.Hidden != 1 {
 			t.Errorf("%s's list to a reader of it alone = %+v, %v; want one hidden", name, l, err)
 		}
 		other := map[string]string{"ucc-cloud": "disp-1", "disp-1": "ucc-cloud"}[name]
-		if _, err := f.gw.ListComponentRelationships(f.ctx, other, one); !errors.Is(err, storage.ErrComponentNotFound) {
+		if _, err := f.gw.ListComponentRelationships(f.ctx, other, "", one); !errors.Is(err, storage.ErrComponentNotFound) {
 			t.Errorf("%s to a reader of %s alone = %v, want not found", other, name, err)
 		}
 	}

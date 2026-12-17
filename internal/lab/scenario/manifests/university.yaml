@@ -225,11 +225,13 @@ archetypes:
 pushers:
   - name: booking
     profile: booking-service
+    label: Booking Service
     per_site: 1
     systems: 4
 
-# The same polled cloud services as corporate (#2765, #2790, #2757): one
-# account for the whole fleet, covering every room it books, holds or records.
+# The same cloud services as corporate (#2765, #2790, #2757, #3633): one
+# account for the whole fleet, covering every room it books, holds, records or
+# takes tickets about.
 services:
   - name: scheduling
     profile: scheduling-service
@@ -240,6 +242,9 @@ services:
   - name: recording
     profile: recording-service
     label: Recording Service
+  - name: support
+    profile: support-desk
+    label: Support Desk
 
 # Where every room sits in the fleet's refresh wave (#3052, ADR-3052). A
 # university integrates its own rooms, so there is no room or integrator

@@ -112,6 +112,7 @@ const (
 const (
 	CheckinAge            = "checkin-age"
 	ReleaseSkew           = "release-skew"
+	HeardAgeRatio         = "heard-age-ratio"
 	RuleSweepAge          = "rule-sweep-age"
 	WorklistTaskCount     = "worklist-task-count"
 	WorklistPullLossRatio = "worklist-pull-loss-ratio"
@@ -367,6 +368,11 @@ const outpostSelfWriter = "an outpost, of itself (its outpost-self report)"
 // outpost-self keys too; the server lands them on its own component.
 const processSelfWriter = "a process, of itself (an outpost on its outpost-self report, the server on its own component)"
 
+// heardAgeWriter is what writes heard-age-ratio (#3633): the pass that says how
+// long each service that only pushes has been quiet. It lands on the service's
+// own component, not on a platform one.
+const heardAgeWriter = "the server's heard-age timer"
+
 // platform maps each platform key to the part of the process that writes it.
 // A key only the Omniglass process writes about itself joins here with its
 // writer.
@@ -376,6 +382,7 @@ var platform = map[string]string{
 	WebhookRefusalCount:   "the webhook receiver",
 	CheckinAge:            "the server's check-in timer",
 	ReleaseSkew:           "the server's check-in timer",
+	HeardAgeRatio:         heardAgeWriter,
 	RuleSweepAge:          "the server's sweep age timer (a server's own, and each peer's)",
 	WorklistTaskCount:     outpostSelfWriter,
 	WorklistPullLossRatio: outpostSelfWriter,
@@ -552,7 +559,7 @@ func ServerComponentKeys() []string {
 		switch by {
 		case processSelfWriter, deliveryWriter:
 			return true
-		case "the health rollup", "the webhook receiver":
+		case "the health rollup", "the webhook receiver", heardAgeWriter:
 			return false
 		}
 		return !onOutpost(by)

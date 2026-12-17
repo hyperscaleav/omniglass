@@ -21,6 +21,9 @@ var Subsystems = []Cluster{
 		"system", "system_member",
 		"component", "component_dependency", "dependency_proposal",
 		"endpoint", "endpoint_live",
+		// A component that only pushes its values (#3633): when it last
+		// pushed, and since when the server has waited to hear from it.
+		"component_push_live", "pushed_component_watch",
 	}},
 	{Name: "catalog", Tables: []string{
 		"vendor", "product", "product_property", "product_metric",
@@ -50,7 +53,7 @@ var Subsystems = []Cluster{
 		// reads, each binding's pending streak, the systems due an
 		// evaluation, and the slots and members a system alarm names.
 		"system_event_rule", "system_event_rule_read", "system_event_rule_state", "system_event_rule_due", "system_event_rule_change", "system_event_rule_binding", "system_event_rule_firing", "system_event_rule_variable_read", "alarm_slot",
-		"command_type", "command",
+		"command_type", "command", "command_hold",
 		// The outbound notification lane (#618): what a message says.
 		"notification_type", "notification_target", "action_rule", "action_rule_target", "action_rule_opt_out", "notification",
 		// telemetry_receipt is each ingest batch that landed (#311,
@@ -80,7 +83,9 @@ var Subsystems = []Cluster{
 		// component on a record), when each record was last reported, the
 		// records no relationship names (#3633), and the history every
 		// relationship write leaves.
-		"relationship_type", "observation_relationship", "observation_relationship_live", "unmatched_record", "relationship_history",
+		// management_relationship is a component managing another on a record
+		// or a port, which a command can be sent through (#3633).
+		"relationship_type", "observation_relationship", "observation_relationship_live", "unmatched_record", "relationship_history", "management_relationship",
 		// table_read and table_instance are which rows each table a task
 		// reads last saw (#2886, ADR-2877): a table row is live while the
 		// latest complete read of its table saw it.

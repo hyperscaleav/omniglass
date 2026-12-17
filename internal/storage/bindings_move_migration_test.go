@@ -378,3 +378,78 @@ func TestEveryRecordLandsWhereItsBindingSent(t *testing.T) {
 		}
 	}
 }
+
+// The two branches of slice 2 each wrote migrations, so this one sorts before
+// one a database may already hold (#3633).
+const pushedServicesVersion = "20261217150000"
+
+const pushedServicesFile = "migrations/20261217150000_pushed_services.sql"
+
+// schemaSQL is the whole public schema as text, one line per thing: columns in
+// order, constraints, indexes, views, functions and triggers.
+const schemaSQL = `select line from (
+	select format('column %s.%s %s %s null=%s default=%s', c.relname, a.attnum, a.attname, format_type(a.atttypid, a.atttypmod), not a.attnotnull, pg_get_expr(d.adbin, d.adrelid)) as line
+		from pg_class c join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+		left join pg_attrdef d on d.adrelid = c.oid and d.adnum = a.attnum
+		where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm')
+	union all select format('constraint %s.%s %s', conrelid::regclass, conname, pg_get_constraintdef(oid)) from pg_constraint where connamespace = 'public'::regnamespace
+	union all select 'index ' || indexdef from pg_indexes where schemaname = 'public'
+	union all select format('view %s %s', viewname, definition) from pg_views where schemaname = 'public'
+	union all select format('function %s', pg_get_functiondef(oid)) from pg_proc where pronamespace = 'public'::regnamespace and prokind in ('f', 'p')
+	union all select format('trigger %s', pg_get_triggerdef(t.oid)) from pg_trigger t join pg_class c on c.oid = t.tgrelid
+		where c.relnamespace = 'public'::regnamespace and not t.tgisinternal
+) x order by line`
+
+// TestMovingTheBindingsLateEndsAtTheSameSchema: a database that took every
+// other migration first, the later pushed services one too, still takes the
+// move, and ends with the schema a fresh database has. A management
+// relationship made before the move is untouched, and the one list of live
+// relationships holds it beside the observations the bindings became.
+func TestMovingTheBindingsLateEndsAtTheSameSchema(t *testing.T) {
+	t.Parallel()
+	o := plantOldStore(t)
+	raw, err := db.FS.ReadFile(pushedServicesFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, _, _ := strings.Cut(string(raw), "-- migrate:down")
+	mustExec(t, o.conn, strings.TrimPrefix(up, "-- migrate:up"))
+	mustExec(t, o.conn, `insert into schema_migrations (version) values ($1)`, pushedServicesVersion)
+	// The service manages the very device its binding for the same record names.
+	mustExec(t, o.conn, `insert into management_relationship (upstream_component_id, upstream_instance, downstream_component_id, key_id, value, by)
+		select observed_by_id, value, component_id, property_type_id, value, 'hand' from identity_binding
+		where component_id is not null order by id limit 1`)
+
+	if err := migrate.Run(o.dsn); err != nil {
+		t.Fatalf("migrate the late move: %v", err)
+	}
+	if err := migrate.Check(o.dsn); err != nil {
+		t.Errorf("the server refuses the database after the late move: %v", err)
+	}
+	type line struct{ Text string }
+	late, fresh := collect[line](t, o.conn, schemaSQL), collect[line](t, connectDSN(t, storagetest.NewDSN(t)), schemaSQL)
+	if len(fresh) < 1000 {
+		t.Fatalf("read %d lines of schema, so the read is wrong", len(fresh))
+	}
+	count := map[string]int{}
+	for _, l := range fresh {
+		count[l.Text]++
+	}
+	for _, l := range late {
+		count[l.Text]--
+	}
+	for text, n := range count {
+		if n != 0 {
+			t.Errorf("a fresh database holds this %+d times more than one that took the move late: %s", n, text)
+		}
+	}
+
+	if n := o.scalar(t, `select count(*) from relationship where relationship_type = 'observation'`); n != 1200 {
+		t.Errorf("the list holds %d observations, want 1200", n)
+	}
+	if n := o.scalar(t, `select count(*) from relationship m join relationship r on r.relationship_type = 'observation'
+		and r.upstream_id = m.upstream_id and r.downstream_id = m.downstream_id and r.key_id = m.key_id and r.value = m.value
+		where m.relationship_type = 'management'`); n != 1 {
+		t.Errorf("the list joins %d management relationships to the observation of the same record, want 1", n)
+	}
+}

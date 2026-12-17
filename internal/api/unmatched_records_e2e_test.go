@@ -79,7 +79,7 @@ func TestUnmatchedRecordsAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	if r.Component != "meetings-cloud" || len(r.Records) != 1 {
-		t.Fatalf("inbox = %+v, want meetings-cloud with one record", r)
+		t.Fatalf("unmatched = %+v, want meetings-cloud with one record", r)
 	}
 	if u := r.Records[0]; u.Key != "test-room-id" || u.Value != "r-404" || u.Count != 3 || !u.LastHeard.Equal(heard) || len(u.KeysCarried) != 2 {
 		t.Errorf("record = %+v", u)

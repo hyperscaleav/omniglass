@@ -52,7 +52,7 @@ The same stream carries **changed notices** for the `topics` a watch names
 
 | Kind | Needs | A notice says |
 | --- | --- | --- |
-| `component:<ref>` | `component:read` | its health was worked out again (every alarm, slot and member change does that) |
+| `component:<ref>` | `component:read` | its health was worked out again (every alarm, slot and member change does that), or an alarm it lists was acknowledged, snoozed or unsnoozed, or its snooze ran out |
 | `system:<ref>` | `system:read` | the same, for the system |
 | `outpost:<name>` | `outpost:read`, all-scope | an endpoint was created on it, deleted from it, or moved onto or off it; an endpoint's reachability changed; or the outpost itself changed (enrolled, its label, location or tags, the release it reports) |
 

@@ -126,7 +126,7 @@ func TestDigestHoldsAnAlarmNeverPromoted(t *testing.T) {
 
 	under := r.digest(pdu, held)
 	if n := under.Rows["untold"]; n != 0 {
-		t.Errorf("a consequence of an open root: %d untold, want none", n)
+		t.Errorf("caused by an open root: %d untold, want none", n)
 	}
 	// The root clears: a tick may or may not have promoted the alarm yet.
 	r.exec(`update alarm set cleared_at = now() where id = $1::uuid`, root)

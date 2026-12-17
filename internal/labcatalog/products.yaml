@@ -254,6 +254,24 @@ products:
     driver_id: scheduling-service-api
     kind: service
     component_type: generic-service
+  # The booking platform (the simulator's booking-service, #3633): a service
+  # that sends its data itself. One component with no address: every 30 s it
+  # pushes one record per system it books, and an alarm says when it goes quiet.
+  - id: booking-service
+    label: Shinra Booking Service
+    vendor_id: shinra-cloud
+    driver_id: booking-service-push
+    kind: service
+    component_type: generic-service
+  # The support desk (the simulator's support-desk, #3633): a service that
+  # pushes a ticket's state only when it changes, so it is quiet for hours, and
+  # answers a health check that shows it is still up.
+  - id: support-desk
+    label: Shinra Support Desk
+    vendor_id: shinra-cloud
+    driver_id: support-desk-api
+    kind: service
+    component_type: generic-service
   # The recording platform's lecture-capture appliance (#3176): a box in the
   # room that records the sessions its schedule names, beside the account's
   # recording service, which ingests what it records.

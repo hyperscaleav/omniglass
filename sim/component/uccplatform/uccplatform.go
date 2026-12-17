@@ -189,8 +189,8 @@ func Spec() spec.Spec {
 		// own admin would. A lab's posts flow from the start. The driver and the
 		// provision route make it a scale lab's webhook sender (#1747): the lab seeds
 		// a ucc-webhook endpoint on its component, and the simulator adds each room
-		// bound on that endpoint to the account through the provision route, so the
-		// account's periodic report names every bound room.
+		// the component observes to the account through the provision route, so the
+		// account's periodic report names every room it observes.
 		Webhook: &wire.WebhookSubscribe{Subscribe: "/api/webhooks", Driver: "ucc-webhook", Provision: "/api/rooms"},
 	}
 }

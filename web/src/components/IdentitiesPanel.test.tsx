@@ -332,6 +332,13 @@ describe("IdentitiesPanel", () => {
     await waitFor(() => expect(q.server.callsTo("GET", `/components/${SERVICE}/relationships`).length).toBe(2));
   });
 
+  it("asks for observations only, so a component the service manages is not counted as a record", async () => {
+    const q = await mount();
+    const asked = q.server.callsTo("GET", `/components/${SERVICE}/relationships`);
+    expect(asked.length).toBeGreaterThan(0);
+    for (const call of asked) expect(call.query).toBe("?type=observation");
+  });
+
   it("ties the Relate button to its picker by an id that survives a value with spaces", async () => {
     const q = await mount({ unmatched: { component: SERVICE, records: [{ ...annex, value: "zr room 1" }] } });
     const trigger = q.getByRole("button", { name: "Relate zr room 1" });

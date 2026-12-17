@@ -29,7 +29,7 @@ import (
 // the simulated block (127.60.0.0/16, which only the seed allocates). A
 // database with no lab mark hands out nothing; a real device's webhook, or
 // one on another loopback address, never; and the outpost's own worklist
-// carries neither the token nor the key. A platform account's bound room ids
+// carries neither the token nor the key. The ids of the rooms a platform account observes
 // (#1747) ride its subscription, so the simulator can add each room.
 func TestSimlistCarriesAWebhookSubscriptionToTheSimulatorAlone(t *testing.T) {
 	if testing.Short() {

@@ -27,8 +27,12 @@ export type DownstreamKind = CreateRelationshipInputBody["downstream_kind"];
 export const componentRelationshipsQuery = query(listComponentRelationships, "component-relationships");
 export const unmatchedRecordsQuery = query(listUnmatchedRecords, "unmatched-records");
 
+// listComponentRelationships asks for observations only: the hidden counts then
+// count records the reader cannot see, not components the service manages.
 export async function listComponentRelationships(component: string): Promise<ComponentRelationships> {
-  const { data, error } = await api.GET("/components/{name}/relationships", { params: { path: { name: component } } });
+  const { data, error } = await api.GET("/components/{name}/relationships", {
+    params: { path: { name: component }, query: { type: "observation" } },
+  });
   if (error) throw error;
   return data as ComponentRelationships;
 }

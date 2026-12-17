@@ -127,6 +127,12 @@ func TestPlanDriverPreviewRefuses(t *testing.T) {
 		t.Errorf("a held-session poll = %v, want ErrPreviewUnsupported", err)
 	}
 
+	in = previewOf("", nil)
+	in.Spec = []byte(pushedSpec)
+	if _, err := gw.PlanDriverPreview(ctx, "", in); !errors.Is(err, storage.ErrPreviewUnsupported) || !strings.Contains(err.Error(), "pushes") {
+		t.Errorf("a driver that only receives pushes = %v, want ErrPreviewUnsupported saying so", err)
+	}
+
 	in = previewOf("boreal-edge-web", inputs)
 	in.Polls = []string{"nope"}
 	if _, err := gw.PlanDriverPreview(ctx, "", in); !errors.Is(err, storage.ErrNoSuchPoll) || !strings.Contains(err.Error(), "identity") {

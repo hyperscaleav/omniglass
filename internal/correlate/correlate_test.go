@@ -80,9 +80,9 @@ func TestRootIsTheNearestThenTheEarliest(t *testing.T) {
 	}
 }
 
-// A consequential upstream passes its own root on, so a chain names one root
+// A caused upstream passes its own root on, so a chain names one root
 // (ADR-1652 point 5's rule for the hold); a promoted alarm is a root.
-func TestRootOfAConsequentialUpstreamIsItsRoot(t *testing.T) {
+func TestRootOfACausedUpstreamIsItsRoot(t *testing.T) {
 	t.Parallel()
 	edges := []correlate.Edge{edge("decoder", "edge-sw", "path"), edge("edge-sw", "core-sw", "path")}
 	edgeAlarm := outage("edge", "edge-sw", 5)
@@ -134,7 +134,7 @@ func TestRootIsCycleSafe(t *testing.T) {
 	if got := rootOf(t, "b", edges, alarms); got != "a-down" {
 		t.Errorf("b root = %q, want a-down through the cycle", got)
 	}
-	// A consequential alarm whose root is on the component being judged
+	// A caused alarm whose root is on the component being judged
 	// passes nothing back to it.
 	loop := outage("c-down", "c", 1)
 	loop.Root = "b-own"
@@ -162,7 +162,7 @@ func TestChooseTakesARelationshipRootBeforeExplains(t *testing.T) {
 }
 
 // Among the alarms a step offers, the earliest opened is the root, then the
-// smaller id, and a consequence passes its own root on.
+// smaller id, and a caused alarm passes its own root on.
 func TestChooseNamesTheEarliestOpened(t *testing.T) {
 	t.Parallel()
 	exp := []correlate.Alarm{{ID: "late", Since: at(20)}, {ID: "b", Since: at(10)}, {ID: "a", Since: at(10)}}
@@ -220,7 +220,7 @@ func TestDecideTerminatesOnACycle(t *testing.T) {
 	got := correlate.Decide(correlate.Round{Edges: edges, Alarms: alarms, Raised: []string{"a1", "b1", "c1"}, Adopting: true})
 	comp := map[string]string{"a1": "a", "b1": "b", "c1": "c"}
 	if len(got.Raised) == 0 || len(got.Raised) == 3 {
-		t.Errorf("roots %v: want at least one root and at least one consequence", got.Raised)
+		t.Errorf("roots %v: want at least one root and at least one caused alarm", got.Raised)
 	}
 	for id, root := range got.Raised {
 		if comp[root] == comp[id] {
@@ -345,7 +345,7 @@ func loops(roots map[string]string) string {
 // A switch powered from a PDU whose management port is on that switch: a
 // cycle across kinds, which the dependency writes allow. The PDU's outage,
 // open first, stays the root; the switch's outage, opened after, is its
-// consequence, never the other way round.
+// caused alarm, never the other way round.
 func TestDecideKeepsTheOlderOutageTheRootAcrossAKindCycle(t *testing.T) {
 	t.Parallel()
 	o := &opener{edges: []correlate.Edge{

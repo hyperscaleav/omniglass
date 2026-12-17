@@ -1051,7 +1051,7 @@ export interface paths {
   "/components/{name}/relationships": {
     get: {
       path: { "name": string };
-      query: never;
+      query: NonNullable<Parameters<typeof og.listComponentRelationships>[1]>;
       body: never;
       bodyRequired: false;
       data: og.listComponentRelationshipsResponseSuccess["data"];

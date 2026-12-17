@@ -35,7 +35,7 @@ type originBody struct {
 // originSpec is the fixture driver: one poll, rooms, reading the room list and
 // emitting a metric, a property and an event, so one driver shows all three
 // lanes' origins. Its identity makes it an observing component when attached to a component
-// a platform's rooms are bound through.
+// a platform's rooms are observed through.
 var originSpec = []byte(`{"version": 1, "transport": "http",
 	"inputs": [{"name": "host", "kind": "string", "required": true}],
 	"polls": [{"name": "rooms", "schedule": {"every": "30s"}, "request": {"path": "/api/rooms"},

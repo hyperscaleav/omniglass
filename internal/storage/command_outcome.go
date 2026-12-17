@@ -138,7 +138,7 @@ func (p *PG) observationOutcome(ctx context.Context, q querier, ct *CommandType,
 	if err != nil {
 		return settlementOutcome{}, err
 	}
-	if observed != nil && (stop.delivered || !stop.carried) {
+	if observed != nil && (stop.delivered || (!stop.carried && !stop.routed)) {
 		return settlementOutcome{status: "failed", by: SettledByObservation, observed: observed,
 			reason: fmt.Sprintf("observed %s, not the intended %s, when its %s settle window closed",
 				valueText(observed.Value), valueText(intended.Value), windowText(ct.SettleWindowSeconds))}, nil
@@ -148,14 +148,27 @@ func (p *PG) observationOutcome(ctx context.Context, q querier, ct *CommandType,
 
 // commandStopFacts is how far a command got: delivered to an outpost, executed
 // (and with what error), and carried by an endpoint (the one it rides,
-// commandRideSQL) placed on an outpost.
+// commandRideSQL) placed on an outpost; and whether it was sent through a
+// managing component (#3633).
 type commandStopFacts struct {
-	delivered, executed, carried bool
-	execErr, endpoint, outpost   string
+	delivered, executed, carried, routed bool
+	execErr, endpoint, outpost           string
+}
+
+// stranded is why a command sent through a managing component reached no
+// outpost, when nothing carries it any more; empty for any other.
+func (f commandStopFacts) stranded() string {
+	if f.routed && !f.delivered && !f.executed && !f.carried {
+		return "the component that manages this one could no longer send it (the relationship ended, or its driver changed) before an outpost took it"
+	}
+	return ""
 }
 
 // words is the timeout reason the facts give (timeoutWords).
 func (f commandStopFacts) words(ct *CommandType) string {
+	if why := f.stranded(); why != "" {
+		return why
+	}
 	return timeoutWords(ct.Name, targetKey(ct), windowText(ct.SettleWindowSeconds), f.delivered, f.executed, f.carried, f.execErr, f.endpoint, f.outpost)
 }
 
@@ -163,11 +176,11 @@ func (f commandStopFacts) words(ct *CommandType) string {
 func (p *PG) commandStop(ctx context.Context, q querier, id int64) (commandStopFacts, error) {
 	var f commandStopFacts
 	err := q.QueryRow(ctx, `select c.dispatched_at is not null, c.executed_at is not null, coalesce(c.exec_error, ''),
-			ride.id is not null, coalesce(ride.name, ''),
+			ride.id is not null, c.relationship_id is not null, coalesce(ride.name, ''),
 			coalesce(`+collectorNameSQL("ride.outpost_id", "ride.transport")+`, '')
 		from command c join command_type ct on ct.id = c.command_type_id
 		`+commandRideSQL+`
-		where c.id = $1`, id).Scan(&f.delivered, &f.executed, &f.execErr, &f.carried, &f.endpoint, &f.outpost)
+		where c.id = $1`, id).Scan(&f.delivered, &f.executed, &f.execErr, &f.carried, &f.routed, &f.endpoint, &f.outpost)
 	if err != nil {
 		return commandStopFacts{}, fmt.Errorf("storage: where command %d stopped: %w", id, err)
 	}

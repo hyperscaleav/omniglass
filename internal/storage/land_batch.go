@@ -79,6 +79,10 @@ type IngestBatch struct {
 	// rows, stamped seen in the batch's transaction (#933, #1928), as each
 	// group's IngestGroup.SeenEndpoint is. Empty on the push lane.
 	SeenEndpoint string
+	// PushedBy is the component that pushed the batch (#3633), stamped
+	// heard in the batch's transaction. A copy of a batch that already
+	// landed stamps nothing. Empty on an outpost's batch.
+	PushedBy string
 }
 
 // ErrFanoutStale marks a batch whose records were placed by relationships
@@ -326,6 +330,11 @@ func (p *PG) landBatch(ctx context.Context, b IngestBatch, isolate bool, drop ma
 		}
 		if err := stampEndpointsSeen(ctx, bt, b.seenEndpoints(res.Refused)); err != nil {
 			return err
+		}
+		if b.PushedBy != "" {
+			if err := p.stampPushed(ctx, bt, b.PushedBy); err != nil {
+				return err
+			}
 		}
 		// The last health work of the landing, after every row it locks.
 		if deferred != nil {

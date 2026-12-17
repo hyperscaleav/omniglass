@@ -82,8 +82,8 @@ func (c *pagedObserver) poll(t *testing.T) (*ogv1.TelemetryBatch, []error) {
 // TestOnePollFansEveryPageOut is #2789's integration acceptance: one poll of
 // the shipped ucc-rooms driver walks every page of the platform's room list
 // (five rooms, two to a page) and fans each page's records out to the system
-// its identity is bound to; the room on the third page nobody bound waits in
-// the observing component's inbox; and a poll whose middle page fails lands nothing.
+// its relationship names; the room on the third page with no relationship waits
+// in the observing component's unmatched records; and a poll whose middle page fails lands nothing.
 func TestOnePollFansEveryPageOut(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
@@ -106,8 +106,8 @@ func TestOnePollFansEveryPageOut(t *testing.T) {
 	if rows := f.landed(t); len(rows) != 0 {
 		t.Errorf("a poll with a failed page landed %v", rows)
 	}
-	if inbox, _ := f.gw.ListUnmatchedRecords(f.ctx, "meetings-cloud", scope.Set{All: true}); len(inbox) != 0 {
-		t.Errorf("a poll with a failed page left unmatched records %+v", inbox)
+	if unmatched, _ := f.gw.ListUnmatchedRecords(f.ctx, "meetings-cloud", scope.Set{All: true}); len(unmatched) != 0 {
+		t.Errorf("a poll with a failed page left unmatched records %+v", unmatched)
 	}
 
 	c.failOn.Store(0)
@@ -132,8 +132,8 @@ func TestOnePollFansEveryPageOut(t *testing.T) {
 			t.Errorf("landed rows lack %q:\n%s", want, rows)
 		}
 	}
-	inbox, err := f.gw.ListUnmatchedRecords(f.ctx, "meetings-cloud", scope.Set{All: true})
-	if err != nil || len(inbox) != 1 || inbox[0].Value != "zr-huddle-north" {
-		t.Errorf("unmatched = %+v (%v), want the page-3 room zr-huddle-north", inbox, err)
+	unmatched, err := f.gw.ListUnmatchedRecords(f.ctx, "meetings-cloud", scope.Set{All: true})
+	if err != nil || len(unmatched) != 1 || unmatched[0].Value != "zr-huddle-north" {
+		t.Errorf("unmatched = %+v (%v), want the page-3 room zr-huddle-north", unmatched, err)
 	}
 }

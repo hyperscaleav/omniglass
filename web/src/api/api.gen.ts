@@ -200,6 +200,8 @@ export type AcceptedStruct = {
   logs: number;
   metrics: number;
   properties: number;
+  /** Records with at least one accepted value. The values are in the counts above. Accepted means taken in, not matched to a relationship */
+  records: number;
 };
 
 /**
@@ -727,14 +729,14 @@ export type AlarmBody = {
   /** Who acknowledged it, by name; empty while unacknowledged, or once that user has been purged (the audit log keeps the name) */
   acknowledged_by?: string;
   active: boolean;
+  /** Whether an upstream's outage explains this alarm (a component it depends on, by power, host, path or signal, directly or further up, is in outage): it is caused by root_alarm, grouped under it, and its notifications are written suppressed as caused by an upstream outage while it is one (its clear too, unless its raise was told). False for a root */
+  caused?: boolean;
   /** Null while the alarm is active */
   cleared_at?: string;
   /** The component the alarm is on, by name; empty for a system's alarm */
   component: string;
   /** The component's uuid, the stable form of component; empty for a system's alarm */
   component_id: string;
-  /** Whether an upstream's outage explains this alarm (a component it depends on, by power, host, path or signal, directly or further up, is in outage): it is a consequence of root_alarm, grouped under it, and its notifications are written suppressed as a consequence of an upstream outage while it is one (its clear too, unless its raise was told). False for a root */
-  consequential?: boolean;
   /** What the alarm is about: one open alarm per (component, dedup_key) */
   dedup_key: string;
   id: string;
@@ -751,7 +753,7 @@ export type AlarmBody = {
   message: string;
   /** What the alarm is on: a component, or a system for a system event rule's evaluation over its slots together (#3200) */
   owner_kind: AlarmBodyOwnerKind;
-  /** When this alarm stopped being a consequence and became a root of its own: its root cleared and it was still failing once its rule's fire sustain had run since. root_alarm still names the outage that once explained it. Absent otherwise */
+  /** When this alarm stopped being a caused alarm and became a root of its own: its root cleared and it was still failing once its rule's fire sustain had run since. root_alarm still names the outage that once explained it. Absent otherwise */
   promoted_at?: string;
   raised_at: string;
   /** The rule that raised the alarm, by name: an event rule on a component's alarm, a system event rule on a system's; absent when an operator raised it */
@@ -760,7 +762,7 @@ export type AlarmBody = {
   raised_by_rule_id?: string;
   /** The catalog the raising rule is in: component_event_rule (on a component's alarm) or system_event_rule (on a system's); absent when an operator raised it */
   raised_by_rule_kind?: AlarmBodyRaisedByRuleKind;
-  /** The root alarm this one is (or, once promoted, was) a consequence of: the nearest upstream in outage, a chain of outages naming one root. Absent for a root, and when the root's component is outside the caller's component:read (consequential still says it is one) */
+  /** The root alarm this one is (or, once promoted, was) caused by: the nearest upstream in outage, a chain of outages naming one root. Absent for a root, and when the root's component is outside the caller's component:read (caused still says it is one) */
   root_alarm?: AlarmRootBody;
   /** The severity level the alarm was raised at, by name (see /severity-levels) */
   severity: string;
@@ -851,7 +853,7 @@ export type AlarmTimelineEntryBody = {
   target?: string;
   /** The alarm transition a notification is about: raised or cleared */
   transition?: string;
-  /** The event's type (e.g. rule-fired), the audit action (raise or clear when a person or a rule edit did it, acknowledge, snooze, unsnooze, hold when the instance a rule's alarm is about went missing, or resume when it returned; snooze-end and promote appear only on rows written before the platform's own acts stopped being audited), or a notification's status as it stands (queued, sent, failed, or suppressed when its alarm was snoozed or is a consequence of an upstream outage) */
+  /** The event's type (e.g. rule-fired), the audit action (raise or clear when a person or a rule edit did it, acknowledge, snooze, unsnooze, hold when the instance a rule's alarm is about went missing, or resume when it returned; snooze-end and promote appear only on rows written before the platform's own acts stopped being audited), or a notification's status as it stands (queued, sent, failed, or suppressed when its alarm was snoozed or is caused by an upstream outage) */
   what: string;
 };
 
@@ -2545,6 +2547,29 @@ export type CommandObservation = {
 };
 
 /**
+ * The relationship type it goes through
+ */
+export type CommandViaRelationshipType = typeof CommandViaRelationshipType[keyof typeof CommandViaRelationshipType];
+
+
+export const CommandViaRelationshipType = {
+  management: 'management',
+} as const;
+
+export type CommandVia = {
+  /** The component that sends it, by name; absent once that component is deleted */
+  component?: string;
+  /** The sending component's uuid */
+  component_id?: string;
+  /** True when the sending component is outside your component:read: its name, the endpoint, outpost and driver that carry the command, and its answer are left out */
+  hidden?: boolean;
+  /** The relationship's uuid */
+  relationship_id?: string;
+  /** The relationship type it goes through */
+  relationship_type: CommandViaRelationshipType;
+};
+
+/**
  * One instruction sent to a component, typed by a command type, and its outcome.
  */
 export type CommandBody = {
@@ -2618,6 +2643,8 @@ export type CommandBody = {
   target?: string;
   /** The lane of the value it sets; absent for a fire-and-forget command */
   target_kind?: CommandBodyTargetKind;
+  /** The component that sends it and the relationship it goes through, for a command sent by a component that manages this one; absent for the component's own command */
+  via?: CommandVia;
 };
 
 /**
@@ -4347,7 +4374,7 @@ export type CreatePropertyInputBody = {
 };
 
 /**
- * What kind of thing the downstream is: an observation points to a system or a component
+ * What kind of thing the downstream is: a system or a component for an observation, a component for a management relationship
  */
 export type CreateRelationshipInputBodyDownstreamKind = typeof CreateRelationshipInputBodyDownstreamKind[keyof typeof CreateRelationshipInputBodyDownstreamKind];
 
@@ -4372,30 +4399,30 @@ export type CreateRelationshipInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * Name, uuid or dotted address of the downstream: for an observation, the system or component the record describes
+     * Name, uuid or dotted address of the downstream: the system or component the record describes, or the component managed
      * @minLength 1
      */
   downstream: string;
-  /** What kind of thing the downstream is: an observation points to a system or a component */
+  /** What kind of thing the downstream is: a system or a component for an observation, a component for a management relationship */
   downstream_kind: CreateRelationshipInputBodyDownstreamKind;
-  /** For an observation, the record's key: a registered property type naming what kind of id the value is */
+  /** The record's key: a registered property type naming what kind of id the value is */
   key?: string;
   /**
-     * The relationship type; observation is the one that can be made today
+     * The relationship type: observation (a service reports on a system) or management (a component sends another its commands)
      * @minLength 1
      */
   type: string;
   /**
-     * Name, uuid or dotted address of the upstream: for an observation, the service component that reports the record
+     * Name, uuid or dotted address of the upstream: the service component that reports the record, or the component that manages
      * @minLength 1
      */
   upstream: string;
-  /** The row of the upstream it is on: for an observation, the record, which is its value (the default when omitted) */
+  /** The row of the upstream it is on: a record is its value (the default when omitted); for a management relationship on a port, the port, sent without key and value */
   upstream_instance?: string;
   /** What kind of thing the upstream is; component when omitted */
   upstream_kind?: CreateRelationshipInputBodyUpstreamKind;
   /**
-     * For an observation, the record's value: the service's own id for what it describes, 1 to 256 characters
+     * The record's value: the service's own id for the system or component, 1 to 256 characters
      * @maxLength 256
      */
   value?: string;
@@ -6084,7 +6111,7 @@ export type FleetDotBody = {
 };
 
 /**
- * Why the health is what it is: impacted when every alarm holding the owner at its health is a consequence of a root outside it (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102)
+ * Why the health is what it is: impacted when every alarm holding the owner at its health is caused by a root outside it (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102)
  */
 export type FleetHealthOutputBodyCause = typeof FleetHealthOutputBodyCause[keyof typeof FleetHealthOutputBodyCause];
 
@@ -6101,18 +6128,18 @@ export type HealthAlarmBody = {
   acknowledged_at?: string;
   /** Who acknowledged it, by name; empty while unacknowledged, or once that user has been purged (the audit log keeps the name) */
   acknowledged_by?: string;
+  /** Whether an upstream's outage explains this alarm: it is caused by root_alarm. False for a root */
+  caused?: boolean;
   /** The component the alarm is on, by name; empty when it is on a child system */
   component: string;
   /** The component's uuid; empty when the alarm is on a child system */
   component_id: string;
-  /** Whether an upstream's outage explains this alarm: it is a consequence of root_alarm. False for a root */
-  consequential?: boolean;
   id: string;
   /** What a rule's alarm is about within its component: the instance of the sample its rule judged, such as the endpoint a reachability alarm names. Two alarms of one rule on one component differ only here. Absent for a hand-raised alarm and for a rule that judges one series per component */
   instance?: string;
   message: string;
   raised_at: string;
-  /** The root alarm this one is a consequence of; absent for a root, and when the root's component is outside the caller's component:read */
+  /** The root alarm this one is caused by; absent for a root, and when the root's component is outside the caller's component:read */
   root_alarm?: AlarmRootBody;
   severity: string;
   /** Who snoozed the alarm, by name; empty while it is not snoozed, or once that user has been purged (the audit log keeps the name) */
@@ -6209,7 +6236,7 @@ export type HealthSystemBody = {
 };
 
 /**
- * Why the health was what it was from this transition: impacted when every alarm pulling the owner down was a consequence of an upstream outage, own otherwise. Absent on a healthy transition and on one recorded before causes were
+ * Why the health was what it was from this transition: impacted when every alarm pulling the owner down was caused by an upstream outage, own otherwise. Absent on a healthy transition and on one recorded before causes were
  */
 export type HealthTransitionBodyCause = typeof HealthTransitionBodyCause[keyof typeof HealthTransitionBodyCause];
 
@@ -6220,7 +6247,7 @@ export const HealthTransitionBodyCause = {
 } as const;
 
 export type HealthTransitionBody = {
-  /** Why the health was what it was from this transition: impacted when every alarm pulling the owner down was a consequence of an upstream outage, own otherwise. Absent on a healthy transition and on one recorded before causes were */
+  /** Why the health was what it was from this transition: impacted when every alarm pulling the owner down was caused by an upstream outage, own otherwise. Absent on a healthy transition and on one recorded before causes were */
   cause?: HealthTransitionBodyCause;
   /** healthy, degraded, or outage; a transition recorded by an older release may also read incomplete, a slot short of parts never put in, which is now the system-incomplete rule's alarm */
   health: string;
@@ -6239,7 +6266,7 @@ export type FleetHealthOutputBody = {
   alarms?: AlarmBody[] | null;
   /** The health in force when the range opened: the last recorded transition before its start, whether the caller bounded the start (an explicit since, or the one derived from until) or the default window opened it. Absent when nothing was recorded before it. A timeline draws the stretch before the first transition from it, and uptime counts that stretch as it */
   carried_in?: string;
-  /** Why the health is what it is: impacted when every alarm holding the owner at its health is a consequence of a root outside it (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102) */
+  /** Why the health is what it is: impacted when every alarm holding the owner at its health is caused by a root outside it (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102) */
   cause?: FleetHealthOutputBodyCause;
   /** When this owner's health was first recorded; absent if never. How long it has been watched, whatever the range */
   first_recorded_at?: string;
@@ -6738,7 +6765,7 @@ export type RelationshipBody = {
   by: RelationshipBodyBy;
   /** When the relationship was made */
   created_at: string;
-  /** Name of the downstream end, the thing the relationship points to (for an observation, the system or component observed) */
+  /** Name of the downstream end, the thing the relationship points to: the system or component observed, or the component managed */
   downstream: string;
   /** The downstream's uuid, the address to navigate by */
   downstream_id: string;
@@ -6754,17 +6781,17 @@ export type RelationshipBody = {
   ended_at?: string;
   /** The relationship's uuid, its address: a relationship has no name */
   id: string;
-  /** For an observation, the record's key: a registered property type naming what kind of id the value is (e.g. ucc-room-id) */
+  /** The record's key: a registered property type naming what kind of id the value is (e.g. ucc-room-id); absent for a management relationship on a port */
   key?: string;
   /** For an observation, when the service last reported the record; absent until it has */
   last_reported_at?: string;
   /** The relationship type, such as observation (GET /relationship-types lists them) */
   type: string;
-  /** Name of the upstream end, the thing the relationship starts from (for an observation, the service that observes) */
+  /** Name of the upstream end, the thing the relationship starts from: the service that observes, or the component that manages */
   upstream: string;
   /** The upstream's uuid, the address to navigate by */
   upstream_id: string;
-  /** The row of the upstream the relationship is on: for an observation, the record, named by its value */
+  /** The row of the upstream the relationship is on: a record, named by its value, or for a management relationship a port */
   upstream_instance: string;
   /** What kind of thing the upstream is */
   upstream_kind: RelationshipBodyUpstreamKind;
@@ -6772,7 +6799,7 @@ export type RelationshipBody = {
   upstream_label?: string;
   /** How the type reads from the upstream end, such as observes */
   upstream_verb: string;
-  /** For an observation, the record's value: the service's own id for what it observes */
+  /** The record's value: the service's own id for what it observes or manages; absent for a management relationship on a port */
   value?: string;
 };
 
@@ -6926,7 +6953,7 @@ export const NotificationBodyChannel = {
 } as const;
 
 /**
- * queued: on its way (its next attempt at next_attempt_at); sent: the receiver answered 2xx; failed: its last attempt failed, or it was refused before one; suppressed: written but never sent, because its alarm was snoozed or is a consequence of an upstream outage (the reason in last_error, and the root in root_alarm)
+ * queued: on its way (its next attempt at next_attempt_at); sent: the receiver answered 2xx; failed: its last attempt failed, or it was refused before one; suppressed: written but never sent, because its alarm was snoozed or is caused by an upstream outage (the reason in last_error, and the root in root_alarm)
  */
 export type NotificationBodyStatus = typeof NotificationBodyStatus[keyof typeof NotificationBodyStatus];
 
@@ -6985,10 +7012,10 @@ export type NotificationBody = {
   recipient?: string;
   /** True when the row is addressed to a person whose name the caller may not see */
   recipient_withheld?: boolean;
-  /** On a row suppressed because its alarm is a consequence of an upstream's outage: the root alarm that notifies for it. Absent when the caller's component:read does not admit the root's component (last_error still says it is a consequence) */
+  /** On a row suppressed because its alarm is caused by an upstream's outage: the root alarm that notifies for it. Absent when the caller's component:read does not admit the root's component (last_error still says it is a caused alarm) */
   root_alarm?: AlarmRootBody;
   sent_at?: string;
-  /** queued: on its way (its next attempt at next_attempt_at); sent: the receiver answered 2xx; failed: its last attempt failed, or it was refused before one; suppressed: written but never sent, because its alarm was snoozed or is a consequence of an upstream outage (the reason in last_error, and the root in root_alarm) */
+  /** queued: on its way (its next attempt at next_attempt_at); sent: the receiver answered 2xx; failed: its last attempt failed, or it was refused before one; suppressed: written but never sent, because its alarm was snoozed or is caused by an upstream outage (the reason in last_error, and the root in root_alarm) */
   status: NotificationBodyStatus;
   /** The rendered subject */
   subject: string;
@@ -7690,7 +7717,7 @@ export type RelationshipBehaviorBody = {
   /** The behavior, such as explains or routes_values */
   name: string;
   /**
-     * For explains: where a downstream alarm is a consequence of an upstream one
+     * For explains: where a downstream alarm is caused by an upstream one
      * @nullable
      */
   scopes?: string[] | null;
@@ -8190,7 +8217,7 @@ export type SystemEventRuleBody = {
   /** The rule's global switch: off, it evaluates nowhere, whatever its bindings say */
   enabled: boolean;
   /**
-     * The rules whose alarms this rule's alarm explains on a slot and member both name: a routing mismatch explains the no-picture it causes, so the no-picture alarm is its consequence, its notifications suppressed while it is one
+     * The rules whose alarms this rule's alarm explains on a slot and member both name: a routing mismatch explains the no-picture it causes, so the no-picture alarm is caused by it, and its notifications are suppressed while it is
      * @nullable
      */
   explains: string[] | null;
@@ -8948,22 +8975,14 @@ export type OutpostLogsOutputBody = {
   outpost: string;
 };
 
-/**
- * The owner arc: a component, or a system (telemetry about the system as a whole, such as a cloud service's account of the room it serves). A system batch carries no log lines, since a log line is component-owned
- */
-export type OwnerStructKind = typeof OwnerStructKind[keyof typeof OwnerStructKind];
-
-
-export const OwnerStructKind = {
-  component: 'component',
-  system: 'system',
-} as const;
-
 export type OwnerStruct = {
-  /** The owner arc: a component, or a system (telemetry about the system as a whole, such as a cloud service's account of the room it serves). A system batch carries no log lines, since a log line is component-owned */
-  kind: OwnerStructKind;
   /**
-     * The owning entity, by name or id
+     * What owns the batch: component, the only kind there is. A system is refused: send what a service knows about a system as one of the service's records
+     * @minLength 1
+     */
+  kind: string;
+  /**
+     * The owning component, by name or id
      * @minLength 1
      */
   ref: string;
@@ -10029,6 +10048,41 @@ export type PushProperty = {
   value: unknown;
 };
 
+export type PushRecordKey = {
+  /**
+     * The property type that names the record, such as a booking service's ID for the place it books
+     * @minLength 1
+     * @maxLength 256
+     */
+  key: string;
+  /**
+     * The record's own ID at the service
+     * @minLength 1
+     * @maxLength 256
+     */
+  value: string;
+};
+
+export type PushRecord = {
+  /**
+     * Occurrences the record carries
+     * @nullable
+     */
+  events?: PushEvent[] | null;
+  /**
+     * Numeric observations the record carries
+     * @nullable
+     */
+  metrics?: PushMetric[] | null;
+  /**
+     * Categorical observations the record carries
+     * @nullable
+     */
+  properties?: PushProperty[] | null;
+  /** Which record this is. The service's observation relationship for this key and value says which system or component the values land on. The sender cannot choose one */
+  record_key: PushRecordKey;
+};
+
 export type PushInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -10038,7 +10092,7 @@ export type PushInputBody = {
      */
   events?: PushEvent[] | null;
   /**
-     * Raw untyped log lines. No catalog gate. Component owners only: a system batch carrying one is refused with a 422
+     * Raw untyped log lines. No catalog gate
      * @nullable
      */
   logs?: PushLog[] | null;
@@ -10047,13 +10101,18 @@ export type PushInputBody = {
      * @nullable
      */
   metrics?: PushMetric[] | null;
-  /** The entity every row in the batch lands under */
+  /** The component that sent the batch. Its own values and log lines land on it, and its records on what it observes */
   owner: OwnerStruct;
   /**
      * Categorical observations, validated against property_type and each type's validation schema
      * @nullable
      */
   properties?: PushProperty[] | null;
+  /**
+     * What a service says about the systems and components it observes, one record each. Only a component whose product is a service may send them. A record that matches no observation relationship lands nowhere and waits in the service's unmatched records
+     * @nullable
+     */
+  records?: PushRecord[] | null;
   /** Who observed this batch, recorded as the source on every row: an endpoint of the owner by name (an endpoint is named by its transport), or the sender's own name (a cloud service). A source naming a transport the owner has no endpoint of refuses the batch with a 422 */
   source?: string;
   /** Batch timestamp; a per-item timestamp overrides it */
@@ -10064,6 +10123,8 @@ export type PushRejection = {
   name: string;
   namespace?: string;
   reason: string;
+  /** The record the value was in, as it was sent; absent for the component's own value */
+  record_key?: PushRecordKey;
 };
 
 export type PushOutputBody = {
@@ -13108,6 +13169,11 @@ export type ListComponentPropertySeriesParams = {
   resolution?: number;
   /** The instance a bucketed read aggregates. Unset, the one instance with measured samples in the window; when more than one has them the read is refused with a 422 listing them. On a raw read it names only the instance whose carried_in value is returned, the one with a measured row in the window else the one holding a value from before it */
   instance?: string;
+};
+
+export type ListComponentRelationshipsParams = {
+  /** Only relationships of this type, such as observation; the hidden counts then count only these */
+  type?: string;
 };
 
 export type ListDependencyProposalsParams = {
@@ -17905,7 +17971,7 @@ export const getIssueComponentCommandUrl = (name: string,
 }
 
 /**
- * Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403.
+ * Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer), which needs command:issue on that component too (else a 403). A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component.
  * @summary Issue a command to a component
  */
 export const issueComponentCommand = async (name: string,
@@ -19122,21 +19188,30 @@ export type listComponentRelationshipsResponseError = (listComponentRelationship
 
 export type listComponentRelationshipsResponse = (listComponentRelationshipsResponseSuccess | listComponentRelationshipsResponseError)
 
-export const getListComponentRelationshipsUrl = (name: string,) => {
+export const getListComponentRelationshipsUrl = (name: string,
+    params?: ListComponentRelationshipsParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/components/${name}/relationships`
+  return stringifiedParams.length > 0 ? `/components/${name}/relationships?${stringifiedParams}` : `/components/${name}/relationships`
 }
 
 /**
  * This component's live relationships at either end: the records it reports about other systems and components when it is a service, and the services that observe it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted, never named: in hidden_downstreams when this component is its upstream, in hidden_upstreams when it is its downstream. Gated by component:read; a component outside it is a non-disclosing 404.
  * @summary List a component's relationships
  */
-export const listComponentRelationships = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentRelationshipsResponse> => {
+export const listComponentRelationships = async (name: string,
+    params?: ListComponentRelationshipsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentRelationshipsResponse> => {
 
-  return ogFetch<listComponentRelationshipsResponse>(getListComponentRelationshipsUrl(name),
+  return ogFetch<listComponentRelationshipsResponse>(getListComponentRelationshipsUrl(name,params),
   {
     ...options,
     method: 'GET'
@@ -24410,7 +24485,7 @@ export const getRetryNotificationUrl = (id: string,) => {
 }
 
 /**
- * Re-queues a failed notification for a fresh run of attempts, sending the same rendered message with the same Idempotency-Key. One that is queued, sent or suppressed (its alarm was snoozed, or is a consequence of an upstream outage), or one that failed before any attempt (its rule's when did not run, or its type did not render, so it holds no message), is a 409. Audited as retry. Gated by notification:retry, whose scope resolves on the component tier; a component outside the caller's component read scope is a non-disclosing 404, one it reads but may not retry on a 403.
+ * Re-queues a failed notification for a fresh run of attempts, sending the same rendered message with the same Idempotency-Key. One that is queued, sent or suppressed (its alarm was snoozed, or is caused by an upstream outage), or one that failed before any attempt (its rule's when did not run, or its type did not render, so it holds no message), is a 409. Audited as retry. Gated by notification:retry, whose scope resolves on the component tier; a component outside the caller's component read scope is a non-disclosing 404, one it reads but may not retry on a 403.
  * @summary Retry a failed notification
  */
 export const retryNotification = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<retryNotificationResponse> => {
@@ -26458,7 +26533,7 @@ export const getCreateRelationshipUrl = () => {
 }
 
 /**
- * Makes one relationship. Today that is an observation: a service component (such as a UCC platform) observes a system or another component on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on that system or component. One record has one subject: a record that already has a live observation relationship on this service is a 409. A service does not observe itself (422): its own values already land on it. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system, component:update for a component) and on the upstream service (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. Making one takes its record off the service's unmatched records.
+ * Makes one relationship. An observation: a service component (such as a UCC platform) observes a system or another component on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on that system or component. A service does not observe itself (422): its own values already land on it. A management relationship: a component manages another on one record it lists, or on one of its ports (upstream_instance alone), so the managed component's commands can be sent through it. One record has one subject per type: a record or port that already has a live relationship of the type on this upstream is a 409. A management relationship to a system is a 422, since a system takes no command, and one that would close a loop of managers is a 409. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system, component:update for a component) and on the upstream (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new observation takes its record off the service's unmatched records.
  * @summary Make a relationship
  */
 export const createRelationship = async (createRelationshipInputBody: NonReadonly<CreateRelationshipInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createRelationshipResponse> => {
@@ -26500,7 +26575,7 @@ export const getDeleteRelationshipUrl = (id: string,) => {
 }
 
 /**
- * Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended observation lands no more of its record's values). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs update on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409. Soft delete: the row is kept, marked removed, so its history stays readable.
+ * Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended observation lands no more of its record's values, and no command goes through an ended management relationship). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs update on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409. Soft delete: the row is kept, marked removed, so its history stays readable.
  * @summary End a relationship
  */
 export const deleteRelationship = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteRelationshipResponse> => {
@@ -26544,7 +26619,7 @@ export const getPurgeRelationshipUrl = (id: string,) => {
 }
 
 /**
- * Removes an ended relationship and its whole history, for one that was never true (made by mistake). An audit row records who purged it. A live relationship is a 409: end it with DELETE first. Gated by component:update or system:update, with the same checks on both ends as ending it. Purge: the soft-deleted resource is removed permanently and cannot be undeleted.
+ * Removes an ended relationship and its whole history, for one that was never true (made by mistake). An audit row records who purged it. A live relationship is a 409: end it with DELETE first. One that a command not settled yet was sent through is a 409 naming the command. Gated by component:update or system:update, with the same checks on both ends as ending it. Purge: the soft-deleted resource is removed permanently and cannot be undeleted.
  * @summary Purge an ended relationship
  */
 export const purgeRelationship = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<purgeRelationshipResponse> => {
@@ -32240,8 +32315,8 @@ export const getPushTelemetryUrl = () => {
 }
 
 /**
- * Accepts per-lane observations (metrics, properties, events) and raw log lines for one owner and publishes them onto the ingest lane. Each lane validates against its own catalog: an unregistered name is rejected and reported in the response rather than silently dropped, and a property or event payload violating its type's schema refuses the batch with a 422. Every key has one writer class, and a push writes only a collected key: a built-in key an outpost writes (a reachability or rung, a probe metric or timing, a held session's state, collection-failed, an endpoint's collection telemetry) is an outpost's own observation and a platform key (health, the webhook receiver's counts) is the platform's, each rejected by name on every lane; a key a calc rule outputs is rejected naming the rule. The owner is a component or a system; a system batch carries no log lines (a log line is component-owned), refused with a 422. The batch's source is its observer: a source naming a transport claims one of the owner's endpoints, so one naming no endpoint on the owner refuses the batch with a 422 naming it and listing the owner's endpoints (a system has none), while a sender's own name or no source lands. An observation's instance names which value of the key it is (a port, an outlet), or none for the owner's own value; one naming a transport is read as that endpoint's, so it too must name an endpoint of the owner. Gated by telemetry:push, whose scope must cover the declared owner on its own tier (one check per batch): the push scope alone is enough to see the owner (no component:read or system:read is needed), an owner outside both the push scope and the caller's read of that kind is a non-disclosing 404, and one the caller can read but may not push to is a 403.
- * @summary Push telemetry for an owner
+ * Accepts per-lane observations (metrics, properties, events) and raw log lines for one component and publishes them onto the ingest lane. Each lane validates against its own catalog: an unregistered name is rejected and reported in the response rather than silently dropped, and a property or event payload violating its type's schema refuses the batch with a 422. Every key has one writer class, and a push writes only a collected key: a built-in key an outpost writes (a reachability or rung, a probe metric or timing, a held session's state, collection-failed, an endpoint's collection telemetry) is an outpost's own observation and a platform key (health, the webhook receiver's counts) is the platform's, each rejected by name on every lane; a key a calc rule outputs is rejected naming the rule. The owner is the component that sends the batch. A system as the owner is refused with a 422: what a service knows about a system goes in its records. Each record names itself with a record_key, and the service's observation relationship for that key and value says where its values land. A record no relationship matches lands nowhere and waits in the service's unmatched records, and the sender never chooses where a record goes. Only a component whose product is a service may send records. The batch's source is its observer: a source naming a transport claims one of the owner's endpoints, so one naming no endpoint on the owner refuses the batch with a 422 naming it and listing the owner's endpoints, while a sender's own name or no source lands. An observation's instance names which value of the key it is (a port, an outlet), or none for the owner's own value; one naming a transport is read as that endpoint's, so it too must name an endpoint of the owner. Gated by telemetry:push, whose scope must cover the component (one check per batch): the push scope alone is enough to see it (no component:read is needed), a component outside both the push scope and the caller's component:read is a non-disclosing 404, and one the caller can read but may not push to is a 403.
+ * @summary Push telemetry for a component
  */
 export const pushTelemetry = async (pushInputBody: NonReadonly<PushInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<pushTelemetryResponse> => {
 

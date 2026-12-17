@@ -79,8 +79,7 @@ type Command struct {
 const commandIssuedEvent = writerclass.CommandIssued
 
 func (p *PG) IssueCommand(ctx context.Context, actorID, ownerKind, ownerID, commandType, instance string, value, params json.RawMessage) (*Command, error) {
-	col, err := ownerColumn(ownerKind)
-	if err != nil {
+	if _, err := ownerColumn(ownerKind); err != nil {
 		return nil, err
 	}
 	ct, err := p.GetCommandType(ctx, commandType)
@@ -89,17 +88,63 @@ func (p *PG) IssueCommand(ctx context.Context, actorID, ownerKind, ownerID, comm
 	}
 	// The params contract enforces at the door (#595): a violating payload
 	// refuses before the transaction opens, so a refusal projects nothing.
-	// Absent params validate as the empty object, so a schema with required
-	// fields refuses them and one of optional fields accepts them.
-	if len(bytes.TrimSpace(ct.ParamsSchema)) > 0 {
-		checked := params
-		if len(bytes.TrimSpace(checked)) == 0 {
-			checked = json.RawMessage(`{}`)
-		}
-		if err := key.ValidateValue("json", checked, ct.ParamsSchema); err != nil {
-			return nil, fmt.Errorf("%w: %w", ErrCommandParamsInvalid, err)
-		}
+	if err := checkCommandParams(ct, params); err != nil {
+		return nil, err
 	}
+	in, err := newCommandIssue(ct, instance, value, params)
+	if err != nil {
+		return nil, err
+	}
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("storage: begin issue command: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	cmd, err := p.recordIssue(ctx, tx, actorID, ownerKind, ownerID, in)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("storage: commit issue command: %w", err)
+	}
+	return cmd, nil
+}
+
+// checkCommandParams holds params to a command type's params_schema. Absent
+// params validate as the empty object, so a schema with required fields
+// refuses them and one of optional fields accepts them. Pure.
+func checkCommandParams(ct *CommandType, params json.RawMessage) error {
+	if len(bytes.TrimSpace(ct.ParamsSchema)) == 0 {
+		return nil
+	}
+	if len(bytes.TrimSpace(params)) == 0 {
+		params = json.RawMessage(`{}`)
+	}
+	if err := key.ValidateValue("json", params, ct.ParamsSchema); err != nil {
+		return fmt.Errorf("%w: %w", ErrCommandParamsInvalid, err)
+	}
+	return nil
+}
+
+// commandIssue is one invocation, read and checked, ready to record.
+type commandIssue struct {
+	ct       *CommandType
+	instance string
+	// value is the intended value, nil for a command that sets nothing, and
+	// metricValue that value as a number when the target is a metric.
+	value         json.RawMessage
+	metricValue   float64
+	opensIntended bool
+	params        json.RawMessage
+	gate          settleGate
+	// route is the relationship it is sent through, nil for the component's
+	// own command.
+	route *commandRoute
+}
+
+// newCommandIssue reads an invocation's instance and intended value off its
+// type and refuses what does not fit, before anything is written. Pure.
+func newCommandIssue(ct *CommandType, instance string, value, params json.RawMessage) (*commandIssue, error) {
 	// A type that acts on one instance names it in its declared param
 	// (ADR-2877 point 9), so the command, its caused event and its intended
 	// value land at that instance and settle on its observed series. The
@@ -107,8 +152,9 @@ func (p *PG) IssueCommand(ctx context.Context, actorID, ownerKind, ownerID, comm
 	if ct.InstanceParam != "" {
 		if instance != "" {
 			return nil, fmt.Errorf("%w: %s names its instance in its %q param; send it there and leave instance empty (got %q)",
-				ErrCommandInstanceNamedTwice, commandType, ct.InstanceParam, instance)
+				ErrCommandInstanceNamedTwice, ct.Name, ct.InstanceParam, instance)
 		}
+		var err error
 		if instance, err = instanceFromParams(params, ct.InstanceParam); err != nil {
 			return nil, err
 		}
@@ -116,24 +162,30 @@ func (p *PG) IssueCommand(ctx context.Context, actorID, ownerKind, ownerID, comm
 	// The intended value comes from the type's own source where it names one
 	// (#2891): its fixed intended_value, else its value_param, else the body.
 	// A body value beside either is refused, never silently overridden.
-	var gate settleGate
-	if value, gate, err = intendedFor(ct, value, params); err != nil {
+	value, gate, err := intendedFor(ct, value, params)
+	if err != nil {
 		return nil, err
 	}
-	opensIntended := (ct.TargetPropertyType != "" || ct.TargetMetricType != "") && len(value) > 0
+	in := &commandIssue{ct: ct, instance: instance, value: value, params: params, gate: gate,
+		opensIntended: (ct.TargetPropertyType != "" || ct.TargetMetricType != "") && len(value) > 0}
 	// A metric target's intended value parses before anything is written, so a
 	// non-numeric value refuses loudly instead of half-recording the command.
-	var metricValue float64
-	if opensIntended && ct.TargetMetricType != "" {
-		if err := json.Unmarshal(value, &metricValue); err != nil {
+	if in.opensIntended && ct.TargetMetricType != "" {
+		if err := json.Unmarshal(value, &in.metricValue); err != nil {
 			return nil, fmt.Errorf("%w: %q", ErrCommandValueNotNumeric, value)
 		}
 	}
-	tx, err := p.pool.Begin(ctx)
+	return in, nil
+}
+
+// recordIssue records one checked invocation on its owner in the caller's
+// transaction (IssueCommand says what it writes).
+func (p *PG) recordIssue(ctx context.Context, tx pgx.Tx, actorID, ownerKind, ownerID string, in *commandIssue) (*Command, error) {
+	ct, instance, params, commandType := in.ct, in.instance, in.params, in.ct.Name
+	col, err := ownerColumn(ownerKind)
 	if err != nil {
-		return nil, fmt.Errorf("storage: begin issue command: %w", err)
+		return nil, err
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
 
 	// The owner arrives resolved and in scope, so this binds the arc column and
 	// confirms the row is still there (a component deleted between the resolve
@@ -161,7 +213,7 @@ func (p *PG) IssueCommand(ctx context.Context, actorID, ownerKind, ownerID, comm
 	if err := admitWrites(ctx, tx, writeEvent, gatewayWriter(writerclass.Command), []keyedWrite{{key: commandIssuedEvent, instance: instance}}); err != nil {
 		return nil, err
 	}
-	if opensIntended {
+	if in.opensIntended {
 		lane, target := writeProperty, ct.TargetPropertyType
 		if ct.TargetMetricType != "" {
 			lane, target = writeMetric, ct.TargetMetricType
@@ -194,11 +246,13 @@ func (p *PG) IssueCommand(ctx context.Context, actorID, ownerKind, ownerID, comm
 	// The settle gate it was issued with is stamped on it (#2891), so
 	// settlement judges it on that, whatever the type says later.
 	cmdSQL := fmt.Sprintf(`insert into command (owner_kind, %s, command_type_id, instance, params, actor, caused_event_id, status,
-			settle_after_seconds, settle_through)
-		values ($1, $2, (select id from command_type_in_effect() command_type where name = $3), $4, $5, $6, $7, 'issued', $8, $9::jsonb)
+			settle_after_seconds, settle_through, relationship_type, relationship_id, target_kind, target_id, target_instance, via_component_id)
+		values ($1, $2, (select id from command_type_in_effect() command_type where name = $3), $4, $5, $6, $7, 'issued', $8, $9::jsonb,
+			$10, $11::uuid, $12, $13::uuid, $14, $15::uuid)
 		returning id, ts`, col)
+	route := in.route.columns()
 	if err := tx.QueryRow(ctx, cmdSQL, ownerKind, arc, commandType, instance, params, actorID, causedID,
-		gate.After, schemaArg(gate.Through)).Scan(&cmd.ID, &cmd.TS); err != nil {
+		in.gate.After, schemaArg(in.gate.Through), route[0], route[1], route[2], route[3], route[4], route[5]).Scan(&cmd.ID, &cmd.TS); err != nil {
 		return nil, fmt.Errorf("storage: insert command %q: %w", commandType, err)
 	}
 
@@ -206,7 +260,7 @@ func (p *PG) IssueCommand(ctx context.Context, actorID, ownerKind, ownerID, comm
 	// want the device is told to be, which the observed value settles against.
 	// Appended, never upserted, so every command's want is history; the row names
 	// this command (its lineage) and keeps the caused event stamped.
-	if opensIntended {
+	if in.opensIntended {
 		if ct.TargetMetricType != "" {
 			// The metric lane's intended rows are its declared tier (#1275),
 			// on the owner's intended series of the target, started here when
@@ -219,14 +273,14 @@ func (p *PG) IssueCommand(ctx context.Context, actorID, ownerKind, ownerID, comm
 					returning id)
 				insert into metric_declared (series_id, value, event_id, command_id)
 				select id, $5, $6, $7 from series`, col)
-			if _, err := tx.Exec(ctx, metricSQL, ownerKind, arc, ct.TargetMetricType, instance, metricValue, causedID, cmd.ID); err != nil {
+			if _, err := tx.Exec(ctx, metricSQL, ownerKind, arc, ct.TargetMetricType, instance, in.metricValue, causedID, cmd.ID); err != nil {
 				return nil, fmt.Errorf("storage: open intended metric for %q: %w", commandType, err)
 			}
 		} else {
 			propSQL := fmt.Sprintf(`insert into property (owner_kind, %s, property_type_id, instance, provenance, value, source, event_id, command_id)
 				values ($1, $2, (select id from property_type_in_effect() property_type where name = $3), $4, 'intended',
 				        $5::jsonb, 'command', $6, $7)`, col)
-			if _, err := tx.Exec(ctx, propSQL, ownerKind, arc, ct.TargetPropertyType, instance, []byte(value), causedID, cmd.ID); err != nil {
+			if _, err := tx.Exec(ctx, propSQL, ownerKind, arc, ct.TargetPropertyType, instance, []byte(in.value), causedID, cmd.ID); err != nil {
 				return nil, fmt.Errorf("storage: open intended value for %q: %w", commandType, err)
 			}
 		}
@@ -248,13 +302,12 @@ func (p *PG) IssueCommand(ctx context.Context, actorID, ownerKind, ownerID, comm
 		return nil, fmt.Errorf("storage: reload command %d status: %w", cmd.ID, err)
 	}
 
-	if err := writeAuditRes(ctx, tx, actorID, "issue", "command", fmt.Sprintf("%d", cmd.ID), nil, map[string]any{
-		"command_type": commandType, "owner_kind": ownerKind, "owner": ownerID, "instance": instance,
-	}); err != nil {
-		return nil, err
+	audit := map[string]any{"command_type": commandType, "owner_kind": ownerKind, "owner": ownerID, "instance": instance}
+	if r := in.route; r != nil {
+		audit["relationship"], audit["relationship_type"], audit["via"] = r.relationshipID, r.relationshipType, r.viaID
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, fmt.Errorf("storage: commit issue command: %w", err)
+	if err := writeAuditRes(ctx, tx, actorID, "issue", "command", fmt.Sprintf("%d", cmd.ID), nil, audit); err != nil {
+		return nil, err
 	}
 
 	cmd.OwnerKind, cmd.OwnerID, cmd.CommandType, cmd.Instance = ownerKind, ownerID, commandType, instance

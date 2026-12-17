@@ -186,7 +186,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   // view's dot (read once, for the location and the path) stands in until then.
   // The cause beside the badge (#3102): an impacted component names the
   // upstream outage behind it. Read only while something pulls it down.
-  const causeQ = useRead(componentHealthQuery, () => activeAlarms().some((a) => a.consequential) && ([component()?.id ?? id()] as const), { refetchInterval: LEAF_POLL_MS, retry: false });
+  const causeQ = useRead(componentHealthQuery, () => activeAlarms().some((a) => a.caused) && ([component()?.id ?? id()] as const), { refetchInterval: LEAF_POLL_MS, retry: false });
   const componentHealth = createMemo(() => alarmsQ.data?.health ?? (view.data ? dotHealth(view.data, component()?.id ?? "") : null));
   // A key read as a table, or declared with static instances (#2889), is
   // listed by its instances on Telemetry, so What it is leaves it out.
@@ -289,7 +289,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
             <div data-testid="leaf-header" class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-base-300 px-4 py-2 text-sm">
               <Eyebrow label="Component" hint="A piece of a system. Its health is what its own checks and alarms say; the systems it serves read it through the slots it fills." />
               <HealthBadge health={componentHealth() ?? undefined} size="sm" />
-              <Show when={activeAlarms().some((a) => a.consequential)}>
+              <Show when={activeAlarms().some((a) => a.caused)}>
                 <ImpactedBy health={causeQ.data} />
               </Show>
               <Show when={since()}>

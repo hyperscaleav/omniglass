@@ -186,15 +186,15 @@ night and was opened on Monday reads as breaking on Monday.
 Health is severity plus a structured **cause** (#3102,
 [ADR-2895](/developer/architecture/decisions/adr-2895/)).
 Each recorded transition gains `cause` and `root_alarm_id`: `impacted` when everything holding the owner at
-its health is a [consequence of an upstream outage](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms),
+its health is [caused by an upstream outage](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms),
 `own` otherwise, and the root alarm it sits under (its id, the component read through it). A healthy row carries neither. The worst-wins order is
 unchanged: a cause never moves a value, so an outage is an outage whoever caused it.
 
-- **A component** is impacted when every active alarm at the level of its health is a consequence.
-- **A system** is impacted when every open alarm holding it at its health is a consequence of a
+- **A component** is impacted when every active alarm at the level of its health is a caused alarm.
+- **A system** is impacted when every open alarm holding it at its health is caused by a
   root **outside** the system. Outside means not on the system, not on a member of it (in a slot or
   not, so a PDU in the system that fills no slot is inside), not on a system inside it at any depth, and not
-  on a member of one of those. A system alarm is a consequence of an outside root only when every
+  on a member of one of those. A system alarm is caused by an outside root only when every
   component alarm behind it has an outside root; otherwise it names the earliest inside root. So a display
   down because a PDU outside the system went down reads `impacted`, and a second display dead on its own
   beside it makes the system `own`, whichever failed first. The row names the root of the earliest-opened
@@ -231,7 +231,7 @@ health commit together or not at all:
 | the write | why it can move health |
 |---|---|
 | raise or clear an alarm; change a severity level's health effect | a component's or a system's own health can flip, and a member's change marks its systems for the shipped rules |
-| an upstream outage explains an open alarm, or a consequence is promoted | a component's cause, and its owners', can flip |
+| an upstream outage explains an open alarm, or a caused alarm is promoted | a component's cause, and its owners', can flip |
 | assign or unassign a component | a slot reaches or falls below its quorum |
 | declare or withdraw a slot | a system gains or loses a slot it can be short of |
 | change a slot's quorum, or one system's override of it | the same staffing crosses a different line |

@@ -17,6 +17,8 @@ import {
   slotsFor,
   splitInputs,
   stepReady,
+  stepsFor,
+  sendsItsOwnData,
   collectorOf,
   undoCreated,
   type FlowDraft,
@@ -92,6 +94,33 @@ describe("driverChoices", () => {
 
   it("offers everything attachable when the product names no driver and has no kin", () => {
     expect(driverChoices(drivers, [product("lone", "display")], "lone", false).map((c) => c.why)).toEqual(["other", "other", "other", "other"]);
+  });
+});
+
+// A driver with no transport only receives what its service pushes (#3633): the
+// server refuses it an endpoint, so the flow must not offer it one.
+describe("a product that sends its own data", () => {
+  const pushOnly = { ...driver("booking-push"), spec: { version: 1 } } as Driver;
+  const drivers = [driver("edge-snmp"), pushOnly, driver("stub", [], false)];
+  const products = [product("booking", "service", "booking-push"), product("other-service", "service", "edge-snmp"), product("edge-55", "display", "edge-snmp"), product("plain", "service")];
+
+  it("is one whose driver names no transport, and not one whose driver is a stub or is missing", () => {
+    expect(products.map((p) => sendsItsOwnData(drivers, p))).toEqual([true, false, false, false]);
+    expect(sendsItsOwnData(drivers, product("s", "service", "stub"))).toBe(false);
+    expect(sendsItsOwnData(drivers, undefined)).toBe(false);
+  });
+
+  it("is never offered an endpoint's driver, and its own is offered to nobody else", () => {
+    expect(driverChoices(drivers, products, "booking", false)).toEqual([]);
+    expect(driverChoices(drivers, products, "booking", true)).toEqual([]);
+    expect(driverChoices(drivers, products, "plain", true).map((c) => c.driver.name)).toEqual(["edge-snmp"]);
+  });
+
+  it("skips the credentials and the test, and is ready with no driver chosen", () => {
+    expect(stepsFor(true).map((s) => s.key)).toEqual(["product", "where", "endpoint", "done"]);
+    expect(stepsFor(false)).toEqual(STEPS);
+    expect(stepReady("endpoint", { ...emptyDraft(), product: "booking" }, undefined, true)).toBe(true);
+    expect(stepReady("endpoint", { ...emptyDraft(), product: "booking" }, undefined)).toBe(false);
   });
 });
 
@@ -252,6 +281,13 @@ describe("commitFlow", () => {
     const body = vi.mocked(io.createEndpoint).mock.calls[0][0];
     expect(body.outpost).toBeUndefined();
     expect(body.pinned_to_server).toBe(true);
+  });
+
+  it("makes no endpoint when the draft names no driver (#3633)", async () => {
+    const io = fakeIO();
+    expect(await commitFlow({ ...full, driver: "", inputs: {} }, io)).toEqual({ component: "c-1" });
+    expect(io.createEndpoint).not.toHaveBeenCalled();
+    expect(io.log).toContain("assign sys-1/display c-1");
   });
 
   it("takes the component back out when the endpoint is refused, so a failed commit leaves nothing", async () => {

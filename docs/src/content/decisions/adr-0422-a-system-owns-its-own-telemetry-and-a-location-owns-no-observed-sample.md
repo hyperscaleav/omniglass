@@ -14,6 +14,10 @@ refs: [422, 1282, 1297, 752, 456, 430]
      whole, such as a cloud service's account of the room it serves. Events ride the same push: a
      system's caught event lands on its own arc and reads in its events. The ingest stamps the arc
      the binding resolved on every lane, never a hardcoded component.
+     **Amended (#3633):** a push no longer names a system. What a service knows about a system goes in its
+     `records`, and the service's [observation relationship](/concepts/fleet/relationships/) says which
+     system each lands on ([ADR-3624](/developer/architecture/decisions/adr-3624/)). `owner.kind: system`
+     is refused with a 422. The calc rule path is unchanged.
   2. **The push fence joins the system tier.** `telemetry` resolves on the component and system tiers
      (ADR-0752's stated condition, with its test): a system owner is resolved through ADR-0116's split
      with `visible_set(P, telemetry, push)` as the action half and, push being the stronger grant, as
@@ -21,10 +25,12 @@ refs: [422, 1282, 1297, 752, 456, 430]
      the refusal, a non-disclosing 404 outside both or a truthful 403 when readable but not pushable.
      One check per batch. The tiers do not leak: push on a system confers nothing on its members, push
      on a member nothing on its system, and a location-tier grant reaches neither.
+     **Amended (#3633):** push is back on the component tier alone, so a grant of it on a system reaches nothing.
   3. **A system has no endpoints, so its push is owner-level and has no log lines.** An observation's
      instance is the endpoint it came through (ADR-0456), and a system has none, so a system push
      naming an instance is refused whole with a 422 (with no endpoint read). A log line is
      component-owned (#589), so a system batch carrying one is a 422 too, before anything resolves.
+     **Amended (#3633):** moot, since a push has no system owner.
   4. **A system's samples read where its own reads are.** Its effective metrics carry an observed or
      calculated series, its effective properties a calculated one, a series' history reads on
      `/systems/{name}/metrics/{metric}/samples` and `/properties/{property}/samples`, which is where

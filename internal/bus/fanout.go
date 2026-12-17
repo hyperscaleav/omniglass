@@ -1,6 +1,7 @@
 package bus
 
 import (
+	"cmp"
 	"log/slog"
 	"slices"
 	"sync"
@@ -104,7 +105,7 @@ func identityKeys(fanned *ogv1.TelemetryBatch) []storage.IdentityKey {
 // engine's own bounds (driver.ValidIdentity: a key and a value each
 // non-empty, at most 256 bytes, valid UTF-8, free of control characters, a
 // NUL among them, which would fail the batch's one transaction) before it
-// reaches a read or the inbox.
+// reaches a read or the unmatched records.
 func identityKey(id *ogv1.Identity) (storage.IdentityKey, bool) {
 	k := storage.IdentityKey{Key: id.GetKey(), Value: id.GetValue()}
 	if driver.ValidIdentity(driver.Identity{Key: k.Key, Value: k.Value}) != nil {
@@ -113,7 +114,7 @@ func identityKey(id *ogv1.Identity) (storage.IdentityKey, bool) {
 	return k, true
 }
 
-// maxKeysCarried bounds the keys one inbox row remembers.
+// maxKeysCarried bounds the keys one unmatched record remembers.
 const maxKeysCarried = 32
 
 // fanPlan is what the fan-out derives from one batch's identified samples:
@@ -124,6 +125,10 @@ type fanPlan struct {
 	unmatched []storage.UnmatchedRecordWrite
 	invalid   int
 }
+
+// pushedRecordSource names the observer of a record pushed with no source of
+// its own (#3633), so its rows still read <service>/<observer>.
+const pushedRecordSource = "push"
 
 // planFanOut derives the fanned rows (pure). Each sample whose record is
 // placed lands on its owner's arc through the lane's own derivation, with the
@@ -139,7 +144,7 @@ func planFanOut(fanned *ogv1.TelemetryBatch, observedByID, observedByName, endpo
 	owners map[storage.IdentityKey]storage.IdentityOwner, reg collection.Catalog, now time.Time, t *delivery.Tally) fanPlan {
 	w := storage.FanoutWriter(observedByID)
 	p := fanPlan{rows: storage.FannedRows{Writer: w}}
-	source := observedByName + "/" + endpoint
+	source := observedByName + "/" + cmp.Or(endpoint, pushedRecordSource)
 	type heard struct {
 		count       int64
 		first, last time.Time

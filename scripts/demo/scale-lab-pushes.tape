@@ -1,9 +1,9 @@
 # A scale lab pushes on its own: each site's booking service and meeting platform report unasked
 #
-# A corporate lab declares one booking service a site (#1743). Each run mints every pusher its
-# token, the seed grants its service user telemetry:push on its site's systems and nothing
-# else, and the simulator on the site's outpost posts each system's bookings to POST /telemetry:push
-# every 30 seconds. It also declares one meeting platform a site (#1747): a component with a signed
+# A corporate lab declares one booking service a site (#1743, #3633), a component nothing polls. Each
+# run mints it a token, the seed grants its user telemetry:push on that one component and nothing
+# else, and the simulator on the site's outpost posts a record of each system's bookings to
+# POST /telemetry:push every 30 seconds. An observation relationship lands each record on its system. It also declares one meeting platform a site (#1747): a component with a signed
 # webhook endpoint, a signing key minted for the run and never shown, and the site's systems bound
 # as its rooms, which the simulator adds and reports on every 30 seconds. Nobody pushes by hand
 # here, yet lab measure reads the push lane, bookings and webhook posts both, at a loss of 0.
@@ -25,19 +25,19 @@ Enter
 Wait
 Show
 
-Type "# The scenario declares its outside actors like its devices: a booking service and a meeting platform at each of 3 sites"
+Type "# The scenario declares the services that send their own data: a booking service and a meeting platform at each of 3 sites"
 Enter
 Wait
 Type "omniglass lab run --scenario corporate --systems 3 --plan | sed -n '/^PUSHER/,/^$/p'"
 Enter
 Wait
-Type "# Each is a service user that may push to its site's systems and do nothing else"
+Type "# Each booking service may push as its own component and do nothing else"
 Enter
 Wait
 Type `omniglass user list | jq -c '.users[] | select(.machine.name // "" | test("-booking-")) | {service: .machine.name, grants: [.grants[] | {role, scope_kind}]}'`
 Enter
 Wait
-Type "# Nobody pushes by hand: the simulator posts each room's bookings with that user's token"
+Type "# Nobody pushes by hand: the simulator posts a record of each system's bookings with that user's token"
 Enter
 Wait
 

@@ -93,7 +93,8 @@ hold: the probe's downs through the boot land, and the reachability rule fires o
 ends with the endpoint still down
 ([alarms and actions](/concepts/health-and-alarms/alarms-actions/#judged-as-samples-land)).
 
-Only endpoints served by the delivering outpost are sent.
+Only endpoints served by the delivering outpost are sent. A command sent through another component is
+held by the server too, on every outpost ([below](#what-it-holds)).
 
 ## Issuing a command composes the whole model
 
@@ -132,6 +133,62 @@ a 403 ([the three-way split](/concepts/access/identity-access/#the-three-way-sta
 per server and 4 per user; a wait past either is a 429 refused before anything is issued.
 
 Commands are issued by an operator or an agent.
+
+## Sent through another component
+
+A component that cannot take a command itself may have another one that can send it. A UCC platform
+can reboot a codec it lists. A [management relationship](/concepts/fleet/relationships/#management-one-component-sends-anothers-commands)
+says so, and the platform's driver says which of its own commands does the job.
+
+You still ask the codec: the route is the same `POST /components/{name}/commands:issue`. The server
+picks the way:
+
+1. **The codec's own command**, when its driver has one and the endpoint that would carry it last read
+   up.
+2. **The managing component**, when a live management relationship can send this command. With more
+   than one, the oldest that can send it now is used.
+3. **The codec's own command again**, when nothing manages it. It waits in the queue as usual.
+
+The command stays on the codec. Its row, its events, its outcome and the value it sets are all the
+codec's. The read adds `via`, which names the relationship and the component that sends it. A reader
+who may not see that component gets `hidden` and no name.
+
+**It takes permission on both ends.** You need `command:issue` on the codec and on the component that
+sends. Without the second, the answer is a 403. It names the sending component only if you may read
+it.
+
+**It is refused when the sender cannot pass it on** (409, with the reason in plain words):
+
+- the sender has an open alarm that means outage;
+- the endpoint that would send it last read down;
+- the sender has never reported the record, or the record has ended.
+
+Nothing is recorded for a refused command. A record no list names is not refused, since nobody can say
+it is gone.
+
+**It is delivered by one outpost.** The sender's outpost pulls the command, and the codec's own
+outpost never sees it. The pull claims each row before it answers, so two servers never hand the same
+command to two outposts, and a redelivery follows the same rules as any other command. If the
+relationship ends before an outpost takes the command, nobody sends it, and it times out saying so.
+
+### How it settles
+
+A value is **confirmed by reading it back**. A volume set through the platform settles when a later
+reading of the codec's volume agrees. That reading may come from the codec's own polls or from what
+the platform reports about the codec. No other source counts. When the platform's driver says its
+reply carries the answer, the reply settles the command, as it does for any other.
+
+### What it holds
+
+A reboot sent through the platform takes the codec down, and the codec is often read by another
+outpost that knows nothing about it. So the server keeps its own record, `command_hold`: one row for
+the codec, written when the command is first delivered. A redelivery adds no second row. While the row
+is live, a rule on the codec's `endpoint-reachable` does not raise its alarm, whichever outpost reads
+the codec.
+
+The hold ends when the codec is back (an endpoint reads up again and none reads down), or
+`hold_seconds` after the last delivery, whichever is first. A codec that answers and refuses is not
+held, and neither is an out-of-band endpoint.
 
 ## Actuation: the wire to the device
 
@@ -318,12 +375,30 @@ neither reply nor error.
     reply: 'The device&#39;s answer, masked and capped',
     settled_by: 'What decided it: reply, observation or window',
     settled_event_id: 'The event its terminal status wrote',
+    relationship_type: 'The type of the relationship it was sent through; empty for the component&#39;s own command',
+    relationship_id: 'The relationship it was sent through',
+    target_kind: 'What it acts on, a component or a system',
+    target_id: 'Which one it acts on',
+    target_instance: 'The instance it acts on there, when it names one',
+    via_component_id: 'The component that sends it; cleared if that component is deleted',
+  }}
+/>
+
+<SchemaTable
+  table="command_hold"
+  notes={{
+    command_id: 'The command that takes the component down',
+    component_id: 'The component whose reachability alarm waits',
+    downstream_instance: 'One instance of it; empty for the whole component',
+    started_at: 'The first delivery',
+    ended_at: 'When the hold was over; empty while it is live',
   }}
 />
 
 ## Limits today
 
-- **No cross-outpost holds.** A hold set holds only endpoints served by the delivering outpost; an endpoint served by a second outpost is not held there. Tracked in [#1655](https://github.com/hyperscaleav/omniglass/issues/1655).
+- **A command sent through another component holds only the component it is for.** What that component powers, hosts or feeds is not held yet. Tracked in [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
+- **No cross-outpost gates.** A hold set closes the gates of endpoints served by the delivering outpost only. A command sent through another component holds the alarm on every outpost, but a second outpost still polls the component while it is down. Tracked in [#1655](https://github.com/hyperscaleav/omniglass/issues/1655).
 - **Operator and agent issue only.** A rule cannot issue a command as a step in an action rule's flow, and a command cannot run on a schedule. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344) and [#419](https://github.com/hyperscaleav/omniglass/issues/419).
 - **Heartbeat-paced delivery.** An outpost pulls its command queue once a heartbeat, so a settle window shorter than the heartbeat can time a command out before any outpost takes it. Tracked in [#1635](https://github.com/hyperscaleav/omniglass/issues/1635).
 - **Commands are not pruned.** The `command` table is not aged out; a terminal command stays until retention gains a command lane. Tracked in [#1684](https://github.com/hyperscaleav/omniglass/issues/1684).

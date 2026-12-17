@@ -72,7 +72,7 @@ func TestUnmatchedRecords(t *testing.T) {
 	}
 	land("b3", many...)
 	if n := f.count(t, `select count(*) from unmatched_record where observed_by_id = $1`, comp.ID); n != storage.UnmatchedBound {
-		t.Errorf("the inbox holds %d rows for one service, want the bound %d", n, storage.UnmatchedBound)
+		t.Errorf("%d unmatched records for one service, want the bound %d", n, storage.UnmatchedBound)
 	}
 	if n := f.count(t, `select count(*) from unmatched_record where value in ('r-9', 'v-0000')`); n != 0 {
 		t.Errorf("the least recently heard were not evicted (%d left)", n)
@@ -104,10 +104,10 @@ func TestUnmatchedRecords(t *testing.T) {
 	}
 }
 
-// TestTheInboxNamesKeysAcrossARename: an inbox row records the keys its
+// TestUnmatchedRecordsNameKeysAcrossARename: an unmatched record keeps the keys its
 // samples carried by type id, so renaming a key's type lists it under its
 // new name (#1188 makes telemetry types renameable).
-func TestTheInboxNamesKeysAcrossARename(t *testing.T) {
+func TestUnmatchedRecordsNameKeysAcrossARename(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
@@ -136,7 +136,7 @@ func TestTheInboxNamesKeysAcrossARename(t *testing.T) {
 	}
 	got, err := f.gw.ListUnmatchedRecords(f.ctx, "disp-1", all)
 	if err != nil || len(got) != 1 {
-		t.Fatalf("inbox = %+v (%v)", got, err)
+		t.Fatalf("unmatched = %+v (%v)", got, err)
 	}
 	if fmt.Sprint(got[0].Keys) != "[room-feeling uptime]" {
 		t.Errorf("keys carried = %v, want the renamed type under its new name beside uptime", got[0].Keys)

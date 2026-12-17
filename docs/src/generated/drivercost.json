@@ -141,6 +141,7 @@
         "recording-service-api",
         "scheduling-service-api",
         "shinra-capture-api",
+        "support-desk-api",
         "ucc-rooms"
       ],
       "drivers": [
@@ -855,6 +856,16 @@
       "thread_cpu_per_run_ms": 0.3583686765946816,
       "thread_share": 0.08990660250947524,
       "reason": "snmp-generic warm: the loaded line starts 19.2 MiB below the idle outpost, so the first tasks filled heap it already held and no jump shows"
+    },
+    {
+      "driver": "support-desk-api",
+      "kind": "https",
+      "product": "support-desk",
+      "polls": [
+        "30s"
+      ],
+      "measured": false,
+      "reason": "not yet measured"
     },
     {
       "driver": "tessellate-census-feed",

@@ -10,8 +10,8 @@ import (
 // catalog row can only recombine what is built.
 type Behavior struct {
 	Name string `yaml:"name" json:"name"`
-	// Scopes is explains' parameter: where a downstream alarm is a
-	// consequence of an upstream one.
+	// Scopes is explains' parameter: where a downstream alarm is
+	// caused by an upstream one.
 	Scopes []string `yaml:"scopes,omitempty" json:"scopes,omitempty"`
 	// Mode and Triggers are takes_down's: whole or in_band, and on what.
 	Mode     string   `yaml:"mode,omitempty" json:"mode,omitempty"`
