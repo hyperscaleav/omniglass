@@ -33,10 +33,18 @@ type HoldEndpoint struct {
 // outlet its params name, and the relationships and endpoints reachable from
 // the target.
 type HoldInput struct {
-	Target        string
-	Outpost       string
-	Power         bool
-	Outlet        string
+	Target  string
+	Outpost string
+	Power   bool
+	Outlet  string
+	// Lost says the target itself lost its power: it was cycled through what
+	// feeds it. Every endpoint of it is held, out-of-band ones too, and the
+	// in-band ones of everything that runs on it.
+	Lost bool
+	// Drops says a reboot of the target takes the power of what it feeds (a
+	// PoE switch): every endpoint of each component it feeds is held, and the
+	// in-band ones of what runs on those.
+	Drops         bool
 	Relationships []HoldRelationship
 	Endpoints     []HoldEndpoint
 }
@@ -74,7 +82,8 @@ func ResolveHoldSet(in HoldInput) []string {
 	inBand := map[string]bool{} // in-band endpoints held
 	visited := map[string]bool{in.Target: true}
 	var queue []string
-	if in.Power {
+	switch {
+	case in.Power:
 		// The PDU keeps running: visited, never held.
 		for _, r := range in.Relationships {
 			if r.Type == relationship.TypePower && r.Upstream == in.Target && in.Outlet != "" && r.UpstreamInstance == in.Outlet && !visited[r.Downstream] {
@@ -83,9 +92,22 @@ func ResolveHoldSet(in HoldInput) []string {
 				queue = append(queue, r.Downstream)
 			}
 		}
-	} else {
+	case in.Lost:
+		whole[in.Target] = true
+		queue = append(queue, in.Target)
+	default:
 		inBand[in.Target] = true
 		queue = append(queue, in.Target)
+		if in.Drops {
+			// The target only reboots. What it feeds loses its power.
+			for _, r := range in.Relationships {
+				if r.Type == relationship.TypePower && r.Upstream == in.Target && !visited[r.Downstream] {
+					visited[r.Downstream] = true
+					whole[r.Downstream] = true
+					queue = append(queue, r.Downstream)
+				}
+			}
+		}
 	}
 	for len(queue) > 0 {
 		c := queue[0]

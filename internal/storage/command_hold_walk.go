@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/relationship"
@@ -26,16 +27,25 @@ type holdGraph struct {
 	supplies map[string][]powerFeed // downstream to every live feed it has
 }
 
+// heldComponent is one component a command takes down, and whether it lost
+// its power: its out-of-band endpoints (a BMC) go down with it then too.
+type heldComponent struct {
+	id        string
+	powerLost bool
+}
+
 // holdSet is what goes down with start: start itself, what runs on any
 // component that is down, and what a component that lost its power feeds.
 // powerLost says start itself loses its power (a cycle through the supply
-// that feeds it, or a reboot that drops what it feeds); one whose supply
-// another feed of the same group keeps up is not taken down. Pure.
-func holdSet(start string, powerLost bool, g holdGraph) []string {
+// that feeds it). dropsFeeds says a reboot of start takes the power of what it
+// feeds (a PoE switch) while start itself only reboots. What runs on a
+// component that lost its power lost it too. One whose supply another feed of
+// the same group keeps up is not taken down. Sorted by id. Pure.
+func holdSet(start string, powerLost, dropsFeeds bool, g holdGraph) []heldComponent {
 	kept := map[string]bool{}
-	var held map[string]bool
+	var held, lost map[string]bool
 	for range 8 {
-		held = walkHold(start, powerLost, g, kept)
+		held, lost = walkHold(start, powerLost, dropsFeeds, g, kept)
 		grew := false
 		for x, feeds := range g.supplies {
 			if kept[x] || x == start {
@@ -55,19 +65,20 @@ func holdSet(start string, powerLost bool, g holdGraph) []string {
 			break
 		}
 	}
-	out := make([]string, 0, len(held))
+	out := make([]heldComponent, 0, len(held))
 	for id := range held {
-		out = append(out, id)
+		out = append(out, heldComponent{id: id, powerLost: lost[id]})
 	}
-	slices.Sort(out)
+	slices.SortFunc(out, func(a, b heldComponent) int { return strings.Compare(a.id, b.id) })
 	return out
 }
 
 // walkHold is one pass of holdSet over the components kept up by another
-// supply. A component down with no power loses what it feeds; one down only
-// because what it runs on is down does not.
-func walkHold(start string, powerLost bool, g holdGraph, kept map[string]bool) map[string]bool {
-	lost := map[string]bool{start: powerLost}
+// supply. It returns what is down and which of those lost their power. A
+// component that lost power loses what it feeds, and what runs on it loses
+// power too; one down only because what it runs on rebooted does not.
+func walkHold(start string, powerLost, dropsFeeds bool, g holdGraph, kept map[string]bool) (held, lost map[string]bool) {
+	lost = map[string]bool{start: powerLost}
 	queue := []string{start}
 	for len(queue) > 0 {
 		id := queue[0]
@@ -80,9 +91,9 @@ func walkHold(start string, powerLost bool, g holdGraph, kept map[string]bool) m
 			}
 		}
 		for _, to := range g.host[id] {
-			add(to, false)
+			add(to, lost[id])
 		}
-		if lost[id] {
+		if lost[id] || (id == start && dropsFeeds) {
 			for _, f := range g.power[id] {
 				if !kept[f.down] {
 					add(f.down, true)
@@ -90,11 +101,11 @@ func walkHold(start string, powerLost bool, g holdGraph, kept map[string]bool) m
 			}
 		}
 	}
-	held := make(map[string]bool, len(lost))
+	held = make(map[string]bool, len(lost))
 	for id := range lost {
 		held[id] = true
 	}
-	return held
+	return held, lost
 }
 
 // loadHoldGraph reads the live host and power relationships below the starts,
@@ -192,8 +203,8 @@ func dropWhatTheyFeed(ctx context.Context, q querier, ids []string) (map[string]
 // component the command takes down. It reads the relationships once for all
 // of them, and writes the rows in one statement.
 func holdTargets(ctx context.Context, tx pgx.Tx, ids []int64) error {
-	rows, err := tx.Query(ctx, `select c.id, c.target_id::text, coalesce(c.relationship_type, '') from command c
-		where c.id = any($1::bigint[]) and c.target_kind = 'component' order by c.id`, ids)
+	rows, err := tx.Query(ctx, `select c.id, coalesce(c.target_id, c.component_id)::text, coalesce(c.relationship_type, '') from command c
+		where c.id = any($1::bigint[]) and c.owner_kind = 'component' order by c.id`, ids)
 	if err != nil {
 		return fmt.Errorf("storage: what %d commands act on: %w", len(ids), err)
 	}
@@ -232,13 +243,14 @@ func holdTargets(ctx context.Context, tx pgx.Tx, ids []int64) error {
 	}
 	var holdIDs []int64
 	var holdComponents []string
+	var holdLost []bool
 	for _, c := range cmds {
-		for _, id := range holdSet(c.target, c.rtype == relationship.TypePower || drops[c.target], g) {
-			holdIDs, holdComponents = append(holdIDs, c.id), append(holdComponents, id)
+		for _, h := range holdSet(c.target, c.rtype == relationship.TypePower, c.rtype != relationship.TypePower && drops[c.target], g) {
+			holdIDs, holdComponents, holdLost = append(holdIDs, c.id), append(holdComponents, h.id), append(holdLost, h.powerLost)
 		}
 	}
-	if _, err := tx.Exec(ctx, `insert into command_hold (command_id, component_id) select * from unnest($1::bigint[], $2::uuid[])
-		on conflict on constraint command_hold_key do nothing`, holdIDs, holdComponents); err != nil {
+	if _, err := tx.Exec(ctx, `insert into command_hold (command_id, component_id, power_lost) select * from unnest($1::bigint[], $2::uuid[], $3::bool[])
+		on conflict on constraint command_hold_key do nothing`, holdIDs, holdComponents, holdLost); err != nil {
 		return fmt.Errorf("storage: hold what %d commands take down: %w", len(cmds), err)
 	}
 	return nil

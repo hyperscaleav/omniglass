@@ -362,6 +362,9 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 			}
 			continue
 		}
+		// A reboot of the component itself, not one of its outlets or ports, on
+		// a driver that says it drops what the component feeds (a PoE switch).
+		dropsFeeds := !r.managed && r.outletParam == "" && sp.RebootDropsPower()
 		d := CommandDelivery{
 			ID:          r.id,
 			CommandType: binding.CommandType,
@@ -378,7 +381,11 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 		if r.disruptive && disruptsWith(r.when, r.params) {
 			d.Disruptive, d.QuietSeconds, d.HoldSeconds = true, r.quiet, r.hold
 			asks = append(asks, holdAsk{at: len(out), HoldInput: HoldInput{Target: r.targetID, Outpost: r.outpostID, Power: r.outletParam != "",
-				Outlet: OutletParam(r.params, r.outletParam)}})
+				Outlet: OutletParam(r.params, r.outletParam),
+				// A command through a power relationship cut the target's power.
+				Lost: r.managed && r.managedType == relationship.TypePower,
+				// A reboot of a PoE switch takes the power of what it feeds.
+				Drops: dropsFeeds}})
 		}
 		if driver.IsHTTP(r.transport) {
 			// An http command is its own request (#902): no session to ride,
@@ -402,7 +409,7 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 		out = append(out, d)
 		// A command sent for another component is held by the server's own
 		// record too, since that component is often read by another outpost.
-		delivered = append(delivered, dispatch{id: r.id, endpointID: r.endpointID, holds: r.managed && d.Disruptive, power: r.managed && r.managedType == relationship.TypePower})
+		delivered = append(delivered, dispatch{id: r.id, endpointID: r.endpointID, holds: (r.managed || dropsFeeds) && d.Disruptive, power: r.managed && r.managedType == relationship.TypePower})
 	}
 	if err := p.holdSets(ctx, asks); err != nil {
 		return nil, err
@@ -1159,7 +1166,7 @@ func (p *PG) holdSets(ctx context.Context, asks []holdAsk) error {
 		reach[component][ask] = true
 	}
 	for i, a := range asks {
-		targets[i], outposts[i], power[i] = a.Target, a.Outpost, a.Power
+		targets[i], outposts[i], power[i] = a.Target, a.Outpost, a.Power || a.Drops
 		reached(a.Target, i)
 	}
 	rows, err := p.pool.Query(ctx, holdWalkSQL, targets, power)

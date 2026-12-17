@@ -30,12 +30,15 @@ CREATE INDEX IF NOT EXISTS command_relationship_idx ON public.command (relations
 -- waits while the command takes it down, written when the command is first
 -- delivered. It is the server's own record, so it holds an alarm whichever
 -- outpost reads the component. downstream_instance is null for the whole
--- component. ended_at is set when the hold is over.
+-- component. ended_at is set when the hold is over. power_lost is true when
+-- the component lost its power, not only its link: its out-of-band endpoints
+-- (a BMC) go down with it, so they are held too.
 CREATE TABLE IF NOT EXISTS public.command_hold (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     command_id bigint NOT NULL REFERENCES public.command(id) ON DELETE CASCADE,
     component_id uuid NOT NULL REFERENCES public.component(id) ON DELETE CASCADE,
     downstream_instance text,
+    power_lost boolean DEFAULT false NOT NULL,
     started_at timestamp with time zone DEFAULT now() NOT NULL,
     ended_at timestamp with time zone,
     CONSTRAINT command_hold_key UNIQUE NULLS NOT DISTINCT (command_id, component_id, downstream_instance)

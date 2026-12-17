@@ -82,6 +82,10 @@ before it sends. The server computes the set with one pure function over the liv
   its gate stays open.
 - **A power command** holds every endpoint of each component fed from that outlet, out-of-band ones
   included, and the in-band endpoints of what those host. The PDU's own endpoints stay open.
+- **A power cycle of a component** (asked of the component, sent through what feeds it) holds every
+  endpoint of that component, out-of-band ones included, and the in-band endpoints of what runs on it.
+  A **reboot of a switch** whose driver says it drops the power it feeds also holds every
+  endpoint of what it feeds.
 - **Containment holds nothing**: a child is not held because its parent rebooted, and what is
   connected through the target is held by the `upstream` gate reason, not by the disruption.
 
@@ -190,7 +194,8 @@ the codec.
 The hold ends when the codec is back (an endpoint reads up again and none reads down), or
 `hold_seconds` after the last delivery, whichever is first. It also ends at once when the platform
 answers that it will not do it. When no answer comes back, the hold stays, since the command may have run. A codec that answers and refuses is not
-held, and neither is an out-of-band endpoint.
+held, and neither is an out-of-band endpoint, unless the component lost its power (a
+[power cycle](#power-cycled-through-what-feeds-it)).
 
 ## Power cycled through what feeds it
 
@@ -235,9 +240,17 @@ An outlet or port that the PDU or switch listed and now leaves out is still sent
 
 **What it holds.** While the cycle runs, `command_hold` holds the reachability alarm of the component,
 of everything that runs on it (the host relationships below it), and of everything its loss of power
-takes down (the power relationships below it, and so on down). A component that another supply in the
+takes down (the power relationships below it, and so on down). What runs on a component that lost its
+power lost its own too, so what that powers is held as well. A component that another supply in the
 same quorum group keeps up is not held. The PDU or switch that sends the cycle is not held. The
 holds end as described [above](#what-it-holds).
+
+A component that lost its power is held whole: its out-of-band endpoints (a BMC) go down with it, so
+their alarms wait too, in the server's record and in the gates the outpost closes. What runs on it
+lost its power too: the server's record says so, so what that powers is held, and its out-of-band
+endpoints' alarms wait. A reboot is
+different. It leaves a BMC alone, and holds only what runs on the component. Rebooting a switch whose
+driver says a reboot drops the power it feeds holds what it feeds as well, as having lost power.
 
 ## Actuation: the wire to the device
 
@@ -446,7 +459,7 @@ neither reply nor error.
 
 ## Limits today
 
-- **Only a power cycle holds what loses power with the component.** A reboot sent through a managing component holds the component it is for, and what runs on it, but not what its loss of power takes down, except where its driver says a reboot drops the power it feeds. Tracked in [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
+- **Only a power cycle, or a reboot of a switch whose driver says it drops the power it feeds, holds what loses power.** Any other reboot holds the component it is for and what runs on it, but not what its loss of power takes down. Tracked in [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
 - **A power cycle needs its power relationship made first.** Make it with `POST /relationships` or `omniglass relationship create`. Nothing proposes one yet, and the console has no button to cycle a component's power. The button comes in a later phase of [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
 - **No cross-outpost gates.** A hold set closes the gates of endpoints served by the delivering outpost only. A command sent through another component holds the alarm on every outpost, but a second outpost still polls the component while it is down. Tracked in [#1655](https://github.com/hyperscaleav/omniglass/issues/1655).
 - **Operator and agent issue only.** A rule cannot issue a command as a step in an action rule's flow, and a command cannot run on a schedule. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344) and [#419](https://github.com/hyperscaleav/omniglass/issues/419).

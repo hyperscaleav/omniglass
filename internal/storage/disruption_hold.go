@@ -153,8 +153,8 @@ func portHeld(ctx context.Context, q querier, r EventRule, switchID, port string
 // still running at now: one its own published gate names, or one the server
 // recorded for a command another outpost sent (command_hold, #3633), until the
 // endpoint reads up again after that command ran. A refusal beside either is
-// never held, and an out-of-band endpoint (a BMC) is not taken down, so the
-// recorded hold leaves it alone. One statement reads the gate and the hold.
+// never held. An out-of-band endpoint (a BMC) is not taken down by a reboot, so
+// the recorded hold leaves it alone unless the component lost its power. One statement reads the gate and the hold.
 func endpointHeld(ctx context.Context, q querier, r EventRule, e endpointRef, now time.Time) (bool, error) {
 	var gate string
 	var recorded bool
@@ -192,5 +192,5 @@ var endpointHoldSQL = `select coalesce((select value #>> '{}' from property
 		order by ts desc, id desc limit 1), ''),
 	exists (select 1 from command_hold h join command c on c.id = h.command_id join command_type ct on ct.id = c.command_type_id
 		where h.component_id = $1::uuid and h.ended_at is null and h.downstream_instance is null and ` + holdRunningSQL("$3::timestamptz") + `
-		  and not exists (select 1 from endpoint e where e.component = h.component_id and e.name = $2 and e.out_of_band)
+		  and (h.power_lost or not exists (select 1 from endpoint e where e.component = h.component_id and e.name = $2 and e.out_of_band))
 		  and not ` + backUpSinceSQL("h.component_id", "$2") + `)`
