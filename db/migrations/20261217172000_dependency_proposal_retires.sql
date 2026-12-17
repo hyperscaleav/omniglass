@@ -4,7 +4,31 @@
 -- moved into relationship_proposal by the migration before it, with the same
 -- id, ends and time proposed, and the server no longer reads or writes it.
 -- The inbox reads relationship_proposal.
+--
+-- A server built before the inbox could still write the old table after that
+-- copy: a new proposal, or a decision on one already copied. They are brought
+-- over now, just before the drop. A proposal not here yet is copied as the
+-- first move did. A decision comes over only for a proposal that still waits
+-- here, so one made in the inbox since is never undone.
+DO $$
+BEGIN
+    IF to_regclass('public.dependency_proposal') IS NOT NULL THEN
+        LOCK TABLE public.dependency_proposal IN ACCESS EXCLUSIVE MODE;
+        INSERT INTO public.relationship_proposal (id, relationship_type, upstream_component_id, upstream_instance, downstream_component_id,
+            source, evidence, state, proposed_at, observed_at, decided_at, decided_by)
+        SELECT id, CASE kind WHEN 'path' THEN 'connection' ELSE kind END, upstream_id, coalesce(nullif(outlet, ''), nullif(port, '')), component_id,
+            source, evidence, CASE state WHEN 'open' THEN 'waiting' WHEN 'accepted' THEN 'approved' ELSE 'rejected' END,
+            proposed_at, observed_at, decided_at, decided_by
+        FROM public.dependency_proposal
+        ON CONFLICT DO NOTHING;
+        UPDATE public.relationship_proposal r
+        SET state = CASE p.state WHEN 'accepted' THEN 'approved' ELSE 'rejected' END, decided_at = p.decided_at, decided_by = p.decided_by
+        FROM public.dependency_proposal p
+        WHERE r.id = p.id AND r.state = 'waiting' AND p.state <> 'open';
+    END IF;
+END $$;
 DROP TABLE IF EXISTS public.dependency_proposal;
+ANALYZE public.relationship_proposal;
 
 -- migrate:down
 

@@ -128,6 +128,15 @@ BEGIN
     END IF;
 END $$;
 
+-- The copies filled these tables in bulk. Without statistics, the first
+-- recheck pass over them after an upgrade plans on empty tables.
+ANALYZE public.power_relationship;
+ANALYZE public.connection_relationship;
+ANALYZE public.host_relationship;
+ANALYZE public.signal_relationship;
+ANALYZE public.relationship_proposal;
+ANALYZE public.relationship_history;
+
 -- migrate:down
 
 -- The old tables still hold every row, so the copies go, with their history.

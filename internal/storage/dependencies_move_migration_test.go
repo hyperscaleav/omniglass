@@ -460,49 +460,118 @@ func TestTheOldTableBringsBackEveryDependencyThatFits(t *testing.T) {
 	}
 }
 
-// TestTheOldTableIsNotDroppedWithWhatNobodyMoved: a server built between the
-// move and the drop still wrote the old table. Each thing it could have
-// written since stops the drop and leaves the table, and moving again as the
-// message says takes it.
-func TestTheOldTableIsNotDroppedWithWhatNobodyMoved(t *testing.T) {
+// TestTheOldTableIsDroppedWithWhatNobodyMovedBroughtOver: a server built
+// between the move and the drop still wrote the old table. The drop brings
+// over what it wrote since, by the rules of the first move: a dependency made
+// since, one moved to another port, one removed. Only a dependency that
+// cannot be moved stops it, with what an admin can do about it.
+func TestTheOldTableIsDroppedWithWhatNobodyMovedBroughtOver(t *testing.T) {
 	t.Parallel()
 	o := plantDependencies(t)
 	if err := migrate.Run(o.dsn); err != nil {
 		t.Fatalf("migrate forward: %v", err)
 	}
-	refuses := func(what string) {
-		t.Helper()
-		err := migrate.Run(o.dsn)
-		if err == nil || !strings.Contains(err.Error(), "1 component dependencies were written after they became relationships") {
-			t.Fatalf("%s: migrate = %v, want it refused, naming one dependency", what, err)
-		}
-	}
 	bringBackTheOldTable(t, o)
 
+	// Made since.
 	mustExec(t, o.conn, `insert into component_dependency (component_id, upstream_id, kind, outlet)
 		select d.id, u.id, 'power', '9' from component d, component u where d.name = 'd-60' and u.name = 'up-1'`)
-	refuses("one made since")
-	mustExec(t, o.conn, `delete from component_dependency where outlet = '9'`)
-
+	// Moved to another port since.
 	mustExec(t, o.conn, `update component_dependency set port = 'ge99' from component d where d.id = component_id and d.name = 'd-1' and kind = 'path'`)
-	refuses("one moved to another port since")
-
-	if err := migrate.RollbackBelow(o.dsn, dependenciesMoveVersion); err != nil {
-		t.Fatalf("roll back below the move: %v", err)
-	}
+	// Removed since: its audit row says so.
+	mustExec(t, o.conn, `with gone as (delete from component_dependency d using component c where c.id = d.component_id and c.name = 'd-2' and d.kind = 'path' returning d.id)
+		insert into audit_log (verb, resource, resource_id) select 'delete', 'component_dependency', id::text from gone`)
 	if err := migrate.Run(o.dsn); err != nil {
-		t.Fatalf("migrate again, as the message says: %v", err)
+		t.Fatalf("migrate with late dependencies = %v, want them brought over", err)
+	}
+	if n := o.scalar(t, `select count(*) from power_relationship r join component d on d.id = r.downstream_component_id
+		where d.name = 'd-60' and r.upstream_instance = '9' and r.ended_at is null`); n != 1 {
+		t.Errorf("%d power relationships for the dependency made since, want 1", n)
 	}
 	if n := o.scalar(t, `select count(*) from connection_relationship r join component d on d.id = r.downstream_component_id
 		where d.name = 'd-1' and r.upstream_instance = 'ge99' and r.ended_at is null`); n != 1 {
 		t.Errorf("%d connections of d-1 on ge99, want the one the old table held", n)
 	}
+	if n := o.scalar(t, `select count(*) from connection_relationship r join component d on d.id = r.downstream_component_id
+		where d.name = 'd-2' and r.ended_at is null`); n != 0 {
+		t.Errorf("%d live connections of d-2, want none: its dependency was removed", n)
+	}
+	if n := o.scalar(t, `select count(*) from pg_class where relname = 'component_dependency'`); n != 0 {
+		t.Error("the old table is still there")
+	}
+}
 
+// A dependency that cannot be moved stops the drop, leaves everything as it
+// was, and the message says what an admin can do.
+func TestTheOldTableIsNotDroppedWithADependencyThatCannotMove(t *testing.T) {
+	t.Parallel()
+	o := plantDependencies(t)
+	if err := migrate.Run(o.dsn); err != nil {
+		t.Fatalf("migrate forward: %v", err)
+	}
 	bringBackTheOldTable(t, o)
-	mustExec(t, o.conn, `with gone as (delete from component_dependency d using component c where c.id = d.component_id and c.name = 'd-2' and d.kind = 'path' returning d.id)
-		insert into audit_log (verb, resource, resource_id) select 'delete', 'component_dependency', id::text from gone`)
-	refuses("one removed since")
+	// d-1's connection moved to ge99 since, and a relationship made by hand
+	// already holds that place: two cannot share it.
+	mustExec(t, o.conn, `insert into connection_relationship (upstream_component_id, upstream_instance, downstream_component_id, by)
+		select u.id, 'ge99', d.id, 'hand' from component u, component d where u.name = 'up-3' and d.name = 'd-1'`)
+	mustExec(t, o.conn, `update component_dependency set port = 'ge99' from component d where d.id = component_id and d.name = 'd-1' and kind = 'path'`)
+	err := migrate.Run(o.dsn)
+	if err == nil || !strings.Contains(err.Error(), "1 component dependencies could not be moved") || !strings.Contains(err.Error(), "d-1") ||
+		!strings.Contains(err.Error(), "then run omniglass migrate again") {
+		t.Fatalf("migrate = %v, want it refused: one dependency that cannot move, naming it and what to do", err)
+	}
 	if n := o.scalar(t, `select count(*) from component_dependency`); n == 0 {
 		t.Error("a refused drop left no dependency")
+	}
+	// Doing what it says lets it through.
+	mustExec(t, o.conn, `delete from component_dependency d using component c where c.id = d.component_id and c.name = 'd-1' and d.kind = 'path'`)
+	if err := migrate.Run(o.dsn); err != nil {
+		t.Fatalf("migrate after removing the dependency: %v", err)
+	}
+}
+
+// The proposals decided, or made, by an old server between the copy and the
+// drop come over, and a decision made in the inbox since is kept.
+func TestLateProposalsAndDecisionsComeOverBeforeTheDrop(t *testing.T) {
+	t.Parallel()
+	o := plantDependencies(t)
+	if err := migrate.Run(o.dsn); err != nil {
+		t.Fatalf("migrate forward: %v", err)
+	}
+	if err := migrate.RollbackBelow(o.dsn, dropProposalsVersion); err != nil {
+		t.Fatalf("bring the old proposal table back: %v", err)
+	}
+	// The inbox approved one waiting proposal while the old table still said open.
+	mustExec(t, o.conn, `update relationship_proposal set state = 'approved', decided_at = now() where id = (select id from relationship_proposal where relationship_type = 'connection' and state = 'waiting' order by id limit 1)`)
+	approvedInInbox := o.scalar(t, `select count(*) from relationship_proposal where state = 'approved' and decided_at > now() - interval '1 minute'`)
+	// The old server dismissed the open path proposals and made one more, already decided.
+	mustExec(t, o.conn, `update dependency_proposal set state = 'dismissed', decided_at = now() where state = 'open' and kind = 'path'`)
+	mustExec(t, o.conn, `insert into dependency_proposal (component_id, upstream_id, kind, port, source, state, decided_at)
+		select d.id, u.id, 'path', 'ge60', 'switch-tables', 'dismissed', now() from component d, component u where d.name = 'd-60' and u.name = 'up-3'`)
+	if err := migrate.Run(o.dsn); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	if n := o.scalar(t, `select count(*) from relationship_proposal where relationship_type = 'connection' and state = 'waiting'`); n != 0 {
+		t.Errorf("%d connection proposals still waiting, want none: the old server dismissed them", n)
+	}
+	if n := o.scalar(t, `select count(*) from relationship_proposal where upstream_instance = 'ge60' and state = 'rejected'`); n != 1 {
+		t.Errorf("%d late proposals on ge60 came over rejected, want 1", n)
+	}
+	if n := o.scalar(t, `select count(*) from relationship_proposal where state = 'approved' and decided_at > now() - interval '1 minute'`); n != approvedInInbox {
+		t.Errorf("%d approved now, want the %d the inbox approved kept", n, approvedInInbox)
+	}
+}
+
+// The tables the copies fill are analyzed in the migration, so the first pass
+// over them after an upgrade does not plan on empty statistics.
+func TestTheCopiedTablesAreAnalyzed(t *testing.T) {
+	t.Parallel()
+	o := plantDependencies(t)
+	if err := migrate.Run(o.dsn); err != nil {
+		t.Fatalf("migrate forward: %v", err)
+	}
+	if n := o.scalar(t, `select count(*) from pg_stat_user_tables where relname in ('power_relationship', 'connection_relationship', 'host_relationship', 'signal_relationship', 'relationship_proposal', 'relationship_history')
+		and last_analyze is null`); n != 0 {
+		t.Errorf("%d of the relationship tables were never analyzed", n)
 	}
 }
