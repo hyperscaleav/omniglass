@@ -4,6 +4,7 @@ import { useRead } from "../lib/read";
 import { navItems, filterNav, filterWhen, navAllow, type NavItem } from "../lib/nav";
 import { simulationQuery, sidebarPollMs, simulatorConnected } from "../lib/simulation";
 import { useMe, useLogout, can, myAvatarQuery } from "../lib/auth";
+import { useWaitingCount } from "../lib/approvals";
 import { useShowcase } from "../lib/authStatus";
 import { userName } from "../lib/users";
 import { PanelLeft, LogOut } from "./icons";
@@ -58,6 +59,8 @@ export default function Sidebar(props: { collapsed: boolean; onToggle: () => voi
     refetchInterval: sidebarPollMs,
     retry: false,
   });
+  // The Approvals door shows how many items wait on this reader, none at zero.
+  const waiting = useWaitingCount();
   const items = createMemo(() =>
     filterWhen(filterNav(navItems, navAllow(me.data)), (c) => c === "simulator" && simulatorConnected(me.data, sim.data, showcase())),
   );
@@ -85,7 +88,7 @@ export default function Sidebar(props: { collapsed: boolean; onToggle: () => voi
       <ul class="menu min-h-0 w-full flex-1 flex-nowrap gap-0.5 overflow-y-auto [&_li>*]:rounded-field">
         <For each={items()}>
           {(item) => (
-            <Show when={item.children} fallback={<Leaf item={item} collapsed={props.collapsed} />}>
+            <Show when={item.children} fallback={<Leaf item={item} collapsed={props.collapsed} badge={item.path === "/approvals" ? waiting.data : undefined} />}>
               <Group item={item} rel={rel()} collapsed={props.collapsed} />
             </Show>
           )}
@@ -142,7 +145,7 @@ export default function Sidebar(props: { collapsed: boolean; onToggle: () => voi
   );
 }
 
-function Leaf(props: { item: NavItem; collapsed: boolean }) {
+function Leaf(props: { item: NavItem; collapsed: boolean; badge?: number }) {
   const link = useLinkState(() => withBase(props.item.path!), { end: props.item.path === "/" });
   const Icon = props.item.icon;
   return (
@@ -155,6 +158,9 @@ function Leaf(props: { item: NavItem; collapsed: boolean }) {
         <Icon size={17} />
         <Show when={!props.collapsed}>
           <span class="flex-1 truncate">{props.item.label}</span>
+          <Show when={(props.badge ?? 0) > 0}>
+            <span class="badge badge-sm badge-primary tabular-nums" data-testid="approvals-badge" aria-label={`${props.badge} waiting`}>{props.badge}</span>
+          </Show>
         </Show>
       </a>
     </li>

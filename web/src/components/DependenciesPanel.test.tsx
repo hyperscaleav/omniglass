@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { render, fireEvent, waitFor, within, screen } from "../testing/render";
 import DependenciesPanel from "./DependenciesPanel";
 import { type Dependencies, type Dependency, type Proposal } from "../lib/dependencies";
+import type { ApprovalBody } from "../api/api.gen";
 import { type Component as Comp } from "../lib/components";
 import { type FleetView } from "../lib/fleet";
 import { uuidFor } from "../lib/testids";
@@ -61,13 +62,42 @@ const fleet = {
   ],
 } as unknown as FleetView;
 
+// asApproval is a proposal as the approvals route returns it.
+function asApproval(p: Proposal): ApprovalBody {
+  return {
+    id: p.id,
+    kind: "relationship_proposal",
+    state: "waiting",
+    summary: `${p.upstream} connects ${p.component}`,
+    can_approve: true,
+    permission: "component:update",
+    proposed_at: new Date(now).toISOString(),
+    subjects: [],
+    requires: [],
+    evidence: p.evidence,
+    details: {
+      relationship: {
+        type: p.kind === "path" ? "connection" : p.kind,
+        upstream: p.upstream,
+        upstream_id: p.upstream_id,
+        upstream_instance: p.port ?? p.outlet,
+        downstream: p.component,
+        downstream_id: p.component_id,
+        downstream_kind: "component",
+        source: "switch-tables",
+        observed_at: new Date(now).toISOString(),
+      },
+    },
+  } as ApprovalBody;
+}
+
 type State = { deps: Dependencies; proposals: Proposal[] };
 
 async function mount(opts: { deps?: Dependencies; canUpdate?: boolean; canDecide?: boolean; holdBy?: string; proposals?: Proposal[]; routes?: (state: State) => Table } = {}) {
   const state: State = { deps: opts.deps ?? trio, proposals: opts.proposals ?? [] };
   const server = serve({
     "/components/{name}/dependencies": () => state.deps,
-    "/dependency-proposals": () => ({ proposals: state.proposals }),
+    "/approvals": () => ({ items: state.proposals.map(asApproval), hidden: 0, waiting: state.proposals.length, more: false }),
     "/components": { components: comps },
     "/views/fleet": fleet,
     "/components/{name}/reachability": {
@@ -329,14 +359,11 @@ describe("DependenciesPanel", () => {
       upstream_id: SWITCH,
       kind: "path",
       port: "ge1",
-      source: "switch-tables",
-      state: "open",
+      can_approve: true,
       evidence: [
         { table: "lldpRemTable", row: "0.1.1", field: "lldpRemSysName", value: "bar-a", port: "ge1" },
         { table: "dot1qTpFdbTable", row: "1.2.0.0.0.0.1", field: "dot1qTpFdbAddress", value: "02:00:00:00:00:01", port: "ge1" },
       ],
-      proposed_at: new Date(now).toISOString(),
-      observed_at: new Date(now).toISOString(),
       ...over,
     }) as Proposal;
 
@@ -358,36 +385,36 @@ describe("DependenciesPanel", () => {
     expect(within(q.getByTestId("dep-proposals")).getByTestId("dep-proposal-disagrees").textContent).toContain("ge4");
   });
 
-  it("accepts a proposal, and the edge it records replaces it in the card", async () => {
+  it("approves a proposal, and the edge it records replaces it in the card", async () => {
     const recorded = { ...edge("bar-a", "switch-1", "path"), port: "ge1", port_state: "up" } as Dependency;
     const q = await mount({
       proposals: [proposal()],
       routes: (state) => ({
-        "POST /dependency-proposals/{id}:accept": () => {
+        "POST /approvals:approve": () => {
           state.proposals = [];
           state.deps = { ...trio, upstreams: [...trio.upstreams!, recorded] };
-          return { proposal: { ...proposal(), state: "accepted" }, dependency: recorded };
+          return { results: [{ id: uuidFor("prop-1"), result: "approved" }], decided: 1, approved: 1, rejected: 0, refused: 0 };
         },
       }),
     });
-    fireEvent.click(within(q.getByTestId("dep-proposals")).getByRole("button", { name: "Accept Video bar A on Core switch port ge1" }));
-    await waitFor(() => expect(q.server.callsTo("POST", `/dependency-proposals/${uuidFor("prop-1")}:accept`)).toHaveLength(1));
+    fireEvent.click(within(q.getByTestId("dep-proposals")).getByRole("button", { name: "Approve Video bar A on Core switch port ge1" }));
+    await waitFor(() => expect(q.server.callsTo("POST", "/approvals:approve").map((c) => c.body)).toEqual([{ ids: [uuidFor("prop-1")] }]));
     await waitFor(() => expect(q.queryByTestId("dep-proposals")).toBeNull());
     expect(within(q.getByTestId("dep-upstream")).getByRole("link", { name: "Core switch" })).toBeTruthy();
   });
 
-  it("dismisses a proposal, recording no edge", async () => {
+  it("rejects a proposal, recording no edge", async () => {
     const q = await mount({
       proposals: [proposal()],
       routes: (state) => ({
-        "POST /dependency-proposals/{id}:dismiss": () => {
+        "POST /approvals:reject": () => {
           state.proposals = [];
-          return { ...proposal(), state: "dismissed" };
+          return { results: [{ id: uuidFor("prop-1"), result: "rejected" }], decided: 1, approved: 0, rejected: 1, refused: 0 };
         },
       }),
     });
-    fireEvent.click(within(q.getByTestId("dep-proposals")).getByRole("button", { name: "Dismiss Video bar A on Core switch port ge1" }));
-    await waitFor(() => expect(q.server.callsTo("POST", `/dependency-proposals/${uuidFor("prop-1")}:dismiss`)).toHaveLength(1));
+    fireEvent.click(within(q.getByTestId("dep-proposals")).getByRole("button", { name: "Reject Video bar A on Core switch port ge1" }));
+    await waitFor(() => expect(q.server.callsTo("POST", "/approvals:reject").map((c) => c.body)).toEqual([{ ids: [uuidFor("prop-1")] }]));
     await waitFor(() => expect(q.queryByTestId("dep-proposals")).toBeNull());
     expect(within(q.getByTestId("dep-upstream")).queryByText("Core switch")).toBeNull();
   });
@@ -396,11 +423,11 @@ describe("DependenciesPanel", () => {
     const q = await mount({
       proposals: [proposal()],
       routes: () => ({
-        "POST /dependency-proposals/{id}:accept": reply({ status: 403, title: "Forbidden", detail: "outside your component:update scope" }, 403),
+        "POST /approvals:approve": () => ({ results: [{ id: uuidFor("prop-1"), result: "refused", reason: "Needs update on Video bar A" }], decided: 0, approved: 0, rejected: 0, refused: 1 }),
       }),
     });
-    fireEvent.click(within(q.getByTestId("dep-proposals")).getByRole("button", { name: "Accept Video bar A on Core switch port ge1" }));
-    await waitFor(() => expect(within(q.getByTestId("dep-proposals")).getByRole("alert").textContent).toContain("Not allowed"));
+    fireEvent.click(within(q.getByTestId("dep-proposals")).getByRole("button", { name: "Approve Video bar A on Core switch port ge1" }));
+    await waitFor(() => expect(within(q.getByTestId("dep-proposals")).getByRole("alert").textContent).toContain("Needs update on Video bar A"));
     expect(q.getByTestId("dep-proposals")).toBeTruthy();
   });
 
