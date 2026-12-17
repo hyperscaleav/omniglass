@@ -17,7 +17,7 @@ steps:
   - click: { role: button, name: Expand Tower }
     caption: Then the tower.
   - click: { role: treeitem, name: Hubble }
-    caption: Hubble holds one system. Its detail page opens in a side panel.
+    caption: Hubble's system opens in a side panel.
   - wait: { selector: 'aside[data-blade] [data-testid=alarms-box] >> text=Video feed frozen' }
     caption: The same alarms, components, map and tabs as the page.
   - click: { role: tab, name: Timeline }
@@ -25,13 +25,13 @@ steps:
   - wait: { selector: 'aside[data-blade] [data-testid=timeline-tab]' }
     caption: Switching a tab changes only the blade.
   - click: { role: tab, name: Overview }
-    caption: Back to Overview, where the alarm names its component.
+    caption: Back to Overview.
   - click: "aside[data-blade] [data-testid=alarms-box] [data-alarm]:has-text('Video feed frozen') [data-testid=alarm-on] button:has-text('hq-mr86-1-video-bar-1')"
     caption: Open the video bar. Its panel stacks over the system's.
   - wait: { selector: 'aside[data-blade] [data-testid=leaf-collection]' }
     caption: What it is, the systems it serves and how it is collected.
     poster: true
   - click: { role: tab, name: Configure }
-    caption: Configure has every setting, as on the page.
+    caption: Configure has every setting.
   - wait: { selector: 'aside[data-blade] [data-testid=entity-form]' }
     caption: Expand opens the full page, with an address you can share.
