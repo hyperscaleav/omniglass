@@ -165,7 +165,7 @@ func TestEveryInstanceHasItsRowNoun(t *testing.T) {
 			}
 		}
 	}
-	for instances, want := range map[string]string{"outlets": "outlet", "supplies": "supply", "ports": "port", "card-slots": "slot", "doors": ""} {
+	for instances, want := range map[string]string{"outlets": "outlet", "supplies": "supply", "ports": "port", "card-slots": "card slot", "doors": ""} {
 		if got := relationship.RowNoun(instances); got != want {
 			t.Errorf("RowNoun(%q) = %q, want %q", instances, got, want)
 		}
