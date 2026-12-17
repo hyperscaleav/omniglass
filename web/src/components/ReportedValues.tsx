@@ -23,8 +23,8 @@ import { useOwnerAddress } from "../lib/owner_address";
 // beside it (the same pieces the Relationships panel uses), and links to it.
 export function OwnerLink(props: { kind: string; id: string; name: string; label?: string; address?: string }): JSX.Element {
   return (
-    <a href={withBase(endHref(props.kind, props.id))} class="link text-xs">
-      <SystemName label={entityLabel({ label: props.label, name: props.name })} address={props.address} />
+    <a href={withBase(endHref(props.kind, props.id))} class="text-xs">
+      <SystemName class="[&_[data-system-label]]:underline [&_[data-system-label]]:decoration-base-content/40 [&_[data-system-label]]:underline-offset-2" label={entityLabel({ label: props.label, name: props.name })} address={props.address} />
     </a>
   );
 }
