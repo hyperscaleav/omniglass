@@ -18,13 +18,13 @@ setup:
     body: { severity: high, message: Queue demo input lost, dedup_key: walkthrough-queue-input }
 steps:
   - goto: /alarms?state=active&severity=disaster,high
-    caption: The alarm queue is every active alarm you can read, worst first. The address carries the filter, so a link to it shows the same queue.
+    caption: Every open alarm you can read, worst first. A link to this page keeps the filter.
   - wait: { text: Queue demo panel dark }
-    caption: How bad, what is wrong, what it is on and since when, one line each. The filter chip is the worst two levels.
+    caption: One line each, with how bad, what is wrong, what it is on and since when.
   - click: { role: button, name: Acknowledge Queue demo panel dark, exact: true }
-    caption: Acknowledge records that you have seen it. It does not fix it, and the alarm stays raised.
+    caption: Acknowledge says you have seen it. The alarm stays raised.
   - wait: { selector: '[data-alarm]:has-text("Queue demo panel dark") >> [data-testid=alarm-controls] >> [data-testid=alarm-acknowledged]' }
-    caption: The button turns into a green check at once, without a reload. Point at it to read who and when.
+    caption: A green check takes its place. Point at it to read who and when.
   - click: { role: button, name: Snooze Queue demo fan failing, exact: true }
     caption: Snooze silences another alarm's notifications for a while, for everyone.
   - click: { role: button, name: 1 hour }
@@ -33,12 +33,8 @@ steps:
     caption: The row wears its snooze. The alarm is still raised.
     poster: true
   - click: { role: button, name: Queue demo input lost, exact: true }
-    caption: Click the third to open it beside the list, with its full text, its history and everything you can do about it.
+    caption: Click the third to open it, with its history and every action.
   - click: '[data-testid=alarm-detail] >> role=button[name="Ask omnibot"]'
-    caption: Hand it to omnibot. It is given the alarm by its component and when it was raised, never what the screen shows.
+    caption: Ask omnibot about it.
   - wait: { selector: '[data-testid=omnibot-thinking]', timeout: 30000 }
-    caption: Omnibot runs the triage skill. Its reasoning and its calls fold into one line, so the answer is what you read.
-  - click: '[data-testid=omnibot-thinking] > summary'
-    caption: Open it to read the calls.
-  - wait: { selector: '[data-testid=omnibot-step] >> nth=2', timeout: 30000 }
-    caption: Omnibot runs the triage skill and reads the component, its alarms and its reachability, under your grants.
+    caption: Omnibot looks into it, reading only what you may see. Troubleshoot an alarm shows the rest.
