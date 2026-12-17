@@ -1,6 +1,7 @@
 package nvp
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/sim/surface"
@@ -67,5 +68,17 @@ func TestSubjectsPushTheirLine(t *testing.T) {
 		if got := s.Push(val[s.Path]); got != want[s.Path] {
 			t.Errorf("%s pushes %q, want %q", s.Path, got, want[s.Path])
 		}
+	}
+}
+
+// Only a component that says its serial number lists the line and answers it.
+func TestGetSerialIsAnsweredWhereThereIsOne(t *testing.T) {
+	r, _ := testRoom()
+	if _, ok := r.Handle("GET SERIAL"); ok || slices.Contains(r.Commands(), "GET SERIAL") {
+		t.Error("a room with no serial number answers GET SERIAL")
+	}
+	r.Serial = func() string { return "SN-1" }
+	if got, ok := r.Handle("GET SERIAL"); !ok || got.Text != "SERIAL SN-1" || !slices.Contains(r.Commands(), "GET SERIAL") {
+		t.Errorf("GET SERIAL = %+v, %v", got, ok)
 	}
 }

@@ -65,6 +65,39 @@ type uccListed struct {
 	Firmware   string `json:"app_version"`
 	RoomID     string `json:"room_id"`
 	LastOnline string `json:"last_online"`
+	Serial     string `json:"serial_number"`
+	MAC        string `json:"mac_address"`
+}
+
+// The platform says the same serial number and MAC of a component as the
+// component says of itself, whichever simulator serves it and whatever id the
+// server gave it, so a driver can match the two (#3760).
+func TestThePlatformSaysTheSerialNumberTheComponentSays(t *testing.T) {
+	at := time.Date(2026, 11, 26, 9, 0, 0, 0, time.UTC)
+	platform, _ := uccComponentWorld(t, &at)
+	elsewhere := shippedEngine(t)
+	elsewhere.SetWorld(platform.world())
+	if err := elsewhere.LoadComponents([]ComponentSnapshot{
+		{ComponentID: "01a2-a-server-id", Hostname: "hq-r1-video-bar-1", LoopbackIP: "127.0.0.9", ProfileName: "kestrel-bar", Version: 1},
+		{ComponentID: "01a2-another", Hostname: "not-in-the-world", LoopbackIP: "127.0.0.10", ProfileName: "kestrel-bar", Version: 1},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	bar := elsewhere.byHostname("hq-r1-video-bar-1")
+	listed, _ := walkComponents(t, platform, 100)
+	for _, l := range listed {
+		if l.Name != "hq-r1-video-bar-1" {
+			continue
+		}
+		if l.Serial == "" || l.Serial != bar.ReadPath("configuration.device.serial") || l.MAC != bar.ReadPath("status.network.ipv4.mac") {
+			t.Errorf("the platform says %s %s, the bar %v %v", l.Serial, l.MAC, bar.ReadPath("configuration.device.serial"), bar.ReadPath("status.network.ipv4.mac"))
+		}
+		if other := elsewhere.byHostname("not-in-the-world").ReadPath("configuration.device.serial"); other == "" || other == l.Serial {
+			t.Errorf("a component the world does not name says %v", other)
+		}
+		return
+	}
+	t.Fatal("the platform does not list the bar")
 }
 
 // Status is the component's status in words: online or offline.
@@ -114,7 +147,8 @@ func walkComponents(t *testing.T, d *Component, n int) (out []uccListed, pages i
 // the rooms the account covers that a meeting platform manages appears once,
 // in id order, carrying the world's id, name, room, kind and firmware, whatever
 // the size of the page, and the dev fleet's fixture components are not listed
-// beside them (#2932); a display, which a meeting platform does not list,
+// beside them (#2932) but for the spare bar nobody added, in no room (#3760); a
+// display, which a meeting platform does not list,
 // appears nowhere.
 func TestTheUCCPlatformListsTheWorldsComponentsPaged(t *testing.T) {
 	at := time.Date(2026, 11, 26, 9, 0, 0, 0, time.UTC)
@@ -124,11 +158,11 @@ func TestTheUCCPlatformListsTheWorldsComponentsPaged(t *testing.T) {
 	}
 	for _, size := range []int{1, 2, 4, 11, 300} {
 		got, pages := walkComponents(t, d, size)
-		if want := (len(listed) + size - 1) / size; pages != want {
+		if want := (len(listed) + size) / size; pages != want {
 			t.Errorf("page size %d took %d pages, want %d", size, pages, want)
 		}
-		if len(got) != len(listed) {
-			t.Fatalf("page size %d read %d devices, want the %d the world lists", size, len(got), len(listed))
+		if len(got) != len(listed)+1 {
+			t.Fatalf("page size %d read %d devices, want the %d the world lists and the spare bar", size, len(got), len(listed))
 		}
 		byID := map[string]uccListed{}
 		for i, g := range got {
@@ -148,6 +182,9 @@ func TestTheUCCPlatformListsTheWorldsComponentsPaged(t *testing.T) {
 			if g.Name != l.Name || g.RoomID != l.System || g.Type != map[string]int{"bar": 0, "codec": 0, "controller": 1}[l.Type] || g.Firmware != l.Firmware || g.Status() != "online" || g.LastSeen() != at.Unix() {
 				t.Errorf("%s reads %+v, want the world's %+v online, seen now", l.ID, g, l)
 			}
+		}
+		if g, ok := byID["zd-spare-bar"]; !ok || g.RoomID != "" || g.Serial == "" {
+			t.Errorf("the spare bar reads %+v, want it in no room with a serial number", g)
 		}
 		if _, ok := byID["dev-hq-r1-main-display-1"]; ok {
 			t.Error("a display, which a meeting platform does not list, is on the list")
@@ -335,7 +372,7 @@ func TestTheUCCPlatformListKeepsItsWireKeys(t *testing.T) {
 	if err := json.Unmarshal(doc["devices"], &items); err != nil || len(items) == 0 {
 		t.Fatalf("devices: %v, %v", items, err)
 	}
-	for _, key := range []string{"device_id", "device_name", "room_id", "device_type", "device_status", "app_version", "last_online"} {
+	for _, key := range []string{"device_id", "device_name", "room_id", "device_type", "device_status", "app_version", "last_online", "serial_number", "mac_address"} {
 		if _, ok := items[0][key]; !ok {
 			t.Errorf("a listed device lost its %q key: %v", key, items[0])
 		}

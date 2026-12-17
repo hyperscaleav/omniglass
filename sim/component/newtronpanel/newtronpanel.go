@@ -190,6 +190,8 @@ func Spec() spec.Spec {
 		Elapsed: []spec.Elapsed{{Path: pathUptime, Since: pathBootEpoch}},
 		Ticks:   []spec.Tick{roomMeeting()},
 		Surface: surfaceOf,
+		// What a platform that manages the panel can do to it (#3760).
+		Managed: &spec.ManagedFace{Reboot: rebootChanges},
 	}
 }
 

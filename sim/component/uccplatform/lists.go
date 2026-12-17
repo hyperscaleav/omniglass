@@ -497,6 +497,7 @@ func roomComponentsRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse
 type listed struct {
 	id, name, room, kind, status, firmware string
 	manufacturer, model, address           string
+	serial, mac                            string
 	lastSeen                               int64
 }
 
@@ -530,7 +531,7 @@ func componentsHeld(d spec.Component, now int64) []listed {
 	for _, l := range spec.RoomsOf(d).Listed() {
 		known[l.ID] = true
 		item := listed{id: l.ID, name: l.Name, room: l.System, kind: l.Type, status: "online", firmware: l.Firmware,
-			manufacturer: l.Manufacturer, model: l.Model, address: l.Address, lastSeen: now}
+			manufacturer: l.Manufacturer, model: l.Model, address: l.Address, serial: l.Serial, mac: l.MAC, lastSeen: now}
 		if l.Offline {
 			item.status, item.lastSeen = "offline", l.Since
 		}
@@ -539,17 +540,24 @@ func componentsHeld(d spec.Component, now int64) []listed {
 	held, _ := d.Read(pathComponents).(map[string]any)
 	for id, v := range held {
 		// A world that lists components is the account's (#2932): the dev
-		// fleet's fixture components go, one a route reported stays.
-		if known[id] || (len(known) > 0 && fixtureComponent(id)) {
+		// fleet's fixture components go, but for the spare one, which is in no
+		// room of it; one a route reported stays.
+		worldly := len(known) > 0 && fixtureComponent(id)
+		if known[id] || (worldly && id != spareComponent) {
 			continue
 		}
 		m, _ := v.(map[string]any)
+		room := orText(m["room_id"], "")
+		if worldly {
+			room = ""
+		}
 		seen := spec.Whole(m["last_seen"])
 		if seen <= 0 {
 			seen = now
 		}
-		out = append(out, listed{id: id, name: orText(m["name"], id), room: orText(m["room_id"], ""), kind: orText(m["type"], ""),
-			status: orText(m["status"], "online"), firmware: orText(m["firmware"], ""), lastSeen: seen})
+		out = append(out, listed{id: id, name: orText(m["name"], id), room: room, kind: orText(m["type"], ""),
+			status: orText(m["status"], "online"), firmware: orText(m["firmware"], ""), lastSeen: seen,
+			manufacturer: orText(m["vendor"], ""), model: orText(m["model"], ""), serial: orText(m["serial"], ""), mac: orText(m["mac"], "")})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].id < out[j].id })
 	return out
@@ -559,6 +567,8 @@ func componentsHeld(d spec.Component, now int64) []listed {
 type managedRecord struct {
 	ID                    string `json:"device_id"`
 	Name                  string `json:"device_name"`
+	MAC                   string `json:"mac_address"`
+	Serial                string `json:"serial_number"`
 	Vendor                string `json:"vendor"`
 	Model                 string `json:"model"`
 	AppVersion            string `json:"app_version"`
@@ -593,7 +603,7 @@ func componentsRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 			status = 0
 		}
 		ids = append(ids, l.id)
-		byID[l.id] = managedRecord{ID: l.id, Name: l.name, Vendor: l.manufacturer, Model: l.model, AppVersion: l.firmware,
+		byID[l.id] = managedRecord{ID: l.id, Name: l.name, MAC: l.mac, Serial: l.serial, Vendor: l.manufacturer, Model: l.model, AppVersion: l.firmware,
 			EnrolledInManagement: true, ConnectedToManagement: status == 1, RoomID: l.room, RoomName: names[l.room],
 			Kind: kind.number, State: status, LastOnline: iso(l.lastSeen)}
 	}

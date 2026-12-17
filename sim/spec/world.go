@@ -29,10 +29,12 @@ func (r ServedRoom) Calendar() calendar.Room {
 // sits in, and whether the arbiter has it unplugged (and since when, unix seconds).
 // Manufacturer and Model are its product's as the catalog holds them, and Address
 // the address it answers on where this simulator serves it, empty where another
-// does (#2865).
+// does (#2865). Serial and MAC are the ones the component reports of itself,
+// which is how a person, or a driver's match, knows it for the same one (#3760).
 type ListedComponent struct {
 	ID, Name, System, Type, Firmware string
 	Manufacturer, Model, Address     string
+	Serial, MAC                      string
 	Offline                          bool
 	Since                            int64
 }

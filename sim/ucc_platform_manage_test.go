@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/sim/surface"
 	"github.com/hyperscaleav/omniglass/sim/world"
 )
 
@@ -103,5 +104,39 @@ func TestARebootThroughThePlatformClearsAHungCodec(t *testing.T) {
 	}
 	if codec.ReadPath("status.sim.hang") != "stuck" {
 		t.Error("the reboot undid the planted fault; it should only end the hang")
+	}
+}
+
+// Every kind of component the platform lists can be rebooted through it, and a
+// bar's volume set (#3760): a match makes the platform manage all it lists.
+func TestThePlatformManagesABarAndItsPanels(t *testing.T) {
+	for product, profile := range map[string]string{"kestrel-vroom": "kestrel-bar", "newtron-panel-7": "newtron-panel", "newtron-slate-5": "newtron-slate"} {
+		e := shippedEngine(t)
+		w := &world.World{Version: world.Version}
+		r := world.Room{Name: "r1", Building: "tower", System: "hq-r1", Components: []world.Component{{Name: "hq-r1-x-1", Slot: "x", ID: "dev-x", Product: product, Platform: "bar"}}}
+		w.Sites = []world.Site{{Name: "hq", Rooms: []world.Room{r}}}
+		w.Services = []world.Service{{Name: "ucc-hq", Profile: "ucc-platform", Covers: []world.Cover{{System: "hq-r1", Site: "hq", Building: "tower", Room: "r1"}}}}
+		e.SetWorld(w)
+		if err := e.LoadComponents([]ComponentSnapshot{
+			{ComponentID: "ucc-hq", Hostname: "ucc-hq", LoopbackIP: "127.0.0.1", ProfileName: "ucc-platform", Version: 1},
+			{ComponentID: "x", Hostname: "hq-r1-x-1", LoopbackIP: "127.0.0.2", ProfileName: profile, Product: product, Version: 1},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		platform, x := e.byHostname("ucc-hq"), e.byHostname("hq-r1-x-1")
+		if err := (goComponent{x}).WriteMany(surface.Change{Path: "status.device.boot_epoch", Value: int64(5)}); err != nil {
+			t.Fatal(err)
+		}
+		if rec := uccPost(platform, "/api/devices/dev-x/reboot", "{}"); rec.Code != 200 || x.ReadPath("status.device.boot_epoch") == int64(5) {
+			t.Errorf("%s: reboot answered %d %s, booted at %v", product, rec.Code, rec.Body, x.ReadPath("status.device.boot_epoch"))
+		}
+		rec := uccPost(platform, "/api/devices/dev-x/volume", `{"volume": 35}`)
+		if product == "kestrel-vroom" {
+			if rec.Code != 200 || x.ReadPath("status.audio.volume") != int64(35) {
+				t.Errorf("the bar's volume answered %d %s and holds %v", rec.Code, rec.Body, x.ReadPath("status.audio.volume"))
+			}
+		} else if rec.Code != 409 {
+			t.Errorf("%s has no volume and answered %d", product, rec.Code)
+		}
 	}
 }

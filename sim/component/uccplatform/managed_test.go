@@ -186,14 +186,14 @@ func TestTheManagedListLeavesOutWhatTheFaultNames(t *testing.T) {
 		}
 		return ids
 	}
-	if got := strings.Join(list(), " "); got != "dev-a dev-b dev-c" {
-		t.Fatalf("the list = %q, want all three", got)
+	if got := strings.Join(list(), " "); got != "dev-a dev-b dev-c zd-spare-bar" {
+		t.Fatalf("the list = %q, want all three and the spare bar", got)
 	}
 	if res := route(t, "POST /api/devices/left-out").Handle(f, spec.HTTPRequest{Body: map[string]any{"devices": "dev-c"}}); res.Status != 0 {
 		t.Fatalf("the fault route answered %d", res.Status)
 	}
-	if got := strings.Join(list(), " "); got != "dev-a dev-b" {
-		t.Errorf("with dev-c left out the list = %q, want dev-a dev-b", got)
+	if got := strings.Join(list(), " "); got != "dev-a dev-b zd-spare-bar" {
+		t.Errorf("with dev-c left out the list = %q, want dev-a dev-b and the spare bar", got)
 	}
 }
 

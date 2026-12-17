@@ -625,7 +625,7 @@ func TestTheComponentListMergesTheWorldAndWhatThePlatformHolds(t *testing.T) {
 	call(t, f, "POST /api/devices/status", `{"device": "hq-reported", "room": "sys-a", "status": "offline"}`)
 	_ = f.Write("status.devices.hq-mic.type", "microphone")
 	f.RoomsRead = listing{}
-	res := route(t, "GET /api/devices").Handle(f, spec.HTTPRequest{Query: map[string]string{"page_size": "3"}})
+	res := route(t, "GET /api/devices").Handle(f, spec.HTTPRequest{Query: map[string]string{"page_size": "4"}})
 	var doc struct {
 		Components []struct {
 			ID       string `json:"device_id"`
@@ -640,12 +640,12 @@ func TestTheComponentListMergesTheWorldAndWhatThePlatformHolds(t *testing.T) {
 		} `json:"devices"`
 		Next string `json:"next_page_token"`
 	}
-	if err := json.Unmarshal(res.Body.([]byte), &doc); err != nil || len(doc.Components) != 3 || doc.Next != "" {
+	if err := json.Unmarshal(res.Body.([]byte), &doc); err != nil || len(doc.Components) != 4 || doc.Next != "" {
 		t.Fatalf("devices = %+v (%v) from %s", doc, err, res.Body)
 	}
 	// The world's managed components and one a route reported, never a
 	// microphone (a peripheral) nor the dev fleet's fixture components once a
-	// world lists any (#2932), each in the reference's numbers.
+	// world lists any (#2932) but the spare bar nobody added (#3760), each in the reference's numbers.
 	now := f.Clock.UTC().Format(time.RFC3339)
 	for i, want := range []struct {
 		id           string

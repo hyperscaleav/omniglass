@@ -1,6 +1,7 @@
 // Package nvp is the NVP room surface in Go (#2831): what a Newtron panel
 // answers on its line protocol (TCP, CRLF lines), for every component that
-// answers it. GET INPUT and GET SCENE report the room, SET INPUT and SET
+// answers it. GET INPUT and GET SCENE report the room, GET SERIAL its serial
+// number, SET INPUT and SET
 // SCENE change it (the line must match whole, so each allowed value is a
 // command of its own), and SUBSCRIBE INPUT, LOG and SCENE push what changes.
 // It reproduces profiles/surfaces/nvp-room.yaml byte for byte, quirks
@@ -30,6 +31,8 @@ type Room struct {
 	Scenes []string
 	Input  Field[string]
 	Scene  Field[string]
+	// Serial is the component's own serial number; nil where it says none.
+	Serial func() string
 }
 
 // DefaultInputs and DefaultScenes are what the Newtron components allow.
@@ -48,7 +51,11 @@ func (r Room) Commands() []string {
 	for _, s := range r.Scenes {
 		out = append(out, "SET SCENE "+s)
 	}
-	return append(out, "SUBSCRIBE SCENE")
+	out = append(out, "SUBSCRIBE SCENE")
+	if r.Serial != nil {
+		out = append(out, "GET SERIAL")
+	}
+	return out
 }
 
 // Handle answers one line.
@@ -58,6 +65,11 @@ func (r Room) Handle(line string) (surface.Reply, bool) {
 		return surface.Reply{Text: "INPUT " + r.Input.Get()}, true
 	case "GET SCENE":
 		return surface.Reply{Text: "SCENE " + r.Scene.Get()}, true
+	case "GET SERIAL":
+		if r.Serial == nil {
+			return surface.Reply{}, false
+		}
+		return surface.Reply{Text: "SERIAL " + r.Serial()}, true
 	case "SUBSCRIBE INPUT":
 		return subscribe(PathInput, "INPUT"), true
 	case "UNSUBSCRIBE INPUT":

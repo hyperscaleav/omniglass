@@ -46,6 +46,7 @@ type World struct {
 	once       sync.Once
 	components map[string]Placement
 	slots      map[string]string
+	ids        map[string]string // component name -> the world's id for it
 	systems    map[string]Placement
 	covers     map[string][]Placement
 	listed     sync.Map // service name -> []Listing
@@ -55,14 +56,14 @@ type World struct {
 func (w *World) index() {
 	w.once.Do(func() {
 		w.components, w.systems, w.covers = map[string]Placement{}, map[string]Placement{}, map[string][]Placement{}
-		w.slots = map[string]string{}
+		w.slots, w.ids = map[string]string{}, map[string]string{}
 		for _, s := range w.Sites {
 			for _, r := range s.Rooms {
 				p := Placement{Site: s.Name, Building: r.Building, Room: r.Name}
 				w.systems[r.System] = p
 				for _, d := range r.Components {
 					w.components[d.Name] = p
-					w.slots[d.Name] = d.Slot
+					w.slots[d.Name], w.ids[d.Name] = d.Slot, d.ID
 				}
 			}
 		}
@@ -263,6 +264,17 @@ func (w *World) SlotOf(name string) string {
 	}
 	w.index()
 	return w.slots[name]
+}
+
+// ComponentID is the world's id for the component of that name, "" for one it
+// does not name. Every simulator of the fleet reads the same one, whichever of
+// them serves the component.
+func (w *World) ComponentID(name string) string {
+	if w == nil {
+		return ""
+	}
+	w.index()
+	return w.ids[name]
 }
 
 // PlaceSystem is where the world places the system of that name: the room a
