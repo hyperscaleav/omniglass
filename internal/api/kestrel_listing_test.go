@@ -35,7 +35,7 @@ type kestrelListing struct {
 // replaced (#2834): every surface (protocol, port, auth, route with its summary,
 // example, private mark and quick sets) and every behavior (name, interval, the
 // paths it writes). The golden is the listing the profiles gave, recorded before
-// they were deleted.
+// they were deleted, with the codec's hang latch added since (#3633).
 func TestKestrelFamiliesAreListedAsTheirProfilesWere(t *testing.T) {
 	t.Parallel()
 	raw, err := os.ReadFile("testdata/kestrel_listing.golden.json")
