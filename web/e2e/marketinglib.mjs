@@ -129,6 +129,45 @@ export function replayProblems(shots, prompts) {
 }
 
 /**
+ * The setup calls the published API would refuse (#3731): a path it does not
+ * have, a field it does not take, or one it needs and is not given. Each is
+ * named by its shot, so a change to the API fails a test here and not a
+ * recording an hour later. Values are left to the server.
+ * @param {ShotList} list
+ * @param {any} spec api/openapi.json
+ * @returns {string[]}
+ */
+export function setupProblems(list, spec) {
+  const part = (/** @type {string} */ p) => p.split('?')[0].replace(/\{[^}]*\}/g, '{}');
+  const paths = new Map(Object.entries(spec.paths).map(([p, ops]) => [part(p), ops]));
+  /** @type {(schema: any) => any} */
+  const deref = (schema) => (schema?.$ref ? deref(spec.components.schemas[schema.$ref.split('/').pop()]) : schema);
+  /** @type {(raw: any, value: unknown, at: string) => string[]} */
+  const misfits = (raw, value, at) => {
+    const schema = deref(raw);
+    if (!schema?.properties || !value || typeof value !== 'object') return [];
+    const given = /** @type {Record<string, unknown>} */ (value);
+    return [
+      ...(schema.required ?? []).filter((/** @type {string} */ k) => !(k in given)).map((/** @type {string} */ k) => `needs ${at}${k}`),
+      ...Object.keys(given).flatMap((k) => {
+        if (schema.properties[k]) return misfits(schema.properties[k], given[k], `${at}${k}.`);
+        return schema.additionalProperties === false ? [`does not take ${at}${k}`] : [];
+      }),
+    ];
+  };
+  /** @type {(where: string, items: SetupItem[]) => string[]} */
+  const of = (where, items) =>
+    items.flatMap((item) => {
+      if (item.kind !== 'call') return [];
+      const call = `${where}: ${item.method} ${item.path}`;
+      const op = paths.get(part(item.path))?.[item.method.toLowerCase()];
+      if (!op) return [`${call}: the API has no such call`];
+      return misfits(op.requestBody?.content?.['application/json']?.schema, item.body, '').map((m) => `${call} ${m}`);
+    });
+  return [...of('setup', list.setup), ...list.shots.flatMap((s) => of(`shot ${s.id}`, s.setup))];
+}
+
+/**
  * Where the pointer rests on a step's target: the middle of what it clicks or
  * hovers; the start of a field it types into; and the chevron end of a select,
  * so the value it picks stays in sight for the frame that checks it.

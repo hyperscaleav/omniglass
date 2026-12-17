@@ -56,7 +56,7 @@ viewport: { width: 1440, height: 900 }
 # Off camera, before the first shot: the main display of five rooms at other
 # sites unplugged, so the fleet reads mixed (some healthy rooms, some down,
 # each display down) rather than uniformly green. The shipped reachability rule
-# raises its High alarm on each; the wait holds until the fifth is open.
+# raises its High alarm on each; the waits hold until all five rooms are down.
 setup:
   - put: /components/{branch-03.branch-03-main.branch-03-main-1.branch-03-main-1-01.$comp.branch-03-huddle-room-1-main-display-1}/impairment
     body: { unplugged: true }
@@ -68,7 +68,11 @@ setup:
     body: { unplugged: true }
   - put: /components/{regional-06.regional-06-main.regional-06-main-1.regional-06-main-1-01.$comp.regional-06-huddle-room-1-main-display-1}/impairment
     body: { unplugged: true }
-  - wait: { get: /alarms?limit=50, field: alarms.4.active, equals: true, timeout: 180000 }
+  - wait: { get: /systems/branch-03-huddle-room-1/health, field: health, equals: outage, timeout: 180000 }
+  - wait: { get: /systems/branch-09-huddle-room-1/health, field: health, equals: outage, timeout: 180000 }
+  - wait: { get: /systems/regional-01-huddle-room-1/health, field: health, equals: outage, timeout: 180000 }
+  - wait: { get: /systems/regional-04-huddle-room-1/health, field: health, equals: outage, timeout: 180000 }
+  - wait: { get: /systems/regional-06-huddle-room-1/health, field: health, equals: outage, timeout: 180000 }
   # The conference room's video bar takes a call at lab start (#2754), so by
   # the device-everything shot it has run a while on its own: its call stats
   # drifting, its participants coming and going, its log lines and events.
@@ -147,7 +151,7 @@ shots:
           name: display-wrong-input
           label: Display on the wrong input
           description: A meeting room display is showing an input other than the room's laptop input, hdmi1.
-          selector: { component_types: [display] }
+          product: boreal-edge-86
           sample_key: video-input
           fire_criteria: { op: ne, value: hdmi1 }
           severity: high
