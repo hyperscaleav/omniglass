@@ -1,10 +1,13 @@
 import { For, Show, createEffect, createMemo, createSignal, createUniqueId } from "solid-js";
+import { useSearchParams } from "@solidjs/router";
 import type { JSX } from "@solidjs/web";
 
 import { useRead, revalidated } from "../lib/read";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
-import Freshness, { LastReported, type FreshnessState } from "./Freshness";
+import Freshness, { type FreshnessState } from "./Freshness";
+import { EndPanel, UnmatchedPanel } from "./RelatedPanel";
+import { DEFAULT_RANGE, type TimeRange } from "../lib/time_range";
 import SystemName from "./SystemName";
 import Truncate from "./ui/Truncate";
 import Tooltip from "./ui/Tooltip";
@@ -14,23 +17,26 @@ import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { describeError, rel } from "../lib/format";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
 import { useMe } from "../lib/auth";
-import { withBase } from "../lib/base";
 import { componentsQuery } from "../lib/components";
 import { systemsQuery, type System } from "../lib/systems";
 import { locationsQuery } from "../lib/locations";
 import { componentAddress, componentWithAddress, distinctTexts, systemAddress, systemWithAddress } from "../lib/system_name";
 import { confirmAction } from "../lib/confirm";
 import {
-  endHref,
+  endPorts,
+  endSentence,
+  groupByEnd,
+  joinVerbs,
   matches,
   otherLabel,
   panelRows,
-  instanceTip,
   rowDetails,
   rowGroup,
   ROW_GROUPS,
   sentence,
   subjectRelationshipsQuery,
+  worstFreshness,
+  type PanelEnd,
   type PanelRow,
   type SubjectKind,
 } from "../lib/relationships";
@@ -95,7 +101,8 @@ const moreWords = (left: number) => (left > PAGE ? `Show ${PAGE} more of ${left}
 
 const capital = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 
-export default function RelationshipsPanel(props: { kind: SubjectKind; id: string; canUpdate: boolean }): JSX.Element {
+export default function RelationshipsPanel(props: { kind: SubjectKind; id: string; canUpdate: boolean; range?: TimeRange }): JSX.Element {
+  const [search, setSearch] = useSearchParams();
   const me = useMe();
   const now = createClock(CLOCK_TICK_MS);
   // Whether to poll is one reactive fact over both reads, read by both
@@ -145,23 +152,26 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   const details = createMemo(() => rowDetails(rows(), addressOf));
   // The rows again, in the order of the addresses the lists above gave.
   const ordered = createMemo(() => panelRows(relsQ.data?.relationships, props.kind, props.id, addressOf));
-  const keptRows = createMemo(() => ordered().filter((r) => matches(r, filter(), addressOf(r))));
+  // One row of the list is one thing, holding every relationship with it; the
+  // filter keeps a thing when any of them matches.
+  const allEnds = createMemo(() => groupByEnd(ordered()));
+  const endByKey = createMemo(() => new Map(allEnds().map((e) => [e.key, e])));
+  const keptEnds = createMemo(() => allEnds().filter((e) => e.rows.some((r) => matches(r, filter(), addressOf(r)))));
   const keptUnmatched = createMemo(() => unmatched().filter((u) => !text() || u.value.toLowerCase().includes(text()) || u.key.toLowerCase().includes(text())));
   const groups = ROW_GROUPS.map((g) => {
     const [limit, setLimit] = createSignal(GROUP_PAGE);
-    const kept = createMemo(() => keptRows().filter((r) => rowGroup(r) === g.key));
+    const kept = createMemo(() => keptEnds().filter((e) => rowGroup(e.rows[0]!) === g.key));
     return {
       label: g.label,
       kept,
-      // A component both observed and managed is two lines and one component.
-      ends: () => new Set(kept().map((r) => r.other.id)).size,
-      shown: createMemo(() => kept().slice(0, limit()).map((r) => r.rel.id), stableKeys),
+      // A row is a thing, so the count is things, not relationships.
+      ends: () => kept().length,
+      shown: createMemo(() => kept().slice(0, limit()).map((e) => e.key), stableKeys),
       left: () => kept().length - limit(),
       more: () => setLimit(limit() + PAGE),
       reset: () => setLimit(GROUP_PAGE),
     };
   });
-  const rowById = createMemo(() => new Map(rows().map((r) => [r.rel.id, r])));
   const shownUnmatched = createMemo(() => keptUnmatched().slice(0, unmatchedLimit()).map((u) => recordRowKey(u.key, u.value)), stableKeys);
   const unmatchedByKey = createMemo(() => new Map(unmatched().map((u) => [recordRowKey(u.key, u.value), u])));
   const typing = (v: string) => {
@@ -252,7 +262,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
     }
   }
 
-  async function end(row: PanelRow) {
+  async function endRow(row: PanelRow) {
     const observation = row.rel.type === "observation";
     const body = observation
       ? `Values already there stay. New ones land nowhere until you relate it again, from Unmatched on ${entityLabel({ label: row.rel.upstream_label, name: row.rel.upstream })}'s page.`
@@ -296,23 +306,73 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
       .reduce((a, b) => (Date.parse(b) > (Date.parse(a) || 0) ? b : a), ""),
   );
 
-  // What a name's tip says: the ID its service uses, and when it last reported.
-  const nameTip = (row: PanelRow) => {
-    const id = instanceTip(row);
-    const at = row.rel.last_reported_at;
-    return (id || at) && (
-      <span class="flex flex-col gap-0.5">
-        <Show when={id}>
-          {(tip) => (
-            <span>
-              {tip().label} <span class="inline-block break-all font-data text-[11px]">{tip().id}</span>
-            </span>
+  // The mark a row wears is the worst of its relationships.
+  const endFreshness = (end: PanelEnd): FreshnessState => worstFreshness(end.rows.map(freshness));
+  const worstRow = (end: PanelEnd) => end.rows.find((r) => freshness(r) === endFreshness(end)) ?? end.rows[0]!;
+
+  // The side panel is in the address (?related=), so Back closes it and a link
+  // to it opens it: a thing by "side:kind:id", an unmatched record by
+  // "unmatched:key:value".
+  const relatedParam = () => {
+    const v = search.related;
+    return Array.isArray(v) ? v[0] : v;
+  };
+  const openEnd = createMemo(() => {
+    const v = relatedParam();
+    return v ? endByKey().get(v) : undefined;
+  });
+  const openUnmatched = createMemo(() => {
+    const v = relatedParam();
+    return v?.startsWith("unmatched:") ? unmatchedByKey().get(v.slice("unmatched:".length)) : undefined;
+  });
+  const showPanel = (key: string) => setSearch({ related: key });
+  const closePanel = () => setSearch({ related: undefined }, { replace: true });
+  // What a row says about its own panel to a screen reader.
+  const endName = (end: PanelEnd) => `${endSentence(end)}: what it reports`;
+
+  // The picker that relates a record to what it is about: in its row, and in
+  // its side panel.
+  const relateForm = (u: () => UnmatchedRecord): JSX.Element => (
+      <div class="flex flex-col gap-1.5">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-xs text-muted">Its values land on</span>
+          <select
+            class="select select-bordered select-sm min-w-0 max-w-xs flex-1"
+            aria-label={`What ${u().value} is about`}
+            onChange={(e) => setPicked(e.currentTarget.value)}
+          >
+            <option value="">Pick a system or component…</option>
+            <Show when={choices().systems.length > 0}>
+              <optgroup label="Systems">
+                <For each={choices().systems}>{(s) => <option value={`system:${s.id}`}>{s.text}</option>}</For>
+              </optgroup>
+            </Show>
+            <Show when={choices().components.length > 0}>
+              <optgroup label="Components">
+                <For each={choices().components}>{(c) => <option value={`component:${c.id}`}>{c.text}</option>}</For>
+              </optgroup>
+            </Show>
+          </select>
+          <Button
+            size="sm"
+            intent="action"
+            icon={Check}
+            label={`Relate ${u().value} to the one picked`}
+            loading={busy()}
+            disabled={!picked()}
+            onClick={() => void relate(u())}
+          >
+            Relate
+          </Button>
+          <Button square size="sm" icon={X} label="Cancel" title="Cancel" disabled={busy()} onClick={() => setOpen(null)} />
+        </div>
+        <Show when={refusal()}>
+          {(r) => (
+            <div role="alert" class="rounded-box border border-error/40 bg-error/5 px-3 py-2 text-xs text-error">{r()}</div>
           )}
         </Show>
-        <Show when={at}>{(t) => <LastReported at={t()} now={now()} />}</Show>
-      </span>
-    );
-  };
+      </div>
+  );
 
   const failure = () => relsQ.error ?? unmatchedQ.error;
   const shown = () => !!failure() || content();
@@ -322,7 +382,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
       <section data-testid="relationships" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
         <Eyebrow
           label="Relationships"
-          hint="What this is joined to. A service, such as a meeting platform, observes things: it reports on each, and the values land on that component or system. A service can also manage a component: its commands go through the service. A row says nothing about time while it is fresh. Point at a name for when it was last reported and the ID the service uses. Making or ending one needs update on both ends."
+          hint="What this is joined to. A service, such as a meeting platform, observes things: it reports on each, and the values land on that component or system. A service can also manage a component: its commands go through the service. A row says nothing about time while it is fresh. Open a row to see what the service reports on it and the IDs it uses. Making or ending one needs update on both ends."
           right={
             <Show when={isService()}>
               <span class="text-xs tabular-nums text-muted">{counts()}</span>
@@ -364,37 +424,42 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                   <Show when={g.label}>{(label) => <Eyebrow label={`${label()} (${g.ends()})`} />}</Show>
                   <ul class="flex flex-col gap-1.5" aria-label={g.label}>
                   <For each={g.shown()}>
-                    {(id) => (
-                      <Show when={rowById().get(id)}>
-                        {(row) => (
-                          <li data-testid={`relationship-${id}`} class="flex min-h-6 items-start gap-x-2">
+                    {(key) => (
+                      <Show when={endByKey().get(key)}>
+                        {(end) => (
+                          <li
+                            data-testid={`relationship-${end().rows[0]!.rel.id}`}
+                            data-end={end().key}
+                            class="group flex min-h-6 cursor-pointer items-start gap-x-2 rounded-field px-1 hover:bg-base-200/60"
+                            onClick={() => showPanel(end().key)}
+                          >
                             <span class="min-w-0 flex-1">
-                              {capital(row().verb)}{" "}
-                              <Tooltip as="a" content={nameTip(row())} href={withBase(endHref(row().other.kind, row().other.id))} class="font-medium hover:underline">
-                                <Show when={row().other.kind === "system" || addressOf(row())} fallback={otherLabel(row())}>
-                                  <SystemName label={otherLabel(row())} address={addressOf(row())} />
+                              <button
+                                type="button"
+                                class="text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/60 rounded-field"
+                                aria-label={endName(end())}
+                                aria-haspopup="dialog"
+                                onClick={(e) => { e.stopPropagation(); showPanel(end().key); }}
+                              >
+                                {capital(joinVerbs(end().rows.map((r) => r.verb)))}{" "}
+                                <span class="font-medium">
+                                  <Show when={end().other.kind === "system" || addressOf(end().rows[0]!)} fallback={otherLabel(end().rows[0]!)}>
+                                    <SystemName label={otherLabel(end().rows[0]!)} address={addressOf(end().rows[0]!)} />
+                                  </Show>
+                                </span>
+                                <Show when={endPorts(end()).length > 0}>
+                                  <> on port{endPorts(end()).length > 1 ? "s" : ""} <span class="font-data text-xs">{endPorts(end()).join(", ")}</span></>
                                 </Show>
-                              </Tooltip>
-                              <Show when={row().port}>{(p) => <> on port <span class="font-data text-xs">{p()}</span></>}</Show>
-                              <Show when={details().get(id)}>{(d) => <span class="ml-1.5 font-data text-xs text-muted break-all">{d()}</span>}</Show>
+                                <Show when={details().get(end().rows[0]!.rel.id)}>{(d) => <span class="ml-1.5 font-data text-xs text-muted break-all">{d()}</span>}</Show>
+                              </button>
                               <Freshness
                                 class="ml-2"
-                                state={freshness(row())}
-                                at={row().rel.last_reported_at}
-                                since={row().rel.missing_since}
-                                why={freshness(row()) === "late" ? `${otherLabel(row())} has gone quiet, so this may be out of date.` : undefined}
+                                state={endFreshness(end())}
+                                at={worstRow(end()).rel.last_reported_at}
+                                since={worstRow(end()).rel.missing_since}
+                                why={endFreshness(end()) === "late" ? `${otherLabel(end().rows[0]!)} has gone quiet, so this may be out of date.` : undefined}
                                 now={now()}
                               />
-                            </span>
-                            <span class="flex shrink-0 items-center gap-1">
-                              <Show when={canManage(row())}>
-                                <Button size="xs" icon={Plus} label={`Manage ${otherLabel(row())}${details().get(id) ? ` (${details().get(id)})` : ""}`} disabled={busy()} onClick={() => void makeManaged(row())}>
-                                  Manage
-                                </Button>
-                              </Show>
-                              <Show when={mayWrite(row())}>
-                                <Button square size="xs" icon={X} label={`End: ${sentence(row(), details().get(id))}`} title="End relationship" disabled={busy()} onClick={() => void end(row())} />
-                              </Show>
                             </span>
                           </li>
                         )}
@@ -412,7 +477,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                 </div>
               </Show>
             ))}
-            <Show when={filter().trim() && keptRows().length === 0 && rows().length > 0}>
+            <Show when={filter().trim() && keptEnds().length === 0 && rows().length > 0}>
               <p class="text-xs text-muted">No relationship matches.</p>
             </Show>
             <Show when={hidden() > 0}>
@@ -445,10 +510,18 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                           const pickerId = createUniqueId();
                           return (
                             <>
-                              <tr data-testid={`unmatched-${u().key}-${u().value}`}>
+                              <tr data-testid={`unmatched-${u().key}-${u().value}`} class="cursor-pointer hover:bg-base-200/60" onClick={() => showPanel(`unmatched:${key}`)}>
                                 <td class="font-data text-xs">
-                                  <Truncate text={u().value} />
-                                  <span class="block text-faint">{u().key}</span>
+                                  <button
+                                    type="button"
+                                    class="block max-w-full rounded-field text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/60"
+                                    aria-label={`What is known of ${u().value}`}
+                                    aria-haspopup="dialog"
+                                    onClick={(e) => { e.stopPropagation(); showPanel(`unmatched:${key}`); }}
+                                  >
+                                    <Truncate text={u().value} />
+                                    <span class="block text-faint">{u().key}</span>
+                                  </button>
                                 </td>
                                 <td class="text-xs text-base-content/70">
                                   <span class="tabular-nums">heard {u().count} {u().count === 1 ? "time" : "times"}</span>
@@ -474,55 +547,17 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                                       label={`Relate ${u().value}`}
                                       expanded={open() === key}
                                       controls={`relate-picker-${pickerId}`}
-                                      onClick={() => openPicker(key)}
+                                      onClick={(e: MouseEvent) => { e.stopPropagation(); openPicker(key); }}
                                     >
                                       Relate
                                     </Button>
                                   </td>
                                 </Show>
                               </tr>
-                              <Show when={props.canUpdate && open() === key}>
+                              <Show when={props.canUpdate && open() === key && relatedParam() !== `unmatched:${key}`}>
                                 <tr id={`relate-picker-${pickerId}`} data-testid={`relate-row-${u().value}`} class="bg-base-200/60">
                                   <td colspan={4}>
-                                    <div class="flex flex-col gap-1.5">
-                                      <div class="flex flex-wrap items-center gap-1.5">
-                                        <span class="text-xs text-muted">Its values land on</span>
-                                        <select
-                                          class="select select-bordered select-sm min-w-0 max-w-xs flex-1"
-                                          aria-label={`What ${u().value} is about`}
-                                          onChange={(e) => setPicked(e.currentTarget.value)}
-                                        >
-                                          <option value="">Pick a system or component…</option>
-                                          <Show when={choices().systems.length > 0}>
-                                            <optgroup label="Systems">
-                                              <For each={choices().systems}>{(s) => <option value={`system:${s.id}`}>{s.text}</option>}</For>
-                                            </optgroup>
-                                          </Show>
-                                          <Show when={choices().components.length > 0}>
-                                            <optgroup label="Components">
-                                              <For each={choices().components}>{(c) => <option value={`component:${c.id}`}>{c.text}</option>}</For>
-                                            </optgroup>
-                                          </Show>
-                                        </select>
-                                        <Button
-                                          size="sm"
-                                          intent="action"
-                                          icon={Check}
-                                          label={`Relate ${u().value} to the one picked`}
-                                          loading={busy()}
-                                          disabled={!picked()}
-                                          onClick={() => void relate(u())}
-                                        >
-                                          Relate
-                                        </Button>
-                                        <Button square size="sm" icon={X} label="Cancel" title="Cancel" disabled={busy()} onClick={() => setOpen(null)} />
-                                      </div>
-                                      <Show when={refusal()}>
-                                        {(r) => (
-                                          <div role="alert" class="rounded-box border border-error/40 bg-error/5 px-3 py-2 text-xs text-error">{r()}</div>
-                                        )}
-                                      </Show>
-                                    </div>
+                                    {relateForm(u)}
                                   </td>
                                 </tr>
                               </Show>
@@ -543,6 +578,49 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
               </div>
             </Show>
           </div>
+        </Show>
+        <Show when={openEnd()}>
+          {(end) => (
+            <EndPanel
+              end={end()}
+              subject={{ kind: props.kind, id: props.id }}
+              address={addressOf(end().rows[0]!)}
+              range={props.range ?? DEFAULT_RANGE}
+              now={now()}
+              onClose={closePanel}
+              actions={{
+                busy: busy(),
+                mayWrite,
+                canManage,
+                detail: (r) => details().get(r.rel.id),
+                freshness,
+                onEnd: (r) => void endRow(r),
+                onManage: (r) => void makeManaged(r),
+                refusal: actionRefusal(),
+              }}
+            />
+          )}
+        </Show>
+        <Show when={openUnmatched()}>
+          {(u) => (
+            <UnmatchedPanel
+              record={u()}
+              now={now()}
+              onClose={closePanel}
+              relate={
+                <Show when={props.canUpdate}>
+                  <div class="flex flex-col gap-2">
+                    <div>
+                      <Button size="xs" icon={Plus} label={`Relate ${u().value}`} expanded={open() === recordRowKey(u().key, u().value)} onClick={() => openPicker(recordRowKey(u().key, u().value))}>
+                        Relate
+                      </Button>
+                    </div>
+                    <Show when={open() === recordRowKey(u().key, u().value)}>{relateForm(u)}</Show>
+                  </div>
+                </Show>
+              }
+            />
+          )}
         </Show>
       </section>
     </Show>

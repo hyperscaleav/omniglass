@@ -575,6 +575,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                   kind="component"
                   id={c().id}
                   canUpdate={can(me.data, "component", "update") && (Array.isArray(c().actions) ? c().actions!.includes("update") : true)}
+                  range={range()}
                 />
               )}
             </Show>

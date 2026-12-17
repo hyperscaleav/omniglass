@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matches, panelRow, rowDetails, panelRows, sentence, type Relationship } from "./relationships";
+import { endKey, endSentence, groupByEnd, joinVerbs, matches, panelRow, rowDetails, panelRows, sentence, worstFreshness, type Relationship } from "./relationships";
 import { uuidFor } from "./testids";
 
 const PLATFORM = uuidFor("ucc-platform");
@@ -116,5 +116,61 @@ describe("lines that would read the same", () => {
   it("leaves the address to tell two apart where it can", () => {
     const rows = [on("1", "hq-huddle-1", "a"), on("2", "regional-huddle-1", "b")];
     expect(rowDetails(rows, (r) => `Floor ${r.other.name}`).size).toBe(0);
+  });
+});
+
+describe("joinVerbs", () => {
+  it("joins the catalog's words: one verb stays, a shared 'by' is said once", () => {
+    expect(joinVerbs(["observes"])).toBe("observes");
+    expect(joinVerbs(["observes", "manages"])).toBe("observes and manages");
+    expect(joinVerbs(["observed by", "managed by"])).toBe("observed and managed by");
+    expect(joinVerbs(["observed by", "managed by", "powered by"])).toBe("observed, managed and powered by");
+    expect(joinVerbs(["observes", "observes"])).toBe("observes");
+  });
+
+  it("joins whole verbs that share no ending, never inventing one", () => {
+    expect(joinVerbs(["connects to", "manages"])).toBe("connects to and manages");
+  });
+});
+
+describe("groupByEnd", () => {
+  const manage = rel({ id: uuidFor("m"), type: "management", upstream_verb: "manages", downstream_verb: "managed by" });
+  const rows = (kind: "component" | "system", id: string, rels: Relationship[]) => rels.map((r) => panelRow(r, kind, id));
+
+  it("makes one row of a thing observed and managed, with both relationships and one sentence", () => {
+    const ends = groupByEnd(rows("component", CODEC, [rel({ upstream_label: "UCC Platform" }), { ...manage, upstream_label: "UCC Platform" } as Relationship]));
+    expect(ends).toHaveLength(1);
+    expect(ends[0].rows).toHaveLength(2);
+    expect(endSentence(ends[0])).toBe("Observed and managed by UCC Platform");
+    expect(ends[0].key).toBe(endKey(ends[0].rows[0]));
+  });
+
+  it("reads the same from the service's side", () => {
+    const ends = groupByEnd(rows("component", PLATFORM, [rel({ downstream_label: "Codec" }), { ...manage, downstream_label: "Codec" } as Relationship]));
+    expect(ends).toHaveLength(1);
+    expect(endSentence(ends[0])).toBe("Observes and manages Codec");
+  });
+
+  it("keeps two things apart, and the two sides of one thing apart, in the order given", () => {
+    const other = rel({ id: uuidFor("o"), downstream: "codec-2", downstream_id: uuidFor("codec-2"), value: "dev-43", upstream_instance: "dev-43" });
+    const ends = groupByEnd(rows("component", PLATFORM, [rel(), other]));
+    expect(ends.map((e) => e.other.name)).toEqual(["codec", "codec-2"]);
+    expect(groupByEnd([...rows("component", PLATFORM, [rel()]), ...rows("component", CODEC, [rel()])])).toHaveLength(2);
+  });
+
+  it("says each port, once, on the line", () => {
+    const on = (port: string, id: string) => rel({ id: uuidFor(id), type: "management", key: undefined, value: undefined, upstream_instance: port, upstream_verb: "manages", downstream_verb: "managed by" });
+    expect(endSentence(groupByEnd(rows("component", CODEC, [on("3", "p3")]))[0])).toBe("Managed by ucc-platform on port 3");
+    expect(endSentence(groupByEnd(rows("component", CODEC, [on("3", "p3"), on("4", "p4")]))[0])).toBe("Managed by ucc-platform on ports 3, 4");
+  });
+});
+
+describe("worstFreshness", () => {
+  it("is the worst of the row's relationships, and fresh when all are", () => {
+    expect(worstFreshness(["fresh", "fresh"])).toBe("fresh");
+    expect(worstFreshness(["fresh", "never"])).toBe("never");
+    expect(worstFreshness(["never", "late"])).toBe("late");
+    expect(worstFreshness(["late", "missing", "fresh"])).toBe("missing");
+    expect(worstFreshness([])).toBe("fresh");
   });
 });

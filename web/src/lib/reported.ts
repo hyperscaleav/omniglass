@@ -12,8 +12,12 @@ export const REPORTED_PREFIX = "reported";
 
 export type Reported<T> = { rows: T[]; hidden: number; total?: number; hiddenCapped?: boolean; more?: boolean };
 
-export async function reportedValues(component: string): Promise<Reported<ReportedValueBody>> {
-  const res = await api.GET("/components/{name}/reported/values", { params: { path: { name: component }, query: {} } });
+// The one thing a read is narrowed to: what the service reported on it alone.
+export type ReportedOwnerArg = { kind: "component" | "system"; id: string };
+const ownerQuery = (o?: ReportedOwnerArg) => (o ? { owner_kind: o.kind, owner: o.id } : {});
+
+export async function reportedValues(component: string, owner?: ReportedOwnerArg): Promise<Reported<ReportedValueBody>> {
+  const res = await api.GET("/components/{name}/reported/values", { params: { path: { name: component }, query: ownerQuery(owner) } });
   if (res.error) throw res.error;
   const d = res.data!;
   return { rows: d.values ?? [], hidden: d.hidden, total: d.total };
@@ -24,18 +28,18 @@ export const reportedValuesQuery = query(reportedValues, `${REPORTED_PREFIX}-val
 // A preset slides to the minute, so the read does not change under a page.
 const windowOf = (r: TimeRange) => rangeQuery(r, Math.floor(Date.now() / 60_000) * 60_000);
 
-export async function reportedEvents(component: string, range: TimeRange): Promise<Reported<ReportedEventBody>> {
+export async function reportedEvents(component: string, range: TimeRange, owner?: ReportedOwnerArg): Promise<Reported<ReportedEventBody>> {
   const { since, until } = windowOf(range);
-  const res = await api.GET("/components/{name}/reported/events", { params: { path: { name: component }, query: { since, until } } });
+  const res = await api.GET("/components/{name}/reported/events", { params: { path: { name: component }, query: { since, until, ...ownerQuery(owner) } } });
   if (res.error) throw res.error;
   return { rows: res.data!.events ?? [], hidden: res.data!.hidden, hiddenCapped: res.data!.hidden_capped, more: res.data!.more };
 }
 
 export const reportedEventsQuery = query(reportedEvents, `${REPORTED_PREFIX}-events`);
 
-export async function reportedLogs(component: string, range: TimeRange): Promise<Reported<ReportedLogBody>> {
+export async function reportedLogs(component: string, range: TimeRange, owner?: ReportedOwnerArg): Promise<Reported<ReportedLogBody>> {
   const { since, until } = windowOf(range);
-  const res = await api.GET("/components/{name}/reported/logs", { params: { path: { name: component }, query: { since, until } } });
+  const res = await api.GET("/components/{name}/reported/logs", { params: { path: { name: component }, query: { since, until, ...ownerQuery(owner) } } });
   if (res.error) throw res.error;
   return { rows: res.data!.logs ?? [], hidden: res.data!.hidden, hiddenCapped: res.data!.hidden_capped, more: res.data!.more };
 }

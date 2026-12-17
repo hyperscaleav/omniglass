@@ -2,6 +2,7 @@ import { api } from "../api/client";
 import type { RelationshipBody } from "../api/api.gen";
 import { query } from "@solidjs/router";
 import { entityLabel } from "./entities";
+import type { FreshnessState } from "../components/Freshness";
 
 // The relationships a component or a system is in (#3632, #3633, Epic #3624):
 // thin typed wrappers over the generated client, and the pure code that turns
@@ -169,3 +170,55 @@ export function matches(row: PanelRow, text: string, address?: string): boolean 
   if (!t) return true;
   return [row.other.name, row.other.label ?? "", address ?? "", row.instance].some((s) => s.toLowerCase().includes(t));
 }
+
+// One row of the panel is one thing, not one relationship: a codec a service
+// observes and manages is one row holding both (#3739). It is made for any type
+// of relationship, since a phase's new types join the same rows.
+export type PanelEnd = {
+  // side and the other end's kind and id: what makes two rows one.
+  key: string;
+  side: PanelRow["side"];
+  other: PanelRow["other"];
+  rows: PanelRow[];
+};
+
+export const endKey = (row: PanelRow) => `${row.side}:${row.other.kind}:${row.other.id}`;
+
+// groupByEnd folds the rows into one per thing, keeping the order they come in
+// (the first row of a thing places it).
+export function groupByEnd(rows: PanelRow[]): PanelEnd[] {
+  const out = new Map<string, PanelEnd>();
+  for (const r of rows) {
+    const key = endKey(r);
+    const at = out.get(key);
+    if (at) at.rows.push(r);
+    else out.set(key, { key, side: r.side, other: r.other, rows: [r] });
+  }
+  return [...out.values()];
+}
+
+// joinVerbs says several of the catalog's verbs as one phrase: "observes and
+// manages", and "observed and managed by" where each ends in " by", which is then
+// said once. It adds no word of its own beyond "and".
+export function joinVerbs(verbs: string[]): string {
+  const all = [...new Set(verbs)];
+  const list = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+  if (all.length > 1 && all.every((v) => v.endsWith(" by"))) return `${list(all.map((v) => v.slice(0, -3)))} by`;
+  return list(all);
+}
+
+// endSentence is a row in words: "Observed and managed by UCC Platform", with
+// the port a management relationship is on, when there is one.
+export const endPorts = (end: PanelEnd): string[] => [...new Set(end.rows.map((r) => r.port).filter((p): p is string => !!p))];
+
+export function endSentence(end: PanelEnd): string {
+  const ports = endPorts(end);
+  const on = ports.length === 0 ? "" : ports.length === 1 ? ` on port ${ports[0]}` : ` on ports ${ports.join(", ")}`;
+  return `${capital(joinVerbs(end.rows.map((r) => r.verb)))} ${otherLabel(end.rows[0]!)}${on}`;
+}
+
+const WORST: Record<FreshnessState, number> = { fresh: 0, never: 1, late: 2, missing: 3 };
+
+// worstFreshness is the one state a row wears for the relationships it holds.
+export const worstFreshness = (states: FreshnessState[]): FreshnessState =>
+  states.reduce<FreshnessState>((a, b) => (WORST[b] > WORST[a] ? b : a), "fresh");

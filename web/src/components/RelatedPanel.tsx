@@ -1,0 +1,194 @@
+import { For, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import Drawer from "./Drawer";
+import Button from "./Button";
+import Eyebrow from "./Eyebrow";
+import Freshness, { type FreshnessState } from "./Freshness";
+import SystemName from "./SystemName";
+import ReportedValues from "./ReportedValues";
+import ReportedEvents from "./ReportedEvents";
+import { ArrowUpRight, Plus, X } from "./icons";
+import { withBase } from "../lib/base";
+import { entityLabel } from "../lib/entities";
+import { rel } from "../lib/format";
+import { useRead } from "../lib/read";
+import { reportedEventsQuery, reportedLogsQuery, reportedValuesQuery } from "../lib/reported";
+import { endHref, instanceTip, joinVerbs, otherLabel, sentence, type PanelEnd, type PanelRow, type SubjectKind } from "../lib/relationships";
+import type { TimeRange } from "../lib/time_range";
+import type { UnmatchedRecord } from "../lib/service_records";
+
+// The side panel a row of the Relationships panel opens (#3739). It says what
+// one service reports on one thing: its values, its events and log lines, then
+// the IDs the service knows the thing by and the relationships that join them,
+// each with its own End. It opens the same from both ends, the thing's page and
+// the service's, since it is always "what this service reports on this thing".
+// A part with nothing in it takes no space; with nothing at all, it says so in
+// one plain line.
+
+const capital = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
+
+// The panel's own words for how the service is joined to the thing, always from
+// the thing's side: "Observed and managed by UCC Platform".
+export function relatedLine(end: PanelEnd): string {
+  const first = end.rows[0]!.rel;
+  const service = entityLabel({ label: first.upstream_label, name: first.upstream });
+  return `${relatedVerbs(end)} ${service}`;
+}
+const relatedVerbs = (end: PanelEnd) => capital(joinVerbs(end.rows.map((r) => r.rel.downstream_verb)));
+
+// The thing and the service of an end, from whichever page the panel opened on.
+export function relatedParties(end: PanelEnd, subject: { kind: SubjectKind; id: string }) {
+  const mine = end.side === "upstream"; // this page is the service
+  const first = end.rows[0]!.rel;
+  return {
+    service: { id: mine ? subject.id : end.other.id, label: entityLabel({ label: first.upstream_label, name: first.upstream }) },
+    thing: mine
+      ? { kind: end.other.kind as SubjectKind, id: end.other.id, label: otherLabel(end.rows[0]!) }
+      : { kind: first.downstream_kind as SubjectKind, id: first.downstream_id, label: entityLabel({ label: first.downstream_label, name: first.downstream }) },
+  };
+}
+
+export type RelatedActions = {
+  busy: boolean;
+  mayWrite: (row: PanelRow) => boolean;
+  canManage: (row: PanelRow) => boolean;
+  detail: (row: PanelRow) => string | undefined;
+  freshness: (row: PanelRow) => FreshnessState;
+  onEnd: (row: PanelRow) => void;
+  onManage: (row: PanelRow) => void;
+  // The server's refusal of the last End or Manage, in plain words.
+  refusal?: string | null;
+};
+
+export function EndPanel(props: {
+  end: PanelEnd;
+  subject: { kind: SubjectKind; id: string };
+  // The thing's place: its system or location, beside its name.
+  address?: string;
+  range: TimeRange;
+  actions: RelatedActions;
+  now: number;
+  onClose: () => void;
+}): JSX.Element {
+  const who = () => relatedParties(props.end, props.subject);
+  const owner = () => ({ kind: who().thing.kind, id: who().thing.id });
+  // The same reads the sections below make: one answer each, so the panel can
+  // say "nothing yet" only when all three came back empty.
+  const values = useRead(reportedValuesQuery, () => [who().service.id, owner()] as const, { retry: false });
+  const events = useRead(reportedEventsQuery, () => [who().service.id, props.range, owner()] as const, { retry: false });
+  const logs = useRead(reportedLogsQuery, () => [who().service.id, props.range, owner()] as const, { retry: false });
+  const settled = () => !values.isPending && !events.isPending && !logs.isPending;
+  const nothing = () => settled() && (values.data?.rows.length ?? 0) + (events.data?.rows.length ?? 0) + (logs.data?.rows.length ?? 0) === 0;
+  const unreadable = () => !!values.error && !!events.error && !!logs.error;
+  return (
+    <Drawer
+      open
+      wide
+      onClose={props.onClose}
+      title={<SystemName label={who().thing.label} address={props.address} />}
+      headerExtra={
+        <a
+          class="link link-hover inline-flex items-center gap-1 text-sm"
+          href={withBase(endHref(who().thing.kind, who().thing.id))}
+          aria-label={`Open ${who().thing.label}`}
+          data-testid="related-open-page"
+        >
+          Open page
+          <ArrowUpRight size={14} />
+        </a>
+      }
+    >
+      <div data-testid="related-panel" class="flex flex-col gap-4 text-sm">
+        <p data-testid="related-line" class="text-base-content/80">
+          {relatedVerbs(props.end)}{" "}
+          <a data-testid="related-service" class="font-medium underline decoration-base-content/40 underline-offset-2 hover:decoration-current" href={withBase(endHref("component", who().service.id))}>{who().service.label}</a>
+        </p>
+        <Show when={unreadable()}>
+          <p class="text-xs text-muted">You may not view what this service reports.</p>
+        </Show>
+        <Show when={!unreadable()}>
+          <ReportedValues component={who().service.id} owner={owner()} />
+          <ReportedEvents component={who().service.id} range={props.range} owner={owner()} />
+          <Show when={nothing()}>
+            <p data-testid="related-nothing" class="text-xs text-muted">Nothing reported yet.</p>
+          </Show>
+        </Show>
+        <section class="flex flex-col gap-1.5" data-testid="related-relationships">
+          <Eyebrow label="IDs and relationships" hint="The ID the service knows this by, and each relationship that joins them. Ending one stops values landing here; what already landed stays." />
+          <ul class="flex flex-col gap-2">
+            <For each={props.end.rows}>
+              {(row) => (
+                <li data-testid={`related-rel-${row.rel.id}`} class="flex items-start gap-x-2">
+                  <span class="min-w-0 flex-1">
+                    {sentence(row, props.actions.detail(row))}
+                    <Show when={instanceTip(row)}>
+                      {(tip) => <span class="ml-2 text-xs text-muted">{tip().label} <span class="break-all font-data">{tip().id}</span></span>}
+                    </Show>
+                    <Freshness
+                      class="ml-2"
+                      state={props.actions.freshness(row)}
+                      at={row.rel.last_reported_at}
+                      since={row.rel.missing_since}
+                      why={props.actions.freshness(row) === "late" ? `${otherLabel(row)} has gone quiet, so this may be out of date.` : undefined}
+                      now={props.now}
+                    />
+                  </span>
+                  <span class="flex shrink-0 items-center gap-1">
+                    <Show when={props.actions.canManage(row)}>
+                      <Button size="xs" icon={Plus} label={`Manage ${otherLabel(row)}${props.actions.detail(row) ? ` (${props.actions.detail(row)})` : ""}`} disabled={props.actions.busy} onClick={() => props.actions.onManage(row)}>
+                        Manage
+                      </Button>
+                    </Show>
+                    <Show when={props.actions.mayWrite(row)}>
+                      <Button square size="xs" icon={X} label={`End: ${sentence(row, props.actions.detail(row))}`} title="End relationship" disabled={props.actions.busy} onClick={() => props.actions.onEnd(row)} />
+                    </Show>
+                  </span>
+                </li>
+              )}
+            </For>
+          </ul>
+          <Show when={props.actions.refusal}>
+            {(r) => <div role="alert" class="rounded-box border border-error/40 bg-error/5 px-3 py-2 text-xs text-error">{r()}</div>}
+          </Show>
+        </section>
+      </div>
+    </Drawer>
+  );
+}
+
+// The panel of a record the service heard of that is not joined to anything: its
+// ID, how often and when it was heard, the value names it carried, and Relate.
+// The seam for what it carried is the section below the facts: a later change
+// (#3760) puts the values there.
+export function UnmatchedPanel(props: { record: UnmatchedRecord; now: number; relate: JSX.Element; onClose: () => void; values?: JSX.Element }): JSX.Element {
+  const u = () => props.record;
+  return (
+    <Drawer open onClose={props.onClose} title={<span class="font-data text-sm">{u().value}</span>}>
+      <div data-testid="related-panel" class="flex flex-col gap-4 text-sm">
+        <p class="text-base-content/80">Not joined to a system or component yet. Its values land nowhere until you relate it.</p>
+        <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-xs">
+          <dt class="text-faint">ID</dt>
+          <dd class="font-data break-all">{u().value}</dd>
+          <dt class="text-faint">Kind of ID</dt>
+          <dd class="font-data">{u().key}</dd>
+          <dt class="text-faint">Heard</dt>
+          <dd class="tabular-nums">{u().count} {u().count === 1 ? "time" : "times"}</dd>
+          <dt class="text-faint">First heard</dt>
+          <dd>{rel(u().first_heard_at, props.now)}</dd>
+          <dt class="text-faint">Last heard</dt>
+          <dd>{rel(u().last_heard_at, props.now)}</dd>
+        </dl>
+        <Show when={(u().keys_carried ?? []).length > 0}>
+          <section class="flex flex-col gap-1.5">
+            <Eyebrow label="Values it carried" />
+            <span class="flex flex-wrap gap-1">
+              <For each={u().keys_carried ?? []}>{(k) => <span class="badge badge-ghost badge-sm font-data">{k}</span>}</For>
+            </span>
+          </section>
+        </Show>
+        {props.values}
+        {props.relate}
+      </div>
+    </Drawer>
+  );
+}
