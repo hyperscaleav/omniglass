@@ -107,70 +107,165 @@ func (p *PG) clearRecordsReported(ctx context.Context, ids []string) error {
 // recordPresenceBatch bounds the properties one write of presence carries.
 const recordPresenceBatch = 5000
 
-// syncRecordPresence writes record-presence for each live record whose
-// presence differs from the one last written, then notes what it wrote, so a
-// presence is written once however often this runs. The presence is ended when
-// the relationship has ended, missing while missing_since is set, else live.
-// services and ids narrow it (nil for none): to the records of those services
-// or to those relationships. Unknown is never written.
+// relationshipPresenceSQL is the presence of one relationship r with its live
+// row l: ended once it has ended, missing while missing_since is set, else
+// live.
+const relationshipPresenceSQL = `case when r.ended_at is not null then 'ended' when l.missing_since is not null then 'missing' else 'live' end`
+
+// syncRecordPresence writes record-presence where it changed, then notes what
+// it wrote, so a presence is written once however often this runs.
+//
+// The property has one value for each owner and service, however many records
+// the service has about that owner. So the value is worked out for the pair,
+// not for each record: missing if any live record of the pair is missing, else
+// live if any is live, else ended. A relationship's own presence only marks
+// which pairs to look at again. A service renamed since its value was written
+// has the old instance ended and the new one written. A pair left with no
+// relationship at all (every one purged) reads as ended.
+//
+// services and ids narrow the pairs found by a changed relationship (nil for
+// none): to the records of those services or to those relationships. The pairs
+// of a renamed service or a purged relationship are looked for only when both
+// are nil, which is the clock's pass. Unknown is never written.
 func (p *PG) syncRecordPresence(ctx context.Context, services, ids []string) error {
+	if services == nil && ids == nil {
+		// An owner that is gone takes its values with it. A service that is
+		// gone has its value ended below, and its row goes once that is done.
+		if _, err := p.pool.Exec(ctx, `delete from record_presence_state s
+			where (not exists (select 1 from component c where c.id = s.owner_id) and not exists (select 1 from system y where y.id = s.owner_id))
+			   or (s.presence = 'ended' and not exists (select 1 from component c where c.id = s.service_id))`); err != nil {
+			return fmt.Errorf("storage: drop the record presence of what is gone: %w", err)
+		}
+	}
 	for {
 		rows, err := p.pool.Query(ctx, `
-			select l.relationship_id::text,
-				case when r.downstream_system_id is not null then 'system' else 'component' end,
-				coalesce(r.downstream_component_id, r.downstream_system_id)::text, svc.name, x.presence
-			from observation_relationship_live l
-			join observation_relationship r on r.id = l.relationship_id
-			join component svc on svc.id = r.upstream_component_id
-			cross join lateral (select case when r.ended_at is not null then 'ended'
-				when l.missing_since is not null then 'missing' else 'live' end as presence) x
-			where ($1::uuid[] is null or r.upstream_component_id = any($1))
-			  and ($2::uuid[] is null or l.relationship_id = any($2))
-			  and l.presence_written is distinct from x.presence
-			order by l.relationship_id limit $3`, services, ids, recordPresenceBatch)
+			with cand as (
+				select r.upstream_component_id as service,
+					case when r.downstream_system_id is not null then 'system' else 'component' end as kind,
+					coalesce(r.downstream_component_id, r.downstream_system_id) as owner
+				from observation_relationship_live l
+				join observation_relationship r on r.id = l.relationship_id
+				where ($1::uuid[] is null or r.upstream_component_id = any($1))
+				  and ($2::uuid[] is null or l.relationship_id = any($2))
+				  and l.presence_written is distinct from `+relationshipPresenceSQL+`
+				union
+				select s.service_id, s.owner_kind, s.owner_id
+				from record_presence_state s join component c on c.id = s.service_id
+				where $1::uuid[] is null and $2::uuid[] is null and s.instance <> c.name
+				union
+				select s.service_id, s.owner_kind, s.owner_id
+				from record_presence_state s
+				where $1::uuid[] is null and $2::uuid[] is null and s.presence <> 'ended'
+				  and not exists (select 1 from observation_relationship r
+					join observation_relationship_live l on l.relationship_id = r.id
+					where r.upstream_component_id = s.service_id
+					  and (r.downstream_component_id = s.owner_id or r.downstream_system_id = s.owner_id))
+			)
+			select c.service::text, c.kind, c.owner::text, coalesce(svc.name, st.instance), d.presence, st.instance, st.presence
+			from cand c
+			left join component svc on svc.id = c.service
+			left join record_presence_state st on st.service_id = c.service and st.owner_id = c.owner
+			left join lateral (
+				select case when bool_or(r.ended_at is null and l.missing_since is not null) then 'missing'
+					when bool_or(r.ended_at is null) then 'live' else 'ended' end as presence
+				from observation_relationship r
+				join observation_relationship_live l on l.relationship_id = r.id
+				where r.upstream_component_id = c.service
+				  and (r.downstream_component_id = c.owner or r.downstream_system_id = c.owner)
+				having count(*) > 0) d on true
+			order by c.service, c.owner limit $3`, services, ids, recordPresenceBatch)
 		if err != nil {
 			return fmt.Errorf("storage: records whose presence changed: %w", err)
 		}
-		var rel, kind, owner, svc, presence []string
-		var r, k, o, s, pr string
-		if _, err := pgx.ForEachRow(rows, []any{&r, &k, &o, &s, &pr}, func() error {
-			rel, kind, owner, svc, presence = append(rel, r), append(kind, k), append(owner, o), append(svc, s), append(presence, pr)
+		var pairService, pairOwner, kind, owner, svcName, presence, oldInstance, oldPresence []string
+		var sv, k, o, n string
+		var now, oi, op *string
+		if _, err := pgx.ForEachRow(rows, []any{&sv, &k, &o, &n, &now, &oi, &op}, func() error {
+			pairService, pairOwner = append(pairService, sv), append(pairOwner, o)
+			kind, owner, svcName = append(kind, k), append(owner, o), append(svcName, n)
+			presence = append(presence, textOf(now))
+			oldInstance, oldPresence = append(oldInstance, textOf(oi)), append(oldPresence, textOf(op))
 			return nil
 		}); err != nil {
 			return fmt.Errorf("storage: records whose presence changed: %w", err)
 		}
-		if len(rel) == 0 {
+		if len(pairService) == 0 {
 			return nil
 		}
 		err = p.sampleWrite(ctx, "record presence", func(ctx context.Context, tx pgx.Tx) error {
-			now, err := dbNow(ctx, tx)
+			dbTime, err := dbNow(ctx, tx)
 			if err != nil {
 				return err
 			}
-			writes := make([]PropertySampleWrite, len(rel))
-			for i := range rel {
-				writes[i] = PropertySampleWrite{OwnerKind: kind[i], OwnerID: owner[i], Key: writerclass.RecordPresence, Instance: svc[i], Value: presence[i], TS: now}
+			var writes []PropertySampleWrite
+			var stService, stOwner, stKind, stInstance, stPresence []string
+			for i := range pairService {
+				want := presence[i]
+				if want == "" {
+					want = "ended" // every relationship of the pair is gone
+				}
+				renamed := oldInstance[i] != "" && oldInstance[i] != svcName[i]
+				if renamed && oldPresence[i] != "ended" {
+					writes = append(writes, PropertySampleWrite{OwnerKind: kind[i], OwnerID: owner[i], Key: writerclass.RecordPresence, Instance: oldInstance[i], Value: "ended", TS: dbTime})
+				}
+				written := oldPresence[i]
+				if renamed || oldInstance[i] == "" {
+					written = ""
+				}
+				if want != written && !(want == "ended" && written == "") {
+					writes = append(writes, PropertySampleWrite{OwnerKind: kind[i], OwnerID: owner[i], Key: writerclass.RecordPresence, Instance: svcName[i], Value: want, TS: dbTime})
+				}
+				if want == "ended" && written == "" && oldInstance[i] == "" {
+					continue // nothing was ever written, so there is nothing to end
+				}
+				stService, stOwner, stKind = append(stService, pairService[i]), append(stOwner, owner[i]), append(stKind, kind[i])
+				stInstance, stPresence = append(stInstance, svcName[i]), append(stPresence, want)
 			}
 			// Each owner is named by its id, which is its primary key, so the
 			// batch is told so and does not look each one up again.
 			bt := newBatchTx(tx)
-			for i := range rel {
-				bt.arcs[kind[i]+"\x00"+owner[i]] = owner[i]
+			for i := range writes {
+				bt.arcs[writes[i].OwnerKind+"\x00"+writes[i].OwnerID] = writes[i].OwnerID
 			}
-			if err := p.writePropertySamples(ctx, bt, gatewayWriter(writerclass.Process), writes, true); err != nil {
-				return err
+			if len(writes) > 0 {
+				if err := p.writePropertySamples(ctx, bt, gatewayWriter(writerclass.Process), writes, true); err != nil {
+					return err
+				}
 			}
-			_, err = tx.Exec(ctx, `update observation_relationship_live l set presence_written = u.presence
-				from unnest($1::uuid[], $2::text[]) u(id, presence) where l.relationship_id = u.id`, rel, presence)
+			if len(stService) > 0 {
+				if _, err := tx.Exec(ctx, `insert into record_presence_state as s (service_id, owner_id, owner_kind, instance, presence)
+					select * from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::text[])
+					on conflict (service_id, owner_id) do update set instance = excluded.instance, presence = excluded.presence
+					where (s.instance, s.presence) is distinct from (excluded.instance, excluded.presence)`,
+					stService, stOwner, stKind, stInstance, stPresence); err != nil {
+					return err
+				}
+			}
+			// Each relationship of these pairs has now been looked at.
+			_, err = tx.Exec(ctx, `update observation_relationship_live l set presence_written = x.presence
+				from (select l2.relationship_id, case when r.ended_at is not null then 'ended' when l2.missing_since is not null then 'missing' else 'live' end as presence
+					from observation_relationship r
+					join observation_relationship_live l2 on l2.relationship_id = r.id
+					join unnest($1::uuid[], $2::uuid[]) c(service, owner)
+						on r.upstream_component_id = c.service and (r.downstream_component_id = c.owner or r.downstream_system_id = c.owner)) x
+				where l.relationship_id = x.relationship_id and l.presence_written is distinct from x.presence`, pairService, pairOwner)
 			return err
 		})
 		if err != nil {
 			return fmt.Errorf("storage: write record presence: %w", err)
 		}
-		if len(rel) < recordPresenceBatch {
+		if len(pairService) < recordPresenceBatch {
 			return nil
 		}
 	}
+}
+
+// textOf is the text a nullable column holds, empty for null.
+func textOf(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }
 
 // serviceUnheardSQL is whether the service component c (an SQL expression) is

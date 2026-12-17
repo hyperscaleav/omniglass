@@ -387,3 +387,251 @@ func equalMaps(a, b map[string]string) bool {
 	}
 	return true
 }
+
+// relate makes another relationship of the service to a component that is
+// already about one record, for a second record of the same component.
+func (r *presenceRig) relate(subject, record string) string {
+	r.t.Helper()
+	rel, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "observation", UpstreamKind: "component", Upstream: "ucc",
+		DownstreamKind: "component", Downstream: subject, Key: "ucc-room-id", Value: record}, allRelScopes())
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return rel.ID
+}
+
+// end ends the live relationship of the service on a record of a component.
+func (r *presenceRig) end(subject, record string) {
+	r.t.Helper()
+	list, err := r.gw.ListComponentRelationships(r.ctx, subject, "", allRelScopes())
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	for _, rel := range list.Relationships {
+		if rel.Value == record && rel.EndedAt == nil {
+			if err := r.gw.EndRelationship(r.ctx, "", rel.ID, allRelScopes()); err != nil {
+				r.t.Fatal(err)
+			}
+			return
+		}
+	}
+	r.t.Fatalf("no live relationship of %s on %s", subject, record)
+}
+
+// The property holds one value for a component and a service, however many
+// records the service has about the component. With two records and one
+// missing the value is missing; once that one is reported it is live, and no
+// record's change writes over another's (#3633).
+func TestOneComponentWithTwoRecordsHasOnePresence(t *testing.T) {
+	t.Parallel()
+	r := newPresenceRig(t)
+	r.sweep(time.Now().UTC().Add(-time.Hour))
+	r.subject("codec-1", "D-1")
+	r.relate("codec-1", "D-2")
+	r.report("D-1", "D-2")
+	r.read("read-1", "D-1") // D-2 left out
+	if got := r.written("codec-1"); got != "live@ucc,missing@ucc" {
+		t.Fatalf("one of two records missing: written %q, want live then missing", got)
+	}
+	r.read("read-2", "D-2") // now D-1 is left out too, and D-2 is back
+	r.report("D-2")
+	if got := r.written("codec-1"); got != "live@ucc,missing@ucc" {
+		t.Fatalf("one record reported, the other still missing: written %q, want no new value", got)
+	}
+	r.report("D-1")
+	if got := r.written("codec-1"); got != "live@ucc,missing@ucc,live@ucc" {
+		t.Fatalf("both reported: written %q, want live again", got)
+	}
+}
+
+// One record ending leaves the other live, so the value stays live. It reads
+// ended only when every record of the pair has ended.
+func TestOneEndedRecordOfTwoLeavesTheComponentLive(t *testing.T) {
+	t.Parallel()
+	r := newPresenceRig(t)
+	r.sweep(time.Now().UTC().Add(-time.Hour))
+	r.subject("codec-1", "D-1")
+	r.relate("codec-1", "D-2")
+	r.report("D-1", "D-2")
+	r.end("codec-1", "D-1")
+	r.sweep(r.last.Add(15 * time.Second))
+	r.sweep(r.last.Add(15 * time.Second))
+	if got := r.written("codec-1"); got != "live@ucc" {
+		t.Fatalf("one of two records ended: written %q, want live alone", got)
+	}
+	r.end("codec-1", "D-2")
+	r.sweep(r.last.Add(15 * time.Second))
+	if got := r.written("codec-1"); got != "live@ucc,ended@ucc" {
+		t.Fatalf("both ended: written %q, want live then ended", got)
+	}
+}
+
+// A record ended and related again before the pass runs never reads ended: the
+// pass sees one live record.
+func TestAnEndAndAFreshRelationshipInOnePassWriteNothing(t *testing.T) {
+	t.Parallel()
+	r := newPresenceRig(t)
+	r.sweep(time.Now().UTC().Add(-time.Hour))
+	r.subject("codec-1", "D-1")
+	r.report("D-1")
+	r.end("codec-1", "D-1")
+	r.relate("codec-1", "D-1")
+	r.report("D-1")
+	r.sweep(r.last.Add(15 * time.Second))
+	r.sweep(r.last.Add(15 * time.Second))
+	if got := r.written("codec-1"); got != "live@ucc" {
+		t.Fatalf("end and re-relate: written %q, want live alone", got)
+	}
+}
+
+// The value is written under the service's name. A renamed service leaves its
+// old instance behind, so the old value is ended (clearing its alarm) and the
+// current presence is written under the new name; records still missing then
+// raise an alarm of their own under it.
+func TestARenamedServiceEndsItsOldPresenceAndWritesTheNew(t *testing.T) {
+	t.Parallel()
+	r := newPresenceRig(t)
+	r.sweep(time.Now().UTC().Add(-time.Hour))
+	r.subject("codec-1", "D-1")
+	r.subject("codec-2", "D-2")
+	storagetest.StopClock(t, r.dsn, r.last)
+	r.report("D-1", "D-2")
+	r.sweep(r.last.Add(15 * time.Second))
+	storagetest.StopClock(t, r.dsn, r.last)
+	r.read("read-1", "D-2") // D-1 left out
+	r.sweep(r.last.Add(15 * time.Second))
+	if _, open, _ := r.alarms("codec-1"); open != 1 {
+		var dump string
+		_ = r.conn.QueryRow(r.ctx, `select coalesce(string_agg(a.severity||':'||a.message||':'||coalesce(a.cleared_at::text,'open')||':'||c.name, ' ; '),'none') from alarm a join component c on c.id=a.component_id`).Scan(&dump)
+		t.Fatalf("before the rename, codec-1 has %d open alarms, want 1 (written %q, missing %q); alarms: %s", open, r.written("codec-1"), r.missing(), dump)
+	}
+	if _, err := r.gw.RenameComponent(r.ctx, "", "ucc", "ucc-renamed", all, all, false); err != nil {
+		t.Fatal(err)
+	}
+	r.sweep(r.last.Add(15 * time.Second))
+	r.sweep(r.last.Add(15 * time.Second))
+	if got := r.written("codec-1"); got != "live@ucc,missing@ucc,ended@ucc,missing@ucc-renamed" {
+		t.Fatalf("codec-1 written %q after the rename", got)
+	}
+	if got := r.written("codec-2"); got != "live@ucc,ended@ucc,live@ucc-renamed" {
+		t.Fatalf("codec-2 written %q after the rename", got)
+	}
+	// One alarm is open, the new one for the record still missing.
+	ever, open, _ := r.alarmsAny("codec-1")
+	if ever != 2 || open != 1 {
+		t.Fatalf("codec-1 alarms after the rename: %d raised, %d open, want 2 and 1", ever, open)
+	}
+	r.sweep(r.last.Add(15 * time.Second))
+	if got := r.written("codec-1"); got != "live@ucc,missing@ucc,ended@ucc,missing@ucc-renamed" {
+		t.Fatalf("a later pass wrote again: %q", got)
+	}
+}
+
+// alarmsAny counts alarms on a component without caring which rule raised them.
+func (r *presenceRig) alarmsAny(name string) (ever, open int, _ string) {
+	r.t.Helper()
+	list, err := r.gw.ListAlarms(r.ctx, name, storage.AlarmFilter{IncludeCleared: true})
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	for _, a := range list {
+		ever++
+		if a.ClearedAt == nil {
+			open++
+		}
+	}
+	return ever, open, ""
+}
+
+// A service deleted while a record is missing must not leave the alarm open on
+// the component for ever (#3633).
+func TestDeletingAServiceClearsTheAlarmOfItsMissingRecord(t *testing.T) {
+	t.Parallel()
+	r := newPresenceRig(t)
+	r.sweep(time.Now().UTC().Add(-time.Hour))
+	r.subject("codec-1", "D-1")
+	storagetest.StopClock(t, r.dsn, r.last)
+	r.report("D-1")
+	r.sweep(r.last.Add(15 * time.Second))
+	storagetest.StopClock(t, r.dsn, r.last)
+	r.read("read-1")
+	r.sweep(r.last.Add(15 * time.Second))
+	if _, open, _ := r.alarms("codec-1"); open != 1 {
+		t.Fatalf("before the delete, %d open alarms, want 1", open)
+	}
+	if err := r.gw.DeleteComponent(r.ctx, "", "ucc", all, all); err != nil {
+		t.Fatal(err)
+	}
+	r.sweep(r.last.Add(15 * time.Second))
+	r.sweep(r.last.Add(15 * time.Second))
+	if _, open, _ := r.alarmsAny("codec-1"); open != 0 {
+		t.Fatalf("after the service was deleted, codec-1 still has %d open alarms", open)
+	}
+}
+
+// The alarm the rule raises is on its own: it roots no other alarm, and it is
+// put under none, whatever else is wrong (#3633).
+func TestARecordNotListedAlarmCausesNothingAndIsCausedByNothing(t *testing.T) {
+	t.Parallel()
+	r := newPresenceRig(t)
+	r.sweep(time.Now().UTC().Add(-time.Hour))
+	r.subject("codec-1", "D-1")
+	r.subject("codec-2", "D-2")
+	// codec-1 depends on a switch that is down, and codec-2 depends on codec-1.
+	product := "lab-codec"
+	for _, n := range []string{"switch-1"} {
+		c, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: n, ProductName: &product}, all, all, all, all, all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.ids[n] = c.ID
+	}
+	if _, err := r.conn.Exec(r.ctx, `insert into alarm (component_id, severity, message, dedup_key) values ($1,
+		(select name from severity_level where health_effect = 'outage' order by rank limit 1), 'down', 'test')`, r.ids["switch-1"]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "codec-1", storage.ComponentDependencySpec{Upstream: "switch-1", Kind: "path"}, all, all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "codec-2", storage.ComponentDependencySpec{Upstream: "codec-1", Kind: "path"}, all, all); err != nil {
+		t.Fatal(err)
+	}
+	storagetest.StopClock(t, r.dsn, r.last)
+	r.report("D-1", "D-2")
+	r.sweep(r.last.Add(15 * time.Second))
+	storagetest.StopClock(t, r.dsn, r.last)
+	r.read("read-1", "D-2") // D-1 left out
+	r.sweep(r.last.Add(15 * time.Second))
+	if _, open, _ := r.alarms("codec-1"); open != 1 {
+		t.Fatalf("%d open alarms on codec-1, want 1", open)
+	}
+	var rooted, roots int
+	if err := r.conn.QueryRow(r.ctx, `select
+		(select count(*) from alarm a where a.raised_by_rule_id is not null and a.root_alarm_id is not null),
+		(select count(*) from alarm a where a.root_alarm_id in (select id from alarm where raised_by_rule_id is not null))`).Scan(&rooted, &roots); err != nil {
+		t.Fatal(err)
+	}
+	if rooted != 0 || roots != 0 {
+		t.Fatalf("the rule's alarm is under %d alarms and roots %d, want none of either", rooted, roots)
+	}
+}
+
+// A component deleted while its record is missing takes its presence with it,
+// and the pass goes on without an error.
+func TestDeletingTheComponentOfAMissingRecordLeavesThePassWell(t *testing.T) {
+	t.Parallel()
+	r := newPresenceRig(t)
+	r.sweep(time.Now().UTC().Add(-time.Hour))
+	r.subject("codec-1", "D-1")
+	r.report("D-1")
+	r.read("read-1")
+	if err := r.gw.DeleteComponent(r.ctx, "", "codec-1", all, all); err != nil {
+		t.Fatal(err)
+	}
+	r.sweep(r.last.Add(15 * time.Second))
+	r.sweep(r.last.Add(15 * time.Second))
+	var n int
+	if err := r.conn.QueryRow(r.ctx, `select count(*) from record_presence_state`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("%d presence rows are left for a deleted component (%v), want none", n, err)
+	}
+}

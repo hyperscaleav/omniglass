@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/correlate"
+	"github.com/hyperscaleav/omniglass/internal/writerclass"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -53,12 +54,16 @@ var linkInstanceSQL = `(case when er.sample_key = '` + PortLinkKey + `' and a.de
 // or gone passes nothing on, so the alarm stands as a root), and the root it
 // names as stored, open or not, with that root's component (adoption reads
 // them). An edge row's first column is false, an alarm row's true.
+//
+// An alarm about a record a service stopped listing (the rule on
+// record-presence, #3633) takes no part: it is never rooted, never adopted
+// and never a root, since it says nothing about whether the component works.
 var roundInputsSQL = `
 	with recursive mine as (
 		select a.id, a.component_id, l.health_effect = 'outage' as outage, ` + linkInstanceSQL + ` as port
 		from alarm a join severity_level l on l.name = a.severity
 		left join component_event_rule er on er.id = a.raised_by_rule_id
-		where a.id = any($1::uuid[]) and a.component_id is not null
+		where a.id = any($1::uuid[]) and a.component_id is not null and er.sample_key is distinct from '` + writerclass.RecordPresence + `'
 	), expl as (
 		select distinct component_id as src, port from mine where $2 and (outage or port <> '')
 	), down(src, port, id, depth) as (
@@ -70,6 +75,7 @@ var roundInputsSQL = `
 		select a.id, a.component_id from alarm a
 		where a.component_id in (select id from down where id <> src)
 		  and a.cleared_at is null and a.promoted_at is null and a.id <> all($1::uuid[])
+		  and not exists (select 1 from component_event_rule x where x.id = a.raised_by_rule_id and x.sample_key = '` + writerclass.RecordPresence + `')
 		  and (a.root_alarm_id is null or exists (select 1 from alarm r
 			join down x on x.id = a.component_id and x.id <> x.src
 			join down y on y.id = r.component_id and y.src = x.src and y.port = x.port
@@ -89,7 +95,8 @@ var roundInputsSQL = `
 		coalesce((select r.component_id::text from alarm r where r.id = a.root_alarm_id), '')
 	from alarm a join severity_level l on l.name = a.severity
 	left join component_event_rule er on er.id = a.raised_by_rule_id
-	where a.component_id in (select id from up) and a.cleared_at is null`
+	where a.component_id in (select id from up) and a.cleared_at is null
+	  and er.sample_key is distinct from '` + writerclass.RecordPresence + `'`
 
 // readRound reads a round's inputs (roundInputsSQL) as the chooser takes
 // them, and each alarm's component.

@@ -16,6 +16,24 @@ ALTER TABLE public.observation_relationship_live ADD COLUMN IF NOT EXISTS presen
 CREATE INDEX IF NOT EXISTS observation_relationship_live_missing_idx
     ON public.observation_relationship_live (relationship_id) WHERE missing_since IS NOT NULL;
 
+-- What the server last wrote as record-presence for one owner and one service
+-- (#3633). The property has one value for each owner and service, however many
+-- records the service has about that owner, so this holds the instance it was
+-- written under (the service's name then) and the value. A renamed service
+-- finds the old instance here and ends it; a purged relationship leaves a
+-- value here that is ended. Neither id is a foreign key: a deleted service or
+-- owner must leave its row behind, so the pass can end the value of a service
+-- that is gone, and then drop the row.
+CREATE TABLE IF NOT EXISTS public.record_presence_state (
+    service_id uuid NOT NULL,
+    owner_id uuid NOT NULL,
+    owner_kind text NOT NULL CHECK (owner_kind IN ('component', 'system')),
+    instance text NOT NULL,
+    presence text NOT NULL CHECK (presence IN ('live', 'missing', 'ended')),
+    PRIMARY KEY (service_id, owner_id)
+);
+CREATE INDEX IF NOT EXISTS record_presence_state_open_idx ON public.record_presence_state (service_id) WHERE presence <> 'ended';
+
 -- The services whose records can go missing with time (their driver declares
 -- record_every). unheard_since is set while the service is not heard (it has
 -- an open outage alarm, or its endpoint reads down): no record goes missing
@@ -37,6 +55,7 @@ CREATE TABLE IF NOT EXISTS public.record_presence_pass (
 
 -- migrate:down
 
+DROP TABLE IF EXISTS public.record_presence_state;
 DROP TABLE IF EXISTS public.record_presence_pass;
 DROP TABLE IF EXISTS public.record_presence_watch;
 DROP INDEX IF EXISTS public.observation_relationship_live_missing_idx;
