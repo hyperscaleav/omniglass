@@ -15,33 +15,38 @@ import (
 // listener that emit the key, the endpoint that read it, and the observing component it was
 // fanned out through when it arrived by an observing component.
 type valueOriginBody struct {
-	Kind       string   `json:"kind" enum:"declared,default,calculated,polled,listened,collected,pushed,probed,platform,derived,commanded,scheduled,seeded" doc:"How the value came to be: declared (an operator set it), default (the contract's default stands in), calculated (a calc rule), polled (a driver's poll read it), listened (a driver's listener heard it), collected (an endpoint observed it but no function of its driver declares the key), pushed (a sender wrote it to the push API), probed (an outpost's own probe), platform (Omniglass itself), derived (an event rule), commanded (a command caused it), scheduled or seeded (a demo scene wrote it)"`
-	Label      string   `json:"label" doc:"The compact line the console shows beside the value, such as: ucc-rooms, poll rooms, observed by Meeting Platform"`
-	Summary    string   `json:"summary" doc:"One sentence of what collection did to produce the value, the line the console teaches from"`
-	Driver     string   `json:"driver,omitempty" required:"false" doc:"The driver of the endpoint that read it, by name"`
-	Polls      []string `json:"polls,omitempty" required:"false" doc:"Every poll of that driver that emits the key. A sample stamps its observer, not the function that produced it, so more than one means the driver has several functions for the key"`
-	Listeners  []string `json:"listeners,omitempty" required:"false" doc:"Every listener of that driver that emits the key"`
-	Endpoint   string   `json:"endpoint,omitempty" required:"false" doc:"The endpoint that observed it: the owner's own, or the observing component's when fanned"`
-	ObservedBy string   `json:"observed_by,omitempty" required:"false" doc:"The observing component the value was fanned out through (ADR-1282), by its current name; absent for a value read on the owner's own endpoint"`
-	Sender     string   `json:"sender,omitempty" required:"false" doc:"For a pushed value, the name the sender gave itself"`
-	Rule       string   `json:"rule,omitempty" required:"false" doc:"For a calculated value its calc rule, for a derived event its event rule, by the name it was written under"`
-	RuleID     string   `json:"rule_id,omitempty" required:"false" doc:"That rule's uuid while it exists, the stable form of rule"`
-	Restricted bool     `json:"restricted,omitempty" required:"false" doc:"True when the value came through an observing component the caller cannot read: the observing component is named and its driver, endpoint and poll are withheld"`
+	Kind       string          `json:"kind" enum:"declared,default,calculated,polled,listened,collected,pushed,probed,platform,derived,commanded,scheduled,seeded" doc:"How the value came to be: declared (an operator set it), default (the contract's default stands in), calculated (a calc rule), polled (a driver's poll read it), listened (a driver's listener heard it), collected (an endpoint observed it but no function of its driver declares the key), pushed (a sender wrote it to the push API), probed (an outpost's own probe), platform (Omniglass itself), derived (an event rule), commanded (a command caused it), scheduled or seeded (a demo scene wrote it)"`
+	Label      string          `json:"label" doc:"The compact line the console shows beside the value, such as: ucc-rooms, poll rooms, observed by Meeting Platform"`
+	Summary    string          `json:"summary" doc:"One sentence of what collection did to produce the value, the line the console teaches from"`
+	Driver     string          `json:"driver,omitempty" required:"false" doc:"The driver of the endpoint that read it, by name"`
+	Polls      []string        `json:"polls,omitempty" required:"false" doc:"Every poll of that driver that emits the key. A sample stamps its observer, not the function that produced it, so more than one means the driver has several functions for the key"`
+	Listeners  []string        `json:"listeners,omitempty" required:"false" doc:"Every listener of that driver that emits the key"`
+	Endpoint   string          `json:"endpoint,omitempty" required:"false" doc:"The endpoint that observed it: the owner's own, or the observing component's when fanned"`
+	ObservedBy *observedByBody `json:"observed_by,omitempty" required:"false" doc:"The service the value came through (ADR-1282, #3739), by its current name and id: the component that reported it for the owner. The id is left out when the caller may not view that component. Absent for a value the owner reported itself"`
+	Sender     string          `json:"sender,omitempty" required:"false" doc:"For a pushed value, the name the sender gave itself"`
+	Rule       string          `json:"rule,omitempty" required:"false" doc:"For a calculated value its calc rule, for a derived event its event rule, by the name it was written under"`
+	RuleID     string          `json:"rule_id,omitempty" required:"false" doc:"That rule's uuid while it exists, the stable form of rule"`
+	Restricted bool            `json:"restricted,omitempty" required:"false" doc:"True when the value came through an observing component the caller cannot read: the observing component is named and its driver, endpoint and poll are withheld"`
 }
 
 func toValueOriginBody(o valueorigin.Origin) *valueOriginBody {
 	if o.Kind == "" {
 		return nil
 	}
-	return &valueOriginBody{Kind: string(o.Kind), Label: o.Label(), Summary: o.Summary(), Driver: o.Driver, Polls: o.Polls, Listeners: o.Listeners,
-		Endpoint: o.Endpoint, ObservedBy: o.ObservedBy, Sender: o.Sender, Rule: o.Rule, RuleID: o.RuleID, Restricted: o.Restricted}
+	b := &valueOriginBody{Kind: string(o.Kind), Label: o.Label(), Summary: o.Summary(), Driver: o.Driver, Polls: o.Polls, Listeners: o.Listeners,
+		Endpoint: o.Endpoint, Sender: o.Sender, Rule: o.Rule, RuleID: o.RuleID, Restricted: o.Restricted}
+	if o.ObservedBy != "" {
+		b.ObservedBy = &observedByBody{Name: o.ObservedBy, ID: o.ObservedByID}
+	}
+	return b
 }
 
 // redactOrigins restricts every origin that names an observing component the caller cannot
 // read (component:read, in scope) to the observing component's name: a source names its
 // observing component wherever it shows, so the name stays, and the observing component's driver,
-// endpoint and poll are withheld as an observing component's own page is. One scope read
-// for the whole response.
+// endpoint and poll are withheld as an observing component's own page is. A component the
+// caller can read keeps its id, which the console links (#3739). One scope read for the
+// whole response.
 func (a *authenticator) redactOrigins(ctx context.Context, gw storage.Gateway, origins []*valueorigin.Origin) error {
 	seen := map[string]bool{}
 	var ids []string
@@ -61,8 +66,8 @@ func (a *authenticator) redactOrigins(ctx context.Context, gw storage.Gateway, o
 	for _, o := range origins {
 		if o.ObservedByID != "" && !visible[o.ObservedByID] {
 			*o = o.Restrict()
+			o.ObservedByID = ""
 		}
-		o.ObservedByID = ""
 	}
 	return nil
 }

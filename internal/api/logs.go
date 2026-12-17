@@ -32,6 +32,7 @@ type logBody struct {
 	Attributes    json.RawMessage `json:"attributes,omitempty" doc:"Structured fields parsed from the line, when present"`
 	Labels        json.RawMessage `json:"labels,omitempty" doc:"Freeform classification labels, when present"`
 	CorrelationID string          `json:"correlation_id,omitempty" doc:"Threads related lines and their derived events"`
+	ObservedBy    *observedByBody `json:"observed_by,omitempty" doc:"The service the line came through (#3739), by its current name and id: the component that reported it for this one. The id is left out when the caller may not view that component. Absent for a line the component reported itself"`
 }
 
 type logsOutput struct {
@@ -94,9 +95,19 @@ func logBodies(rows []storage.LogLine) []logBody {
 			Attributes:    json.RawMessage(l.Attributes),
 			Labels:        json.RawMessage(l.Labels),
 			CorrelationID: l.CorrelationID,
+			ObservedBy:    lineObservedBy(l),
 		})
 	}
 	return out
+}
+
+// lineObservedBy is the service a stored line came through, nil for a line its
+// component reported itself or one whose service is deleted (no name left).
+func lineObservedBy(l storage.LogLine) *observedByBody {
+	if l.ObservedBy == "" {
+		return nil
+	}
+	return &observedByBody{Name: l.ObservedBy, ID: l.ObservedByID}
 }
 
 // registerLogRoutes wires the per-component raw-log read, the operator-facing
@@ -138,6 +149,13 @@ func registerLogRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		out := &logsOutput{}
 		out.Body.Component = comp.Name
 		out.Body.Logs = logBodies(rows)
+		var refs []*observedByBody
+		for i := range out.Body.Logs {
+			refs = append(refs, out.Body.Logs[i].ObservedBy)
+		}
+		if err := a.scrubObservedBy(ctx, gw, refs); err != nil {
+			return nil, huma.Error500InternalServerError("read logs")
+		}
 		out.Body.Sources = nonNilStrings(sources)
 		return out, nil
 	})
@@ -183,7 +201,8 @@ type systemLogBody struct {
 	Attributes    json.RawMessage `json:"attributes,omitempty" doc:"Structured fields parsed from the line, when present"`
 	Labels        json.RawMessage `json:"labels,omitempty" doc:"Freeform classification labels, when present"`
 	CorrelationID string          `json:"correlation_id,omitempty" doc:"Threads related lines and their derived events"`
-	Component     string          `json:"component" doc:"The member component that wrote the line"`
+	Component     string          `json:"component" doc:"The member component the line is about"`
+	ObservedBy    *observedByBody `json:"observed_by,omitempty" doc:"The service the line came through (#3739), by its current name and id. The id is left out when the caller may not view that component. Absent for a line the member reported itself"`
 }
 
 type systemLogsOutput struct {
@@ -227,8 +246,15 @@ func registerSystemLogRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 			out.Body.Logs = append(out.Body.Logs, systemLogBody{
 				TS: l.TS, ReceivedAt: l.ReceivedAt, Source: l.Source, Severity: l.Severity, Facility: l.Facility, Instance: l.Instance,
 				Message: l.Message, Attributes: l.Attributes, Labels: l.Labels, CorrelationID: l.CorrelationID,
-				Component: l.Component,
+				Component: l.Component, ObservedBy: lineObservedBy(l),
 			})
+		}
+		var refs []*observedByBody
+		for i := range out.Body.Logs {
+			refs = append(refs, out.Body.Logs[i].ObservedBy)
+		}
+		if err := a.scrubObservedBy(ctx, gw, refs); err != nil {
+			return nil, huma.Error500InternalServerError("read system logs")
 		}
 		return out, nil
 	})

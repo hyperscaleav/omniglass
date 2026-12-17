@@ -225,8 +225,8 @@ func (l Lookup) Observed(key, source, instance string, class writerclass.Class) 
 		}
 		if _, isEndpoint := c.Endpoints[epName]; !isEndpoint && !slices.Contains(l.Transports, epName) {
 			// No endpoint read it: the component pushed it, as a record about
-			// this owner (#3633).
-			return Origin{Kind: KindPushed, Sender: name}
+			// this owner (#3633). It is still the component it came through.
+			return Origin{Kind: KindPushed, Sender: name, ObservedBy: name, ObservedByID: c.ID}
 		}
 		return c.endpointOrigin(key, epName)
 	}
@@ -281,7 +281,7 @@ func (o Origin) Restrict() Origin {
 	}
 	// The star stays (it only selects a value the caller may read); the
 	// cadence goes with the driver it would describe.
-	return Origin{Kind: o.Kind, ObservedBy: o.ObservedBy, Restricted: true, Star: o.Star}
+	return Origin{Kind: o.Kind, ObservedBy: o.ObservedBy, Sender: o.Sender, Restricted: true, Star: o.Star}
 }
 
 // poss is a name's possessive: an apostrophe after an s, else 's.

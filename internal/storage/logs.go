@@ -80,7 +80,18 @@ type LogLine struct {
 	// beside TS, the time the line claims; nil on an outpost row and on a line
 	// stored before the column existed.
 	ReceivedAt *time.Time
+	// ObservedByID and ObservedBy name the service the line came through
+	// (#3739): its id and its current name. Empty for a line its component
+	// reported itself, and the name is empty for a service since deleted.
+	ObservedByID string
+	ObservedBy   string
 }
+
+// logObservedCols reads the service a line came through, the two trailing
+// columns the log reads scan into LogLine.ObservedByID and ObservedBy. The
+// name is a lookup on the id, so a rename shows at once.
+const logObservedCols = `coalesce(log_line.observed_by_id::text, ''),
+	coalesce((select c.name from component c where c.id = log_line.observed_by_id), '')`
 
 // logArrival is when a component's line arrived, the axis its reads window
 // and order on (#1145): the time a line claims may come from its payload, so
@@ -365,11 +376,11 @@ func (p *PG) ListComponentLogs(ctx context.Context, componentRef string, rng His
 	}
 	rows, err := p.pool.Query(ctx, fmt.Sprintf(`
 		select id, ts, instance, source,
-			coalesce(severity, ''), coalesce(facility, ''), message, attributes, labels, coalesce(correlation_id, ''), received_at
+			coalesce(severity, ''), coalesce(facility, ''), message, attributes, labels, coalesce(correlation_id, ''), received_at, %s
 		from log_line
 		where component_id = $1::uuid and %s%s
 		order by %s desc, id desc
-		limit $2`, bound, cond, logArrival), args...)
+		limit $2`, logObservedCols, bound, cond, logArrival), args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: list logs %s: %w", componentRef, err)
 	}
@@ -378,7 +389,7 @@ func (p *PG) ListComponentLogs(ctx context.Context, componentRef string, rng His
 	var out []LogLine
 	for rows.Next() {
 		var l LogLine
-		if err := rows.Scan(&l.ID, &l.TS, &l.Instance, &l.Source, &l.Severity, &l.Facility, &l.Message, &l.Attributes, &l.Labels, &l.CorrelationID, &l.ReceivedAt); err != nil {
+		if err := rows.Scan(&l.ID, &l.TS, &l.Instance, &l.Source, &l.Severity, &l.Facility, &l.Message, &l.Attributes, &l.Labels, &l.CorrelationID, &l.ReceivedAt, &l.ObservedByID, &l.ObservedBy); err != nil {
 			return nil, fmt.Errorf("storage: scan log %s: %w", componentRef, err)
 		}
 		out = append(out, l)
@@ -468,13 +479,13 @@ func (p *PG) ListSystemLogs(ctx context.Context, systemID string, rng HistoryRan
 		select log_line.id, ts,
 			coalesce((select c.name from component c where c.id = log_line.component_id), ''),
 			instance, source,
-			coalesce(severity, ''), coalesce(facility, ''), message, attributes, labels, coalesce(correlation_id, ''), received_at
+			coalesce(severity, ''), coalesce(facility, ''), message, attributes, labels, coalesce(correlation_id, ''), received_at, %s
 		from log_line
 		where log_line.component_id in (select m.component_id from system_member m where m.system_id = $1::uuid)
 		  and %s
 		  and %s%s
 		order by %s desc, log_line.id desc
-		limit $2`, f.Pred("log_line.component_id"), bound, cond, logArrival), args...)
+		limit $2`, logObservedCols, f.Pred("log_line.component_id"), bound, cond, logArrival), args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: list system logs %s: %w", systemID, err)
 	}
@@ -482,7 +493,7 @@ func (p *PG) ListSystemLogs(ctx context.Context, systemID string, rng HistoryRan
 	var out []LogLine
 	for rows.Next() {
 		var l LogLine
-		if err := rows.Scan(&l.ID, &l.TS, &l.Component, &l.Instance, &l.Source, &l.Severity, &l.Facility, &l.Message, &l.Attributes, &l.Labels, &l.CorrelationID, &l.ReceivedAt); err != nil {
+		if err := rows.Scan(&l.ID, &l.TS, &l.Component, &l.Instance, &l.Source, &l.Severity, &l.Facility, &l.Message, &l.Attributes, &l.Labels, &l.CorrelationID, &l.ReceivedAt, &l.ObservedByID, &l.ObservedBy); err != nil {
 			return nil, fmt.Errorf("storage: scan system log line: %w", err)
 		}
 		out = append(out, l)

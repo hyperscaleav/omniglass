@@ -286,3 +286,17 @@ func TestTheProducingDriversStarRidesTheOrigin(t *testing.T) {
 		t.Errorf("a restricted origin keeps its star, which only selects, and drops its driver's cadence: %+v", o)
 	}
 }
+
+// A value the service pushed as a record about its owner (no endpoint read
+// it) is still a value that came through the service: it names the service by
+// name and id, keeps the sender's name when restricted, and says pushed (#3739).
+func TestAPushedRecordNamesTheServiceItCameThrough(t *testing.T) {
+	o := lookup(t).Observed("call-state", "Meeting Platform/push", "", writerclass.Collected)
+	if o.Kind != valueorigin.KindPushed || o.Sender != "Meeting Platform" || o.ObservedBy != "Meeting Platform" || o.ObservedByID != "c-1" {
+		t.Fatalf("pushed record: %+v", o)
+	}
+	r := o.Restrict()
+	if r.ObservedByID != "" || r.ObservedBy != "Meeting Platform" || r.Label() != "pushed by Meeting Platform" {
+		t.Errorf("restricted pushed record: %+v (label %q)", r, r.Label())
+	}
+}

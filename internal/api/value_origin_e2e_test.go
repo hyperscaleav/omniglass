@@ -17,6 +17,21 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
+// obsRef is the service a value came through: its name, and its id when the
+// caller may view it (#3739).
+type obsRef struct {
+	Name string `json:"name"`
+	ID   string `json:"id"`
+}
+
+// name is the service's name, empty for no service.
+func (o *obsRef) name() string {
+	if o == nil {
+		return ""
+	}
+	return o.Name
+}
+
 // originBody is the value_origin block every value read carries (#2864).
 type originBody struct {
 	Kind       string   `json:"kind"`
@@ -26,7 +41,7 @@ type originBody struct {
 	Polls      []string `json:"polls"`
 	Listeners  []string `json:"listeners"`
 	Endpoint   string   `json:"endpoint"`
-	ObservedBy string   `json:"observed_by"`
+	ObservedBy *obsRef  `json:"observed_by"`
 	Rule       string   `json:"rule"`
 	RuleID     string   `json:"rule_id"`
 	Restricted bool     `json:"restricted"`
@@ -189,7 +204,7 @@ func TestPolledMetricNamesItsDriverAndPoll(t *testing.T) {
 		o = r.metrics(t, r.owner, "/components/room-pc/metrics")["participant-count"].Origin
 		return o != nil
 	})
-	if o.Kind != "polled" || o.Driver != "origin-rooms" || len(o.Polls) != 1 || o.Polls[0] != "rooms" || o.Endpoint != "http" || o.ObservedBy != "" {
+	if o.Kind != "polled" || o.Driver != "origin-rooms" || len(o.Polls) != 1 || o.Polls[0] != "rooms" || o.Endpoint != "http" || o.ObservedBy != nil {
 		t.Fatalf("polled metric origin = %+v", o)
 	}
 	if o.Label != "origin-rooms, poll rooms" || o.Summary != "Read by origin-rooms' rooms poll over http." {
@@ -204,14 +219,14 @@ func TestFannedValueNamesTheObserver(t *testing.T) {
 	r := newOriginRig(t)
 	r.fan(t)
 	m := r.metrics(t, r.owner, "/systems/boardroom/metrics")["participant-count"].Origin
-	if m == nil || m.Kind != "polled" || m.ObservedBy != "meetings-cloud" || m.Driver != "origin-rooms" || len(m.Polls) != 1 || m.Polls[0] != "rooms" || m.Restricted {
+	if m == nil || m.Kind != "polled" || m.ObservedBy.name() != "meetings-cloud" || m.Driver != "origin-rooms" || len(m.Polls) != 1 || m.Polls[0] != "rooms" || m.Restricted {
 		t.Fatalf("fanned metric origin = %+v", m)
 	}
 	if m.Label != "origin-rooms, poll rooms, observed by meetings-cloud" {
 		t.Errorf("label %q", m.Label)
 	}
 	p := r.props(t, r.owner, "/systems/boardroom/properties")["call-state"]
-	if p.Origin != nil || p.Reconciliation == nil || p.Reconciliation.IsOrigin == nil || p.Reconciliation.IsOrigin.ObservedBy != "meetings-cloud" || p.Reconciliation.IsOrigin.Polls[0] != "rooms" {
+	if p.Origin != nil || p.Reconciliation == nil || p.Reconciliation.IsOrigin == nil || p.Reconciliation.IsOrigin.ObservedBy.name() != "meetings-cloud" || p.Reconciliation.IsOrigin.Polls[0] != "rooms" {
 		t.Fatalf("fanned property origin = %+v / %+v", p.Origin, p.Reconciliation)
 	}
 }
@@ -292,7 +307,7 @@ func TestOriginWithholdsAObserverTheCallerCannotRead(t *testing.T) {
 	sysID := entityID(t, r.c, r.owner, "/systems", r.system)
 	viewer := userWithGrants(t, r.ctx, r.dsn, "system-only", []grant{{role: "viewer", scopeKind: "system", scopeID: sysID}})
 	m := r.metrics(t, viewer, "/systems/boardroom/metrics")["participant-count"].Origin
-	if m == nil || !m.Restricted || m.ObservedBy != "meetings-cloud" || m.Driver != "" || m.Endpoint != "" || len(m.Polls) != 0 {
+	if m == nil || !m.Restricted || m.ObservedBy.name() != "meetings-cloud" || m.ObservedBy.ID != "" || m.Driver != "" || m.Endpoint != "" || len(m.Polls) != 0 {
 		t.Fatalf("restricted origin = %+v, want the observing component's name alone", m)
 	}
 }
