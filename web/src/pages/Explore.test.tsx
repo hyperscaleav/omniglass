@@ -92,7 +92,7 @@ const panelReads: Table = {
   "/views/systems/{id}/system-calc-rules": gone,
   "/system-calc-rules": gone,
   "/components/{id}/simulation": gone,
-  "/dependency-proposals": gone,
+  "/approvals": gone,
   "/views/components/{id}/event-rules": gone,
   "/event-rules": gone,
   "/views/components/{id}/calc-rules": gone,

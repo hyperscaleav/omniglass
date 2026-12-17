@@ -219,12 +219,6 @@
       "labelled": false
     },
     {
-      "table": "dependency_proposal",
-      "shape": "id only",
-      "reason": "an edge a discovery source proposes (#2875), one row per proposed edge shape; addressed by its uuid on :accept and :dismiss, never named",
-      "labelled": false
-    },
-    {
       "table": "driver",
       "shape": "key-bearing",
       "labelled": true
@@ -571,7 +565,7 @@
     {
       "table": "relationship_proposal",
       "shape": "id only",
-      "reason": "a relationship discovery found evidence for (#3634), one row for each; waiting on a person to accept or dismiss it by its uuid, never named",
+      "reason": "a relationship discovery found evidence for (#3634), one row for each; waiting on a person to approve or reject it by its uuid, never named",
       "labelled": false
     },
     {

@@ -423,7 +423,6 @@ func TestACycleOfACameraHoldsWhatItFeeds(t *testing.T) {
 // error is phase 1's fix in command_hold.go (#3633); this waits for it.
 func TestACycleThePDURefusesEndsItsHold(t *testing.T) {
 	t.Parallel()
-	t.Skip("waits for phase 1's fix that an execution error ends a command hold (command_hold.go)")
 	r := newPowerRig(t, pduPower, "hosted-1")
 	r.listed(t, "3", r.now(t))
 	r.exec(t, `insert into host_relationship (upstream_component_id, upstream_instance, downstream_component_id, by) values ($1, 'slot', $2, 'hand')`, r.down, r.rooms["hosted-1"])
@@ -434,7 +433,7 @@ func TestACycleThePDURefusesEndsItsHold(t *testing.T) {
 	if n := r.count(t, `select count(*) from command_hold where command_id = $1 and ended_at is null`, cmd.ID); n != 2 {
 		t.Fatalf("%d holds before the refusal, want the display and what it hosts", n)
 	}
-	if err := r.gw.RecordCommandExecution(r.ctx, "outpost-a", cmd.ID, "the PDU answered 403", ""); err != nil {
+	if err := r.gw.RecordCommandExecution(r.ctx, "outpost-a", cmd.ID, "the PDU answered 403", "403 forbidden"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.gw.ExportEndCommandHolds(r.ctx); err != nil {
@@ -442,5 +441,40 @@ func TestACycleThePDURefusesEndsItsHold(t *testing.T) {
 	}
 	if n := r.count(t, `select count(*) from command_hold where command_id = $1 and ended_at is null`, cmd.ID); n != 0 {
 		t.Errorf("%d holds still open after the PDU refused the cycle, want none", n)
+	}
+}
+
+// A component nothing is known to power cannot be power cycled, and is told
+// so in one plain sentence naming what is missing; one whose own driver binds
+// the command is sent it directly, as before.
+func TestACycleWithNoPowerRelationshipIsRefused(t *testing.T) {
+	t.Parallel()
+	for _, k := range []powerKind{pduPower, poePower} {
+		r := newPowerRig(t, k)
+		r.exec(t, `update power_relationship set ended_at = now() where id = $1::uuid`, r.rel)
+		f := r.refused(t, allRoute())
+		want := "what powers this"
+		if k.asked == "poe-cycle" {
+			want = "which network port powers this"
+		}
+		if f.Forbidden || !strings.Contains(f.Reason, want) || !strings.Contains(f.Reason, "add its power relationship first") {
+			t.Errorf("%s with no relationship = %+v, want a conflict saying %q", k.asked, f, want)
+		}
+	}
+}
+
+func TestACycleTheComponentBindsItselfIsSentDirectly(t *testing.T) {
+	t.Parallel()
+	r := newPowerRig(t, pduPower)
+	r.exec(t, `update power_relationship set ended_at = now() where id = $1::uuid`, r.rel)
+	own := `{"version": 1, "transport": "https", "inputs": [{"name": "host", "kind": "string", "required": true}, {"name": "tls-mode", "kind": "string", "default": "pin"}],
+		"commands": [{"command_type": "power-cycle", "request": {"method": "POST", "path": "/api/cycle"}}]}`
+	r.attach(t, "display-1", "outpost-b", "display-own", own)
+	cmd, err := r.try(allRoute())
+	if err != nil {
+		t.Fatalf("a display that binds the cycle itself = %v, want it sent", err)
+	}
+	if n := r.count(t, `select count(*) from command where id = $1 and relationship_id is null`, cmd.ID); n != 1 {
+		t.Error("the display's own cycle went through a relationship")
 	}
 }

@@ -15,12 +15,12 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | --- | --- | --- | --- | --- |
 | **alarm** | A raised problem on a component, with a severity, from the moment it raises until it clears. | `/alarms` | `alarm` | incident, alert |
 | **alarm correlation** | Using the relationships between components and a short list of defined causes to tell which alarms another alarm caused, so one root alarm stands for an alarm storm. |  |  |  |
+| **approval** | A change Omniglass is waiting on a person to decide, such as a connection found on a switch, that is waiting, approved or rejected. | `/approvals` |  |  |
 | **caused alarm** | An alarm that a root alarm caused, by one of the defined causes. It is kept as its own alarm, grouped under the root, and its notifications are held back while it is one. |  |  | consequential |
 | **command** | One instruction sent to a component, typed by a command type, and its outcome. |  | `command` |  |
 | **component** | One managed device or service, an instance of a product, placed at a location and usually a member of a system. | `/components` | `component` |  |
 | **declared value** | The state an operator declares a component or system should hold, which reconcile compares with what the device reports. |  |  | declared config, desired state, desired value, set the config, config drift, override on value |
 | **degraded** | The health of a system that still works but has lost something it should have. |  |  |  |
-| **dependency proposal** | A dependency between two components that discovery found evidence for, such as a component plugged into a switch port, waiting for an operator to accept or dismiss it. | `/dependency-proposals` |  |  |
 | **detail view** | An entity's own page, a system with its location as context, or a location or component on its own. |  |  | workspace |
 | **downstream** | The thing a relationship points to, such as the system a UCC platform observes. |  |  |  |
 | **endpoint** | A connection to a component over one transport, the API Omniglass reaches it through. | `/endpoints` | `endpoint` | interface |
@@ -39,7 +39,6 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **outage** | The health of a system that cannot do its job. |  |  |  |
 | **presence** | Whether a reported row, such as an outlet, a port or a record, is still reported (live, missing, ended, never reported or unknown). |  |  |  |
 | **relationship** | How two things in the fleet are joined, such as a UCC platform that observes a system. | `/relationships` |  |  |
-| **relationship proposal** | A relationship Omniglass found evidence for, such as a component plugged into a switch port, waiting for an operator to accept or dismiss it. | `/relationship-proposals` |  |  |
 | **root alarm** | An alarm that caused others on the components that depend on its own; it pages for them. |  |  |  |
 | **secret** | An encrypted credential set at one level of the fleet and inherited below it. | `/secrets` | `secret` |  |
 | **system** | The unit Omniglass monitors, a set of components in one location that works as one, with one health of its own. | `/systems` | `system` |  |

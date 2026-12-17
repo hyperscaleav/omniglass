@@ -154,38 +154,59 @@ func (r *switchRig) discover(t *testing.T) storage.DependencyDiscovery {
 	return n
 }
 
-func (r *switchRig) proposals(t *testing.T, state string, read scope.Set) []storage.DependencyProposal {
+// inboxOf is the caller's sets for the approvals inbox when it reads (and may
+// update) the components in read.
+func inboxOf(read scope.Set) storage.ApprovalScopes {
+	all := scope.Set{All: true}
+	return storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: read, ComponentUpdate: read, SystemRead: all, SystemUpdate: all}, LocationRead: all}
+}
+
+func (r *switchRig) proposals(t *testing.T, state string, read scope.Set) []storage.ApprovalItem {
 	t.Helper()
-	got, err := r.gw.ListDependencyProposals(context.Background(), storage.DependencyProposalFilter{State: state}, read)
+	got, err := r.gw.ListApprovals(context.Background(), storage.ApprovalFilter{State: state}, inboxOf(read))
 	if err != nil {
-		t.Fatalf("list proposals: %v", err)
+		t.Fatalf("list approvals: %v", err)
 	}
-	return got
+	return got.Items
 }
 
 // proposed is each proposal as component@port, in the list's order.
-func proposed(ps []storage.DependencyProposal) string {
+func proposed(ps []storage.ApprovalItem) string {
 	var out []string
 	for _, p := range ps {
-		out = append(out, p.ComponentName+"@"+p.Port)
+		out = append(out, p.Relationship.DownstreamName+"@"+p.Relationship.UpstreamInstance)
 	}
 	return strings.Join(out, ",")
 }
 
-// upstreams is the live relationships a component is the downstream of.
-func (r *switchRig) upstreams(t *testing.T, comp string) []storage.Relationship {
+// decide approves or rejects one item as the rig's actor.
+func (r *switchRig) decide(verb, id string, read scope.Set) storage.ApprovalResult {
+	return r.gw.DecideApprovals(context.Background(), r.actor, verb, []string{id}, inboxOf(read))[0]
+}
+
+// connections is the live connections a component has to its upstreams, as
+// upstream@port.
+func (r *switchRig) connections(t *testing.T, comp string) string {
 	t.Helper()
-	l, err := r.gw.ListComponentRelationships(context.Background(), comp, "", allRelScopes())
+	l, err := r.gw.ListComponentRelationships(context.Background(), comp, "connection", allRelScopes())
 	if err != nil {
-		t.Fatalf("list relationships of %s: %v", comp, err)
+		t.Fatalf("list connections of %s: %v", comp, err)
 	}
-	var out []storage.Relationship
-	for _, rel := range l.Relationships {
-		if rel.EndedAt == nil && rel.DownstreamName == comp {
-			out = append(out, rel)
+	var out []string
+	for _, c := range l.Relationships {
+		if c.EndedAt == nil && c.DownstreamName == comp {
+			out = append(out, c.UpstreamName+"@"+c.UpstreamInstance)
 		}
 	}
-	return out
+	return strings.Join(out, ",")
+}
+
+// connect makes a connection by hand, as a person would.
+func (r *switchRig) connect(t *testing.T, comp, port string) error {
+	t.Helper()
+	_, err := r.gw.CreateRelationship(context.Background(), r.actor, storage.RelationshipSpec{Type: "connection", Upstream: "sw-r", UpstreamInstance: port,
+		DownstreamKind: "component", Downstream: comp}, allRelScopes())
+	return err
 }
 
 func TestTheSwitchTablesProposeEachPluggedComponentWithItsEvidence(t *testing.T) {
@@ -199,13 +220,13 @@ func TestTheSwitchTablesProposeEachPluggedComponentWithItsEvidence(t *testing.T)
 	if n.Switches != 1 || n.Opened != 2 {
 		t.Fatalf("pass = %+v, want one switch read and two proposals opened", n)
 	}
-	open := r.proposals(t, storage.ProposalOpen, all)
-	if got := proposed(open); got != "bar-r@ge1,cam-r@ge2" {
-		t.Fatalf("open proposals = %s, want bar-r@ge1,cam-r@ge2", got)
+	waiting := r.proposals(t, storage.ApprovalWaiting, all)
+	if got := proposed(waiting); got != "bar-r@ge1,cam-r@ge2" {
+		t.Fatalf("waiting proposals = %s, want bar-r@ge1,cam-r@ge2", got)
 	}
-	bar := open[0]
-	if bar.UpstreamName != "sw-r" || bar.Kind != "path" || bar.Source != storage.SourceSwitchTables {
-		t.Fatalf("the bar's proposal = %+v, want a path edge on sw-r from the switch tables", bar)
+	bar := waiting[0]
+	if bar.Relationship.UpstreamName != "sw-r" || bar.Relationship.Type != "connection" || bar.Relationship.Source != storage.SourceSwitchTables || bar.Kind != storage.ApprovalKindRelationshipProposal {
+		t.Fatalf("the bar's proposal = %+v, want a connection on sw-r from the switch tables", bar)
 	}
 	var ev []storage.ProposalEvidence
 	if err := json.Unmarshal(bar.Evidence, &ev); err != nil {
@@ -220,73 +241,80 @@ func TestTheSwitchTablesProposeEachPluggedComponentWithItsEvidence(t *testing.T)
 		t.Fatalf("the bar's evidence = %v, want %s", tables, want)
 	}
 
-	// Proposed is not applied: nothing depends on the switch yet.
-	if ups := r.upstreams(t, "bar-r"); len(ups) != 0 {
-		t.Fatalf("an open proposal recorded an edge: %+v", ups)
+	// Proposed is not made: the bar is connected to nothing yet.
+	if got := r.connections(t, "bar-r"); got != "" {
+		t.Fatalf("a waiting proposal made a connection: %s", got)
 	}
 	// A second pass over the same tables opens nothing new.
 	if n := r.discover(t); n.Opened != 0 {
 		t.Fatalf("a second pass = %+v, want nothing opened", n)
 	}
-	if got := proposed(r.proposals(t, storage.ProposalOpen, all)); got != "bar-r@ge1,cam-r@ge2" {
+	if got := proposed(r.proposals(t, storage.ApprovalWaiting, all)); got != "bar-r@ge1,cam-r@ge2" {
 		t.Fatalf("after a second pass = %s", got)
 	}
 }
 
-func TestAcceptingAProposalDeclaresTheEdgeAndAMoveReproposesNeverRewrites(t *testing.T) {
+func TestApprovingAProposalMakesTheConnectionAndAMoveReproposesNeverRewrites(t *testing.T) {
 	t.Parallel()
 	r := newSwitchRig(t)
-	ctx := context.Background()
 	all := scope.Set{All: true}
 	r.neighbors(t, map[string]string{"1": "bar-r"})
 	r.discover(t)
-	open := r.proposals(t, storage.ProposalOpen, all)
-	if len(open) != 1 {
-		t.Fatalf("open = %+v, want the bar", open)
+	waiting := r.proposals(t, storage.ApprovalWaiting, all)
+	if len(waiting) != 1 {
+		t.Fatalf("waiting = %+v, want the bar", waiting)
 	}
 
-	p, d, err := r.gw.AcceptDependencyProposal(ctx, r.actor, open[0].ID, all, all)
-	if err != nil {
-		t.Fatalf("accept: %v", err)
+	done := r.decide(storage.ApprovalApprove, waiting[0].ID, all)
+	if done.Err != nil {
+		t.Fatalf("approve: %v", done.Err)
 	}
-	if p.State != storage.ProposalAccepted || p.DecidedAt == nil || d.UpstreamInstance != "ge1" || d.Type != "connection" {
-		t.Fatalf("accepted = %+v, edge %+v; want accepted, a path edge on ge1", p, d)
+	if p := done.Done.Proposal; p.State != storage.ApprovalApproved || p.DecidedAt == nil || done.Done.Relationship.UpstreamInstance != "ge1" || done.Done.Relationship.Type != "connection" {
+		t.Fatalf("approved = %+v, relationship %+v; want approved, a connection on ge1", p, done.Done.Relationship)
 	}
-	if ups := r.upstreams(t, "bar-r"); len(ups) != 1 || ups[0].UpstreamName != "sw-r" || ups[0].UpstreamInstance != "ge1" {
-		t.Fatalf("after accept the bar's upstreams = %+v, want sw-r on ge1", ups)
+	if got := r.connections(t, "bar-r"); got != "sw-r@ge1" {
+		t.Fatalf("after approving, the bar's connections = %s, want sw-r@ge1", got)
 	}
-	if _, _, err := r.gw.AcceptDependencyProposal(ctx, r.actor, open[0].ID, all, all); !errors.Is(err, storage.ErrProposalDecided) {
-		t.Fatalf("a second accept = %v, want ErrProposalDecided", err)
+	if err := r.decide(storage.ApprovalApprove, waiting[0].ID, all).Err; !errors.Is(err, storage.ErrApprovalDecided) {
+		t.Fatalf("a second approve = %v, want ErrApprovalDecided", err)
 	}
-	// The declared edge is what the tables say: nothing is proposed again.
+	// What is made is what the tables say: nothing is proposed again.
 	r.discover(t)
-	if open := r.proposals(t, storage.ProposalOpen, all); len(open) != 0 {
-		t.Fatalf("after accepting, open = %s, want none", proposed(open))
+	if waiting := r.proposals(t, storage.ApprovalWaiting, all); len(waiting) != 0 {
+		t.Fatalf("after approving, waiting = %s, want none", proposed(waiting))
 	}
 
-	// The bar moves to ge3: the tables propose the move, and the declared
-	// edge stays on ge1 until an operator accepts it.
+	// The bar moves to ge3: the tables propose the move, and the connection
+	// stays on ge1 until a person approves it, which ends it and makes the new one.
 	r.neighbors(t, map[string]string{"3": "bar-r"})
 	r.discover(t)
-	open = r.proposals(t, storage.ProposalOpen, all)
-	if proposed(open) != "bar-r@ge3" {
-		t.Fatalf("after the move, open = %s, want bar-r@ge3", proposed(open))
+	waiting = r.proposals(t, storage.ApprovalWaiting, all)
+	if proposed(waiting) != "bar-r@ge3" {
+		t.Fatalf("after the move, waiting = %s, want bar-r@ge3", proposed(waiting))
 	}
-	if ups := r.upstreams(t, "bar-r"); len(ups) != 1 || ups[0].UpstreamInstance != "ge1" {
-		t.Fatalf("a re-proposal rewrote the edge: %+v", ups)
+	if got := r.connections(t, "bar-r"); got != "sw-r@ge1" {
+		t.Fatalf("a re-proposal rewrote the connection: %s", got)
 	}
-	if _, d, err = r.gw.AcceptDependencyProposal(ctx, r.actor, open[0].ID, all, all); err != nil || d.UpstreamInstance != "ge3" {
-		t.Fatalf("accept the move = %+v %v, want the edge on ge3", d, err)
+	moved := r.decide(storage.ApprovalApprove, waiting[0].ID, all)
+	if moved.Err != nil || moved.Done.Relationship.UpstreamInstance != "ge3" || moved.Done.Ended == nil || moved.Done.Ended.UpstreamInstance != "ge1" {
+		t.Fatalf("approve the move = %+v %v, want ge3 made and ge1 ended", moved.Done, moved.Err)
 	}
-	if ups := r.upstreams(t, "bar-r"); len(ups) != 1 || ups[0].UpstreamInstance != "ge3" {
-		t.Fatalf("after accepting the move = %+v, want one edge on ge3", ups)
+	if got := r.connections(t, "bar-r"); got != "sw-r@ge3" {
+		t.Fatalf("after approving the move = %s, want one connection on ge3", got)
 	}
-	var verbs []string
-	rows, err := connectDSN(t, r.dsn).Query(ctx, `select resource || ':' || verb from audit_log
-		where resource in ('relationship', 'dependency_proposal') order by ts, id`)
+	// The tables still say ge3, which is made: the first approval, on ge1, is
+	// not reopened by a pass either, since the bar is no longer found there.
+	r.discover(t)
+	if waiting := r.proposals(t, storage.ApprovalWaiting, all); len(waiting) != 0 {
+		t.Fatalf("after the move, waiting = %s, want none", proposed(waiting))
+	}
+	conn := connectDSN(t, r.dsn)
+	rows, err := conn.Query(context.Background(), `select resource || ':' || verb from audit_log
+		where resource in ('relationship', 'relationship_proposal') order by ts, id`)
 	if err != nil {
 		t.Fatal(err)
 	}
+	var verbs []string
 	for rows.Next() {
 		var v string
 		if err := rows.Scan(&v); err != nil {
@@ -294,143 +322,174 @@ func TestAcceptingAProposalDeclaresTheEdgeAndAMoveReproposesNeverRewrites(t *tes
 		}
 		verbs = append(verbs, v)
 	}
-	if got := strings.Join(verbs, ","); got != "relationship:create,dependency_proposal:accept,relationship:delete,relationship:create,dependency_proposal:accept" {
+	rows.Close()
+	if got := strings.Join(verbs, ","); got != "relationship:create,relationship_proposal:approve,relationship:delete,relationship:create,relationship_proposal:approve" {
 		t.Fatalf("audit = %s", got)
 	}
 }
 
-func TestADismissedProposalStaysDismissedAndAVanishedOneIsWithdrawn(t *testing.T) {
+// An approved proposal whose connection has since gone is proposed again
+// when the tables still say so.
+func TestAnApprovedProposalWhoseConnectionEndedWaitsAgain(t *testing.T) {
 	t.Parallel()
 	r := newSwitchRig(t)
-	ctx := context.Background()
+	all := scope.Set{All: true}
+	r.neighbors(t, map[string]string{"1": "bar-r"})
+	r.discover(t)
+	id := r.proposals(t, storage.ApprovalWaiting, all)[0].ID
+	made := r.decide(storage.ApprovalApprove, id, all)
+	if made.Err != nil {
+		t.Fatal(made.Err)
+	}
+	if err := r.gw.EndRelationship(context.Background(), r.actor, made.Done.Relationship.ID, allRelScopes()); err != nil {
+		t.Fatal(err)
+	}
+	if n := r.discover(t); n.Opened != 1 {
+		t.Fatalf("the pass after the connection ended = %+v, want it proposed again", n)
+	}
+	again := r.proposals(t, storage.ApprovalWaiting, all)
+	if len(again) != 1 || again[0].ID != id || again[0].DecidedAt != nil {
+		t.Fatalf("waiting again = %+v, want the same item, undecided", again)
+	}
+}
+
+func TestARejectedProposalStaysRejectedAndAVanishedOneIsWithdrawn(t *testing.T) {
+	t.Parallel()
+	r := newSwitchRig(t)
 	all := scope.Set{All: true}
 	r.neighbors(t, map[string]string{"1": "bar-r", "2": "cam-r"})
 	r.discover(t)
-	open := r.proposals(t, storage.ProposalOpen, all)
-	if proposed(open) != "bar-r@ge1,cam-r@ge2" {
-		t.Fatalf("open = %s", proposed(open))
+	waiting := r.proposals(t, storage.ApprovalWaiting, all)
+	if proposed(waiting) != "bar-r@ge1,cam-r@ge2" {
+		t.Fatalf("waiting = %s", proposed(waiting))
 	}
-	p, err := r.gw.DismissDependencyProposal(ctx, r.actor, open[1].ID, all, all)
-	if err != nil || p.State != storage.ProposalDismissed {
-		t.Fatalf("dismiss = %+v %v", p, err)
+	p := r.decide(storage.ApprovalReject, waiting[1].ID, all)
+	if p.Err != nil || p.Done.Proposal.State != storage.ApprovalRejected {
+		t.Fatalf("reject = %+v %v", p.Done, p.Err)
 	}
 	r.discover(t)
-	if got := proposed(r.proposals(t, storage.ProposalOpen, all)); got != "bar-r@ge1" {
-		t.Fatalf("after dismissing the camera, open = %s, want the bar alone", got)
+	if got := proposed(r.proposals(t, storage.ApprovalWaiting, all)); got != "bar-r@ge1" {
+		t.Fatalf("after rejecting the camera, waiting = %s, want the bar alone", got)
 	}
-	if got := proposed(r.proposals(t, storage.ProposalDismissed, all)); got != "cam-r@ge2" {
-		t.Fatalf("dismissed = %s, want the camera", got)
+	if got := proposed(r.proposals(t, storage.ApprovalRejected, all)); got != "cam-r@ge2" {
+		t.Fatalf("rejected = %s, want the camera", got)
 	}
-	if ups := r.upstreams(t, "cam-r"); len(ups) != 0 {
-		t.Fatalf("a dismissed proposal recorded an edge: %+v", ups)
+	if got := r.connections(t, "cam-r"); got != "" {
+		t.Fatalf("a rejected proposal made a connection: %s", got)
 	}
 
-	// The bar leaves the table: its open proposal goes; the camera moves to
-	// ge4, which nobody dismissed, so it is proposed there.
+	// The bar leaves the table: its waiting proposal goes; the camera moves to
+	// ge4, which nobody rejected, so it is proposed there.
 	r.neighbors(t, map[string]string{"4": "cam-r"})
 	r.discover(t)
-	if got := proposed(r.proposals(t, storage.ProposalOpen, all)); got != "cam-r@ge4" {
-		t.Fatalf("after the change, open = %s, want cam-r@ge4", got)
+	if got := proposed(r.proposals(t, storage.ApprovalWaiting, all)); got != "cam-r@ge4" {
+		t.Fatalf("after the change, waiting = %s, want cam-r@ge4", got)
 	}
-	if _, err := r.gw.DismissDependencyProposal(ctx, r.actor, open[1].ID, all, all); !errors.Is(err, storage.ErrProposalDecided) {
-		t.Fatalf("dismissing a dismissed proposal = %v, want ErrProposalDecided", err)
+	if err := r.decide(storage.ApprovalReject, waiting[1].ID, all).Err; !errors.Is(err, storage.ErrApprovalDecided) {
+		t.Fatalf("rejecting a rejected proposal = %v, want ErrApprovalDecided", err)
 	}
-	if _, err := r.gw.DismissDependencyProposal(ctx, r.actor, open[0].ID, all, all); !errors.Is(err, storage.ErrProposalNotFound) {
-		t.Fatalf("dismissing a withdrawn proposal = %v, want ErrProposalNotFound", err)
+	if err := r.decide(storage.ApprovalReject, waiting[0].ID, all).Err; !errors.Is(err, storage.ErrApprovalNotFound) {
+		t.Fatalf("rejecting a withdrawn proposal = %v, want ErrApprovalNotFound", err)
 	}
 }
 
 func TestAProposalIsVisibleAndDecidableOnlyWithinScope(t *testing.T) {
 	t.Parallel()
 	r := newSwitchRig(t)
-	ctx := context.Background()
 	all := scope.Set{All: true}
 	r.neighbors(t, map[string]string{"1": "bar-r", "2": "cam-r"})
 	r.discover(t)
-	open := r.proposals(t, storage.ProposalOpen, all)
+	waiting := r.proposals(t, storage.ApprovalWaiting, all)
 
 	// A viewer of the bar and the switch sees the bar's proposal alone; one
 	// who reads the camera but not the switch sees neither end's.
 	barAndSwitch := scope.Set{IDs: []string{r.ids["bar-r"], r.ids["sw-r"]}}
-	if got := proposed(r.proposals(t, storage.ProposalOpen, barAndSwitch)); got != "bar-r@ge1" {
+	if got := proposed(r.proposals(t, storage.ApprovalWaiting, barAndSwitch)); got != "bar-r@ge1" {
 		t.Fatalf("scoped to the bar and the switch = %s, want the bar alone", got)
 	}
 	camOnly := scope.Set{IDs: []string{r.ids["cam-r"]}}
-	if got := proposed(r.proposals(t, storage.ProposalOpen, camOnly)); got != "" {
+	if got := proposed(r.proposals(t, storage.ApprovalWaiting, camOnly)); got != "" {
 		t.Fatalf("scoped to the camera without the switch = %s, want none", got)
 	}
-	if _, _, err := r.gw.AcceptDependencyProposal(ctx, r.actor, open[1].ID, camOnly, camOnly); !errors.Is(err, storage.ErrProposalNotFound) {
-		t.Fatalf("accept outside read = %v, want the non-disclosing ErrProposalNotFound", err)
+	if err := r.decide(storage.ApprovalApprove, waiting[1].ID, camOnly).Err; !errors.Is(err, storage.ErrApprovalNotFound) {
+		t.Fatalf("approve outside read = %v, want the non-disclosing ErrApprovalNotFound", err)
 	}
-	if _, err := r.gw.DismissDependencyProposal(ctx, r.actor, open[0].ID, barAndSwitch, scope.Set{}); !errors.Is(err, storage.ErrComponentForbidden) {
-		t.Fatalf("dismiss without update on the bar = %v, want ErrComponentForbidden", err)
+	// Reads the bar and the switch but may update neither the bar: held at
+	// the downstream, named with its permission.
+	readOnly := inboxOf(barAndSwitch)
+	readOnly.ComponentUpdate = scope.Set{}
+	var refusal *storage.ApprovalRefusal
+	if err := r.gw.DecideApprovals(context.Background(), r.actor, storage.ApprovalReject, []string{waiting[0].ID}, readOnly)[0].Err; !errors.As(err, &refusal) || refusal.Reason != "Needs update on bar-r" {
+		t.Fatalf("reject without update on the bar = %v, want it to need update on bar-r", err)
 	}
-	if got := proposed(r.proposals(t, storage.ProposalOpen, all)); got != "bar-r@ge1,cam-r@ge2" {
+	if got := proposed(r.proposals(t, storage.ApprovalWaiting, all)); got != "bar-r@ge1,cam-r@ge2" {
 		t.Fatalf("a refused decision changed the proposals: %s", got)
 	}
 }
 
-// A switch whose tables no longer name anyone keeps no open proposal: with
+// A switch whose tables no longer name anyone keeps no waiting proposal: with
 // nothing left to keep, the withdraw still runs (an empty finding is not a
-// NULL list), and an edge declared by hand as proposed is not reopened.
-func TestAnOpenProposalIsWithdrawnWhenNothingIsLeftToPropose(t *testing.T) {
+// NULL list), and a connection made by hand as proposed is not reopened.
+func TestAWaitingProposalIsWithdrawnWhenNothingIsLeftToPropose(t *testing.T) {
 	t.Parallel()
 	r := newSwitchRig(t)
 	all := scope.Set{All: true}
 	r.neighbors(t, map[string]string{"1": "bar-r"})
 	r.discover(t)
-	if got := proposed(r.proposals(t, storage.ProposalOpen, all)); got != "bar-r@ge1" {
-		t.Fatalf("open = %s", got)
+	if got := proposed(r.proposals(t, storage.ApprovalWaiting, all)); got != "bar-r@ge1" {
+		t.Fatalf("waiting = %s", got)
 	}
 	r.neighbors(t, map[string]string{})
 	if n := r.discover(t); n.Withdrawn != 1 {
 		t.Fatalf("an emptied table = %+v, want the bar's proposal withdrawn", n)
 	}
-	if got := r.proposals(t, storage.ProposalOpen, all); len(got) != 0 {
-		t.Fatalf("after the table emptied, open = %s", proposed(got))
+	if got := r.proposals(t, storage.ApprovalWaiting, all); len(got) != 0 {
+		t.Fatalf("after the table emptied, waiting = %s", proposed(got))
 	}
 
 	r.neighbors(t, map[string]string{"1": "bar-r"})
 	r.discover(t)
-	relate(t, r.gw, "connection", "bar-r", "sw-r", "ge1")
-	// The declare withdrew it at once (TestDeclaringAnEdgeWithdrawsItsOpenProposalAtOnce),
-	// and the next pass does not open it again.
-	if n := r.discover(t); n.Opened != 0 {
-		t.Fatalf("the pass after the edge declared by hand = %+v, want nothing opened", n)
+	if err := r.connect(t, "bar-r", "ge1"); err != nil {
+		t.Fatal(err)
 	}
-	if got := r.proposals(t, storage.ProposalOpen, all); len(got) != 0 {
-		t.Fatalf("after declaring it by hand, open = %s", proposed(got))
+	// Making it withdrew the proposal at once, and the next pass does not
+	// open it again: it reads the connection table.
+	if got := r.proposals(t, storage.ApprovalWaiting, all); len(got) != 0 {
+		t.Fatalf("after making it by hand, waiting = %s", proposed(got))
+	}
+	if n := r.discover(t); n.Opened != 0 {
+		t.Fatalf("the pass after the connection made by hand = %+v, want nothing opened", n)
 	}
 }
 
-// Declaring an edge by hand withdraws the open proposal of exactly that edge
-// in the same transaction, not on the next pass; a proposal of another shape
-// (the same component on another port) stays.
-func TestDeclaringAnEdgeWithdrawsItsOpenProposalAtOnce(t *testing.T) {
+// Making a connection by hand withdraws the waiting proposal of exactly that
+// connection in the same transaction, not on the next pass; a proposal of
+// another shape (the same component on another port) stays.
+func TestMakingAConnectionWithdrawsItsWaitingProposalAtOnce(t *testing.T) {
 	t.Parallel()
 	r := newSwitchRig(t)
 	ctx := context.Background()
 	all := scope.Set{All: true}
 	r.neighbors(t, map[string]string{"1": "bar-r", "2": "cam-r"})
 	r.discover(t)
-	conn := connectDSN(t, r.dsn)
-	if _, err := conn.Exec(ctx, `insert into dependency_proposal (component_id, upstream_id, kind, port, source)
-		values ($1::uuid, $2::uuid, 'path', 'ge9', 'switch-tables')`, r.ids["cam-r"], r.ids["sw-r"]); err != nil {
+	if _, err := connectDSN(t, r.dsn).Exec(ctx, `insert into relationship_proposal (relationship_type, upstream_component_id, upstream_instance, downstream_component_id, source)
+		values ('connection', $1::uuid, 'ge9', $2::uuid, 'switch-tables')`, r.ids["sw-r"], r.ids["cam-r"]); err != nil {
 		t.Fatal(err)
 	}
-	if got := proposed(r.proposals(t, storage.ProposalOpen, all)); got != "bar-r@ge1,cam-r@ge2,cam-r@ge9" {
-		t.Fatalf("open = %s", got)
+	if got := proposed(r.proposals(t, storage.ApprovalWaiting, all)); got != "bar-r@ge1,cam-r@ge2,cam-r@ge9" {
+		t.Fatalf("waiting = %s", got)
 	}
-	relate(t, r.gw, "connection", "cam-r", "sw-r", "ge2")
-	if got := proposed(r.proposals(t, storage.ProposalOpen, all)); got != "bar-r@ge1,cam-r@ge9" {
-		t.Fatalf("after declaring the camera on ge2, open = %s, want its ge2 proposal gone and ge9 kept", got)
+	if err := r.connect(t, "cam-r", "ge2"); err != nil {
+		t.Fatal(err)
+	}
+	if got := proposed(r.proposals(t, storage.ApprovalWaiting, all)); got != "bar-r@ge1,cam-r@ge9" {
+		t.Fatalf("after connecting the camera on ge2, waiting = %s, want its ge2 proposal gone and ge9 kept", got)
 	}
 }
 
-// An accept and a create of the same edge, racing, never deadlock: one
-// records the edge and the other is told it exists (or the proposal is
-// already decided), never a database deadlock.
-func TestARacingAcceptAndCreateOfOneEdgeNeverDeadlock(t *testing.T) {
+// An approval and a create of the same connection, racing, never deadlock:
+// one makes it and the other is refused, never a database deadlock.
+func TestARacingApprovalAndCreateOfOneConnectionNeverDeadlock(t *testing.T) {
 	t.Parallel()
 	r := newSwitchRig(t)
 	ctx := context.Background()
@@ -438,26 +497,30 @@ func TestARacingAcceptAndCreateOfOneEdgeNeverDeadlock(t *testing.T) {
 	for i := range 15 {
 		r.neighbors(t, map[string]string{"2": "cam-r"})
 		r.discover(t)
-		open := r.proposals(t, storage.ProposalOpen, all)
-		if len(open) != 1 {
-			t.Fatalf("round %d: open = %s", i, proposed(open))
+		waiting := r.proposals(t, storage.ApprovalWaiting, all)
+		if len(waiting) != 1 {
+			t.Fatalf("round %d: waiting = %s", i, proposed(waiting))
 		}
 		errs := make(chan error, 2)
-		go func() {
-			_, _, err := r.gw.AcceptDependencyProposal(ctx, r.actor, open[0].ID, all, all)
-			errs <- err
-		}()
-		go func() {
-			_, err := r.gw.CreateRelationship(ctx, r.actor, storage.RelationshipSpec{Type: "connection", Upstream: "sw-r", UpstreamInstance: "ge2",
-				DownstreamKind: "component", Downstream: "cam-r"}, allRelScopes())
-			errs <- err
-		}()
-		var refused *storage.RelationshipRefusal
+		go func() { errs <- r.decide(storage.ApprovalApprove, waiting[0].ID, all).Err }()
+		go func() { errs <- r.connect(t, "cam-r", "ge2") }()
 		for range 2 {
-			if err := <-errs; err != nil && !errors.As(err, &refused) && !errors.Is(err, storage.ErrProposalNotFound) && !errors.Is(err, storage.ErrProposalDecided) {
+			err := <-errs
+			var refused *storage.RelationshipRefusal
+			if err != nil && !errors.As(err, &refused) && !errors.Is(err, storage.ErrApprovalNotFound) && !errors.Is(err, storage.ErrApprovalDecided) {
 				t.Fatalf("round %d: %v", i, err)
 			}
 		}
-		unrelate(t, r.gw, "connection", "cam-r", "sw-r")
+		l, err := r.gw.ListComponentRelationships(ctx, "cam-r", "connection", allRelScopes())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range l.Relationships {
+			if c.EndedAt == nil {
+				if err := r.gw.EndRelationship(ctx, r.actor, c.ID, allRelScopes()); err != nil {
+					t.Fatalf("round %d: reset: %v", i, err)
+				}
+			}
+		}
 	}
 }

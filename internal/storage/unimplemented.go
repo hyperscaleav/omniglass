@@ -1075,15 +1075,6 @@ func (UnimplementedGateway) RemoveMember(context.Context, string, string, string
 func (UnimplementedGateway) SetPrimaryMember(context.Context, string, string, string, scope.Set, scope.Set, scope.Set, scope.Set) error {
 	return nil
 }
-func (UnimplementedGateway) ListDependencyProposals(context.Context, DependencyProposalFilter, scope.Set) ([]DependencyProposal, error) {
-	return nil, nil
-}
-func (UnimplementedGateway) AcceptDependencyProposal(context.Context, string, string, scope.Set, scope.Set) (*DependencyProposal, *Relationship, error) {
-	return &DependencyProposal{}, &Relationship{}, nil
-}
-func (UnimplementedGateway) DismissDependencyProposal(context.Context, string, string, scope.Set, scope.Set) (*DependencyProposal, error) {
-	return &DependencyProposal{}, nil
-}
 func (UnimplementedGateway) DiscoverSwitchPorts(context.Context, time.Time) (DependencyDiscovery, error) {
 	return DependencyDiscovery{}, nil
 }
@@ -1746,14 +1737,11 @@ func (UnimplementedGateway) ListSystemRelationships(context.Context, string, Rel
 func (UnimplementedGateway) ListComponentRelationships(context.Context, string, string, RelationshipScopes) (*RelationshipList, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) ListRelationshipProposals(context.Context, RelationshipProposalFilter, RelationshipScopes) (*RelationshipProposalList, error) {
+func (UnimplementedGateway) ListApprovals(context.Context, ApprovalFilter, ApprovalScopes) (*ApprovalList, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) AcceptRelationshipProposal(context.Context, string, string, RelationshipScopes) (*AcceptedProposal, error) {
-	return nil, nil
-}
-func (UnimplementedGateway) DismissRelationshipProposal(context.Context, string, string, RelationshipScopes) (*RelationshipProposal, error) {
-	return nil, nil
+func (UnimplementedGateway) DecideApprovals(context.Context, string, string, []string, ApprovalScopes) []ApprovalResult {
+	return nil
 }
 func (UnimplementedGateway) EndRelationship(context.Context, string, string, RelationshipScopes) error {
 	return nil

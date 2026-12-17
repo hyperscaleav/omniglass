@@ -100,6 +100,7 @@ function stubFetch(answers: Record<string, unknown> = {}) {
   const table: Record<string, unknown> = {
     "/auth/me": admin,
     "/auth/status": () => status,
+    "/approvals": { items: [], hidden: 0, waiting: 0, more: false },
     "/simulation": () => current.fleet,
     "/endpoints": { endpoints: [] },
     "/components": { components },

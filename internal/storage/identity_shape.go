@@ -196,8 +196,7 @@ var IdentityShapes = map[string]TableIdentity{
 		NoLabel: "a private working name its owner picks to resume by; nobody else reads it, so there is no audience a friendlier string would be for"},
 	"assistant_message": {Shape: ShapeIDOnly, Reason: "one message of a conversation (#2113), keyed by its conversation and place in it; read as the transcript, never named"},
 	"audit_log":         {Shape: ShapeIDOnly}, "command": {Shape: ShapeIDOnly},
-	"dependency_proposal": {Shape: ShapeIDOnly, Reason: "an edge a discovery source proposes (#2875), one row per proposed edge shape; addressed by its uuid on :accept and :dismiss, never named"},
-	"credential":          {Shape: ShapeIDOnly},
+	"credential": {Shape: ShapeIDOnly},
 	"oauth_client": {Shape: ShapeIDOnly, Reason: "an MCP client that registered itself (#2048) or is named by its metadata document URL (#2074), addressed by its client id; " +
 		"the name it declared is shown at consent, is not unique and is no key"},
 	"event": {Shape: ShapeIDOnly}, "impersonation_session": {Shape: ShapeIDOnly},
@@ -266,7 +265,7 @@ var IdentityShapes = map[string]TableIdentity{
 	"connection_relationship":           {Shape: ShapeIDOnly, Reason: "a component another is reached through, on a port or none (#3634); a relationship has no name, so it is addressed by its uuid"},
 	"host_relationship":                 {Shape: ShapeIDOnly, Reason: "a component another runs on, in a card slot or none (#3634); a relationship has no name, so it is addressed by its uuid"},
 	"signal_relationship":               {Shape: ShapeIDOnly, Reason: "a component sending another media, audio or control (#3634); a relationship has no name, so it is addressed by its uuid"},
-	"relationship_proposal":             {Shape: ShapeIDOnly, Reason: "a relationship discovery found evidence for (#3634), one row for each; waiting on a person to accept or dismiss it by its uuid, never named"},
+	"relationship_proposal":             {Shape: ShapeIDOnly, Reason: "a relationship discovery found evidence for (#3634), one row for each; waiting on a person to approve or reject it by its uuid, never named"},
 	"command_hold":                      {Shape: ShapeIDOnly, Reason: "a component a command sent through another holds while it takes it down (#3633), keyed by command and component; read through its command, never named"},
 	"observation_relationship_live":     {Shape: ShapeIDOnly, Reason: "when a service last reported an observation relationship's record, keyed by the relationship's uuid; nothing addresses it by name"},
 	"relationship_history":              {Shape: ShapeIDOnly, Reason: "one write to a relationship, both ends' names copied at the write (#3632); read through its relationship, never addressed on its own"},

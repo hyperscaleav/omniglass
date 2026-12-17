@@ -107,12 +107,6 @@ terms:
     schema: ComponentBody
     permission: component
     nav: /components
-  - word: dependency proposal
-    plural: dependency proposals
-    definition: A dependency between two components that discovery found evidence for, such as a component plugged into a switch port, waiting for an operator to accept or dismiss it.
-    audience: operator
-    collection: dependency-proposals
-    schema: DependencyProposalBody
   - word: relationship
     plural: relationships
     definition: How two things in the fleet are joined, such as a UCC platform that observes a system.
@@ -126,12 +120,13 @@ terms:
     collection: relationship-types
     schema: RelationshipTypeBody
     permission: relationship_type
-  - word: relationship proposal
-    plural: relationship proposals
-    definition: A relationship Omniglass found evidence for, such as a component plugged into a switch port, waiting for an operator to accept or dismiss it.
+  - word: approval
+    plural: approvals
+    definition: A change Omniglass is waiting on a person to decide, such as a connection found on a switch, that is waiting, approved or rejected.
     audience: operator
-    collection: relationship-proposals
-    schema: RelationshipProposalBody
+    collection: approvals
+    schema: ApprovalBody
+    nav: /approvals
   - word: upstream
     plural: upstreams
     definition: The thing a relationship starts from, such as the UCC platform that observes a system.

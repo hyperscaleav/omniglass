@@ -41,6 +41,7 @@ import Drivers from "./pages/Drivers";
 import Products from "./pages/Products";
 import Files from "./pages/Files";
 import Alarms from "./pages/Alarms";
+import Approvals from "./pages/Approvals";
 import Audit from "./pages/Audit";
 import Settings from "./pages/Settings";
 import OAuthConsent from "./pages/OAuthConsent";
@@ -95,6 +96,7 @@ export const PAGES: Record<string, Component> = {
   Products,
   Files,
   Alarms,
+  Approvals,
   Audit,
   Settings,
   NotFound,

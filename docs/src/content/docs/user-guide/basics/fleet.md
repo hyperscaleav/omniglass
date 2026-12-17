@@ -577,18 +577,19 @@ the rule off here, and **Bind a rule** binds a catalog rule to this component; t
 product's components keep the rule as it is. Without update, the same rows read only.
 [Rules](/admin-guide/automation/rules/#bindings-and-overrides-in-the-console) walks the editor.
 
-**Proposed** lists, under the card's lists, the edges discovery found evidence for and nobody has
+**Proposed** lists, under the card's lists, the connections discovery found evidence for and nobody has
 decided yet: today, a component plugged into a network switch's port, read from the switch's LLDP
 neighbor table (the neighbor's own name and MAC address) and its forwarding table (the MAC addresses
 it learned on each port). Each proposal names the component, the switch and the port, and lists its
 evidence in words (*LLDP neighbor: the neighbor on ge1 names itself boi-17c-300-bar*, *Forwarding
 table: learned this component's MAC address on ge1*); when the tables put it on different ports, the
-row says so. **Accept** records the edge (or moves the existing one to the proposed port), and the
-row moves into Upstream on the component's page and Downstream on the switch's. **Dismiss** turns it
-down, and the same edge is not proposed again. Adding an upstream by hand that a proposal already
-names takes that proposal off the list at once. Nothing is recorded until someone accepts it. A switch's
-page lists every proposal on its ports; a component's page lists its own. The CLI does the same with
-`omniglass dependency-proposal` (`list`, `accept`, `dismiss`).
+row says so. **Approve** records the connection (or moves the existing one to the proposed port), and the
+row moves into Upstream on the component's page and Downstream on the switch's. **Reject** turns it
+down, and the same connection is not proposed again. Making a connection by hand that a proposal already
+names takes that proposal off the list at once. Nothing is recorded until someone approves it. A switch's
+page lists every proposal on its ports; a component's page lists its own. The same proposals, with every
+other thing that waits, are on the [Approvals](/user-guide/daily-work/approvals/) page, where you can decide
+many at once.
 
 The component's view refreshes on its own while it is open: its Collection, its values, and its alarms
 with the health they make every 5 seconds, the outpost behind Collection every 10, so an endpoint you

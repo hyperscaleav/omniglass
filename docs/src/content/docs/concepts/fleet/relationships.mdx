@@ -267,22 +267,26 @@ history keeps the names even after an end is gone.
 
 Omniglass can find signs of a relationship, such as a component in a switch's table of neighbors. It
 never makes one on its own. It writes a **relationship proposal**, with the table rows that say so, and
-a person decides.
+a person decides. A proposal is one kind of [approval](/user-guide/daily-work/approvals/): it is
+**waiting**, then **approved** or **rejected**.
 
 | What | Route | What it does |
 |---|---|---|
-| List them | `GET /relationship-proposals` | Open ones first. Narrow the list by type, by component, or to the open ones (`?state=open`). |
-| Accept one | `POST /relationship-proposals/{id}:accept` | Makes the relationship, held to the same rules as one made by hand. |
-| Dismiss one | `POST /relationship-proposals/{id}:dismiss` | Makes nothing. That exact relationship is not proposed again. |
+| List them | `GET /approvals` | Waiting ones first. Narrow the list by state, kind, location (and everything below it) or component. |
+| Approve some | `POST /approvals:approve` | Makes the relationship of each id, held to the same rules as one made by hand. |
+| Reject some | `POST /approvals:reject` | Makes nothing. That exact relationship is not proposed again. |
 
 - **Deciding costs what making it costs**: the same permissions on both ends. Each decision writes an
-  audit row naming you, and a proposal is decided once (409 after that).
-- **A component that moved.** When you accept a connection or a host, and the same two components have
+  audit row naming you, and an item is decided once (an id already decided is refused).
+- **Many at once.** A call takes 1 to 100 ids. Each is decided in its own transaction, so a refusal does not
+  stop the rest. The answer gives each id's result and a plain reason for each refusal; an id you cannot
+  read is "Not found".
+- **A component that moved.** When you approve a connection or a host, and the same two components have
   one already on another port or slot, the old one ends. The answer returns it in `ended`. If there are
   two of them, or the one is in a quorum group, they were put there on purpose and stay.
-- **The same component on another port is a new proposal**, even after you dismissed the first.
-- **Making the relationship by hand** takes its open proposal off the list.
-- A proposal with an upstream you cannot read is counted in `hidden`, never named.
+- **The same component on another port is a new proposal**, even after you rejected the first.
+- **Making the relationship by hand** takes its waiting proposal off the list.
+- An item with an end you cannot read is counted in `hidden`, never named.
 
 ## Reading relationships
 

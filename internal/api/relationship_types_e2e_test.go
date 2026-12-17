@@ -1,7 +1,6 @@
 package api_test
 
 import (
-	"encoding/json"
 	"net/http"
 	"slices"
 	"strings"
@@ -40,7 +39,7 @@ func newPowerE2E(t *testing.T) *relationshipE2E {
 	return f
 }
 
-// propose writes an open proposal, as a source's pass will.
+// propose writes a waiting proposal, as a source's pass will.
 func (f *relationshipE2E) propose(ty, up, instance, down string) string {
 	f.t.Helper()
 	conn, err := pgx.Connect(f.ctx, f.dsn)
@@ -143,70 +142,5 @@ func TestTheDependencyTypesRefusalsOverHTTP(t *testing.T) {
 		if st, raw := f.c.send(f.owner, http.MethodPost, "/relationships", c.body); st != c.status || !strings.Contains(string(raw), c.says) {
 			t.Errorf("%s = %d %s, want %d saying %q", name, st, raw, c.status, c.says)
 		}
-	}
-}
-
-// A proposal lists with its evidence and makes nothing until it is accepted. A
-// decided one is a 409, a dismissed one stays listed, and one whose upstream
-// the caller cannot read is a count and a 404.
-func TestRelationshipProposalsOverHTTP(t *testing.T) {
-	t.Parallel()
-	f := newPowerE2E(t)
-	moved := f.propose("connection", "sw-1", "ge1", "display-1")
-	power := f.propose("power", "pdu-1", "4", "display-1")
-	f.c.do(f.owner, http.MethodPost, "/relationships", joinBody("connection", "sw-1", "ge7", "display-1"), http.StatusCreated)
-
-	list := func(tok, query string) ([]string, float64) {
-		t.Helper()
-		l := f.get(tok, "/relationship-proposals"+query)
-		var out []string
-		for _, p := range l["proposals"].([]any) {
-			m := p.(anyJSON)
-			out = append(out, m["type"].(string)+":"+m["state"].(string))
-		}
-		return out, l["hidden"].(float64)
-	}
-	if got, hidden := list(f.owner, ""); !slices.Equal(got, []string{"power:open", "connection:open"}) || hidden != 0 {
-		t.Fatalf("proposals = %v, %v hidden", got, hidden)
-	}
-	first := f.get(f.owner, "/relationship-proposals?type=connection&component=sw-1")["proposals"].([]any)[0].(anyJSON)
-	ev := first["evidence"].([]any)[0].(anyJSON)
-	if first["upstream"] != "sw-1" || first["upstream_instance"] != "ge1" || first["downstream"] != "display-1" || first["downstream_kind"] != "component" ||
-		first["source"] != "switch-tables" || ev["table"] != "lldpRemTable" || ev["port"] != "ge1" {
-		t.Errorf("the connection's proposal = %v", first)
-	}
-	f.c.do(f.owner, http.MethodGet, "/relationship-proposals?state=maybe", nil, http.StatusUnprocessableEntity)
-	f.c.do(f.owner, http.MethodGet, "/relationship-proposals?type=teleports", nil, http.StatusUnprocessableEntity)
-	f.c.do(f.owner, http.MethodGet, "/relationship-proposals?component=nobody", nil, http.StatusNotFound)
-
-	panel := f.user("display-editor", grant{role: "observer-editor", scopeKind: "component", scopeID: f.ids["display-1"]})
-	if got, hidden := list(panel, ""); len(got) != 0 || hidden != 2 {
-		t.Errorf("to a reader of the display only = %v, %v hidden, want 2 hidden", got, hidden)
-	}
-	f.c.do(panel, http.MethodPost, "/relationship-proposals/"+power+":accept", nil, http.StatusNotFound)
-	viewer := f.user("looker", grant{role: "viewer", scopeKind: "all"})
-	f.c.do(viewer, http.MethodPost, "/relationship-proposals/"+power+":dismiss", nil, http.StatusForbidden)
-
-	var done anyJSON
-	mustJSON(t, f.c.do(f.owner, http.MethodPost, "/relationship-proposals/"+moved+":accept", nil, http.StatusOK), &done)
-	made, ended := done["relationship"].(anyJSON), done["ended"].(anyJSON)
-	if done["proposal"].(anyJSON)["state"] != "accepted" || made["by"] != "proposal" || made["upstream_instance"] != "ge1" || ended["upstream_instance"] != "ge7" || ended["ended_at"] == nil {
-		t.Errorf("accept = %v", done)
-	}
-	f.c.do(f.owner, http.MethodPost, "/relationship-proposals/"+moved+":dismiss", nil, http.StatusConflict)
-
-	var down anyJSON
-	mustJSON(t, f.c.do(f.owner, http.MethodPost, "/relationship-proposals/"+power+":dismiss", nil, http.StatusOK), &down)
-	if down["state"] != "dismissed" || down["decided_at"] == nil {
-		t.Errorf("dismiss = %v", down)
-	}
-	f.c.do(f.owner, http.MethodPost, "/relationship-proposals/"+power+":accept", nil, http.StatusConflict)
-	f.c.do(f.owner, http.MethodPost, "/relationship-proposals/nope:accept", nil, http.StatusNotFound)
-	if got, _ := list(f.owner, "?state=dismissed"); !slices.Equal(got, []string{"power:dismissed"}) {
-		t.Errorf("dismissed = %v", got)
-	}
-	var raw json.RawMessage = f.c.do(f.owner, http.MethodGet, "/components/display-1/relationships?type=power", nil, http.StatusOK)
-	if strings.Contains(string(raw), "pdu-1") {
-		t.Errorf("a dismissed proposal made a relationship: %s", raw)
 	}
 }

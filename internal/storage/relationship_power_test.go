@@ -110,7 +110,7 @@ func TestAProposalCanBeOfEveryTypeThatAllowsOne(t *testing.T) {
 	if err := f.conn.QueryRow(f.ctx, `select id::text from property_type where name = 'ucc-room-id'`).Scan(&key); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"id", "relationship_type", "upstream_instance", "downstream_instance", "source", "evidence", "state", "created_at", "observed_at", "decided_at", "decided_by"}
+	want := []string{"id", "relationship_type", "upstream_instance", "downstream_instance", "source", "evidence", "state", "proposed_at", "observed_at", "decided_at", "decided_by"}
 	values := map[string]any{"key": key, "value": "D-1", "carries": "audio"}
 	add := func(cols ...string) {
 		for _, c := range cols {

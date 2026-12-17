@@ -11,6 +11,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/migrate"
 	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
@@ -135,10 +136,10 @@ func TestTheInstanceListsAreTheTypesOfTheCatalog(t *testing.T) {
 	}
 }
 
-// Making a connection by accepting a proposal, and moving one to another port
+// Making a connection by approving a proposal, and moving one to another port
 // the same way, evaluate the port rule as a write by hand does. A purge of one
 // that had ended changes nothing.
-func TestAnAcceptedConnectionEvaluatesThePortRule(t *testing.T) {
+func TestAnApprovedConnectionEvaluatesThePortRule(t *testing.T) {
 	t.Parallel()
 	r := newPortRig(t)
 	r.link(t, "ge2", "down")
@@ -152,23 +153,23 @@ func TestAnAcceptedConnectionEvaluatesThePortRule(t *testing.T) {
 		}
 		return id
 	}
-	accept := func(port string) *storage.AcceptedProposal {
+	approve := func(port string) *storage.ApprovalDone {
 		t.Helper()
-		out, err := r.gw.AcceptRelationshipProposal(r.ctx, "", propose(port), allRelScopes())
-		if err != nil {
-			t.Fatal(err)
+		out := r.gw.DecideApprovals(r.ctx, "", storage.ApprovalApprove, []string{propose(port)}, inboxOf(scope.Set{All: true}))[0]
+		if out.Err != nil {
+			t.Fatal(out.Err)
 		}
-		return out
+		return out.Done
 	}
-	accept("ge2")
+	approve("ge2")
 	r.elapse(t)
 	if got := r.open(t); len(got) != 1 || got["ge2"] == "" {
-		t.Fatalf("after accepting speaker-1 on ge2, port alarms = %v, want one about ge2", got)
+		t.Fatalf("after approving speaker-1 on ge2, port alarms = %v, want one about ge2", got)
 	}
-	moved := accept("ge3")
+	moved := approve("ge3")
 	r.elapse(t)
 	if got := r.open(t); len(got) != 1 || got["ge3"] == "" {
-		t.Fatalf("after accepting the move to ge3, port alarms = %v, want one about ge3", got)
+		t.Fatalf("after approving the move to ge3, port alarms = %v, want one about ge3", got)
 	}
 	before := r.open(t)
 	r.purge(t, moved.Ended.ID)

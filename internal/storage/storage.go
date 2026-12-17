@@ -825,11 +825,12 @@ type Gateway interface {
 	ListComponentRelationships(ctx context.Context, component, relType string, sc RelationshipScopes) (*RelationshipList, error)
 	EndRelationship(ctx context.Context, actorID, id string, sc RelationshipScopes) error
 	PurgeRelationship(ctx context.Context, actorID, id string, sc RelationshipScopes) error
-	// Relationship proposals (#3634): relationships a source found evidence
-	// for, accepted or dismissed by whoever may write the relationship.
-	ListRelationshipProposals(ctx context.Context, f RelationshipProposalFilter, sc RelationshipScopes) (*RelationshipProposalList, error)
-	AcceptRelationshipProposal(ctx context.Context, actorID, id string, sc RelationshipScopes) (*AcceptedProposal, error)
-	DismissRelationshipProposal(ctx context.Context, actorID, id string, sc RelationshipScopes) (*RelationshipProposal, error)
+	// The approvals inbox (#3754): everything that waits for a person to
+	// decide, of every kind (a proposed relationship is the first). Listed
+	// within the caller's read; each id of a decision runs in its own
+	// transaction, held to what the kind asks of the caller.
+	ListApprovals(ctx context.Context, f ApprovalFilter, sc ApprovalScopes) (*ApprovalList, error)
+	DecideApprovals(ctx context.Context, actorID, verb string, ids []string, sc ApprovalScopes) []ApprovalResult
 	// ComponentHealth is one component's own verdict, by its id, from its
 	// active alarms: what a component's view reads without the fleet (#934).
 	ComponentHealth(ctx context.Context, componentID string) (string, error)
@@ -1250,14 +1251,8 @@ type Gateway interface {
 	RemoveMember(ctx context.Context, actorID, systemName, componentName string, read, action, componentRead, componentAction scope.Set) error
 	SetPrimaryMember(ctx context.Context, actorID, systemName, componentName string, read, action, componentRead, componentAction scope.Set) error
 
-	// Dependency proposals (#2875, ADR-2875): edges a discovery source found
-	// evidence for, listed within the caller's component read on both ends and
-	// accepted or dismissed at component:update on the dependent.
-	ListDependencyProposals(ctx context.Context, f DependencyProposalFilter, read scope.Set) ([]DependencyProposal, error)
-	AcceptDependencyProposal(ctx context.Context, actorID, id string, read, update scope.Set) (*DependencyProposal, *Relationship, error)
-	DismissDependencyProposal(ctx context.Context, actorID, id string, read, update scope.Set) (*DependencyProposal, error)
 	// DiscoverSwitchPorts is the server's discovery pass: every switch's
-	// tables reconciled into its open proposals.
+	// tables reconciled into its waiting proposals (#3754).
 	DiscoverSwitchPorts(ctx context.Context, now time.Time) (DependencyDiscovery, error)
 
 	// The slot tier: a system's slots resolve from its standard (inherited) and its
@@ -1617,6 +1612,9 @@ type PG struct {
 	// slotOverrideRead, set only by a test, runs after a slot override write
 	// reads the row it will replace.
 	slotOverrideRead func()
+	// approvalKindsOverride, set only by a test, is the set of approval kinds
+	// this gateway holds in place of the shipped ones.
+	approvalKindsOverride map[string]approvalKind
 
 	// placementHook, when set, is called by a placement write's secret guard
 	// after its snapshots are read and before it commits. Only tests set it.
