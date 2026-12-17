@@ -40,7 +40,7 @@ screenshots:
         selector: "aside[data-blade] button[aria-label=Expand]"
       - action: wait
         selector: "[data-testid=relationships-components]"
-    alt: "A power conditioner's view with its Relationships panel: nothing it relies on, and under Components the seven it powers, each on the outlet that feeds it (the displays, the video bar and the codec on outlet 1, the DSP and the control processor on outlet 2, the amplifier on outlet 3) with its health."
+    alt: "A power conditioner's view with its Relationships panel: nothing it relies on, and under Components the seven it powers (the displays, the video bar and the codec on outlet 1, the DSP and the control processor on outlet 2, the amplifier on outlet 3), each with its health and, since the docs lab collects nothing from the conditioner, the words not reported yet."
     # The docs lab collects nothing, so the conditioner has no since-line or
     # alarm age, and nothing on the page moves with the clock.
   - id: fleet-configure
