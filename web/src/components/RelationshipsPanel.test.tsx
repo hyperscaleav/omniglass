@@ -11,6 +11,7 @@ import { uuidFor } from "../lib/testids";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { reply, serve, type Req, type Table } from "../testing/server";
 import { ago as agoMs, freezeClock } from "../testing/clock";
+import { fmtTime } from "../lib/format";
 
 // The Relationships panel on a component's or a system's page (#3633, Epic
 // #3624): one sentence per live relationship from this page's side, a
@@ -129,46 +130,57 @@ describe("RelationshipsPanel", () => {
       expect(q.getByTestId("relationships").textContent).not.toMatch(/record/i);
       fireEvent.keyDown(document.body, { key: "Tab" });
       within(row(q, observed)).getByRole("link", { name: "UCC Platform" }).focus();
-      expect((await screen.findByRole("tooltip")).textContent).toBe("ID in UCC Platform: dev-42");
+      expect((await screen.findByRole("tooltip")).textContent).toContain("ID in UCC Platform: dev-42");
     });
 
-    it("says when the service last reported an observed row, and not on a managed one", async () => {
-      const q = await mount({ id: CODEC, rels: { relationships: [observed, manages] } });
-      expect(flat(row(q, observed))).toContain("last reported 2m ago");
-      expect(flat(row(q, manages))).not.toContain("last reported");
-      cleanup();
-      const never = await mount({ id: CODEC, rels: { relationships: [rel("dev-42")] } });
-      expect(never.container.textContent).toContain("not reported yet");
-    });
-
-    it("says missing since when a record is missing, in the warning tone", async () => {
-      const gone = rel("dev-42", { last_reported_at: ago(900), presence: "missing", missing_since: ago(300) });
-      const q = await mount({ id: CODEC, rels: { relationships: [gone] } });
-      expect(flat(row(q, gone))).toContain("missing since 5m ago");
-      expect(flat(row(q, gone))).not.toContain("last reported");
-      const words = within(row(q, gone)).getByText("missing since 5m ago");
-      expect(words.className).toContain("text-warning");
-    });
-
-    it("keeps last reported for a live row and not reported yet for one never reported", async () => {
+    it("says nothing about time on a row that is fresh, and when it last reported on the name's tip", async () => {
       const live = rel("dev-42", { last_reported_at: ago(7), presence: "live" });
       const q = await mount({ id: CODEC, rels: { relationships: [live] } });
-      expect(flat(row(q, live))).toContain("last reported 7s ago");
-      expect(within(row(q, live)).getByText("last reported 7s ago").className).not.toContain("text-warning");
-      cleanup();
+      expect(flat(row(q, live))).toBe("Observed by UCC Platform");
+      fireEvent.keyDown(document.body, { key: "Tab" });
+      within(row(q, live)).getByRole("link", { name: "UCC Platform" }).focus();
+      const tip = (await screen.findByRole("tooltip")).textContent!;
+      expect(tip).toContain("ID in UCC Platform: dev-42");
+      expect(tip).toContain("Last reported 7s ago");
+      expect(tip).toContain(fmtTime(ago(7)));
+    });
+
+    it("says how long a record has been missing, in the warning tone", async () => {
+      const gone = rel("dev-42", { last_reported_at: ago(900), presence: "missing", missing_since: ago(300) });
+      const q = await mount({ id: CODEC, rels: { relationships: [gone] } });
+      expect(within(row(q, gone)).getByTestId("freshness").textContent).toBe("missing 5m");
+      expect(within(row(q, gone)).getByTestId("freshness").className).toContain("text-warning");
+    });
+
+    it("says not reported yet for one never reported", async () => {
       const never = rel("dev-43", { presence: "never_reported" });
       const n = await mount({ id: CODEC, rels: { relationships: [never] } });
       expect(flat(row(n, never))).toContain("not reported yet");
     });
 
-    it("says the service is not heard when its record cannot be told", async () => {
+    it("marks a row late when its service has gone quiet, and says so", async () => {
       const unknown = rel("dev-42", { last_reported_at: ago(120), presence: "unknown" });
       const q = await mount({ id: CODEC, rels: { relationships: [unknown] } });
-      expect(flat(row(q, unknown))).toContain("last reported 2m ago, service not heard");
+      const mark = within(row(q, unknown)).getByTestId("freshness");
+      expect(mark.textContent).toBe("2m");
+      expect(mark.getAttribute("aria-label")).toContain("UCC Platform has gone quiet");
       cleanup();
       const none = rel("dev-43", { presence: "unknown" });
       const n = await mount({ id: CODEC, rels: { relationships: [none] } });
-      expect(flat(row(n, none))).toContain("service not heard");
+      expect(flat(row(n, none))).toContain("not reported yet");
+    });
+
+    it("says once on the service's own page that it has gone quiet, not on every row", async () => {
+      const a = rel("dev-42", { last_reported_at: ago(300), presence: "unknown" });
+      const b = onSystem("R-1", "annex", "Annex", { last_reported_at: ago(240), presence: "unknown" });
+      const q = await mount({ rels: { relationships: [a, b] } });
+      const panel = within(q.getByTestId("relationships"));
+      expect(panel.getAllByTestId("freshness")).toHaveLength(1);
+      expect(panel.getByTestId("service-quiet").textContent).toContain("This service has gone quiet");
+      expect(panel.getByTestId("freshness").textContent).toBe("4m");
+      cleanup();
+      const ok = await mount({ rels: { relationships: [rel("dev-42", { last_reported_at: ago(7), presence: "live" })] } });
+      expect(ok.queryByTestId("service-quiet")).toBeNull();
     });
 
     it("says nothing on a managed row that is live, and the same words for the others", async () => {
@@ -244,11 +256,10 @@ describe("RelationshipsPanel", () => {
     const SYS = uuidFor("boardroom-a");
     const obs = onSystem("R-415A", "boardroom-a", undefined, { last_reported_at: ago(120) });
 
-    it("reads Observed by the service on the record, with when it last reported", async () => {
+    it("reads Observed by the service on the record", async () => {
       const q = await mount({ kind: "system", id: SYS, systemRels: { relationships: [obs], hidden: 1 } });
       const line = flat(row(q, obs));
-      expect(line).toContain("Observed by ucc-platform");
-      expect(line).toContain("last reported 2m ago");
+      expect(line).toBe("Observed by ucc-platform");
       expect(q.container.textContent).toContain("and 1 more you cannot see");
       expect(within(row(q, obs)).getByRole("link", { name: "ucc-platform" }).getAttribute("href")).toBe(`/components/${PLATFORM}`);
     });
@@ -282,6 +293,37 @@ describe("RelationshipsPanel", () => {
       expect(q.container.textContent).toContain("and 2 more you cannot see");
     });
 
+    it("lists systems and components under a heading each, with how many, one not mixed into the other", async () => {
+      const codec = rel("dev-42", { downstream_label: "Codec 1" });
+      const q = await mount({ rels: { relationships: [codec, onSystem("zr-huddle-north", "huddle-north", "Huddle North"), managed("dev-42", { downstream_label: "Codec 1" }), boardroom] } });
+      const lines = (name: string) => [...q.getByRole("list", { name }).querySelectorAll("li")].map(flat);
+      expect(lines("Systems")).toEqual([expect.stringMatching(/^Observes Boardroom A/), expect.stringMatching(/^Observes Huddle North/)]);
+      // Observed and managed are two lines about one component, so one is counted.
+      expect(lines("Components")).toEqual([expect.stringMatching(/^Observes Codec 1/), expect.stringMatching(/^Manages Codec 1/)]);
+      expect(q.getByText("Systems (2)")).toBeTruthy();
+      expect(q.getByText("Components (1)")).toBeTruthy();
+    });
+
+    it("lists components that share a label in the order of the systems they are in", async () => {
+      const huddles = ["Huddle 2", "Huddle 10", "Huddle 1"].map((label) => ({ ...systems[0]!, id: uuidFor(label), name: label.toLowerCase().replace(" ", "-"), label }));
+      const bars: Comp[] = huddles.map((s) => ({
+        id: uuidFor(`bar-${s.name}`), name: `bar-${s.name}`, label: "Conferencing Bar", system: s.name, system_id: s.id, system_count: 1, actions: ["update"],
+      }));
+      const rels = bars.map((b, i) => rel(`dev-${i}`, { downstream: b.name, downstream_id: b.id, downstream_label: b.label }));
+      const q = await mount({ rels: { relationships: rels }, systems: [...systems, ...huddles], components: [...components, ...bars] });
+      const lines = [...q.getByRole("list", { name: "Components" }).querySelectorAll("li")].map(flat);
+      expect(lines.map((l) => /Huddle \d+/.exec(l)?.[0])).toEqual(["Huddle 1", "Huddle 2", "Huddle 10"]);
+    });
+
+    it("draws no heading with nothing under it, and none over what this page relies on", async () => {
+      const q = await mount({ rels: { relationships: [boardroom] } });
+      expect(q.getByText("Systems (1)")).toBeTruthy();
+      expect(q.queryByText(/^Components/)).toBeNull();
+      cleanup();
+      const codec = await mount({ id: CODEC, rels: { relationships: [rel("dev-42")] } });
+      expect(codec.queryByText(/^(Systems|Components)/)).toBeNull();
+    });
+
     it("names a system with the address of the place it sits at", async () => {
       const room = { id: uuidFor("room-12-01"), name: "hq-tower-12-01", label: "Hq Tower 12 01" } as unknown as Location;
       const placed = systems.map((s) => (s.name === "boardroom-a" ? { ...s, label: "Curie", location_id: room.id, location: room.name } : s));
@@ -295,7 +337,7 @@ describe("RelationshipsPanel", () => {
         id: uuidFor(`bar-${system}`), name: `bar-${system}`, label: "Conferencing Bar", system, system_id: uuidFor(system), system_count: 1, actions: ["update"],
       }));
       const rels = bars.map((b, i) => rel(`dev-${i}`, { downstream: b.name, downstream_id: b.id, downstream_label: b.label }));
-      const many = Array.from({ length: 12 }, (_, i) => rel(`other-${i}`));
+      const many = Array.from({ length: 12 }, (_, i) => rel(`other-${i}`, { downstream_label: "Wall Plate" }));
       const q = await mount({ rels: { relationships: [...rels, ...many] }, unmatched: inbox(annex), components: [...components, ...bars] });
       expect(flat(row(q, rels[0]!))).toMatch(/^Observes Conferencing Bar ?· ?Boardroom A/);
       expect(flat(row(q, rels[1]!))).toMatch(/^Observes Conferencing Bar ?· ?Annex/);
@@ -517,21 +559,34 @@ describe("RelationshipsPanel", () => {
       const lost = Array.from({ length: 40 }, (_, i) => ({ ...annex, value: `zr-lost-${String(i + 1).padStart(3, "0")}` }));
       const manySystems: System[] = many.map((r) => ({ id: r.downstream_id, name: r.downstream, label: r.downstream_label, member_count: 1, actions: ["update"] }));
 
-      it("shows the first 25 of each list, then more on request, and counts them all", async () => {
+      it("shows the first 10 under each heading and 25 unmatched, then more on request, and counts them all", async () => {
         const q = await mount({ rels: { relationships: many }, unmatched: inbox(...lost), systems: manySystems });
         const panel = q.getByTestId("relationships");
-        expect(panel.querySelectorAll("li[data-testid^=relationship-]").length).toBe(25);
+        expect(panel.querySelectorAll("li[data-testid^=relationship-]").length).toBe(10);
         expect(q.container.textContent).toContain("60 observed · 40 unmatched");
         expect(within(q.getByTestId("unmatched-records")).getAllByText(/^zr-lost-/).length).toBe(25);
-        fireEvent.click(q.getByRole("button", { name: "Show 25 more of 35" }));
-        expect(panel.querySelectorAll("li[data-testid^=relationship-]").length).toBe(50);
-        fireEvent.click(q.getByRole("button", { name: "Show 10 more of 10" }));
+        fireEvent.click(q.getByRole("button", { name: "Show 25 more of 50" }));
+        expect(panel.querySelectorAll("li[data-testid^=relationship-]").length).toBe(35);
+        fireEvent.click(q.getByRole("button", { name: "Show 25 more" }));
         expect(panel.querySelectorAll("li[data-testid^=relationship-]").length).toBe(60);
         // The rows are all there; the unmatched list still has its own button.
-        expect(q.getAllByRole("button", { name: /^Show \d+ more of/ }).length).toBe(1);
-        fireEvent.click(q.getByRole("button", { name: "Show 15 more of 15" }));
+        expect(q.getAllByRole("button", { name: /^Show \d+ more/ }).length).toBe(1);
+        fireEvent.click(q.getByRole("button", { name: "Show 15 more" }));
         expect(within(q.getByTestId("unmatched-records")).getAllByText(/^zr-lost-/).length).toBe(40);
-        expect(q.queryByRole("button", { name: /^Show \d+ more of/ })).toBeNull();
+        expect(q.queryByRole("button", { name: /^Show \d+ more/ })).toBeNull();
+      });
+
+      it("keeps the components in sight below many systems, and opens one list without the other", async () => {
+        const codecs = Array.from({ length: 12 }, (_, i) => rel(`dev-${i + 10}`, { downstream: `codec-${i + 10}`, downstream_id: uuidFor(`codec-${i + 10}`), downstream_label: `Codec ${i + 10}` }));
+        const q = await mount({ rels: { relationships: [...many, ...codecs] }, systems: manySystems });
+        const count = (name: string) => q.getByRole("list", { name }).querySelectorAll("li[data-testid^=relationship-]").length;
+        expect([count("Systems"), count("Components")]).toEqual([10, 10]);
+        fireEvent.click(q.getByRole("button", { name: "Show 2 more" }));
+        expect([count("Systems"), count("Components")]).toEqual([10, 12]);
+        // The filter covers both, and a heading with no match goes.
+        fireEvent.input(q.getByLabelText("Filter relationships"), { target: { value: "codec 1" } });
+        expect(q.queryByRole("list", { name: "Systems" })).toBeNull();
+        expect(q.getByText("Components (10)")).toBeTruthy();
       });
 
       it("filters both lists by the record or the name, and says when nothing matches", async () => {

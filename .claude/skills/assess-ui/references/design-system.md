@@ -104,6 +104,12 @@ CLI is generated the same way. `make gen` regenerates all of it; a non-empty dif
   and focus (`Time absolute` where a relative age says nothing, such as a before/after pair). A
   recorded field name in the audit change table is humanized (`humanizeField`: "Last orphaned at"),
   the recorded key kept in the field's tooltip, shown on hover and on focus.
+- **A fresh thing says nothing about time.** How fresh a row is wears one mark, `Freshness`: nothing
+  while it is fresh, an amber clock and a short age (`4m`) once late, `missing 4m` in amber, `not
+  reported yet` in grey. The time of a fresh row is on its name's hover (`LastReported`). Never a dot or
+  an age on every healthy row, and never a sentence such as "last reported 13s ago" on the row. When one
+  thing going quiet makes a whole list late, say it once above the list. A column whose header asks for
+  the time (`Last observed`) shows it.
 - **A filter bar's placeholder is lower case** ("filter by name, type…"), pinned by
   `filter-placeholder-guard.test.ts`.
 - **An empty list that has a create action teaches.** `FlatList`'s `empty` takes a function that
