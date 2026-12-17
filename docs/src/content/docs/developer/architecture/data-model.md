@@ -920,6 +920,11 @@ unclustered: {
     shape: sql_table
     only_row: boolean {constraint: primary_key}
   }
+  record_presence_state: {
+    shape: sql_table
+    owner_id: uuid {constraint: primary_key}
+    service_id: uuid {constraint: primary_key}
+  }
   record_presence_watch: {
     shape: sql_table
     component_id: uuid {constraint: primary_key}

@@ -10091,6 +10091,47 @@
      }
     ]
    },
+   "record_presence_state": {
+    "columns": [
+     {
+      "name": "service_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "owner_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "owner_kind",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "instance",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "presence",
+      "type": "text",
+      "nullable": false
+     }
+    ],
+    "checks": [
+     {
+      "name": "record_presence_state_owner_kind_check",
+      "expr": "CHECK ((owner_kind = ANY (ARRAY['component'::text, 'system'::text])))"
+     },
+     {
+      "name": "record_presence_state_presence_check",
+      "expr": "CHECK ((presence = ANY (ARRAY['live'::text, 'missing'::text, 'ended'::text])))"
+     }
+    ]
+   },
    "record_presence_watch": {
     "columns": [
      {
