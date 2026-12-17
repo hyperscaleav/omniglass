@@ -27,24 +27,29 @@ import (
 // always: the partial indexes hold only the rows that name a service.
 func (p *PG) dropObserversWithoutRelationship(ctx context.Context) error {
 	const live = `exists (select 1 from observation_relationship r where r.ended_at is null and r.upstream_component_id = u.o and %s)`
+	// owner names the relationship's downstream end for the row aliased x.
 	moved := func(owner string) string {
 		return `array(select u.o from unnest(x.observed_by) with ordinality as u(o, n) where ` + fmt.Sprintf(live, owner) + ` order by u.n)`
 	}
-	stale := func(owner string) string {
-		return `exists (select 1 from unnest(x.observed_by) as u(o) where not ` + fmt.Sprintf(live, owner) + `)`
+	// pick chooses the rows to change and locks them SKIP LOCKED: a row an
+	// evaluation holds is left for the next sweep, so the sweep never waits on
+	// one and cannot close a lock cycle with a batch that writes its own sets.
+	pick := func(table, extra, owner string) string {
+		return `x.ctid in (select x.ctid from ` + table + ` x where x.observed_by <> '{}'` + extra + ` and exists (select 1 from unnest(x.observed_by) as u(o) where not ` +
+			fmt.Sprintf(live, owner) + `) order by x.ctid for no key update skip locked)`
 	}
 	const compOwner = `r.downstream_component_id = x.component_id`
 	const sysOwner = `r.downstream_system_id = x.system_id`
 	const alarmOwner = `(r.downstream_component_id = x.component_id or r.downstream_system_id = x.system_id)`
 	if _, err := p.pool.Exec(ctx, `with c as (
 			update component_event_rule_firing x set observed_by = `+moved(compOwner)+`
-			where x.observed_by <> '{}' and `+stale(compOwner)+`
+			where `+pick("component_event_rule_firing", "", compOwner)+`
 		), s as (
 			update system_event_rule_firing x set observed_by = `+moved(sysOwner)+`
-			where x.observed_by <> '{}' and `+stale(sysOwner)+`
+			where `+pick("system_event_rule_firing", "", sysOwner)+`
 		), a as (
 			update alarm x set observed_by = `+moved(alarmOwner)+`
-			where x.cleared_at is null and x.observed_by <> '{}' and `+stale(alarmOwner)+`
+			where `+pick("alarm", " and x.cleared_at is null", alarmOwner)+`
 		) select 1`); err != nil {
 		return fmt.Errorf("storage: drop observers that no longer observe: %w", err)
 	}
