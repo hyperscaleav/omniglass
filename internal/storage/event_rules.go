@@ -841,8 +841,10 @@ func (p *PG) DeleteEventRule(ctx context.Context, actorID, name string, action s
 	// A rule deleted ends every firing it holds first, each with
 	// its clear event and the alarm it resolves: once it is gone nothing
 	// would ever end them. The events keep the rule's name once its id is set
-	// null by the delete.
-	if err := p.endRuleFirings(ctx, tx, actorID, old, nil); err != nil {
+	// null by the delete, and the notifications its alarms queue read it too.
+	if err := p.settlingRules(ctx, tx, []string{old.ID}, func(ctx context.Context) error {
+		return p.endRuleFirings(ctx, tx, actorID, old, nil)
+	}); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `delete from component_event_rule where id = $1`, old.ID); err != nil {
@@ -872,6 +874,13 @@ func (p *PG) DeleteEventRule(ctx context.Context, actorID, name string, action s
 // newRuleEvaluator documents; an ingest judging by the rule holds the row
 // FOR SHARE, so the write waits for it and then sees what it raised.
 func (p *PG) settleRuleWrite(ctx context.Context, tx pgx.Tx, actorID string, old *EventRule, updated EventRule) error {
+	return p.settlingRules(ctx, tx, []string{updated.ID}, func(ctx context.Context) error {
+		return p.settleRule(ctx, tx, actorID, old, updated)
+	})
+}
+
+// settleRule is settleRuleWrite's work.
+func (p *PG) settleRule(ctx context.Context, tx pgx.Tx, actorID string, old *EventRule, updated EventRule) error {
 	wasOn := old != nil && old.Enabled
 	if !updated.Enabled {
 		if !wasOn {

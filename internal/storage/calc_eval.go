@@ -1367,8 +1367,7 @@ func currentOutput(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwner, 
 // output's current value (so an unchanged result writes no row, on either
 // lane, and storage grows only with change). The lane and type are the ones
 // the rule holds its output by, never re-resolved by name. A system-owned
-// output is not judged by event rules yet: the evaluator judges component
-// samples only (#1002).
+// output marks the system due when a rule bound there reads it (#3655).
 func (p *PG) writeCalcOutput(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwner, v any) error {
 	days, err := p.metricLane(ctx, tx)
 	if err != nil {
@@ -1401,14 +1400,23 @@ func (p *PG) writeCalcOutput(ctx context.Context, tx pgx.Tx, r CalcRule, owner c
 		if !ok {
 			return fmt.Errorf("storage: calc rule %s produced %T for metric output %s", r.Name, v, r.OutputKey)
 		}
-		return p.writeMetricSamples(ctx, tx, w, []MetricSampleWrite{{OwnerKind: owner.kind, OwnerID: owner.id, Key: r.OutputKey,
-			Value: f, Source: calcSource, TS: ts}})
+		if err := p.writeMetricSamples(ctx, tx, w, []MetricSampleWrite{{OwnerKind: owner.kind, OwnerID: owner.id, Key: r.OutputKey,
+			Value: f, Source: calcSource, TS: ts}}); err != nil {
+			return err
+		}
+	} else {
+		if err := checkCalcPropertyValue(ctx, tx, r, v); err != nil {
+			return err
+		}
+		if err := p.writePropertySamples(ctx, tx, w, []PropertySampleWrite{{OwnerKind: owner.kind, OwnerID: owner.id, Key: r.OutputKey,
+			Value: rules.FormatCalcValue(v), Source: calcSource, TS: ts}}, false); err != nil {
+			return err
+		}
 	}
-	if err := checkCalcPropertyValue(ctx, tx, r, v); err != nil {
-		return err
+	if owner.kind == rules.OwnerSystem {
+		return p.markSystemValueReaders(ctx, tx, []string{owner.id}, []string{r.OutputKey})
 	}
-	return p.writePropertySamples(ctx, tx, w, []PropertySampleWrite{{OwnerKind: owner.kind, OwnerID: owner.id, Key: r.OutputKey,
-		Value: rules.FormatCalcValue(v), Source: calcSource, TS: ts}}, false)
+	return nil
 }
 
 // calcOutputRefusal is a property output's value the property cannot hold: a

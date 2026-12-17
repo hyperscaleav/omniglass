@@ -23,7 +23,7 @@ func TestStandardSlotsListInDeclaredOrder(t *testing.T) {
 	}}); err != nil {
 		t.Fatalf("standard: %v", err)
 	}
-	if _, err := gw.SetSystemSlot(ctx, "", "standard", "ordered-room", storage.SystemSlotSpec{Name: "a-late-slot", Label: "Late", Quorum: 1, Impact: "degraded"}); err != nil {
+	if _, err := gw.SetSystemSlot(ctx, "", "standard", "ordered-room", storage.SystemSlotSpec{Name: "a-late-slot", Label: "Late", Quorum: new(1)}); err != nil {
 		t.Fatalf("add slot: %v", err)
 	}
 	slots, err := gw.ListSystemSlots(ctx, "standard", "ordered-room")

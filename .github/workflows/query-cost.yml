@@ -1,0 +1,48 @@
+name: query-cost
+
+# A PR that changes a query, an index or a migration shows what it costs as the
+# fleet grows, or says why not (#3707). The rules are web/e2e/querycost.mjs,
+# unit-tested in web/src/query-cost.test.ts; the body reaches the script only
+# through env. The job is named lint, a check main already requires.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  merge_group:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    if: >-
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      !startsWith(github.event.pull_request.head.ref, 'release-please--')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Pass in the merge queue (the PR was checked before it was queued)
+        if: github.event_name == 'merge_group'
+        run: echo "The query-cost rule was checked on the pull request before it was queued."
+
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - if: github.event_name == 'pull_request'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: A PR changing a query shows its cost
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node web/e2e/query-cost.mjs

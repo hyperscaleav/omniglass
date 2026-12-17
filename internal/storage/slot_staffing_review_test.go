@@ -94,7 +94,7 @@ func TestSlotWithdrawalWaitsForAStandardChange(t *testing.T) {
 	f := newHealthFixture(t)
 	capacity := 3
 	if _, err := f.gw.SetSystemSlot(ctx, "", "standard", "health-huddle", storage.SystemSlotSpec{
-		Name: "table-mic", Label: "Table microphone", Quorum: 1, Capacity: &capacity, AcceptedTypes: []string{"video-bar"}, Impact: "degraded",
+		Name: "table-mic", Label: "Table microphone", Quorum: new(1), Capacity: &capacity, AcceptedTypes: []string{"video-bar"},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestSlotWithdrawalWaitsForAStandardChange(t *testing.T) {
 	if err := f.gw.SwapPositions(ctx, "", "hq-huddle", "table-mic", 1, 2, f.all, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
-	f.declareSlot(t, ctx, "huddle-next", storage.SystemSlotSpec{Name: "other", Label: "Other", Quorum: 1})
+	f.declareSlot(t, ctx, "huddle-next", storage.SystemSlotSpec{Name: "other", Label: "Other", Quorum: new(1)})
 	var lowest string
 	if err := f.conn.QueryRow(ctx, `select id from system_slot_assignment where position = 1`).Scan(&lowest); err != nil {
 		t.Fatal(err)
@@ -151,7 +151,7 @@ func TestDeletingAStandardCannotSkipTheCarry(t *testing.T) {
 	ctx := context.Background()
 	f := newHealthFixture(t)
 	f.declareSlot(t, ctx, "huddle-next", storage.SystemSlotSpec{
-		Name: "table-mic", Label: "Table microphone", Quorum: 1, AcceptedTypes: []string{"video-bar"}, Impact: "degraded",
+		Name: "table-mic", Label: "Table microphone", Quorum: new(1), AcceptedTypes: []string{"video-bar"},
 	})
 	z, err := f.conn.Begin(ctx)
 	if err != nil {
@@ -272,7 +272,7 @@ func TestDeletingAStandardCannotNullANewSystem(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	f := newHealthFixture(t)
-	f.declareSlot(t, ctx, "huddle-next", storage.SystemSlotSpec{Name: "table-mic", Label: "Table microphone", Quorum: 1, Impact: "degraded"})
+	f.declareSlot(t, ctx, "huddle-next", storage.SystemSlotSpec{Name: "table-mic", Label: "Table microphone", Quorum: new(1)})
 	z, err := f.conn.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -306,7 +306,7 @@ func TestASaveThatRacesAStandardChangeCarriesNothing(t *testing.T) {
 	ctx := context.Background()
 	f := newHealthFixture(t)
 	f.declareSlot(t, ctx, "huddle-next", storage.SystemSlotSpec{
-		Name: "table-mic", Label: "Table microphone", Quorum: 1, AcceptedTypes: []string{"video-bar"}, Impact: "degraded",
+		Name: "table-mic", Label: "Table microphone", Quorum: new(1), AcceptedTypes: []string{"video-bar"},
 	})
 	// The change holds the system's row, its standard already moved.
 	change, err := f.conn.Begin(ctx)

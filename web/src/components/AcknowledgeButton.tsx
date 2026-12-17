@@ -30,7 +30,7 @@ export default function AcknowledgeButton(props: { componentId: string; owner?: 
         // The alarm queue (#2333) reads the same fact fleet-wide.
         FLEET_ALARMS_PREFIX,
         ALARM_TIMELINE_PREFIX,
-        // The system page's Why strip reads the acknowledgement from the health
+        // The system page's Alarms box reads the acknowledgement from the health
         // report (#990); keyed by system, so the prefix refreshes whichever is open.
         SYSTEM_HEALTH_PREFIX,
       ]);

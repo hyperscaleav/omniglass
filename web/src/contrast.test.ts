@@ -113,3 +113,65 @@ describe("no opacity-stepped muted text", () => {
     expect(bad.slice(0, 20), `${bad.length} sites; use text-muted or text-faint`).toEqual([]);
   });
 });
+
+// Every tinted badge is one recipe (#3718): its hue at one fill and one border, its
+// text in an ink that reads on that fill. Two recipes used to be mixed, so a grey or
+// orange badge had a clear box beside a red or yellow one whose box nearly vanished,
+// and the two did not look lined up. The strengths are read from app.css, so a badge
+// that steps out of the recipe fails here.
+const BADGES = [
+  "badge-soft.badge-error", "badge-soft.badge-warning", "badge-soft.badge-success", "badge-soft.badge-info", "badge-soft.badge-primary", "badge-soft.badge-secondary",
+  "badge-ghost", "badge-healthy", "badge-average", "badge-disaster", "badge-up", "badge-unknown", "badge-snoozed", "badge-incomplete",
+];
+
+describe("badges are one recipe (#3718)", () => {
+  const bare = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const rules = [...bare.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sels: m[1].split(",").map((x) => x.trim()), body: m[2] }));
+  const varOf = (sel: string, name: string) => rules.filter((r) => r.sels.includes(`.${sel}`)).map((r) => r.body.match(new RegExp(`${name}:\\s*([^;]+)`))?.[1]).filter(Boolean).at(-1)?.trim();
+  const shared = rules.find((r) => /var\(--badge-fill/.test(r.body));
+  const fallback = (name: string) => Number(shared?.body.match(new RegExp(`var\\(${name},\\s*(\\d+)%\\)`))?.[1]) / 100;
+
+  it("takes every badge's fill and border from one rule", () => {
+    for (const b of BADGES) expect(shared?.sels, b).toContain(b.startsWith("badge-soft") ? ".badge-soft" : `.${b}`);
+    const own = rules.filter((r) => r !== shared && /(^|;)\s*(background|background-color|border-color)\s*:/.test(r.body) && r.sels.some((x) => /\.(badge-|tag-pill)/.test(x)));
+    expect(own.map((r) => r.sels.join(", "))).toEqual([]);
+  });
+
+  for (const theme of ["omniglass-dark", "omniglass-light"]) {
+    const block = `${themeBlock(theme)};${overrideBlock(theme)}`;
+    // resolve follows var(--token, fallback) to the theme's value.
+    const resolve = (v: string | undefined): string | undefined => {
+      if (!v || !v.startsWith("var(")) return v;
+      const m = v.match(/^var\((--[a-z0-9-]+)(?:,\s*(.+))?\)$/);
+      if (!m) return undefined;
+      const hit = block.match(new RegExp(`${m[1]}:\\s*([^;]+)`))?.[1]?.trim();
+      return resolve(hit ?? m[2]);
+    };
+    const grounds = ["base-100", "base-200", "base-300"].map((x) => rgb(token(block, `--color-${x}`) as string));
+    const look = (b: string) => {
+      const hue = resolve(varOf(b, "--badge-hue"));
+      expect(hue, `${b} names its hue`).toMatch(/^#/);
+      const pct = (name: string) => {
+        const v = resolve(varOf(b, name));
+        return v ? Number(v.replace("%", "")) / 100 : fallback(name);
+      };
+      return { hue: rgb(hue!), ink: rgb(resolve(varOf(b, "--badge-ink")) ?? hue!), fill: pct("--badge-fill"), line: pct("--badge-line") };
+    };
+    for (const b of BADGES) {
+      it(`${b} text clears AA on ${theme}`, () => {
+        const l = look(b);
+        for (const g of grounds) {
+          const ground = over(l.hue, g, l.fill);
+          expect(ratio(l.ink, ground), `${b}: ${ratio(l.ink, ground).toFixed(2)}:1`).toBeGreaterThanOrEqual(AA);
+        }
+      });
+    }
+    it(`every badge's box shows about as clearly as the next on ${theme}`, () => {
+      const lines = BADGES.map((b) => ({ b, r: Math.min(...grounds.map((g) => ratio(over(look(b).hue, g, look(b).line), g))) }));
+      const said = lines.map((x) => `${x.b} ${x.r.toFixed(2)}`).join(", ");
+      const all = lines.map((x) => x.r);
+      expect(Math.min(...all), said).toBeGreaterThanOrEqual(1.3);
+      expect(Math.max(...all) / Math.min(...all), said).toBeLessThanOrEqual(1.6);
+    });
+  }
+});

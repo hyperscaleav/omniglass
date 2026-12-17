@@ -137,7 +137,7 @@ applied by the `migrate` run mode. A migration runs exactly once (dbmate keys on
 version, not its contents), so an applied migration is never edited, only followed by a new one, and
 its DDL is idempotent. `make migration NAME=<snake_case_name>` stamps the version; `make test` fails
 on two files sharing one, and `make migration-check` fails a migration not newer than the newest on
-`main`.
+`main`, and a change to one `main` already has.
 
 Migrations only move forward, so a binary refuses a schema newer than it knows: `migrate`, the
 server's boot and every direct-database command compare the database's newest applied version with

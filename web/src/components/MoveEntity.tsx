@@ -6,6 +6,7 @@ import SegmentedControl from "./ui/SegmentedControl";
 import { moveComponent } from "../lib/components";
 import { moveSystem } from "../lib/systems";
 import { applyMembershipSteps, planSystemMove, type Member } from "../lib/members";
+import { componentSlots } from "../lib/child_slots";
 import { systemSlots, systemSlotsQuery, staffingLabel } from "../lib/system_slots";
 import { useRead } from "../lib/read";
 import { describeError } from "../lib/format";
@@ -83,7 +84,7 @@ export default function MoveEntity(props: {
   // The destination system's slots, for the optional slot choice.
   const slots = useRead(systemSlotsQuery, () => mode() === "system" && !!dest() && ([dest()!] as const));
   const slotOptions = createMemo<PickerOption[]>(() =>
-    (slots.data ?? []).map((s) => {
+    componentSlots(slots.data ?? []).map((s) => {
       const full = s.capacity != null && s.assigned >= s.capacity;
       return { value: s.name, label: entityLabel(s), detail: full ? `${staffingLabel(s)} (full)` : staffingLabel(s), disabled: full };
     }),
@@ -114,7 +115,7 @@ export default function MoveEntity(props: {
         // The slots the component holds where it is leaving, read fresh: a held
         // slot refuses the leave, and a stale list would fail it halfway.
         const from = fromSystem();
-        const held = from ? ((await systemSlots(from)).filter((s) => (s.assigned_to ?? []).length > 0 && heldBy(s, props.members ?? [])).map((s) => s.name)) : [];
+        const held = from ? (componentSlots(await systemSlots(from)).filter((s) => (s.assigned_to ?? []).length > 0 && heldBy(s, props.members ?? [])).map((s) => s.name)) : [];
         await applyMembershipSteps(props.id, planSystemMove({ members: props.members ?? [], to, toSlot: slot() ?? undefined, fromSlots: held }));
       } else {
         const body = mode() === "place" ? { location: to === ROOT ? "" : to } : { parent: to === ROOT ? "" : to };

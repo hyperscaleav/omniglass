@@ -215,11 +215,12 @@ func TestAPlacedCreateStillCostsAFixedNumberOfStatements(t *testing.T) {
 		t.Errorf("a create into an empty room costs %d statements and into a room of twenty costs %d: the create is paying for its neighbours\n  empty: %q\n  busy:  %q",
 			first.n, twentyFirst.n, first.stmts, twentyFirst.stmts)
 	}
-	// Nineteen, and every one of them named, because an unexplained ceiling is
+	// Twenty, and every one of them named, because an unexplained ceiling is
 	// a number nobody dares lower: begin; resolve the system, the location and
 	// the product; the product's component_type and that type's chain walk; the
 	// name generator's advisory lock and its sibling-name scan; the insert; the
-	// membership lock and the membership insert; the re-read that picks up the
+	// membership lock and the membership insert; the mark that has the system's
+	// rules evaluated, as a component in no slot counts (#3697); the re-read that picks up the
 	// primary; the acronym-dictionary read; the label chain and its SECOND walk
 	// of the same component_type; the placement resolve; the label UPDATE; the
 	// audit row; commit.
@@ -228,7 +229,7 @@ func TestAPlacedCreateStillCostsAFixedNumberOfStatements(t *testing.T) {
 	// duplicated component_type walk is slice 2's, still removable and still
 	// not worth the coupling. A create that costs more than this is a round
 	// trip somebody should have to justify in a review.
-	const ceiling = 19
+	const ceiling = 20
 	if twentyFirst.n > ceiling {
 		t.Errorf("a placed, system-bound, generated create costs %d statements, want at most %d\n  %q",
 			twentyFirst.n, ceiling, twentyFirst.stmts)

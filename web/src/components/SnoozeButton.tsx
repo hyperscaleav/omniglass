@@ -26,7 +26,7 @@ const acting = (verb: string, alarm: Snoozable) => (alarm.message ? `${verb} ${a
 // error held in the row would vanish under the operator. The key is the
 // surface (a list-owned id from createUniqueId, which outlives its rows) plus
 // the alarm, since one alarm is often on screen twice at once (the blade's
-// Why strip and its alarms panel), and two menus opened together would
+// Alarms box and its alarms panel), and two menus opened together would
 // dismiss each other.
 const [openMenu, setOpenMenu] = createSignal<string | null>(null);
 const [errors, setErrors] = createSignal<Record<string, string>>({});

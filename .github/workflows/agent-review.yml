@@ -226,9 +226,13 @@ jobs:
           [ "$SETTING" = oneshot ] && reviewer=oneshot
           if [ "$EVENT" = pull_request ]; then
             mode=review
-            if [ "$DRAFT" = true ]; then mode=skip; why="a draft is reviewed when it is marked ready"
-            elif [ "$HEAD_REPO" != "$REPO" ]; then mode=skip; why="a fork PR is not reviewed"
+            # The event's word on a draft can be old (#3711): a push just before
+            # the PR was marked ready can be the run that is left, and a skip
+            # turns the check green. So ask. When the ask fails, review.
+            if [ "$HEAD_REPO" != "$REPO" ]; then mode=skip; why="a fork PR is not reviewed"
             elif [ "$AUTHOR" = "dependabot[bot]" ]; then mode=skip; why="a dependabot PR is not reviewed"
+            elif [ "$DRAFT" = true ] && DRAFT=$(gh pr view "$NUMBER" --repo "$REPO" --json isDraft --jq .isDraft) && [ "$DRAFT" = true ]; then
+              mode=skip; why="a draft is reviewed when it is marked ready"
             elif [ "$ACTION" = labeled ] && [ "$LABEL" != "review:deep" ]; then
               # Re-read the verdict rather than pass: a skipped check would turn green.
               mode=verdict; why="the label $LABEL asks for no review"

@@ -80,9 +80,11 @@ type alarmBody struct {
 
 // alarmSlotBody is one slot a system alarm names (#3204).
 type alarmSlotBody struct {
-	Slot        string `json:"slot" doc:"The slot, by name"`
-	Component   string `json:"component,omitempty" doc:"The member in it the rule evaluated, by name; absent when the caller may not read it"`
-	ComponentID string `json:"component_id,omitempty" doc:"That member's uuid"`
+	Slot        string `json:"slot" doc:"The slot, by name; empty when the alarm names a member that fills no slot"`
+	Component   string `json:"component,omitempty" doc:"The component in it the rule evaluated, by name; absent when the member is a child system or the caller may not read it"`
+	ComponentID string `json:"component_id,omitempty" doc:"That component's uuid; absent when the member is a child system"`
+	System      string `json:"system,omitempty" doc:"The child system in it the rule evaluated, for a slot that holds systems (#3657), by name; absent when the member is a component or the caller may not read it"`
+	SystemID    string `json:"system_id,omitempty" doc:"That child system's uuid; absent when the member is a component"`
 }
 
 func toAlarmSlotBodies(slots []storage.AlarmSlot) []alarmSlotBody {
@@ -91,7 +93,8 @@ func toAlarmSlotBodies(slots []storage.AlarmSlot) []alarmSlotBody {
 	}
 	out := make([]alarmSlotBody, len(slots))
 	for i, x := range slots {
-		out[i] = alarmSlotBody{Slot: x.Slot, Component: x.ComponentName, ComponentID: x.ComponentID}
+		out[i] = alarmSlotBody{Slot: x.Slot, Component: x.ComponentName, ComponentID: x.ComponentID,
+			System: x.ChildSystemName, SystemID: x.ChildSystemID}
 	}
 	return out
 }
@@ -417,7 +420,7 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if !in.Since.IsZero() {
 			rng = storage.AlarmRange{Since: in.Since, Until: in.Until}
 		}
-		alarms, err := gw.ListSystemAlarms(ctx, sys.ID, rng, systemAlarmLimit, a.scopeFor(ctx, "component", "read"))
+		alarms, err := gw.ListSystemAlarms(ctx, sys.ID, rng, systemAlarmLimit, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "system", "read"))
 		if err != nil {
 			return nil, huma.Error500InternalServerError("read system alarms")
 		}

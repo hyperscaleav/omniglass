@@ -36,6 +36,9 @@ var severityLevelsYAML []byte
 //go:embed event_rules.yaml
 var eventRulesYAML []byte
 
+//go:embed system_event_rules.yaml
+var systemEventRulesYAML []byte
+
 //go:embed platform_variables.yaml
 var platformVariablesYAML []byte
 
@@ -289,6 +292,10 @@ func Run(ctx context.Context, gw storage.Gateway) error {
 	if err := seedEventRules(ctx, gw); err != nil {
 		return err
 	}
+	// The official system event rules, each bound at the platform (#3656).
+	if err := seedSystemEventRules(ctx, gw); err != nil {
+		return err
+	}
 	if err := seedVendors(ctx, gw); err != nil {
 		return err
 	}
@@ -466,6 +473,58 @@ func seedEventRules(ctx context.Context, gw storage.Gateway) error {
 		if err := gw.UpsertEventRule(ctx, spec); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// systemEventRulesDoc is system_event_rules.yaml as parsed.
+type systemEventRulesDoc struct {
+	Rules []struct {
+		Name           string         `yaml:"name"`
+		Label          string         `yaml:"label"`
+		Description    string         `yaml:"description"`
+		FireCriteria   template.Expr  `yaml:"fire_criteria"`
+		ClearCriteria  *template.Expr `yaml:"clear_criteria"`
+		Severity       string         `yaml:"severity"`
+		Message        string         `yaml:"message"`
+		FireEventType  string         `yaml:"fire_event_type"`
+		ClearEventType string         `yaml:"clear_event_type"`
+	} `yaml:"rules"`
+}
+
+// parseSystemEventRules reads the official system event rules, refusing an
+// unknown field.
+func parseSystemEventRules(src []byte) (systemEventRulesDoc, error) {
+	var doc systemEventRulesDoc
+	dec := yaml.NewDecoder(bytes.NewReader(src))
+	dec.KnownFields(true)
+	if err := dec.Decode(&doc); err != nil && !errors.Is(err, io.EOF) {
+		return doc, fmt.Errorf("seed: parse system_event_rules: %w", err)
+	}
+	return doc, nil
+}
+
+// seedSystemEventRules installs the official system event rules and binds
+// each at the platform (#3656), authoritative on conflict; an operator's own
+// rules, and an override on a shipped binding, are untouched.
+func seedSystemEventRules(ctx context.Context, gw storage.Gateway) error {
+	doc, err := parseSystemEventRules(systemEventRulesYAML)
+	if err != nil {
+		return err
+	}
+	specs := make([]storage.SystemEventRuleSpec, 0, len(doc.Rules))
+	for _, r := range doc.Rules {
+		r := r
+		clear := ""
+		if r.ClearCriteria != nil {
+			clear = r.ClearCriteria.Expr
+		}
+		specs = append(specs, storage.SystemEventRuleSpec{Name: r.Name, Label: &r.Label, Description: &r.Description,
+			FireCriteria: &r.FireCriteria.Expr, ClearCriteria: &clear, Severity: &r.Severity,
+			Message: &r.Message, FireEventType: &r.FireEventType, ClearEventType: &r.ClearEventType})
+	}
+	if err := gw.UpsertOfficialSystemEventRules(ctx, specs); err != nil {
+		return fmt.Errorf("seed: official system event rules: %w", err)
 	}
 	return nil
 }

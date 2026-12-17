@@ -58,7 +58,7 @@ func snoozeTarget(ctx context.Context, tx pgx.Tx, componentName, alarmID string)
 	// of the transaction: a row lock cannot, since the first snooze of an
 	// alarm has no row to lock, and two of them would both audit an empty
 	// before.
-	if err := lockAdvisory(ctx, tx, snoozeLockKey(component.ID, key)); err != nil {
+	if err := lockSnooze(ctx, tx, component.ID, key); err != nil {
 		return nil, "", err
 	}
 	return component, key, nil
@@ -83,6 +83,31 @@ func componentOwner(c *Component) snoozeOwner {
 // snoozeLockKey names one alarm's snooze for the advisory lock.
 func snoozeLockKey(componentID, dedupKey string) string {
 	return "alarm-snooze:" + componentID + "/" + dedupKey
+}
+
+// maxSnoozeLocks is the most alarms announced at once that each take their own
+// snooze lock. Each lock has a place in Postgres's one lock table, so a write
+// announcing a fleet's alarms would fill it and fail every time (#3701). Past
+// this it shares snoozeFleetLock instead, which every snooze verb also takes.
+const maxSnoozeLocks = 1000
+
+const snoozeFleetLock = "alarm-snoozes"
+
+// lockSnooze takes one alarm's snooze for a verb, to the end of its
+// transaction: the alarm's own lock against an announcement of few, then the
+// fleet's against one of many. The fleet's comes last, so a verb holding it
+// waits on nothing more and an announcement waiting for it is never waited on
+// by the verb it waits for.
+//
+// So two snoozes anywhere take turns, for one small write each, and any snooze
+// waits out an announcement of many (about 3 s for 16,000 alarms). The other
+// way round, verbs sharing it and announcements alone, would make the
+// announcements of an alarm storm wait on each other instead.
+func lockSnooze(ctx context.Context, q txQuerier, ownerID, dedupKey string) error {
+	if err := lockAdvisory(ctx, q, snoozeLockKey(ownerID, dedupKey)); err != nil {
+		return err
+	}
+	return lockAdvisory(ctx, q, snoozeFleetLock)
 }
 
 // readAlarmTx reads one alarm in the caller's transaction, so a verb returns
@@ -229,7 +254,9 @@ func SnoozeReason(until time.Time, by string) string {
 // row is delivered by that commit, so no later check could catch it), and a
 // transition of the alarm waits for a snooze in flight. Shared, so
 // transitions never wait on each other. The verbs take nothing before the
-// lock and the sweep only tries it, so no order of the three can deadlock.
+// lock, and the fleet's after it (lockSnooze); the sweep only tries the
+// alarm's, then waits for the fleet's, which no holder waits under. So no
+// order of the three can deadlock.
 func alarmSnooze(ctx context.Context, q txQuerier, alarmID string, lock bool) (string, error) {
 	out, err := alarmSnoozes(ctx, q, []string{alarmID}, lock)
 	if err != nil {
@@ -356,6 +383,11 @@ func (p *PG) endNextExpiredSnooze(ctx context.Context, skip []string) (bool, str
 	}
 	if !locked {
 		return false, lockKey, nil
+	}
+	// The fleet's is waited on: a verb of another alarm or another replica's
+	// sweep holds it for a moment, and neither waits on what this holds.
+	if err := lockAdvisory(ctx, tx, snoozeFleetLock); err != nil {
+		return false, "", err
 	}
 	if err := endExpiredTx(ctx, p, tx, c, key); err != nil {
 		return false, "", err

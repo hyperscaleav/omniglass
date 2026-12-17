@@ -8,6 +8,7 @@ import type { EffectiveSlot } from "./system_slots";
 import type { PollFailure } from "./poll_test";
 import type { PickerOption } from "../components/ui/Picker";
 import { entityLabel } from "./entities";
+import { componentSlots } from "./child_slots";
 
 // The add-a-component flow (#2460): one path from a product to an endpoint the
 // operator has seen answer. The pure half lives here (what each step needs,
@@ -126,11 +127,12 @@ function typeLine(name: string, types: ComponentType[]): string[] {
 
 // slotsFor: the system's slots a component of this product may fill, as the
 // slot's typed guard decides (#626): an accepted type at or above the
-// product's, and the product among the pins when the slot pins any.
+// product's, and the product among the pins when the slot pins any. A slot
+// that holds systems takes no component (#3645).
 export function slotsFor(slots: EffectiveSlot[], product: Product | undefined, types: ComponentType[]): EffectiveSlot[] {
   if (!product) return [];
   const line = new Set(typeLine(product.component_type, types));
-  return slots.filter(
+  return componentSlots(slots).filter(
     (s) =>
       (!s.accepted_types?.length || s.accepted_types.some((t) => line.has(t))) &&
       (!s.pinned_products?.length || s.pinned_products.includes(product.name)),

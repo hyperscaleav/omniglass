@@ -1,0 +1,28 @@
+name: Pull images through a mirror
+description: >-
+  Make this job's Docker ask Google's public copy of Docker Hub first, and
+  Docker Hub only for an image the copy lacks. Docker Hub limits downloads by
+  address, GitHub's machines share theirs, and one bad hour there failed every
+  pull request's checks (#3715). Needs the repo checked out first, and goes
+  before the first step that pulls an image.
+
+runs:
+  using: composite
+  steps:
+    - name: Set the mirror
+      shell: bash
+      run: |
+        set -euo pipefail
+        conf=/etc/docker/daemon.json
+        old=$(sudo cat "$conf" 2>/dev/null || true)
+        [ -n "$old" ] || old='{}'
+        jq '. + {"registry-mirrors": ["https://mirror.gcr.io"]}' <<<"$old" | sudo tee "$conf.new" >/dev/null
+        sudo mv "$conf.new" "$conf"
+        # A reload takes the new mirror without stopping Docker.
+        sudo systemctl reload docker
+        for _ in $(seq 1 20); do
+          docker info --format '{{.RegistryConfig.Mirrors}}' | grep -q mirror.gcr.io && exit 0
+          sleep 0.5
+        done
+        echo "::error::Docker did not take the mirror"
+        exit 1

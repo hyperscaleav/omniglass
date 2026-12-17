@@ -284,11 +284,11 @@ func TestCorporateSeedDatesNoLifecycle(t *testing.T) {
 
 // The campus scene's fault (#3052): the first lecture hall's projector reads
 // unreachable, so the official reachability rule raises its alarm and the
-// lecture hall degrades; clearing the fault (the reading an outpost lands
-// once the projector answers again) clears the alarm and restores the room.
+// lecture hall, which has no spare, is down with it; clearing the fault (the reading an outpost lands
+// once the projector answers again) clears the alarm and the room is no longer down.
 // Beside a simulator the same fault is the projector unplugged, which the
 // Simulation page lifts.
-func TestCampusProjectorFaultRaisesItsAlarmAndDegradesItsRoom(t *testing.T) {
+func TestCampusProjectorFaultRaisesItsAlarmAndTakesItsRoomDown(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("needs Postgres")
@@ -302,6 +302,10 @@ func TestCampusProjectorFaultRaisesItsAlarmAndDegradesItsRoom(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := gw.ReconcileEventRules(ctx, &storage.RuleReconcileState{}); err != nil {
+			t.Fatal(err)
+		}
+		// The shipped rules raise the hall's alarm on the system tick (#3697).
+		if _, err := gw.CalcTick(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -321,8 +325,8 @@ func TestCampusProjectorFaultRaisesItsAlarmAndDegradesItsRoom(t *testing.T) {
 	if len(open) != 1 || open[0].RaisedByRule == nil || *open[0].RaisedByRule != "reachability-lost" {
 		t.Fatalf("the projector's open alarms are %+v, want reachability-lost's", open)
 	}
-	if v := verdict(); v != "degraded" {
-		t.Fatalf("the lecture hall reads %q with its projector unreachable, want degraded", v)
+	if v := verdict(); v != "outage" {
+		t.Fatalf("the lecture hall reads %q with its projector unreachable, want outage", v)
 	}
 	c, err := gw.GetComponent(ctx, projector, all)
 	if err != nil {
@@ -336,8 +340,10 @@ func TestCampusProjectorFaultRaisesItsAlarmAndDegradesItsRoom(t *testing.T) {
 	if open, err := gw.ListAlarms(ctx, projector, storage.AlarmFilter{}); err != nil || len(open) != 0 {
 		t.Fatalf("the projector's open alarms after it answers again: %+v %v, want none", open, err)
 	}
-	if v := verdict(); v != "healthy" {
-		t.Errorf("the lecture hall reads %q once its projector answers, want healthy", v)
+	// What is left is the scene's other fault there, the capture appliance's
+	// storage full, an Average alarm.
+	if v := verdict(); v != "degraded" {
+		t.Errorf("the lecture hall reads %q once its projector answers, want degraded", v)
 	}
 }
 

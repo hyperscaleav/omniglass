@@ -174,6 +174,12 @@ type rootRig struct {
 func newRootRig(t *testing.T) *rootRig {
 	t.Helper()
 	ctx, gw, conn := openSeededGateway(t)
+	return rootRigOn(t, ctx, gw, conn)
+}
+
+// rootRigOn seeds the corporate lab through gw.
+func rootRigOn(t *testing.T, ctx context.Context, gw *storage.PG, conn *pgx.Conn) *rootRig {
+	t.Helper()
 	p := corporatePlan(t, 20)
 	outpostOf := func(site string) string { return "edge-" + site }
 	var names []string

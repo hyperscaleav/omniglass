@@ -81,10 +81,10 @@ describe("what the create posts", () => {
   });
 
   it("says what landed in plain words", () => {
-    expect(createdNote({ components: [{}], empty_slots: ["a", "b", "c"] })).toBe("System created with 1 component. 3 slots have no component yet.");
+    expect(createdNote({ components: [{}], empty_slots: ["a", "b", "c"] })).toBe("System created with 1 component. 3 slots are still empty.");
     expect(createdNote({ components: [{}, {}], empty_slots: [] })).toBe("System created with 2 components.");
-    expect(createdNote({ components: [], empty_slots: ["a"] })).toBe("System created. 1 slot has no component yet.");
+    expect(createdNote({ components: [], empty_slots: ["a"] })).toBe("System created. 1 slot is still empty.");
     // A create given no slots answers no empty_slots; the walk knows every slot is empty.
-    expect(createdNote({}, 4)).toBe("System created. 4 slots have no component yet.");
+    expect(createdNote({}, 4)).toBe("System created. 4 slots are still empty.");
   });
 });

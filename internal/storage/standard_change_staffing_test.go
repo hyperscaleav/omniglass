@@ -102,10 +102,10 @@ func TestStandardChangeCarriesStaffingOntoTheSlotsThatStillExist(t *testing.T) {
 	ctx := context.Background()
 	f := newHealthFixture(t)
 	f.declareSlot(t, ctx, "huddle-next", storage.SystemSlotSpec{
-		Name: "table-mic", Label: "Table microphone", Quorum: 1, AcceptedTypes: []string{"video-bar"}, Impact: "degraded",
+		Name: "table-mic", Label: "Table microphone", Quorum: new(1), AcceptedTypes: []string{"video-bar"},
 	})
 	// A slot the system declares itself is not the standard's to carry.
-	if _, err := f.gw.SetSystemSlot(ctx, "", "system", "hq-huddle", storage.SystemSlotSpec{Name: "spare", Label: "Spare", Quorum: 1}); err != nil {
+	if _, err := f.gw.SetSystemSlot(ctx, "", "system", "hq-huddle", storage.SystemSlotSpec{Name: "spare", Label: "Spare", Quorum: new(1)}); err != nil {
 		t.Fatalf("the system's own slot: %v", err)
 	}
 	f.mustBar(t, ctx, "bar-own")
@@ -152,9 +152,9 @@ func TestStandardChangeKeepsPositionsWithinTheNewCapacity(t *testing.T) {
 	ctx := context.Background()
 	f := newHealthFixture(t)
 	three, one := 3, 1
-	f.declareSlot(t, ctx, "pair-wide", storage.SystemSlotSpec{Name: "pair", Label: "Pair", Quorum: 1, Capacity: &three, Impact: "degraded"})
-	f.declareSlot(t, ctx, "pair-open", storage.SystemSlotSpec{Name: "pair", Label: "Pair", Quorum: 1, Impact: "degraded"})
-	f.declareSlot(t, ctx, "pair-narrow", storage.SystemSlotSpec{Name: "pair", Label: "Pair", Quorum: 1, Capacity: &one, Impact: "degraded"})
+	f.declareSlot(t, ctx, "pair-wide", storage.SystemSlotSpec{Name: "pair", Label: "Pair", Quorum: new(1), Capacity: &three})
+	f.declareSlot(t, ctx, "pair-open", storage.SystemSlotSpec{Name: "pair", Label: "Pair", Quorum: new(1)})
+	f.declareSlot(t, ctx, "pair-narrow", storage.SystemSlotSpec{Name: "pair", Label: "Pair", Quorum: new(1), Capacity: &one})
 	std, room := "pair-wide", "hq-r1"
 	if _, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "cap-room", StandardID: &std, LocationName: &room}, f.all, f.all, all); err != nil {
 		t.Fatalf("system: %v", err)
@@ -207,7 +207,7 @@ func TestStaffingWaitsOutAStandardChange(t *testing.T) {
 	ctx := context.Background()
 	f := newHealthFixture(t)
 	f.declareSlot(t, ctx, "huddle-next", storage.SystemSlotSpec{
-		Name: "table-mic", Label: "Table microphone", Quorum: 1, AcceptedTypes: []string{"video-bar"}, Impact: "degraded",
+		Name: "table-mic", Label: "Table microphone", Quorum: new(1), AcceptedTypes: []string{"video-bar"},
 	})
 	if err := f.gw.UnassignSlot(ctx, "", "hq-huddle", "table-mic", "bar-1", f.all, f.all, f.all, f.all); err != nil {
 		t.Fatalf("vacate table-mic: %v", err)
@@ -306,7 +306,7 @@ func TestStrandedAssignmentBackfillReleasesOnlyTheStrands(t *testing.T) {
 		t.Fatalf("staff kept-room: %v", err)
 	}
 	// hq-huddle's own slot keeps its staffing too.
-	if _, err := f.gw.SetSystemSlot(ctx, "", "system", "hq-huddle", storage.SystemSlotSpec{Name: "spare", Label: "Spare", Quorum: 1}); err != nil {
+	if _, err := f.gw.SetSystemSlot(ctx, "", "system", "hq-huddle", storage.SystemSlotSpec{Name: "spare", Label: "Spare", Quorum: new(1)}); err != nil {
 		t.Fatalf("the system's own slot: %v", err)
 	}
 	f.mustBar(t, ctx, "bar-own")

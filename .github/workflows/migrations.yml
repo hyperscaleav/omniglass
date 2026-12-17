@@ -8,7 +8,9 @@ name: migrations
 # database and before it on a fresh one). make test holds the tree to unique
 # versions; this job holds what a change ADDS against the base it merges into,
 # which needs the base: every added migration is newer than the base's newest,
-# and stamped no later than the clock (make migration-check is the same check,
+# and stamped no later than the clock. It also fails a change that edits, renames
+# or deletes a migration the base already has (#3698): an upgraded database has
+# run it and never sees the change (make migration-check is the same check,
 # locally).
 #
 # On a pull request the base is the target branch's tip, fetched fresh, so a
@@ -53,14 +55,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # The check finds the commit the branch left the base at, so it needs the
+      # history. It reads names and ids, never file contents, so past commits
+      # come without theirs.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
 
-      # The checkout is one commit deep; the base's tree is all the check reads.
       - name: Fetch the base
         env:
           EVENT: ${{ github.event_name }}
@@ -68,17 +75,17 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: |
           if [ "$EVENT" = pull_request ]; then
-            git fetch --no-tags --depth=1 origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
+            git fetch --no-tags origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
             echo "BASE=origin/${BASE_REF}" >> "$GITHUB_ENV"
           else
-            git fetch --no-tags --depth=1 origin "$BEFORE"
+            git fetch --no-tags origin "$BEFORE"
             echo "BASE=${BEFORE}" >> "$GITHUB_ENV"
             echo "MERGED=-merged" >> "$GITHUB_ENV"
           fi
 
       # make migration-check runs this same command; calling it directly keeps
       # the ref a shell word rather than text make expands into a recipe.
-      - name: Added migrations are newer than the base
+      - name: Added migrations are newer than the base, and the base's are unchanged
         # On main the migration is already merged, so -merged swaps the
         # stamp-a-fresh-one remedy for one that never renames it.
         run: go run ./cmd/migrationcheck -base "$BASE" ${MERGED:-}

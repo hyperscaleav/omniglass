@@ -753,7 +753,7 @@ func TestAReplyObservationMarksItsSystemForEvaluation(t *testing.T) {
 	if err := r.gw.UpsertStandard(r.ctx, storage.Standard{Name: "reply-std"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.gw.SetSystemSlot(r.ctx, "", "standard", "reply-std", storage.SystemSlotSpec{Name: "switching", Quorum: 1}); err != nil {
+	if _, err := r.gw.SetSystemSlot(r.ctx, "", "standard", "reply-std", storage.SystemSlotSpec{Name: "switching", Quorum: new(1)}); err != nil {
 		t.Fatal(err)
 	}
 	std := "reply-std"
@@ -764,7 +764,7 @@ func TestAReplyObservationMarksItsSystemForEvaluation(t *testing.T) {
 		t.Fatal(err)
 	}
 	fire, clear, sev := `slot.switching["video-input"] == "hdmi3"`, `slot.switching["video-input"] != "hdmi3"`, "high"
-	if _, err := createBoundRule(r.ctx, r.gw, "reply-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "on-hdmi3",
+	if _, err := createBoundRule(r.ctx, r.gw, "reply-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "on-hdmi3",
 		FireCriteria: &fire, ClearCriteria: &clear, Severity: &sev}); err != nil {
 		t.Fatal(err)
 	}

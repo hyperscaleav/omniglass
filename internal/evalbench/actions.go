@@ -370,12 +370,28 @@ func queued(ctx context.Context, conn *pgx.Conn) (int, error) {
 	return n, err
 }
 
-// settled is whether the queue is empty by a fresh count on conn, not the
-// last sample (which is up to sampleEvery old); it files the count as the
-// depth now.
+// systemsDue is whether a system is still marked for its rules. An alarm on a
+// component marks its systems, whose own alarms follow a tick later (#3697),
+// so a run that ended on the component's outcome alone would leave them out of
+// the digest.
+func systemsDue(ctx context.Context, conn *pgx.Conn) (bool, error) {
+	var due bool
+	if err := conn.QueryRow(ctx, `select exists (select 1 from system_event_rule_due)`).Scan(&due); err != nil {
+		return false, fmt.Errorf("evalbench: the systems due: %w", err)
+	}
+	return due, nil
+}
+
+// settled is whether no system is marked for its rules and the queue is empty
+// by a fresh count on conn, not the last sample (which is up to sampleEvery
+// old); it files the count as the depth now.
 func (a *actionRun) settled(ctx context.Context, conn *pgx.Conn) (bool, error) {
 	if a == nil {
 		return true, nil
+	}
+	// The marks first: the write that spends one queues what it tells.
+	if due, err := systemsDue(ctx, conn); err != nil || due {
+		return false, err
 	}
 	n, err := queued(ctx, conn)
 	if err != nil {

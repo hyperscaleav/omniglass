@@ -16,7 +16,9 @@
 #                                       file), a diff that touches no code runs
 #                                       the neighbor lens alone; code is Go,
 #                                       web (ts, tsx, js, jsx), shell, SQL and
-#                                       the workflows. With OPEN (a file of
+#                                       the workflows. A diff that changes a
+#                                       query, an index or a migration adds the
+#                                       queries lens (#3707). With OPEN (a file of
 #                                       open_threads, as threads prints them)
 #                                       holding any, a recheck lens goes
 #                                       through each one.
@@ -81,8 +83,9 @@
 #                                       in a checkout of the PR's head, write
 #                                       the one-shot reviewer's prompt (#2250):
 #                                       OUT/static.md (the brief, the skill,
-#                                       the whole catalog, and the solidjs
-#                                       skill for a diff under web/src; the
+#                                       the whole catalog, the solidjs skill
+#                                       for a diff under web/src and the query
+#                                       check for one that changes a query; the
 #                                       same between runs, so it caches) and
 #                                       OUT/pr.md (the issue text, the diff,
 #                                       each changed file numbered, docs lines
@@ -184,6 +187,21 @@ SLUG='def slug: tostring | ascii_downcase | gsub("[^a-z0-9._-]+"; "-") | gsub("-
 # these count at any depth.
 AGENT_CONFIG='(^|/)(CLAUDE\.md|CLAUDE\.local\.md|AGENTS\.md|\.claude\.json|\.mcp\.json)$|(^|/)\.claude(/|$)'
 
+# Whether the git diff file $1 changes what the code asks of Postgres (#3707):
+# a SQL file, shipped Go in the storage package (a new loop around a helper that
+# queries shows no SQL of its own), or a changed line of SQL in other shipped Go.
+touches_queries() {
+  awk '
+    function at(p) { go = p ~ /\.go$/ && p !~ /_test\.go$/ && p !~ /(^|\/)storagetest\//
+      if (p ~ /\.sql$/ || (go && p ~ /^internal\/storage\//)) found = 1 }
+    /^diff --git a\// { p = $0; sub(/^.* b\//, "", p); at(p); next }
+    /^(\+\+\+ b|--- a)\// { at(substr($0, 7)); next }
+    go && /^[+-]/ { line = tolower(substr($0, 2))
+      if (line ~ /^[ \t]*\/\//) next
+      if (line ~ /(select .* from |insert into |delete from |update .* set |for update|for no key update|pg_advisory_|\.(query|queryrow|exec|sendbatch|copyfrom)\(([^)]|$))/) found = 1 }
+    END { exit !found }' "$1"
+}
+
 case "$mode" in
   lenses)
     [ $# -ge 2 ] && [ $# -le 4 ] || { printf 'usage: agent-review.sh lenses <catalog-dir> [diff-file [open-threads-file]]\n' >&2; exit 64; }
@@ -228,9 +246,10 @@ case "$mode" in
     # The invariants are split by area (#2216): `invariants` judges the code outside
     # web/src, `invariants-web` judges web/src, and a lens whose area the diff does
     # not touch is not dealt. Without a diff, both run.
-    has_code=true has_web=true has_other=true
+    has_code=true has_web=true has_other=true has_queries=true
     if [ -n "$difffile" ] && [ -f "$difffile" ]; then
-      has_code=false has_web=false has_other=false
+      has_code=false has_web=false has_other=false has_queries=false
+      if touches_queries "$difffile"; then has_queries=true; fi
       code_paths=$(grep -E '^(diff --git a/|--- a/|\+\+\+ b/)' "$difffile" \
         | sed -E 's#^diff --git a/(.*) b/.*$#\1#; s#^(--- a/|\+\+\+ b/)##' \
         | grep -E '(\.(go|ts|tsx|js|jsx|mjs|cjs|sh|bash|sql)$|^\.github/workflows/)' || true)
@@ -247,7 +266,7 @@ case "$mode" in
     fi
 
     printf '%s\n' "${entries[@]}" | jq -R -s -c --argjson shards "$SHARDS" --argjson recheck "$recheck" \
-      --argjson web "$has_web" --argjson other "$has_other" '
+      --argjson web "$has_web" --argjson other "$has_other" --argjson queries "$has_queries" '
       split("\n") | map(select(length > 0)) as $all
       | ($all | length) as $n
       | [range(0; $shards) as $i
@@ -277,6 +296,15 @@ case "$mode" in
             + "system under test, the permission and scope rules the console must not bypass. "
             + "Load the solidjs skill before judging anything under web/src. The files outside "
             + "web/src, the anti-pattern catalog and the neighbor check belong to other lenses.")}
+        ] else [] end)
+      + (if $queries then [
+          {name: "queries",
+           task: ("Run the query check: read "
+            + ".claude/skills/adversarial-review/references/queries.md and ask its questions of "
+            + "every query, lock, index, migration and loop around one that the diff changes, "
+            + "following each call to the statement it runs. It says what blocks and what is "
+            + "advisory. The anti-pattern catalog, the invariants and the neighbor check belong to "
+            + "other lenses.")}
         ] else [] end)
       + [
           {name: "neighbor",
@@ -693,6 +721,10 @@ BRIEF
         printf '\n# The solidjs skill (the diff touches web/src)\n\n'
         cat .claude/skills/solidjs/SKILL.md
       fi
+      if touches_queries "$difffile" && [ -f "$skill/references/queries.md" ]; then
+        printf '\n# The query check (the diff touches queries; run it too, and give a finding from it the rule query-check)\n\n'
+        cat "$skill/references/queries.md"
+      fi
     } > "$static"
 
     # A changed file goes in whole up to WHOLE lines; past that, the lines
@@ -896,7 +928,7 @@ BRIEF
     # issue (20 kB), the docs lines and the open threads (110 kB).
     skill=.claude/skills/adversarial-review
     fixed=4000
-    for f in "$skill/SKILL.md" "$skill"/references/anti-patterns/*.md .claude/skills/solidjs/SKILL.md; do
+    for f in "$skill/SKILL.md" "$skill/references/queries.md" "$skill"/references/anti-patterns/*.md .claude/skills/solidjs/SKILL.md; do
       [ -f "$f" ] && fixed=$((fixed + $(wc -c < "$f")))
     done
     limit=$((tokens * 3 - fixed - 250000 - 100000 - 20000 - 110000))

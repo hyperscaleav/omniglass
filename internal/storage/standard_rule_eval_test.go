@@ -27,7 +27,7 @@ func (f *sysAlarmFixture) sweep(t *testing.T) {
 // open is the system's open alarms raised by its standard rules.
 func (f *sysAlarmFixture) open(t *testing.T) []storage.Alarm {
 	t.Helper()
-	got, err := f.gw.ListSystemAlarms(f.ctx, f.sysID, storage.AlarmRange{Window: time.Hour}, 50, f.all)
+	got, err := f.gw.ListSystemAlarms(f.ctx, f.sysID, storage.AlarmRange{Window: time.Hour}, 50, f.all, f.all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func (f *sysAlarmFixture) open(t *testing.T) []storage.Alarm {
 
 func (f *sysAlarmFixture) rule(t *testing.T, name, fire, clear string) {
 	t.Helper()
-	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: name, Label: sp(name),
+	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: name, Label: sp(name),
 		FireCriteria: sp(fire), ClearCriteria: sp(clear), Severity: sp("high")}); err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestAMemberReassignedBeforeTheSweepRaisesAgain(t *testing.T) {
 func TestAMultiMemberSlotIsEvaluatedPerMember(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
-	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "classroom-std", storage.SystemSlotSpec{Name: "projection", Quorum: 2, Capacity: intp(2)}); err != nil {
+	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "classroom-std", storage.SystemSlotSpec{Name: "projection", Quorum: new(2), Capacity: intp(2)}); err != nil {
 		t.Fatal(err)
 	}
 	prod := storagetest.MintProduct(t, f.ctx, f.gw, "projector").Name
@@ -218,8 +218,10 @@ func TestARuleOverAnEmptySlotDoesNotApply(t *testing.T) {
 	f.rule(t, "mic-off", `slot["room-mic"]["power-state"] == "off" || slot.projection["power-state"] == "on"`, `false`)
 	f.report(t, f.projectorN, "power-state", "on")
 	f.sweep(t)
-	if n := len(f.open(t)); n != 0 {
-		t.Fatalf("a rule over an empty slot raised %d alarms", n)
+	for _, a := range f.open(t) {
+		if *a.RaisedByRule == "mic-off" {
+			t.Fatalf("a rule over an empty slot raised %+v", a)
+		}
 	}
 }
 
@@ -408,7 +410,7 @@ func TestARoutingAlarmExplainsTheNoPictureAlarm(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
 	f.rule(t, "no-picture", noPictureFire, noPictureClear)
-	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "routing", Label: sp("Routing mismatch"),
+	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "routing", Label: sp("Routing mismatch"),
 		FireCriteria: sp(routingFire), ClearCriteria: sp(routingClear), Severity: sp("high"), Explains: []string{"no-picture"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -446,7 +448,7 @@ func TestDeletingARootsRulePromotesItsConsequence(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
 	f.rule(t, "no-picture", noPictureFire, noPictureClear)
-	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "routing", Label: sp("Routing mismatch"),
+	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "routing", Label: sp("Routing mismatch"),
 		FireCriteria: sp(routingFire), ClearCriteria: sp(routingClear), Severity: sp("high"), Explains: []string{"no-picture"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -483,7 +485,7 @@ func TestAChainOfExplainedRulesRootsUnderTheUltimateRoot(t *testing.T) {
 			present := `slot.projection["signal-state"] == "present"`
 			// The leaf first, so each rule's explains names a rule that exists.
 			for i := 2; i >= 0; i-- {
-				spec := storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: names[i], FireCriteria: sp(absent), ClearCriteria: sp(present), Severity: sp("high")}
+				spec := storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: names[i], FireCriteria: sp(absent), ClearCriteria: sp(present), Severity: sp("high")}
 				if i < 2 {
 					spec.Explains = []string{names[i+1]}
 				}
@@ -523,7 +525,7 @@ func TestALeafStaysUnderAnOpenRootWhenTheChainsRootClears(t *testing.T) {
 	f := newRuleFixture(t)
 	mk := func(name, fire, clear string, explains ...string) {
 		t.Helper()
-		if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: name,
+		if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: name,
 			FireCriteria: sp(fire), ClearCriteria: sp(clear), Severity: sp("high"), Explains: explains}); err != nil {
 			t.Fatal(err)
 		}

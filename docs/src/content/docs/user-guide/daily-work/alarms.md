@@ -20,9 +20,10 @@ Raising one takes two things:
 - a **severity**: one of the severity levels, listed with their rank, color and effect under **Catalog,
   under Actions: Severity** (the [rules guide](/admin-guide/automation/rules/#severity-levels) renders the shipped
   set, and an admin can add more between them on that page). Every alarm wears its level's label in its color. This is how loudly to treat it, and it sets the
-  **component's own** health (any active alarm makes the component degraded, one at a level marked
-  outage takes it out). Only an **outage** stops a component occupying a slot it fills: an info or warning
-  alarm still degrades it, but the component keeps its slot, so a quiet issue does not short-staff
+  **component's own** health: an alarm at a level marked degraded (Average) degrades it, one marked outage
+  (High, Disaster) takes it out, and an Info or Warning alarm shows without changing its health. A
+  component with an alarm that means outage stops counting as working in the slot it fills, and one with an
+  alarm that means outage or degraded stops counting as healthy, so a quiet issue does not short-staff
   a system on its own;
 - a **message**, for whoever reads it later. Write it for the person who finds this at 8am, not for you.
 
@@ -57,7 +58,7 @@ That is why the two are independent, and the panel shows both facts at once:
 - a cleared alarm that was **never acknowledged** says so in the history: it came and went with
   nobody looking, which is worth spotting later.
 
-Wherever an alarm is read (a component's **Why** strip, the alarms panel, the Alarms page and its drawer,
+Wherever an alarm is read (the **Alarms** box on a component's or a system's page, the alarms panel, the Alarms page and its drawer,
 a blade), what you can do with it is **one button group** on one line: **Acknowledge** (the eye),
 **Snooze**, **Clear** where the surface offers it, the omnibot button and the timeline clock, all the same
 height. On a narrow container the group wraps under the alarm's message as a whole, never member by member,
@@ -76,7 +77,7 @@ There is no un-acknowledge.
 
 **Snoozing stops the people an alarm notifies from being told about it, for a bounded time.** It is
 for the alarm that flaps or that you are already working on: **Snooze** beside the alarm (in the
-**Why** strip of a component or a system, in the system blade, and the alarms panel, active or recently cleared) offers 15 minutes, 1 hour, 4 hours
+**Alarms** box of a component or a system, in the system blade, and the alarms panel, active or recently cleared) offers 15 minutes, 1 hour, 4 hours
 or 24 hours. While it holds, every notification about that alarm, a raise or a clear, on a
 webhook, by email or in an inbox, is recorded instead of sent, and each one stays on the alarm's
 timeline reading **snoozed**, with the reason. The alarm wears a **snoozed until** chip naming the time, and its tooltip
@@ -106,7 +107,7 @@ changes nothing and is not an error.
 
 ### Reading an alarm's timeline
 
-The **clock** button on an alarm row (in the **Why** strip at the top of a component's or a system's
+The **clock** button on an alarm row (in the **Alarms** box at the top of a component's or a system's
 page, and in the alarms panel, active or recently cleared) opens the alarm's **timeline** under the row: everything recorded about it, oldest first. An **event** line is what a rule saw (its
 `rule-fired` when it fired and raised the alarm, its `rule-cleared`
 when it cleared and resolved it), named by the rule and the endpoint, and it is also how a rule's own raise and clear read; an **audit** line is what a person
@@ -125,7 +126,7 @@ From the CLI: `omniglass component alarm list <name> [--include-cleared] [--unac
 
 ### Troubleshooting an alarm with omnibot
 
-The **bot** button on an active alarm (in the **Why** strip and the alarms panel) asks
+The **bot** button on an active alarm (in the **Alarms** box and the alarms panel) asks
 [omnibot](/developer/integration/agents/#omnibot-in-the-console) to troubleshoot it: the panel opens and runs the
 triage-alarm skill the server ships on that alarm, in a new conversation of its own: an earlier
 conversation stays stored and the triage does not run on top of it. Omnibot is handed the alarm **by reference**, its
@@ -193,21 +194,21 @@ of an upstream outage**, naming nothing.
 
 ### A system's own alarm
 
-A [system event rule](/admin-guide/catalog/standards/#system-event-rules) evaluates a system's slots
-together, and the alarm it opens is **the system's**, not a component's. Its row in the queue wears a **system** chip and links
-to the system's page, and names the slots it is about with the member evaluated in each, for example
+A [system event rule](/admin-guide/catalog/standards/#system-event-rules) evaluates a system as a whole,
+and the alarm it opens is **the system's**, not a component's. Its row in the queue wears a **system** chip and links
+to the system's page, and names the faults behind it with their slots, for example
 **projection (proj-1), control-system (cp-1)** (a member you may not read leaves its slot named and the
-member unnamed). The rule that raised it is named and linked to **Event rules**, which lists both
+member unnamed). It names only the faults that raise it, so a dead spare in another slot is not named. The rule that raised it is named and linked to **Event rules**, which lists both
 tiers: a component event rule, or a system event rule (**Raised by system rule** in the drawer), its
 blade open where its bindings and a preview sit. **Acknowledge** and **Snooze** act on the system's
 alarm; there is no omnibot or command button on it, since it has no component, and its drawer shows the
 system and the slots in place of a component timeline.
 
-On the system's page the same alarm leads the **Why** strip, reading **on the system** with its slots
+On the system's page the same alarm leads the **Alarms** box, reading **on the system** with its slots
 by name (hover them for the members) and the rule's label, a link to the standard's rules, where the
 label says more than the message (the label is read from the rules bound to the system). A routing mismatch and the no-picture alarm it explains read as one
-root with its consequence: the consequence sits indented directly under its root, and in the queue it
-reads **consequence of routing mismatch**.
+root with its consequence: the consequence sits directly under its root and says **caused by the alarm
+above**, and in the queue it reads **consequence of routing mismatch**.
 
 ### Cleared alarms and how long each lasted
 
@@ -238,53 +239,54 @@ the outline:
 
 | health | means |
 |---|---|
-| **healthy** | nothing it depends on is impaired |
-| **incomplete** | something it needs was never installed |
+| **healthy** | no open alarm on it affects health |
 | **degraded** | it is working, worse |
 | **outage** | it is not working |
 
 **Impacted, not its own.** A health badge reads **outage · impacted by switch-1** when every alarm pulling
-the system (or the component, or the location) down is a consequence of that upstream's outage: the room
-is out, and the fix is the switch, not the room. A room with a fault of its own besides reads its health
-without it. The **Why** strip names the cause on each alarm the same way: **upstream switch-1: Reachability lost since
+the system (or the component, or the location) down is a consequence of that upstream's outage, and for
+a system that upstream is outside it: the room is out, and the fix is the switch, not the room. A room
+with a fault of its own besides, or whose switch or PDU is a member of the room, reads its health
+without it, as its own. The **Alarms** box names the cause on each alarm the same way: **upstream switch-1: Reachability lost since
 14:02**.
 
-**`incomplete` is not a fault.** It means a slot is short because nobody has put the hardware in
-yet, so no alarm will ever fire for it: there is nothing there to alarm. A system mid-installation
-reads incomplete, and it stays that way until somebody fills the slot. That is deliberately a
-different colour from a system that is broken, because during a rollout most of your fleet is in
-the first state and you need to be able to see past it to the second.
+**A slot with nothing in it is not a fault.** A slot short because nobody has put the hardware in yet
+raises a **Warning** on the system, and a Warning changes no health. A system mid-installation shows the
+Warning and reads healthy, because during a rollout most of your fleet is in that state and you need to
+see past it to the systems that are broken. Older history can still show **incomplete**, from before
+the Warning replaced it.
 
 A location's health is the **worst** of every system placed anywhere beneath it, so a top-level location reads red
 when one system anywhere beneath it is out. It lists only the systems you can open, so when your access
-reaches the location but not the system at fault, the location reads worse than every system it lists. A system's health is the worst contribution among the **slots** it
-needs filled, and the line beside it names the slots behind it. A component in the system that fills
-**no slot** is tracked, and its open alarms show on the system with **not in a slot** beside them, but
-it does not count toward the system's health. A system's health comes only from rules somebody
-declared, its slots and what each slot's impact says losing it costs, never from an alarm merely
-existing: an alarm that should not move the system (a touch panel's firmware being out of date, say)
-stays on the component until somebody places it in a slot. A system-level rule such as "any open alarm
-on a member degrades this system" is something you would declare, and is designed under #1002.
+reaches the location but not the system at fault, the location reads worse than every system it lists. A system's health is the worst of its **own open alarms**,
+and the line beside it names the alarm behind it and its slots, then **caused by** and the component or
+child system it started at. Three shipped rules raise those alarms. A fault in a slot matters only when
+the slot has fewer working components than its quorum, so a spare covers for a failure: a High or Disaster
+alarm on a component then raises a High alarm on the system (**outage**), and an Average alarm raises an
+Average one (**degraded**). A component in the system that fills **no slot** always counts, since nothing
+covers for it. A slot with fewer components in it than its quorum raises a Warning, which changes no
+health. A system-level rule such as "more than one microphone has failed" or "the lecture hall
+is too hot" is a [system event rule](/admin-guide/catalog/standards/#system-event-rules) somebody writes
+over the system's members or its own values; its alarm sits on the system and names the
+members behind it.
 
 **The system's view is the answer to "why".** A bare "degraded" gives you nothing to do, so the
-view names the chain instead: **Why** leads its Overview, each alarm naming the down component
-and the slot it impairs, and the component rows beneath carry the arithmetic. Read together they are this
+view names the chain instead: **Alarms** leads its Overview, each alarm naming its slot and the down
+component behind it, and the component rows beneath carry the arithmetic. Read together they are this
 chain:
 
 ```text
 alarm on mic-pod-2 (high, "no audio on channel 1")
   -> mic-pod-2 is down (its own health, from the alarm)
-    -> slot room-mic wants 2, and mic-pod-2 no longer occupies its slot
-      -> only 1 assigned component still occupies it
-        -> slot impaired, impact degraded
-          -> hq-r1 is degraded
+    -> slot room-mic needs 2, and only 1 assigned component still works
+      -> component-outage raises a high alarm on hq-r1, naming room-mic and mic-pod-2
+        -> hq-r1 is in outage
 ```
 
 Read it bottom-up when you want the health and top-down when you want the fix. A slot can also be
-impaired with **no down component named**, which means it is **short-staffed** rather than broken:
-nobody is assigned. Those are two different jobs, and the view keeps them apart: an unstaffed seat
-reads **incomplete** as an empty slot, a down occupant keeps its seat and reads the impact its slot
-declared.
+short with **no down component named**, which means it holds too few components rather than a broken
+one: nobody is assigned. Those are two different jobs, and the view keeps them apart: an empty seat
+raises a Warning, and a down occupant raises an alarm that moves health once its slot is below its quorum.
 
 **The History strip is the answer to "since when".** It is the same shape as the reachability
 availability strip: one segment per stretch the entity held a health, drawn from the **recorded transitions**
@@ -298,23 +300,25 @@ From the CLI: `omniglass system health get <name>` and `omniglass location healt
 
 Once, in order, on a real system:
 
-1. **Declare the slots with their impact.** On the system's
+1. **Declare the slots with their quorum.** On the system's
    [standard](/admin-guide/catalog/standards/#slots-what-a-conforming-system-needs-filled), give **Main Display**
-   impact **outage** and **Room Microphone** impact **degraded** with quorum 2, accepting `video-bar`.
-   Every conforming system inherits both immediately.
-2. **Staff the system.** Assign components to each slot from the system's **Slots** panel. A component
-   of the wrong type is refused by name (`component "panel-1" is a display; slot "Room Microphone"
-   wants a video-bar`), so a wrong assignment never becomes a wrong health.
-3. **Raise an alarm.** On one of the mic pods, raise a `high` alarm.
-4. **Watch the system move.** The system goes **degraded** (the `room-mic` slot now has one occupant
-   against a quorum of 2, and its impact is `degraded`), and the location above it follows. Had
-   the alarm been on the main display instead, the system would be an **outage**, because that slot says so.
+   quorum 1 and **Room Microphone** quorum 1, accepting `video-bar`. Every conforming system inherits
+   both immediately.
+2. **Staff the system.** Assign a component to **Main Display** and two to **Room Microphone** from the
+   system's **Slots** panel. A component of the wrong type is refused by name (`component "panel-1" is a
+   display; slot "Room Microphone" wants a video-bar`), so a wrong assignment never becomes a wrong health.
+3. **Raise an alarm.** On one of the mic pods, raise a `high` alarm. The system stays **healthy**: the
+   other pod still meets the quorum, so the spare covers the fault. The pod's alarm shows on the system's page.
+4. **Watch the system move.** Raise a `high` alarm on the second pod. Within a second `component-outage`
+   raises an alarm on the system (`room-mic` has no working member left against a quorum of 1), the
+   system goes in **outage**, and the location above it follows. Had the alarms been **Average**,
+   `component-degraded` would fire and the system would read **degraded**.
 5. **Read the system's Overview** to find the cause: the active alarm, the component it took down and
    the slot that component fills, with the message and the time it was raised. Walk to the pod.
-6. **Clear the alarm** once it is fixed. The system returns to **healthy** in the same transaction, and the
-   alarm row stays in the component's history.
+6. **Clear the alarms** once they are fixed. The system's alarm clears on the next evaluation and the
+   system returns to **healthy**; both alarm rows stay in the history.
 7. **Read the history afterwards.** The transition strip now shows the exact stretch the system was
-   degraded, with the transition at the moment the alarm went up rather than the moment you opened this page.
+   in outage, with the transition at the moment the alarm went up rather than the moment you opened this page.
    That is the whole point: come back in three weeks and the answer is still exact.
 
 An alarm storm behind one dead switch already pages once: the alarms of everything that depends on the
@@ -323,4 +327,5 @@ switch are its consequences, grouped under it and written suppressed
 
 ## Limits today
 
+- **A half-built system reads healthy.** A system with empty slots reads healthy while its Warning is open, and the Warning can notify anyone who asked to hear about Warnings. A "not in service" state will stop that. Tracked in [#3648](https://github.com/hyperscaleav/omniglass/issues/3648).
 - **No remediation flow or rollup.** An alarm notifies through its action rules but does not run a flow (remediate, wait, check again, escalate), and alarms sharing an owner, a tag or a correlation are not rolled up by location into one dispatch (a consequence of an upstream outage has its notification suppressed, not merged). Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344) and [#1345](https://github.com/hyperscaleav/omniglass/issues/1345).

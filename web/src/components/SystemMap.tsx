@@ -5,7 +5,7 @@ import Tooltip from "./ui/Tooltip";
 import { fitMarkers, layoutMarkers, type MapMarker, type Rect, type StandardMapDecl } from "../lib/system_map";
 import { healthHue } from "../lib/health";
 import type { MemberContext } from "../lib/detail";
-import { CircleDashed, resolveIcon } from "./icons";
+import { CircleDashed, LayoutDashboard, resolveIcon } from "./icons";
 import Eyebrow from "./Eyebrow";
 
 // The room, top-down (#791, ADR-0128): the standard's declared positions
@@ -49,7 +49,7 @@ export default function SystemMap(props: {
   decl: StandardMapDecl;
   markers: MapMarker[];
   member?: MemberContext;
-  onOpen?: (componentId: string) => void;
+  onOpen?: (id: string, kind: "component" | "system") => void;
 }) {
   const navigate = useNavigate();
   const [width, setWidth] = createSignal(DEFAULT_WIDTH);
@@ -71,8 +71,13 @@ export default function SystemMap(props: {
     const many = props.markers.filter((o) => o.slot === m.slot).length > 1;
     return `${m.slotLabel}${many ? ` ${m.position}` : ""}`;
   };
-  const labelOf = (m: MapMarker) =>
-    m.occupant ? (props.member?.label(m.occupant.componentId, m.occupant.name) ?? m.occupant.name) : slotOf(m);
+  type Occupant = NonNullable<MapMarker["occupant"]>;
+  const child = (o: Occupant) => (o.systemId !== undefined ? (props.member?.system?.(o.systemId, o.name) ?? { label: o.name, health: null }) : undefined);
+  const occupantLabel = (o: Occupant) => {
+    const c = child(o);
+    return c ? c.label : (props.member?.label(o.componentId, o.name) ?? o.name);
+  };
+  const labelOf = (m: MapMarker) => (m.occupant ? occupantLabel(m.occupant) : slotOf(m));
   // The box is cropped to what it holds, so a system with a few members is a
   // small map rather than a mostly empty room (#2465). Markers below are the
   // cropped ones; slotOf and labelOf only read slot and occupant, which a crop
@@ -88,7 +93,7 @@ export default function SystemMap(props: {
     <div class="flex flex-col gap-2 p-4">
       <Eyebrow
         label="Map"
-        hint="The standard declares where each slot position sits in the room; every system built to it renders the same map. Each marker is the component holding that position, its icon in its own health colour; a dashed ring is a position nobody staffed. Hover or focus a marker for its slot and health; click it to open the component."
+        hint="The standard declares where each slot position sits; every system built to it renders the same map. Each marker is the component or child system holding that position, its icon in its own health colour; a dashed ring is a position nobody staffed. Hover or focus a marker for its slot and health; click it to open it."
       />
       <div
         ref={mapEl}
@@ -137,10 +142,11 @@ export default function SystemMap(props: {
                 }
               >
                 {(occ) => {
-                  const id = () => occ().componentId;
-                  const memberHealth = () => props.member?.health(id()) ?? null;
-                  const label = () => props.member?.label(id(), occ().name) ?? occ().name;
-                  const product = () => props.member?.product(id()) ?? "";
+                  const kind = () => (occ().systemId !== undefined ? "system" as const : "component" as const);
+                  const id = () => occ().systemId ?? occ().componentId;
+                  const memberHealth = () => (kind() === "system" ? child(occ())!.health : props.member?.health(id()) ?? null);
+                  const label = () => occupantLabel(occ());
+                  const product = () => (kind() === "system" ? "" : props.member?.product(id()) ?? "");
                   const alarm = () => props.member?.alarm(id());
                   const health = () => memberHealth() ?? (occ().down ? "outage" : "unknown");
                   return (
@@ -149,7 +155,7 @@ export default function SystemMap(props: {
                       aria-label={`${label()}, ${slot()}, ${health()}`}
                       class={`${place()} cursor-pointer hover:bg-base-content/10`}
                       style={at()}
-                      onClick={() => (props.onOpen ? props.onOpen(id()) : navigate(`/components/${id()}`))}
+                      onClick={() => (props.onOpen ? props.onOpen(id(), kind()) : navigate(`/${kind()}s/${id()}`))}
                       contentTestId="mapmarker-detail"
                       contentClass="z-100 flex max-w-64 flex-col gap-0.5 rounded-box border border-base-300 bg-base-100 px-2.5 py-1.5 text-xs leading-snug shadow-lg"
                       content={
@@ -167,7 +173,7 @@ export default function SystemMap(props: {
                       }
                     >
                       <span data-glyph class={`inline-flex ${healthHue(memberHealth(), occ().down)}`}>
-                        <Dynamic component={resolveIcon(props.member?.icon(id()))} size={18} />
+                        <Dynamic component={kind() === "system" ? LayoutDashboard : resolveIcon(props.member?.icon(id()))} size={18} />
                       </span>
                       <Show when={placed().label}>
                         {(b) => (

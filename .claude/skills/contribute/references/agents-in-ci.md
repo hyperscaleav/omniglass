@@ -119,6 +119,7 @@ and a read-only token:
 | `catalog-1`, `catalog-2`, ... | the [anti-pattern catalog](https://github.com/hyperscaleav/omniglass/tree/main/.claude/skills/adversarial-review/references/anti-patterns), dealt into even shards in name order (`SHARDS` in `scripts/agent-review.sh` sets how many), so a new entry joins a shard without a workflow change |
 | `invariants` | the skill's invariants for the code outside `web/src`: routes gated, queries scoped, audits in-transaction, migrations idempotent, no fixed test ports, no mocked system under test; not dealt when the diff touches nothing outside `web/src` |
 | `invariants-web` | the invariants that apply to `web/src`, with the solidjs skill loaded; not dealt when the diff touches no `web/src` code (#2216) |
+| `queries` | what the diff asks of Postgres, with the [query check](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/adversarial-review/references/queries.md) ([below](#the-query-check)); dealt only when the diff changes a query, an index or a migration (#3707) |
 | `neighbor` | the docs claims the diff falsifies, grepped in the docs pages and the decision files (`docs/src/content/docs` and `docs/src/content/decisions`; not the generated pages), where a decision file still stating the old behavior is an advisory finding |
 
 Splitting `invariants` by area and scoping the `neighbor` grep keep any one lens from judging the whole of a
@@ -222,7 +223,8 @@ reads (#2839), so it does not read no review and leave a failed run on the head.
 decides: wait only when the head has no review of the reviewer's and an earlier run is still in
 flight; a head with no review and no run on the way to one still fails.
 A draft, a fork PR and a dependabot PR are not reviewed, and their check passes with the reason
-in its log, as a skipped check would. A fork or dependabot PR's merge queue entry passes the same
+in its log, as a skipped check would. A run asks GitHub whether the PR is still a draft, since the event
+that started it can be older than "ready for review" (#3711). A fork or dependabot PR's merge queue entry passes the same
 way, since the reviewer posted no review on it to read (#3406, #2182). The architect's approval is
 the only review such a PR gets.
 
@@ -230,15 +232,43 @@ The reply to a thread has a workflow of its own for the sake of the required che
 workflow reports all its jobs on the PR's head, and a skipped required check counts as passed, so a
 reply must not leave a check called `agent-review` behind.
 
+### The query check
+
+A diff that changes what the code asks of Postgres is also read for slow database work (#3707), in
+both review modes. That is a changed SQL file, any changed Go in the storage package, or a changed
+line of SQL in other Go that ships. A diff with none of these does not pay for it. The reader's
+questions are in
+[queries.md](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/adversarial-review/references/queries.md):
+
+- a statement that runs once per item of a list
+- locks taken one per item, or held while slow work runs
+- a filter, join or foreign key with no index, and a new index nothing uses
+- a read with no limit on a table that grows
+- a statement that Postgres may compile on every call
+- a migration that holds a large table
+
+**What blocks:** statements, locks, or the time locks are held, that grow with the size of the fleet on
+a path that runs often (a landing, the evaluation tick, the sweep, the notification worker, a
+list the console polls). Everything else is advice. No time limit blocks, because a time changes
+from machine to machine and a count does not.
+
+Reading cannot find everything, so the author measures too. `make query-cost` prints what each
+statement of a path costs at two fleet sizes
+([how it works](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/test-driven.md#measuring-what-a-path-asks-of-postgres)),
+and the `query-cost` check fails a PR that changes a query and shows neither that table nor
+`query-cost: none (<reason>)`. The reviewer never reads the PR's text, so a missing measurement is
+the check's to raise, not the reviewer's.
+
 ### The one-shot review
 
 The lens review costs about $8 a PR, mostly in agent turns that re-read the same skill and
 catalog (#2250). The one-shot review does the same sweep in one model call. The repo variable
 `AGENT_REVIEW_MODE` picks the reviewer: `lens` (the default) or `oneshot`.
 
-- **One call.** `scripts/agent-review.sh context` lays the whole review into one prompt: the
-  skill, every catalog entry and, for a diff under `web/src`, the `solidjs` skill first (the same
-  on every run, so it is cached), then the issue the PR closes, the diff, each changed file with
+- **One call.** `scripts/agent-review.sh context` lays the whole review into one prompt. First come the
+  skill and every catalog entry, with the `solidjs` skill for a diff under `web/src` and the
+  [query check](#the-query-check) for one that changes a query (the same on every run, so they are
+  cached), then the issue the PR closes, the diff, each changed file with
   line numbers (the lines around each hunk for a file past 800 lines), the docs lines that name
   what the diff changes, and each open thread with its lines as they are now. One Claude Code
   call on the plan's token, with no tools, returns the findings and a recheck of every open

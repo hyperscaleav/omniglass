@@ -357,6 +357,31 @@ func systemActions() []actionRoute {
 			ok: http.StatusNoContent,
 		},
 		{
+			// A child system in a slot of its parent (#3657): system:update
+			// on both, and the child is inside the target's subtree, so the
+			// target decides the split.
+			name: "assign-system-slot-child",
+			prepare: func(c *apiClient, ownerTok, target string) string {
+				return childSlotFixture(c, ownerTok, target, "matrix-child-assign")
+			},
+			request: func(target, made string) (string, string, map[string]any) {
+				return http.MethodPut, slots(target, "matrix-child-assign") + "/system-assignments/" + made, nil
+			},
+			ok: http.StatusNoContent,
+		},
+		{
+			name: "unassign-system-slot-child",
+			prepare: func(c *apiClient, ownerTok, target string) string {
+				child := childSlotFixture(c, ownerTok, target, "matrix-child-unassign")
+				c.do(ownerTok, http.MethodPut, slots(target, "matrix-child-unassign")+"/system-assignments/"+child, nil, http.StatusNoContent)
+				return child
+			},
+			request: func(target, made string) (string, string, map[string]any) {
+				return http.MethodDelete, slots(target, "matrix-child-unassign") + "/system-assignments/" + made, nil
+			},
+			ok: http.StatusNoContent,
+		},
+		{
 			name: "swap-slot-positions",
 			prepare: func(c *apiClient, ownerTok, target string) string {
 				declareSlot(c, ownerTok, target, "matrix-swap")
@@ -388,6 +413,16 @@ func systemActions() []actionRoute {
 			ok: http.StatusAccepted,
 		},
 	}
+}
+
+// childSlotFixture declares a slot that holds systems on target and makes a
+// child system of target, named after the slot, to fill it (#3657).
+func childSlotFixture(c *apiClient, ownerTok, target, slot string) string {
+	c.do(ownerTok, http.MethodPatch, "/systems/"+target+"/slots/"+slot,
+		map[string]any{"label": "Matrix slot", "holds": "systems"}, http.StatusOK)
+	child := target + "-" + slot
+	c.do(ownerTok, http.MethodPost, "/systems", map[string]any{"name": child, "parent": target}, http.StatusCreated)
+	return child
 }
 
 func (e scopedEntity) createBody(name, parent string) map[string]any {
