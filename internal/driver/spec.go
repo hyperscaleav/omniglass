@@ -55,7 +55,7 @@ type Catalog interface {
 // than surprising at collection time.
 type Spec struct {
 	Version   int              `json:"version"`
-	Transport string           `json:"transport"`
+	Transport string           `json:"transport,omitempty"`
 	Inputs    []Input          `json:"inputs,omitempty"`
 	Polls     []Poll           `json:"polls,omitempty"`
 	Listeners []Listener       `json:"listeners,omitempty"`
@@ -82,6 +82,9 @@ type Spec struct {
 	// (relationships.go).
 	Provides []Provide `json:"provides,omitempty"`
 	Uses     []Use     `json:"uses,omitempty"`
+	// HealthCheck names the poll that shows a service which pushes only on
+	// change is still up (#3633), so its silence raises nothing.
+	HealthCheck *HealthCheck `json:"health_check,omitempty"`
 	// Collector says who collects every endpoint attached through this driver
 	// (#3555): outpost (the default, which follows the outpost settings) or
 	// server. Declare server only for the rare driver whose endpoint talks to
@@ -812,8 +815,11 @@ func (s *Spec) Validate(cat Catalog) error {
 	if s.Version != 1 {
 		return fmt.Errorf("driver: spec version %d unsupported (this binary speaks version 1)", s.Version)
 	}
+	if s.PushedOnly() && len(s.Provides) > 0 {
+		return s.validatePushedOnly(cat)
+	}
 	if s.Transport == "" {
-		return fmt.Errorf("driver: spec names no transport")
+		return fmt.Errorf("driver: spec names no transport (only a driver that just receives pushes has none: it declares provides, and no poll, listener or command)")
 	}
 	if _, ok := transport.ByName(s.Transport); !ok {
 		return fmt.Errorf("driver: unknown transport %q", s.Transport)
@@ -1148,6 +1154,9 @@ func (s *Spec) Validate(cat Catalog) error {
 		return err
 	}
 	if err := s.validateRelationships(cat); err != nil {
+		return err
+	}
+	if err := s.validateHealthCheck(); err != nil {
 		return err
 	}
 	if err := s.validateSNMPCommunity(); err != nil {

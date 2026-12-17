@@ -20,8 +20,8 @@ import (
 type Provide struct {
 	// Type is a relationship type of the catalog, such as observation.
 	Type string `json:"type"`
-	// Serves is what a service's record is for, filling a slot that serves
-	// the same: meeting, booking or recording. Observation only.
+	// Serves is what a service's record is for: meeting, booking or
+	// recording. Only on a type that routes values.
 	Serves string `json:"serves,omitempty"`
 	// Instances is the row noun the relationship is on, one of the type's
 	// upstream instances (records for an observation).
@@ -100,8 +100,8 @@ func (s *Spec) validateRelationships(cat Catalog) error {
 			return fmt.Errorf("driver: %s for %q; want one of %v", where, p.For, t.DownstreamKinds)
 		}
 		if p.Serves != "" {
-			if !t.FillsSlots || !t.Has(relationship.BehaviorRoutesValues) {
-				return fmt.Errorf("driver: %s serves %q, but a %s relationship fills no slot as a service", where, p.Serves, t.Name)
+			if !t.Has(relationship.BehaviorRoutesValues) {
+				return fmt.Errorf("driver: %s serves %q, but a %s relationship carries no records to serve with", where, p.Serves, t.Name)
 			}
 			if !slices.Contains(servesKinds, p.Serves) {
 				return fmt.Errorf("driver: %s serves %q; want one of %v", where, p.Serves, servesKinds)
