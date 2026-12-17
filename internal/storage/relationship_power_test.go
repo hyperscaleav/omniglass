@@ -110,7 +110,7 @@ func TestAProposalCanBeOfEveryTypeThatAllowsOne(t *testing.T) {
 	if err := f.conn.QueryRow(f.ctx, `select id::text from property_type where name = 'ucc-room-id'`).Scan(&key); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"id", "relationship_type", "upstream_instance", "downstream_instance", "source", "evidence", "state", "created_at", "observed_at", "decided_at", "decided_by"}
+	want := []string{"id", "relationship_type", "upstream_instance", "downstream_instance", "source", "evidence", "state", "proposed_at", "observed_at", "decided_at", "decided_by"}
 	values := map[string]any{"key": key, "value": "D-1", "carries": "audio"}
 	add := func(cols ...string) {
 		for _, c := range cols {
@@ -184,7 +184,7 @@ func TestAProposalCanBeOfEveryTypeThatAllowsOne(t *testing.T) {
 		{"a signal that carries nothing", insert("relationship_type, downstream_component_id", "'signal', $1", f.rooms["b"]), "relationship_proposal_carries_check"},
 		{"power that carries audio", insert("relationship_type, upstream_instance, downstream_component_id, carries", "'power', '8', $1, 'audio'", f.rooms["b"]), "relationship_proposal_carries_check"},
 		{"a key with no value", insert("relationship_type, upstream_instance, downstream_component_id, key_id", "'observation', 'D-2', $1, $2", f.rooms["b"], key), "relationship_proposal_record_check"},
-		{"decided with no time", insert("relationship_type, downstream_component_id, state", "'host', $1, 'accepted'", f.rooms["b"]), "relationship_proposal_decided_check"},
+		{"decided with no time", insert("relationship_type, downstream_component_id, state", "'host', $1, 'approved'", f.rooms["b"]), "relationship_proposal_decided_check"},
 		{"an unknown state", insert("relationship_type, downstream_component_id, state, decided_at", "'host', $1, 'maybe', now()", f.rooms["b"]), "relationship_proposal_state_check"},
 		{"empty text for no instance", insert("relationship_type, upstream_instance, downstream_component_id", "'connection', '', $1", f.rooms["b"]), "relationship_proposal_instance_check"},
 	} {
