@@ -283,3 +283,44 @@ func TestTheViewsLogLaneNamesTheServiceALineCameThroughOverHTTP(t *testing.T) {
 		t.Errorf("a reader of the component alone sees %+v, want the name and no id", got)
 	}
 }
+
+// A component says whether it is, or was, the service in an observation
+// relationship, so a page asks for what it reported on others only then (#3739).
+func TestAComponentSaysWhetherItReportsOnOthersOverHTTP(t *testing.T) {
+	t.Parallel()
+	r := newRelayedRig(t)
+	var list struct {
+		Components []struct {
+			Name            string `json:"name"`
+			ReportsOnOthers bool   `json:"reports_on_others"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(r.c.do(r.owner, http.MethodGet, "/components", nil, http.StatusOK), &list); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, c := range list.Components {
+		got[c.Name] = c.ReportsOnOthers
+	}
+	if !got["meetings-cloud"] || got["codec-2"] {
+		t.Errorf("reports_on_others = %+v, want the service true and the component it reports on false", got)
+	}
+	var one struct {
+		ReportsOnOthers bool `json:"reports_on_others"`
+	}
+	if err := json.Unmarshal(r.c.do(r.owner, http.MethodGet, "/components/meetings-cloud", nil, http.StatusOK), &one); err != nil || !one.ReportsOnOthers {
+		t.Errorf("the one read of the service: %+v, %v, want reports_on_others", one, err)
+	}
+	// An ended relationship still counts: what it reported is still its to show.
+	conn, err := pgx.Connect(r.ctx, r.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(r.ctx)
+	if _, err := conn.Exec(r.ctx, `update observation_relationship set ended_at = now() where upstream_component_id = $1`, r.service); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(r.c.do(r.owner, http.MethodGet, "/components/meetings-cloud", nil, http.StatusOK), &one); err != nil || !one.ReportsOnOthers {
+		t.Errorf("after its relationship ended: %+v, %v, want reports_on_others still", one, err)
+	}
+}

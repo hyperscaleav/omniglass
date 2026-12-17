@@ -1272,6 +1272,8 @@ export type ComponentBody = {
   product_id?: string;
   /** Two display-only compact forms of path, dash and bare. Neither is accepted back by the resolver: stripping/compacting is lossy. */
   renders?: RenderBody;
+  /** True when this component is, or was, the service in an observation relationship, so it may have reported values, events or log lines on others (the reported reads). A relationship that has ended still counts */
+  reports_on_others: boolean;
   /** Name of the component's primary system, its default when no system is named. A component may belong to several; read /components/{name}/memberships for each one the caller may read. Absent, with system_id, where the caller may not read the primary system (system:read); system_count still counts it. */
   system?: string;
   /** How many systems this component belongs to; more than one means it is shared. */

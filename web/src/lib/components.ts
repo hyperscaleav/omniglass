@@ -35,6 +35,10 @@ export type Component = {
   system?: string;
   system_id?: string;
   system_count: number;
+  // True when the component is, or was, the service in an observation
+  // relationship, so its page asks what it reported on others (#3739). Optional
+  // so a row built without it reads as a component that did not.
+  reports_on_others?: boolean;
   product_id?: string;
   // The product's name, the display handle beside the uuid product_id.
   product?: string;

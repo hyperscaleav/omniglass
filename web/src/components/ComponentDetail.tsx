@@ -328,7 +328,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 <div data-testid="timeline-tab" class="flex min-w-0 flex-col gap-5 p-4">
                   {/* Keyed on the id: another component is another timeline, its picks and its open detail left behind. */}
                   <Show when={id()} keyed>{(oid) => <TimelineOverlay kind="components" host={props.host} id={oid} range={range()} openCommand={openCommand()} commands={commandTarget()} starred={starred()} />}</Show>
-                  <Show when={id()} keyed>{(oid) => <ReportedEvents component={oid} range={range()} />}</Show>
+                  <Show when={component()?.reports_on_others && id()} keyed>{(oid) => <ReportedEvents component={oid} range={range()} />}</Show>
                 </div>
               </CursorProvider>
             </Show>
@@ -346,7 +346,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 onTimeline={() => tabState.select("timeline")}
                 range={range()}
               />
-              <div class="px-4"><Show when={id()} keyed>{(oid) => <ReportedValues component={oid} />}</Show></div>
+              <Show when={component()?.reports_on_others}><div class="px-4"><Show when={id()} keyed>{(oid) => <ReportedValues component={oid} />}</Show></div></Show>
             </Show>
             <Show when={leafTab() === "overview"}>
               <div class="flex min-w-0 flex-1 flex-col gap-5 p-4">

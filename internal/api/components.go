@@ -20,6 +20,7 @@ type componentBody struct {
 	Parent           *string `json:"parent,omitempty" doc:"The parent component's name, for display; absent for a root component, and (with parent_id) where the caller may not read the parent"`
 	SystemID         *string `json:"system_id,omitempty" doc:"The primary system's id, the canonical handle"`
 	System           *string `json:"system,omitempty" doc:"Name of the component's primary system, its default when no system is named. A component may belong to several; read /components/{name}/memberships for each one the caller may read. Absent, with system_id, where the caller may not read the primary system (system:read); system_count still counts it."`
+	ReportsOnOthers  bool    `json:"reports_on_others" doc:"True when this component is, or was, the service in an observation relationship, so it may have reported values, events or log lines on others (the reported reads). A relationship that has ended still counts"`
 	SystemCount      int     `json:"system_count" doc:"How many systems this component belongs to; more than one means it is shared."`
 	LocationID       *string `json:"location_id,omitempty" doc:"The location's id, the canonical handle"`
 	Location         *string `json:"location,omitempty" doc:"The location's name, for display; absent, with location_id, where the caller may not read it (location:read)"`
@@ -42,7 +43,7 @@ type componentBody struct {
 func toComponentBody(c *storage.Component) componentBody {
 	return componentBody{
 		ID: c.ID, Name: c.Name, Label: c.Label,
-		ParentID: c.ParentID, Parent: c.ParentName, SystemID: c.PrimarySystemID, System: c.PrimarySystem, SystemCount: c.SystemCount, LocationID: c.LocationID, Location: c.LocationName, ProductID: c.ProductID, Product: c.ProductHandle,
+		ParentID: c.ParentID, Parent: c.ParentName, SystemID: c.PrimarySystemID, System: c.PrimarySystem, SystemCount: c.SystemCount, ReportsOnOthers: c.ReportsOnOthers, LocationID: c.LocationID, Location: c.LocationName, ProductID: c.ProductID, Product: c.ProductHandle,
 		NameGenerated: c.NameGenerated, LabelGenerated: c.LabelGenerated,
 		Path: c.Path, PathSegments: c.PathSegments, Renders: toRenderBody(c.Path, c.Renders),
 	}
