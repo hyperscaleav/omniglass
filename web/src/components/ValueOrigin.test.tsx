@@ -10,7 +10,7 @@ const fanned: ValueOriginBody = {
   driver: "ucc-rooms",
   polls: ["rooms"],
   endpoint: "https",
-  observed_by: "Meeting Platform",
+  observed_by: { name: "Meeting Platform" },
 };
 
 const inRouter = (ui: () => any) => render(() => ui());
@@ -22,6 +22,20 @@ describe("ValueOrigin", () => {
     expect(el.textContent).toBe(fanned.label);
     expect(el.getAttribute("aria-label")).toBe(fanned.summary);
     expect(el.getAttribute("data-origin-kind")).toBe("polled");
+  });
+
+  it("links the service's name when the reader may view it, and leaves plain text when not", () => {
+    const id = "00000000-0000-4000-8000-000000000001";
+    inRouter(() => <ValueOrigin origin={{ ...fanned, observed_by: { name: "Meeting Platform", id } }} />);
+    const a = screen.getByTestId("value-origin-observer") as HTMLAnchorElement;
+    expect(a.textContent).toBe("Meeting Platform");
+    expect(a.getAttribute("href")).toMatch(new RegExp(`/components/${id}$`));
+    expect(screen.getByTestId("value-origin").textContent).toBe(fanned.label);
+  });
+
+  it("has no link without an id", () => {
+    inRouter(() => <ValueOrigin origin={fanned} />);
+    expect(screen.queryByTestId("value-origin-observer")).toBeNull();
   });
 
   it("teaches on focus, in a tooltip portaled outside a clipping ancestor", async () => {
@@ -54,7 +68,7 @@ describe("ValueOrigin", () => {
   });
 
   it("names an observing component the caller cannot read and nothing else of it", () => {
-    inRouter(() => <ValueOrigin origin={{ kind: "polled", label: "observed by Meeting Platform", summary: "Observed by Meeting Platform, a component outside your scope.", observed_by: "Meeting Platform", restricted: true }} />);
+    inRouter(() => <ValueOrigin origin={{ kind: "polled", label: "observed by Meeting Platform", summary: "Observed by Meeting Platform, a component outside your scope.", observed_by: { name: "Meeting Platform" }, restricted: true }} />);
     const el = screen.getByTestId("value-origin");
     expect(el.textContent).toBe("observed by Meeting Platform");
     expect(el.textContent).not.toContain("ucc-rooms");

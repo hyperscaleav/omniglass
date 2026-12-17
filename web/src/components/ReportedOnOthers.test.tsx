@@ -1,0 +1,75 @@
+import { describe, it, expect } from "vitest";
+import { render } from "../testing/render";
+import { serve } from "../testing/server";
+import { uuidFor } from "../lib/testids";
+import ReportedValues from "./ReportedValues";
+import ReportedEvents from "./ReportedEvents";
+import { DEFAULT_RANGE } from "../lib/time_range";
+
+// What a service reported on others (#3739), on its Telemetry and Timeline
+// tabs: a row per value, event or line naming the place it landed (linked), a
+// count for what the reader may not view, and nothing at all when there is
+// nothing to say.
+const CODEC = uuidFor("codec-1");
+const BOARDROOM = uuidFor("boardroom-a");
+const T = "2026-12-17T10:00:00Z";
+
+const value = { kind: "metric", key: "participant-count", label: "Participants", owner_kind: "component", owner: "Codec 1", owner_id: CODEC, ts: T, value: 7, unit: "people" };
+const sysValue = { kind: "property", key: "meeting-active", owner_kind: "system", owner: "Boardroom A", owner_id: BOARDROOM, ts: T, value: "yes" };
+
+describe("ReportedValues", () => {
+  it("lists each value with a link to where it landed, and counts what the reader cannot see", async () => {
+    const server = serve({ "/components/{name}/reported/values": { component: "ucc", values: [value, sysValue], total: 2, hidden: 12 } });
+    const q = render(() => <ReportedValues component="ucc" />);
+    await server.settle();
+    const rows = q.getAllByTestId("reported-value-row");
+    expect(rows).toHaveLength(2);
+    expect(rows[0].textContent).toContain("Participants");
+    expect(rows[0].textContent).toContain("7 people");
+    expect(rows[0].querySelector("a")!.getAttribute("href")).toMatch(new RegExp(`/components/${CODEC}$`));
+    expect(rows[1].querySelector("a")!.getAttribute("href")).toMatch(new RegExp(`/systems/${BOARDROOM}$`));
+    expect(q.getByTestId("reported-hidden").textContent).toBe("and 12 more you cannot see");
+  });
+
+  it("says only the count when every row is out of view", async () => {
+    const server = serve({ "/components/{name}/reported/values": { component: "ucc", values: null, total: 0, hidden: 3 } });
+    const q = render(() => <ReportedValues component="ucc" />);
+    await server.settle();
+    expect(q.queryByTestId("reported-value-row")).toBeNull();
+    expect(q.getByTestId("reported-hidden").textContent).toBe("3 you cannot see");
+  });
+
+  it("draws nothing for a component that reported nothing on others", async () => {
+    const server = serve({ "/components/{name}/reported/values": { component: "ucc", values: null, total: 0, hidden: 0 } });
+    const q = render(() => <ReportedValues component="ucc" />);
+    await server.settle();
+    expect(q.queryByTestId("reported-values")).toBeNull();
+  });
+});
+
+describe("ReportedEvents", () => {
+  it("merges events and lines newest first, each linked to where it landed", async () => {
+    const server = serve({
+      "/components/{name}/reported/events": { component: "ucc", events: [{ key: "call-started", message: "Weekly sync", owner_kind: "system", owner: "Boardroom A", owner_id: BOARDROOM, ts: "2026-12-17T09:00:00Z" }], hidden: 1 },
+      "/components/{name}/reported/logs": { component: "ucc", logs: [{ message: "codec rebooted", owner_kind: "component", owner: "Codec 1", owner_id: CODEC, ts: T }], hidden: 2 },
+    });
+    const q = render(() => <ReportedEvents component="ucc" range={DEFAULT_RANGE} />);
+    await server.settle();
+    const rows = q.getAllByTestId("reported-event-row");
+    expect(rows).toHaveLength(2);
+    expect(rows[0].textContent).toContain("codec rebooted");
+    expect(rows[1].textContent).toContain("call-started: Weekly sync");
+    expect(rows[0].querySelector("a")!.getAttribute("href")).toMatch(new RegExp(`/components/${CODEC}$`));
+    expect(q.getByTestId("reported-hidden").textContent).toBe("and 3 more you cannot see");
+  });
+
+  it("draws nothing when there is nothing", async () => {
+    const server = serve({
+      "/components/{name}/reported/events": { component: "ucc", events: null, hidden: 0 },
+      "/components/{name}/reported/logs": { component: "ucc", logs: null, hidden: 0 },
+    });
+    const q = render(() => <ReportedEvents component="ucc" range={DEFAULT_RANGE} />);
+    await server.settle();
+    expect(q.queryByTestId("reported-events")).toBeNull();
+  });
+});

@@ -1,4 +1,4 @@
-import { Show, createMemo } from "solid-js";
+import { For, Show, createMemo } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { componentAlarmsLive, isSystemAlarm, slotWords, systemAlarmsLive, type Alarm } from "../lib/alarms";
 import { withBase } from "../lib/base";
@@ -6,6 +6,7 @@ import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { drawerHref } from "../lib/drawer_address";
 import { fmtTime } from "../lib/format";
 import { useRead } from "../lib/read";
+import { endHref } from "../lib/relationships";
 import { useSeverity } from "../lib/severity";
 import AlarmActions from "./AlarmActions";
 import AlarmDuration from "./AlarmDuration";
@@ -95,6 +96,18 @@ export default function AlarmDetail(props: {
         >
           <div class="col-span-2"><KVStacked label="System" value={<Name href={a().system_id ? `/systems/${a().system_id}` : undefined}>{a().system}</Name>} /></div>
           <Show when={(a().slots ?? []).length > 0}><KVStacked label="Slots" value={<span class="font-data text-xs">{slotWords(a().slots)}</span>} /></Show>
+        </Show>
+        <Show when={(a().observed_by ?? []).length > 0}>
+          <div class="col-span-2">
+            <KVStacked
+              label="Reported through"
+              value={
+                <span data-testid="alarm-observed-by" class="flex flex-wrap gap-x-3 gap-y-1">
+                  <For each={a().observed_by ?? []}>{(r) => <Name href={r.id ? endHref("component", r.id) : undefined}>{r.name}</Name>}</For>
+                </span>
+              }
+            />
+          </div>
         </Show>
         <Show when={props.where}>{(w) => <KVStacked label="Slot" value={<span class="text-xs">{w()}</span>} />}</Show>
         <Show when={!sys() && (a().systems ?? []).length > 0}>

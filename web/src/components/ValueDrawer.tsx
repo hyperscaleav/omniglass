@@ -1,4 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
+import { nameLinked } from "./ValueOrigin";
 import type { JSX } from "@solidjs/web";
 import { useNavigate } from "../lib/base";
 import Button from "./Button";
@@ -166,7 +167,7 @@ export default function ValueDrawer(p: ValueDrawerProps): JSX.Element {
             </Show>
             <span class="ml-auto"><TimeRangePicker range={range()} onChange={setRange} /></span>
           </div>
-          <Show when={focus()?.origin}>{(o) => <p data-testid="drawer-source" class="text-xs text-base-content/80">{o().summary}</p>}</Show>
+          <Show when={focus()?.origin}>{(o) => <p data-testid="drawer-source" class="text-xs text-base-content/80">{nameLinked(o().summary, o())}</p>}</Show>
           <div class="flex flex-wrap items-center gap-2">
             <Show when={focus()?.instance && row().instances.length > 0}>
               <Button size="xs" intent="quiet" onClick={() => p.onFocus(undefined)}>All {noun().many}</Button>

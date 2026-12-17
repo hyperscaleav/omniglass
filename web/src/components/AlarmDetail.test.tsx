@@ -54,6 +54,16 @@ describe("an alarm in the side panel", () => {
     expect(screen.queryByText("Cleared")).toBeNull();
   });
 
+  it("names the services its rule read through, linked when the reader may view them (#3739)", async () => {
+    const PID = "33333333-3333-4333-8333-333333333333";
+    await mount({ ...onComponent, observed_by: [{ name: "ucc-platform", id: PID }, { name: "hidden-platform" }] } as Alarm);
+    const box = screen.getByTestId("alarm-observed-by");
+    expect(screen.getByText("Reported through")).toBeTruthy();
+    expect(box.querySelectorAll("a")).toHaveLength(1);
+    expect(box.querySelector("a")!.getAttribute("href")).toMatch(new RegExp(`/components/${PID}$`));
+    expect(box.textContent).toContain("hidden-platform");
+  });
+
   it("keeps what the row knew when the record cannot be read", async () => {
     const { server } = await mount({ ...onComponent, location_path: "HQ / Floor 2" } as Alarm);
     server.set("/components/{name}/alarms", () => new Response("{}", { status: 502 }));
