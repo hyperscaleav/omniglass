@@ -65,6 +65,10 @@ type BakedFunction struct {
 	// is part of the task's content hash.
 	Records   string         `json:"records,omitempty"`
 	RecordKey *RecordKeySpec `json:"identity,omitempty"`
+	// ListsRecords makes a complete read of this poll say which records it
+	// listed (#3633). Omitted when unset, so a poll that does not list keeps
+	// its task hash.
+	ListsRecords bool `json:"lists_records,omitempty"`
 	// Instance is a table poll's row name (#2886), omitted when unset.
 	Instance *Extract `json:"instance,omitempty"`
 	// Unmatched rides listen tasks: the spec's unmatched-line policy (#817).
@@ -231,6 +235,9 @@ func (fn *BakedFunction) Interpret(p Payload, ts time.Time) ([]Emitted, []error)
 			}
 		}
 		out, faults = fn.tableRead(prefix, "records", out, labels, capped == nil, ts)
+	}
+	if fn.ListsRecords && fn.RecordKey != nil {
+		out = fn.recordRead(out, payloads, rt, capped == nil, ts)
 	}
 	if fn.IsIdentifiedTable() {
 		var named []error
@@ -632,6 +639,31 @@ func boundedText(v string) error {
 		}
 	}
 	return nil
+}
+
+// recordRead says which records a poll that lists a service's records saw
+// (#3633): one record-read emit naming the key and the value of every record.
+// It is added only for a complete read: every record named, none left unread
+// by the cap. A record whose key could not be read leaves the read out, since
+// the read cannot say which record that was. An empty list is a complete read
+// of no records. Pure.
+func (fn *BakedFunction) recordRead(out []Emitted, payloads []Payload, rt rowTally, uncapped bool, ts time.Time) []Emitted {
+	if !uncapped || rt.missed.count > 0 {
+		return out
+	}
+	seen := make(map[string]bool, len(payloads))
+	values := make([]string, 0, len(payloads))
+	for _, p := range payloads {
+		v, err := identityValue(fn.RecordKey.Key, fn.RecordKey.Extract, p)
+		if err != nil {
+			return out
+		}
+		if !seen[v] {
+			seen[v] = true
+			values = append(values, v)
+		}
+	}
+	return append(out, Emitted{Lane: LaneRecordRead, Name: fn.RecordKey.Key, TS: ts, Rows: values})
 }
 
 // identityValue reads a record's identity value: located like an emit's

@@ -352,6 +352,9 @@ const (
 	LaneEvent    = "event"
 	LaneLog      = "log"
 	LaneTable    = "table"
+	// LaneRecordRead is a complete read of a service's record list: the value
+	// of every record it listed, never a sample (#3633).
+	LaneRecordRead = "record-read"
 )
 
 // label names an emit in a refusal: its key, or "log" for a log line.
@@ -409,6 +412,12 @@ type Poll struct {
 	Records   string         `json:"records,omitempty"`
 	RecordKey *RecordKeySpec `json:"record_key,omitempty"`
 	Instance  *Extract       `json:"instance,omitempty"`
+	// ListsRecords says the poll returns the whole list of a service's
+	// records (#3633). A read that gets every page without an error or a cap
+	// is then complete, and a record it leaves out is missing. Only on a poll
+	// that reads records and names a record_key, and only one such poll for
+	// each key.
+	ListsRecords bool `json:"lists_records,omitempty"`
 	// Expiry is how long after a missing row of the poll's table was last
 	// observed it ends (#2887, ADR-2877 point 4): a duration, a minute to a
 	// year, declared only on a poll that reads a table; DefaultTableExpiry
@@ -872,6 +881,7 @@ func (s *Spec) Validate(cat Catalog) error {
 	}
 
 	functions := map[string]bool{}
+	lists := map[string]string{} // record key to the poll that lists its records
 	for _, p := range s.Polls {
 		if p.Name == "" {
 			return fmt.Errorf("driver: a poll function has no name")
@@ -914,6 +924,15 @@ func (s *Spec) Validate(cat Catalog) error {
 		}
 		if err := validateRecordKey("poll", p.Name, p.RecordKey, p.Records, p.Emits, cat); err != nil {
 			return err
+		}
+		if p.ListsRecords {
+			if p.Records == "" || p.RecordKey == nil {
+				return fmt.Errorf("driver: poll %q declares lists_records, which says it lists every record of a service; declare records and a record_key", p.Name)
+			}
+			if first, dup := lists[p.RecordKey.Key]; dup {
+				return fmt.Errorf("driver: poll %q and poll %q both declare lists_records for record_key %q; only one poll lists the records of a key", first, p.Name, p.RecordKey.Key)
+			}
+			lists[p.RecordKey.Key] = p.Name
 		}
 		if p.Records != "" && (!IsHTTP(s.Transport) || p.Request.FormatOf() != FormatJSON) {
 			return fmt.Errorf("driver: poll %q declares records, which read an array out of a JSON body; a %s answer is not one (records ride an http poll of format json)", p.Name, pollAnswer(s.Transport, p.Request))

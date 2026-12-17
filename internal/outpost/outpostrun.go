@@ -229,7 +229,7 @@ func collectPreviewTask(ctx context.Context, runner *collection.Runner, task col
 func runSamples(dps []collection.Sample) []collection.RunSample {
 	out := make([]collection.RunSample, 0, len(dps))
 	for _, s := range dps {
-		if s.Lane == driver.LaneTable {
+		if s.Lane == driver.LaneTable || s.Lane == driver.LaneRecordRead {
 			continue
 		}
 		out = append(out, collection.RunSampleOf(s))

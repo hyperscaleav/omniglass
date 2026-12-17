@@ -1707,6 +1707,8 @@ drivers:
               max_pages: 400
           records: rooms
           record_key: { key: sched-room-id, extract: { jsonpath: id } }
+          # This poll lists every record the service holds, so a record a full read leaves out is missing.
+          lists_records: true
           emits:
             - { name: booking-state, extract: { jsonpath: state } }
             - { name: booking-count, extract: { jsonpath: remaining } }
@@ -1842,6 +1844,8 @@ drivers:
               max_pages: 400
           records: rooms
           record_key: { key: ucc-room-id, extract: { jsonpath: id } }
+          # This poll lists every record the service holds, so a record a full read leaves out is missing.
+          lists_records: true
           emits:
             - { name: room-status, extract: { jsonpath: status }, transform: { map: { Available: available, InMeeting: in-meeting, Offline: offline, UnderConstruction: under-construction } } }
             - { name: call-state, extract: { jsonpath: status }, transform: { map: { InMeeting: active, Available: idle, Offline: idle, UnderConstruction: idle } } }
@@ -1908,6 +1912,8 @@ drivers:
               max_records: 50000
           records: devices
           record_key: { key: ucc-device-id, extract: { jsonpath: device_id } }
+          # This poll lists every record the service holds, so a record a full read leaves out is missing.
+          lists_records: true
           emits:
             - { name: platform-state, extract: { jsonpath: device_status }, transform: { map: { "1": online, "0": offline, "-1": offline } } }
             - { name: model-number, extract: { jsonpath: model } }
