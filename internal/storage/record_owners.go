@@ -54,19 +54,22 @@ func (p *PG) ResolveRecordOwners(ctx context.Context, ids map[string][]IdentityK
 	if len(services) == 0 {
 		return nil, nil
 	}
-	// Each record is one search of the live record index, in no order: the
-	// map below needs none.
+	// Written from the service's own relationships, so a batch that names them
+	// all reads them in one pass and a batch that names a few searches the
+	// live record index. Starting from the batch's records instead searched
+	// the index once for each, two to four times the cost at 5,000 records.
 	rows, err := p.pool.Query(ctx, `
 		select c.id::text, c.name, r.key, r.value, r.kind, r.owner, r.id
 		from component c
-		left join (
-			select u.service, u.key, u.value, o.id::text as id,
+		left join lateral (
+			select t.name as key, o.value, o.id::text as id,
 				case when o.downstream_system_id is not null then 'system' else 'component' end as kind,
 				coalesce(o.downstream_component_id, o.downstream_system_id)::text as owner
-			from unnest($2::uuid[], $3::text[], $4::text[]) as u(service, key, value)
-			join property_type t on t.name = u.key
-			join observation_relationship o on o.upstream_component_id = u.service and o.key_id = t.id
-				and o.value = u.value and o.ended_at is null) r on r.service = c.id
+			from observation_relationship o
+			join property_type t on t.id = o.key_id
+			join unnest($2::uuid[], $3::text[], $4::text[]) as u(service, key, value)
+				on u.service = c.id and u.key = t.name and u.value = o.value
+			where o.upstream_component_id = c.id and o.ended_at is null) r on true
 		where c.id = any($1::uuid[])`, services, on, keys, values)
 	if err != nil {
 		return nil, fmt.Errorf("storage: resolve the records: %w", err)
