@@ -13954,6 +13954,37 @@
         ],
         "type": "object"
       },
+      "MatchedThingBody": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "Its uuid, the address to navigate by",
+            "type": "string"
+          },
+          "kind": {
+            "description": "What kind of thing it is",
+            "enum": [
+              "component",
+              "system"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "description": "What an operator reads for it; absent when it has no label, and the name stands in",
+            "type": "string"
+          },
+          "name": {
+            "description": "Its name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
       "MeOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -18494,6 +18525,85 @@
         ],
         "type": "object"
       },
+      "RecordFieldBody": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "description": "The property, such as serial-number",
+            "type": "string"
+          },
+          "label": {
+            "description": "What an operator reads for the property, such as Serial number",
+            "type": "string"
+          },
+          "value": {
+            "description": "What the service says it is",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "value"
+        ],
+        "type": "object"
+      },
+      "RecordMatchBody": {
+        "additionalProperties": false,
+        "properties": {
+          "candidates": {
+            "description": "Those of them the caller can read",
+            "items": {
+              "$ref": "#/components/schemas/MatchedThingBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "disagrees": {
+            "description": "For a relationship, whether the match no longer agrees with it. Nothing moves or ends it: a person decides",
+            "type": "boolean"
+          },
+          "field": {
+            "description": "The property that line looks things up by, as an operator reads it, such as Serial number",
+            "type": "string"
+          },
+          "found": {
+            "description": "How many components or systems the line found, those the caller cannot read too",
+            "format": "int64",
+            "type": "integer"
+          },
+          "line": {
+            "description": "The driver's match line that decided, or the first one tried; on a relationship a match made, the line that made it",
+            "type": "string"
+          },
+          "outcome": {
+            "description": "What the driver's match found: matched is one, none is nothing, several is more than one, which never links, disagrees is one that says two different values of itself, no_field is that the service said nothing the driver compares, unlinked is one that a person ended the link to, no_location is that the service has no location to match in",
+            "enum": [
+              "matched",
+              "none",
+              "several",
+              "disagrees",
+              "no_field",
+              "unlinked",
+              "no_location"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "description": "What it found, in a sentence; absent when the relationship and the match agree",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome",
+          "found",
+          "candidates",
+          "disagrees"
+        ],
+        "type": "object"
+      },
       "RelationshipBehaviorBody": {
         "additionalProperties": false,
         "properties": {
@@ -18619,6 +18729,10 @@
             "description": "For an observation, when the service last reported the record; absent until it has",
             "format": "date-time",
             "type": "string"
+          },
+          "match": {
+            "$ref": "#/components/schemas/RecordMatchBody",
+            "description": "What the service's driver matches the record to: on a relationship a match made, the line that made it; on any, a reason when the match no longer agrees. Absent when the driver's match says nothing of it. The lists answer it"
           },
           "missing_since": {
             "description": "For an observation, since when the record has been missing; absent while it is not",
@@ -24908,6 +25022,20 @@
             "format": "date-time",
             "type": "string"
           },
+          "match": {
+            "$ref": "#/components/schemas/RecordMatchBody",
+            "description": "Why the driver's match did not link it; absent when its driver does not match records of this key, or it has not been looked at yet"
+          },
+          "says": {
+            "description": "What the service says the thing is, its make and model first: the properties its driver matches by, its manufacturer and its model number",
+            "items": {
+              "$ref": "#/components/schemas/RecordFieldBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "value": {
             "description": "The record's value: the service's own id for what it reported on",
             "type": "string"
@@ -24919,7 +25047,8 @@
           "count",
           "first_heard_at",
           "last_heard_at",
-          "keys_carried"
+          "keys_carried",
+          "says"
         ],
         "type": "object"
       },
@@ -31236,7 +31365,7 @@
         "x-omniglass-permission": "component:read"
       },
       "patch": {
-        "description": "Patches a component's label or product. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. Product is required, so it is unchanged when omitted and reclassified when named, but an explicit empty string is refused (422), not a clear. Gated by component:update; read and update scopes drive the 404 versus 403 split.",
+        "description": "Patches a component's label or product. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. Product is required, so it is unchanged when omitted and reclassified when named, but an explicit empty string is refused (422), not a clear. A product whose driver matches records to components and systems by itself lets the component match what is at its location and below, or the whole fleet with no location, so setting one also needs system:update over that (403). Gated by component:update; read and update scopes drive the 404 versus 403 split.",
         "operationId": "update-component",
         "parameters": [
           {
@@ -33639,7 +33768,7 @@
     },
     "/components/{name}/unmatched": {
       "get": {
-        "description": "A service component reports records about other systems and components. A record's values land on the system or component its observation relationship names. A record with no relationship lands on nothing and is kept here, one row per key and value, with how many samples named it, when it was first and last heard, and what its samples carried. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making an observation relationship for a record (POST /relationships) takes it off this list, and its next values land. Gated by component:read; a service outside it is a non-disclosing 404.",
+        "description": "A service component reports records about other systems and components. A record's values land on the system or component its observation relationship names. A record with no relationship lands on nothing and is kept here, one row per key and value, with how many samples named it, when it was first and last heard, what its samples carried, what the service says the thing is, and, when the service's driver matches records to components and systems by itself, why this one did not match. A component or system it found that the caller cannot read is counted, never named. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making an observation relationship for a record (POST /relationships) takes it off this list, and its next values land. Gated by component:read; a service outside it is a non-disclosing 404.",
         "operationId": "list-unmatched-records",
         "parameters": [
           {
@@ -33728,7 +33857,7 @@
     },
     "/components/{name}:move": {
       "post": {
-        "description": "Relocates and/or re-parents a component: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a component for read and create only). A separate act from update, and a separately grantable one (component:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. Does not recompute health: a component's own health is purely its active alarms, unaffected by where it sits. A taken name at the destination is a 409. Gated by component:move; read and move scopes drive the 404 versus 403 split, for the component moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422).",
+        "description": "Relocates and/or re-parents a component: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a component for read and create only). A separate act from update, and a separately grantable one (component:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. Does not recompute health: a component's own health is purely its active alarms, unaffected by where it sits. A taken name at the destination is a 409. Gated by component:move; read and move scopes drive the 404 versus 403 split, for the component moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422). A service whose driver matches records to components and systems by itself matches what is at its location and below, and the whole fleet with no location, so a move that lets one match more also needs component:update and system:update over what is added (403).",
         "operationId": "move-component",
         "parameters": [
           {

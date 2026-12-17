@@ -18,12 +18,14 @@ type unmatchedRecordsInput struct {
 }
 
 type unmatchedRecordBody struct {
-	Key          string    `json:"key" doc:"The record's key: a registered property type naming what kind of id the value is (e.g. ucc-room-id)"`
-	Value        string    `json:"value" doc:"The record's value: the service's own id for what it reported on"`
-	Count        int64     `json:"count" doc:"How many samples named the record, across the time it has been heard"`
-	FirstHeardAt time.Time `json:"first_heard_at" doc:"When the service first reported the record with no relationship for it"`
-	LastHeardAt  time.Time `json:"last_heard_at" doc:"When the service last reported the record"`
-	KeysCarried  []string  `json:"keys_carried" doc:"The metrics, properties and events its samples carried, which an observation relationship would land on its system or component"`
+	Key          string            `json:"key" doc:"The record's key: a registered property type naming what kind of id the value is (e.g. ucc-room-id)"`
+	Value        string            `json:"value" doc:"The record's value: the service's own id for what it reported on"`
+	Count        int64             `json:"count" doc:"How many samples named the record, across the time it has been heard"`
+	FirstHeardAt time.Time         `json:"first_heard_at" doc:"When the service first reported the record with no relationship for it"`
+	LastHeardAt  time.Time         `json:"last_heard_at" doc:"When the service last reported the record"`
+	KeysCarried  []string          `json:"keys_carried" doc:"The metrics, properties and events its samples carried, which an observation relationship would land on its system or component"`
+	Says         []recordFieldBody `json:"says" doc:"What the service says the thing is, its make and model first: the properties its driver matches by, its manufacturer and its model number"`
+	Match        *recordMatchBody  `json:"match,omitempty" doc:"Why the driver's match did not link it; absent when its driver does not match records of this key, or it has not been looked at yet"`
 }
 
 type unmatchedRecordsOutput struct {
@@ -40,14 +42,14 @@ func registerUnmatchedRecordRoutes(api huma.API, a *authenticator, gw storage.Ga
 		Method:      http.MethodGet,
 		Path:        "/components/{name}/unmatched",
 		Summary:     "List the records a service reported that no relationship names",
-		Description: "A service component reports records about other systems and components. A record's values land on the system or component its observation relationship names. A record with no relationship lands on nothing and is kept here, one row per key and value, with how many samples named it, when it was first and last heard, and what its samples carried. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making an observation relationship for a record (POST /relationships) takes it off this list, and its next values land. Gated by component:read; a service outside it is a non-disclosing 404.",
+		Description: "A service component reports records about other systems and components. A record's values land on the system or component its observation relationship names. A record with no relationship lands on nothing and is kept here, one row per key and value, with how many samples named it, when it was first and last heard, what its samples carried, what the service says the thing is, and, when the service's driver matches records to components and systems by itself, why this one did not match. A component or system it found that the caller cannot read is counted, never named. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making an observation relationship for a record (POST /relationships) takes it off this list, and its next values land. Gated by component:read; a service outside it is a non-disclosing 404.",
 	}, "component", "read"), func(ctx context.Context, in *unmatchedRecordsInput) (*unmatchedRecordsOutput, error) {
 		read := a.scopeFor(ctx, "component", "read")
 		comp, err := gw.GetComponent(ctx, in.Name, read)
 		if err != nil {
 			return nil, mapComponentErr(err)
 		}
-		rows, err := gw.ListUnmatchedRecords(ctx, comp.ID, read)
+		rows, err := gw.ListUnmatchedRecords(ctx, comp.ID, read, a.scopeFor(ctx, "system", "read"))
 		if err != nil {
 			if refErr, ok := mapRefErr(err); ok {
 				return nil, refErr
@@ -63,7 +65,8 @@ func registerUnmatchedRecordRoutes(api huma.API, a *authenticator, gw storage.Ga
 				keys = []string{}
 			}
 			out.Body.Records = append(out.Body.Records, unmatchedRecordBody{Key: u.Key, Value: u.Value, Count: u.Count,
-				FirstHeardAt: u.FirstHeardAt, LastHeardAt: u.LastHeardAt, KeysCarried: keys})
+				FirstHeardAt: u.FirstHeardAt, LastHeardAt: u.LastHeardAt, KeysCarried: keys,
+				Says: toRecordFieldBodies(u.Says), Match: toRecordMatchBody(u.Match)})
 		}
 		return out, nil
 	})

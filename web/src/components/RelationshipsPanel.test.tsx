@@ -347,6 +347,61 @@ describe("RelationshipsPanel", () => {
       expect(none.container.textContent).not.toContain("Unmatched");
     });
 
+    describe("what the driver's match says", () => {
+      const codec9 = { ...annex, key: "ucc-device-id", value: "dev-9",
+        says: [{ key: "manufacturer", label: "Manufacturer", value: "Acme" }, { key: "model-number", label: "Model number", value: "Kit 5" }, { key: "serial-number", label: "Serial number", value: "SN1" }],
+        match: { outcome: "several", found: 3, disagrees: false, field: "Serial number", reason: "Three components have serial number SN1",
+          candidates: [{ kind: "component", id: CODEC, name: "codec-1", label: "Codec 1" }] } };
+
+      it("says what an unmatched thing is, and why it is not linked, naming only those the server named", async () => {
+        const q = await mount({ rels: bound, unmatched: inbox(codec9) });
+        const u = q.getByTestId("unmatched-ucc-device-id-dev-9");
+        expect(flat(u)).toContain("Acme Kit 5");
+        expect(flat(u)).toContain("Serial number SN1");
+        expect(flat(u)).toContain("Three components have serial number SN1");
+        expect(within(u).getByRole("link", { name: "Codec 1" }).getAttribute("href")).toBe(`/components/${CODEC}`);
+        expect(flat(u)).toContain("and 2 more");
+        expect(q.getByTestId("relationships").textContent).not.toMatch(/record/i);
+      });
+
+      it("finds an unmatched thing by its serial number", async () => {
+        const many = Array.from({ length: 13 }, (_, i) => ({ ...annex, value: `zr-${i}` }));
+        const q = await mount({ rels: bound, unmatched: inbox(codec9, ...many) });
+        fireEvent.input(q.getByLabelText("Filter relationships"), { target: { value: "sn1" } });
+        expect(q.getByTestId("unmatched-ucc-device-id-dev-9")).toBeTruthy();
+        expect(q.queryByTestId("unmatched-ucc-room-id-zr-3")).toBeNull();
+      });
+
+      const matched = (over: object = {}, r: Partial<Relationship> = {}) =>
+        rel("dev-42", { by: "match", last_reported_at: ago(5), ...r, match: { outcome: "matched", found: 1, candidates: [], disagrees: false, field: "Serial number", ...over } } as Partial<Relationship>);
+
+      it("says a link was made by the driver's match, and by which field", async () => {
+        const r = matched();
+        const q = await mount({ rels: { relationships: [r, rel("dev-43")] } });
+        expect(flat(row(q, r))).toContain("matched");
+        expect(flat(row(q, rel("dev-43")))).not.toContain("matched");
+        fireEvent.keyDown(document.body, { key: "Tab" });
+        within(row(q, r)).getByText("matched").focus();
+        expect((await screen.findByRole("tooltip")).textContent).toBe("Linked by the driver's match, on serial number");
+      });
+
+      it("says when the match no longer agrees, and links what it finds instead", async () => {
+        const r = matched({ disagrees: true, reason: "The driver matches it to another component, by serial number SN1", candidates: [{ kind: "component", id: uuidFor("panel-1"), name: "panel-1" }] });
+        const q = await mount({ rels: { relationships: [r] } });
+        const note = within(row(q, r)).getByTestId("match-disagrees");
+        expect(flat(note)).toBe("The driver matches it to another component, by serial number SN1: panel-1");
+        expect(within(note).getByRole("link", { name: "panel-1" })).toBeTruthy();
+      });
+
+      it("says that ending a matched link keeps it from linking there again", async () => {
+        const r = matched();
+        const q = await mount({ rels: { relationships: [r] } });
+        const asked = answerConfirms(false);
+        fireEvent.click(within(row(q, r)).getByRole("button", { name: /^End/ }));
+        await waitFor(() => expect(asked).toHaveBeenCalledWith(expect.stringContaining("The driver's match will not link it to codec-1 again")));
+      });
+    });
+
     it("shows a service whose records are all unmatched", async () => {
       const q = await mount({ unmatched: inbox(annex) });
       expect(q.getByTestId("unmatched-ucc-room-id-zr-annex-1")).toBeTruthy();

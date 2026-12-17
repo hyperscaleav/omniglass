@@ -47,6 +47,12 @@ type UnmatchedRecord struct {
 	FirstHeardAt time.Time
 	LastHeardAt  time.Time
 	Keys         []string
+	// Says is what the service says of the thing, its make and model first,
+	// beside the ID: a person cannot tell what it is by the ID alone (#3760).
+	Says []RecordField
+	// Match is why the driver's match did not link it. Nil when the driver has
+	// no match lines for the key, or the pass has not looked yet.
+	Match *MatchFinding
 }
 
 // writeUnmatchedRecords adds a batch's unmatched records (one statement for
@@ -127,10 +133,12 @@ func pgTextArray(xs []string) string {
 // ListUnmatchedRecords reads a service's unmatched records, most recently
 // heard first, within their age. The service resolves inside read
 // (component:read), so one outside it is the non-disclosing
-// ErrComponentNotFound: the list discloses only what that service heard. A
+// ErrComponentNotFound: the list discloses only what that service heard, and
+// of what its records matched only the components in read and the systems in
+// systemRead. A
 // record a live relationship names is left out: a batch already on its way
 // when the relationship was made can still have left one.
-func (p *PG) ListUnmatchedRecords(ctx context.Context, observerRef string, read scope.Set) ([]UnmatchedRecord, error) {
+func (p *PG) ListUnmatchedRecords(ctx context.Context, observerRef string, read, systemRead scope.Set) ([]UnmatchedRecord, error) {
 	c, err := scopedByNameInScope(ctx, p.pool, componentConfig, observerRef, "component", read)
 	if err != nil {
 		return nil, err
@@ -151,9 +159,16 @@ func (p *PG) ListUnmatchedRecords(ctx context.Context, observerRef string, read 
 	if err != nil {
 		return nil, fmt.Errorf("storage: list unmatched records: %w", err)
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (UnmatchedRecord, error) {
+	us, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (UnmatchedRecord, error) {
 		var u UnmatchedRecord
 		err := r.Scan(&u.Key, &u.Value, &u.Count, &u.FirstHeardAt, &u.LastHeardAt, &u.Keys)
 		return u, err
 	})
+	if err != nil {
+		return nil, fmt.Errorf("storage: list unmatched records: %w", err)
+	}
+	if err := fillUnmatchedFindings(ctx, p.pool, c.ID, us, read, systemRead); err != nil {
+		return nil, err
+	}
+	return us, nil
 }

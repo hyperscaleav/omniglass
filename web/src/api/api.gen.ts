@@ -6757,6 +6757,64 @@ export const RelationshipBodyDownstreamKind = {
 } as const;
 
 /**
+ * What kind of thing it is
+ */
+export type MatchedThingBodyKind = typeof MatchedThingBodyKind[keyof typeof MatchedThingBodyKind];
+
+
+export const MatchedThingBodyKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+export type MatchedThingBody = {
+  /** Its uuid, the address to navigate by */
+  id: string;
+  /** What kind of thing it is */
+  kind: MatchedThingBodyKind;
+  /** What an operator reads for it; absent when it has no label, and the name stands in */
+  label?: string;
+  /** Its name */
+  name: string;
+};
+
+/**
+ * What the driver's match found: matched is one, none is nothing, several is more than one, which never links, disagrees is one that says two different values of itself, no_field is that the service said nothing the driver compares, unlinked is one that a person ended the link to, no_location is that the service has no location to match in
+ */
+export type RecordMatchBodyOutcome = typeof RecordMatchBodyOutcome[keyof typeof RecordMatchBodyOutcome];
+
+
+export const RecordMatchBodyOutcome = {
+  matched: 'matched',
+  none: 'none',
+  several: 'several',
+  disagrees: 'disagrees',
+  no_field: 'no_field',
+  unlinked: 'unlinked',
+  no_location: 'no_location',
+} as const;
+
+export type RecordMatchBody = {
+  /**
+     * Those of them the caller can read
+     * @nullable
+     */
+  candidates: MatchedThingBody[] | null;
+  /** For a relationship, whether the match no longer agrees with it. Nothing moves or ends it: a person decides */
+  disagrees: boolean;
+  /** The property that line looks things up by, as an operator reads it, such as Serial number */
+  field?: string;
+  /** How many components or systems the line found, those the caller cannot read too */
+  found: number;
+  /** The driver's match line that decided, or the first one tried; on a relationship a match made, the line that made it */
+  line?: string;
+  /** What the driver's match found: matched is one, none is nothing, several is more than one, which never links, disagrees is one that says two different values of itself, no_field is that the service said nothing the driver compares, unlinked is one that a person ended the link to, no_location is that the service has no location to match in */
+  outcome: RecordMatchBodyOutcome;
+  /** What it found, in a sentence; absent when the relationship and the match agree */
+  reason?: string;
+};
+
+/**
  * What the service says of the record: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the service has reported it, unknown while the service is not heard
  */
 export type RelationshipBodyPresence = typeof RelationshipBodyPresence[keyof typeof RelationshipBodyPresence];
@@ -6811,6 +6869,8 @@ export type RelationshipBody = {
   key?: string;
   /** For an observation, when the service last reported the record; absent until it has */
   last_reported_at?: string;
+  /** What the service's driver matches the record to: on a relationship a match made, the line that made it; on any, a reason when the match no longer agrees. Absent when the driver's match says nothing of it. The lists answer it */
+  match?: RecordMatchBody;
   /** For an observation, since when the record has been missing; absent while it is not */
   missing_since?: string;
   /** What the service says of the record: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the service has reported it, unknown while the service is not heard */
@@ -10372,6 +10432,15 @@ export type ReachabilityOutputBody = {
   endpoints: ReachEndpointBody[] | null;
 };
 
+export type RecordFieldBody = {
+  /** The property, such as serial-number */
+  key: string;
+  /** What an operator reads for the property, such as Serial number */
+  label: string;
+  /** What the service says it is */
+  value: string;
+};
+
 export type RenameCalcRuleInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -11960,6 +12029,13 @@ export type UnmatchedRecordBody = {
   keys_carried: string[] | null;
   /** When the service last reported the record */
   last_heard_at: string;
+  /** Why the driver's match did not link it; absent when its driver does not match records of this key, or it has not been looked at yet */
+  match?: RecordMatchBody;
+  /**
+     * What the service says the thing is, its make and model first: the properties its driver matches by, its manufacturer and its model number
+     * @nullable
+     */
+  says: RecordFieldBody[] | null;
   /** The record's value: the service's own id for what it reported on */
   value: string;
 };
@@ -17482,7 +17558,7 @@ export const getUpdateComponentUrl = (name: string,) => {
 }
 
 /**
- * Patches a component's label or product. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. Product is required, so it is unchanged when omitted and reclassified when named, but an explicit empty string is refused (422), not a clear. Gated by component:update; read and update scopes drive the 404 versus 403 split.
+ * Patches a component's label or product. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. Product is required, so it is unchanged when omitted and reclassified when named, but an explicit empty string is refused (422), not a clear. A product whose driver matches records to components and systems by itself lets the component match what is at its location and below, or the whole fleet with no location, so setting one also needs system:update over that (403). Gated by component:update; read and update scopes drive the 404 versus 403 split.
  * @summary Update a component
  */
 export const updateComponent = async (name: string,
@@ -19367,7 +19443,7 @@ export const getListUnmatchedRecordsUrl = (name: string,) => {
 }
 
 /**
- * A service component reports records about other systems and components. A record's values land on the system or component its observation relationship names. A record with no relationship lands on nothing and is kept here, one row per key and value, with how many samples named it, when it was first and last heard, and what its samples carried. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making an observation relationship for a record (POST /relationships) takes it off this list, and its next values land. Gated by component:read; a service outside it is a non-disclosing 404.
+ * A service component reports records about other systems and components. A record's values land on the system or component its observation relationship names. A record with no relationship lands on nothing and is kept here, one row per key and value, with how many samples named it, when it was first and last heard, what its samples carried, what the service says the thing is, and, when the service's driver matches records to components and systems by itself, why this one did not match. A component or system it found that the caller cannot read is counted, never named. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making an observation relationship for a record (POST /relationships) takes it off this list, and its next values land. Gated by component:read; a service outside it is a non-disclosing 404.
  * @summary List the records a service reported that no relationship names
  */
 export const listUnmatchedRecords = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listUnmatchedRecordsResponse> => {
@@ -19455,7 +19531,7 @@ export const getMoveComponentUrl = (name: string,) => {
 }
 
 /**
- * Relocates and/or re-parents a component: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a component for read and create only). A separate act from update, and a separately grantable one (component:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. Does not recompute health: a component's own health is purely its active alarms, unaffected by where it sits. A taken name at the destination is a 409. Gated by component:move; read and move scopes drive the 404 versus 403 split, for the component moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422).
+ * Relocates and/or re-parents a component: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a component for read and create only). A separate act from update, and a separately grantable one (component:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. Does not recompute health: a component's own health is purely its active alarms, unaffected by where it sits. A taken name at the destination is a 409. Gated by component:move; read and move scopes drive the 404 versus 403 split, for the component moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422). A service whose driver matches records to components and systems by itself matches what is at its location and below, and the whole fleet with no location, so a move that lets one match more also needs component:update and system:update over what is added (403).
  * @summary Move a component
  */
 export const moveComponent = async (name: string,

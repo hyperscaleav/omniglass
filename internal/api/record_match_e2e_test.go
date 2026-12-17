@@ -1,0 +1,113 @@
+package api_test
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/storage"
+)
+
+// TestARecordsMatchOverTheAPI drives what a person reads of a driver's match
+// (#3760): why a record is unmatched with what the service says it is, only
+// the components the caller may view by name, the line on a link the match
+// made, and the refusal of a move that would let the service match more than
+// the caller may update.
+func TestARecordsMatchOverTheAPI(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newRelationshipE2E(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	line := `record["serial-number"] == component["serial-number"]`
+	f.c.do(f.owner, http.MethodPost, "/drivers", map[string]any{"name": "platform", "label": "Platform", "spec": map[string]any{
+		"version": 1, "transport": "https", "inputs": []map[string]any{{"name": "host", "kind": "string", "required": true}},
+		"polls": []map[string]any{{"name": "devices", "schedule": map[string]any{"every": "30s"}, "records": "devices", "request": map[string]any{"path": "/devices"},
+			"record_key": map[string]any{"key": "ucc-device-id", "extract": map[string]any{"jsonpath": "id"}},
+			"emits":      []map[string]any{{"name": "serial-number", "extract": map[string]any{"jsonpath": "sn"}}}}},
+		"provides": []map[string]any{{"type": "observation", "instances": "records", "for": "component",
+			"record_key": map[string]any{"key": "ucc-device-id"}, "match": []string{line}}}}}, http.StatusCreated)
+	f.c.do(f.owner, http.MethodPost, "/products", map[string]any{"name": "platform", "label": "Platform", "kind": "service", "component_type": "generic-device", "driver_id": "platform"}, http.StatusCreated)
+	f.component("cloud", "platform")
+	f.ids["cloud"] = entityID(t, f.c, f.owner, "/components", "cloud")
+	f.component("panel-2", f.display)
+	for _, c := range []string{"panel-1", "panel-2"} {
+		id := entityID(t, f.c, f.owner, "/components", c)
+		_, err := f.gw.SetProperty(f.ctx, "", "component", id, "serial-number", "", json.RawMessage(`"SN1"`), scope.Set{All: true}, scope.Set{All: true})
+		must(err)
+	}
+	now := time.Now()
+	_, err := f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: "m1", Writer: storage.PushWriter(),
+		Records:   []storage.ServiceRecordWrite{{ServiceID: f.ids["cloud"], Key: "ucc-device-id", Value: "d1", Fields: map[string]string{"serial-number": "SN1", "manufacturer": "Acme"}}},
+		Unmatched: []storage.UnmatchedRecordWrite{{ObservedByID: f.ids["cloud"], Key: "ucc-device-id", Value: "d1", Count: 1, FirstAt: now, LastAt: now}}})
+	must(err)
+	_, err = f.gw.MatchRecords(f.ctx)
+	must(err)
+
+	type matchView struct {
+		Outcome    string                  `json:"outcome"`
+		Line       string                  `json:"line"`
+		Found      int                     `json:"found"`
+		Candidates []struct{ Name string } `json:"candidates"`
+		Disagrees  bool                    `json:"disagrees"`
+		Reason     string                  `json:"reason"`
+	}
+	var r struct {
+		Records []struct {
+			Says  []struct{ Key, Label, Value string } `json:"says"`
+			Match *matchView                           `json:"match"`
+		} `json:"records"`
+	}
+	mustJSON(t, f.c.do(f.owner, http.MethodGet, "/components/cloud/unmatched", nil, http.StatusOK), &r)
+	if len(r.Records) != 1 || r.Records[0].Match == nil {
+		t.Fatalf("unmatched reads %+v", r)
+	}
+	if m := r.Records[0].Match; m.Outcome != "several" || m.Reason != "Two components have serial number SN1" || len(m.Candidates) != 2 || m.Line != line {
+		t.Errorf("the owner reads %+v", *m)
+	}
+	if s := r.Records[0].Says; len(s) != 2 || s[0].Value != "Acme" || s[1].Label != "Serial number" {
+		t.Errorf("it says %+v", s)
+	}
+	viewer := f.user("cloud-viewer", grant{role: "viewer", scopeKind: "component", scopeID: f.ids["cloud"]}, grant{role: "viewer", scopeKind: "component", scopeID: f.ids["panel-1"]})
+	body := f.c.do(viewer, http.MethodGet, "/components/cloud/unmatched", nil, http.StatusOK)
+	mustJSON(t, body, &r)
+	if m := r.Records[0].Match; m.Found != 2 || len(m.Candidates) != 1 || m.Candidates[0].Name != "panel-1" || strings.Contains(string(body), "panel-2") {
+		t.Errorf("a viewer of one panel reads %s", body)
+	}
+
+	// One panel changes, and the record links.
+	_, err = f.gw.SetProperty(f.ctx, "", "component", entityID(t, f.c, f.owner, "/components", "panel-2"), "serial-number", "", json.RawMessage(`"SN2"`), scope.Set{All: true}, scope.Set{All: true})
+	must(err)
+	_, err = f.gw.MatchRecords(f.ctx)
+	must(err)
+	var l struct {
+		Relationships []struct {
+			By    string     `json:"by"`
+			Match *matchView `json:"match"`
+		} `json:"relationships"`
+	}
+	mustJSON(t, f.c.do(f.owner, http.MethodGet, "/components/panel-1/relationships", nil, http.StatusOK), &l)
+	if len(l.Relationships) != 1 || l.Relationships[0].By != "match" || l.Relationships[0].Match == nil ||
+		l.Relationships[0].Match.Line != line || l.Relationships[0].Match.Disagrees {
+		t.Errorf("the link reads %+v", l.Relationships)
+	}
+
+	// Into a location, the service matches less: allowed. Out again, it matches
+	// the whole fleet, which takes update on every system too.
+	f.c.do(f.owner, http.MethodPost, "/locations", map[string]any{"name": "north", "location_type": "campus"}, http.StatusCreated)
+	mover := f.user("mover", grant{role: "service-mover", scopeKind: "all"})
+	f.c.do(f.owner, http.MethodPost, "/components/cloud:move", map[string]any{"location": "north"}, http.StatusOK)
+	if got := string(f.c.do(mover, http.MethodPost, "/components/cloud:move", map[string]any{"location": ""}, http.StatusForbidden)); !strings.Contains(got, "system:update") {
+		t.Errorf("the refusal does not say what is missing: %s", got)
+	}
+	f.c.do(f.owner, http.MethodPost, "/components/cloud:move", map[string]any{"location": ""}, http.StatusOK)
+}

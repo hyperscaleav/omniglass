@@ -106,7 +106,7 @@ func TestOnePollFansEveryPageOut(t *testing.T) {
 	if rows := f.landed(t); len(rows) != 0 {
 		t.Errorf("a poll with a failed page landed %v", rows)
 	}
-	if unmatched, _ := f.gw.ListUnmatchedRecords(f.ctx, "meetings-cloud", scope.Set{All: true}); len(unmatched) != 0 {
+	if unmatched, _ := f.gw.ListUnmatchedRecords(f.ctx, "meetings-cloud", scope.Set{All: true}, scope.Set{All: true}); len(unmatched) != 0 {
 		t.Errorf("a poll with a failed page left unmatched records %+v", unmatched)
 	}
 
@@ -132,7 +132,7 @@ func TestOnePollFansEveryPageOut(t *testing.T) {
 			t.Errorf("landed rows lack %q:\n%s", want, rows)
 		}
 	}
-	unmatched, err := f.gw.ListUnmatchedRecords(f.ctx, "meetings-cloud", scope.Set{All: true})
+	unmatched, err := f.gw.ListUnmatchedRecords(f.ctx, "meetings-cloud", scope.Set{All: true}, scope.Set{All: true})
 	if err != nil || len(unmatched) != 1 || unmatched[0].Value != "zr-huddle-north" {
 		t.Errorf("unmatched = %+v (%v), want the page-3 room zr-huddle-north", unmatched, err)
 	}

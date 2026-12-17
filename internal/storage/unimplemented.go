@@ -1434,7 +1434,7 @@ func (UnimplementedGateway) MatchRecords(context.Context) (MatchResult, error) {
 func (UnimplementedGateway) ComparedRecordFields(context.Context) (map[string]bool, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) ListUnmatchedRecords(context.Context, string, scope.Set) ([]UnmatchedRecord, error) {
+func (UnimplementedGateway) ListUnmatchedRecords(context.Context, string, scope.Set, scope.Set) ([]UnmatchedRecord, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) ClaimUnclaimedSource(context.Context, string, string, string) (bool, error) {

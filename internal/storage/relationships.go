@@ -122,6 +122,10 @@ type Relationship struct {
 	// Presence is what the upstream says of the record: live, missing, ended,
 	// never_reported, or unknown while the service is not heard (#3633).
 	Presence string
+	// Match is what the driver's match says of a live relationship on a
+	// record: the line that made it, and whether the match now disagrees. Nil
+	// for one no match made and none speaks against (#3760). A list fills it.
+	Match *MatchFinding
 }
 
 // RelationshipList is relationships as the caller may see them: those whose
@@ -882,7 +886,7 @@ func (p *PG) ListRelationships(ctx context.Context, f RelationshipFilter, sc Rel
 	if !ok {
 		return &RelationshipList{Relationships: []Relationship{}}, nil
 	}
-	return p.runRelationshipList(ctx, q)
+	return p.runRelationshipList(ctx, q, sc)
 }
 
 // ListSystemRelationships is one system's relationships: the system resolves
@@ -894,7 +898,7 @@ func (p *PG) ListSystemRelationships(ctx context.Context, system string, sc Rela
 	if err != nil {
 		return nil, err
 	}
-	return p.runRelationshipList(ctx, systemRelationshipsQuery(s.ID, sc))
+	return p.runRelationshipList(ctx, systemRelationshipsQuery(s.ID, sc), sc)
 }
 
 // ListComponentRelationships is one component's relationships, at either end,
@@ -915,7 +919,7 @@ func (p *PG) ListComponentRelationships(ctx context.Context, component, relType 
 	if !ok {
 		return &RelationshipList{Relationships: []Relationship{}}, nil
 	}
-	return p.runRelationshipList(ctx, q)
+	return p.runRelationshipList(ctx, q, sc)
 }
 
 // relationshipListQuery is a relationship list's two statements over the
@@ -1059,7 +1063,7 @@ func relationshipTable(relType string) string {
 }
 
 // runRelationshipList runs a list's two statements in one round trip.
-func (p *PG) runRelationshipList(ctx context.Context, q relationshipListQuery) (*RelationshipList, error) {
+func (p *PG) runRelationshipList(ctx context.Context, q relationshipListQuery, sc RelationshipScopes) (*RelationshipList, error) {
 	b := &pgx.Batch{}
 	b.Queue(q.Hidden, q.Args...)
 	b.Queue(q.Rows, q.Args...)
@@ -1093,6 +1097,9 @@ func (p *PG) runRelationshipList(ctx context.Context, q relationshipListQuery) (
 		return nil, err
 	}
 	if err := readUnheardPresence(ctx, p.pool, ptrs); err != nil {
+		return nil, err
+	}
+	if err := fillRelationshipFindings(ctx, p.pool, ptrs, sc.ComponentRead, sc.SystemRead); err != nil {
 		return nil, err
 	}
 	return out, nil

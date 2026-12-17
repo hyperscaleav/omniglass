@@ -260,7 +260,7 @@ func TestBothArrivalsFanOutTheSameRows(t *testing.T) {
 		if !shown {
 			t.Errorf("%s: room-a's properties read %+v, want call-state is active", lane, effs)
 		}
-		unmatched, err := f.gw.ListUnmatchedRecords(f.ctx, "meetings-cloud", scope.Set{All: true})
+		unmatched, err := f.gw.ListUnmatchedRecords(f.ctx, "meetings-cloud", scope.Set{All: true}, scope.Set{All: true})
 		if err != nil || len(unmatched) != 1 || unmatched[0].Value != "zr-x" || unmatched[0].Count != 2 {
 			t.Errorf("%s: unmatched = %+v (%v), want zr-x heard twice", lane, unmatched, err)
 		}
@@ -290,13 +290,13 @@ func TestFanOutFollowsTheRelationships(t *testing.T) {
 	subject, ev := f.outpostLane(rooms("zr-x"))
 	f.deliver(t, subject, ev, "first")
 	f.deliver(t, subject, ev, "first") // a redelivery
-	unmatched, _ := f.gw.ListUnmatchedRecords(f.ctx, "meetings-cloud", scope.Set{All: true})
+	unmatched, _ := f.gw.ListUnmatchedRecords(f.ctx, "meetings-cloud", scope.Set{All: true}, scope.Set{All: true})
 	if len(unmatched) != 1 || unmatched[0].Count != 2 {
 		t.Fatalf("unmatched = %+v, want zr-x heard twice once (the redelivery counted nothing)", unmatched)
 	}
 
 	observed := f.observeRoom(t, "zr-x", "room-c")
-	if unmatched, _ := f.gw.ListUnmatchedRecords(f.ctx, "meetings-cloud", scope.Set{All: true}); len(unmatched) != 0 {
+	if unmatched, _ := f.gw.ListUnmatchedRecords(f.ctx, "meetings-cloud", scope.Set{All: true}, scope.Set{All: true}); len(unmatched) != 0 {
 		t.Errorf("once observed, the record is still unmatched: %+v", unmatched)
 	}
 	probed := rooms("zr-x")
@@ -316,7 +316,7 @@ func TestFanOutFollowsTheRelationships(t *testing.T) {
 	if n := f.count(t, `select count(*) from `+storagetest.MetricRows+` m join system s on s.id = m.system_id where s.name = 'room-c'`); n != 1 {
 		t.Errorf("after the end, room-c holds %d metric rows, want the one landed while it was observed", n)
 	}
-	unmatched, _ = f.gw.ListUnmatchedRecords(f.ctx, "meetings-cloud", scope.Set{All: true})
+	unmatched, _ = f.gw.ListUnmatchedRecords(f.ctx, "meetings-cloud", scope.Set{All: true}, scope.Set{All: true})
 	if len(unmatched) != 1 || unmatched[0].Value != "zr-x" {
 		t.Errorf("after the end, the unmatched records are %+v, want zr-x again", unmatched)
 	}
