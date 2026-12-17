@@ -22,7 +22,7 @@ var SampleWritePaths = map[string][]writerclass.Writer{
 	"writeEventSets":        {writerclass.Outpost, writerclass.Push, writerclass.Fanout},
 	"recordHealthMany":      {writerclass.Process},
 	"landOwnerHistory":      {writerclass.Process},
-	"IssueCommand":          {writerclass.Command},
+	"recordIssue":           {writerclass.Command},
 	"writeReplyObservation": {writerclass.CommandReply},
 	"writeLifecycleEvent":   {writerclass.Command},
 	"setPropertyTx":         {writerclass.Operator},
