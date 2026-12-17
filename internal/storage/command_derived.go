@@ -19,6 +19,7 @@ type DerivedCommand struct {
 	Label          string // "Power cycle through Power Conditioner, outlet 3"
 	RelationshipID string
 	ViaID, ViaName string
+	viaShown       string // the label where it has one
 	Noun, Instance string // "outlet", "3"
 	// Allowed is false when the caller may not send commands to the feeding
 	// component; Reason then says so.
@@ -44,7 +45,7 @@ func derivedSentence(label string) string {
 // that names it. Three reads however many relationships there are.
 func (p *PG) ListDerivedCommands(ctx context.Context, componentID string, sc CommandRouteScopes) ([]DerivedCommand, error) {
 	rows, err := p.pool.Query(ctx, `
-		select r.id::text, up.id::text, up.name, r.upstream_instance, dr.spec
+		select r.id::text, up.id::text, up.name, coalesce(nullif(up.label, ''), up.name), r.upstream_instance, dr.spec
 		from power_relationship r
 		join component up on up.id = r.upstream_component_id
 		join endpoint e on e.component = up.id
@@ -59,9 +60,9 @@ func (p *PG) ListDerivedCommands(ctx context.Context, componentID string, sc Com
 	seen := map[string]bool{}
 	var types []string
 	for rows.Next() {
-		var rel, id, name, instance string
+		var rel, id, name, shown, instance string
 		var spec []byte
-		if err := rows.Scan(&rel, &id, &name, &instance, &spec); err != nil {
+		if err := rows.Scan(&rel, &id, &name, &shown, &instance, &spec); err != nil {
 			return nil, fmt.Errorf("storage: scan what feeds %s: %w", componentID, err)
 		}
 		sp, err := driver.Parse(spec)
@@ -77,7 +78,7 @@ func (p *PG) ListDerivedCommands(ctx context.Context, componentID string, sc Com
 					continue
 				}
 				seen[rel+"/"+op] = true
-				out = append(out, DerivedCommand{CommandType: op, RelationshipID: rel, ViaID: id, ViaName: name,
+				out = append(out, DerivedCommand{CommandType: op, RelationshipID: rel, ViaID: id, ViaName: name, viaShown: shown,
 					Noun: strings.TrimSuffix(pv.Instances, "s"), Instance: instance})
 				types = append(types, op)
 			}
@@ -125,10 +126,10 @@ func (p *PG) ListDerivedCommands(ctx context.Context, componentID string, sc Com
 		if !ok || !readable[d.ViaID] {
 			continue
 		}
-		d.Label = fmt.Sprintf("%s through %s, %s %s", derivedSentence(label), d.ViaName, d.Noun, d.Instance)
+		d.Label = fmt.Sprintf("%s through %s, %s %s", derivedSentence(label), d.viaShown, d.Noun, d.Instance)
 		d.Allowed = issuable[d.ViaID]
 		if !d.Allowed {
-			d.Reason = "you may not send commands to " + d.ViaName
+			d.Reason = "you may not send commands to " + d.viaShown
 		}
 		kept = append(kept, d)
 	}

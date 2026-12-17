@@ -87,6 +87,7 @@ func TestPowerCycleOverHTTP(t *testing.T) {
 	// The console asks which cycles the display has before it offers one
 	// (#3753): the same permissions, and a caller who may not command the PDU
 	// reads why instead of an offer.
+	exec(`update component set label = 'Power Conditioner' where id = $1::uuid`, f.ids["pdu-1"])
 	const derived = "/components/display-1/commands:derived"
 	type derivedWire struct {
 		Component string `json:"component"`
@@ -109,13 +110,13 @@ func TestPowerCycleOverHTTP(t *testing.T) {
 	if len(offered.Commands) != 1 || offered.Component != "display-1" {
 		t.Fatalf("the cycles of a display with both grants = %+v", offered)
 	}
-	if c := offered.Commands[0]; c.CommandType != "power-cycle" || c.Label != "Power cycle through pdu-1, outlet 3" || c.Via.Component != "pdu-1" ||
+	if c := offered.Commands[0]; c.CommandType != "power-cycle" || c.Label != "Power cycle through Power Conditioner, outlet 3" || c.Via.Component != "pdu-1" ||
 		c.Via.ComponentID != f.ids["pdu-1"] || c.Noun != "outlet" || c.Instance != "3" || !c.Allowed || c.Reason != "" || c.RelationshipID == "" {
 		t.Errorf("the offered cycle = %+v", c)
 	}
 	offered = derivedWire{}
 	mustJSON(t, f.c.do(readsAll, http.MethodGet, derived, nil, http.StatusOK), &offered)
-	if len(offered.Commands) != 1 || offered.Commands[0].Allowed || !strings.Contains(offered.Commands[0].Reason, "pdu-1") {
+	if len(offered.Commands) != 1 || offered.Commands[0].Allowed || !strings.Contains(offered.Commands[0].Reason, "Power Conditioner") {
 		t.Errorf("the cycles for a caller who reads the PDU but may not command it = %+v, want one with a reason", offered)
 	}
 	if raw := f.c.do(displayOnly, http.MethodGet, derived, nil, http.StatusOK); strings.Contains(string(raw), "pdu-1") || strings.Contains(string(raw), f.ids["pdu-1"]) {

@@ -21,6 +21,7 @@ func TestAComponentIsOfferedTheCycleThroughWhatFeedsIt(t *testing.T) {
 		t.Run(tc.kind.asked, func(t *testing.T) {
 			t.Parallel()
 			r := newPowerRig(t, tc.kind)
+			r.exec(t, `update component set label = ''`)
 			got, err := r.gw.ListDerivedCommands(r.ctx, r.down, allRoute())
 			if err != nil {
 				t.Fatal(err)
@@ -52,6 +53,7 @@ func TestACycleIsNotOfferedWhereNothingFeedsTheComponent(t *testing.T) {
 func TestACycleThroughAPDUTheCallerMayNotCommandIsExplained(t *testing.T) {
 	t.Parallel()
 	r := newPowerRig(t, pduPower)
+	r.exec(t, `update component set label = ''`)
 	all := scope.Set{All: true}
 	got, err := r.gw.ListDerivedCommands(r.ctx, r.down, storage.CommandRouteScopes{ComponentRead: all})
 	if err != nil {
@@ -63,5 +65,20 @@ func TestACycleThroughAPDUTheCallerMayNotCommandIsExplained(t *testing.T) {
 	got, err = r.gw.ListDerivedCommands(r.ctx, r.down, storage.CommandRouteScopes{})
 	if err != nil || len(got) != 0 {
 		t.Errorf("a caller who cannot read the PDU is offered %+v, %v; want nothing", got, err)
+	}
+}
+
+// The choice names what feeds the component by its label, as the console does
+// everywhere, and by its name where it has none.
+func TestACycleNamesWhatFeedsItByItsLabel(t *testing.T) {
+	t.Parallel()
+	r := newPowerRig(t, pduPower)
+	r.exec(t, `update component set label = 'Power Conditioner' where id = $1::uuid`, r.up)
+	got, err := r.gw.ListDerivedCommands(r.ctx, r.down, allRoute())
+	if err != nil || len(got) != 1 {
+		t.Fatalf("ListDerivedCommands = %+v, %v", got, err)
+	}
+	if got[0].Label != "Power cycle through Power Conditioner, outlet 3" || got[0].ViaName != "pdu-1" {
+		t.Errorf("derived command = %+v, want the label in the sentence and the name kept", got[0])
 	}
 }
