@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
@@ -176,5 +177,97 @@ func TestAnOutletThatNeverComesBackAlarmsAfterTheHold(t *testing.T) {
 	}
 	if n := open(6 * time.Minute); n != 1 {
 		t.Errorf("past the hold with outlet 3 still off: %d alarms, want 1", n)
+	}
+}
+
+// A rule on a display that reads its outlet's current through its power
+// relationship is held while a planned power cycle has that outlet off, as the
+// outlet rule on the PDU is: the display's outlet drawing nothing is what the
+// cycle does. Once the outlet reads on again the hold is over, and an outlet
+// still drawing nothing fires.
+func TestAPlannedPowerCycleHoldsARuleThatReadsTheOutlet(t *testing.T) {
+	t.Parallel()
+	r := newPowerRig(t, pduPower)
+	r.listed(t, "3", r.now(t))
+	all := scope.Set{All: true}
+	r.exec(t, `insert into product_property (product_id, property_type_id)
+		select c.product_id, p.id from component c, property_type p where c.name = 'display-1' and p.name = 'power-state' on conflict do nothing`)
+	if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "draws-nothing", SampleKey: "power-state",
+		Fire: rules.Criteria{Expr: `value == "on" && upstream.power["outlet-current"] < 0.2`}, Severity: "average",
+		FireEventType: "rule-fired", ComponentRead: all}, all); err != nil {
+		t.Fatal(err)
+	}
+	bindEverywhere(t, r.gw, "draws-nothing")
+	draws := func(amps float64) {
+		t.Helper()
+		if err := insertMetrics(r.ctx, r.gw, []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.up,
+			Key: "outlet-current", Instance: "3", Value: amps, TS: time.Now().UTC()}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	alarms := func() int {
+		t.Helper()
+		if err := r.gw.SweepEventRules(r.ctx, time.Now().Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		return r.count(t, `select count(*) from alarm a join component_event_rule er on er.id = a.raised_by_rule_id
+			where er.name = 'draws-nothing' and a.cleared_at is null`)
+	}
+	draws(2)
+	if err := insertProperties(r.ctx, r.gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.down,
+		Key: "power-state", Value: "on", TS: time.Now().UTC()}}); err != nil {
+		t.Fatal(err)
+	}
+	if n := alarms(); n != 0 {
+		t.Fatalf("the outlet draws 2 A: %d alarms, want none", n)
+	}
+	r.cycle(t)
+	r.pull(t, "outpost-a")
+	r.exec(t, `update command set executed_at = now()`)
+	draws(0)
+	if n := alarms(); n != 0 {
+		t.Errorf("the planned cycle has the outlet off: %d alarms, want none", n)
+	}
+	if err := insertProperties(r.ctx, r.gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.up,
+		Key: storage.OutletStateKey, Instance: "3", Value: "on", TS: time.Now().UTC()}}); err != nil {
+		t.Fatal(err)
+	}
+	draws(0)
+	if n := alarms(); n != 1 {
+		t.Errorf("the outlet is back on and still draws nothing: %d alarms, want 1", n)
+	}
+}
+
+// A cut asked of the PDU holds the outlet alarm whichever way the command
+// spells the outlet: set-outlet types it an integer, which 3.0 and 30e-1 are,
+// and the PDU switches outlet 3 for each.
+func TestAPlannedCycleHoldsTheOutletAlarmHoweverTheOutletIsSpelled(t *testing.T) {
+	t.Parallel()
+	for _, spelling := range []string{"3", "3.0", "30e-1"} {
+		t.Run(spelling, func(t *testing.T) {
+			t.Parallel()
+			r := newPowerRig(t, pduPower, "display-2")
+			r.listed(t, "3", r.now(t))
+			all := scope.Set{All: true}
+			if _, err := r.gw.CreateEventRuleBinding(r.ctx, "", storage.OutletRule, storage.EventRuleBindingSpec{Component: "pdu-1", VariableRead: all}, all, all); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := r.gw.IssueCommand(r.ctx, r.actor, "component", "pdu-1", "set-outlet", "", nil, json.RawMessage(`{"outlet": `+spelling+`, "state": "reboot"}`)); err != nil {
+				t.Fatal(err)
+			}
+			r.pull(t, "outpost-a")
+			r.exec(t, `update command set executed_at = now()`)
+			if err := insertProperties(r.ctx, r.gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.up,
+				Key: storage.OutletStateKey, Instance: "3", Value: "off", TS: time.Now().UTC()}}); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.gw.SweepEventRules(r.ctx, time.Now().Add(time.Minute)); err != nil {
+				t.Fatal(err)
+			}
+			if n := r.count(t, `select count(*) from alarm a join component_event_rule er on er.id = a.raised_by_rule_id
+				where er.name = $1 and a.cleared_at is null`, storage.OutletRule); n != 0 {
+				t.Errorf("outlet spelled %s: the planned cycle raised %d outlet alarms, want none", spelling, n)
+			}
+		})
 	}
 }

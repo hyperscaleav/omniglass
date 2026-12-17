@@ -8,6 +8,8 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
 	"github.com/hyperscaleav/omniglass/internal/collection/rejection"
+	"github.com/hyperscaleav/omniglass/internal/relationship"
+	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -50,9 +52,17 @@ func plannedDisruption(published string) (int64, bool) {
 // the instance names is held by a planned disruption (endpointHeld), or r
 // reads a switch port's link and everything connected on the port is so held
 // (portHeld), or r reads an outlet's state and a command cut that outlet
-// (outletHeld), and now is inside that command's hold, its last delivery plus
-// its type's hold_seconds by the server's clock. It reads; it takes no lock.
+// (outletHeld), or r reads through the component's power relationship and a
+// command cut the outlet it is on (powerUpstreamHeld), and now is inside that
+// command's hold, its last delivery plus its type's hold_seconds by the
+// server's clock. It reads; it takes no lock.
 func heldByPlannedDisruption(ctx context.Context, q querier, r EventRule, componentID, instance string, now time.Time) (bool, error) {
+	if readsThroughPower(r) {
+		held, err := powerUpstreamHeld(ctx, q, r, componentID, now)
+		if err != nil || held {
+			return held, err
+		}
+	}
 	if instance == "" {
 		return false, nil
 	}
@@ -65,6 +75,40 @@ func heldByPlannedDisruption(ctx context.Context, q querier, r EventRule, compon
 		return outletHeld(ctx, q, r, componentID, instance, now)
 	}
 	return false, nil
+}
+
+// readsThroughPower reports whether r's criteria read a value through a power
+// relationship (upstream.power).
+func readsThroughPower(r EventRule) bool {
+	reads, err := rules.CriteriaUpstreamReads(r.FireCriteria, r.ClearCriteria)
+	if err != nil {
+		return false
+	}
+	for _, u := range reads {
+		if u.Type == relationship.TypePower {
+			return true
+		}
+	}
+	return false
+}
+
+// powerUpstreamHeld reports whether a fire of a rule that reads through a
+// component's power relationship is held back (#3634): the outlet it reads is
+// cut by a planned command (outletHeld). A display drawing nothing while its
+// outlet is power cycled is what the cycle does. It asks only of the one
+// outlet the component is on, the one the rule reads; a component on two has
+// none, and nothing is held.
+func powerUpstreamHeld(ctx context.Context, q querier, r EventRule, componentID string, now time.Time) (bool, error) {
+	var up, outlet string
+	err := q.QueryRow(ctx, `select l.upstream::text, l.instance from (`+onlyUpstreamSQL()+`) l where l.type = $2`,
+		[]string{componentID}, relationship.TypePower).Scan(&up, &outlet)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("storage: rule %s: the outlet it reads: %w", r.Name, err)
+	}
+	return outletHeld(ctx, q, r, up, outlet, now)
 }
 
 // outletHeld reports whether a fire on a PDU's outlet is held back (#3634): a
