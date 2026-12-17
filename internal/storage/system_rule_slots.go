@@ -231,7 +231,7 @@ func (p *PG) addMetricMemberValues(ctx context.Context, q txQuerier, out map[str
 		return err
 	}
 	rows, err := q.Query(ctx, `
-		select distinct on (s.owner_id, t.name, s.instance) s.owner_id::text, t.name, s.instance, n.value::text, n.ts
+		select distinct on (s.owner_id, t.name, s.instance) s.owner_id::text, t.name, s.instance, n.value::text, n.ts, coalesce(s.observed_by_id::text, '')
 		from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
 		cross join lateral (`+metricNewestSQL("s.id", days)+`) n
 		where s.owner_kind = 'component' and s.owner_id = any($1::uuid[]) and t.name = any($2::text[])
@@ -242,12 +242,13 @@ func (p *PG) addMetricMemberValues(ctx context.Context, q txQuerier, out map[str
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var comp, key, inst, v string
+		var comp, key, inst, v, by string
 		var at time.Time
-		if err := rows.Scan(&comp, &key, &inst, &v, &at); err != nil {
+		if err := rows.Scan(&comp, &key, &inst, &v, &at, &by); err != nil {
 			return fmt.Errorf("storage: scan member metric value: %w", err)
 		}
 		streakWritesFrom(ctx).noteMember(comp, at)
+		observersFrom(ctx).noteMember(comp, key, inst, by)
 		if out[comp] == nil {
 			out[comp] = map[string]map[string]string{}
 		}
@@ -260,12 +261,13 @@ func (p *PG) addMetricMemberValues(ctx context.Context, q txQuerier, out map[str
 }
 
 func propertyMemberValues(ctx context.Context, q txQuerier, componentIDs, keys []string) (map[string]map[string]map[string]string, error) {
+	sink := observersFrom(ctx)
 	out := map[string]map[string]map[string]string{}
 	if len(componentIDs) == 0 || len(keys) == 0 {
 		return out, nil
 	}
 	rows, err := q.Query(ctx, `
-		select distinct on (p.component_id, t.name, p.instance) p.component_id::text, t.name, p.instance, p.value #>> '{}', p.ts
+		select distinct on (p.component_id, t.name, p.instance) p.component_id::text, t.name, p.instance, p.value #>> '{}', p.ts, coalesce(p.observed_by_id::text, '')
 		from property p join property_type_in_effect() t on t.id = p.property_type_id
 		where p.component_id = any($1::uuid[]) and t.name = any($2::text[]) and p.provenance in ('observed', 'calculated')
 		  -- a live observer and instance only (ADR-2877): a retired endpoint's
@@ -277,16 +279,17 @@ func propertyMemberValues(ctx context.Context, q txQuerier, componentIDs, keys [
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var comp, key, inst string
+		var comp, key, inst, by string
 		var v *string
 		var at time.Time
-		if err := rows.Scan(&comp, &key, &inst, &v, &at); err != nil {
+		if err := rows.Scan(&comp, &key, &inst, &v, &at, &by); err != nil {
 			return nil, fmt.Errorf("storage: scan member value: %w", err)
 		}
 		streakWritesFrom(ctx).noteMember(comp, at)
 		if v == nil {
 			continue
 		}
+		sink.noteMember(comp, key, inst, by)
 		if out[comp] == nil {
 			out[comp] = map[string]map[string]string{}
 		}
@@ -385,7 +388,7 @@ func (p *PG) systemOwnValues(ctx context.Context, q txQuerier, systemIDs, props,
 	}
 	if len(props) > 0 {
 		rows, err := q.Query(ctx, `
-			select distinct on (p.system_id, t.name) p.system_id::text, t.name, p.value #>> '{}'
+			select distinct on (p.system_id, t.name) p.system_id::text, t.name, p.value #>> '{}', coalesce(p.observed_by_id::text, '')
 			from property p join property_type_in_effect() t on t.id = p.property_type_id
 			where p.system_id = any($1::uuid[]) and t.name = any($2::text[]) and p.instance = '' and p.provenance in ('observed', 'calculated')
 			order by p.system_id, t.name, p.ts desc, p.id desc`, systemIDs, props)
@@ -393,14 +396,15 @@ func (p *PG) systemOwnValues(ctx context.Context, q txQuerier, systemIDs, props,
 			return nil, fmt.Errorf("storage: system values: %w", err)
 		}
 		for rows.Next() {
-			var sys, key string
+			var sys, key, by string
 			var v *string
-			if err := rows.Scan(&sys, &key, &v); err != nil {
+			if err := rows.Scan(&sys, &key, &v, &by); err != nil {
 				rows.Close()
 				return nil, err
 			}
 			if v != nil {
 				put(sys, key, *v)
+				observersFrom(ctx).noteOwn(sys, key, by)
 			}
 		}
 		rows.Close()
@@ -414,7 +418,7 @@ func (p *PG) systemOwnValues(ctx context.Context, q txQuerier, systemIDs, props,
 			return nil, err
 		}
 		rows, err := q.Query(ctx, `
-			select s.owner_id::text, t.name, n.value::text
+			select s.owner_id::text, t.name, n.value::text, coalesce(s.observed_by_id::text, '')
 			from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
 			cross join lateral (`+metricNewestSQL("s.id", days)+`) n
 			where s.owner_kind = 'system' and s.owner_id = any($1::uuid[]) and t.name = any($2::text[]) and s.instance = ''
@@ -423,12 +427,13 @@ func (p *PG) systemOwnValues(ctx context.Context, q txQuerier, systemIDs, props,
 			return nil, fmt.Errorf("storage: system metric values: %w", err)
 		}
 		for rows.Next() {
-			var sys, key, v string
-			if err := rows.Scan(&sys, &key, &v); err != nil {
+			var sys, key, v, by string
+			if err := rows.Scan(&sys, &key, &v, &by); err != nil {
 				rows.Close()
 				return nil, err
 			}
 			put(sys, key, v) // newest last: a key with two series keeps the newest sample
+			observersFrom(ctx).noteOwn(sys, key, by)
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
@@ -483,6 +488,9 @@ type slotFill struct {
 	alarms bool
 	// missing is why the fill does not apply ("" when it does).
 	missing string
+	// observers are the observing components behind the values the fill read
+	// (#3633), set by the evaluation that read them.
+	observers []string
 }
 
 type listedMember struct {

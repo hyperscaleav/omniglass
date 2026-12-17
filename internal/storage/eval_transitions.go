@@ -55,6 +55,9 @@ type transitionBuffer struct {
 	// sets are the changes to the observers a firing already in the database
 	// names (#3633), the newest of each series, written once with the batch.
 	sets []observerChange
+	// sysSets are the same for system firings, keyed by rule, system and
+	// identity.
+	sysSets []observerChange
 }
 
 // observerChange is a new set of observing components for one firing.
@@ -84,6 +87,26 @@ func (b *transitionBuffer) setComp(rule, comp, instance string, observers []stri
 		}
 	}
 	b.sets = append(b.sets, observerChange{rule, comp, instance, observers})
+}
+
+// setSys is setComp for a system firing.
+func (b *transitionBuffer) setSys(rule, system, identity string, observers []string) {
+	for i := len(b.sys) - 1; i >= 0; i-- {
+		if e := &b.sys[i]; e.r.ID == rule && e.sys == system && e.identity == identity {
+			if e.fire {
+				e.observers = observers
+				return
+			}
+			break
+		}
+	}
+	for i := range b.sysSets {
+		if c := &b.sysSets[i]; c.rule == rule && c.owner == system && c.instance == identity {
+			c.observers = observers
+			return
+		}
+	}
+	b.sysSets = append(b.sysSets, observerChange{rule, system, identity, observers})
 }
 
 // observerArray is a list of ids as the text of a uuid array, for a statement
@@ -180,6 +203,9 @@ type sysTransition struct {
 	why     string
 	// members is the fill's member names by slot, nil for a release.
 	members map[string]string
+	// observers are the observing components behind the values a fire read
+	// (#3633).
+	observers []string
 }
 
 func (e compTransition) series() string {
@@ -601,7 +627,13 @@ func writeRuleEvents(ctx context.Context, tx pgx.Tx, events []compEvent) error {
 // notifications are written suppressed; it sees what its system stepped
 // before it, as the per-transition path did, because it opens a round of its
 // own (sysRounds). A batch with no such fire is one round.
-func (p *PG) flushSystemTransitions(ctx context.Context, tx pgx.Tx, transitions []sysTransition) error {
+func (p *PG) flushSystemTransitions(ctx context.Context, tx pgx.Tx, tb *transitionBuffer) error {
+	transitions := tb.sys
+	// The firings already there that changed observers, before any round ends
+	// one (#3633).
+	if err := writeSystemObservers(ctx, tx, tb.sysSets); err != nil {
+		return err
+	}
 	if len(transitions) == 0 {
 		return nil
 	}
@@ -848,12 +880,13 @@ func (p *PG) writeSystemRound(ctx context.Context, tx pgx.Tx, transitions []sysT
 		}
 	}
 	if len(all) > 0 {
-		rs, ss, is := make([]string, len(all)), make([]string, len(all)), make([]string, len(all))
+		rs, ss, is, obs := make([]string, len(all)), make([]string, len(all)), make([]string, len(all)), make([]string, len(all))
 		for i, e := range all {
-			rs[i], ss[i], is[i] = e.r.ID, e.sys, e.identity
+			rs[i], ss[i], is[i], obs[i] = e.r.ID, e.sys, e.identity, observerArray(e.observers)
 		}
-		tag, err := tx.Exec(ctx, `insert into system_event_rule_firing (rule_id, system_id, identity)
-			select * from unnest($1::uuid[], $2::uuid[], $3::text[]) on conflict do nothing`, rs, ss, is)
+		tag, err := tx.Exec(ctx, `insert into system_event_rule_firing (rule_id, system_id, identity, observed_by)
+			select t.r, t.s, t.i, t.o::uuid[] from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[]) as t(r, s, i, o)
+			on conflict do nothing`, rs, ss, is, obs)
 		if err != nil {
 			return fmt.Errorf("storage: record %d rule firings: %w", len(all), err)
 		}
@@ -872,21 +905,22 @@ func (p *PG) writeSystemRound(ctx context.Context, tx pgx.Tx, transitions []sysT
 		if err != nil {
 			return err
 		}
-		var sc, ssev, smsg, skey, srule []string
+		var sc, ssev, smsg, skey, srule, sobs []string
 		var sat []*time.Time
 		slotOf := map[string][]AlarmSlot{}
 		for _, e := range fires {
 			key := standardRuleDedup(e.r.ID, e.identity)
 			sc, ssev, smsg, skey, srule = append(sc, e.sys), append(ssev, e.r.Severity), append(smsg, standardRuleMessage(*e.r)), append(skey, key), append(srule, e.r.ID)
 			sat = append(sat, inputTime(e.at))
+			sobs = append(sobs, observerArray(e.observers))
 			slotOf[e.sys+"/"+key] = e.slots
 		}
 		if len(sc) > 0 {
-			rows, err := tx.Query(ctx, `insert into alarm (owner_kind, system_id, severity, message, dedup_key, system_event_rule_id, root_alarm_id, raised_at)
-				select 'system', t.s, t.sev, t.msg, t.k, t.r, nullif(t.root, '')::uuid, `+systemAlarmOpensSQL+`
-				from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::uuid[], $6::text[], $7::timestamptz[]) as t(s, sev, msg, k, r, root, at)
+			rows, err := tx.Query(ctx, `insert into alarm (owner_kind, system_id, severity, message, dedup_key, system_event_rule_id, root_alarm_id, raised_at, observed_by)
+				select 'system', t.s, t.sev, t.msg, t.k, t.r, nullif(t.root, '')::uuid, `+systemAlarmOpensSQL+`, t.o::uuid[]
+				from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::uuid[], $6::text[], $7::timestamptz[], $8::text[]) as t(s, sev, msg, k, r, root, at, o)
 				on conflict (system_id, dedup_key) where cleared_at is null and system_id is not null do nothing
-				returning id::text, system_id::text, dedup_key`, sc, ssev, smsg, skey, srule, roots, sat)
+				returning id::text, system_id::text, dedup_key`, sc, ssev, smsg, skey, srule, roots, sat, sobs)
 			if err != nil {
 				return alarmSeverityErr(fmt.Errorf("storage: raise %d system alarms: %w", len(sc), err))
 			}

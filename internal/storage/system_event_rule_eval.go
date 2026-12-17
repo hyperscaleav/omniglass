@@ -861,7 +861,9 @@ func (p *PG) evaluateSystemRulesIn(ctx context.Context, tx pgx.Tx, systemID stri
 			}
 		}
 		props, metrics := systemKeysRead(evaluated)
-		own, err := p.systemOwnValues(ctx, tx, []string{systemID}, props, metrics)
+		// The values the rules read name the observers behind them (#3633).
+		vctx, sink := withObserverSink(ctx)
+		own, err := p.systemOwnValues(vctx, tx, []string{systemID}, props, metrics)
 		if err != nil {
 			return false, err
 		}
@@ -877,11 +879,12 @@ func (p *PG) evaluateSystemRulesIn(ctx context.Context, tx pgx.Tx, systemID stri
 		}
 		for _, r := range evaluated {
 			evaluating[r.ID] = true
-			values, err := p.memberValues(ctx, tx, componentIDsOf(r.evaluate, slots), childrenIn(slots), r.evaluate)
+			values, err := p.memberValues(vctx, tx, componentIDsOf(r.evaluate, slots), childrenIn(slots), r.evaluate)
 			if err != nil {
 				return false, err
 			}
 			for _, b := range fillsOf(r.evaluate, slots, values, own[systemID]) {
+				b.observers = sink.of(b, r.evaluate, systemID)
 				if b.gone {
 					offChoice[r.ID] = b.offChoice
 					continue // a named slot with no member, or not in use: nothing to evaluate
@@ -952,6 +955,8 @@ type heldFill struct {
 	// "slot/component" sorted, so a fill whose failing set moved while it
 	// stays fired names its members again (#3656).
 	slots []string
+	// observers are the observing components the firing names (#3633).
+	observers []string
 }
 
 // heldSlotsSQL is the open alarm a's slots, each "slot/component", for
@@ -963,13 +968,13 @@ const heldSlotsSQL = `coalesce((select array_agg(x.slot_name || '/' || coalesce(
 // holds alone).
 func heldOn(ctx context.Context, tx pgx.Tx, systemID string) (map[string]heldFill, error) {
 	rows, err := tx.Query(ctx, `
-		select f.rule_id::text, f.identity, coalesce(a.id::text, ''), true, `+heldSlotsSQL+`
+		select f.rule_id::text, f.identity, coalesce(a.id::text, ''), true, `+heldSlotsSQL+`, f.observed_by::text[]
 		from system_event_rule_firing f
 		left join alarm a on a.system_id = f.system_id and a.cleared_at is null
 			and a.dedup_key = 'standard-rule:' || f.rule_id::text || ':' || f.identity
 		where f.system_id = $1::uuid
 		union all
-		select a.system_event_rule_id::text, substr(a.dedup_key, length('standard-rule:' || a.system_event_rule_id::text || ':') + 1), a.id::text, false, `+heldSlotsSQL+`
+		select a.system_event_rule_id::text, substr(a.dedup_key, length('standard-rule:' || a.system_event_rule_id::text || ':') + 1), a.id::text, false, `+heldSlotsSQL+`, '{}'::text[]
 		from alarm a
 		where a.system_id = $1::uuid and a.cleared_at is null and a.system_event_rule_id is not null
 		  and a.dedup_key like 'standard-rule:%'
@@ -982,7 +987,7 @@ func heldOn(ctx context.Context, tx pgx.Tx, systemID string) (map[string]heldFil
 	out := map[string]heldFill{}
 	for rows.Next() {
 		var h heldFill
-		if err := rows.Scan(&h.ruleID, &h.identity, &h.alarmID, &h.firing, &h.slots); err != nil {
+		if err := rows.Scan(&h.ruleID, &h.identity, &h.alarmID, &h.firing, &h.slots, &h.observers); err != nil {
 			return nil, err
 		}
 		out[standardRuleDedup(h.ruleID, h.identity)] = h
@@ -1147,6 +1152,14 @@ func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r ev
 			return err
 		}
 	}
+	// A firing that holds names the observers behind the values it read now,
+	// written only when they moved (#3633). A fill whose criteria do not hold
+	// is ending, and its values say nothing about who observes it.
+	if effect == rules.Hold && criteriaHold && h.firing && !slices.Equal(h.observers, b.observers) {
+		if err := p.setSystemFiringObservers(ctx, tx, &r.SystemEventRule, sys.ID, identity, b.observers); err != nil {
+			return err
+		}
+	}
 	switch effect {
 	case rules.Fire:
 		// The newest input change the fire read: a member's failure, or a
@@ -1203,11 +1216,11 @@ func streakDueAt(s rules.Streak, fireSustain, clearSustain time.Duration) time.T
 // severity, and its fire event written owned by the system, naming the alarm.
 func (p *PG) fireSystemRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r *SystemEventRule, identity string, slots []AlarmSlot, b slotFill, at time.Time) error {
 	if tb := transitionsFrom(ctx); tb != nil {
-		tb.sys = append(tb.sys, sysTransition{fire: true, r: r, sys: sys.ID, identity: identity, slots: slots, members: memberNames(&b), at: at})
+		tb.sys = append(tb.sys, sysTransition{fire: true, r: r, sys: sys.ID, identity: identity, slots: slots, members: memberNames(&b), at: at, observers: b.observers})
 		return nil
 	}
-	tag, err := tx.Exec(ctx, `insert into system_event_rule_firing (rule_id, system_id, identity) values ($1::uuid, $2::uuid, $3)
-		on conflict do nothing`, r.ID, sys.ID, identity)
+	tag, err := tx.Exec(ctx, `insert into system_event_rule_firing (rule_id, system_id, identity, observed_by) values ($1::uuid, $2::uuid, $3, $4::uuid[])
+		on conflict do nothing`, r.ID, sys.ID, identity, observerArray(b.observers))
 	if err != nil {
 		return fmt.Errorf("storage: record rule %s firing on %s: %w", r.Name, sys.ID, err)
 	}
@@ -1225,7 +1238,7 @@ func (p *PG) fireSystemRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r *Sys
 			return err
 		}
 		a, _, err := p.raiseSystemAlarmTx(ctx, tx, "", sys, SystemAlarmSpec{Severity: r.Severity, Message: standardRuleMessage(*r),
-			DedupKey: standardRuleDedup(r.ID, identity), Slots: slots, StandardRuleID: &id, RootAlarmID: root, OpensAt: inputTime(at)})
+			DedupKey: standardRuleDedup(r.ID, identity), Slots: slots, StandardRuleID: &id, RootAlarmID: root, OpensAt: inputTime(at), ObservedBy: b.observers})
 		if err != nil {
 			return err
 		}

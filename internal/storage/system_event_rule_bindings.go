@@ -726,7 +726,8 @@ func (p *PG) evaluateHeldFirings(ctx context.Context, tx pgx.Tx, prior, r System
 	if err != nil {
 		return err
 	}
-	values, err := p.memberValues(ctx, tx, componentIDsOf(j, slots), childrenIn(slots), j)
+	vctx, sink := withObserverSink(ctx)
+	values, err := p.memberValues(vctx, tx, componentIDsOf(j, slots), childrenIn(slots), j)
 	if err != nil {
 		return err
 	}
@@ -737,7 +738,7 @@ func (p *PG) evaluateHeldFirings(ctx context.Context, tx pgx.Tx, prior, r System
 		}
 	}
 	props, metrics := systemKeysRead(er)
-	own, err := p.systemOwnValues(ctx, tx, []string{systemID}, props, metrics)
+	own, err := p.systemOwnValues(vctx, tx, []string{systemID}, props, metrics)
 	if err != nil {
 		return err
 	}
@@ -758,6 +759,7 @@ func (p *PG) evaluateHeldFirings(ctx context.Context, tx pgx.Tx, prior, r System
 		if b.gone || b.missing != "" {
 			continue
 		}
+		b.observers = sink.of(b, j, systemID)
 		identity := b.identity(j.SlotsRead())
 		h, ok := held[standardRuleDedup(r.ID, identity)]
 		if !ok || !h.firing || h.alarmID != "" {

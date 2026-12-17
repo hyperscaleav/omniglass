@@ -3,6 +3,10 @@ package storage
 import (
 	"context"
 	"fmt"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/hyperscaleav/omniglass/internal/rules"
 )
 
 // A firing names the observing components whose values fire its rule, and its
@@ -43,6 +47,118 @@ func (p *PG) dropObserversWithoutRelationship(ctx context.Context) error {
 			where x.cleared_at is null and x.observed_by <> '{}' and `+stale(alarmOwner)+`
 		) select 1`); err != nil {
 		return fmt.Errorf("storage: drop observers that no longer observe: %w", err)
+	}
+	return nil
+}
+
+// observerSink collects, as a system rule's values are read, the observing
+// component behind each one (#3633). A system rule decides over the values of
+// its fill together, so its firing names every service that reported a value
+// the fill read, not the ones whose value alone would fire it. Reads that
+// build no firing leave no sink on the context and pay nothing for it.
+type observerSink struct {
+	// member is a component's observers by key and instance.
+	member map[string]map[string]map[string]string
+	// own is a system's by key: its own values, and a child system's.
+	own map[string]map[string]string
+}
+
+type observerSinkKey struct{}
+
+// withObserverSink puts a sink on ctx.
+func withObserverSink(ctx context.Context) (context.Context, *observerSink) {
+	s := &observerSink{member: map[string]map[string]map[string]string{}, own: map[string]map[string]string{}}
+	return context.WithValue(ctx, observerSinkKey{}, s), s
+}
+
+func observersFrom(ctx context.Context) *observerSink {
+	s, _ := ctx.Value(observerSinkKey{}).(*observerSink)
+	return s
+}
+
+// noteMember records the observer of one value of a component. Safe on nil.
+func (s *observerSink) noteMember(comp, key, instance, by string) {
+	if s == nil {
+		return
+	}
+	if s.member[comp] == nil {
+		s.member[comp] = map[string]map[string]string{}
+	}
+	if s.member[comp][key] == nil {
+		s.member[comp][key] = map[string]string{}
+	}
+	s.member[comp][key][instance] = by
+}
+
+// noteOwn records the observer of one value of a system. Safe on nil.
+func (s *observerSink) noteOwn(system, key, by string) {
+	if s == nil {
+		return
+	}
+	if s.own[system] == nil {
+		s.own[system] = map[string]string{}
+	}
+	s.own[system][key] = by
+}
+
+// of is the observing components behind the values a fill read, sorted and with
+// no repeat: each key the rule reads on the members it reads it on (at any
+// instance) and each key it reads on the system itself. A value the owner
+// reported itself adds nothing.
+func (s *observerSink) of(b slotFill, j *rules.StandardEvaluator, systemID string) []string {
+	if s == nil {
+		return nil
+	}
+	var out []string
+	props, metrics := memberKeysRead(j)
+	keys := append(props, metrics...)
+	for _, id := range b.valuedIDs() {
+		for _, k := range keys {
+			for _, by := range s.member[id][k] {
+				out = addObserver(out, by)
+			}
+			// A child system in a slot reads its own values.
+			out = addObserver(out, s.own[id][k])
+		}
+	}
+	for _, x := range j.SystemReads() {
+		out = addObserver(out, s.own[systemID][x.Key])
+	}
+	return out
+}
+
+// setSystem records a system firing's new observers: with the batch's other
+// writes when the transitions are held, else at once, on the firing and on its
+// open alarm's copy.
+func (p *PG) setSystemFiringObservers(ctx context.Context, tx pgx.Tx, r *SystemEventRule, systemID, identity string, observers []string) error {
+	if tb := transitionsFrom(ctx); tb != nil {
+		tb.setSys(r.ID, systemID, identity, observers)
+		return nil
+	}
+	return writeSystemObservers(ctx, tx, []observerChange{{r.ID, systemID, identity, observers}})
+}
+
+// writeSystemObservers writes new observers on system firings and the open
+// alarms they hold, one statement each however many there are; a row whose
+// observers are already those is not written.
+func writeSystemObservers(ctx context.Context, tx pgx.Tx, changes []observerChange) error {
+	if len(changes) == 0 {
+		return nil
+	}
+	rs, ss, is, os := make([]string, len(changes)), make([]string, len(changes)), make([]string, len(changes)), make([]string, len(changes))
+	for i, c := range changes {
+		rs[i], ss[i], is[i], os[i] = c.rule, c.owner, c.instance, observerArray(c.observers)
+	}
+	if _, err := tx.Exec(ctx, `update system_event_rule_firing f set observed_by = t.o::uuid[]
+		from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[]) as t(r, s, i, o)
+		where f.rule_id = t.r and f.system_id = t.s and f.identity = t.i and f.observed_by is distinct from t.o::uuid[]`, rs, ss, is, os); err != nil {
+		return fmt.Errorf("storage: write the observers of %d system rule firings: %w", len(changes), err)
+	}
+	if _, err := tx.Exec(ctx, `update alarm a set observed_by = t.o::uuid[]
+		from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[]) as t(r, s, i, o)
+		where a.system_id = t.s and a.cleared_at is null and a.dedup_key = 'standard-rule:' || t.r::text || ':' || t.i
+			and a.observed_by is distinct from t.o::uuid[]`, rs, ss, is, os); err != nil {
+		return fmt.Errorf("storage: write the observers of %d system rule alarms: %w", len(changes), err)
 	}
 	return nil
 }
