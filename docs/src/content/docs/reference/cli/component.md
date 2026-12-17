@@ -1207,6 +1207,95 @@ Example:
 omniglass component renderLabel --product product
 ```
 
+### `omniglass component reported`
+
+Commands for the reported resource
+
+#### `omniglass component reported event`
+
+Commands for the event resource
+
+##### `omniglass component reported event list`
+
+List the events a component reported on others
+
+```
+omniglass component reported event list <name> [flags]
+```
+
+Returns the occurrences the component, a service, reported on the components and systems it observes, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), past relationships that have ended included. Gated by component:read on the service; each owner is held to its own tier's view, and what landed on one the caller cannot view is counted in hidden and never named.
+
+Arguments:
+  <name>  The service's name, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--since` | string | (none) | Only the occurrences at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent |
+| `--until` | string | (none) | Only the occurrences at or before this RFC 3339 time. Defaults to now; must not be earlier than since |
+
+Example:
+
+```sh
+omniglass component reported event list <name>
+```
+
+#### `omniglass component reported log`
+
+Commands for the log resource
+
+##### `omniglass component reported log list`
+
+List the log lines a component reported on others
+
+```
+omniglass component reported log list <name> [flags]
+```
+
+Returns the log lines the component, a service, reported on the components it observes, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. A line about a system stays on the service and is not here. Gated by component:read on the service; each component is held to component:read, and what landed on one the caller cannot view is counted in hidden and never named.
+
+Arguments:
+  <name>  The service's name, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--q` | string | (none) | Only lines whose message contains this text, case-insensitively |
+| `--severity` | string | (none) | Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out |
+| `--since` | string | (none) | Only the lines at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent |
+| `--until` | string | (none) | Only the lines at or before this RFC 3339 time. Defaults to now; must not be earlier than since |
+
+Example:
+
+```sh
+omniglass component reported log list <name>
+```
+
+#### `omniglass component reported value`
+
+Commands for the value resource
+
+##### `omniglass component reported value list`
+
+List the values a component reported on others
+
+```
+omniglass component reported value list <name> [flags]
+```
+
+Returns the newest value of each metric and property the component, a service, reported on the components and systems it observes, by owner, key and instance, past relationships that have ended included. The value's own page names this component as the service it came through. Gated by component:read on the service; each owner is held to its own tier's view (component:read or system:read), and what landed on one the caller cannot view is counted in hidden and never named.
+
+Arguments:
+  <name>  The service's name, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--limit` | int | `0` | The most rows to return, by owner, key and instance |
+
+Example:
+
+```sh
+omniglass component reported value list <name>
+```
+
 ### `omniglass component resetName`
 
 Regenerate a component's name

@@ -1058,6 +1058,36 @@ export interface paths {
       error: og.listComponentRelationshipsResponseError["data"];
     };
   };
+  "/components/{name}/reported/events": {
+    get: {
+      path: { "name": string };
+      query: NonNullable<Parameters<typeof og.listComponentReportedEvents>[1]>;
+      body: never;
+      bodyRequired: false;
+      data: og.listComponentReportedEventsResponseSuccess["data"];
+      error: og.listComponentReportedEventsResponseError["data"];
+    };
+  };
+  "/components/{name}/reported/logs": {
+    get: {
+      path: { "name": string };
+      query: NonNullable<Parameters<typeof og.listComponentReportedLogs>[1]>;
+      body: never;
+      bodyRequired: false;
+      data: og.listComponentReportedLogsResponseSuccess["data"];
+      error: og.listComponentReportedLogsResponseError["data"];
+    };
+  };
+  "/components/{name}/reported/values": {
+    get: {
+      path: { "name": string };
+      query: NonNullable<Parameters<typeof og.listComponentReportedValues>[1]>;
+      body: never;
+      bodyRequired: false;
+      data: og.listComponentReportedValuesResponseSuccess["data"];
+      error: og.listComponentReportedValuesResponseError["data"];
+    };
+  };
   "/components/{name}/simulation": {
     get: {
       path: { "name": string };

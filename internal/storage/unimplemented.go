@@ -531,6 +531,15 @@ func (UnimplementedGateway) ListComponentLogSources(context.Context, string, His
 func (UnimplementedGateway) ListComponentLogs(context.Context, string, HistoryRange, int, LogFilter) ([]LogLine, error) {
 	return nil, nil
 }
+func (UnimplementedGateway) ReportedValues(context.Context, string, int, scope.Set, scope.Set) (ReportedValues, error) {
+	return ReportedValues{}, nil
+}
+func (UnimplementedGateway) ReportedEvents(context.Context, string, HistoryRange, int, scope.Set, scope.Set) (ReportedEvents, error) {
+	return ReportedEvents{}, nil
+}
+func (UnimplementedGateway) ReportedLogs(context.Context, string, HistoryRange, int, LogFilter, scope.Set) (ReportedLogs, error) {
+	return ReportedLogs{}, nil
+}
 func (UnimplementedGateway) ListOutpostLogs(context.Context, string, HistoryRange, int) ([]LogLine, error) {
 	return nil, nil
 }

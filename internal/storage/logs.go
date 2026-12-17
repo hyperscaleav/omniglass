@@ -85,6 +85,9 @@ type LogLine struct {
 	// reported itself, and the name is empty for a service since deleted.
 	ObservedByID string
 	ObservedBy   string
+	// ComponentID is the component the line is about, on the reads that mix
+	// several (a service's reported lines).
+	ComponentID string
 }
 
 // logObservedCols reads the service a line came through, the two trailing

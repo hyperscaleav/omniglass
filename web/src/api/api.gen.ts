@@ -688,8 +688,8 @@ export const AlarmBodyRaisedByRuleKind = {
   system_event_rule: 'system_event_rule',
 } as const;
 
-export type AlarmObserverBody = {
-  /** The service's uuid, the stable form of name; left out when the caller may not read the service (component:read) */
+export type ObservedByBody = {
+  /** The service's uuid, the stable form of name, so a link survives a rename; left out when the caller may not view the service (component:read), who then sees the name alone */
   id?: string;
   /** The service, by its current name */
   name: string;
@@ -762,7 +762,7 @@ export type AlarmBody = {
      * The services whose values hold the alarm's rule firing (#3633), by current name: the observing components that reported a value the rule read. The last set the firing held, kept once the alarm clears. A service the caller may not read is named and its id left out, as a value's observed_by is. Absent for a hand-raised alarm and when the values were the component's own
      * @nullable
      */
-  observed_by?: AlarmObserverBody[] | null;
+  observed_by?: ObservedByBody[] | null;
   /** What the alarm is on: a component, or a system for a system event rule's evaluation over its slots together (#3200) */
   owner_kind: AlarmBodyOwnerKind;
   /** When this alarm stopped being a caused alarm and became a root of its own: its root cleared and it was still failing once its rule's fire sustain had run since. root_alarm still names the outage that once explained it. Absent otherwise */
@@ -2785,8 +2785,8 @@ export type ValueOriginBody = {
      * @nullable
      */
   listeners?: string[] | null;
-  /** The observing component the value was fanned out through (ADR-1282), by its current name; absent for a value read on the owner's own endpoint */
-  observed_by?: string;
+  /** The service the value came through (ADR-1282, #3739), by its current name and id: the component that reported it for the owner. The id is left out when the caller may not view that component. Absent for a value the owner reported itself */
+  observed_by?: ObservedByBody;
   /**
      * Every poll of that driver that emits the key. A sample stamps its observer, not the function that produced it, so more than one means the driver has several functions for the key
      * @nullable
@@ -8797,6 +8797,8 @@ export type LogBody = {
   labels?: unknown;
   /** The raw log text */
   message: string;
+  /** The service the line came through (#3739), by its current name and id: the component that reported it for this one. The id is left out when the caller may not view that component. Absent for a line the component reported itself */
+  observed_by?: ObservedByBody;
   /** When the server received the line, beside the time it claims; absent for a line stored before it was recorded */
   received_at?: string;
   /** The line's severity, when classified */
@@ -10100,6 +10102,11 @@ export type PushRecord = {
      */
   events?: PushEvent[] | null;
   /**
+     * Log lines the record carries. A line lands once, on the component the record is about, and names the service it came through. A record about a system, or one no relationship places, keeps its lines on the service
+     * @nullable
+     */
+  logs?: PushLog[] | null;
+  /**
      * Numeric observations the record carries
      * @nullable
      */
@@ -10515,6 +10522,162 @@ export type RenderSystemLabelInputBody = {
   standard_id?: string;
   /** The system_type this system is classified by, by name or uuid. Required to render a generated name's label: the stem lives on that catalog row. */
   system_type_id?: string;
+};
+
+/**
+ * What the occurrence landed on
+ */
+export type ReportedEventBodyOwnerKind = typeof ReportedEventBodyOwnerKind[keyof typeof ReportedEventBodyOwnerKind];
+
+
+export const ReportedEventBodyOwnerKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+export type ReportedEventBody = {
+  /** Structured fields it carried, when present */
+  attributes?: unknown;
+  /** The row it describes, when it describes one */
+  instance?: string;
+  /** The event type's name */
+  key: string;
+  /** The occurrence's message */
+  message?: string;
+  /** The component or system it landed on, by its current name */
+  owner: string;
+  /** Its uuid, the stable form of owner */
+  owner_id: string;
+  /** What the occurrence landed on */
+  owner_kind: ReportedEventBodyOwnerKind;
+  /** When the occurrence happened */
+  ts: string;
+};
+
+export type ReportedEventsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The service */
+  component: string;
+  /**
+     * The occurrences the service reported on components and systems the caller may view, newest first
+     * @nullable
+     */
+  events: ReportedEventBody[] | null;
+  /** How many it reported in the range on components and systems the caller may not view. Counted, never named */
+  hidden: number;
+};
+
+/**
+ * What the line landed on: always a component, since a system keeps no log of its own
+ */
+export type ReportedLogBodyOwnerKind = typeof ReportedLogBodyOwnerKind[keyof typeof ReportedLogBodyOwnerKind];
+
+
+export const ReportedLogBodyOwnerKind = {
+  component: 'component',
+} as const;
+
+export type ReportedLogBody = {
+  /** Structured fields parsed from the line, when present */
+  attributes?: unknown;
+  /** Threads related lines and their derived events */
+  correlation_id?: string;
+  /** The line's facility, when classified */
+  facility?: string;
+  /** Freeform classification labels, when present */
+  labels?: unknown;
+  /** The raw log text */
+  message: string;
+  /** The component it landed on, by its current name */
+  owner: string;
+  /** Its uuid, the stable form of owner */
+  owner_id: string;
+  /** What the line landed on: always a component, since a system keeps no log of its own */
+  owner_kind: ReportedLogBodyOwnerKind;
+  /** When the server received the line, beside the time it claims */
+  received_at?: string;
+  /** The line's severity, when classified */
+  severity?: string;
+  /** The channel the line arrived on */
+  source?: string;
+  /** The line's time: the one it carried when its collector read it from the line, else when it arrived */
+  ts: string;
+};
+
+export type ReportedLogsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The service */
+  component: string;
+  /** How many it reported in the range on components the caller may not view. Counted, never named */
+  hidden: number;
+  /**
+     * The lines the service reported on components the caller may view, newest first
+     * @nullable
+     */
+  logs: ReportedLogBody[] | null;
+};
+
+/**
+ * Whether the value is a metric or a property
+ */
+export type ReportedValueBodyKind = typeof ReportedValueBodyKind[keyof typeof ReportedValueBodyKind];
+
+
+export const ReportedValueBodyKind = {
+  metric: 'metric',
+  property: 'property',
+} as const;
+
+/**
+ * What the value landed on
+ */
+export type ReportedValueBodyOwnerKind = typeof ReportedValueBodyOwnerKind[keyof typeof ReportedValueBodyOwnerKind];
+
+
+export const ReportedValueBodyOwnerKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+export type ReportedValueBody = {
+  /** The row it describes, for a value read per row; empty for the owner's own value */
+  instance?: string;
+  /** The metric or property type's name */
+  key: string;
+  /** Whether the value is a metric or a property */
+  kind: ReportedValueBodyKind;
+  /** The type's label, when it has one */
+  label?: string;
+  /** The component or system it landed on, by its current name */
+  owner: string;
+  /** Its uuid, the stable form of owner */
+  owner_id: string;
+  /** What the value landed on */
+  owner_kind: ReportedValueBodyOwnerKind;
+  /** When that value was reported */
+  ts: string;
+  /** The metric's unit, when it has one */
+  unit?: string;
+  /** The newest value the service reported */
+  value: unknown;
+};
+
+export type ReportedValuesOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The service */
+  component: string;
+  /** How many series the service reported on components and systems the caller may not view. Counted, never named */
+  hidden: number;
+  /** How many series the caller may view in all, which is more than values when the limit cut the list */
+  total: number;
+  /**
+     * The newest value of each series the service reported on a component or system the caller may view
+     * @nullable
+     */
+  values: ReportedValueBody[] | null;
 };
 
 export type ResetPasswordInputBody = {
@@ -11814,7 +11977,7 @@ export type SystemHealthListOutputBody = {
 export type SystemLogBody = {
   /** Structured fields parsed from the line, when present */
   attributes?: unknown;
-  /** The member component that wrote the line */
+  /** The member component the line is about */
   component: string;
   /** Threads related lines and their derived events */
   correlation_id?: string;
@@ -11826,6 +11989,8 @@ export type SystemLogBody = {
   labels?: unknown;
   /** The raw log text */
   message: string;
+  /** The service the line came through (#3739), by its current name and id. The id is left out when the caller may not view that component. Absent for a line the member reported itself */
+  observed_by?: ObservedByBody;
   /** When the server received the line, beside the time it claims; absent for a line stored before it was recorded */
   received_at?: string;
   /** The line's severity, when classified */
@@ -13204,6 +13369,50 @@ export type ListComponentPropertySeriesParams = {
 export type ListComponentRelationshipsParams = {
   /** Only relationships of this type, such as observation; the hidden counts then count only these */
   type?: string;
+};
+
+export type ListComponentReportedEventsParams = {
+  /** Only the occurrences at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent */
+  since?: string;
+  /** Only the occurrences at or before this RFC 3339 time. Defaults to now; must not be earlier than since */
+  until?: string;
+};
+
+export type ListComponentReportedLogsParams = {
+  /** Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out */
+  severity?: ListComponentReportedLogsSeverity;
+  /**
+   * Only lines whose message contains this text, case-insensitively
+   * @maxLength 200
+   */
+  q?: string;
+  /** Only the lines at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent */
+  since?: string;
+  /** Only the lines at or before this RFC 3339 time. Defaults to now; must not be earlier than since */
+  until?: string;
+};
+
+export type ListComponentReportedLogsSeverity = typeof ListComponentReportedLogsSeverity[keyof typeof ListComponentReportedLogsSeverity];
+
+
+export const ListComponentReportedLogsSeverity = {
+  emergency: 'emergency',
+  alert: 'alert',
+  critical: 'critical',
+  error: 'error',
+  warning: 'warning',
+  notice: 'notice',
+  info: 'info',
+  debug: 'debug',
+} as const;
+
+export type ListComponentReportedValuesParams = {
+  /**
+   * The most rows to return, by owner, key and instance
+   * @minimum 1
+   * @maximum 1000
+   */
+  limit?: number;
 };
 
 export type ListDependencyProposalsParams = {
@@ -19242,6 +19451,165 @@ export const listComponentRelationships = async (name: string,
     params?: ListComponentRelationshipsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentRelationshipsResponse> => {
 
   return ogFetch<listComponentRelationshipsResponse>(getListComponentRelationshipsUrl(name,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type listComponentReportedEventsResponse200 = {
+  data: ReportedEventsOutputBody
+  status: 200
+}
+
+export type listComponentReportedEventsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listComponentReportedEventsResponseSuccess = (listComponentReportedEventsResponse200) & {
+  headers: Headers;
+};
+export type listComponentReportedEventsResponseError = (listComponentReportedEventsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listComponentReportedEventsResponse = (listComponentReportedEventsResponseSuccess | listComponentReportedEventsResponseError)
+
+export const getListComponentReportedEventsUrl = (name: string,
+    params?: ListComponentReportedEventsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/components/${name}/reported/events?${stringifiedParams}` : `/components/${name}/reported/events`
+}
+
+/**
+ * Returns the occurrences the component, a service, reported on the components and systems it observes, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), past relationships that have ended included. Gated by component:read on the service; each owner is held to its own tier's view, and what landed on one the caller cannot view is counted in hidden and never named.
+ * @summary List the events a component reported on others
+ */
+export const listComponentReportedEvents = async (name: string,
+    params?: ListComponentReportedEventsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentReportedEventsResponse> => {
+
+  return ogFetch<listComponentReportedEventsResponse>(getListComponentReportedEventsUrl(name,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type listComponentReportedLogsResponse200 = {
+  data: ReportedLogsOutputBody
+  status: 200
+}
+
+export type listComponentReportedLogsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listComponentReportedLogsResponseSuccess = (listComponentReportedLogsResponse200) & {
+  headers: Headers;
+};
+export type listComponentReportedLogsResponseError = (listComponentReportedLogsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listComponentReportedLogsResponse = (listComponentReportedLogsResponseSuccess | listComponentReportedLogsResponseError)
+
+export const getListComponentReportedLogsUrl = (name: string,
+    params?: ListComponentReportedLogsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/components/${name}/reported/logs?${stringifiedParams}` : `/components/${name}/reported/logs`
+}
+
+/**
+ * Returns the log lines the component, a service, reported on the components it observes, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. A line about a system stays on the service and is not here. Gated by component:read on the service; each component is held to component:read, and what landed on one the caller cannot view is counted in hidden and never named.
+ * @summary List the log lines a component reported on others
+ */
+export const listComponentReportedLogs = async (name: string,
+    params?: ListComponentReportedLogsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentReportedLogsResponse> => {
+
+  return ogFetch<listComponentReportedLogsResponse>(getListComponentReportedLogsUrl(name,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type listComponentReportedValuesResponse200 = {
+  data: ReportedValuesOutputBody
+  status: 200
+}
+
+export type listComponentReportedValuesResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listComponentReportedValuesResponseSuccess = (listComponentReportedValuesResponse200) & {
+  headers: Headers;
+};
+export type listComponentReportedValuesResponseError = (listComponentReportedValuesResponseDefault) & {
+  headers: Headers;
+};
+
+export type listComponentReportedValuesResponse = (listComponentReportedValuesResponseSuccess | listComponentReportedValuesResponseError)
+
+export const getListComponentReportedValuesUrl = (name: string,
+    params?: ListComponentReportedValuesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/components/${name}/reported/values?${stringifiedParams}` : `/components/${name}/reported/values`
+}
+
+/**
+ * Returns the newest value of each metric and property the component, a service, reported on the components and systems it observes, by owner, key and instance, past relationships that have ended included. The value's own page names this component as the service it came through. Gated by component:read on the service; each owner is held to its own tier's view (component:read or system:read), and what landed on one the caller cannot view is counted in hidden and never named.
+ * @summary List the values a component reported on others
+ */
+export const listComponentReportedValues = async (name: string,
+    params?: ListComponentReportedValuesParams, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentReportedValuesResponse> => {
+
+  return ogFetch<listComponentReportedValuesResponse>(getListComponentReportedValuesUrl(name,params),
   {
     ...options,
     method: 'GET'

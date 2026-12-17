@@ -791,7 +791,7 @@
           "observed_by": {
             "description": "The services whose values hold the alarm's rule firing (#3633), by current name: the observing components that reported a value the rule read. The last set the firing held, kept once the alarm clears. A service the caller may not read is named and its id left out, as a value's observed_by is. Absent for a hand-raised alarm and when the values were the component's own",
             "items": {
-              "$ref": "#/components/schemas/AlarmObserverBody"
+              "$ref": "#/components/schemas/ObservedByBody"
             },
             "type": [
               "array",
@@ -915,23 +915,6 @@
         "required": [
           "name",
           "value"
-        ],
-        "type": "object"
-      },
-      "AlarmObserverBody": {
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "description": "The service's uuid, the stable form of name; left out when the caller may not read the service (component:read)",
-            "type": "string"
-          },
-          "name": {
-            "description": "The service, by its current name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name"
         ],
         "type": "object"
       },
@@ -13824,6 +13807,10 @@
             "description": "The raw log text",
             "type": "string"
           },
+          "observed_by": {
+            "$ref": "#/components/schemas/ObservedByBody",
+            "description": "The service the line came through (#3739), by its current name and id: the component that reported it for this one. The id is left out when the caller may not view that component. Absent for a line the component reported itself"
+          },
           "received_at": {
             "description": "When the server received the line, beside the time it claims; absent for a line stored before it was recorded",
             "format": "date-time",
@@ -14882,6 +14869,23 @@
           "client_name",
           "redirect_uris",
           "roles"
+        ],
+        "type": "object"
+      },
+      "ObservedByBody": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The service's uuid, the stable form of name, so a link survives a rename; left out when the caller may not view the service (component:read), who then sees the name alone",
+            "type": "string"
+          },
+          "name": {
+            "description": "The service, by its current name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
         ],
         "type": "object"
       },
@@ -17940,6 +17944,16 @@
               "null"
             ]
           },
+          "logs": {
+            "description": "Log lines the record carries. A line lands once, on the component the record is about, and names the service it came through. A record about a system, or one no relationship places, keeps its lines on the service",
+            "items": {
+              "$ref": "#/components/schemas/PushLog"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "metrics": {
             "description": "Numeric observations the record carries",
             "items": {
@@ -19188,6 +19202,305 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "ReportedEventBody": {
+        "additionalProperties": false,
+        "properties": {
+          "attributes": {
+            "description": "Structured fields it carried, when present"
+          },
+          "instance": {
+            "description": "The row it describes, when it describes one",
+            "type": "string"
+          },
+          "key": {
+            "description": "The event type's name",
+            "type": "string"
+          },
+          "message": {
+            "description": "The occurrence's message",
+            "type": "string"
+          },
+          "owner": {
+            "description": "The component or system it landed on, by its current name",
+            "type": "string"
+          },
+          "owner_id": {
+            "description": "Its uuid, the stable form of owner",
+            "type": "string"
+          },
+          "owner_kind": {
+            "description": "What the occurrence landed on",
+            "enum": [
+              "component",
+              "system"
+            ],
+            "type": "string"
+          },
+          "ts": {
+            "description": "When the occurrence happened",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ts",
+          "key",
+          "owner_kind",
+          "owner",
+          "owner_id"
+        ],
+        "type": "object"
+      },
+      "ReportedEventsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/ReportedEventsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "component": {
+            "description": "The service",
+            "type": "string"
+          },
+          "events": {
+            "description": "The occurrences the service reported on components and systems the caller may view, newest first",
+            "items": {
+              "$ref": "#/components/schemas/ReportedEventBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "hidden": {
+            "description": "How many it reported in the range on components and systems the caller may not view. Counted, never named",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "component",
+          "events",
+          "hidden"
+        ],
+        "type": "object"
+      },
+      "ReportedLogBody": {
+        "additionalProperties": false,
+        "properties": {
+          "attributes": {
+            "description": "Structured fields parsed from the line, when present"
+          },
+          "correlation_id": {
+            "description": "Threads related lines and their derived events",
+            "type": "string"
+          },
+          "facility": {
+            "description": "The line's facility, when classified",
+            "type": "string"
+          },
+          "labels": {
+            "description": "Freeform classification labels, when present"
+          },
+          "message": {
+            "description": "The raw log text",
+            "type": "string"
+          },
+          "owner": {
+            "description": "The component it landed on, by its current name",
+            "type": "string"
+          },
+          "owner_id": {
+            "description": "Its uuid, the stable form of owner",
+            "type": "string"
+          },
+          "owner_kind": {
+            "description": "What the line landed on: always a component, since a system keeps no log of its own",
+            "enum": [
+              "component"
+            ],
+            "type": "string"
+          },
+          "received_at": {
+            "description": "When the server received the line, beside the time it claims",
+            "format": "date-time",
+            "type": "string"
+          },
+          "severity": {
+            "description": "The line's severity, when classified",
+            "type": "string"
+          },
+          "source": {
+            "description": "The channel the line arrived on",
+            "type": "string"
+          },
+          "ts": {
+            "description": "The line's time: the one it carried when its collector read it from the line, else when it arrived",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ts",
+          "message",
+          "owner_kind",
+          "owner",
+          "owner_id"
+        ],
+        "type": "object"
+      },
+      "ReportedLogsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/ReportedLogsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "component": {
+            "description": "The service",
+            "type": "string"
+          },
+          "hidden": {
+            "description": "How many it reported in the range on components the caller may not view. Counted, never named",
+            "format": "int64",
+            "type": "integer"
+          },
+          "logs": {
+            "description": "The lines the service reported on components the caller may view, newest first",
+            "items": {
+              "$ref": "#/components/schemas/ReportedLogBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "component",
+          "logs",
+          "hidden"
+        ],
+        "type": "object"
+      },
+      "ReportedValueBody": {
+        "additionalProperties": false,
+        "properties": {
+          "instance": {
+            "description": "The row it describes, for a value read per row; empty for the owner's own value",
+            "type": "string"
+          },
+          "key": {
+            "description": "The metric or property type's name",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Whether the value is a metric or a property",
+            "enum": [
+              "metric",
+              "property"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "description": "The type's label, when it has one",
+            "type": "string"
+          },
+          "owner": {
+            "description": "The component or system it landed on, by its current name",
+            "type": "string"
+          },
+          "owner_id": {
+            "description": "Its uuid, the stable form of owner",
+            "type": "string"
+          },
+          "owner_kind": {
+            "description": "What the value landed on",
+            "enum": [
+              "component",
+              "system"
+            ],
+            "type": "string"
+          },
+          "ts": {
+            "description": "When that value was reported",
+            "format": "date-time",
+            "type": "string"
+          },
+          "unit": {
+            "description": "The metric's unit, when it has one",
+            "type": "string"
+          },
+          "value": {
+            "description": "The newest value the service reported"
+          }
+        },
+        "required": [
+          "kind",
+          "key",
+          "value",
+          "ts",
+          "owner_kind",
+          "owner",
+          "owner_id"
+        ],
+        "type": "object"
+      },
+      "ReportedValuesOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/ReportedValuesOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "component": {
+            "description": "The service",
+            "type": "string"
+          },
+          "hidden": {
+            "description": "How many series the service reported on components and systems the caller may not view. Counted, never named",
+            "format": "int64",
+            "type": "integer"
+          },
+          "total": {
+            "description": "How many series the caller may view in all, which is more than values when the limit cut the list",
+            "format": "int64",
+            "type": "integer"
+          },
+          "values": {
+            "description": "The newest value of each series the service reported on a component or system the caller may view",
+            "items": {
+              "$ref": "#/components/schemas/ReportedValueBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "component",
+          "values",
+          "total",
+          "hidden"
+        ],
         "type": "object"
       },
       "RequestTallySnapshot": {
@@ -23476,7 +23789,7 @@
             "description": "Structured fields parsed from the line, when present"
           },
           "component": {
-            "description": "The member component that wrote the line",
+            "description": "The member component the line is about",
             "type": "string"
           },
           "correlation_id": {
@@ -23497,6 +23810,10 @@
           "message": {
             "description": "The raw log text",
             "type": "string"
+          },
+          "observed_by": {
+            "$ref": "#/components/schemas/ObservedByBody",
+            "description": "The service the line came through (#3739), by its current name and id. The id is left out when the caller may not view that component. Absent for a line the member reported itself"
           },
           "received_at": {
             "description": "When the server received the line, beside the time it claims; absent for a line stored before it was recorded",
@@ -26657,8 +26974,8 @@
             ]
           },
           "observed_by": {
-            "description": "The observing component the value was fanned out through (ADR-1282), by its current name; absent for a value read on the owner's own endpoint",
-            "type": "string"
+            "$ref": "#/components/schemas/ObservedByBody",
+            "description": "The service the value came through (ADR-1282, #3739), by its current name and id: the component that reported it for the owner. The id is left out when the caller may not view that component. Absent for a value the owner reported itself"
           },
           "polls": {
             "description": "Every poll of that driver that emits the key. A sample stamps its observer, not the function that produced it, so more than one means the driver has several functions for the key",
@@ -33539,6 +33856,236 @@
           }
         },
         "summary": "List a component's relationships",
+        "x-omniglass-mcp": {},
+        "x-omniglass-permission": "component:read"
+      }
+    },
+    "/components/{name}/reported/events": {
+      "get": {
+        "description": "Returns the occurrences the component, a service, reported on the components and systems it observes, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), past relationships that have ended included. Gated by component:read on the service; each owner is held to its own tier's view, and what landed on one the caller cannot view is counted in hidden and never named.",
+        "operationId": "list-component-reported-events",
+        "parameters": [
+          {
+            "description": "The service's name, or a dotted address",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The service's name, or a dotted address",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the occurrences at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent",
+            "explode": false,
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "description": "Only the occurrences at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent",
+              "examples": [
+                "2026-11-23T00:00:00Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the occurrences at or before this RFC 3339 time. Defaults to now; must not be earlier than since",
+            "explode": false,
+            "in": "query",
+            "name": "until",
+            "schema": {
+              "description": "Only the occurrences at or before this RFC 3339 time. Defaults to now; must not be earlier than since",
+              "examples": [
+                "2026-11-24T00:00:00Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportedEventsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the events a component reported on others",
+        "x-omniglass-mcp": {},
+        "x-omniglass-permission": "component:read"
+      }
+    },
+    "/components/{name}/reported/logs": {
+      "get": {
+        "description": "Returns the log lines the component, a service, reported on the components it observes, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. A line about a system stays on the service and is not here. Gated by component:read on the service; each component is held to component:read, and what landed on one the caller cannot view is counted in hidden and never named.",
+        "operationId": "list-component-reported-logs",
+        "parameters": [
+          {
+            "description": "The service's name, or a dotted address",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The service's name, or a dotted address",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out",
+            "explode": false,
+            "in": "query",
+            "name": "severity",
+            "schema": {
+              "description": "Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out",
+              "enum": [
+                "emergency",
+                "alert",
+                "critical",
+                "error",
+                "warning",
+                "notice",
+                "info",
+                "debug"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only lines whose message contains this text, case-insensitively",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "description": "Only lines whose message contains this text, case-insensitively",
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the lines at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent",
+            "explode": false,
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "description": "Only the lines at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent",
+              "examples": [
+                "2026-11-23T00:00:00Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the lines at or before this RFC 3339 time. Defaults to now; must not be earlier than since",
+            "explode": false,
+            "in": "query",
+            "name": "until",
+            "schema": {
+              "description": "Only the lines at or before this RFC 3339 time. Defaults to now; must not be earlier than since",
+              "examples": [
+                "2026-11-24T00:00:00Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportedLogsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the log lines a component reported on others",
+        "x-omniglass-mcp": {},
+        "x-omniglass-permission": "component:read"
+      }
+    },
+    "/components/{name}/reported/values": {
+      "get": {
+        "description": "Returns the newest value of each metric and property the component, a service, reported on the components and systems it observes, by owner, key and instance, past relationships that have ended included. The value's own page names this component as the service it came through. Gated by component:read on the service; each owner is held to its own tier's view (component:read or system:read), and what landed on one the caller cannot view is counted in hidden and never named.",
+        "operationId": "list-component-reported-values",
+        "parameters": [
+          {
+            "description": "The service's name, or a dotted address",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The service's name, or a dotted address",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The most rows to return, by owner, key and instance",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 200,
+              "description": "The most rows to return, by owner, key and instance",
+              "format": "int64",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportedValuesOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the values a component reported on others",
         "x-omniglass-mcp": {},
         "x-omniglass-permission": "component:read"
       }

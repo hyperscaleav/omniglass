@@ -516,3 +516,138 @@ func TestQueryCostOfThePassOverRecordsNotReportedInTime(t *testing.T) {
 		},
 	})
 }
+
+// reportedFixture fills db with a service that observes items records, half
+// components and half systems, and lands a metric, a property and an event on
+// each, and a log line on each component, all through the service (#3739).
+// It returns the service's id.
+func reportedFixture(t testing.TB, db *querycost.DB, items int) (*storage.PG, string) {
+	t.Helper()
+	ctx := context.Background()
+	gw := db.Gateway(t)
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatal(err)
+	}
+	const service = "ucc"
+	db.Exec(t, `insert into component (name, product_id) values ($1, (select id from product limit 1))`, service)
+	db.Exec(t, `insert into component (name, product_id) select 'codec-' || n, (select id from product limit 1) from generate_series(1, $1::int, 2) n`, items)
+	db.Exec(t, `insert into system (name) select 'room-' || n from generate_series(2, $1::int, 2) n`, items)
+	db.Exec(t, `insert into observation_relationship (upstream_component_id, key_id, value, upstream_instance, downstream_component_id, downstream_system_id, by)
+		select u.id, (select id from property_type where name = 'ucc-room-id'), 'R-' || n, 'R-' || n, c.id, s.id, 'seed'
+		from generate_series(1, $1::int) n cross join (select id from component where name = $2) u
+		left join component c on c.name = 'codec-' || n left join system s on s.name = 'room-' || n`, items, service)
+	var id string
+	if err := db.Conn.QueryRow(ctx, `select id::text from component where name = $1`, service).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	keys := make([]storage.IdentityKey, items)
+	for n := range keys {
+		keys[n] = storage.IdentityKey{Key: "ucc-room-id", Value: fmt.Sprintf("R-%d", n+1)}
+	}
+	res, err := gw.ResolveRecordOwners(ctx, map[string][]storage.IdentityKey{id: keys})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &storage.FannedRows{Writer: storage.FanoutWriter(id)}
+	at := time.Now().UTC().Add(-time.Minute)
+	for _, k := range keys {
+		o := res[id].Owners[k]
+		f.Relationships = append(f.Relationships, o.RelationshipID)
+		f.Metrics = append(f.Metrics, storage.MetricSampleWrite{OwnerKind: o.Kind, OwnerID: o.ID, Key: "participant-count", Value: 3, TS: at, Source: service + "/http"})
+		f.Properties = append(f.Properties, storage.PropertySampleWrite{OwnerKind: o.Kind, OwnerID: o.ID, Key: "call-state", Value: "active", TS: at, Source: service + "/http"})
+		f.Events = append(f.Events, storage.EventWrite{OwnerKind: o.Kind, OwnerID: o.ID, Key: "call-started", Message: "started", TS: at, Source: service + "/http"})
+		if o.Kind == "component" {
+			f.LogLines = append(f.LogLines, storage.LogLineWrite{OwnerKind: "component", OwnerID: o.ID, ObservedByID: id, Source: "rooms", Message: "joined", TS: at})
+		}
+	}
+	if _, err := gw.LandBatch(ctx, storage.IngestBatch{BatchID: "reported-fixture", Writer: storage.PushWriter(), Fanned: f}); err != nil {
+		t.Fatal(err)
+	}
+	db.Exec(t, `analyze`)
+	return gw, id
+}
+
+// The service's page reads what it reported on its records (#3739): its
+// current values, then its events, then its log lines, for a reader who may
+// view the components and none of the systems, so half of each is counted and
+// half is read. Each read is a fixed number of statements, whatever the
+// number of records.
+func TestQueryCostOfReadingWhatAServiceReported(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "read the values, events and log lines a service reported",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw, id := reportedFixture(t, db, items)
+			return func() error {
+				v, err := gw.ReportedValues(ctx, id, 200, all, scope.Set{})
+				if err != nil {
+					return err
+				}
+				if v.Total != items || v.Hidden != items {
+					return fmt.Errorf("%d values viewable and %d hidden, want %d of each", v.Total, v.Hidden, items)
+				}
+				e, err := gw.ReportedEvents(ctx, id, storage.Trailing(24*time.Hour), 200, all, scope.Set{})
+				if err != nil {
+					return err
+				}
+				if len(e.Rows) != min(200, (items+1)/2) || e.Hidden != items/2 {
+					return fmt.Errorf("%d events read and %d hidden, want %d and %d", len(e.Rows), e.Hidden, min(200, (items+1)/2), items/2)
+				}
+				l, err := gw.ReportedLogs(ctx, id, storage.Trailing(24*time.Hour), 200, storage.LogFilter{}, all)
+				if err != nil {
+					return err
+				}
+				if len(l.Rows) != min(200, (items+1)/2) || l.Hidden != 0 {
+					return fmt.Errorf("%d lines read and %d hidden, want %d and 0", len(l.Rows), l.Hidden, min(200, (items+1)/2))
+				}
+				return nil
+			}
+		},
+	})
+}
+
+// A service's batch lands a log line on each component its records are about,
+// beside a metric, a property and an event on every record: the lines add one
+// statement, not one per line (#3739).
+func TestQueryCostOfLandingLogLinesOnTheirRecords(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name:         "land a service's batch with a log line on each component",
+		LocksPerItem: "a property value is written under its owner's own lock (ADR-1747), and each record here has an owner of its own",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw, id := reportedFixture(t, db, items)
+			keys := make([]storage.IdentityKey, items)
+			for n := range keys {
+				keys[n] = storage.IdentityKey{Key: "ucc-room-id", Value: fmt.Sprintf("R-%d", n+1)}
+			}
+			db.Exec(t, `update observation_relationship_live set last_reported_at = now() - interval '1 minute'`)
+			return func() error {
+				res, err := gw.ResolveRecordOwners(ctx, map[string][]storage.IdentityKey{id: keys})
+				if err != nil {
+					return err
+				}
+				f := &storage.FannedRows{Writer: storage.FanoutWriter(id)}
+				for _, k := range keys {
+					o := res[id].Owners[k]
+					f.Relationships = append(f.Relationships, o.RelationshipID)
+					if o.Kind == "component" {
+						f.LogLines = append(f.LogLines, storage.LogLineWrite{OwnerKind: "component", OwnerID: o.ID, ObservedByID: id, Source: "rooms", Message: "again"})
+					}
+				}
+				_, err = gw.LandBatch(ctx, storage.IngestBatch{BatchID: "reported-lines", Writer: storage.PushWriter(), Fanned: f})
+				return err
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var n int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from log_line where message = 'again' and observed_by_id is not null`).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if want := (items + 1) / 2; n != want {
+				t.Errorf("%d lines landed, want %d", n, want)
+			}
+		},
+	})
+}

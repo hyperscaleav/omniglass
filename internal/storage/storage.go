@@ -891,6 +891,15 @@ type Gateway interface {
 	ListSystemLogSources(ctx context.Context, systemID string, window HistoryRange, compRead scope.Set) ([]string, error)
 	ListOutpostLogs(ctx context.Context, outpostName string, window HistoryRange, limit int) ([]LogLine, error)
 
+	// What a service reported on others (#3739): its current values, events and
+	// log lines that landed on the components and systems it observes, the
+	// ended relationships' too. serviceID is a resolved component id; compRead
+	// and sysRead are the reader's view of each tier. What lands on an owner
+	// the reader cannot view is counted in Hidden and never returned.
+	ReportedValues(ctx context.Context, serviceID string, limit int, compRead, sysRead scope.Set) (ReportedValues, error)
+	ReportedEvents(ctx context.Context, serviceID string, window HistoryRange, limit int, compRead, sysRead scope.Set) (ReportedEvents, error)
+	ReportedLogs(ctx context.Context, serviceID string, window HistoryRange, limit int, filter LogFilter, compRead scope.Set) (ReportedLogs, error)
+
 	// The outpost tier: the edge runtime's enrollment lifecycle and worklist. An outpost
 	// is fleet-wide (all-scope create/enroll/read, like a user). The claim,
 	// authenticate, heartbeat, and worklist paths are the outpost's own lane (gated by

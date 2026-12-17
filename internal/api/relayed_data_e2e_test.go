@@ -3,6 +3,8 @@ package api_test
 import (
 	"encoding/json"
 	"net/http"
+	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -113,4 +115,137 @@ func TestValuesNameTheServiceTheyCameThroughOverHTTP(t *testing.T) {
 	if got := r.read(t, both); got != (through{renamed, renamed, renamed}) {
 		t.Errorf("a reader of both sees %+v, want %+v on each", got, renamed)
 	}
+}
+
+// reportedWire is what the service's three reads return, as far as the test
+// needs: the owners named and the count of what is hidden.
+type reportedWire struct {
+	Values []struct {
+		Kind, Key, Owner string
+		OwnerID          string `json:"owner_id"`
+	} `json:"values"`
+	Events []struct{ Key, Owner string }     `json:"events"`
+	Logs   []struct{ Message, Owner string } `json:"logs"`
+	Total  int                               `json:"total"`
+	Hidden int                               `json:"hidden"`
+}
+
+// reported reads one of the service's three reads and returns the owners it
+// names ("kind key owner", sorted) and the hidden count. It fails on any raw
+// body that names an owner in hiddenNames.
+func (r *relayedRig) reported(t *testing.T, tok, read string, hiddenNames ...string) ([]string, int) {
+	t.Helper()
+	raw := r.c.do(tok, http.MethodGet, "/components/meetings-cloud/reported/"+read, nil, http.StatusOK)
+	for _, n := range hiddenNames {
+		if strings.Contains(string(raw), n) {
+			t.Errorf("%s names %q, which the reader may not view: %s", read, n, raw)
+		}
+	}
+	var w reportedWire
+	if err := json.Unmarshal(raw, &w); err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, v := range w.Values {
+		out = append(out, v.Kind+" "+v.Key+" "+v.Owner)
+	}
+	for _, e := range w.Events {
+		out = append(out, e.Key+" "+e.Owner)
+	}
+	for _, l := range w.Logs {
+		out = append(out, l.Message+" "+l.Owner)
+	}
+	sort.Strings(out)
+	return out, w.Hidden
+}
+
+// Each of the service's reads needs view on both ends (#3739): a reader of the
+// service alone gets counts and no name; a reader of an owner alone cannot
+// open the service; a reader of both sees that owner's rows and a count of the
+// rest. Past data still shows once the relationship has ended.
+func TestAServicesReportedReadsNeedViewOnBothEndsOverHTTP(t *testing.T) {
+	t.Parallel()
+	r := newRelayedRig(t)
+	sysID := entityID(t, r.c, r.owner, "/systems", "boardroom")
+	// A metric and a property on the boardroom, a system. The property lands
+	// through a batch, which stamps its series as the ingest does.
+	var rel string
+	conn, err := pgx.Connect(r.ctx, r.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(r.ctx)
+	if err := conn.QueryRow(r.ctx, `select id::text from observation_relationship where downstream_system_id = $1`, sysID).Scan(&rel); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: "boardroom-1", Writer: storage.PushWriter(), Fanned: &storage.FannedRows{
+		Writer: storage.FanoutWriter(r.service), Relationships: []string{rel},
+		Metrics:    []storage.MetricSampleWrite{{OwnerKind: "system", OwnerID: sysID, Key: "participant-count", Value: 7, Source: "meetings-cloud/http"}},
+		Properties: []storage.PropertySampleWrite{{OwnerKind: "system", OwnerID: sysID, Key: "call-state", Value: "active", Source: "meetings-cloud/http"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	same := func(who string, got, want []string) {
+		t.Helper()
+		if strings.Join(got, "|") != strings.Join(want, "|") {
+			t.Errorf("%s: %v, want %v", who, got, want)
+		}
+	}
+
+	allValues := []string{"metric participant-count boardroom", "metric participant-count codec-2", "property call-state boardroom"}
+	got, hidden := r.reported(t, r.owner, "values")
+	same("owner values", got, allValues)
+	if hidden != 0 {
+		t.Errorf("owner: hidden %d, want 0", hidden)
+	}
+	got, _ = r.reported(t, r.owner, "events")
+	same("owner events", got, []string{"call-started codec-2"})
+	got, _ = r.reported(t, r.owner, "logs")
+	same("owner logs", got, []string{"codec joined codec-2"})
+
+	// Can view the service, nothing it reported on.
+	svcOnly := userWithGrants(t, r.ctx, r.dsn, "service-only", []grant{{role: "viewer", scopeKind: "component", scopeID: r.service}})
+	for read, wantHidden := range map[string]int{"values": 3, "events": 1, "logs": 1} {
+		got, hidden := r.reported(t, svcOnly, read, "codec-2", "boardroom")
+		if len(got) != 0 || hidden != wantHidden {
+			t.Errorf("a reader of the service alone, %s: %v hidden %d, want no rows and %d hidden", read, got, hidden, wantHidden)
+		}
+	}
+
+	// Can view an owner, not the service: the service's page is a 404.
+	codecOnly := userWithGrants(t, r.ctx, r.dsn, "codec-only", []grant{{role: "viewer", scopeKind: "component", scopeID: r.codec}})
+	for _, read := range []string{"values", "events", "logs"} {
+		r.c.do(codecOnly, http.MethodGet, "/components/meetings-cloud/reported/"+read, nil, http.StatusNotFound)
+	}
+
+	// Both the service and one component.
+	withCodec := userWithGrants(t, r.ctx, r.dsn, "service-and-codec", []grant{
+		{role: "viewer", scopeKind: "component", scopeID: r.service}, {role: "viewer", scopeKind: "component", scopeID: r.codec}})
+	got, hidden = r.reported(t, withCodec, "values", "boardroom")
+	same("service and codec values", got, []string{"metric participant-count codec-2"})
+	if hidden != 2 {
+		t.Errorf("service and codec: hidden %d, want the boardroom's 2", hidden)
+	}
+	got, hidden = r.reported(t, withCodec, "events")
+	same("service and codec events", got, []string{"call-started codec-2"})
+	if hidden != 0 {
+		t.Errorf("service and codec events: hidden %d, want 0", hidden)
+	}
+
+	// The service and the system, not the component.
+	withSystem := userWithGrants(t, r.ctx, r.dsn, "service-and-system", []grant{
+		{role: "viewer", scopeKind: "component", scopeID: r.service}, {role: "viewer", scopeKind: "system", scopeID: sysID}})
+	got, hidden = r.reported(t, withSystem, "values", "codec-2")
+	same("service and system values", got, []string{"metric participant-count boardroom", "property call-state boardroom"})
+	if hidden != 1 {
+		t.Errorf("service and system: hidden %d, want the codec's 1", hidden)
+	}
+
+	// Values that landed before a relationship ended still show.
+	if _, err := conn.Exec(r.ctx, `update observation_relationship set ended_at = now() where upstream_component_id = $1`, r.service); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = r.reported(t, r.owner, "values")
+	same("values after the relationships ended", got, allValues)
+	got, _ = r.reported(t, r.owner, "logs")
+	same("logs after the relationships ended", got, []string{"codec joined codec-2"})
 }

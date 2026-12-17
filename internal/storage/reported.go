@@ -1,0 +1,351 @@
+package storage
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/jackc/pgx/v5"
+)
+
+// What a service reported on others (#3739): the values, events and log lines
+// it sent that landed on a component or a system it observes. Each read starts
+// from the service's observation relationships, the ended ones too, so data
+// that landed before a relationship ended still shows, then reads what those
+// owners hold that the service reported (observed_by_id). That keeps the read
+// on the owner's own indexes and adds none to the largest tables.
+//
+// A reader needs view on both ends: the service (the route's check) and the
+// owner. An owner the reader cannot view is left out of the rows and counted
+// in Hidden, never named.
+
+// reportedOwners are the components and systems a service has ever observed,
+// split by what the reader may view.
+type reportedOwners struct {
+	components, systems             []string // viewable
+	hiddenComponents, hiddenSystems []string // the rest
+}
+
+// reportedOwnersOf reads the owners the service's observation relationships
+// point to (ended ones too) and splits them by the reader's view.
+func reportedOwnersOf(ctx context.Context, q querier, serviceID string, comp, sys scope.Set) (reportedOwners, error) {
+	rows, err := q.Query(ctx, `select distinct downstream_component_id::text, downstream_system_id::text
+		from observation_relationship where upstream_component_id = $1::uuid`, serviceID)
+	if err != nil {
+		return reportedOwners{}, fmt.Errorf("storage: read what %s observes: %w", serviceID, err)
+	}
+	var comps, syss []string
+	for rows.Next() {
+		var c, s *string
+		if err := rows.Scan(&c, &s); err != nil {
+			rows.Close()
+			return reportedOwners{}, fmt.Errorf("storage: read what %s observes: %w", serviceID, err)
+		}
+		if c != nil {
+			comps = append(comps, *c)
+		}
+		if s != nil {
+			syss = append(syss, *s)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return reportedOwners{}, err
+	}
+	var out reportedOwners
+	for _, side := range []struct {
+		tbl         scopeTable
+		set         scope.Set
+		ids         []string
+		seen, other *[]string
+	}{{componentTable, comp, comps, &out.components, &out.hiddenComponents}, {systemTable, sys, syss, &out.systems, &out.hiddenSystems}} {
+		visible, err := inScopeIDs(ctx, q, side.tbl, side.ids, side.set)
+		if err != nil {
+			return reportedOwners{}, err
+		}
+		for _, id := range side.ids {
+			if visible[id] {
+				*side.seen = append(*side.seen, id)
+			} else {
+				*side.other = append(*side.other, id)
+			}
+		}
+	}
+	return out, nil
+}
+
+// ReportedValue is one current value a service reported on another owner.
+type ReportedValue struct {
+	Kind      string // "metric" or "property"
+	Key       string
+	Label     string
+	Unit      string
+	Instance  string
+	Value     json.RawMessage
+	TS        time.Time
+	OwnerKind string // "component" or "system"
+	OwnerID   string
+	Owner     string // its current name
+}
+
+// ReportedValues is the page of values a service reported, the number the
+// reader may view in all, and the number on owners the reader may not view.
+type ReportedValues struct {
+	Rows   []ReportedValue
+	Total  int
+	Hidden int
+}
+
+// ReportedValues lists the current value of every series the service reported
+// on the components and systems it observes, by owner name, key and instance,
+// the first limit of them. compRead and sysRead are the reader's view of each
+// tier.
+func (p *PG) ReportedValues(ctx context.Context, serviceID string, limit int, compRead, sysRead scope.Set) (ReportedValues, error) {
+	owners, err := reportedOwnersOf(ctx, p.pool, serviceID, compRead, sysRead)
+	if err != nil {
+		return ReportedValues{}, err
+	}
+	viewable := append(append([]string{}, owners.components...), owners.systems...)
+	hidden := append(append([]string{}, owners.hiddenComponents...), owners.hiddenSystems...)
+	var out ReportedValues
+	counts, err := p.pool.Query(ctx, `select
+		(select count(*) from metric_series s where s.observed_by_id = $1::uuid and s.provenance = 'observed' and s.owner_id = any($2::uuid[]))
+		+ (select count(*) from property_observed o where o.observer like $1::text || '/%' and o.provenance = 'observed' and o.owner_id = any($2::uuid[])),
+		(select count(*) from metric_series s where s.observed_by_id = $1::uuid and s.provenance = 'observed' and s.owner_id = any($3::uuid[]))
+		+ (select count(*) from property_observed o where o.observer like $1::text || '/%' and o.provenance = 'observed' and o.owner_id = any($3::uuid[]))`,
+		serviceID, viewable, hidden)
+	if err != nil {
+		return out, fmt.Errorf("storage: count what %s reported: %w", serviceID, err)
+	}
+	if counts.Next() {
+		if err := counts.Scan(&out.Total, &out.Hidden); err != nil {
+			counts.Close()
+			return out, fmt.Errorf("storage: count what %s reported: %w", serviceID, err)
+		}
+	}
+	counts.Close()
+	if err := counts.Err(); err != nil {
+		return out, err
+	}
+	if len(viewable) == 0 || limit <= 0 {
+		return out, nil
+	}
+	lane, err := p.metricLane(ctx, p.pool)
+	if err != nil {
+		return out, err
+	}
+	// The page of series is picked first, and only then is each one's newest
+	// sample read, so the read costs the page and not the number of series.
+	metrics, err := p.pool.Query(ctx, `
+		with picked as (
+			select s.id, s.owner_kind, s.owner_id, `+ownerNameSQL("s.owner_id")+` as owner, mt.name as key, coalesce(mt.label, '') as label,
+				coalesce(mt.unit, '') as unit, s.instance
+			from metric_series s
+			join metric_type mt on mt.id = s.metric_type_id
+			where s.observed_by_id = $1::uuid and s.provenance = 'observed' and s.owner_id = any($2::uuid[])
+			order by owner, mt.name, s.instance
+			limit $3)
+		select 'metric', p.owner_kind, p.owner_id::text, p.owner, p.key, p.label, p.unit, p.instance, n.ts, to_jsonb(n.value)
+		from picked p
+		cross join lateral (`+metricNewestSQL("p.id", lane)+`) n
+		order by p.owner, p.key, p.instance`, serviceID, viewable, limit)
+	if err != nil {
+		return out, fmt.Errorf("storage: read the metrics %s reported: %w", serviceID, err)
+	}
+	if out.Rows, err = collectReportedValues(metrics, out.Rows); err != nil {
+		return out, err
+	}
+	for _, arm := range []struct {
+		kind, col string
+		ids       []string
+	}{{"component", "component_id", owners.components}, {"system", "system_id", owners.systems}} {
+		if len(arm.ids) == 0 {
+			continue
+		}
+		// The series come from the stamp table, which holds one row each, and
+		// the newest value of each from the owner's own property index.
+		props, err := p.pool.Query(ctx, fmt.Sprintf(`
+			with picked as (
+				select o.%[2]s as owner_id, o.property_type_id, o.instance, `+ownerNameSQL("o."+arm.col)+` as owner, pt.name as key, coalesce(pt.label, '') as label
+				from property_observed o
+				join property_type pt on pt.id = o.property_type_id
+				where o.observer like $1::text || '/%%' and o.provenance = 'observed' and o.%[2]s = any($2::uuid[])
+				order by owner, pt.name, o.instance
+				limit $3)
+			select 'property', '%[1]s', p.owner_id::text, p.owner, p.key, p.label, '', p.instance, n.ts, n.value
+			from picked p
+			cross join lateral (select pr.ts, pr.value from property pr
+				where pr.%[2]s = p.owner_id and pr.property_type_id = p.property_type_id and pr.instance = p.instance
+				  and pr.provenance = 'observed' and pr.observed_by_id = $1::uuid
+				order by pr.ts desc, pr.id desc limit 1) n
+			order by p.owner, p.key, p.instance`, arm.kind, arm.col), serviceID, arm.ids, limit)
+		if err != nil {
+			return out, fmt.Errorf("storage: read the properties %s reported: %w", serviceID, err)
+		}
+		if out.Rows, err = collectReportedValues(props, out.Rows); err != nil {
+			return out, err
+		}
+	}
+	sort.SliceStable(out.Rows, func(i, j int) bool {
+		a, b := out.Rows[i], out.Rows[j]
+		if a.Owner != b.Owner {
+			return a.Owner < b.Owner
+		}
+		if a.Key != b.Key {
+			return a.Key < b.Key
+		}
+		return a.Instance < b.Instance
+	})
+	if len(out.Rows) > limit {
+		out.Rows = out.Rows[:limit]
+	}
+	return out, nil
+}
+
+// ownerNameSQL is the current name of the component or system the uuid
+// expression names.
+func ownerNameSQL(id string) string {
+	return `coalesce((select c.name from component c where c.id = ` + id + `), (select y.name from system y where y.id = ` + id + `), '')`
+}
+
+func collectReportedValues(rows pgx.Rows, into []ReportedValue) ([]ReportedValue, error) {
+	defer rows.Close()
+	for rows.Next() {
+		var v ReportedValue
+		var raw []byte
+		if err := rows.Scan(&v.Kind, &v.OwnerKind, &v.OwnerID, &v.Owner, &v.Key, &v.Label, &v.Unit, &v.Instance, &v.TS, &raw); err != nil {
+			return nil, fmt.Errorf("storage: scan a reported value: %w", err)
+		}
+		v.Value = copyRaw(raw)
+		into = append(into, v)
+	}
+	return into, rows.Err()
+}
+
+// ReportedEvent is one event a service reported on another owner.
+type ReportedEvent struct {
+	ID         int64
+	TS         time.Time
+	Key        string
+	Instance   string
+	Message    string
+	Attributes []byte
+	OwnerKind  string
+	OwnerID    string
+	Owner      string
+}
+
+// ReportedEvents is the events a service reported in a window, newest first,
+// the first limit of them, and how many more the reader may not view.
+type ReportedEvents struct {
+	Rows   []ReportedEvent
+	Hidden int
+}
+
+// ReportedEvents lists the events the service reported on the components and
+// systems it observes inside rng, newest first. It reads the service's own
+// events through event_observed_by_ts_idx and keeps those on an owner the
+// reader may view.
+func (p *PG) ReportedEvents(ctx context.Context, serviceID string, rng HistoryRange, limit int, compRead, sysRead scope.Set) (ReportedEvents, error) {
+	owners, err := reportedOwnersOf(ctx, p.pool, serviceID, compRead, sysRead)
+	if err != nil {
+		return ReportedEvents{}, err
+	}
+	var out ReportedEvents
+	if len(owners.hiddenComponents)+len(owners.hiddenSystems) > 0 {
+		cbound, cargs := rng.predicate("e.ts", serviceID)
+		cargs = append(cargs, owners.hiddenComponents, owners.hiddenSystems)
+		if err := p.pool.QueryRow(ctx, fmt.Sprintf(`select count(*) from event e where e.observed_by_id = $1::uuid and %s
+			and (e.component_id = any($%d::uuid[]) or e.system_id = any($%d::uuid[]))`, cbound, len(cargs)-1, len(cargs)), cargs...).Scan(&out.Hidden); err != nil {
+			return out, fmt.Errorf("storage: count the events %s reported: %w", serviceID, err)
+		}
+	}
+	if len(owners.components)+len(owners.systems) == 0 || limit <= 0 {
+		return out, nil
+	}
+	bound, args := rng.predicate("e.ts", serviceID, limit)
+	args = append(args, owners.components, owners.systems)
+	rows, err := p.pool.Query(ctx, fmt.Sprintf(`
+		select e.id, e.ts, et.name, e.instance, e.message, e.attributes, e.owner_kind, coalesce(e.component_id, e.system_id)::text,
+			`+ownerNameSQL("coalesce(e.component_id, e.system_id)")+`
+		from event e
+		join event_type et on et.id = e.event_type_id
+		where e.observed_by_id = $1::uuid and %s
+			and (e.component_id = any($%d::uuid[]) or e.system_id = any($%d::uuid[]))
+		order by e.ts desc, e.id desc
+		limit $2`, bound, len(args)-1, len(args)), args...)
+	if err != nil {
+		return out, fmt.Errorf("storage: read the events %s reported: %w", serviceID, err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var e ReportedEvent
+		if err := rows.Scan(&e.ID, &e.TS, &e.Key, &e.Instance, &e.Message, &e.Attributes, &e.OwnerKind, &e.OwnerID, &e.Owner); err != nil {
+			return out, fmt.Errorf("storage: scan a reported event: %w", err)
+		}
+		out.Rows = append(out.Rows, e)
+	}
+	return out, rows.Err()
+}
+
+// ReportedLogs is the log lines a service reported in a window, newest first,
+// each naming the component it landed on in Component, and how many more the
+// reader may not view.
+type ReportedLogs struct {
+	Rows   []LogLine
+	Hidden int
+}
+
+// ReportedLogs lists the log lines the service reported on the components it
+// observes inside rng, newest first. A system keeps no log of its own, so a
+// line about a system stays on the service and is not here.
+func (p *PG) ReportedLogs(ctx context.Context, serviceID string, rng HistoryRange, limit int, filter LogFilter, compRead scope.Set) (ReportedLogs, error) {
+	owners, err := reportedOwnersOf(ctx, p.pool, serviceID, compRead, scope.Set{})
+	if err != nil {
+		return ReportedLogs{}, err
+	}
+	var out ReportedLogs
+	bound, args := rng.predicate(logArrival, serviceID, limit)
+	cond, args, err := filter.where(args)
+	if err != nil {
+		return out, err
+	}
+	if len(owners.hiddenComponents) > 0 {
+		cbound, cargs := rng.predicate(logArrival, serviceID)
+		ccond, cargs, err := filter.where(cargs)
+		if err != nil {
+			return out, err
+		}
+		cargs = append(cargs, owners.hiddenComponents)
+		if err := p.pool.QueryRow(ctx, fmt.Sprintf(`select count(*) from log_line where observed_by_id = $1::uuid and component_id = any($%d::uuid[]) and %s%s`,
+			len(cargs), cbound, ccond), cargs...).Scan(&out.Hidden); err != nil {
+			return out, fmt.Errorf("storage: count the lines %s reported: %w", serviceID, err)
+		}
+	}
+	if len(owners.components) == 0 || limit <= 0 {
+		return out, nil
+	}
+	args = append(args, owners.components)
+	rows, err := p.pool.Query(ctx, fmt.Sprintf(`
+		select log_line.id, ts, `+ownerNameSQL("log_line.component_id")+`, log_line.component_id::text, instance, source,
+			coalesce(severity, ''), coalesce(facility, ''), message, attributes, labels, coalesce(correlation_id, ''), received_at, %s
+		from log_line
+		where log_line.observed_by_id = $1::uuid and log_line.component_id = any($%d::uuid[]) and %s%s
+		order by %s desc, log_line.id desc
+		limit $2`, logObservedCols, len(args), bound, cond, logArrival), args...)
+	if err != nil {
+		return out, fmt.Errorf("storage: read the lines %s reported: %w", serviceID, err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var l LogLine
+		if err := rows.Scan(&l.ID, &l.TS, &l.Component, &l.ComponentID, &l.Instance, &l.Source, &l.Severity, &l.Facility, &l.Message, &l.Attributes, &l.Labels, &l.CorrelationID, &l.ReceivedAt, &l.ObservedByID, &l.ObservedBy); err != nil {
+			return out, fmt.Errorf("storage: scan a reported log line: %w", err)
+		}
+		out.Rows = append(out.Rows, l)
+	}
+	return out, rows.Err()
+}
