@@ -107,7 +107,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   const componentById = createMemo(() => byId(components.data));
   const locationById = createMemo(() => byId(locations.data));
   const placeOf = (s: System) => (s.location_id ? locationById().get(s.location_id) : undefined);
-  // What tells two ends with one name apart: a system's place, and the system a
+  // What tells two ends with one name apart: a system's location, and the system a
   // component is in. A service that observes this page is named alone, since a
   // page has few of those and their names differ.
   const addressOf = (row: PanelRow) => {
