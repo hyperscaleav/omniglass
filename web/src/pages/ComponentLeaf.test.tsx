@@ -98,6 +98,7 @@ async function mount(path = `/web/components/${uuidFor("cf-c-bar")}`, membership
       ],
     },
     "/components/{name}/reachability": seed?.reach ?? reach,
+    "/components/{name}/alarms/{id}:timeline": { entries: [] },
     "/components/{name}/alarms": {
       ...(seed?.alarmsHealth ? { health: seed.alarmsHealth } : {}),
       alarms: alarms ?? [
@@ -383,10 +384,10 @@ describe("the leaf's dispatch facts (#786)", () => {
     await mount();
     const card = screen.getByTestId("alarms-box");
     expect(within(card).getByText("No route to host")).toBeTruthy();
-    expect(within(card).getByText(/unacknowledged/)).toBeTruthy();
+    expect(within(card).getByText("High")).toBeTruthy();
+    expect(within(card).getByRole("button", { name: "Acknowledge No route to host" })).toBeTruthy();
+    expect(within(card).queryByRole("img", { name: /^Acknowledged/ })).toBeNull();
     expect(within(card).queryByText("Cleared last week")).toBeNull();
-    // Each alarm row opens its timeline in place (#950).
-    expect(within(card).getAllByRole("button", { name: /^Timeline of / }).length).toBeGreaterThan(0);
   });
 
   // The strip's tone follows the catalog's outage flag (#917), not a level name:
@@ -703,41 +704,34 @@ describe("acknowledging from the Alarms box (#872)", () => {
     acked.length = 0;
     await mount(undefined, undefined, bar, ackOnly);
     const box = screen.getByTestId("alarms-box");
-    fireEvent.click(within(box).getByRole("button", { name: "Acknowledge" }));
+    fireEvent.click(within(box).getByRole("button", { name: "Acknowledge No route to host" }));
     await waitFor(() => expect(acked).toEqual([`${uuidFor("cf-c-bar")}:al-1`]));
   });
 
-  // A zero-basis message never wraps onto its own line, so a long word
-  // overflowed into the "by rule" label beside it. It needs a real basis.
-  it("gives an alarm's message a flex basis so it wraps instead of overflowing its neighbours", async () => {
+  // A row is one line (#3671): a long message is cut, and the panel has it all.
+  it("cuts a long message to its line, and says it in full in the side panel", async () => {
     await mount(undefined, undefined, bar, ackOnly);
-    const msg = screen.getByTestId("alarms-box").querySelector("[data-testid=alarm-message]") as HTMLElement;
-    expect(msg.className).toContain("basis-48");
-    expect(msg.className).toContain("break-words");
+    const msg = within(screen.getByTestId("alarms-box")).getByTestId("alarm-message");
+    expect(msg.className).toContain("truncate");
+    fireEvent.click(msg);
+    expect((await screen.findByTestId("alarm-full-message")).className).toContain("break-words");
   });
 
-  // #2115: Acknowledge, Snooze and the timeline toggle are one group on one
-  // center line, not three flex items on a baseline row. It wraps inside itself
-  // only where the row is narrower than the group (#2568).
-  it("renders Acknowledge, Snooze and the timeline toggle in one center-aligned group", async () => {
+  // Acknowledge and Snooze each keep a place of their own, so the buttons line up
+  // down the rows whichever of them an alarm still offers.
+  it("gives Acknowledge and Snooze a fixed place each, with nothing else on the row to press", async () => {
     const withSnooze: Me = { ...ackOnly, permissions: [...ackOnly.permissions, "alarm:snooze"] };
     await mount(undefined, undefined, bar, withSnooze);
-    const groups = screen.getByTestId("alarms-box").querySelectorAll("[data-alarm-actions]");
-    expect(groups).toHaveLength(1);
-    const group = groups[0] as HTMLElement;
-    expect(group.className).toContain("items-center");
-    expect(group.className).toContain("max-w-full");
-    expect(within(group).getByRole("button", { name: "Acknowledge" })).toBeTruthy();
-    expect(within(group).getByRole("button", { name: /^Snooze/ })).toBeTruthy();
-    expect(within(group).getByRole("button", { name: /^Timeline of/ })).toBeTruthy();
-    // Nothing of the three sits outside the group on the row.
-    expect(screen.getByTestId("alarms-box").querySelectorAll("button.btn-xs")).toHaveLength(group.querySelectorAll("button.btn-xs").length);
+    const box = screen.getByTestId("alarms-box");
+    const controls = within(box).getByTestId("alarm-controls");
+    expect([...controls.querySelectorAll("[data-slot]")].map((e) => within(e as HTMLElement).getByRole("button").getAttribute("aria-label"))).toEqual(["Acknowledge No route to host", "Snooze No route to host"]);
+    expect(within(box).getAllByRole("button")).toHaveLength(3); // the message opens the panel
   });
 
   it("offers nothing to a caller without the acknowledge permission", async () => {
     const readOnly: Me = { ...ackOnly, permissions: ["component:read", "system:read", "location:read"] };
     await mount(undefined, undefined, bar, readOnly);
-    expect(within(screen.getByTestId("alarms-box")).queryByRole("button", { name: "Acknowledge" })).toBeNull();
+    expect(within(screen.getByTestId("alarms-box")).queryByRole("button", { name: /^Acknowledge/ })).toBeNull();
   });
 });
 

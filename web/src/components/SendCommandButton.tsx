@@ -24,17 +24,19 @@ export function useSendCommand(componentId: () => string) {
   return { available: () => b.canIssue() && b.bound().length > 0, bound: b.bound };
 }
 
-export default function SendCommandButton(props: { componentId: string; name?: string; bound: string[] }): JSX.Element {
+export default function SendCommandButton(props: { componentId: string; name?: string; bound: string[]; words?: boolean }): JSX.Element {
   const name = () => props.name ?? props.componentId;
   return (
     <Button
-      square
+      square={!props.words}
       size="xs"
       icon={Zap}
       label="Send command"
       title={`Send a command to ${name()}: the same form as its Activity tab`}
       onClick={() => setRequest({ componentId: props.componentId, name: name(), types: props.bound })}
-    />
+    >
+      Send command
+    </Button>
   );
 }
 

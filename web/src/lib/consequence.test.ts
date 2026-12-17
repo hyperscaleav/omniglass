@@ -1,71 +1,41 @@
 import { describe, it, expect } from "vitest";
-import { groupByRoot, healthRoot, rootWords, type QueueAlarm } from "./consequence";
+import { groupByCause, healthRoot } from "./consequence";
 import { uuidFor } from "./testids";
 
-// The storm's console words (#3102, ADR-2895): a consequence names its root,
-// the queue groups consequences under their root, and an owner pulled down
-// only by consequences reads impacted by the root.
+// One alarm causing others (#3102, #3671): a list folds what an alarm caused
+// under it, and an owner pulled down only by such alarms reads impacted by the
+// cause.
 
-const al = (id: string, over: Partial<QueueAlarm> = {}): QueueAlarm => ({
-  id,
-  component: `c-${id}`,
-  component_id: `cid-${id}`,
-  severity: "high",
-  message: `m-${id}`,
-  raised_at: "2026-12-03T14:02:00Z",
-  consequential: false,
-  ...over,
-});
-const root = (id: string) => ({ id, component: `c-${id}`, component_id: `cid-${id}`, message: `m-${id}`, raised_at: "2026-12-03T14:02:00Z" });
+const al = (id: string, cause?: string) => ({ id, consequential: cause !== undefined, root: cause ? { id: cause } : null });
+const shape = (g: ReturnType<typeof groupByCause<ReturnType<typeof al>>>) => g.map((x) => [x.alarm.id, x.caused.map((c) => c.id)]);
 
-describe("groupByRoot", () => {
-  it("puts each consequence under its root, every root first, in the queue's order", () => {
-    const g = groupByRoot([
-      al("kid-1", { consequential: true, root_alarm: root("sw") }),
-      al("own"),
-      al("sw"),
-      al("kid-2", { consequential: true, root_alarm: root("sw") }),
-    ]);
-    expect(g.map((x) => [x.root?.id ?? x.header?.id, x.children.map((c) => c.id)])).toEqual([
-      ["own", []],
-      ["sw", ["kid-1", "kid-2"]],
-    ]);
+describe("groupByCause", () => {
+  it("puts each alarm under the one that caused it, in the list's order", () => {
+    expect(shape(groupByCause([al("codec", "port"), al("fan"), al("port"), al("display", "port")]))).toEqual([["fan", []], ["port", ["codec", "display"]]]);
   });
 
-  it("gives consequences whose root is not on the page a header naming it, after the roots", () => {
-    const g = groupByRoot([al("kid-1", { consequential: true, root_alarm: root("sw") }), al("own")]);
-    expect(g[0].root?.id).toBe("own");
-    expect(g[1].root).toBeNull();
-    expect(g[1].header?.component).toBe("c-sw");
-    expect(g[1].children.map((c) => c.id)).toEqual(["kid-1"]);
+  it("keeps an alarm whose cause is not in the list where it was, as its own", () => {
+    expect(shape(groupByCause([al("codec", "port"), al("fan"), al("mic", "")]))).toEqual([["codec", []], ["fan", []], ["mic", []]]);
   });
 
-  it("groups consequences whose root the reader cannot open under one unnamed header", () => {
-    const g = groupByRoot([al("a", { consequential: true }), al("b", { consequential: true })]);
-    expect(g).toHaveLength(1);
-    expect(g[0].header).toBeNull();
-    expect(g[0].children.map((c) => c.id)).toEqual(["a", "b"]);
+  it("puts those after the rest when asked", () => {
+    expect(shape(groupByCause([al("codec", "port"), al("fan"), al("belt", "fan")], "last"))).toEqual([["fan", ["belt"]], ["codec", []]]);
+  });
+
+  it("gathers a chain under its first cause", () => {
+    expect(shape(groupByCause([al("c", "b"), al("a"), al("b", "a")]))).toEqual([["a", ["c", "b"]]]);
+  });
+
+  it.each([
+    ["two that name each other", [al("a", "b"), al("b", "a")]],
+    ["one that names itself", [al("a", "a")]],
+    ["a loop with one hanging off it", [al("x", "a"), al("a", "b"), al("b", "a")]],
+  ])("never loses an alarm: %s", (_, list) => {
+    const g = groupByCause(list);
+    expect(g.flatMap((x) => [x.alarm.id, ...x.caused.map((c) => c.id)]).sort()).toEqual(list.map((a) => a.id).sort());
   });
 });
 
-describe("rootWords", () => {
-  it("names the root and since when, or says upstream when it cannot", () => {
-    expect(rootWords(root("sw"), (t) => t.slice(11, 16))).toBe("upstream c-sw: m-sw since 14:02");
-    expect(rootWords({ ...root("sw"), message: "" }, (t) => t.slice(11, 16))).toBe("upstream c-sw down since 14:02");
-    expect(rootWords(undefined, (t) => t)).toBe("upstream outage");
-  });
-});
-
-describe("a system's own alarm as the root (#3209)", () => {
-  it("reads as what it says, with no component to name", () => {
-    const root = { id: "r", component: "", component_id: "", message: "routing mismatch", raised_at: "2026-12-01T10:00:00Z" };
-    expect(rootWords(root, () => "10:00")).toBe("routing mismatch since 10:00");
-    expect(rootWords({ ...root, raised_at: undefined }, () => "10:00")).toBe("routing mismatch");
-  });
-});
-
-// The report names the root of a system's health (#3645). It is the server's
-// answer; the console only finds what to link it to.
 describe("healthRoot", () => {
   const sys = (over: object) => ({ owner_kind: "system", owner: "s1", health: "outage", reason: "alarm on slot display: A slot has fewer working members than it needs", ...over }) as never;
   const sw = { id: "r", component: "switch-1", component_id: uuidFor("switch-1"), message: "" };

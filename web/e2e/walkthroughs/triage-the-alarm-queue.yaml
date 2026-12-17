@@ -1,12 +1,12 @@
 # Triage the alarm queue (#2333): an operator opens the fleet's alarm queue,
 # narrows it to the worst severities, acknowledges one alarm, snoozes another
-# and hands a third to omnibot, all from the rows. The scene is a display of its
+# and opens a third to hand it to omnibot. The scene is a display of its
 # own (the probe replays every walkthrough on one stack, so the alarms carry
 # messages no other walkthrough's do, and each step names its row by them). The
 # lab's server plays a recording (internal/lab/omnibot/training.yaml) for the
 # omnibot step, so the run goes the same way every time.
 title: Triage the alarm queue
-description: Filter the fleet's alarm queue to the worst severities, acknowledge one alarm, snooze another and hand a third to omnibot, from the rows.
+description: Filter the fleet's alarm queue to the worst severities, acknowledge one alarm, snooze another, and open a third to hand it to omnibot.
 setup:
   - post: /components
     body: { name: queue-demo-display, label: Queue demo display, product: boreal-edge-55, location: hq-tower-12-01 }
@@ -20,20 +20,22 @@ steps:
   - goto: /alarms?state=active&severity=disaster,high
     caption: The alarm queue is every active alarm you can read, worst first. The address carries the filter, so a link to it shows the same queue.
   - wait: { text: Queue demo panel dark }
-    caption: Severity, component, system, location and since when, one row each. The filter chip is the worst two levels.
-  - click: 'tr:has-text("Queue demo panel dark") >> button:has-text("Acknowledge")'
+    caption: How bad, what is wrong, what it is on and since when, one line each. The filter chip is the worst two levels.
+  - click: { role: button, name: Acknowledge Queue demo panel dark, exact: true }
     caption: Acknowledge records that you have seen it. It does not fix it, and the alarm stays raised.
-  - wait: { selector: 'tr:has-text("Queue demo panel dark") >> text=acked' }
-    caption: The row reads acked at once, without a reload.
+  - wait: { selector: '[data-alarm]:has-text("Queue demo panel dark") >> [data-testid=alarm-controls] >> [data-testid=alarm-acknowledged]' }
+    caption: The button turns into a green check at once, without a reload. Point at it to read who and when.
   - click: { role: button, name: Snooze Queue demo fan failing, exact: true }
     caption: Snooze silences another alarm's notifications for a while, for everyone.
   - click: { role: button, name: 1 hour }
     caption: An hour.
-  - wait: { selector: 'tr:has-text("Queue demo fan failing") >> text=snoozed until' }
+  - wait: { selector: '[data-alarm]:has-text("Queue demo fan failing") >> text=snoozed >> visible=true' }
     caption: The row wears its snooze. The alarm is still raised.
     poster: true
+  - click: { role: button, name: Queue demo input lost, exact: true }
+    caption: Click the third to open it beside the list, with its full text, its history and everything you can do about it.
   - click: { role: button, name: Troubleshoot Queue demo input lost with omnibot, exact: true }
-    caption: Hand the third to omnibot. It is given the alarm by its component and when it was raised, never what the screen shows.
+    caption: Hand it to omnibot. It is given the alarm by its component and when it was raised, never what the screen shows.
   - wait: { selector: '[data-testid=omnibot-thinking]', timeout: 30000 }
     caption: Omnibot runs the triage skill. Its reasoning and its calls fold into one line, so the answer is what you read.
   - click: '[data-testid=omnibot-thinking] > summary'

@@ -1,0 +1,133 @@
+import { Show, createMemo } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { componentAlarmsLive, isSystemAlarm, slotWords, systemAlarmsLive, type Alarm } from "../lib/alarms";
+import { withBase } from "../lib/base";
+import { CLOCK_TICK_MS, createClock } from "../lib/clock";
+import { drawerHref } from "../lib/drawer_address";
+import { fmtTime } from "../lib/format";
+import { useRead } from "../lib/read";
+import { useSeverity } from "../lib/severity";
+import AlarmActions from "./AlarmActions";
+import AlarmDuration from "./AlarmDuration";
+import AlarmInstance from "./AlarmInstance";
+import AlarmTimeline from "./AlarmTimeline";
+import KVStacked from "./KVStacked";
+import SeverityBadge from "./SeverityBadge";
+import { SnoozedBadge } from "./SnoozeButton";
+import Time from "./Time";
+
+// AlarmDetail (#3671) is an alarm in the side panel, the same from the Alarms
+// page and from the Alarms box on a system's or a component's page: what it says
+// in full, every action, what it is on, the rule that raised it, what caused it
+// and its timeline. A row says one line of this.
+//
+// It opens on what the row knew, reads the alarm's own record, and reads it
+// again when the alarm's component or system changes, so one that clears says so
+// here while it is open, and a row from a system's health report gains its rule.
+
+// alarmTitle is the panel's title: what the alarm says, in full.
+export const alarmTitle = (a: Alarm): JSX.Element => (
+  <span data-testid="alarm-full-message" class="block whitespace-normal break-words">{a.message}<AlarmInstance instance={a.instance} /></span>
+);
+
+// ruleHrefOf is where the rule that raised an alarm opens: its catalog's
+// page, by the rule's uuid when the alarm carries it, else its name (#3329).
+const ruleHrefOf = (a: Alarm, name: string) =>
+  drawerHref(a.raised_by_rule_kind === "system_event_rule" ? "system_event_rule" : "event_rule", a.raised_by_rule_id || name);
+
+// A cleared alarm has nothing left to acknowledge; a snooze still applies, since
+// it is stored on the owner and dedup key and quiets a flapping one.
+const OPEN_ACTIONS = { ack: true, snooze: true, troubleshoot: true, command: true };
+const CLEARED_ACTIONS = { snooze: true, troubleshoot: true };
+
+const Name = (p: { href?: string; children: JSX.Element }) => (
+  <Show when={p.href} fallback={<span class="font-data text-xs">{p.children}</span>}>
+    {(href) => <a href={withBase(href())} class="link font-data text-xs">{p.children}</a>}
+  </Show>
+);
+
+export default function AlarmDetail(props: {
+  alarm: Alarm;
+  // Its slot in the system whose page it was opened from ("Main Display, below
+  // its quorum").
+  where?: string;
+  surface: string;
+}): JSX.Element {
+  const scale = useSeverity();
+  const now = createClock(CLOCK_TICK_MS);
+  const sys = () => isSystemAlarm(props.alarm);
+  // A failed read leaves what the row knew.
+  const onComponent = useRead(componentAlarmsLive, () => !sys() && !!props.alarm.component_id && ([props.alarm.component_id] as const), { retry: false });
+  const onSystem = useRead(systemAlarmsLive, () => sys() && !!props.alarm.system_id && ([props.alarm.system_id] as const), { retry: false });
+  // The record over the row: the record has no place or systems on it, so what
+  // it leaves out is kept. Once read it is kept too, for an old alarm that clears
+  // and leaves the list.
+  const record = createMemo<Alarm | undefined>((prev) => (sys() ? onSystem.data : onComponent.data)?.find((x) => x.id === props.alarm.id) ?? prev);
+  const a = createMemo<Alarm>(() => ({ ...props.alarm, ...record() }));
+  const root = () => a().root_alarm;
+
+  return (
+    <div data-testid="alarm-detail" class="flex flex-col gap-4">
+      <div class="flex">
+        <AlarmActions componentId={a().component_id} systemId={sys() ? a().system_id : undefined} alarm={a()} surface={props.surface} wrap="start" words show={a().cleared_at ? CLEARED_ACTIONS : OPEN_ACTIONS} />
+      </div>
+      <div class="grid grid-cols-2 gap-3 text-sm">
+        <KVStacked
+          label="Severity"
+          value={
+            <span class="flex flex-wrap items-center gap-2">
+              <SeverityBadge name={a().severity} />
+              <Show when={scale().effect(a().severity) === "none"}><span class="text-[11px] text-faint" data-testid="alarm-no-effect">does not affect health</span></Show>
+            </span>
+          }
+        />
+        <KVStacked label="Raised" value={<span class="text-xs"><Time iso={a().raised_at} now={now()} /></span>} />
+        <Show when={a().cleared_at}>{(at) => <KVStacked label="Cleared" value={<span class="tnum text-xs">{fmtTime(at())}</span>} />}</Show>
+        <Show when={a().cleared_at}><KVStacked label="Lasted" value={<AlarmDuration alarm={a()} class="text-xs" />} /></Show>
+        <Show
+          when={sys()}
+          fallback={<div class="col-span-2"><KVStacked label="Component" value={<Name href={a().component_id ? `/components/${a().component_id}` : undefined}>{a().component}</Name>} /></div>}
+        >
+          <div class="col-span-2"><KVStacked label="System" value={<Name href={a().system_id ? `/systems/${a().system_id}` : undefined}>{a().system}</Name>} /></div>
+          <Show when={(a().slots ?? []).length > 0}><KVStacked label="Slots" value={<span class="font-data text-xs">{slotWords(a().slots)}</span>} /></Show>
+        </Show>
+        <Show when={props.where}>{(w) => <KVStacked label="Slot" value={<span class="text-xs">{w()}</span>} />}</Show>
+        <Show when={!sys() && (a().systems ?? []).length > 0}>
+          <KVStacked label={a().systems!.length === 1 ? "System" : "Systems"} value={<span class="flex flex-wrap gap-x-2">{a().systems!.map((name, i) => <Name href={a().system_ids?.[i] ? `/systems/${a().system_ids![i]}` : undefined}>{name}</Name>)}</span>} />
+        </Show>
+        <Show when={a().location_path}>
+          {(path) => <KVStacked label="Location" value={<Name href={a().location_id ? `/locations/${a().location_id}` : undefined}>{path()}</Name>} />}
+        </Show>
+        <Show when={a().raised_by_rule}>
+          {(rule) => <KVStacked label={a().raised_by_rule_kind === "system_event_rule" ? "Raised by system rule" : "Raised by rule"} value={<Name href={ruleHrefOf(a(), rule())}>{rule()}</Name>} />}
+        </Show>
+        <Show when={a().acknowledged}>
+          <KVStacked label="Acknowledged" value={<span class="text-xs">{[a().acknowledged_by && `by ${a().acknowledged_by}`, a().acknowledged_at && fmtTime(a().acknowledged_at!)].filter(Boolean).join(", ") || "yes"}</span>} />
+        </Show>
+        <Show when={a().snoozed_until}><KVStacked label="Snoozed" value={<SnoozedBadge alarm={a()} />} /></Show>
+        {/* What caused it, as far as the reader may see. */}
+        <Show when={a().consequential}>
+          <KVStacked label="Caused by" value={
+            <span data-testid="alarm-root" class="text-xs">
+              <Show when={root()} fallback="an upstream outage">
+                {(r) => (
+                  <>
+                    {r().message || "the system's alarm"}
+                    <Show when={r().component_id}>{" on "}<Name href={`/components/${r().component_id}`}>{r().component}</Name></Show>
+                  </>
+                )}
+              </Show>
+            </span>
+          } />
+        </Show>
+        <Show when={a().promoted_at ? root() : undefined}>
+          {(r) => <KVStacked label="Was caused by" value={<span class="text-xs">{r().component || r().message}, still failing after it cleared</span>} />}
+        </Show>
+      </div>
+      {/* The history route is a component's; a system's alarm has none yet. */}
+      <Show when={!sys() && a().component_id}>
+        <KVStacked label="Timeline" value={<AlarmTimeline component={a().component_id} alarmId={a().id} label={`Timeline of ${a().message}`} />} />
+      </Show>
+    </div>
+  );
+}

@@ -828,7 +828,7 @@ its decoders' "no signal", though their polls are not held (a `signal` edge hold
 - **Alarm reads carry it.** Every alarm read (a component's, a system's, the fleet queue, the API, the
   CLI) carries `consequential` and `root_alarm` (its id, component, message and times). A reader who
   cannot open the root's component sees `consequential` and no root, never the component that caused it.
-  The console groups consequences under their root
+  The console folds what an alarm caused under it
   ([one outage, not a storm](/user-guide/daily-work/alarms/#one-outage-not-a-storm);
   [health carries its cause](/concepts/health-and-alarms/health/#health-carries-its-cause)).
 

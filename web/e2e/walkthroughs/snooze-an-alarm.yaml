@@ -17,14 +17,14 @@ steps:
     caption: Snooze silences the alarm for a while. Unlike acknowledging, it says nothing about who has looked.
   - click: { role: button, name: 1 hour }
     caption: An hour. Every notification about this alarm, on any channel, is held back until then.
-  - wait: { selector: '[data-testid="alarms-box"] >> text=snoozed until' }
+  - wait: { selector: '[data-testid="alarms-box"] >> text=snoozed >> visible=true' }
     caption: The alarm wears its snooze. It is still raised and still unacknowledged; only its notifications are quiet.
     poster: true
-  - click: { role: button, name: Timeline of Touch controller resetting }
-    caption: Its timeline records who snoozed it and when, and would show each message it held back.
+  - click: { role: button, name: Touch controller resetting, exact: true }
+    caption: Click the alarm to open it. Its timeline records who snoozed it and when, and would show each message it held back.
   - wait: { selector: 'role=list[name="Timeline of Touch controller resetting"] >> text="snoozed"' }
     caption: The snooze is an audit line, beside the raise.
-  - click: { role: button, name: Unsnooze Touch controller resetting, exact: true }
+  - click: 'aside.fixed >> role=button[name="Unsnooze Touch controller resetting"]'
     caption: End it early. If the alarm is still raised, the people its rules reach are told again.
-  - wait: { role: button, name: Snooze Touch controller resetting, exact: true }
+  - wait: { selector: 'aside.fixed >> role=button[name="Snooze Touch controller resetting"]' }
     caption: Unsnoozed, and the timeline records that too.

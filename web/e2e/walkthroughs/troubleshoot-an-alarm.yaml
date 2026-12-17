@@ -1,11 +1,11 @@
-# Troubleshoot an alarm (#2164): one click from an alarm row hands omnibot that
+# Troubleshoot an alarm (#2164): one click in an alarm's side panel hands omnibot that
 # alarm, by its component and when it was raised, and runs the triage-alarm
 # skill the server ships. The lab's server plays a recording
 # (internal/lab/omnibot/training.yaml) that answers a triage run with a triage of
 # the Hubble meeting room's video bar (hq-mr86-1-video-bar-1), so the alarm is
 # raised there, off camera, and every run goes the same way.
 title: Troubleshoot an alarm
-description: Hand an alarm to omnibot from its row and read where it says the fault is.
+description: Open an alarm, hand it to omnibot, and read where it says the fault is.
 setup:
   - post: '/components/hq-mr86-1-video-bar-1/alarms'
     body: { severity: high, message: Video feed lost, dedup_key: walkthrough-troubleshoot }
@@ -19,7 +19,9 @@ steps:
   - click: { role: treeitem, name: Hubble }
     caption: The Hubble room holds one system. Its panel says why it reads as it does.
   - wait: { text: Video feed lost }
-    caption: The video bar has a High alarm. Its row offers omnibot, for a person who may ask it.
+    caption: The video bar has a High alarm.
+  - click: { role: button, name: Video feed lost, exact: true }
+    caption: Click it to open it. Everything you can do about an alarm is here, and omnibot is offered to a person who may ask it.
   - click: { role: button, name: Troubleshoot Video feed lost with omnibot }
     caption: Troubleshoot hands omnibot this alarm by its component and when it was raised, never what the screen shows.
   - wait: { selector: '[data-testid=omnibot-thinking]', timeout: 30000 }

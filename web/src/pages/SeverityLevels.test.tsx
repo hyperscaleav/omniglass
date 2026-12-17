@@ -3,7 +3,7 @@ import { render, fireEvent, screen, waitFor, within } from "../testing/render";
 import SeverityLevels from "./SeverityLevels";
 import { type Me } from "../lib/auth";
 import { MAJOR_LEVEL, SEEDED_LEVELS } from "../lib/testseverity";
-import { componentAlarmsQuery } from "../lib/alarms";
+import { componentAlarmsReadQuery } from "../lib/alarms";
 import { locationHealthQuery, systemHealthQuery, systemHealthsQuery } from "../lib/health";
 import { reply, serve, type Req, type Server, type Table } from "../testing/server";
 import type { JSX } from "@solidjs/web";
@@ -202,7 +202,7 @@ describe("Severity levels page", () => {
     // Each of these is on screen somewhere in the app; here one probe holds
     // them open. A save must make every one of them read again.
     const Probe = () => {
-      useRead(componentAlarmsQuery, () => ["display-1"] as const);
+      useRead(componentAlarmsReadQuery, () => ["display-1"] as const);
       useRead(systemHealthQuery, () => ["huddle-1"] as const);
       useRead(locationHealthQuery, () => ["hq"] as const);
       useRead(systemHealthsQuery);

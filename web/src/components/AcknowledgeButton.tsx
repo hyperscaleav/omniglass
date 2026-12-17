@@ -2,7 +2,7 @@ import { Show, createSignal } from "solid-js";
 import Button from "./Button";
 import ActionFailure from "./ActionFailure";
 import { Eye } from "./icons";
-import { ALARM_TIMELINE_PREFIX, FLEET_ALARMS_PREFIX, acknowledgeAlarm, componentAlarmsKeys, type AlarmOwner } from "../lib/alarms";
+import { ALARM_TIMELINE_PREFIX, FLEET_ALARMS_PREFIX, SYSTEM_ALARMS_PREFIX, acknowledgeAlarm, componentAlarmsKeys, type AlarmOwner } from "../lib/alarms";
 import { fleetViewQuery } from "../lib/fleet";
 import { SYSTEM_HEALTH_PREFIX } from "../lib/health";
 import { can, useMe } from "../lib/auth";
@@ -14,8 +14,9 @@ import { revalidated } from "../lib/read";
 // component's update (ADR-0109): it records that the reader looked, writes
 // none of the component's data, and recomputes no health. It renders nothing
 // for an alarm already acknowledged or a caller who may not. A system's alarm
-// (#3200) passes its owner, and the write goes to the system's route.
-export default function AcknowledgeButton(props: { componentId: string; owner?: AlarmOwner; alarm: { id: string; message?: string; acknowledged?: boolean }; allowed?: boolean }) {
+// (#3200) passes its owner, and the write goes to the system's route. `compact`
+// draws the eye alone, named for the alarm it acts on.
+export default function AcknowledgeButton(props: { componentId: string; owner?: AlarmOwner; alarm: { id: string; message?: string; acknowledged?: boolean }; allowed?: boolean; compact?: boolean }) {
   const me = useMe();
   const [busy, setBusy] = createSignal(false);
   const [err, setErr] = createSignal<string | null>(null);
@@ -33,6 +34,8 @@ export default function AcknowledgeButton(props: { componentId: string; owner?: 
         // The system page's Alarms box reads the acknowledgement from the health
         // report (#990); keyed by system, so the prefix refreshes whichever is open.
         SYSTEM_HEALTH_PREFIX,
+        // The side panel of a system's own alarm reads the system's list.
+        SYSTEM_ALARMS_PREFIX,
       ]);
     } catch (e) {
       setErr(describeError(e));
@@ -42,7 +45,10 @@ export default function AcknowledgeButton(props: { componentId: string; owner?: 
   };
   return (
     <Show when={!props.alarm.acknowledged && (props.allowed ?? can(me.data, "alarm", "acknowledge"))}>
-      <Button size="xs" intent="quiet" icon={Eye} loading={busy()} title="Record that you have seen this alarm" onClick={() => void ack()}>Acknowledge</Button>
+      <Button size="xs" intent="quiet" icon={Eye} loading={busy()} square={props.compact}
+        label={props.compact && props.alarm.message ? `Acknowledge ${props.alarm.message}` : undefined}
+        title={props.compact ? "Acknowledge: record that you have seen this alarm" : "Record that you have seen this alarm"}
+        onClick={() => void ack()}>Acknowledge</Button>
       <Show when={err()}>{(e) => <ActionFailure what="acknowledge" detail={e()} onRetry={() => void ack()} />}</Show>
     </Show>
   );

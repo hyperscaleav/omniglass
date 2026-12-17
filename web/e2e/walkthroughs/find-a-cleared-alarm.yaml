@@ -22,11 +22,11 @@ steps:
     caption: The component's own panel says how long it was raised.
   - goto: /alarms?state=cleared
     caption: The alarm page's Cleared filter is the fleet's history. The address carries the filter, so a link to it shows the same list.
-  - wait: { selector: 'tr:has-text("History demo input lost") >> [data-testid=alarm-duration]' }
-    caption: Raised, when it cleared and how long it lasted, one row each. Sort by Duration to find the long ones.
+  - wait: { selector: '[data-alarm]:has-text("History demo input lost") >> [data-testid=alarm-duration]' }
+    caption: When it cleared and how long it lasted, one line each. Sort by Lasted to find the long ones.
     poster: true
     hold: 2500
-  - click: 'tr:has-text("History demo input lost") >> td >> nth=0'
-    caption: Open the row for the same drawer the queue uses, with the alarm's history.
-  - wait: { text: Lasted }
+  - click: { role: button, name: History demo input lost, exact: true }
+    caption: Click it to open it beside the list, with its history.
+  - wait: { selector: 'role=list[name="Timeline of History demo input lost"]' }
     caption: Its raise and its clear, with the time between them as Lasted.
