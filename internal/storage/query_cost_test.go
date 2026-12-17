@@ -649,7 +649,9 @@ func TestQueryCostOfThePageOfApprovals(t *testing.T) {
 		for sql, c := range run.Costs {
 			if strings.Contains(sql, "from approval_item a where") && strings.Contains(sql, " limit $") && !strings.Contains(sql, "vis_comp") {
 				most, found = max(most, c.Pages/max(c.Calls, 1)), found+1
-				if strings.Contains(c.Plan, "Seq Scan on public.relationship_proposal") {
+				// Postgres scans a small table on purpose, so the index is asked
+				// for only once the queue is big enough that a scan would show.
+				if run.Items >= 1000 && strings.Contains(c.Plan, "Seq Scan on public.relationship_proposal") {
 					t.Errorf("the page of %d items scanned the table:\n%s", run.Items, c.Plan)
 				}
 			}
@@ -661,7 +663,11 @@ func TestQueryCostOfThePageOfApprovals(t *testing.T) {
 	if foundSmall != 1 || foundLarge != 1 {
 		t.Fatalf("found %d and %d statements for the page, want one each", foundSmall, foundLarge)
 	}
-	if large > 2*small+20 {
+	// A page holds at most 50 items, so a queue shorter than that reads fewer
+	// rows. The rows a page gains between the two sizes may add a few pages
+	// each; past that, more items in the queue must add nothing.
+	extraRows := int64(max(0, min(r.Large.Items, storage.ApprovalDefaultPage)-min(r.Small.Items, storage.ApprovalDefaultPage)))
+	if large > 2*small+20+5*extraRows {
 		t.Errorf("the page reads %d pages a call at %d items and %d at %d: it should not grow with the queue", small, r.Small.Items, large, r.Large.Items)
 	}
 }
