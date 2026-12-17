@@ -14,20 +14,20 @@ const systems: System[] = [
   { id: uuidFor("sys-ro"), name: "lobby", label: "Lobby", member_count: 1, actions: [] },
 ];
 const components: Component[] = [
-  { id: uuidFor("conduit"), name: "ucc-platform", system_count: 0, actions: ["update"] },
+  { id: uuidFor("observed_by"), name: "ucc-platform", system_count: 0, actions: ["update"] },
   { id: uuidFor("panel"), name: "panel-1", label: "Panel 1", system_count: 1, actions: ["update"] },
   { id: uuidFor("bar-ro"), name: "bar-1", system_count: 1, actions: ["read"] },
 ];
 
 describe("ownerChoices", () => {
-  it("offers only owners the caller may update, never the conduit itself, sorted by label", () => {
-    const c = ownerChoices(systems, components, uuidFor("conduit"), admin);
+  it("offers only owners the caller may update, never the observing component itself, sorted by label", () => {
+    const c = ownerChoices(systems, components, uuidFor("observed_by"), admin);
     expect(c.systems.map((s) => s.name)).toEqual(["annex", "briefing"]);
     expect(c.components.map((s) => s.name)).toEqual(["panel-1"]);
   });
 
   it("drops a whole kind the caller holds no update on", () => {
-    const c = ownerChoices(systems, components, uuidFor("conduit"), componentOnly);
+    const c = ownerChoices(systems, components, uuidFor("observed_by"), componentOnly);
     expect(c.systems).toEqual([]);
     expect(c.components.map((s) => s.name)).toEqual(["panel-1"]);
   });

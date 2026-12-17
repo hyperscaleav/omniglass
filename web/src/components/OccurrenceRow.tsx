@@ -94,7 +94,7 @@ export default function OccurrenceRow(p: { o: Occurrence; showSource?: boolean }
             beside the row's button, never inside it. */}
         <Show when={p.o.rule}>{(r) => <RuleLink name={r().name} id={r().id} />}</Show>
         {/* Where it came from (#2864): the driver and listener or poll that
-            caught it, and the conduit when fanned. A rule's event is named by
+            caught it, and the observing component when fanned. A rule's event is named by
             its RuleLink above, so the mark would say it twice. */}
         <Show when={!p.o.rule}><ValueOrigin quiet origin={p.o.valueOrigin} /></Show>
         <Show when={p.o.alarm}>{(a) => timelines.button(a().id, p.o.message)}</Show>

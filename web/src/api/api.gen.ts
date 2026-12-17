@@ -2733,27 +2733,27 @@ export const ValueOriginBodyKind = {
 } as const;
 
 export type ValueOriginBody = {
-  /** The conduit component the value was fanned out through (ADR-1282), by its current name; absent for a value read on the owner's own endpoint */
-  conduit?: string;
   /** The driver of the endpoint that read it, by name */
   driver?: string;
-  /** The endpoint that observed it: the owner's own, or the conduit's when fanned */
+  /** The endpoint that observed it: the owner's own, or the observing component's when fanned */
   endpoint?: string;
   /** How the value came to be: declared (an operator set it), default (the contract's default stands in), calculated (a calc rule), polled (a driver's poll read it), listened (a driver's listener heard it), collected (an endpoint observed it but no function of its driver declares the key), pushed (a sender wrote it to the push API), probed (an outpost's own probe), platform (Omniglass itself), derived (an event rule), commanded (a command caused it), scheduled or seeded (a demo scene wrote it) */
   kind: ValueOriginBodyKind;
-  /** The compact line the console shows beside the value, such as: ucc-rooms, poll rooms, via Meeting Platform */
+  /** The compact line the console shows beside the value, such as: ucc-rooms, poll rooms, observed by Meeting Platform */
   label: string;
   /**
      * Every listener of that driver that emits the key
      * @nullable
      */
   listeners?: string[] | null;
+  /** The observing component the value was fanned out through (ADR-1282), by its current name; absent for a value read on the owner's own endpoint */
+  observed_by?: string;
   /**
      * Every poll of that driver that emits the key. A sample stamps its observer, not the function that produced it, so more than one means the driver has several functions for the key
      * @nullable
      */
   polls?: string[] | null;
-  /** True when the value came through a conduit the caller cannot read: the conduit is named and its driver, endpoint and poll are withheld */
+  /** True when the value came through an observing component the caller cannot read: the observing component is named and its driver, endpoint and poll are withheld */
   restricted?: boolean;
   /** For a calculated value its calc rule, for a derived event its event rule, by the name it was written under */
   rule?: string;
@@ -2780,7 +2780,7 @@ export type KeyInstanceBody = {
   missing_since?: string;
   /** live while some observer still reads it (a table's row: while its table's latest complete read saw it); missing once a complete read of its table no longer did */
   presence: KeyInstanceBodyPresence;
-  /** Who observed that value: the endpoint whose task collected it, a push sender, or <conduit>/<endpoint> */
+  /** Who observed that value: the endpoint whose task collected it, a push sender, or <component>/<endpoint> */
   source: string;
   /**
      * Every live observer of the instance, newest first; a missing row's last observer alone
@@ -2795,7 +2795,7 @@ export type KeyInstanceBody = {
   ts: string;
   /** Its latest value: the newest live observer's, or a missing row's last */
   value: unknown;
-  /** Where the shown value came from (#2864): for a table's row the driver and the very poll that read the table, with the conduit it was fanned through when it was */
+  /** Where the shown value came from (#2864): for a table's row the driver and the very poll that read the table, with the observing component it was fanned through when it was */
   value_origin?: ValueOriginBody;
 };
 
@@ -2907,7 +2907,7 @@ export type MetricInstanceBody = {
   missing_since?: string;
   /** live while the latest complete read of its table saw it (and always for a value that is no table's row), missing once one did not, ended after its table's expiry, an operator's end, or its table no longer read */
   presence: MetricInstanceBodyPresence;
-  /** Who observed that instance's latest sample: the endpoint that collected it, a push sender, or <conduit>/<endpoint> */
+  /** Who observed that instance's latest sample: the endpoint that collected it, a push sender, or <component>/<endpoint> */
   source: string;
   /** When that sample was taken */
   ts: string;
@@ -2918,11 +2918,11 @@ export type MetricInstanceBody = {
 };
 
 export type ObserverBody = {
-  /** True when the source names an endpoint the owner has itself; false for a push sender and a conduit's fanned value */
+  /** True when the source names an endpoint the owner has itself; false for a push sender and an observing component's fanned value */
   endpoint: boolean;
   /** The instance observed: which value of the key it is, empty for the owner's own value */
   instance: string;
-  /** The observer: the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value */
+  /** The observer: the endpoint whose task collected it, the sender a push named, or <component>/<endpoint> for a fanned value */
   source: string;
   /** When that reading was taken */
   ts: string;
@@ -2969,7 +2969,7 @@ export type EffectiveMetricBody = {
   required: boolean;
   /** The series' latest sample; omitted when none has arrived */
   sample_value?: unknown;
-  /** Who observed the shown sample (ADR-2877): the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value; empty for a calculated sample and when nothing is sampled */
+  /** Who observed the shown sample (ADR-2877): the endpoint whose task collected it, the sender a push named, or <component>/<endpoint> for a fanned value; empty for a calculated sample and when nothing is sampled */
   source: string;
   /** The calc rule the latest sample was derived by, by the name it was written under; absent for any other sample */
   source_rule?: string;
@@ -2979,7 +2979,7 @@ export type EffectiveMetricBody = {
   unit?: string;
   /** The effective value: the latest sample, or the contract default until one arrives */
   value?: unknown;
-  /** Where the shown value came from (#2864): the calc rule that derived it, the driver, poll and endpoint that read it, the conduit it was fanned out through, or the contract default standing in; absent when the metric has no value */
+  /** Where the shown value came from (#2864): the calc rule that derived it, the driver, poll and endpoint that read it, the observing component it was fanned out through, or the contract default standing in; absent when the metric has no value */
   value_origin?: ValueOriginBody;
 };
 
@@ -2990,9 +2990,9 @@ export type ReconciliationBody = {
   is: unknown;
   /** The instance the observed value came from: which value of the key it is (a port, an outlet), empty for the owner's own value (and when is is null) */
   is_instance: string;
-  /** Where the observed value (is) came from (#2864): the driver, poll or listener and the conduit that read it; absent when is is null */
+  /** Where the observed value (is) came from (#2864): the driver, poll or listener and the observing component that read it; absent when is is null */
   is_origin?: ValueOriginBody;
-  /** Who observed the value: the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value; empty when is is null or its observer was not named */
+  /** Who observed the value: the endpoint whose task collected it, the sender a push named, or <component>/<endpoint> for a fanned value; empty when is is null or its observer was not named */
   is_source: string;
   /**
      * Each live observer's latest observed value of each live instance, newest first (ADR-2877: two endpoints reading one value are two observers of one instance, and is is their worst case); present only when some instance has more than one live observer
@@ -3016,7 +3016,7 @@ export type EffectivePropertyBody = {
   is_set: boolean;
   /** The property's human label; omitted when unset */
   label?: string;
-  /** When the observed value (reconciliation.is) was last observed: the latest batch that delivered it, from whatever observer delivered it (a poll, the reachability probe, a listener, a push). A property is stored only when it changes, so this advances while the value stands still; a poll that reads only part of what it reads advances it only for what it delivered, and a value a conduit stops reporting for its owner keeps its last time. Absent when nothing observes the property, for a value a calc rule writes, and until a batch delivers the value */
+  /** When the observed value (reconciliation.is) was last observed: the latest batch that delivered it, from whatever observer delivered it (a poll, the reachability probe, a listener, a push). A property is stored only when it changes, so this advances while the value stands still; a poll that reads only part of what it reads advances it only for what it delivered, and a value an observing component stops reporting for its owner keeps its last time. Absent when nothing observes the property, for a value a calc rule writes, and until a batch delivers the value */
   observed_at?: string;
   /** The catalog property's uuid, the stable form of property_type_name */
   property_type_id: string;
@@ -5738,7 +5738,7 @@ export type EventBody = {
   source?: string;
   /** When the occurrence happened */
   ts: string;
-  /** Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and conduit that caught it */
+  /** Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and observing component that caught it */
   value_origin?: ValueOriginBody;
 };
 
@@ -6451,21 +6451,21 @@ export const IdentityBindingBodyOwnerKind = {
 export type IdentityBindingBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** Name of the conduit component: the component whose endpoint reports the identity, the path rather than the owner */
-  conduit: string;
-  /** The conduit component's uuid */
-  conduit_id: string;
   /** When the binding was made */
   created_at: string;
   /** The match key: a registered property type naming what kind of identity the value is (e.g. ucc-room-id) */
   key: string;
+  /** Name of the observing component: the component whose endpoint reports the identity, the path rather than the owner */
+  observed_by: string;
+  /** The observing component's uuid */
+  observed_by_id: string;
   /** The owner's uuid, the address to navigate by */
   owner_id: string;
   /** What kind of owner the identity names: a component or a system */
   owner_kind: IdentityBindingBodyOwnerKind;
   /** Name of the owner the identity's values land on */
   owner_name: string;
-  /** The identity value the conduit reports (e.g. the id a UCC service gives one of the rooms it reports on) */
+  /** The identity value the observing component reports (e.g. the id a UCC service gives one of the rooms it reports on) */
   value: string;
 };
 
@@ -6853,10 +6853,10 @@ export type ListIdentityBindingsOutputBody = {
      * @nullable
      */
   bindings: IdentityBindingBody[] | null;
-  /** The conduit component, as addressed */
-  conduit: string;
-  /** How many more bindings this conduit has whose owner is outside the caller's read: counted, never named */
+  /** How many more bindings this observing component has whose owner is outside the caller's read: counted, never named */
   hidden: number;
+  /** The observing component, as addressed */
+  observed_by: string;
 };
 
 /**
@@ -9589,7 +9589,7 @@ export type RunIdentity = {
 export type RunSampleLabels = {[key: string]: string};
 
 export type RunSample = {
-  /** The identity the sample's record carried (a match key and its value), when its function declares one; the server lands it on the owner the conduit's binding names */
+  /** The identity the sample's record carried (a match key and its value), when its function declares one; the server lands it on the owner the observing component's binding names */
   identity?: RunIdentity;
   /** Which value of the key the sample is (a table's row, an outlet or a port; a static name[instance] emit's instance); absent for the key's own value */
   instance?: string;
@@ -11612,7 +11612,7 @@ export type SystemEventBody = {
   source?: string;
   /** When the occurrence happened */
   ts: string;
-  /** Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and conduit that caught it */
+  /** Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and observing component that caught it */
   value_origin?: ValueOriginBody;
 };
 
@@ -11901,7 +11901,7 @@ export type TestPersonalRuleOutputBody = {
 export type UnboundIdentityBody = {
   /** How many samples named it, across the window it has been heard in */
   count: number;
-  /** When the conduit first reported it unbound */
+  /** When the observing component first reported it unbound */
   first_heard_at: string;
   /** The match key: the property type the driver's identity names (e.g. ucc-room-id) */
   key: string;
@@ -11910,16 +11910,16 @@ export type UnboundIdentityBody = {
      * @nullable
      */
   keys_carried: string[] | null;
-  /** When the conduit last reported it */
+  /** When the observing component last reported it */
   last_heard_at: string;
-  /** The identity's value as the conduit reported it */
+  /** The identity's value as the observing component reported it */
   value: string;
 };
 
 export type UnboundIdentitiesOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** The conduit component */
+  /** The observing component */
   component: string;
   /**
      * The identities it reported that no binding places, most recently heard first
@@ -18469,8 +18469,8 @@ export const getListIdentityBindingsUrl = (name: string,) => {
 }
 
 /**
- * The identity bindings of this conduit component: each value it reports under a match key (a registered property type, such as ucc-room-id) and the one system or component that value's samples land on. A component that speaks for many owners (a cloud service, a controller fronting many components) is the conduit, the path rather than the owner. Each binding is named only when its owner is inside the caller's read on its tier (system:read for a system owner, component:read for a component owner); the rest are counted in hidden, never named. Gated by component:read; a conduit outside it is a non-disclosing 404.
- * @summary List the identities a conduit component fans out
+ * The identity bindings of this observing component: each value it reports under a match key (a registered property type, such as ucc-room-id) and the one system or component that value's samples land on. A component that speaks for many owners (a cloud service, a controller fronting many components) is the observing component, the path rather than the owner. Each binding is named only when its owner is inside the caller's read on its tier (system:read for a system owner, component:read for a component owner); the rest are counted in hidden, never named. Gated by component:read; an observing component outside it is a non-disclosing 404.
+ * @summary List the identities an observing component fans out
  */
 export const listIdentityBindings = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listIdentityBindingsResponse> => {
 
@@ -18515,8 +18515,8 @@ export const getDeleteIdentityBindingUrl = (name: string,
 }
 
 /**
- * Removes the binding of this value, reported by the conduit component under this match key, so its samples no longer land on the owner it named. Unbinding writes onto both ends, so it costs a write on both: gated by component:update on the conduit, and it also needs update on the binding's owner (component:update, or system:update for a system), a 403 naming it when the caller reads the owner but cannot write it. A binding whose owner the caller cannot read is a 404, as one that does not exist is: the list does not name it either. Hard delete: the row is removed.
- * @summary Unbind an identity a conduit reports
+ * Removes the binding of this value, reported by the observing component under this match key, so its samples no longer land on the owner it named. Unbinding writes onto both ends, so it costs a write on both: gated by component:update on the observing component, and it also needs update on the binding's owner (component:update, or system:update for a system), a 403 naming it when the caller reads the owner but cannot write it. A binding whose owner the caller cannot read is a 404, as one that does not exist is: the list does not name it either. Hard delete: the row is removed.
+ * @summary Unbind an identity an observing component reports
  */
 export const deleteIdentityBinding = async (name: string,
     key: string,
@@ -18563,8 +18563,8 @@ export const getPutIdentityBindingUrl = (name: string,
 }
 
 /**
- * Ties this value, reported by the conduit component under this match key, to one owner, a system or a component, so the conduit's samples naming it land on that owner. One identity on one conduit has exactly one owner: a put naming the owner it is already bound to changes nothing, and one naming a different owner moves it. The match key must be a registered property type (422 otherwise), and the owner a component or a system other than the conduit itself (a location or an outpost owns no observed sample, and a value with no identity already lands on the conduit: each a 422). The value rides the path as one percent-encoded segment, so a value carrying a slash, a space or another reserved character is escaped (room%2F1) and round-trips. A binding writes onto both of its ends, so it costs a write on both: gated by component:update on the conduit, and it also needs the owner's update (component:update, or system:update for a system, refused with a 403 naming it before anything resolves). Each end resolves in its own tier's read scope and must be inside its update scope: an end outside the read scope is a non-disclosing 404, one readable but not writable a 403. A move also needs update on the owner it leaves; refused, it says the identity is bound to another owner but never which one.
- * @summary Bind an identity a conduit reports to its owner
+ * Ties this value, reported by the observing component under this match key, to one owner, a system or a component, so the observing component's samples naming it land on that owner. One identity on one observing component has exactly one owner: a put naming the owner it is already bound to changes nothing, and one naming a different owner moves it. The match key must be a registered property type (422 otherwise), and the owner a component or a system other than the observing component itself (a location or an outpost owns no observed sample, and a value with no identity already lands on the observing component: each a 422). The value rides the path as one percent-encoded segment, so a value carrying a slash, a space or another reserved character is escaped (room%2F1) and round-trips. A binding writes onto both of its ends, so it costs a write on both: gated by component:update on the observing component, and it also needs the owner's update (component:update, or system:update for a system, refused with a 403 naming it before anything resolves). Each end resolves in its own tier's read scope and must be inside its update scope: an end outside the read scope is a non-disclosing 404, one readable but not writable a 403. A move also needs update on the owner it leaves; refused, it says the identity is bound to another owner but never which one.
+ * @summary Bind an identity an observing component reports to its owner
  */
 export const putIdentityBinding = async (name: string,
     key: string,
@@ -19407,8 +19407,8 @@ export const getListUnboundIdentitiesUrl = (name: string,) => {
 }
 
 /**
- * A component that speaks for many owners (a conduit) lands each value its driver identifies on the owner an identity binding names; a value naming an identity it has no binding for lands on no owner and is kept here, one row per match key and value (a count, first and last heard, the keys it carried), bounded at 1024 per conduit with the least recently heard evicted, and aged out after seven days. Binding one (PUT .../identity-bindings/{key}/{value}) makes the next value naming it land on its owner. Gated by component:read; an out-of-scope conduit is a non-disclosing 404.
- * @summary List the identities a conduit reported that no binding places
+ * A component that speaks for many owners (an observing component) lands each value its driver identifies on the owner an identity binding names; a value naming an identity it has no binding for lands on no owner and is kept here, one row per match key and value (a count, first and last heard, the keys it carried), bounded at 1024 per observing component with the least recently heard evicted, and aged out after seven days. Binding one (PUT .../identity-bindings/{key}/{value}) makes the next value naming it land on its owner. Gated by component:read; an out-of-scope observing component is a non-disclosing 404.
+ * @summary List the identities an observing component reported that no binding places
  */
 export const listUnboundIdentities = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listUnboundIdentitiesResponse> => {
 
@@ -35051,7 +35051,7 @@ export const getGetComponentGlanceViewUrl = (name: string,) => {
 }
 
 /**
- * The component's At a glance: every key some value of which the driver that produced it stars (its own endpoints' drivers, and a conduit's driver for a value it fanned out here), ordered by that driver's name then its star order, with the component's property, metric and instance rows for those keys exactly as its properties, metrics and instances reads answer them. Starring is worked out from each value's stored provenance, so the caller needs no driver:read. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+ * The component's At a glance: every key some value of which the driver that produced it stars (its own endpoints' drivers, and an observing component's driver for a value it fanned out here), ordered by that driver's name then its star order, with the component's property, metric and instance rows for those keys exactly as its properties, metrics and instances reads answer them. Starring is worked out from each value's stored provenance, so the caller needs no driver:read. Gated by component:read; an out-of-scope component is a non-disclosing 404.
  * @summary Read a component's values worth seeing first
  */
 export const getComponentGlanceView = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getComponentGlanceViewResponse> => {
@@ -35714,7 +35714,7 @@ export const getGetSystemGlanceViewUrl = (name: string,) => {
 }
 
 /**
- * The system's At a glance: its own starred values (a value a conduit's driver stars and fanned out to the system, a room's call state say) and, for each member the caller's component:read admits, that member's, each as the component glance view answers it. A member holding no starred value is left out. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * The system's At a glance: its own starred values (a value an observing component's driver stars and fanned out to the system, a room's call state say) and, for each member the caller's component:read admits, that member's, each as the component glance view answers it. A member holding no starred value is left out. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary Read a system's values worth seeing first, and each member's
  */
 export const getSystemGlanceView = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getSystemGlanceViewResponse> => {

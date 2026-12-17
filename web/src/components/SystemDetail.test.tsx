@@ -863,7 +863,7 @@ describe("a system's At a glance", () => {
     expect(within(outer).getByText("At a glance")).toBeTruthy();
   });
 
-  // A conduit's driver stars a value it fans out to the room (a meeting
+  // An observing component's driver stars a value it fans out to the room (a meeting
   // platform's call state): the system's own card, first.
   it("leads with the system's own starred values", async () => {
     await mountPage(`/web/systems/${SID}`, glancing({ own: true, member: true }));

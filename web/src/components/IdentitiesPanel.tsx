@@ -34,7 +34,7 @@ import { confirmAction } from "../lib/confirm";
 import Truncate from "./ui/Truncate";
 import { withBase } from "../lib/base";
 
-// IdentitiesPanel is a conduit component's identities (#1389, ADR-1282): a
+// IdentitiesPanel is an observing component's identities (#1389, ADR-1282): a
 // component that speaks for many owners collects once, and each value it
 // reports under an identity (a match key and its value) lands on the owner a
 // binding names. The panel teaches that on the real data, two lists under one
@@ -45,7 +45,7 @@ import { withBase } from "../lib/base";
 //
 // An owner the caller cannot read is counted, never named (the server already
 // leaves it out of the list). Binding writes onto both ends, so the bind and
-// unbind controls show only when the caller may update the conduit, and the
+// unbind controls show only when the caller may update the observing component, and the
 // picker offers only owners whose own row says the caller may update them; the
 // server is still the authority, and its refusal is shown in plain words
 // against the row that asked.
@@ -61,7 +61,7 @@ const stableKeys = { equals: (a: string[], b: string[]) => a.length === b.length
 export default function IdentitiesPanel(props: { component: string; canUpdate: boolean }): JSX.Element {
   const me = useMe();
   const now = createClock(CLOCK_TICK_MS);
-  // Both reads poll while the panel shows (the inbox moves as the conduit
+  // Both reads poll while the panel shows (the inbox moves as the observing component
   // reports), and neither polls on a component that speaks only for itself.
   // Whether to poll is one reactive fact over both reads, read by both
   // queries' options, so the read that answered first re-applies its
@@ -100,7 +100,7 @@ export default function IdentitiesPanel(props: { component: string; canUpdate: b
     return hit ? systemAddress(hit, placeOf(hit)) : undefined;
   };
   const ownerHref = (b: IdentityBinding) => (b.owner_kind === "system" ? `/systems/${b.owner_id}` : `/components/${b.owner_id}`);
-  // An unbind writes onto the owner as well as the conduit, so it shows only
+  // An unbind writes onto the owner as well as the observing component, so it shows only
   // where the owner's own row says the caller may update it; an owner the
   // console has not listed gets no unbind.
   const canUnbind = (b: IdentityBinding) => {
@@ -109,8 +109,8 @@ export default function IdentitiesPanel(props: { component: string; canUpdate: b
     const hit = rows.find((r) => r.id === b.owner_id);
     return !!hit && mayUpdateOwner(me.data, b.owner_kind, hit.actions);
   };
-  const conduitId = () => (components.data ?? []).find((c) => c.id === props.component || c.name === props.component)?.id ?? props.component;
-  const choices = createMemo(() => ownerChoices(systems.data ?? [], components.data ?? [], conduitId(), me.data));
+  const observedById = () => (components.data ?? []).find((c) => c.id === props.component || c.name === props.component)?.id ?? props.component;
+  const choices = createMemo(() => ownerChoices(systems.data ?? [], components.data ?? [], observedById(), me.data));
 
   // One picker open at a time: the row it belongs to, the owner picked, and
   // the server's refusal when it said no.

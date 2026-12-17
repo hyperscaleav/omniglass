@@ -9,13 +9,13 @@ import { query } from "@solidjs/router";
 // The identity bindings data layer (#1389, ADR-1282): thin typed wrappers over
 // the generated client.
 //
-// A CONDUIT is a component that speaks for many owners (a cloud service, a
+// An OBSERVER is a component that speaks for many owners (a cloud service, a
 // controller fronting many components): it collects once, and each value its
 // driver identifies (a match key, a registered property type, and its value)
 // lands on the one system or component an IDENTITY BINDING ties to that
-// (conduit, key, value). A value naming an identity nobody bound lands on no
-// owner and waits in the conduit's UNBOUND inbox until one is made. A binding
-// writes onto both of its ends, so it costs update on both: the conduit and
+// (observing component, key, value). A value naming an identity nobody bound lands on no
+// owner and waits in the observing component's UNBOUND inbox until one is made. A binding
+// writes onto both of its ends, so it costs update on both: the observing component and
 // the owner.
 
 export type IdentityBinding = IdentityBindingBody;
@@ -39,7 +39,7 @@ export async function listUnboundIdentities(component: string): Promise<UnboundI
   return data as UnboundIdentities;
 }
 
-// bindIdentity ties one identity the conduit reports to an owner, addressed by
+// bindIdentity ties one identity the observing component reports to an owner, addressed by
 // its uuid so two owners sharing a name never collide (ADR-0062).
 export async function bindIdentity(component: string, key: string, value: string, ownerKind: OwnerKind, owner: string): Promise<IdentityBinding> {
   const { data, error } = await api.PUT("/components/{name}/identity-bindings/{key}/{value}", {
@@ -64,7 +64,7 @@ export const identityRowKey = (key: string, value: string) => `${key}\u0000${val
 
 // ownerChoices is what the bind picker offers: the systems and components the
 // caller may update (the row's own actions, scope-aware, falling back to the
-// permission on a row that carries none), never the conduit itself (a value
+// permission on a row that carries none), never the observing component itself (a value
 // with no identity already lands there), each kind sorted by what it reads as.
 // The server is the authority; this only keeps the picker from offering an
 // owner it would refuse.
@@ -74,12 +74,12 @@ export const identityRowKey = (key: string, value: string) => `${key}\u0000${val
 export const mayUpdateOwner = (me: Me | null | undefined, kind: OwnerKind, actions?: string[]) =>
   can(me, kind, "update") && (Array.isArray(actions) ? actions.includes("update") : true);
 
-export function ownerChoices(systems: System[], components: Component[], conduitId: string, me: Me | null | undefined) {
+export function ownerChoices(systems: System[], components: Component[], observedById: string, me: Me | null | undefined) {
   const may = (kind: OwnerKind, actions?: string[]) => mayUpdateOwner(me, kind, actions);
   const byLabel = (a: { name: string; label?: string }, b: { name: string; label?: string }) => entityLabel(a).localeCompare(entityLabel(b));
   return {
     systems: systems.filter((s) => may("system", s.actions)).sort(byLabel),
-    components: components.filter((c) => c.id !== conduitId && may("component", c.actions)).sort(byLabel),
+    components: components.filter((c) => c.id !== observedById && may("component", c.actions)).sort(byLabel),
   };
 }
 

@@ -563,7 +563,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 </section>
               )}
             </Show>
-            {/* A component that speaks for many owners (a conduit, #1389):
+            {/* A component that speaks for many owners (an observing component, #1389):
                 the identities it fans out and the ones it heard unbound. It
                 renders nothing on a component that speaks only for itself. */}
             <Show when={component()}>
