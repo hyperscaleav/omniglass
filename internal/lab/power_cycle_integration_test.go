@@ -20,8 +20,8 @@ import (
 
 // A component is power cycled through what feeds it (#3634). On the corporate
 // lab, a conference system's display is fed by its rack's PDU, outlet 1, and its
-// camera by its switch's port ge2. The power relationship is made by SQL (its
-// create route is a later slice's), the cycle is asked of the display or the
+// camera by its switch's port ge2. The lab seeds the display's power relationship, and the test
+// makes the camera's by SQL if it is not there. The cycle is asked of the display or the
 // camera, and the PDU or switch, a simulated component on a real daemon, sends it, cuts
 // the outlet or port and brings it back. The command stays on the component
 // and settles when the PDU or switch reads the outlet or port off and then on.
@@ -90,8 +90,15 @@ func cycleOverTheLab(t *testing.T, name, upstreamSlot, downstreamSlot, instance,
 		return psql(fmt.Sprintf(`select count(*) from table_instance ti join endpoint e on e.id = ti.endpoint_id join component c on c.id = e.component
 			where c.name = '%s' and ti.instance = '%s' and ti.ended_at is null and ti.missing_since is null`, upstream, instance)) != "0"
 	})
+	// The lab feeds several components from outlet 1, and cutting an outlet
+	// cuts them all, so the cycle is refused. The test ends the others, as the
+	// refusal says to do, and keeps the one it cycles.
+	psql(fmt.Sprintf(`update power_relationship r set ended_at = now() from component u, component d
+		where u.name = '%s' and d.name = '%s' and r.upstream_component_id = u.id and r.upstream_instance = '%s'
+		  and r.downstream_component_id <> d.id and r.ended_at is null`, upstream, downstream, instance))
 	psql(fmt.Sprintf(`insert into power_relationship (upstream_component_id, upstream_instance, downstream_component_id, by)
-		select u.id, '%s', d.id, 'hand' from component u, component d where u.name = '%s' and d.name = '%s'`, instance, upstream, downstream))
+		select u.id, '%s', d.id, 'hand' from component u, component d where u.name = '%s' and d.name = '%s'
+		on conflict do nothing`, instance, upstream, downstream))
 
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, api+"/components/"+url.PathEscape(downstream)+"/commands:issue?wait=true&wait_timeout=100",
 		strings.NewReader(fmt.Sprintf(`{"command_type":%q}`, commandType)))
