@@ -583,6 +583,9 @@ func (p *PG) AcknowledgeAlarm(ctx context.Context, actorID, componentName, alarm
 		map[string]any{"component": component.Name, "dedup_key": acked.DedupKey, "acknowledged_at": acked.AcknowledgedAt}); err != nil {
 		return nil, err
 	}
+	if err := p.noteAlarmChange(ctx, tx, "component", component.ID); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit acknowledge alarm: %w", err)
 	}

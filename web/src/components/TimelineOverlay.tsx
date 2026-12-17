@@ -182,6 +182,14 @@ export default function TimelineOverlay(props: {
     const c = (componentsQ.data ?? []).find((x) => x.id === id);
     return c ? entityLabel(c) : name;
   };
+  // A system's alarm lane reads by the member's label (its full name shares the
+  // system's prefix and truncates), or "This system" for a system-level alarm.
+  const alarmLabel = (a: { component: string; componentId?: string; rule?: string; message: string }) => {
+    const what = a.rule ?? a.message;
+    if (isComponent()) return what;
+    return `${a.component ? memberLabel(a.componentId ?? "", a.component) : "This system"} · ${what}`;
+  };
+  const alarmTitle = (a: { component: string; message: string }) => (isComponent() || !a.component ? a.message : `${a.component}: ${a.message}`);
   const memberHealthQ = useReads(healthOverQuery, () => members().map((m) => ["components", m.component_id, win().from, win().to] as const), live);
   // A component's own commands; a system's are its members'.
   const commandOwners = () => (isComponent() ? [props.id] : members().map((m) => m.component_id));
@@ -600,7 +608,7 @@ export default function TimelineOverlay(props: {
                   setSelected({ kind: "alarm", span: a });
                 };
                 return (
-                  <Row label={<span class="truncate">{isComponent() ? (a.rule ?? a.message) : `${a.component} · ${a.rule ?? a.message}`}</span>} title={a.message} height={14} testid="timeline-alarm-row">
+                  <Row label={<span class="truncate">{alarmLabel(a)}</span>} title={alarmTitle(a)} height={14} testid="timeline-alarm-row">
                     <g
                       role="button"
                       tabindex="0"

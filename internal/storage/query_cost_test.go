@@ -55,3 +55,52 @@ func TestQueryCostOfCheckingAlarmsBelowARemovedRelationship(t *testing.T) {
 		},
 	})
 }
+
+// Many snoozes run out at the same moment: the sweep ends each in its own
+// transaction and names the systems whose pages list the alarm (#3722).
+func TestQueryCostOfEndingExpiredSnoozes(t *testing.T) {
+	t.Parallel()
+	// One transaction per alarm, so a snooze somebody is changing right now
+	// holds up only itself.
+	const own = "each snooze ends in its own transaction"
+	querycost.Check(t, querycost.Path{
+		Name: "end the snoozes that ran out",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'leaf-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+			db.Exec(t, `insert into system (name) select 'room-' || n from generate_series(1, $1::int) n`, items/10)
+			db.Exec(t, `insert into system_member (system_id, component_id)
+				select y.id, c.id from component c join system y on y.name = 'room-' || (1 + substr(c.name, 6)::int % $1::int)`, items/10)
+			db.Exec(t, `insert into alarm (owner_kind, component_id, severity, message, dedup_key)
+				select 'component', id, 'high', 'down', 'hand' from component`)
+			db.Exec(t, `insert into alarm_snooze (component_id, dedup_key, snoozed_until)
+				select id, 'hand', now() - interval '1 minute' from component`)
+			return func() error {
+				_, err := gw.EndExpiredSnoozes(ctx, items)
+				return err
+			}
+		},
+		PerItem: map[string]string{
+			"select $3 from alarm_snooze":           own,
+			"with lockable_rule as":                 own,
+			"select id::text from alarm where":      own,
+			"delete from alarm_snooze where":        own,
+			"from system_member where component_id": own,
+			"from unnest($1::uuid[]) as t(o) where": own,
+			"advisory_xact_lock(hashtextextended(":  own,
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var left int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from alarm_snooze`).Scan(&left); err != nil {
+				t.Fatal(err)
+			}
+			if left != 0 {
+				t.Errorf("%d of %d expired snoozes are still there", left, items)
+			}
+		},
+	})
+}

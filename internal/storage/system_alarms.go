@@ -271,6 +271,9 @@ func (p *PG) AcknowledgeSystemAlarm(ctx context.Context, actorID, systemID, alar
 	if err := p.attachAlarmSlots(ctx, tx, []Alarm{*acked}, scope.Set{}, scope.Set{}); err != nil {
 		return nil, err
 	}
+	if err := p.noteAlarmChange(ctx, tx, "system", systemID); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit acknowledge system alarm: %w", err)
 	}
