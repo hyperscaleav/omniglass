@@ -30,13 +30,17 @@ pages name the same thing.
 
 A service such as a UCC platform reports on many systems and components at once. It is
 [one component](/concepts/collection/#shared-api-collection-one-component-many-owners) with its own list
-of what it reports on. One entry in that list is a **record**: what the service keeps about, say, one
+of what it reports on, and it knows each thing by an ID of its own. An
+**observation relationship** says which system or component one of those is: **Observed by UCC Platform**
+is all the console needs to say.
+
+A driver and the API call one entry in that list a **record**: what the service keeps about, say, one
 codec. The record is not the codec. The service can drop the record while the codec runs fine.
 
 A record is named by a **key** (a registered property type, such as `ucc-room-id`) and a
 **value** (the service's own ID for it, such as `R-415A`).
 
-An **observation relationship** ties one such record to the system or component it describes. The
+The relationship ties one such record to the system or component it describes. The
 service is the upstream, the system or component is the downstream, and the record is the upstream's
 instance. From then on, the service's values for that record land on the downstream, not on the
 service:
@@ -122,7 +126,7 @@ leaves `expect_every` out and names a `health_check` instead: a poll an outpost 
 answers, silence means nothing has changed. When it stops answering, the service's own reachability
 alarm says so.
 
-## When a service stops listing a record
+## When a service stops listing something
 
 A service can stop knowing about a component or a system and say nothing. The record just stops
 coming. Omniglass notices in two ways, and each one marks the record **missing**.
@@ -141,7 +145,7 @@ got every page is a report too, even when no value came with the record. A recor
 reported is never reported, and stays that way: there is nothing yet to lose.
 
 **The server writes the presence on the component or system the record is about.** The property is
-`record-presence`, with the observing service as its instance. It reads `live`, `missing` or
+`listed-by-service`, with the observing service as its instance. It reads `live`, `missing` or
 `ended`, and the server writes it only when it changes. No driver, rule or operator can write it.
 
 There is one value for each component and service, however many records the service has about that
@@ -158,7 +162,7 @@ record that ends while another stays live leaves the value live.
 The relationship's own `presence` says one more thing, `unknown`, and only when the service itself is
 not heard, since then Omniglass cannot say whether the record is still listed.
 
-The shipped **Not listed by its service** rule (`record-not-listed`, warning) raises one alarm on that
+The shipped **Not listed by its service** rule (`not-listed-by-service`, warning) raises one alarm on that
 component when the presence is `missing`, and clears it when the record is live or ended.
 It is below outage, so the component stays up. It causes nothing and nothing causes it: its alarm is
 never put under another alarm, even when something above the component is down, and it never roots
@@ -222,47 +226,49 @@ history keeps the names even after an end is gone.
 observes or manages, and what observes or manages it (`?type=observation` narrows it to one type, and the panel asks for both). `GET /relationships` lists them across the fleet, filtered by type or by either end. You see a
 relationship only when you can read both of its ends. One whose other end is outside your read is
 never named: it is counted in `hidden` instead. A component's list counts each end on its own:
-`hidden_downstreams` for the ones it is the upstream of, such as the records it observes, and
+`hidden_downstreams` for the ones it is the upstream of, such as the components it observes, and
 `hidden_upstreams` for the ones it is the downstream of, such as a service that observes it.
 
 ## The Relationships panel
 
 A component's or a system's page lists its live observation and management relationships in one
 **Relationships** panel. Each is a line that reads from that page's side, in the type's own words, and
-names the other end and the row it is on:
+names the other end:
 
-- On a codec: **Observed by UCC Platform as dev-42** and **Managed by UCC Platform as dev-42**.
-- On the platform: **Observes Codec as dev-42** and **Manages Codec as dev-42**.
-- On a system: **Observed by Meeting Platform as R-415A**.
+- On a codec: **Observed by UCC Platform** and **Managed by UCC Platform**.
+- On the platform: **Observes Codec** and **Manages Codec**.
+- On a system: **Observed by Meeting Platform**.
 
 The other end reads by its label (its name when it has none) and links to its page. On a service's page a
 system also reads with its location and a component with the system it is in, so five components called
-Conferencing Bar can be told apart. The value after
-**as** is the service's own ID for it. A component driven through a control processor's port reads
-**on port 3** instead. When a service both observes and manages one record, there are two lines, one for each
+Conferencing Bar can be told apart. Two lines that would still read the same also show the name, or the
+ID when one component is linked twice. Point at a name, or move to it with the keyboard, to see the ID the
+service uses for it. A component driven through a control processor's port reads
+**on port 3**. When a service both observes and manages one component, there are two lines, one for each
 fact, so each has its own time and its own **End**. An observed line ends with its state in the API's
-words: **last reported 7s ago** while the record is live, **missing since 5m ago** (in the warning tone)
+words: **last reported 7s ago** while the service lists it, **missing since 5m ago** (in the warning tone)
 once the service stops listing it, **not reported yet** when it never has, and **last reported 2m ago,
-service not heard** when the service itself is silent, since then the record cannot be told. A managed
-line says nothing while its record is live, and **missing** or **not reported yet** when it is not. A relationship whose other end you cannot read is counted ("and 2
+service not heard** when the service itself is silent, since then nobody can tell. A managed
+line says nothing while the service lists it, and **missing** or **not reported yet** when it is not. A relationship whose other end you cannot read is counted ("and 2
 more you cannot see"), never named. A page with none shows no panel.
 
-A service's page lists the records it observes and manages the same way, and adds **Unmatched** under
-them: every record the service reported that no relationship names, with how many times it was heard,
-when it was last heard and the keys it carried. A service can hold hundreds of records, so each list
+A service's page lists what it observes and manages the same way, and adds **Unmatched** under
+them: everything it reports on that is not linked yet, with the ID the service uses, how many times it was
+heard, when it was last heard and which values it sent. The ID shows here because it is all Omniglass knows
+about the thing. A service can report on hundreds of things, so each list
 shows the first 25 and a **Show more** button. Once there are more than a dozen rows, a filter appears
-that looks in each record, name and label, and in the location or system beside the name.
+that looks in each ID, name and label, and in the location or system beside the name.
 
 You can make and end relationships from a service's page, with the same two update permissions the API
 asks for (update on this page and on the other end):
 
-- **Relate** on an unmatched row opens a picker in place. Choose the system or component the record is
-  about and confirm. The row moves up to an **Observes** line.
-- **Manage** on an observed component's line makes a management relationship on the same record, so
+- **Relate** on an unmatched row opens a picker in place. Choose the system or component it is
+  and confirm. The row moves up to an **Observes** line.
+- **Manage** on an observed component's line makes a management relationship too, so
   commands for that component can go through the service. A system takes no command, so its line has no
   such button.
 - The X on any line ends that one fact after a confirm. Values already landed stay. An ended observation
-  puts the record back under Unmatched.
+  puts it back under Unmatched.
 
 When the server says no, the panel says why in plain words: **Not allowed** (a permission you lack on one
 end), **Not found** (it is gone, or outside what you can see) or **Not a valid relationship** (the rules
@@ -423,7 +429,7 @@ in the CLI are generated from them.
   system, the newest value is the one a system rule reads, so only that service is listed.
 - **A service leaves a list at the next evaluation unless its relationship ended.** If its endpoint is
   deleted or its driver stops sending the key, it stays on the list until the rule next evaluates.
-- **A system's missing record raises no alarm of its own.** The server writes `record-presence` on the
+- **A system's missing record raises no alarm of its own.** The server writes `listed-by-service` on the
   system, but the shipped rule watches components only
   ([#3748](https://github.com/hyperscaleav/omniglass/issues/3748)).
 - **A service does not fill a slot yet.** A system's rules can read what a service reports about the

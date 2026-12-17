@@ -113,7 +113,7 @@ const (
 	CheckinAge            = "checkin-age"
 	ReleaseSkew           = "release-skew"
 	HeardAgeRatio         = "heard-age-ratio"
-	RecordPresence        = "record-presence"
+	ListedByService       = "listed-by-service"
 	RuleSweepAge          = "rule-sweep-age"
 	WorklistTaskCount     = "worklist-task-count"
 	WorklistPullLossRatio = "worklist-pull-loss-ratio"
@@ -374,11 +374,11 @@ const processSelfWriter = "a process, of itself (an outpost on its outpost-self 
 // own component, not on a platform one.
 const heardAgeWriter = "the server's heard-age timer"
 
-// recordPresenceWriter is what writes record-presence (#3633): the server, on
+// recordPresenceWriter is what writes listed-by-service (#3633): the server, on
 // the component or system a service's record is about, when the record's
 // presence changes. It lands on the observed subject, not on a platform
 // component.
-const recordPresenceWriter = "the server's record presence writer"
+const recordPresenceWriter = "the server's check on what each service lists"
 
 // platform maps each platform key to the part of the process that writes it.
 // A key only the Omniglass process writes about itself joins here with its
@@ -390,7 +390,7 @@ var platform = map[string]string{
 	CheckinAge:            "the server's check-in timer",
 	ReleaseSkew:           "the server's check-in timer",
 	HeardAgeRatio:         heardAgeWriter,
-	RecordPresence:        recordPresenceWriter,
+	ListedByService:       recordPresenceWriter,
 	RuleSweepAge:          "the server's sweep age timer (a server's own, and each peer's)",
 	WorklistTaskCount:     outpostSelfWriter,
 	WorklistPullLossRatio: outpostSelfWriter,

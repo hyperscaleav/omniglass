@@ -12117,7 +12117,7 @@ export type UnlinkSelfInputBody = {
 };
 
 /**
- * A record a service reported that has no relationship yet, so its values land nowhere until an operator says which system or component it is about.
+ * A record a service reported that has no relationship yet, so its values land nowhere until an operator says which system or component it is about. The console lists it under Unmatched.
  */
 export type UnmatchedRecordBody = {
   /** How many samples named the record, across the time it has been heard */

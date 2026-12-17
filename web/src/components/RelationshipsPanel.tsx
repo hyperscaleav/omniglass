@@ -7,6 +7,7 @@ import Eyebrow from "./Eyebrow";
 import SystemName from "./SystemName";
 import Truncate from "./ui/Truncate";
 import Tooltip from "./ui/Tooltip";
+import { entityLabel } from "../lib/entities";
 import { Check, Plus, RefreshCw, X } from "./icons";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { describeError, rel } from "../lib/format";
@@ -16,13 +17,15 @@ import { withBase } from "../lib/base";
 import { componentsQuery } from "../lib/components";
 import { systemsQuery, type System } from "../lib/systems";
 import { locationsQuery } from "../lib/locations";
-import { componentAddress, componentWithAddress, systemAddress, systemWithAddress } from "../lib/system_name";
+import { componentAddress, componentWithAddress, distinctTexts, systemAddress, systemWithAddress } from "../lib/system_name";
 import { confirmAction } from "../lib/confirm";
 import {
   endHref,
   matches,
   otherLabel,
   panelRows,
+  instanceTip,
+  rowDetails,
   sentence,
   subjectRelationshipsQuery,
   type PanelRow,
@@ -126,6 +129,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   const [unmatchedLimit, setUnmatchedLimit] = createSignal(PAGE);
   const filterShown = () => rows().length + unmatched().length > FILTER_FROM;
   const text = () => filter().trim().toLowerCase();
+  const details = createMemo(() => rowDetails(rows(), addressOf));
   const keptRows = createMemo(() => rows().filter((r) => matches(r, filter(), addressOf(r))));
   const keptUnmatched = createMemo(() => unmatched().filter((u) => !text() || u.value.toLowerCase().includes(text()) || u.key.toLowerCase().includes(text())));
   const shownRows = createMemo(() => keptRows().slice(0, rowLimit()).map((r) => r.rel.id), stableKeys);
@@ -162,9 +166,8 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   const choices = createMemo(() => {
     const { systems: s, components: c } = downstreamChoices(systems.data ?? [], components.data ?? [], props.id, me.data);
     return {
-      systems: s,
-      components: c
-        .map((x) => ({ id: x.id, text: componentWithAddress(x, systemById(), locationById()) }))
+      systems: distinctTexts(s.map((x) => ({ id: x.id, name: x.name, text: systemWithAddress(x, placeOf(x)) }))),
+      components: distinctTexts(c.map((x) => ({ id: x.id, name: x.name, text: componentWithAddress(x, systemById(), locationById()) })))
         .sort((a, b) => a.text.localeCompare(b.text, undefined, { numeric: true })),
     };
   });
@@ -215,7 +218,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
       await manage(props.id, row.rel.key!, row.instance, row.other.id);
       await refresh();
     } catch (e) {
-      setActionRefusal(`${row.instance}: ${refusalWords(e)}`);
+      setActionRefusal(`${otherLabel(row)}: ${refusalWords(e)}`);
     } finally {
       setBusy(false);
     }
@@ -224,9 +227,9 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   async function end(row: PanelRow) {
     const observation = row.rel.type === "observation";
     const body = observation
-      ? "Values already there stay. New ones land nowhere, and the record waits under Unmatched until you relate it again."
+      ? `Values already there stay. New ones land nowhere until you relate it again, from Unmatched on ${entityLabel({ label: row.rel.upstream_label, name: row.rel.upstream })}'s page.`
       : "Commands can no longer be sent through it. What was already sent stays in the history.";
-    if (!(await confirmAction({ title: `End "${sentence(row)}"?`, body, confirmLabel: "End", tone: "danger" }))) return;
+    if (!(await confirmAction({ title: `End "${sentence(row, details().get(row.rel.id))}"?`, body, confirmLabel: "End", tone: "danger" }))) return;
     setBusy(true);
     setActionRefusal(null);
     try {
@@ -234,10 +237,10 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
       await refresh();
     } catch (e) {
       if ((e as { status?: number } | null)?.status === 404) {
-        setActionRefusal(`${row.instance}: This relationship is already gone, or its other end is outside what you can see.`);
+        setActionRefusal(`${otherLabel(row)}: This relationship is already gone, or its other end is outside what you can see.`);
         void refresh();
       } else {
-        setActionRefusal(`${row.instance}: ${refusalWords(e)}`);
+        setActionRefusal(`${otherLabel(row)}: ${refusalWords(e)}`);
       }
     } finally {
       setBusy(false);
@@ -277,7 +280,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
       <section data-testid="relationships" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
         <Eyebrow
           label="Relationships"
-          hint="What this is joined to. A service, such as a meeting platform, observes things: it reports on each under an ID of its own, and the values land on that component or system. A service can also manage a component: its commands go through the service. Each row says who, the ID it goes by there, and when it was last reported. Making or ending one needs update on both ends."
+          hint="What this is joined to. A service, such as a meeting platform, observes things: it reports on each, and the values land on that component or system. A service can also manage a component: its commands go through the service. Each row says who, and when it was last reported. Point at a name for the ID the service uses. Making or ending one needs update on both ends."
           right={
             <Show when={isService()}>
               <span class="text-xs tabular-nums text-muted">{counts()}</span>
@@ -313,26 +316,25 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                     <li data-testid={`relationship-${id}`} class="flex min-h-6 items-start gap-x-2">
                       <span class="min-w-0 flex-1">
                         {capital(row().verb)}{" "}
-                        <a href={withBase(endHref(row().other.kind, row().other.id))} class="font-medium hover:underline">
+                        <Tooltip as="a" content={instanceTip(row())} href={withBase(endHref(row().other.kind, row().other.id))} class="font-medium hover:underline">
                           <Show when={row().other.kind === "system" || addressOf(row())} fallback={otherLabel(row())}>
                             <SystemName label={otherLabel(row())} address={addressOf(row())} />
                           </Show>
-                        </a>
-                        {" "}
-                        {row().joint}{" "}
-                        <span class="font-data text-xs break-all">{row().instance}</span>
+                        </Tooltip>
+                        <Show when={row().port}>{(p) => <> on port <span class="font-data text-xs">{p()}</span></>}</Show>
+                        <Show when={details().get(id)}>{(d) => <span class="ml-1.5 font-data text-xs text-muted break-all">{d()}</span>}</Show>
                         <Show when={status(row())}>
                           {(s) => <span class={`ml-2 text-xs ${s().warn ? "text-warning" : "text-faint"}`}>{s().text}</span>}
                         </Show>
                       </span>
                       <span class="flex shrink-0 items-center gap-1">
                         <Show when={canManage(row())}>
-                          <Button size="xs" icon={Plus} label={`Manage ${otherLabel(row())} as ${row().instance}`} disabled={busy()} onClick={() => void makeManaged(row())}>
+                          <Button size="xs" icon={Plus} label={`Manage ${otherLabel(row())}${details().get(id) ? ` (${details().get(id)})` : ""}`} disabled={busy()} onClick={() => void makeManaged(row())}>
                             Manage
                           </Button>
                         </Show>
                         <Show when={mayWrite(row())}>
-                          <Button square size="xs" icon={X} label={`End: ${sentence(row())}`} title="End relationship" disabled={busy()} onClick={() => void end(row())} />
+                          <Button square size="xs" icon={X} label={`End: ${sentence(row(), details().get(id))}`} title="End relationship" disabled={busy()} onClick={() => void end(row())} />
                         </Show>
                       </span>
                     </li>
@@ -361,15 +363,14 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
 
         <Show when={unmatched().length > 0}>
           <div class="mt-4 flex flex-col gap-1.5">
-            <Eyebrow label="Unmatched" hint="Records this component reported that no relationship names. Their values land nowhere until you relate them (the raw log line is still kept here), and the next value after that lands. Kept for seven days after last heard." />
+            <Eyebrow label="Unmatched" hint="Things this component reports on that are not linked to a system or component yet. Their values land nowhere until you relate them (the raw log line is still kept here), and the next value after that lands. Kept for seven days after last heard." />
             <div class="overflow-x-auto rounded-field border border-base-300">
               <table data-testid="unmatched-records" class="table table-sm table-fixed">
                 <thead>
                   <tr class="text-[11px] text-faint">
-                    <th class="w-36">Key</th>
-                    <th class="w-52">Record</th>
+                    <th class="w-64">ID</th>
                     <th class="w-56">Heard</th>
-                    <th>Keys it carried</th>
+                    <th>Values</th>
                     <Show when={props.canUpdate}><th class="w-24"><span class="sr-only">Actions</span></th></Show>
                   </tr>
                 </thead>
@@ -382,8 +383,10 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                           return (
                             <>
                               <tr data-testid={`unmatched-${u().key}-${u().value}`}>
-                                <td class="font-data text-xs text-muted">{u().key}</td>
-                                <td class="font-data text-xs"><Truncate text={u().value} /></td>
+                                <td class="font-data text-xs">
+                                  <Truncate text={u().value} />
+                                  <span class="block text-faint">{u().key}</span>
+                                </td>
                                 <td class="text-xs text-base-content/70">
                                   <span class="tabular-nums">heard {u().count} {u().count === 1 ? "time" : "times"}</span>
                                   <span class="text-faint"> · last {rel(u().last_heard_at, now())}</span>
@@ -417,7 +420,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                               </tr>
                               <Show when={props.canUpdate && open() === key}>
                                 <tr id={`relate-picker-${pickerId}`} data-testid={`relate-row-${u().value}`} class="bg-base-200/60">
-                                  <td colspan={5}>
+                                  <td colspan={4}>
                                     <div class="flex flex-col gap-1.5">
                                       <div class="flex flex-wrap items-center gap-1.5">
                                         <span class="text-xs text-muted">Its values land on</span>
@@ -429,7 +432,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                                           <option value="">Pick a system or component…</option>
                                           <Show when={choices().systems.length > 0}>
                                             <optgroup label="Systems">
-                                              <For each={choices().systems}>{(s) => <option value={`system:${s.id}`}>{systemWithAddress(s, placeOf(s))}</option>}</For>
+                                              <For each={choices().systems}>{(s) => <option value={`system:${s.id}`}>{s.text}</option>}</For>
                                             </optgroup>
                                           </Show>
                                           <Show when={choices().components.length > 0}>

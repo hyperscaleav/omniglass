@@ -13,7 +13,7 @@ import (
 // service's list marks the records it left out as missing, and a record
 // reported again is live. A record not reported for the driver's record_every
 // is missing too, unless the service is not heard. The server writes
-// record-presence on the subject, only when the presence changes, and the
+// listed-by-service on the subject, only when the presence changes, and the
 // shipped rule raises one alarm below outage on that component.
 
 // listingSpec is a service that lists component records and says each must be
@@ -91,13 +91,13 @@ func (r *presenceRig) missing() string {
 	return out
 }
 
-// written is the record-presence values the server wrote on a subject, oldest
+// written is the listed-by-service values the server wrote on a subject, oldest
 // first, joined by a comma.
 func (r *presenceRig) written(subject string) string {
 	r.t.Helper()
 	rows, err := r.conn.Query(r.ctx, `select p.value #>> '{}' || '@' || p.instance from property p
 		join property_type t on t.id = p.property_type_id
-		where t.name = 'record-presence' and p.component_id = $1 order by p.ts, p.id`, r.ids[subject])
+		where t.name = 'listed-by-service' and p.component_id = $1 order by p.ts, p.id`, r.ids[subject])
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func (r *presenceRig) run(until time.Time) {
 	}
 }
 
-// alarms is the record-not-listed alarms ever raised on a component, and those open.
+// alarms is the not-listed-by-service alarms ever raised on a component, and those open.
 func (r *presenceRig) alarms(name string) (ever, open int, severity string) {
 	r.t.Helper()
 	list, err := r.gw.ListAlarms(r.ctx, name, storage.AlarmFilter{IncludeCleared: true})
@@ -143,8 +143,8 @@ func (r *presenceRig) alarms(name string) (ever, open int, severity string) {
 		r.t.Fatal(err)
 	}
 	for _, a := range list {
-		if a.RaisedByRule == nil || *a.RaisedByRule != "record-not-listed" {
-			r.t.Errorf("%s has an alarm raised by %v, want only record-not-listed", name, a.RaisedByRule)
+		if a.RaisedByRule == nil || *a.RaisedByRule != "not-listed-by-service" {
+			r.t.Errorf("%s has an alarm raised by %v, want only not-listed-by-service", name, a.RaisedByRule)
 			continue
 		}
 		ever++
@@ -660,8 +660,8 @@ func TestARecordNotListedAlarmCausesNothingAndIsCausedByNothing(t *testing.T) {
 	}
 	var rooted, roots int
 	if err := r.conn.QueryRow(r.ctx, `select
-		(select count(*) from alarm a join component_event_rule e on e.id = a.raised_by_rule_id where e.name = 'record-not-listed' and a.root_alarm_id is not null),
-		(select count(*) from alarm a join alarm root on root.id = a.root_alarm_id join component_event_rule e on e.id = root.raised_by_rule_id where e.name = 'record-not-listed')`).Scan(&rooted, &roots); err != nil {
+		(select count(*) from alarm a join component_event_rule e on e.id = a.raised_by_rule_id where e.name = 'not-listed-by-service' and a.root_alarm_id is not null),
+		(select count(*) from alarm a join alarm root on root.id = a.root_alarm_id join component_event_rule e on e.id = root.raised_by_rule_id where e.name = 'not-listed-by-service')`).Scan(&rooted, &roots); err != nil {
 		t.Fatal(err)
 	}
 	if rooted != 0 || roots != 0 {
@@ -689,7 +689,7 @@ func TestDeletingTheComponentOfAMissingRecordLeavesThePassWell(t *testing.T) {
 	}
 }
 
-// lastWritten is the last record-presence value written on the subject.
+// lastWritten is the last listed-by-service value written on the subject.
 func (r *presenceRig) lastWritten(subject string) string {
 	r.t.Helper()
 	parts := strings.Split(r.written(subject), ",")
