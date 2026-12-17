@@ -404,3 +404,16 @@ func TestDeletingTheUpstreamEndsTheRead(t *testing.T) {
 	}
 	r.want(t, "display-1", false, "its PDU is gone")
 }
+
+// A rule that could fire on the display's own value alone, with the outlet's
+// current read beside it under ||, is refused when it is saved: a second power
+// supply would make it clear, and so clear a real alarm.
+func TestARuleThatFiresWithoutItsUpstreamIsRefused(t *testing.T) {
+	t.Parallel()
+	r := newDrawRig(t)
+	_, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "off-or-overdraw", SampleKey: "power-state",
+		Fire: rules.Criteria{Expr: `value == "off" || upstream.power["outlet-current"] > 5`}, Severity: "average", FireEventType: "rule-fired"}, r.all)
+	if !errors.Is(err, storage.ErrEventRuleInvalid) || !strings.Contains(err.Error(), "&&") {
+		t.Errorf("a rule reading the outlet under || was saved, or refused for another reason: %v", err)
+	}
+}

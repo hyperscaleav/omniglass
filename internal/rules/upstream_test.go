@@ -145,3 +145,42 @@ func TestTheReadableTypesAreTheCatalogs(t *testing.T) {
 		}
 	}
 }
+
+// A component with no single upstream of a type makes the rule clear there. That
+// is sound only when the rest of the criteria cannot fire on their own, so a
+// read through a relationship must be joined to the rest by && alone: under
+// ||, !, ??, a ternary or a list function it is refused where it is read.
+func TestAnUpstreamReadMustBeJoinedByAnd(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		expr string
+		col  int
+	}{
+		"under or":           {`value == "off" || upstream.power["outlet-current"] > 5`, 19},
+		"under the word or":  {`value == "off" or upstream.power["outlet-current"] > 5`, 19},
+		"under not":          {`value == "on" && !(upstream.power["outlet-current"] > 5)`, 20},
+		"under a default":    {`(upstream.connection["link-state"] ?? "up") == "down"`, 2},
+		"under a ternary":    {`value == "on" ? upstream.power["outlet-current"] < 1 : false`, 17},
+		"in a list function": {`any(["a"], upstream.power["outlet-current"] < 1)`, 12},
+		"deep inside an or":  {`value == "on" && (value == "x" || upstream.power["outlet-current"] < 1)`, 35},
+	} {
+		_, err := compileUpstream(c.expr, nil)
+		var ee *expression.Error
+		if !errors.As(err, &ee) || !strings.Contains(ee.Message, "&&") {
+			t.Errorf("%s: %v, want a refusal that says to join it by &&", name, err)
+			continue
+		}
+		if ee.Line != 1 || ee.Column != c.col {
+			t.Errorf("%s: at %d:%d, want 1:%d", name, ee.Line, ee.Column, c.col)
+		}
+	}
+	for _, ok := range []string{
+		`value == "on" && upstream.power["outlet-current"] < 0.2`,
+		`value == "on" and upstream.power["outlet-current"] * 2 < 0.4 && upstream.connection["link-state"] == "up"`,
+		`(value == "on" || value == "standby") && upstream.power["outlet-current"] < 0.2`,
+	} {
+		if _, err := compileUpstream(ok, nil); err != nil {
+			t.Errorf("%s: %v, want it to compile", ok, err)
+		}
+	}
+}

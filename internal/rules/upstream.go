@@ -137,6 +137,13 @@ func upstreamUses(raw string) ([]upstreamUse, string, *expression.Error) {
 				bad = posError(source, n, "a value of an upstream is read as %s", upstreamShape)
 				return
 			}
+			for _, up := range above[:len(above)-1] {
+				if why := notJoinedByAnd(up); why != "" {
+					bad = posError(source, n, "a value read through a relationship must be joined to the rest of the criteria by && alone, "+
+						"not read %s: on a component with no single %s upstream the rule clears, which is right only when nothing else could fire it", why, typ.Value)
+					return
+				}
+			}
 			uses = append(uses, upstreamUse{UpstreamKey{typ.Value, key.Value}, key})
 		}
 		above = append(above, n)
@@ -147,6 +154,29 @@ func upstreamUses(raw string) ([]upstreamUse, string, *expression.Error) {
 	}
 	walk(root)
 	return uses, source, bad
+}
+
+// notJoinedByAnd says how a node above a read through a relationship lets the
+// rest of the criteria decide without it, "" when it does not.
+func notJoinedByAnd(n ast.Node) string {
+	switch n := n.(type) {
+	case *ast.BinaryNode:
+		switch n.Operator {
+		case "||", "or":
+			return "under " + n.Operator
+		case "??":
+			return "under ??"
+		}
+	case *ast.UnaryNode:
+		if n.Operator == "!" || n.Operator == "not" {
+			return "under " + n.Operator
+		}
+	case *ast.ConditionalNode:
+		return "under ? :"
+	case *ast.PredicateNode:
+		return "inside a list function"
+	}
+	return ""
 }
 
 // orList is names as a sentence offers them: "connection or power".
