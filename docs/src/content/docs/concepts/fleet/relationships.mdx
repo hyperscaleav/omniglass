@@ -344,7 +344,7 @@ When a service reports on a component or a system, the data sits on the page of 
 about. The service's own page shows it too, so you can read it from either end.
 
 - **Where it landed.** Every value, event and log line read says which service it came through, as
-  `observed_by`: a name and an id. The console shows the name as a link to that service. A reader
+  `observed_by`: a name and an id. The console shows the name as a link to that service, on a value's origin, an alarm, and a log line in the Timeline (`through UCC Platform`). A reader
   who may not view the service (`component:read`) sees the name and no id, so there is no link.
 - **What a service reported on others.** The service's page lists the newest value of each thing it
   reported, and its events and log lines, each named and linked to the component or system it
@@ -355,6 +355,12 @@ about. The service's own page shows it too, so you can read it from either end.
   counted, and the console says "and 12 more you cannot see".
 - **Ended relationships still count.** The lists start from the service's relationships, ended ones
   too, so data a service reported keeps showing after the relationship ends.
+- **Two endpoints, two rows.** A service that reports one key through two of its endpoints keeps two
+  series. The list shows both, each with the `endpoint` it came through and its own newest value.
+- **Ended is said.** A value whose relationships have all ended still shows, since it did arrive. Its row
+  carries `relationship_ended` and the console says so.
+- **Only a service is asked.** A component says `reports_on_others` once it is, or was, the service in an
+  observation relationship. A page asks for the three reads only then.
 - **A log line lands once.** If its record is placed on a component, the line is stored there and
   not also on the service. A line about a system, or about a record nothing matches, stays on the
   service.
@@ -409,9 +415,9 @@ in the CLI are generated from them.
 - **Moving a record takes two steps.** You end its relationship, then make the new one. Values that
   arrive in between do not land, and they are not kept to land later. A single step that moves a
   record comes with [#3639](https://github.com/hyperscaleav/omniglass/issues/3639).
-- **A property shows on a service's list only if it was stamped when it landed.** A property
-  reported before this was recorded, or written by a path that does not stamp it, is on its owner
-  but not on the service's list.
+- **A property reported before its stamp was kept is not on the service's list.** The list finds a
+  property through the stamp each landing writes ([#3091](https://github.com/hyperscaleav/omniglass/issues/3091)).
+  An older one is on its owner and not on the service's list.
 - **A log line about a system stays on the service.** A system has no log of its own yet.
 - **A system's own values show one service for each key.** When two services report the same key on a
   system, the newest value is the one a system rule reads, so only that service is listed.
