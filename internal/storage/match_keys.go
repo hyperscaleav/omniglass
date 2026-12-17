@@ -123,7 +123,7 @@ func refillMatchValues(ctx context.Context, tx pgx.Tx) error {
 // field a driver compares and, when there is any, the make and model a person
 // reads to tell what the thing is.
 const comparedFieldsSQL = `select t.name from match_key k join property_type t on t.id = k.id
-	union select t.name from property_type t where t.name in ('manufacturer', 'model-number') and exists (select 1 from match_key)`
+	union select label.key from (values ('manufacturer'), ('model-number')) label(key) where exists (select 1 from match_key)`
 
 // ComparedRecordFields is the names of the fields a landing keeps with each
 // record a service reports, read for the consumer to keep beside its catalog.

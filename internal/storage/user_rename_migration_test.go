@@ -20,16 +20,17 @@ const userRenameVersion = "20261117224704"
 
 // schemaPrincipalNames is every table, column, constraint, index, sequence
 // and trigger in the public schema whose name spells principal, human or
-// service. A column like service_name on another table is not the subject.
+// service. A column like service_name on another table is not the subject, and
+// nor is service_record (#3760), what a service component reports.
 const schemaPrincipalNames = `
 	select relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
-	 where n.nspname = 'public' and (relname ~ 'principal' or relname ~ '^(human|service)(_|$)')
+	 where n.nspname = 'public' and (relname ~ 'principal' or relname ~ '^(human|service)(_|$)') and relname !~ '^service_record'
 	union all
 	select table_name || '.' || column_name from information_schema.columns
 	 where table_schema = 'public' and column_name ~ 'principal'
 	union all
 	select conname from pg_constraint con join pg_namespace n on n.oid = con.connamespace
-	 where n.nspname = 'public' and (conname ~ 'principal' or conname ~ '^(human|service)_')
+	 where n.nspname = 'public' and (conname ~ 'principal' or conname ~ '^(human|service)_') and conname !~ '^service_record'
 	union all
 	select tgname from pg_trigger where tgname ~ 'principal'
 	order by 1`

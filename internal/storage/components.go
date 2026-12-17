@@ -557,9 +557,10 @@ func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, s
 	// pk/name) with a plain lookup, not scopedByName. An unknown id is
 	// ErrProductNotFound -> 422 (the FK below is the belt-and-suspenders).
 	var productID *string
+	matches := false
 	if spec.ProductName != nil {
 		var pid string
-		err := tx.QueryRow(ctx, `select id from `+refRows("product", *spec.ProductName)+` product where `+catalogRefCol(*spec.ProductName)+` = $1`, *spec.ProductName).Scan(&pid)
+		err := tx.QueryRow(ctx, `select id, `+productMatchesSQL+` from `+refRows("product", *spec.ProductName)+` product where `+catalogRefCol(*spec.ProductName)+` = $1`, *spec.ProductName).Scan(&pid, &matches)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrProductNotFound
 		} else if err != nil {
@@ -570,16 +571,9 @@ func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, s
 
 	// A service that matches records has a scope from the moment it is made, so
 	// its placement is held still until the guard below has read it.
-	matches := false
-	if productID != nil {
-		var err error
-		if matches, err = productMatches(ctx, tx, *productID); err != nil {
+	if matches {
+		if err := lockPlacementWrite(ctx, tx); err != nil {
 			return nil, err
-		}
-		if matches {
-			if err := lockPlacementWrite(ctx, tx); err != nil {
-				return nil, err
-			}
 		}
 	}
 
@@ -737,9 +731,10 @@ func (p *PG) updateComponentOnce(ctx context.Context, actorID, name string, patc
 	// A product reference arrives as a handle or a uuid; the column stores the
 	// uuid. An unknown one resolves to nothing and is reported by name.
 	var patchProductID *string
+	matches := false
 	if patch.ProductName != nil && *patch.ProductName != "" {
 		var pid string
-		err := tx.QueryRow(ctx, `select id from `+refRows("product", *patch.ProductName)+` product where `+catalogRefCol(*patch.ProductName)+` = $1`, *patch.ProductName).Scan(&pid)
+		err := tx.QueryRow(ctx, `select id, `+productMatchesSQL+` from `+refRows("product", *patch.ProductName)+` product where `+catalogRefCol(*patch.ProductName)+` = $1`, *patch.ProductName).Scan(&pid, &matches)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrProductNotFound
 		} else if err != nil {
@@ -750,18 +745,12 @@ func (p *PG) updateComponentOnce(ctx context.Context, actorID, name string, patc
 	// A product whose driver matches records gives the component a match
 	// scope, guarded below. The placement lock comes before any row lock.
 	var reachedBefore map[string]matchReach
-	matches := false
-	if patchProductID != nil {
-		if matches, err = productMatches(ctx, tx, *patchProductID); err != nil {
+	if matches {
+		if err := lockPlacementWrite(ctx, tx); err != nil {
 			return nil, err
 		}
-		if matches {
-			if err := lockPlacementWrite(ctx, tx); err != nil {
-				return nil, err
-			}
-			if reachedBefore, err = matchReaches(ctx, tx, before.ID); err != nil {
-				return nil, err
-			}
+		if reachedBefore, err = matchReaches(ctx, tx, before.ID); err != nil {
+			return nil, err
 		}
 	}
 	// A product patch that leaves the component still platform-owned (#627

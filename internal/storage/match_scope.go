@@ -80,16 +80,10 @@ func matchReaches(ctx context.Context, tx pgx.Tx, componentID string) (map[strin
 	return out, rows.Err()
 }
 
-// productMatches reports whether a product's driver matches records, so a
-// write that gives a component the product takes the placement lock first.
-func productMatches(ctx context.Context, tx pgx.Tx, productID string) (bool, error) {
-	var ok bool
-	if err := tx.QueryRow(ctx, `select exists (select 1 from product p join driver d on d.id = p.driver_id
-		where p.id = $1::uuid and d.spec @? '$.provides[*].match[*]')`, productID).Scan(&ok); err != nil {
-		return false, fmt.Errorf("storage: whether a product matches records: %w", err)
-	}
-	return ok, nil
-}
+// productMatchesSQL is whether the product of the row being read has a driver
+// that matches records, so a write that gives a component the product takes the
+// placement lock first. It is read with the product's id, at no statement more.
+const productMatchesSQL = `exists (select 1 from driver d where d.id = product.driver_id and d.spec @? '$.provides[*].match[*]')`
 
 // guardMatchScope refuses a write that gives a service, the component itself
 // or one inside it, more to match than it had in before, unless use covers
