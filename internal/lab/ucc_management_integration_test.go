@@ -50,7 +50,7 @@ func TestIntegrationCorporateUCCPlatformManagesACodec(t *testing.T) {
 	}
 	codec := ""
 	for _, l := range w.Listed(platform) {
-		if l.Slot == "codec" && l.Product == "kestrel-relay-c1" {
+		if l.Slot == "codec" {
 			codec = l.Name
 			break
 		}
@@ -133,10 +133,10 @@ func TestIntegrationCorporateUCCPlatformManagesACodec(t *testing.T) {
 		if err := getJSON(ctx, client, api+"/components/"+url.PathEscape(codec)+"/commands/"+fmt.Sprint(rb.ID), &got); err != nil {
 			return false
 		}
-		return got.Status != "pending" && got.Status != "running" && got.Status != "held"
+		return got.Status != "issued"
 	})
-	if got.Status == "failed" || got.Status == "rejected" {
-		t.Fatalf("the reboot on %s settled %q", codec, got.Status)
+	if got.Status != "settled" {
+		t.Fatalf("the reboot on %s ended %q, want settled", codec, got.Status)
 	}
 
 	// Clear the planted fault so the next steps start from a healthy codec.
@@ -166,4 +166,13 @@ func TestIntegrationCorporateUCCPlatformManagesACodec(t *testing.T) {
 		}
 		return false
 	})
+	waitUntil(t, 2*time.Minute, "the volume set to settle on "+codec, func() bool {
+		if err := getJSON(ctx, client, api+"/components/"+url.PathEscape(codec)+"/commands/"+fmt.Sprint(sv.ID), &got); err != nil {
+			return false
+		}
+		return got.Status != "issued"
+	})
+	if got.Status != "settled" {
+		t.Fatalf("the volume set on %s ended %q, want settled", codec, got.Status)
+	}
 }

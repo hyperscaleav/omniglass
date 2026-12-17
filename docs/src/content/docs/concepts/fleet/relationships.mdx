@@ -136,7 +136,8 @@ coming. Omniglass notices in two ways, and each one marks the record **missing**
   longest a record can go without being reported. Past it, the record is missing. This is how a
   service that only pushes, and so has no list to read, is checked.
 
-A record reported again, by any poll, post or push, is live again. A record the service never
+A record reported again, by any poll, post or push, is live again. Being on the list of a read that
+got every page is a report too, even when no value came with the record. A record the service never
 reported is never reported, and stays that way: there is nothing yet to lose.
 
 **The server writes the presence on the component or system the record is about.** The property is
@@ -158,7 +159,7 @@ The relationship's own `presence` says one more thing, `unknown`, and only when 
 not heard, since then Omniglass cannot say whether the record is still listed.
 
 The shipped **Not listed by its service** rule (`record-not-listed`, warning) raises one alarm on that
-component or system when the presence is `missing`, and clears it when the record is live or ended.
+component when the presence is `missing`, and clears it when the record is live or ended.
 It is below outage, so the component stays up. It causes nothing and nothing causes it: its alarm is
 never put under another alarm, even when something above the component is down, and it never roots
 another. It leaves the service's own health as it was. It comes bound to every built-in and lab product. A command sent
@@ -416,6 +417,9 @@ in the CLI are generated from them.
   system, the newest value is the one a system rule reads, so only that service is listed.
 - **A service leaves a list at the next evaluation unless its relationship ended.** If its endpoint is
   deleted or its driver stops sending the key, it stays on the list until the rule next evaluates.
-- **Rules do not read observed values yet.** A system's event rules read its values through its slots,
-  and a slot filled through an observation relationship arrives with the health model work
+- **A system's missing record raises no alarm of its own.** The server writes `record-presence` on the
+  system, but the shipped rule watches components only
+  ([#3748](https://github.com/hyperscaleav/omniglass/issues/3748)).
+- **A service does not fill a slot yet.** A system's rules can read what a service reports about the
+  system, but a slot filled through a relationship to a service comes with the health model work
   ([#3636](https://github.com/hyperscaleav/omniglass/issues/3636)).

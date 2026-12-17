@@ -90,8 +90,9 @@ someone then takes the spare away, the system's alarm opens when the spare left,
 `healthy` there would be a false green: a device created a moment ago, behind an endpoint no outpost has
 probed yet, has had no chance to be wrong (#1454).
 
-A component counts as observed once an alarm was ever raised on it (a cleared one counts) or one of its
-endpoints has delivered a batch of anything (its `last_seen` stamp). Until then the component's health
+A component counts as observed once an alarm was ever raised on it (a cleared one counts), one of its
+endpoints has delivered a batch of anything (its `last_seen` stamp), or it has pushed its own data, as a
+booking service does. Until then the component's health
 read, its alarm list, the Explore outline and a system's member list all say `unknown`, so no two
 surfaces disagree about the same device. A recorded health always wins, since recording one means the
 component was observed.

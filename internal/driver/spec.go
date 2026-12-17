@@ -459,14 +459,14 @@ const (
 )
 
 // ReadsTable reports whether the poll reads a table on its own component
-// (#2886, #2853): records with no identity, or an snmp walk.
+// (#2886, #2853): records with no record key, or an snmp walk.
 func (p Poll) ReadsTable() bool {
 	return (p.Records != "" && p.RecordKey == nil) || p.Request.Walk != nil
 }
 
 // ReadsIdentifiedTable reports whether the poll reads an identified table
-// (ADR-2865, amending ADR-2877 point 11): records with an identity and an
-// instance, each record a row of the table of the owner its identity names.
+// (ADR-2865, amending ADR-2877 point 11): records with a record key and an
+// instance, each record a row of the table of the owner its key names.
 // No complete read is accounted for it, so its rows take no expiry.
 func (p Poll) ReadsIdentifiedTable() bool {
 	return p.Records != "" && p.RecordKey != nil && p.Instance != nil
@@ -504,7 +504,7 @@ const MaxRowNoun = 20
 // validateRow holds a poll's row noun to its shape: a lowercase word of at
 // most MaxRowNoun letters, on a poll that names rows (a table read, or an
 // emit of a static instance). A poll that reads a table (a walk, or records
-// with no identity) must declare it (#3092), so the console groups the
+// with no record key) must declare it (#3092), so the console groups the
 // table's instances by a declared noun. Pure.
 func validateRow(p Poll) error {
 	if p.Row == "" {
