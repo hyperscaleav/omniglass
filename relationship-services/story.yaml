@@ -1,0 +1,42 @@
+# The lab's UCC platform lists the headquarters' systems and codecs. Off
+# camera the conference system's codec locks up, so only the platform can
+# reach it.
+title: One platform reports on many systems and codecs
+description: A UCC platform observes systems and codecs and manages one codec. When that codec locks up, a reboot sent to it goes through the platform.
+setup:
+  - until: { get: /components/hq-divisible-conference-1-codec-1/relationships, contains: last_reported_at, timeout: 120000 }
+  - put: /components/hq-divisible-conference-1-codec-1/impairment
+    body: { faults: [{ name: hangs }] }
+  - until: { get: /components/hq-divisible-conference-1-codec-1/alarms, contains: raised_at, timeout: 180000 }
+steps:
+  - goto: /components/hq-meeting-1
+    caption: A UCC platform reports on many systems and codecs. Here it is one component.
+  - hover: '[data-testid=relationships] a:has-text("Hubble")'
+    caption: Its page shows every system and codec it reports on.
+  - click: '[data-testid=relationships] a:has-text("Hubble")'
+    caption: Open one of those systems.
+  - hover: '[data-testid=relationships] a:has-text("UCC Platform")'
+    caption: The system says who observes it. What they report lands here.
+  - goto: /components/hq-divisible-conference-1-codec-1
+    caption: This codec has locked up. It no longer answers us.
+  - hover: '[data-testid=relationships] li:has-text("Observed by") a'
+    caption: The platform observes it and manages it, so commands can go through the platform.
+    hold: 2500
+  - click: { role: tab, name: Timeline }
+    caption: Reboot the codec from its own page.
+  - click: { role: button, name: Issue a command }
+    caption: Pick a command.
+  - select: { target: 'form select', value: reboot }
+    caption: Reboot.
+  - click: { role: button, name: Issue, exact: true }
+    caption: Send it. The platform passes it on to the codec.
+  - click: { role: button, name: Open }
+    caption: Open the command.
+  - wait: { selector: '[data-testid=command-detail]:has-text("Sent via")', timeout: 20000 }
+    caption: It went through the UCC platform.
+    poster: true
+    hold: 1500
+  - click: { role: tab, name: Overview }
+    caption: Back to the codec.
+  - wait: { selector: '.badge-healthy >> nth=0', timeout: 20000 }
+    caption: The codec answers again, and its alarm is gone.
