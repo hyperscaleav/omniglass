@@ -1,0 +1,22 @@
+title: A system's Timeline names each alarm's member by its label
+description: On a system's Timeline, an alarm row now reads "Main Display · reachability-lost" with the member's short label, not its long full name.
+setup:
+  - until: { get: '/components/hq-huddle-room-1-main-display-1/simulation', contains: '"status":"running"', timeout: 240000 }
+  - pause: 20
+  - put: '/components/hq-huddle-room-1-main-display-1/impairment'
+    body: { unplugged: true, latency_ms: 0, jitter_ms: 0, loss_pct: 0, rate_kbit: 0 }
+  - until: { get: '/components/hq-huddle-room-1-main-display-1/alarms', contains: raised_at, timeout: 180000 }
+ready:
+  goto: /systems/hq-huddle-room-1?tab=timeline&range=1h
+  wait: { selector: '[data-testid=timeline-alarm-row]', timeout: 120000 }
+steps:
+  - goto: /systems/hq-huddle-room-1?tab=timeline&range=1h
+    caption: Huddle 1's Timeline. Its display just dropped off the network.
+  - wait: { selector: '[data-testid=timeline-alarm-row]', timeout: 60000 }
+    caption: The alarm gets its own row.
+  - hover: '[data-testid=timeline-alarm-span]'
+    caption: Its span on the right shows when it was raised.
+  - wait: { text: 'reachability-lost' }
+    caption: The row names the member by its short label, then the rule. The long full name used to fill this space and got cut off.
+    hold: 2500
+    poster: true
