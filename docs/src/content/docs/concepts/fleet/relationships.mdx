@@ -84,7 +84,8 @@ systems it observes, and for no others.
   values, with no records.
 - The token needs `telemetry:push` on the one service component, and nothing else
   ([identity and access](/concepts/access/identity-access/)).
-- A push sent twice with one id lands once.
+- A request sent again is a new push, and its values land again. Set `ts` on what you send, so a value
+  keeps the time it was read.
 
 ## When a service goes quiet
 
