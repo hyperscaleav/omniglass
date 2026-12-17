@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/sim/spec"
@@ -552,7 +553,8 @@ type managedRecord struct {
 
 // componentsRoute is the management list: every managed component on the
 // account, token-paged like the rooms, in id order. A camera or a microphone is
-// not managed and is not listed.
+// not managed and is not listed, and neither is a component the left_out fault
+// names: the platform still has it and does not list it.
 func componentsRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	names := map[string]string{}
 	held, _ := d.Read(pathRooms).(map[string]any)
@@ -562,9 +564,13 @@ func componentsRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	}
 	var ids []string
 	byID := map[string]managedRecord{}
+	leftOut := map[string]bool{}
+	for _, id := range strings.FieldsFunc(spec.String(d, pathLeftOut), func(r rune) bool { return r == ',' || r == ' ' }) {
+		leftOut[id] = true
+	}
 	for _, l := range components(d) {
 		kind, ok := managedKind(l.kind)
-		if !ok {
+		if !ok || leftOut[l.id] {
 			continue
 		}
 		status := 1

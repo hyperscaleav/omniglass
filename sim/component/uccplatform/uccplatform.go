@@ -84,6 +84,7 @@ const (
 	pathScheme     = "configuration.webhook.scheme"
 	pathSecret     = "configuration.webhook.secret"
 	pathFault      = "configuration.webhook.fault"
+	pathLeftOut    = "configuration.listing.left_out"
 	pathModel      = "configuration.device.model"
 )
 
@@ -148,6 +149,9 @@ func stateFor(r Row) map[string]any {
 			"firmware": map[string]any{"version": r.Firmware},
 			"network":  map[string]any{"hostname": ""},
 			"webhook":  map[string]any{"target_url": "", "scheme": "hmac", "secret": "", "fault": ""},
+			// Ids of components the managed list leaves out, as a fault: the
+			// platform still has them, it just stops listing them (#3633).
+			"listing": map[string]any{"left_out": ""},
 		},
 	}
 }

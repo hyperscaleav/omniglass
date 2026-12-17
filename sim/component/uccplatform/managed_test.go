@@ -165,3 +165,34 @@ func TestTheVolumesListNamesOnlyWhatHasAVolume(t *testing.T) {
 		t.Errorf("volumes = %+v", doc)
 	}
 }
+
+// The left_out fault makes the platform stop listing a component it still has:
+// the list drops it, and the platform still reboots it (#3633).
+func TestTheManagedListLeavesOutWhatTheFaultNames(t *testing.T) {
+	f, _, _ := managedFake()
+	list := func() []string {
+		res := route(t, "GET /api/devices").Handle(f, spec.HTTPRequest{Query: map[string]string{}})
+		var doc struct {
+			Managed []struct {
+				ID string `json:"device_id"`
+			} `json:"devices"`
+		}
+		if err := json.Unmarshal(res.Body.([]byte), &doc); err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, m := range doc.Managed {
+			ids = append(ids, m.ID)
+		}
+		return ids
+	}
+	if got := strings.Join(list(), " "); got != "dev-a dev-b dev-c" {
+		t.Fatalf("the list = %q, want all three", got)
+	}
+	if err := f.Write(pathLeftOut, "dev-c"); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(list(), " "); got != "dev-a dev-b" {
+		t.Errorf("with dev-c left out the list = %q, want dev-a dev-b", got)
+	}
+}
