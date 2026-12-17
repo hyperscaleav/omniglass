@@ -67,6 +67,8 @@ export default function Approvals(): JSX.Element {
     set(v);
     setOffset(0);
     setTicked([]);
+    setOutcome(null);
+    setFailure("");
   };
   const toggle = (id: string) => setTicked((t) => (t.includes(id) ? t.filter((x) => x !== id) : [...t, id]));
   const toggleAll = () => setTicked(allTicked() ? [] : tickable().map((a) => a.id));
@@ -151,7 +153,9 @@ export default function Approvals(): JSX.Element {
         >
           <ul data-testid="approvals-list" class="divide-y divide-base-300 rounded-field border border-base-300">
             <li class="flex items-center gap-3 bg-base-200 px-3 py-1.5 text-xs text-muted">
-              <input type="checkbox" class="checkbox checkbox-xs" aria-label="Tick every row you may decide" checked={allTicked()} disabled={tickable().length === 0} onChange={toggleAll} />
+              <Show when={tickable().length > 0} fallback={<span class="w-4 flex-none" aria-hidden="true" />}>
+                <input type="checkbox" class="checkbox checkbox-xs" aria-label="Tick every row you may decide" checked={allTicked()} onChange={toggleAll} />
+              </Show>
               <span>{items().length} shown{list.data?.hidden ? `, ${list.data.hidden} you cannot see` : ""}</span>
             </li>
             <For each={items()} keyed={(a) => a.id}>{(a) => <Row item={a()} ticked={ticked().includes(a().id)} onToggle={() => toggle(a().id)} />}</For>

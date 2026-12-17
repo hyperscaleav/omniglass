@@ -152,6 +152,24 @@ describe("Approvals", () => {
     expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
   });
 
+  it("clears the last decision's summary when a filter changes", async () => {
+    await mount({
+      "/approvals": list([item("1")]),
+      "POST /approvals:approve": () => ({ results: [done("approved", "1")], decided: 1, approved: 1, rejected: 0, refused: 0 }),
+    });
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Tick: Switch 1/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await screen.findByTestId("approvals-outcome");
+    fireEvent.click(screen.getByRole("radio", { name: "Rejected" }));
+    await waitFor(() => expect(screen.queryByTestId("approvals-outcome")).toBeNull());
+  });
+
+  it("offers no tick-all box when no row can be decided", async () => {
+    await mount({ "/approvals": list([item("1", { can_approve: false })]) });
+    await screen.findByTestId("approval-1");
+    expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
   it("teaches in one line when nothing waits", async () => {
     await mount({ "/approvals": list([]) });
     expect((await screen.findByTestId("approvals-empty")).textContent).toContain("Nothing is waiting");
