@@ -21,7 +21,7 @@ steps:
   - wait: { selector: 'aside[data-blade] [data-testid=alarms-box] >> text=Video feed frozen' }
     caption: The same alarms, components, map and tabs as the page.
   - click: { role: tab, name: Timeline }
-    caption: Timeline is here too: health, alarms, events and logs.
+    caption: Timeline is here too, with health, alarms, events and logs.
   - wait: { selector: 'aside[data-blade] [data-testid=timeline-tab]' }
     caption: Switching a tab changes only the blade.
   - click: { role: tab, name: Overview }
