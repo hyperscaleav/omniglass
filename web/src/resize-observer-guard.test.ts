@@ -37,6 +37,8 @@ function balanced(src: string, start: number): string {
 
 // cleanupsInRefs is every ref whose callback calls onCleanup, written in place
 // or as a function of the same file the ref names.
+// It reads text, so it does not follow a helper the callback calls; a helper that
+// watches size builds a ResizeObserver, which the guard above catches.
 function cleanupsInRefs(src: string): string[] {
   const found: string[] = [];
   for (const m of src.matchAll(/\bref=\{/g)) {
