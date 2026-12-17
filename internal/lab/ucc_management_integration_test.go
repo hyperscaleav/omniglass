@@ -69,7 +69,7 @@ func TestIntegrationCorporateUCCPlatformManagesACodec(t *testing.T) {
 		} `json:"relationships"`
 	}
 	waitUntil(t, 5*time.Minute, "the seeded management relationship on "+codec, func() bool {
-		if err := getJSON(ctx, client, api+"/components/"+url.PathEscape(codec)+"/relationships", &rels); err != nil {
+		if err := getJSON(ctx, client, api+"/relationships?type=management&downstream_kind=component&downstream="+url.QueryEscape(codec), &rels); err != nil {
 			return false
 		}
 		for _, r := range rels.Relationships {
@@ -86,7 +86,7 @@ func TestIntegrationCorporateUCCPlatformManagesACodec(t *testing.T) {
 	waitUntil(t, 5*time.Minute, codec+" reads down while it is hung", func() bool { return verdicts(t, client, base, codec) == "down" })
 
 	type commandBody struct {
-		ID         string `json:"id"`
+		ID         int    `json:"id"`
 		Status     string `json:"status"`
 		Phase      string `json:"phase"`
 		Settlement string `json:"settlement"`
@@ -130,7 +130,7 @@ func TestIntegrationCorporateUCCPlatformManagesACodec(t *testing.T) {
 	// The command stays on the codec and has settled.
 	var got commandBody
 	waitUntil(t, 2*time.Minute, "the reboot to settle on "+codec, func() bool {
-		if err := getJSON(ctx, client, api+"/components/"+url.PathEscape(codec)+"/commands/"+rb.ID, &got); err != nil {
+		if err := getJSON(ctx, client, api+"/components/"+url.PathEscape(codec)+"/commands/"+fmt.Sprint(rb.ID), &got); err != nil {
 			return false
 		}
 		return got.Status != "pending" && got.Status != "running" && got.Status != "held"
@@ -147,6 +147,9 @@ func TestIntegrationCorporateUCCPlatformManagesACodec(t *testing.T) {
 	want := 0.35
 	sv := issue(fmt.Sprintf(`{"command_type":"set-volume","value":%v}`, want))
 	t.Logf("set-volume: status %q via %+v", sv.Status, sv.Via)
+	if sv.Via == nil || sv.Via.Component != platform {
+		t.Fatalf("the volume set went via %+v, want the platform %s", sv.Via, platform)
+	}
 	var samples struct {
 		Samples []struct {
 			Value any `json:"value"`
