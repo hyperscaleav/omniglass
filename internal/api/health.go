@@ -254,6 +254,9 @@ func (a *authenticator) healthOut(ctx context.Context, gw storage.Gateway, rep *
 	if err := a.scrubRootRefs(ctx, gw, roots); err != nil {
 		return nil, err
 	}
+	if err := a.scrubObservers(ctx, gw, out.Body.Alarms); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
