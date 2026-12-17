@@ -73,9 +73,9 @@ type alarmBody struct {
 	LocationID   string   `json:"location_id,omitempty" doc:"That location's uuid, the stable form of location; only on the fleet queue"`
 	SystemIDs    []string `json:"system_ids,omitempty" doc:"Those systems' uuids, in the same order as systems; only on the fleet queue"`
 	// Dependency correlation (#3100, ADR-2895).
-	Caused     bool           `json:"caused,omitempty" doc:"Whether an upstream's outage explains this alarm (a component it depends on, by power, host, path or signal, directly or further up, is in outage): it is caused by root_alarm, grouped under it, and its notifications are written suppressed as caused by an upstream outage while it is one (its clear too, unless its raise was told). False for a root"`
+	Caused     bool           `json:"caused,omitempty" doc:"Whether another alarm caused this one. A component's alarm is caused only where the cause is defined: a component it depends on stopped answering, so it stopped answering too or has no signal, or the switch port it is plugged into went dark. A system's is caused by the alarms of its members, or by a rule that explains it. A caused alarm is grouped under root_alarm, and its notifications are written suppressed as caused by an upstream outage while it is one (its clear too, unless its raise was told). False for a root"`
 	PromotedAt *time.Time     `json:"promoted_at,omitempty" doc:"When this alarm stopped being a caused alarm and became a root of its own: its root cleared and it was still failing once its rule's fire sustain had run since. root_alarm still names the outage that once explained it. Absent otherwise"`
-	RootAlarm  *alarmRootBody `json:"root_alarm,omitempty" doc:"The root alarm this one is (or, once promoted, was) caused by: the nearest upstream in outage, a chain of outages naming one root. Absent for a root, and when the root's component is outside the caller's component:read (caused still says it is one)"`
+	RootAlarm  *alarmRootBody `json:"root_alarm,omitempty" doc:"The root alarm this one is (or, once promoted, was) caused by: the nearest alarm that caused it, a chain naming one root. Absent for a root, and when the root's component is outside the caller's component:read (caused still says it is one)"`
 }
 
 // alarmSlotBody is one slot a system alarm names (#3204).

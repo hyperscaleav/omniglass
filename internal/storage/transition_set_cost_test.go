@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest/querycount"
@@ -41,11 +42,17 @@ func statementShape(stmts []string) map[string]int {
 // newest sample, the settings its observer is judged by), one set a series.
 // They read what is being judged, they write no transition and move no
 // owner's health, so this file does not hold them to a fixed count: it
-// measures what #3366 moves, the transitions and the health they cause.
+// measures what #3366 moves, the transitions and the health they cause. The
+// property lane reads a series again with statements of its own. The last one
+// is the check for a planned reboot, read once for each component that stops
+// answering, which #3462 is to make one read.
 var evaluationReads = []string{
 	"select t.id::text from metric_type_in_effect()",
 	"select coalesce(jsonb_agg(jsonb_build_array(o.source",
 	"select namespace, doc, locks from setting_binding",
+	"select t.id::text from property_type_in_effect()",
+	"with recursive src(source) as (",
+	"select k.ord - 1, coalesce((select value #>> '{}' from property where owner_kind = 'component'",
 }
 
 // withoutEvaluationReads is stmts less the evaluator's own reads of a series,
@@ -119,7 +126,12 @@ func newCountedComponentRig(t *testing.T, rooms int) *countedComponentRig {
 			t.Fatal(err)
 		}
 	}
-	hotRule(t, f, names...)
+	for _, c := range names {
+		if err := storage.ExportBindRule(ctx, f.gw, "reachability-lost", storage.EventRuleBindingSpec{Component: c,
+			Overrides: storage.EventRuleOverrides{FireSustain: new(time.Duration(0)), ClearSustain: new(time.Duration(0))}}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err := f.gw.CreateNotificationTarget(ctx, "", storage.NotificationTargetSpec{Name: "sc-chat", Kind: storage.ChannelWebhook,
 		URL: "https://hooks.example.com/sc"}, all, storage.SecretUse{}, storage.PeopleUse{}); err != nil {
 		t.Fatal(err)
@@ -127,10 +139,9 @@ func newCountedComponentRig(t *testing.T, rooms int) *countedComponentRig {
 	if _, err := f.gw.CreateActionRule(ctx, "", storage.ActionRuleSpec{Name: "sc-page", On: []string{"raised", "cleared"}, Targets: []string{"sc-chat"}}, all); err != nil {
 		t.Fatal(err)
 	}
-	// The upstream is down, so every dependent's alarm is a consequence.
-	if _, err := f.gw.RaiseAlarm(ctx, "", "up-core", storage.AlarmSpec{Severity: "high", Message: "core down", DedupKey: "core-down"}); err != nil {
-		t.Fatal(err)
-	}
+	// The upstream stopped answering, so each dependent that stops answering is
+	// an alarm it caused (ADR-3737).
+	stopAnswering(t, ctx, f.gw, "up-core")
 	tr := &sqlTracer{}
 	gw, err := storage.NewPG(ctx, f.dsn, storage.WithQueryTracer(tr))
 	if err != nil {
@@ -144,14 +155,15 @@ func newCountedComponentRig(t *testing.T, rooms int) *countedComponentRig {
 	return &countedComponentRig{f: f, ev: ev, tr: tr, names: names, ctx: storage.WithEvalAccount(ctx, &evalStatements{})}
 }
 
-func (r *countedComponentRig) land(t *testing.T, id string, value float64) {
+// land lands one reading of every dependent's probe, up or down.
+func (r *countedComponentRig) land(t *testing.T, id, value string) {
 	t.Helper()
 	b := storage.IngestBatch{BatchID: "sc-" + id, Writer: storage.OutpostWriter("", "")}
 	for _, c := range r.names {
-		b.Groups = append(b.Groups, storage.IngestGroup{TaskID: "t-" + c + id, Writer: storage.OutpostWriter(c, "ep-"+c),
-			Metrics: []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: c, Key: "room-temperature", Value: value, Source: "poll", TS: time.Now()}}})
+		b.Groups = append(b.Groups, storage.IngestGroup{TaskID: "t-" + c + id, Writer: storage.OutpostWriter(c, "tcp"),
+			Properties: []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: c, Key: probekeys.EndpointReachable, Instance: "tcp", Value: value, TS: time.Now()}}})
 	}
-	if res, err := r.ev.Land(r.ctx, b); err != nil || !res.Landed {
+	if res, err := r.ev.Land(r.ctx, b); err != nil || !res.Landed || len(res.Refused) != 0 {
 		t.Fatalf("land: %+v, %v", res, err)
 	}
 }
@@ -169,7 +181,7 @@ func TestAComponentBatchWithEdgesAndNotificationsCostsAFixedNumberOfStatements(t
 	t.Parallel()
 	run := func(rooms int) (fire, clear []string) {
 		r := newCountedComponentRig(t, rooms)
-		r.land(t, "a", 35)
+		r.land(t, "a", "down")
 		r.tr.take()
 		fire = r.tick(t)
 		for _, c := range r.names {
@@ -189,7 +201,7 @@ func TestAComponentBatchWithEdgesAndNotificationsCostsAFixedNumberOfStatements(t
 		if rooted != rooms || notified == 0 {
 			t.Fatalf("%d of %d alarms are rooted and %d notification rows were written: the scenario does not hold edges or notifications", rooted, rooms, notified)
 		}
-		r.land(t, "b", 20)
+		r.land(t, "b", "up")
 		r.tr.take()
 		clear = r.tick(t)
 		for _, c := range r.names {
@@ -203,8 +215,11 @@ func TestAComponentBatchWithEdgesAndNotificationsCostsAFixedNumberOfStatements(t
 	f2, c2 := run(12)
 	t.Logf("component fire: %d statements for 3 rooms, %d for 12", len(f1), len(f2))
 	t.Logf("component clear: %d statements for 3 rooms, %d for 12", len(c1), len(c2))
-	c1, r1 := withoutEvaluationReads(c1)
-	c2, r2 := withoutEvaluationReads(c2)
+	f1, r1 := withoutEvaluationReads(f1)
+	f2, r2 := withoutEvaluationReads(f2)
+	t.Logf("component fire, less the evaluator's own %d and %d reads: %d statements for 3 rooms, %d for 12", r1, r2, len(f1), len(f2))
+	c1, r1 = withoutEvaluationReads(c1)
+	c2, r2 = withoutEvaluationReads(c2)
 	t.Logf("component clear, less the evaluator's own %d and %d reads of its series: %d statements for 3 rooms, %d for 12", r1, r2, len(c1), len(c2))
 	if len(f1) != len(f2) {
 		t.Errorf("a fire tick cost %d statements over 3 rooms and %d over 12, want the same number:\n  %s", len(f1), len(f2), strings.Join(grew(f1, f2), "\n  "))

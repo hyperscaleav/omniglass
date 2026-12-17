@@ -2,10 +2,47 @@ package api_test
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
+	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/storage"
 )
+
+// stopAnswering has comp's probe read down, which opens its "Reachability
+// lost" alarm at once, and gives that alarm message. One component's alarm
+// causes another's only when their rules read the values a defined cause names
+// (ADR-3737), so a hand-raised alarm cannot stand in for an outage. It returns
+// the alarm's id.
+func (f *dependencyE2E) stopAnswering(comp, message string) string {
+	f.t.Helper()
+	all := scope.Set{All: true}
+	if _, err := f.gw.CreateEventRuleBinding(f.ctx, "", "reachability-lost", storage.EventRuleBindingSpec{Component: comp, VariableRead: all,
+		Overrides: storage.EventRuleOverrides{FireSustain: new(time.Duration(0))}}, all, all); err != nil && !errors.Is(err, storage.ErrEventRuleBindingExists) {
+		f.t.Fatalf("bind reachability-lost to %s: %v", comp, err)
+	}
+	if err := insertProperties(f.ctx, f.gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: f.ids[comp],
+		Key: probekeys.EndpointReachable, Instance: "tcp", Value: "down", TS: time.Now().UTC()}}); err != nil {
+		f.t.Fatalf("%s reads down: %v", comp, err)
+	}
+	conn, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer conn.Close(f.ctx)
+	var id string
+	if err := conn.QueryRow(f.ctx, `update alarm set message = $2 where component_id = $1::uuid and cleared_at is null returning id::text`,
+		f.ids[comp], message).Scan(&id); err != nil {
+		f.t.Fatalf("%s's reachability alarm: %v", comp, err)
+	}
+	return id
+}
 
 // An alarm explained by an upstream's outage reads as caused over
 // HTTP, naming its root alarm (#3100, ADR-2895), and a reader who cannot open
@@ -17,14 +54,8 @@ func TestACausedAlarmNamesItsRootWithinScopeOverHTTP(t *testing.T) {
 	codecOnly := userWithGrants(t, f.ctx, f.dsn, "codec-viewer",
 		[]grant{{role: "viewer", scopeKind: "component", scopeID: f.ids["codec-1"]}})
 	f.c.do(f.owner, http.MethodPost, "/components/codec-1/dependencies", depBody("pdu-1", "path", ""), http.StatusCreated)
-	var root struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/components/pdu-1/alarms",
-		map[string]any{"severity": "high", "message": "pdu unreachable"}, http.StatusCreated), &root); err != nil {
-		t.Fatal(err)
-	}
-	f.c.do(f.owner, http.MethodPost, "/components/codec-1/alarms", map[string]any{"severity": "high", "message": "codec unreachable"}, http.StatusCreated)
+	root := f.stopAnswering("pdu-1", "pdu unreachable")
+	f.stopAnswering("codec-1", "codec unreachable")
 
 	type wire struct {
 		Alarms []struct {
@@ -46,8 +77,8 @@ func TestACausedAlarmNamesItsRootWithinScopeOverHTTP(t *testing.T) {
 		return w
 	}
 	owner := read(f.owner).Alarms[0]
-	if !owner.Caused || owner.RootAlarm == nil || owner.RootAlarm.ID != root.ID || owner.RootAlarm.Component != "pdu-1" || owner.RootAlarm.Message != "pdu unreachable" {
-		t.Errorf("owner reads %+v, want caused of pdu-1's alarm %s", owner, root.ID)
+	if !owner.Caused || owner.RootAlarm == nil || owner.RootAlarm.ID != root || owner.RootAlarm.Component != "pdu-1" || owner.RootAlarm.Message != "pdu unreachable" {
+		t.Errorf("owner reads %+v, want caused of pdu-1's alarm %s", owner, root)
 	}
 	scoped := read(codecOnly).Alarms[0]
 	if !scoped.Caused || scoped.RootAlarm != nil {
@@ -77,14 +108,8 @@ func TestASuppressedNotificationNamesItsRootOnlyWithinScopeOverHTTP(t *testing.T
 	f.c.do(f.owner, http.MethodPost, "/action-rules", map[string]any{"name": "page-ops", "on": []string{"raised", "cleared"},
 		"when": "severity_rank >= 40", "targets": []string{"ops-chat"}}, http.StatusCreated)
 	f.c.do(f.owner, http.MethodPost, "/components/codec-1/dependencies", depBody("pdu-1", "path", ""), http.StatusCreated)
-	f.c.do(f.owner, http.MethodPost, "/components/pdu-1/alarms", map[string]any{"severity": "high", "message": "secret pdu message"}, http.StatusCreated)
-	var child struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/components/codec-1/alarms",
-		map[string]any{"severity": "high", "message": "codec unreachable"}, http.StatusCreated), &child); err != nil {
-		t.Fatal(err)
-	}
+	f.stopAnswering("pdu-1", "secret pdu message")
+	child := f.stopAnswering("codec-1", "codec unreachable")
 	type wire struct {
 		Notifications []struct {
 			Status    string `json:"status"`
@@ -97,7 +122,7 @@ func TestASuppressedNotificationNamesItsRootOnlyWithinScopeOverHTTP(t *testing.T
 	read := func(tok string) wire {
 		t.Helper()
 		var w wire
-		raw := f.c.do(tok, http.MethodGet, "/notifications?alarm="+child.ID, nil, http.StatusOK)
+		raw := f.c.do(tok, http.MethodGet, "/notifications?alarm="+child, nil, http.StatusOK)
 		if strings.Contains(string(raw), "pdu-1") || strings.Contains(string(raw), "secret pdu message") {
 			if tok == codecOnly {
 				t.Errorf("a reader outside pdu-1 read its name or message on the child's notification: %s", raw)
@@ -133,8 +158,8 @@ func TestHealthReadsImpactedByItsRootWithinScopeOverHTTP(t *testing.T) {
 	codecOnly := userWithGrants(t, f.ctx, f.dsn, "codec-viewer",
 		[]grant{{role: "viewer", scopeKind: "component", scopeID: f.ids["codec-1"]}})
 	f.c.do(f.owner, http.MethodPost, "/components/codec-1/dependencies", depBody("pdu-1", "power", "2"), http.StatusCreated)
-	f.c.do(f.owner, http.MethodPost, "/components/pdu-1/alarms", map[string]any{"severity": "high", "message": "pdu dark"}, http.StatusCreated)
-	f.c.do(f.owner, http.MethodPost, "/components/codec-1/alarms", map[string]any{"severity": "high", "message": "codec unreachable"}, http.StatusCreated)
+	f.stopAnswering("pdu-1", "pdu dark")
+	f.stopAnswering("codec-1", "codec unreachable")
 	type root struct{ Component string }
 	type wire struct {
 		Health      string `json:"health"`
