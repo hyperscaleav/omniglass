@@ -2545,6 +2545,29 @@ export type CommandObservation = {
 };
 
 /**
+ * The relationship type it goes through
+ */
+export type CommandViaRelationshipType = typeof CommandViaRelationshipType[keyof typeof CommandViaRelationshipType];
+
+
+export const CommandViaRelationshipType = {
+  management: 'management',
+} as const;
+
+export type CommandVia = {
+  /** The component that sends it, by name; absent once that component is deleted */
+  component?: string;
+  /** The sending component's uuid */
+  component_id?: string;
+  /** True when the sending component is outside your component:read: its name, the endpoint, outpost and driver that carry the command, and its answer are left out */
+  hidden?: boolean;
+  /** The relationship's uuid */
+  relationship_id?: string;
+  /** The relationship type it goes through */
+  relationship_type: CommandViaRelationshipType;
+};
+
+/**
  * One instruction sent to a component, typed by a command type, and its outcome.
  */
 export type CommandBody = {
@@ -2618,6 +2641,8 @@ export type CommandBody = {
   target?: string;
   /** The lane of the value it sets; absent for a fire-and-forget command */
   target_kind?: CommandBodyTargetKind;
+  /** The component that sends it and the relationship it goes through, for a command sent by a component that manages this one; absent for the component's own command */
+  via?: CommandVia;
 };
 
 /**
@@ -17955,7 +17980,7 @@ export const getIssueComponentCommandUrl = (name: string,
 }
 
 /**
- * Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403.
+ * Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer), which needs command:issue on that component too (else a 403). A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component.
  * @summary Issue a command to a component
  */
 export const issueComponentCommand = async (name: string,

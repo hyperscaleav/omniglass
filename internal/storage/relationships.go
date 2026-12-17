@@ -202,7 +202,7 @@ func (r *Relationship) audit() relationshipAudit {
 type relationshipSQL struct{ cols, from string }
 
 // relationshipReads is every built type's read, by type name.
-// TestEveryRelationshipTypeIsReadAndWritten holds it to the catalog.
+// TestEveryRelationshipTypeHasItsRead holds it to the catalog.
 var relationshipReads = map[string]relationshipSQL{
 	relationship.TypeObservation: {
 		cols: `r.id::text as rel_id, 'observation' as rel_type, 'component', r.upstream_component_id::text, uc.name as up_name, coalesce(uc.label, ''), r.upstream_instance as up_instance,

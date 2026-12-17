@@ -2959,6 +2959,9 @@ components:
             - property
             - metric
           type: string
+        via:
+          $ref: "#/components/schemas/CommandVia"
+          description: The component that sends it and the relationship it goes through, for a command sent by a component that manages this one; absent for the component's own command
       required:
         - id
         - component
@@ -3061,6 +3064,29 @@ components:
         - hold_seconds
         - namespace
         - official
+      type: object
+    CommandVia:
+      additionalProperties: false
+      properties:
+        component:
+          description: The component that sends it, by name; absent once that component is deleted
+          type: string
+        component_id:
+          description: The sending component's uuid
+          type: string
+        hidden:
+          description: "True when the sending component is outside your component:read: its name, the endpoint, outpost and driver that carry the command, and its answer are left out"
+          type: boolean
+        relationship_id:
+          description: The relationship's uuid
+          type: string
+        relationship_type:
+          description: The relationship type it goes through
+          enum:
+            - management
+          type: string
+      required:
+        - relationship_type
       type: object
     ComponentBody:
       additionalProperties: false
@@ -23282,7 +23308,7 @@ paths:
       x-omniglass-permission: command:read
   /components/{name}/commands:issue:
     post:
-      description: Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403.
+      description: "Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer), which needs command:issue on that component too (else a 403). A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component."
       operationId: issue-component-command
       parameters:
         - description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
