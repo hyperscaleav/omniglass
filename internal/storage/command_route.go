@@ -166,8 +166,11 @@ func (p *PG) chooseManager(ctx context.Context, tx pgx.Tx, ct *CommandType, comp
 		return nil, err
 	}
 	managers, err := managersFor(ctx, tx, ct, componentID)
-	if err != nil || len(managers) == 0 {
+	if err != nil {
 		return nil, err
+	}
+	if len(managers) == 0 {
+		return nil, noPowerRefusal(ctx, tx, ct, componentID)
 	}
 	if slices.ContainsFunc(managers, func(m commandManager) bool { return m.relType == relationship.TypePower }) {
 		// Which supply to cut is not ours to guess, and this says nothing of
@@ -218,6 +221,33 @@ func (p *PG) chooseManager(ctx context.Context, tx pgx.Tx, ct *CommandType, comp
 		return nil, blocked
 	}
 	return nil, forbidden
+}
+
+// noPowerRefusal is the refusal for a power cycle of a component that nothing
+// is known to power: nil for any other command, for a component with a live
+// power relationship (its upstream just cannot send it), and for one whose own
+// driver binds the command. A command type is a power cycle when some driver's
+// power provides names it; its instances say which word the sentence uses.
+func noPowerRefusal(ctx context.Context, q querier, ct *CommandType, componentID string) error {
+	var instances string
+	var live, own bool
+	err := q.QueryRow(ctx, `select coalesce((select pv->>'instances' from driver d,
+				jsonb_array_elements(case when jsonb_typeof(d.spec->'provides') = 'array' then d.spec->'provides' else '[]'::jsonb end) pv
+			where pv->>'type' = 'power' and pv->'operations' ? $1::text order by d.name limit 1), ''),
+		exists (select 1 from power_relationship where downstream_component_id = $2::uuid and ended_at is null),
+		exists (select 1 from endpoint e join driver dr on dr.id = e.driver_id where e.component = $2::uuid and `+ownBindingSQL("dr.spec", "$1::text")+`)`,
+		ct.Name, componentID).Scan(&instances, &live, &own)
+	if err != nil {
+		return fmt.Errorf("storage: is %s a power cycle: %w", ct.Name, err)
+	}
+	if instances == "" || live || own {
+		return nil
+	}
+	what := "what powers this"
+	if instances == "ports" {
+		what = "which network port powers this"
+	}
+	return &CommandRouteRefusal{Reason: "nothing says " + what + ", so it cannot be power-cycled; add its power relationship first"}
 }
 
 // latestReachSQL is an endpoint's newest own up or down reading (component

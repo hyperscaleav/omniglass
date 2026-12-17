@@ -216,6 +216,7 @@ switch. Without the second the answer is a 403, and it names the PDU or switch o
 
 **It is refused with one plain sentence** (409) when:
 
+- nothing says what powers the component: it has no live power relationship, and its own driver does not bind the command (a driver that does is sent it directly);
 - the component has more than one live power relationship, since which supply to cut is not for the
   server to guess;
 - the PDU or switch has never listed that outlet or port. A first complete read that did not list it
