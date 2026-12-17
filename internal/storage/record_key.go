@@ -1,0 +1,88 @@
+package storage
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+// A record is one thing a service reports on: a key, which is a registered
+// property type every driver reporting it shares, and a value, the service's
+// own id for it. An observation relationship names the record it places.
+
+var (
+	// ErrRecordKeyUnregistered is a record's key that is no registered
+	// property type.
+	ErrRecordKeyUnregistered = errors.New("storage: the record's key is not a registered property type")
+	// ErrRecordValue is a record's value outside 1 to 256 characters.
+	ErrRecordValue = errors.New("storage: a record's value is 1 to 256 characters")
+)
+
+// RecordValueMax is the longest record value a relationship holds, in
+// characters; the table's CHECK holds the same bound.
+const RecordValueMax = 256
+
+func validRecordValue(value string) error {
+	if n := utf8.RuneCountInString(value); n < 1 || n > RecordValueMax {
+		return ErrRecordValue
+	}
+	return nil
+}
+
+// recordKeyID resolves a record's key to its registered property type's id.
+func recordKeyID(ctx context.Context, q txQuerier, key string) (string, error) {
+	var id string
+	err := q.QueryRow(ctx, `select id from `+refRows("property_type", key)+` property_type where `+catalogRefCol(key)+` = $1`, key).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrRecordKeyUnregistered
+	}
+	if err != nil {
+		return "", fmt.Errorf("storage: resolve the record's key: %w", err)
+	}
+	return id, nil
+}
+
+// recordLockKey is the advisory lock every write that places one record
+// takes, so two writes racing on one record run one after the other.
+func recordLockKey(upstreamID, keyID, value string) string {
+	return "record/" + upstreamID + "/" + keyID + "/" + value
+}
+
+// recordKeyInUse counts the observation relationships whose record has this
+// key, for a property type delete to refuse with (nil when none do).
+func recordKeyInUse(ctx context.Context, q txQuerier, key string) error {
+	var n int
+	if err := q.QueryRow(ctx, `select count(*) from observation_relationship r
+		join property_type_in_effect() pt on pt.id = r.key_id where pt.name = $1`, key).Scan(&n); err != nil {
+		return fmt.Errorf("storage: count the relationships on %q: %w", key, err)
+	}
+	if n > 0 {
+		return &RecordKeyInUseError{Key: key, Relationships: n}
+	}
+	return nil
+}
+
+// isRecordKeyFK reports whether err is the record key's foreign key refusing
+// a property type delete.
+func isRecordKeyFK(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.ConstraintName == "observation_relationship_key_id_fkey"
+}
+
+// RecordKeyInUseError is a delete of a property type that observation
+// relationships still use as their record's key. It counts them rather than
+// naming their services: the catalog delete carries no component scope to say
+// which services the caller may read. An ended relationship counts too: its
+// history names the key.
+type RecordKeyInUseError struct {
+	Key           string
+	Relationships int
+}
+
+func (e *RecordKeyInUseError) Error() string {
+	return fmt.Sprintf("%d relationship(s), live or ended, use %q as their record's key; end and purge them before deleting it", e.Relationships, e.Key)
+}

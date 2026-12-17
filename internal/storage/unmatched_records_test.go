@@ -10,13 +10,13 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// TestUnboundIdentityInbox: an identity an observing component's bindings do not place is
-// kept, never dropped and never filed on the observing component as a sample (#1282,
-// ADR-1282 point 7): one row per observing component, key and value, whose count grows
+// TestUnmatchedRecords: a record no relationship names is kept,
+// never dropped and never filed on the service as a sample (#1282,
+// ADR-1282 point 7): one row per service, key and value, whose count grows
 // with a steady stream, landed under the batch's receipt (a redelivery counts
-// nothing twice), bounded per observing component with the least recently heard evicted,
+// nothing twice), bounded per service with the least recently heard evicted,
 // aged out after seven days, and read only inside the caller's component read.
-func TestUnboundIdentityInbox(t *testing.T) {
+func TestUnmatchedRecords(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
@@ -28,28 +28,28 @@ func TestUnboundIdentityInbox(t *testing.T) {
 	}
 	comp, err := f.gw.GetComponent(f.ctx, "disp-1", all)
 	if err != nil {
-		t.Fatalf("get observing component: %v", err)
+		t.Fatalf("get the service: %v", err)
 	}
 	t0 := time.Now().UTC().Add(-time.Minute).Truncate(time.Millisecond)
-	land := func(id string, us ...storage.UnboundIdentityWrite) {
+	land := func(id string, us ...storage.UnmatchedRecordWrite) {
 		t.Helper()
-		if _, err := f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: id, Writer: storage.PushWriter(), Unbound: us}); err != nil {
+		if _, err := f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: id, Writer: storage.PushWriter(), Unmatched: us}); err != nil {
 			t.Fatalf("land %s: %v", id, err)
 		}
 	}
-	heard := func(value string, n int64, at time.Time, keys ...string) storage.UnboundIdentityWrite {
-		return storage.UnboundIdentityWrite{ObservedByID: comp.ID, Key: "test-room-id", Value: value, Count: n, FirstAt: at, LastAt: at, Keys: keys}
+	heard := func(value string, n int64, at time.Time, keys ...string) storage.UnmatchedRecordWrite {
+		return storage.UnmatchedRecordWrite{ObservedByID: comp.ID, Key: "test-room-id", Value: value, Count: n, FirstAt: at, LastAt: at, Keys: keys}
 	}
 
 	land("b1", heard("r-9", 2, t0, "call-state"))
 	land("b2", heard("r-9", 3, t0.Add(10*time.Second), "call-started", "call-state"))
 	land("b2", heard("r-9", 3, t0.Add(10*time.Second), "call-started")) // a redelivery
-	got, err := f.gw.ListUnboundIdentities(f.ctx, "disp-1", all)
+	got, err := f.gw.ListUnmatchedRecords(f.ctx, "disp-1", all)
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
 	if len(got) != 1 {
-		t.Fatalf("a steady stream of one identity reads as %d rows, want one: %+v", len(got), got)
+		t.Fatalf("a steady stream of one record reads as %d rows, want one: %+v", len(got), got)
 	}
 	u := got[0]
 	if u.Key != "test-room-id" || u.Value != "r-9" || u.Count != 5 {
@@ -62,28 +62,28 @@ func TestUnboundIdentityInbox(t *testing.T) {
 		t.Errorf("keys carried = %v, want the union, sorted", u.Keys)
 	}
 	if n := f.count(t, `select count(*) from property`); n != 0 {
-		t.Errorf("an unbound identity landed %d property rows; it lands on no owner", n)
+		t.Errorf("an unmatched record landed %d property rows; it lands on no owner", n)
 	}
 
-	// Bounded per observing component: the least recently heard evicted.
-	var many []storage.UnboundIdentityWrite
-	for i := range storage.UnboundBound + 5 {
+	// Bounded per service: the least recently heard evicted.
+	var many []storage.UnmatchedRecordWrite
+	for i := range storage.UnmatchedBound + 5 {
 		many = append(many, heard(fmt.Sprintf("v-%04d", i), 1, t0.Add(time.Duration(i+20)*time.Second)))
 	}
 	land("b3", many...)
-	if n := f.count(t, `select count(*) from unbound_identity where observed_by_id = $1`, comp.ID); n != storage.UnboundBound {
-		t.Errorf("the inbox holds %d rows for one observing component, want the bound %d", n, storage.UnboundBound)
+	if n := f.count(t, `select count(*) from unmatched_record where observed_by_id = $1`, comp.ID); n != storage.UnmatchedBound {
+		t.Errorf("the inbox holds %d rows for one service, want the bound %d", n, storage.UnmatchedBound)
 	}
-	if n := f.count(t, `select count(*) from unbound_identity where value in ('r-9', 'v-0000')`); n != 0 {
+	if n := f.count(t, `select count(*) from unmatched_record where value in ('r-9', 'v-0000')`); n != 0 {
 		t.Errorf("the least recently heard were not evicted (%d left)", n)
 	}
 
 	// Aged out: a row unheard for past the window is not read, and the next
 	// write lets it go.
-	if _, err := f.conn.Exec(f.ctx, `update unbound_identity set last_heard_at = now() - interval '8 days' where value = 'v-0010'`); err != nil {
+	if _, err := f.conn.Exec(f.ctx, `update unmatched_record set last_heard_at = now() - interval '8 days' where value = 'v-0010'`); err != nil {
 		t.Fatalf("age a row: %v", err)
 	}
-	got, err = f.gw.ListUnboundIdentities(f.ctx, comp.ID, all)
+	got, err = f.gw.ListUnmatchedRecords(f.ctx, comp.ID, all)
 	if err != nil {
 		t.Fatalf("list by id: %v", err)
 	}
@@ -93,14 +93,14 @@ func TestUnboundIdentityInbox(t *testing.T) {
 		}
 	}
 	land("b4", heard("v-new", 1, time.Now().UTC()))
-	if n := f.count(t, `select count(*) from unbound_identity where value = 'v-0010'`); n != 0 {
+	if n := f.count(t, `select count(*) from unmatched_record where value = 'v-0010'`); n != 0 {
 		t.Error("an aged row survived the next write")
 	}
 
-	// Scope: an observing component outside the caller's read is the non-disclosing miss.
+	// Scope: a service outside the caller's read is the non-disclosing miss.
 	none := scope.Set{}
-	if _, err := f.gw.ListUnboundIdentities(f.ctx, "disp-1", none); !errors.Is(err, storage.ErrComponentNotFound) {
-		t.Errorf("an observing component outside read scope: err = %v, want ErrComponentNotFound", err)
+	if _, err := f.gw.ListUnmatchedRecords(f.ctx, "disp-1", none); !errors.Is(err, storage.ErrComponentNotFound) {
+		t.Errorf("a service outside read scope: err = %v, want ErrComponentNotFound", err)
 	}
 }
 
@@ -124,7 +124,7 @@ func TestTheInboxNamesKeysAcrossARename(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
-	if _, err := f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: "k1", Writer: storage.PushWriter(), Unbound: []storage.UnboundIdentityWrite{
+	if _, err := f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: "k1", Writer: storage.PushWriter(), Unmatched: []storage.UnmatchedRecordWrite{
 		{ObservedByID: comp.ID, Key: "test-room-id", Value: "r-1", Count: 1, FirstAt: now, LastAt: now, Keys: []string{"room-mood", "uptime"}},
 	}}); err != nil {
 		t.Fatal(err)
@@ -134,7 +134,7 @@ func TestTheInboxNamesKeysAcrossARename(t *testing.T) {
 	if _, err := f.conn.Exec(f.ctx, `update property_type set name = 'room-feeling' where name = 'room-mood'`); err != nil {
 		t.Fatalf("rename the key's type: %v", err)
 	}
-	got, err := f.gw.ListUnboundIdentities(f.ctx, "disp-1", all)
+	got, err := f.gw.ListUnmatchedRecords(f.ctx, "disp-1", all)
 	if err != nil || len(got) != 1 {
 		t.Fatalf("inbox = %+v (%v)", got, err)
 	}

@@ -45,6 +45,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **tag** | An operator's key and value on a location, system or component, its key governed install-wide. | `/tags` | `tag` |  |
 | **template** | An example standard you clone to start a standard of your own, then own what you get. A system is created from a standard instead, a component from its product. | `/templates` | `template` |  |
 | **transition** | One moment an alarm, a rule or a health state turned, such as a system going from healthy to degraded, recorded on the timeline. |  |  | recorded edge |
+| **unmatched record** | A record a service reported that has no relationship yet, so its values land nowhere until an operator says which system or component it is about. |  |  | identity binding, unbound identity |
 | **upstream** | The thing a relationship starts from, such as the UCC platform that observes a system. |  |  |  |
 | **variable** | A named value set at one level of the fleet and inherited below it, written into text as $var. | `/variables` | `variable` |  |
 

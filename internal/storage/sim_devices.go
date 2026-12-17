@@ -253,7 +253,7 @@ func (p *PG) OutpostSimWebhooks(ctx context.Context, name string) (map[string]Si
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("storage: outpost sim webhooks %q: %w", name, err)
 	}
-	bound, err := p.boundValues(ctx, comps)
+	observed, err := p.observedSystemValues(ctx, comps)
 	if err != nil {
 		return nil, fmt.Errorf("storage: outpost sim webhooks %q: %w", name, err)
 	}
@@ -267,23 +267,22 @@ func (p *PG) OutpostSimWebhooks(ctx context.Context, name string) (map[string]Si
 		if err != nil {
 			continue
 		}
-		out[c] = SimWebhook{Path: "/api/v1/webhooks/" + tok["token"], Scheme: t.Scheme, Secret: webhookSenderSecret(t.Scheme, t.Credential), Identities: bound[c]}
+		out[c] = SimWebhook{Path: "/api/v1/webhooks/" + tok["token"], Scheme: t.Scheme, Secret: webhookSenderSecret(t.Scheme, t.Credential), Identities: observed[c]}
 	}
 	return out, nil
 }
 
-// boundValues reads the distinct identity values routed to a system on each
-// observing component (bound, or observed through a live observation relationship,
-// #3632), in order, keyed by observing component id: the room ids a platform account
-// lists. A value bound to a component is a device's id, which the account
-// lists as a device, never as a room (#2757).
-func (p *PG) boundValues(ctx context.Context, observers []string) (map[string][]string, error) {
+// observedSystemValues reads the distinct record values each service observes
+// a system by, in order, keyed by the service's id: the room ids a platform
+// account lists. A record that is a component's is a device's id, which the
+// account lists as a device, never as a room (#2757).
+func (p *PG) observedSystemValues(ctx context.Context, observers []string) (map[string][]string, error) {
 	if len(observers) == 0 {
 		return nil, nil
 	}
 	rows, err := p.pool.Query(ctx, `
-		select distinct observed_by_id::text, value from `+identityRoutesSQL+` b
-		where observed_by_id = any($1::uuid[]) and owner_kind = 'system' order by 1, 2`, observers)
+		select distinct upstream_component_id::text, value from observation_relationship
+		where upstream_component_id = any($1::uuid[]) and downstream_system_id is not null and ended_at is null order by 1, 2`, observers)
 	if err != nil {
 		return nil, err
 	}

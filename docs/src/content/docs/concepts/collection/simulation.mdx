@@ -734,13 +734,13 @@ Components that read the calendar:
   - The **booking service** pushes each system's `booking-count` (booked meetings left in the day, the
     one running included) and `booking-state` for the room the world places the system in. It pushes
     for the system names the world gives it, since a grant carries only the server's ids.
-  - The **scheduling service** is one account for the whole fleet, an observing component:
+  - The **scheduling service** is one account for the whole fleet:
     the lab places it once, at the headquarters, covering every room the plan books. Its rooms list
     is token-paged, one record per room keyed by the room's system and listed by its `name` (the name a
     company gave the room, as a calendar lists it) with its `address` (the location) beside it, with that
     room's booking state, bookings today and left, the organizer holding it and the next start, all
-    off the calendar. A driver polls it and fans each record out to the system the lab's installer
-    bound that room id to; a room nobody bound lands in the observing component's unbound inbox. It also counts
+    off the calendar. A driver polls it, and each record lands on the system the service
+    observes by that room id; a room with no relationship stays an unmatched record. It also counts
     today's booked meetings, those still to come and the rooms with one in progress across the rooms it covers.
   - The **scheduling panel** reads its own room: booked or free, `GET CURRENT` and `GET NEXT` for the
     booked meeting holding the room and the next (`<start> <end> <organizer>` of the slot, or
@@ -771,7 +771,7 @@ Components that read the calendar:
   a bar, a huddle room included, with no rule of its own. A huddle room's temperature stays empty: no
   component in it is the source of one.
 - **The UCC platform** (#2767, #2790, #2865), the meeting platform the rooms are registered on:
-  one account for the whole fleet, an observing component,
+  one account for the whole fleet,
   answering the room and device shapes a real cloud UCC platform's API reference documents, under our
   own names ([ADR-2865](/developer/architecture/decisions/adr-2865/)).
   The reference's example bodies are committed beside the family as fixtures (`sim/component/uccplatform/reference/`,
@@ -818,18 +818,18 @@ Components that read the calendar:
     ([ADR-2865](/developer/architecture/decisions/adr-2865/)),
     each peripheral's `peripheral-name`, `peripheral-kind` and `peripheral-connection` at its own instance
     on its room's system; the management list each managed component's platform status, model,
-    manufacturer and app version to the component bound to its id. `ucc-webhook` reads a meeting post's
+    manufacturer and app version to the component the service observes by its id. `ucc-webhook` reads a meeting post's
     host as the room's id, landing call-started and call-ended (with the call state) and a participant's
     join and leave on the room's system, and a room issue post as a `room-issue` event. A meeting no
-    bound room hosts lands on no system. A room id or a component id nobody bound lands in the observing component's
-    unbound inbox, counted. On a corporate lab the
-    seed binds every room and every managed component in the world, so the inbox starts empty; a room a
-    demo adds through the simulated platform's own add-a-room route, or a meeting started in a room the
-    account has not seen, is one nobody bound, and lands there. What the platform knows of bookings and of
+    related room hosts lands on no system. A room id or a component id with no relationship stays an
+    unmatched record, counted. On a corporate lab the
+    seed makes a relationship for every room and every managed component in the world, so nothing starts
+    unmatched; a room a demo adds through the simulated platform's own add-a-room route, or a meeting
+    started in a room the account has not seen, has none, and reads as unmatched. What the platform knows of bookings and of
     a meeting's participants is recorded in the reference and not collected: bookings are their own
     design, and meetings and participants become records of their own in #3063.
   - A platform with no world keeps its own fixture rooms and components, two of them
-    deliberately unbound; on a world, the account's rooms and components are the world's alone, and the
+    left unmatched on purpose; on a world, the account's rooms and components are the world's alone, and the
     fixture's are not listed beside them (#2932). An id a demo invents through the platform's routes is
     kept either way.
 - **PTZ camera and recording service** (#2775): the Gaze camera reports the people actually in its
@@ -839,8 +839,8 @@ Components that read the calendar:
   `services:` block and covering every room, filling no standard's slot. It carries a
   recording in progress for each recorded meeting in the rooms it covers (else its own room) and queues
   it for ten minutes after it ends, and lists the rooms as a token-paged recordings list, one record
-  per room, which its driver walks and fans out to each room's system by the room id the lab's
-  installer bound, as the scheduling platform's rooms do. A service with no calendar keeps the old drift and lists
+  per room, which its driver walks; each lands on the system the service observes by that room id, as
+  the scheduling platform's rooms do. A service with no calendar keeps the old drift and lists
   no room. The recording failure feed stays route-driven.
 - **Teaching-space gear** (#3176): the university's lecture halls also hold a lecture-capture
   appliance in the room, beside the recording service, which ingests what it records. The appliance
@@ -1002,8 +1002,8 @@ it in advance. The simulator plays the outside service, and so holds what that s
 the server's component list carries, for a simulated component with a webhook endpoint, the endpoint's
 path and signing secret, and the simulator calls the component's own subscribe route
 (`Spec.Webhook.Subscribe`) as the service's admin would. A webhook sender family also names a provision
-route (`Spec.Webhook.Provision`), through which the simulator adds every identity bound to a system on the component (a component id bound to a component is no room),
-so a meeting platform comes to speak for each system it is bound to (#1747); a lab's account takes its rooms and components from its world instead (#2790).
+route (`Spec.Webhook.Provision`), through which the simulator adds a room for every system the service observes (a device it observes is no room),
+so a meeting platform comes to speak for each system it observes (#1747); a lab's account takes its rooms and components from its world instead (#2790).
 
 The fence is two facts an outpost cannot assert: the database carries the lab mark, and the component
 sits in `127.60.0.0/16`, which only the seed allocates. Outside a lab nothing is handed out, and a real
@@ -1012,8 +1012,8 @@ component's webhook never is.
 The account-wide meeting platform is the face the
 [fan-out](/concepts/collection/#shared-api-collection-one-component-many-owners) is proven against:
 one service speaking for every room and component on its account, polled as paged records and posting batched state on a
-behavior every 30 seconds, so an account no one drives is still heard. One of its rooms is bound to
-nothing, so its values land in the observing component's unbound inbox until an operator binds it.
+behavior every 30 seconds, so an account no one drives is still heard. One of its rooms has no
+relationship, so it stays an unmatched record until an operator makes one.
 
 ### A pusher pushes on its own cadence
 

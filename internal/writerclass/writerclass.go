@@ -770,7 +770,7 @@ var classDoc = map[Class]string{
 var writerDoc = map[Writer]string{
 	Outpost:      "the outpost lane, under the endpoint whose task the outpost ran",
 	Push:         "the telemetry push lane",
-	Fanout:       "an observing component's value fanned out to the owner its identity binding names (ADR-1282)",
+	Fanout:       "a value a service reports, landed on the system or component its observation relationship names (ADR-1282)",
 	CalcRule:     "the calc rule's tick",
 	Process:      "the Omniglass process: the health rollup, the webhook receiver, and the platform's self-monitoring, an outpost's self-report landed on its platform component",
 	Command:      "a command's intended value and caused event",

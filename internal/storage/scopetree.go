@@ -428,7 +428,7 @@ func newReadFilter(tbl scopeTable, read scope.Set, first int) readFilter {
 }
 
 // newNamedReadFilter is newReadFilter with its expansion named cte, so a query
-// reading rows that hang off two tiers (an identity binding's owner is a
+// reading rows that hang off two tiers (a relationship's downstream is a
 // component or a system) can filter each in its own tier's read scope.
 func newNamedReadFilter(tbl scopeTable, read scope.Set, first int, cte string) readFilter {
 	if read.All {

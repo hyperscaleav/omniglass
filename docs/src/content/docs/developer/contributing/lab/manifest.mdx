@@ -129,8 +129,8 @@ which kind of actor it is. A push face makes a token pusher: a machine user gran
 simulator that runs it, never the plan or a log. A webhook face (one naming the driver of its
 endpoint and the route that adds a room, [simulation](/concepts/collection/simulation/#a-simulated-service-posts-from-the-start))
 makes a webhook sender: a component with an endpoint of that driver, a signing secret minted on
-every run and sealed in the server, and an identity binding per system on the driver's room
-identity, named for the system. A standard's `control` names the slots whose devices also take
+every run and sealed in the server, and an observation relationship to each system by the
+driver's room id, named for the system. A standard's `control` names the slots whose devices also take
 commands: each is wired with its product's control face beside the driver that reads it (the Boreal
 displays' web admin beside their SNMP agent, behind the simulated login), so a demo can fix a fault
 from the console. Name few: each is one more endpoint polling every such device across every site.

@@ -115,7 +115,7 @@ type Server struct {
 	clock           *clock.Clock              // runs the singleton jobs, one server at a time (ADR-0419)
 	extraJobs       func(*Server) []clock.Job // jobs other packages put on the clock (Config.ClockJobs)
 	orphans         *orphanTally              // the outpost lane's orphaned batches, warned and counted (#1200)
-	unboundWarn     unboundWarner             // an observing component's unbound identities, warned once per window (#1282)
+	unmatchedWarn   unmatchedWarner           // a service's unmatched records, warned once per window (#1282)
 	catalog         catalogCache              // the ingest sample catalog, kept until a catalog changes (#1279)
 	stopOrphanFlush context.CancelFunc        // ends the orphan count's flush
 	lanesMu         sync.Mutex                // guards lanes

@@ -62,10 +62,10 @@ Wait
 Type `omniglass secret list | jq -c '.secrets[] | select(.name | endswith("-signing")) | {name, secret_type, owner_kind}'`
 Enter
 Wait
-Type "# Each site's systems are bound as the platform's rooms, so each room's post lands on its system"
+Type "# The platform observes each site's systems by room id, so each room's post lands on its system"
 Enter
 Wait
-Type `for id in $(omniglass endpoint list | jq -r '.endpoints[] | select(.driver == "ucc-webhook") | .component_id'); do omniglass component identity-binding list "$id" | jq -c '[.bindings[] | {room: .value, system: .owner_name}]'; done`
+Type `for id in $(omniglass endpoint list | jq -r '.endpoints[] | select(.driver == "ucc-webhook") | .component_id'); do omniglass component relationship list "$id" | jq -c '[.relationships[] | {room: .value, system: .downstream}]'; done`
 Enter
 Wait
 Type "# lab measure reads the push lane: a window long enough for a later push to settle the first"

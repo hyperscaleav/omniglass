@@ -24,12 +24,13 @@ import (
 // simulated UCC platform, served in process, posts its signed room events
 // over HTTP to the real webhook route, the real bus carries each batch, and
 // the shipped ucc-webhook driver's listeners land each room's call state on
-// the system its room id is bound to (through the binding route): a meeting
+// the system its relationship names (made through the route): a meeting
 // post in the reference's envelope by its host, the room's own account
-// (#2865), and a meeting no binding places on no system. A batched report lands every bound room in one post; a room nobody
-// bound lands on no system and reads in the observing component's unbound inbox, the
-// post's raw line still on the observing component; binding it over the API makes its
-// next value land on its system.
+// (#2865), and a meeting no relationship names on no system. A batched report
+// lands every observed room in one post; a room with no relationship lands on
+// no system and reads as the service's unmatched record, the post's raw line
+// still on the service; making its relationship over the API makes its next
+// value land on its system.
 func TestFanOutEndToEnd(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -82,13 +83,8 @@ func TestFanOutEndToEnd(t *testing.T) {
 	mustJSON(t, c.do(owner, http.MethodPost, "/secrets/"+strings.ReplaceAll(ep.Webhook.Secret, "/", "%2F")+":reveal", nil, http.StatusOK), &r)
 	hookURL := srv.URL + "/api/v1/webhooks/" + r.Fields["token"]
 
-	bind := func(room, system string) {
-		t.Helper()
-		c.do(owner, http.MethodPut, "/components/meetings-cloud/identity-bindings/ucc-room-id/"+room,
-			map[string]string{"owner_kind": "system", "owner": system}, http.StatusOK)
-	}
-	bind("zr-boardroom-a", "boardroom-a")
-	bind("zr-huddle-north", "huddle-north")
+	c.do(owner, http.MethodPost, "/relationships", observeBody("meetings-cloud", "zr-boardroom-a", "boardroom-a"), http.StatusCreated)
+	c.do(owner, http.MethodPost, "/relationships", observeBody("meetings-cloud", "zr-huddle-north", "huddle-north"), http.StatusCreated)
 
 	// The account-wide platform's profile, found by its model so the test
 	// borrows no catalog name.
@@ -140,20 +136,20 @@ func TestFanOutEndToEnd(t *testing.T) {
 	operate("/api/rooms/meetings/start", map[string]any{"room": "zr-boardroom-a", "id": "m-7"})
 	waitFor(t, "boardroom-a in a call", func() bool { return callState("boardroom-a") == "active" })
 
-	// A meeting whose host no binding places (no room the installer bound)
-	// lands on no system: it is counted in the observing component's unbound inbox and
-	// raises no collection fault.
+	// A meeting whose host is in no room the service observes lands on no
+	// system: it is counted in the service's unmatched records and raises no
+	// collection fault.
 	operate("/api/rooms/meetings/start", map[string]any{"room": "host-unmapped", "id": "m-8"})
 	var heard struct {
-		Identities []struct {
+		Records []struct {
 			Key   string `json:"key"`
 			Value string `json:"value"`
 			Count int64  `json:"count"`
-		} `json:"identities"`
+		} `json:"records"`
 	}
-	waitFor(t, "the unmapped host counted in the inbox", func() bool {
-		mustJSON(t, c.do(owner, http.MethodGet, "/components/meetings-cloud/unbound-identities", nil, http.StatusOK), &heard)
-		for _, u := range heard.Identities {
+	waitFor(t, "the unmapped host counted as unmatched", func() bool {
+		mustJSON(t, c.do(owner, http.MethodGet, "/components/meetings-cloud/unmatched", nil, http.StatusOK), &heard)
+		for _, u := range heard.Records {
 			if u.Key == "ucc-room-id" && u.Value == "host-unmapped" && u.Count >= 1 {
 				return true
 			}
@@ -178,20 +174,20 @@ func TestFanOutEndToEnd(t *testing.T) {
 		}
 	}
 
-	// The batched report: every bound room lands from one post; the annex
-	// room (bound to nothing) lands on no system and waits in the inbox.
+	// The batched report: every observed room lands from one post; the annex
+	// room, which nothing observes, lands on no system and stays unmatched.
 	operate("/api/rooms/report", map[string]any{})
 	waitFor(t, "huddle-north from the report", func() bool { return callState("huddle-north") == "active" })
 	var inbox struct {
-		Identities []struct {
+		Records []struct {
 			Key   string `json:"key"`
 			Value string `json:"value"`
 			Count int64  `json:"count"`
-		} `json:"identities"`
+		} `json:"records"`
 	}
-	waitFor(t, "the annex room in the inbox", func() bool {
-		mustJSON(t, c.do(owner, http.MethodGet, "/components/meetings-cloud/unbound-identities", nil, http.StatusOK), &inbox)
-		for _, u := range inbox.Identities {
+	waitFor(t, "the annex room unmatched", func() bool {
+		mustJSON(t, c.do(owner, http.MethodGet, "/components/meetings-cloud/unmatched", nil, http.StatusOK), &inbox)
+		for _, u := range inbox.Records {
 			if u.Key == "ucc-room-id" && u.Value == "zr-boardroom-b" {
 				return true
 			}
@@ -199,7 +195,7 @@ func TestFanOutEndToEnd(t *testing.T) {
 		return false
 	})
 	if callState("annex") != "" {
-		t.Error("the unbound room landed on a system")
+		t.Error("the unmatched room landed on a system")
 	}
 	var logs struct {
 		Logs []struct {
@@ -215,8 +211,8 @@ func TestFanOutEndToEnd(t *testing.T) {
 		t.Error("the report's raw line is not on the observing component")
 	}
 
-	// Bound over the API, the annex room's next report lands on its system.
-	bind("zr-boardroom-b", "annex")
+	// Observed over the API, the annex room's next report lands on its system.
+	c.do(owner, http.MethodPost, "/relationships", observeBody("meetings-cloud", "zr-boardroom-b", "annex"), http.StatusCreated)
 	operate("/api/rooms/report", map[string]any{})
 	waitFor(t, "annex from the next report", func() bool { return callState("annex") == "active" })
 }

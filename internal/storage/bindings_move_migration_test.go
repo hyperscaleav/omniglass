@@ -1,0 +1,378 @@
+package storage_test
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/hyperscaleav/omniglass/db"
+	"github.com/hyperscaleav/omniglass/internal/migrate"
+	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
+)
+
+// Every identity binding becomes one observation relationship and every
+// unbound identity one unmatched record, then both old tables go (#3633).
+// These tests stand a database at the schema before the move, fill the old
+// tables as the old server did, migrate forward, and compare.
+
+const bindingsMoveVersion = "20261217072040"
+
+const bindingsMoveFile = "migrations/20261217072040_bindings_become_relationships.sql"
+
+// oldStore is a database one step below the move: 3 services, 40 systems and
+// 40 components with 1,200 bindings between them, 700 unbound identities, one
+// record both stores hold, and the audit rows the old server wrote.
+type oldStore struct {
+	dsn  string
+	conn *pgx.Conn
+	// person is the operator who made every fifth binding.
+	person string
+}
+
+// bindingRow is one relationship as either store holds it.
+type bindingRow struct {
+	ID, Service, Key, Value, Kind, About string
+	CreatedAt                            time.Time
+}
+
+func plantOldStore(t *testing.T) oldStore {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	dsn := storagetest.NewDSN(t)
+	if err := migrate.RollbackBelow(dsn, bindingsMoveVersion); err != nil {
+		t.Fatalf("roll back below the move: %v", err)
+	}
+	o := oldStore{dsn: dsn, conn: connectDSN(t, dsn)}
+	newCommandFixture(t, o.conn)
+	for _, sql := range []string{
+		`insert into property_type (name, official, data_type) values ('t-room-id', false, 'string'), ('t-device-id', false, 'string')`,
+		`insert into component (name, product_id) select n, (select id from product where name = 'generic-device')
+			from (select 'svc-' || i as n from generate_series(1, 3) i union all select 'dev-' || i from generate_series(1, 40) i) x`,
+		`insert into system (name) select 'room-' || i from generate_series(1, 40) i`,
+		// Rooms by t-room-id on every service, devices by t-device-id, and the
+		// same value under both keys, which is two records.
+		`insert into identity_binding (observed_by_id, property_type_id, value, owner_kind, system_id, created_at)
+			select c.id, pt.id, 'R-' || i, 'system', s.id, timestamptz '2026-11-01' + i * interval '1 hour'
+			from generate_series(1, 200) i, component c, property_type pt, system s
+			where c.name like 'svc-%' and pt.name = 't-room-id' and s.name = 'room-' || (i % 40 + 1)`,
+		`insert into identity_binding (observed_by_id, property_type_id, value, owner_kind, component_id, created_at)
+			select c.id, pt.id, 'R-' || i, 'component', d.id, timestamptz '2026-11-02' + i * interval '1 minute'
+			from generate_series(1, 200) i, component c, property_type pt, component d
+			where c.name like 'svc-%' and pt.name = 't-device-id' and d.name = 'dev-' || (i % 40 + 1)`,
+		`insert into unbound_identity (observed_by_id, property_type_id, value, heard_count, first_heard_at, last_heard_at, carried_type_ids)
+			select c.id, pt.id, 'U-' || i, i, now() - interval '6 days', now() - i * interval '1 minute', array[pt.id, c.id]
+			from generate_series(1, 350) i, component c, property_type pt
+			where c.name in ('svc-1', 'svc-2') and pt.name = 't-room-id'`,
+	} {
+		mustExec(t, o.conn, sql)
+	}
+	if err := o.conn.QueryRow(context.Background(), `insert into users (kind) values ('machine') returning id::text`).Scan(&o.person); err != nil {
+		t.Fatalf("person: %v", err)
+	}
+	// The audit rows the old server wrote with each binding: the seed's name
+	// nobody, every fifth a person's, every seventh by a person since deleted,
+	// and every eleventh first the seed's and then moved by a person.
+	mustExec(t, o.conn, `insert into audit_log (verb, resource, resource_id, actor_user_id, actor_username)
+		select 'create', 'identity_binding', b.id::text,
+			case when n % 5 = 0 then $1::uuid end, case when n % 5 = 0 then 'olga' when n % 7 = 0 then 'gone' end
+		from (select id, row_number() over (order by id) as n from identity_binding) b order by n`, o.person)
+	mustExec(t, o.conn, `insert into audit_log (verb, resource, resource_id, actor_user_id, actor_username)
+		select 'update', 'identity_binding', b.id::text, $1::uuid, 'olga'
+		from (select id, row_number() over (order by id) as n from identity_binding) b where n % 11 = 0`, o.person)
+	return o
+}
+
+func collect[T any](t *testing.T, conn *pgx.Conn, sql string, args ...any) []T {
+	t.Helper()
+	rows, err := conn.Query(context.Background(), sql, args...)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, sql)
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowToStructByPos[T])
+	if err != nil {
+		t.Fatalf("%v\n%s", err, sql)
+	}
+	return out
+}
+
+func (o oldStore) scalar(t *testing.T, sql string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := o.conn.QueryRow(context.Background(), sql, args...).Scan(&n); err != nil {
+		t.Fatalf("%v\n%s", err, sql)
+	}
+	return n
+}
+
+const oldBindingsSQL = `select id::text, observed_by_id::text, property_type_id::text, value, owner_kind, coalesce(component_id, system_id)::text, created_at
+	from identity_binding order by id`
+
+const liveObservationsSQL = `select id::text, upstream_component_id::text, key_id::text, value,
+	case when downstream_system_id is not null then 'system' else 'component' end,
+	coalesce(downstream_component_id, downstream_system_id)::text, created_at
+	from observation_relationship where ended_at is null and upstream_instance = value and downstream_instance is null order by id`
+
+type unmatchedRow struct {
+	Service, Key, Value string
+	Count               int64
+	First, Last         time.Time
+	Carried             string
+}
+
+// TestEveryBindingBecomesOneObservationRelationship: row for row, each old
+// binding is one live observation relationship with the same id, service, key,
+// value, system or component and time made; each unbound identity is one
+// unmatched record with every column; and the old tables are gone.
+func TestEveryBindingBecomesOneObservationRelationship(t *testing.T) {
+	t.Parallel()
+	o := plantOldStore(t)
+	before := collect[bindingRow](t, o.conn, oldBindingsSQL)
+	unbound := collect[unmatchedRow](t, o.conn, `select observed_by_id::text, property_type_id::text, value, heard_count, first_heard_at, last_heard_at, carried_type_ids::text
+		from unbound_identity order by 1, 2, 3`)
+	if len(before) != 1200 || len(unbound) != 700 {
+		t.Fatalf("planted %d bindings and %d unbound identities, want 1200 and 700", len(before), len(unbound))
+	}
+	if err := migrate.Run(o.dsn); err != nil {
+		t.Fatalf("migrate forward: %v", err)
+	}
+	after := collect[bindingRow](t, o.conn, liveObservationsSQL)
+	if len(after) != len(before) {
+		t.Fatalf("%d live observation relationships, want one per binding, %d", len(after), len(before))
+	}
+	for i := range before {
+		if b, a := before[i], after[i]; !a.CreatedAt.Equal(b.CreatedAt) || a.ID != b.ID || a.Service != b.Service || a.Key != b.Key || a.Value != b.Value || a.Kind != b.Kind || a.About != b.About {
+			t.Fatalf("binding %+v became %+v", b, a)
+		}
+	}
+	unmatched := collect[unmatchedRow](t, o.conn, `select observed_by_id::text, key_id::text, value, heard_count, first_heard_at, last_heard_at, carried_type_ids::text
+		from unmatched_record order by 1, 2, 3`)
+	if len(unmatched) != len(unbound) {
+		t.Fatalf("%d unmatched records, want one per unbound identity, %d", len(unmatched), len(unbound))
+	}
+	for i := range unbound {
+		if b, a := unbound[i], unmatched[i]; !a.First.Equal(b.First) || !a.Last.Equal(b.Last) || a.Service != b.Service || a.Key != b.Key || a.Value != b.Value || a.Count != b.Count || a.Carried != b.Carried {
+			t.Fatalf("unbound identity %+v became %+v", b, a)
+		}
+	}
+	if n := o.scalar(t, `select count(*) from pg_class where relname in ('identity_binding', 'unbound_identity')`); n != 0 {
+		t.Errorf("%d of the old tables are still here", n)
+	}
+}
+
+// TestAMovedRelationshipSaysHowItWasMade: the audit row written with a binding
+// says who made it. A person's latest write makes the relationship by hand,
+// even one since deleted (the row keeps their name); a write that names
+// nobody was the seed's, and so is a binding with no audit row, which nothing
+// says a person made. The audit rows themselves are untouched, and still name
+// the relationship by its id.
+func TestAMovedRelationshipSaysHowItWasMade(t *testing.T) {
+	t.Parallel()
+	o := plantOldStore(t)
+	mustExec(t, o.conn, `delete from audit_log where resource_id = (select max(id::text) from identity_binding)`)
+	wantHand := o.scalar(t, `select count(*) from identity_binding b where (select coalesce(a.actor_username, '') <> '' from audit_log a
+		where a.resource = 'identity_binding' and a.resource_id = b.id::text order by a.seq desc limit 1)`)
+	audits := o.scalar(t, `select count(*) from audit_log where resource = 'identity_binding'`)
+	if err := migrate.Run(o.dsn); err != nil {
+		t.Fatalf("migrate forward: %v", err)
+	}
+	hand := o.scalar(t, `select count(*) from observation_relationship where by = 'hand'`)
+	seeded := o.scalar(t, `select count(*) from observation_relationship where by = 'seed'`)
+	if hand != wantHand || hand == 0 || hand+seeded != 1200 {
+		t.Errorf("%d by hand and %d by the seed, want %d by hand and the rest the seed's", hand, seeded, wantHand)
+	}
+	if n := o.scalar(t, `select count(*) from observation_relationship r join audit_log a on a.resource_id = r.id::text and a.resource = 'identity_binding'
+		where r.by = 'seed' and a.actor_username is not null`); n != 0 {
+		t.Errorf("%d relationships a person made read as the seed's", n)
+	}
+	if n := o.scalar(t, `select count(*) from audit_log a join observation_relationship r on r.id::text = a.resource_id where a.resource = 'identity_binding'`); n != audits {
+		t.Errorf("%d of the %d old audit rows still name a relationship", n, audits)
+	}
+	// The audit read finds them under the old name and the new one.
+	gw, err := storage.NewPG(context.Background(), o.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(gw.Close)
+	for _, name := range []string{"identity_binding", "relationship"} {
+		rows, err := gw.ListAuditLog(context.Background(), storage.AuditFilter{Resource: name, Limit: 5})
+		if err != nil || len(rows) != 5 || rows[0].Resource != "identity_binding" || rows[0].CurrentResource != "relationship" || rows[0].ActorName != "olga" {
+			t.Errorf("the audit trail read by %q = %+v (%v), want the bindings' rows, read as relationships and naming who wrote them", name, rows, err)
+		}
+	}
+}
+
+// TestAMovedRelationshipKeepsItsNames: each moved relationship has one history
+// row, dated when the binding was made and naming both ends and the record, so
+// the history of one whose system, component or service is deleted later still
+// says what it joined.
+func TestAMovedRelationshipKeepsItsNames(t *testing.T) {
+	t.Parallel()
+	o := plantOldStore(t)
+	if err := migrate.Run(o.dsn); err != nil {
+		t.Fatalf("migrate forward: %v", err)
+	}
+	if n := o.scalar(t, `select count(*) from relationship_history`); n != 1200 {
+		t.Fatalf("%d history rows, want one per relationship", n)
+	}
+	if n := o.scalar(t, `select count(*) from observation_relationship r
+		join relationship_history h on h.relationship_id = r.id and h.change = 'created' and h.at = r.created_at and h.by = r.by and h.ended_at is null
+		join component u on u.id = r.upstream_component_id and u.name = h.upstream_name
+		left join component dc on dc.id = r.downstream_component_id left join system ds on ds.id = r.downstream_system_id
+		join property_type pt on pt.id = r.key_id
+		where h.downstream_name = coalesce(dc.name, ds.name) and h.extra = jsonb_build_object('key', pt.name, 'value', r.value)`); n != 1200 {
+		t.Fatalf("%d history rows name both ends and the record at the time it was made, want 1200", n)
+	}
+	mustExec(t, o.conn, `delete from system where name = 'room-7'`)
+	mustExec(t, o.conn, `delete from component where name = 'svc-3'`)
+	if n := o.scalar(t, `select count(*) from relationship_history where change = 'deleted' and (upstream_name = '' or downstream_name = '' or extra ->> 'key' is null)`); n != 0 {
+		t.Errorf("%d deletes lost a name", n)
+	}
+	// room-7 is observed on five records by each of the three services.
+	if n := o.scalar(t, `select count(*) from relationship_history where change = 'deleted' and downstream_name = 'room-7'`); n != 15 {
+		t.Errorf("room-7's delete left %d history rows naming it, want 15", n)
+	}
+	if n := o.scalar(t, `select count(*) from relationship_history where change = 'deleted' and upstream_name = 'svc-3'`); n != 400 {
+		t.Errorf("svc-3's delete left %d history rows naming it, want 400", n)
+	}
+}
+
+// TestARecordInBothStoresLosesNeitherRow: the old server never put one record
+// in both stores, but if one is, the relationship goes on placing it and the
+// binding moves as one that ended, with its own history, so neither is lost
+// and the record still has one subject.
+func TestARecordInBothStoresLosesNeitherRow(t *testing.T) {
+	t.Parallel()
+	o := plantOldStore(t)
+	mustExec(t, o.conn, `insert into observation_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
+		select b.observed_by_id, b.value, (select id from system where name = 'room-40'), b.property_type_id, b.value, 'hand'
+		from identity_binding b join component c on c.id = b.observed_by_id join property_type pt on pt.id = b.property_type_id
+		where c.name = 'svc-1' and pt.name = 't-room-id' and b.value = 'R-3'`)
+	var kept, binding string
+	if err := o.conn.QueryRow(context.Background(), `select r.id::text, b.id::text from observation_relationship r join identity_binding b
+		on b.observed_by_id = r.upstream_component_id and b.property_type_id = r.key_id and b.value = r.value`).Scan(&kept, &binding); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate.Run(o.dsn); err != nil {
+		t.Fatalf("migrate forward: %v", err)
+	}
+	if n := o.scalar(t, `select count(*) from observation_relationship`); n != 1201 {
+		t.Fatalf("%d relationships, want the 1200 bindings and the one that was here", n)
+	}
+	if n := o.scalar(t, `select count(*) from observation_relationship where id = $1 and ended_at is null`, kept); n != 1 {
+		t.Error("the relationship that placed the record no longer does")
+	}
+	if n := o.scalar(t, `select count(*) from observation_relationship r join relationship_history h on h.relationship_id = r.id
+		where r.id = $1 and r.ended_at is not null and ((h.change = 'created' and h.at = r.created_at and h.ended_at is null)
+			or (h.change = 'ended' and h.at = r.ended_at and h.ended_at = r.ended_at and h.downstream_name = 'room-4'))`, binding); n != 2 {
+		t.Errorf("the binding's relationship has %d history rows that say it was made then ended, want 2", n)
+	}
+}
+
+// TestMovingTheBindingsTwiceChangesNothing: the file run again over a migrated
+// database changes no row, and rolling it back puts every binding and unbound
+// identity back where the older server reads them, ready to move again.
+func TestMovingTheBindingsTwiceChangesNothing(t *testing.T) {
+	t.Parallel()
+	o := plantOldStore(t)
+	before := collect[bindingRow](t, o.conn, oldBindingsSQL)
+	if err := migrate.Run(o.dsn); err != nil {
+		t.Fatalf("migrate forward: %v", err)
+	}
+	image := func() string {
+		var s string
+		if err := o.conn.QueryRow(context.Background(), `select md5((select string_agg(r::text, '|' order by id) from observation_relationship r)
+			|| (select string_agg(h::text, '|' order by id) from relationship_history h)
+			|| (select string_agg(u::text, '|' order by observed_by_id, key_id, value) from unmatched_record u))`).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	want := image()
+	raw, err := db.FS.ReadFile(bindingsMoveFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, _, _ := strings.Cut(string(raw), "-- migrate:down")
+	for i := 1; i <= 2; i++ {
+		mustExec(t, o.conn, strings.TrimPrefix(up, "-- migrate:up"))
+		if got := image(); got != want {
+			t.Fatalf("run %d of the move over a migrated database changed a row", i)
+		}
+	}
+
+	if err := migrate.RollbackBelow(o.dsn, bindingsMoveVersion); err != nil {
+		t.Fatalf("roll back: %v", err)
+	}
+	back := collect[bindingRow](t, o.conn, oldBindingsSQL)
+	if len(back) != len(before) {
+		t.Fatalf("%d bindings after the rollback, want %d", len(back), len(before))
+	}
+	for i := range before {
+		if fmt.Sprint(before[i]) != fmt.Sprint(back[i]) {
+			t.Fatalf("binding %+v came back as %+v", before[i], back[i])
+		}
+	}
+	if n := o.scalar(t, `select (select count(*) from observation_relationship) + (select count(*) from relationship_history)`); n != 0 {
+		t.Errorf("the rollback left %d relationship rows", n)
+	}
+	if n := o.scalar(t, `select count(*) from unbound_identity`); n != 700 {
+		t.Errorf("%d unbound identities after the rollback, want 700", n)
+	}
+	if err := migrate.Run(o.dsn); err != nil {
+		t.Fatalf("migrate forward again: %v", err)
+	}
+	if got := image(); o.scalar(t, `select count(*) from observation_relationship where ended_at is null`) != 1200 || got == "" {
+		t.Errorf("the second move left %d live relationships, want 1200", o.scalar(t, `select count(*) from observation_relationship where ended_at is null`))
+	}
+}
+
+// TestEveryRecordLandsWhereItsBindingSent: each record every service reports
+// is about the same system or component after the move as its binding said
+// before it, resolved by the server's own read, and an unbound one is still
+// about nothing.
+func TestEveryRecordLandsWhereItsBindingSent(t *testing.T) {
+	t.Parallel()
+	o := plantOldStore(t)
+	type route struct{ Service, Key, Value, Kind, About string }
+	before := collect[route](t, o.conn, `select b.observed_by_id::text, pt.name, b.value, b.owner_kind, coalesce(b.component_id, b.system_id)::text
+		from identity_binding b join property_type pt on pt.id = b.property_type_id`)
+	asks := map[string][]storage.IdentityKey{}
+	for _, r := range before {
+		asks[r.Service] = append(asks[r.Service], storage.IdentityKey{Key: r.Key, Value: r.Value})
+	}
+	for s := range asks {
+		asks[s] = append(asks[s], storage.IdentityKey{Key: "t-room-id", Value: "U-1"})
+	}
+	if err := migrate.Run(o.dsn); err != nil {
+		t.Fatalf("migrate forward: %v", err)
+	}
+	gw, err := storage.NewPG(context.Background(), o.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(gw.Close)
+	got, err := gw.ResolveRecordOwners(context.Background(), asks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	placed := 0
+	for _, res := range got {
+		placed += len(res.Owners)
+	}
+	if placed != len(before) {
+		t.Errorf("%d records are about something, want the %d bound ones", placed, len(before))
+	}
+	for _, r := range before {
+		o := got[r.Service].Owners[storage.IdentityKey{Key: r.Key, Value: r.Value}]
+		if o.Kind != r.Kind || o.ID != r.About || o.RelationshipID == "" {
+			t.Fatalf("%s=%s on %s is about %+v, its binding said %s %s", r.Key, r.Value, r.Service, o, r.Kind, r.About)
+		}
+	}
+}

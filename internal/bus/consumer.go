@@ -503,7 +503,7 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 		if sampleCount(v) > 0 {
 			rows := s.deriveSamples(v, r.bind, reg, identities, t)
 			group.Metrics, group.Properties, group.Events = rows.Metrics, rows.Properties, rows.Events
-			group.Fanned, group.Unbound = rows.Fanned, rows.Unbound
+			group.Fanned, group.Unmatched = rows.Fanned, rows.Unmatched
 		}
 		batch.Groups = append(batch.Groups, group)
 	}
@@ -791,7 +791,7 @@ func (s *Server) land(ctx context.Context, id string, ev *ogv1.TelemetryBatch, b
 		}
 		rows := s.deriveSamples(ev, bind, reg, identities, &batch.Tally)
 		batch.Metrics, batch.Properties, batch.Events = rows.Metrics, rows.Properties, rows.Events
-		batch.Fanned, batch.Unbound = rows.Fanned, rows.Unbound
+		batch.Fanned, batch.Unmatched = rows.Fanned, rows.Unmatched
 	}
 	// The endpoint delivered this batch, whatever the sinks kept of it: an
 	// instanced series, an unchanged property the guard skipped, a sample a
@@ -820,7 +820,7 @@ type sampleRows struct {
 	Properties []storage.PropertySampleWrite
 	Events     []storage.EventWrite
 	Fanned     *storage.FannedRows
-	Unbound    []storage.UnboundIdentityWrite
+	Unmatched  []storage.UnmatchedRecordWrite
 }
 
 // deriveSamples derives one batch's samples under bind. Each lane derives
@@ -845,7 +845,7 @@ func (s *Server) deriveSamples(ev *ogv1.TelemetryBatch, bind ingestBinding, reg 
 		Events:     deriveEvents(own, bind.Arc, *bind.SampleOwner, reg, bind.Writer, t),
 	}
 	if fanned != nil {
-		rows.Fanned, rows.Unbound = s.fanOut(fanned, bind, reg, identities[bind.ObservedBy], t)
+		rows.Fanned, rows.Unmatched = s.fanOut(fanned, bind, reg, identities[bind.ObservedBy], t)
 	}
 	return rows
 }
@@ -874,23 +874,23 @@ func identityWants(wants map[string][]storage.IdentityKey, ev *ogv1.TelemetryBat
 	}
 }
 
-// resolveIdentities is the fan-out's one read: every identity wanted,
-// resolved against its own observing component's bindings (#1282). Nothing wanted reads
-// nothing. A returned error is the read's, transient.
+// resolveIdentities is the fan-out's one read: every record wanted, resolved
+// against its own service's live observation relationships (#1282, #3633).
+// Nothing wanted reads nothing. A returned error is the read's, transient.
 func (s *Server) resolveIdentities(ctx context.Context, wants map[string][]storage.IdentityKey) (map[string]*storage.IdentityResolution, error) {
 	if len(wants) == 0 {
 		return nil, nil
 	}
-	return s.store.ResolveIdentityBindings(ctx, wants)
+	return s.store.ResolveRecordOwners(ctx, wants)
 }
 
-// fanOut derives a batch's identified samples from res, their observing component's
-// resolution: the rows that land on their bound owners (nil when none), and
-// what the observing component heard that no binding places, for its inbox. A batch with
-// no observing component to resolve against (a system push, which never carries an
-// identity) lands none of them, nor does one whose observing component resolved nothing:
-// those count unidentified in t, an unbound one unbound (#1641).
-func (s *Server) fanOut(fanned *ogv1.TelemetryBatch, bind ingestBinding, reg collection.Catalog, res *storage.IdentityResolution, t *delivery.Tally) (*storage.FannedRows, []storage.UnboundIdentityWrite) {
+// fanOut derives a batch's samples about other owners from res, what their
+// service's records are about: the rows that land (nil when none), and the
+// unmatched records, which no relationship names. A batch with no service to
+// resolve against (a system push, which never names a record) lands none of
+// them, nor does one whose service resolved nothing: those count unidentified
+// in t, one with no relationship unmatched (#1641).
+func (s *Server) fanOut(fanned *ogv1.TelemetryBatch, bind ingestBinding, reg collection.Catalog, res *storage.IdentityResolution, t *delivery.Tally) (*storage.FannedRows, []storage.UnmatchedRecordWrite) {
 	n := sampleCount(fanned)
 	if bind.ObservedBy == "" {
 		slog.Warn("identified samples on a batch with no observing component, dropped", "facility", "ingest", "samples", n)
@@ -910,17 +910,17 @@ func (s *Server) fanOut(fanned *ogv1.TelemetryBatch, bind ingestBinding, reg col
 	if len(plan.rows.Metrics)+len(plan.rows.Properties)+len(plan.rows.Events) > 0 {
 		rows = &plan.rows
 	}
-	if len(plan.unbound) > 0 {
+	if len(plan.unmatched) > 0 {
 		heard := 0
-		for _, u := range plan.unbound {
+		for _, u := range plan.unmatched {
 			heard += int(u.Count)
 		}
-		s.unboundWarn.note(bind.ObservedBy, res.ObservedByName, heard, len(plan.unbound), time.Now())
+		s.unmatchedWarn.note(bind.ObservedBy, res.ObservedByName, heard, len(plan.unmatched), time.Now())
 	}
 	if plan.invalid > 0 {
 		slog.Warn("samples naming no valid identity dropped", "facility", "ingest", "observed_by", res.ObservedByName, "samples", plan.invalid)
 	}
-	return rows, plan.unbound
+	return rows, plan.unmatched
 }
 
 // tallySamples counts every sample of ev, by its lane's kind, under o.

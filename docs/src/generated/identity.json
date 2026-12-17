@@ -260,12 +260,6 @@
       "labelled": false
     },
     {
-      "table": "identity_binding",
-      "shape": "id only",
-      "reason": "an observing component's identity tied to its owner, addressed by its observing component, match key and value; nothing names it",
-      "labelled": false
-    },
-    {
       "table": "impersonation_session",
       "shape": "id only",
       "labelled": false
@@ -413,7 +407,7 @@
     {
       "table": "observation_relationship",
       "shape": "id only",
-      "reason": "a service observing a system on one record (#3632); a relationship has no name, so it is addressed by its uuid",
+      "reason": "a service observing a system or a component on one record (#3632); a relationship has no name, so it is addressed by its uuid",
       "labelled": false
     },
     {
@@ -774,15 +768,15 @@
       "no_label": "no operator surface of its own: only the ingest's conflict check reads a receipt, and nothing renders a receipt row for a label to appear on"
     },
     {
-      "table": "unbound_identity",
-      "shape": "id only",
-      "reason": "an identity an observing component reported that no binding places, one row per observing component, match key and value; read as the observing component's list, never addressed by name",
-      "labelled": false
-    },
-    {
       "table": "unclaimed_source",
       "shape": "id only",
       "reason": "a sender no endpoint claims, one row per listener host, transport and source address; read as a list, never addressed by name",
+      "labelled": false
+    },
+    {
+      "table": "unmatched_record",
+      "shape": "id only",
+      "reason": "a record a service reported that no relationship names, one row per service, key and value; read as the service's list, never addressed by name",
       "labelled": false
     },
     {

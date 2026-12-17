@@ -62,7 +62,7 @@ func routes() []spec.HTTPRoute {
 		{Match: "POST /api/rooms", Summary: "Add a room to the account (idle until a meeting starts)", Handle: addRoomRoute, Example: "{\"id\": \"hq-conf-1\"}\n"},
 		// A meeting starts in one room: the room's state flips and the platform posts
 		// room.meeting.started naming the room by id. A room id the account has not
-		// seen yet joins it (a room added on the platform), which is how an unbound
+		// seen yet joins it (a room added on the platform), which is how an unmatched
 		// room is heard.
 		{Match: "POST /api/rooms/meetings/start", Summary: "Start a meeting in a room (posts room.meeting.started)", Handle: startRoute,
 			Example: "{\"room\": \"zr-huddle-north\", \"id\": \"m-2001\", \"participants\": 4}\n"},

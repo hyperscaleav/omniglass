@@ -127,8 +127,8 @@ func TestFanOutTalliesUnboundAndUnidentified(t *testing.T) {
 
 	t.Run("no observing component", func(t *testing.T) {
 		var tally delivery.Tally
-		if rows, unbound := s.fanOut(fanned(), ingestBinding{}, reg, nil, &tally); rows != nil || unbound != nil {
-			t.Fatalf("rows %+v, unbound %+v, want nothing", rows, unbound)
+		if rows, unmatched := s.fanOut(fanned(), ingestBinding{}, reg, nil, &tally); rows != nil || unmatched != nil {
+			t.Fatalf("rows %+v, unmatched %+v, want nothing", rows, unmatched)
 		}
 		everyKind(t, tally, delivery.Unidentified)
 	})

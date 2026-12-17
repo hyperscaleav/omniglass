@@ -41,12 +41,6 @@ var (
 	// ErrRelationshipRecordTaken is a record that already has a live
 	// observation relationship on this upstream: one subject per record.
 	ErrRelationshipRecordTaken = errors.New("storage: this record already has a live observation relationship")
-	// ErrRelationshipIdentityBound is a record an identity binding already
-	// routes: an identity is held in one store or the other, never both.
-	ErrRelationshipIdentityBound = errors.New("storage: an identity binding already routes this record")
-	// ErrIdentityBindingHeldByRelationship is the reverse: a binding naming an
-	// identity a live observation relationship already routes.
-	ErrIdentityBindingHeldByRelationship = errors.New("storage: an observation relationship already routes this identity")
 	// ErrRelationshipEnded is an end of a relationship already ended.
 	ErrRelationshipEnded = errors.New("storage: the relationship has already ended")
 	// ErrRelationshipNotEnded is a purge of a relationship still live: purge
@@ -277,12 +271,9 @@ func (p *PG) ReconcileRelationshipTypes(ctx context.Context, types []relationshi
 // its key (a registered property type) and value. The downstream resolves in its kind's
 // read then update; the upstream in component read, then the type's
 // upstream_permission (update for an observation). Each refusal from an end
-// is wrapped in RelationshipEndError. The record is locked as an identity
-// binding's write locks it, and a record an identity binding already routes
-// is refused (ErrRelationshipIdentityBound), as is one a live observation
-// relationship on this upstream already routes (ErrRelationshipRecordTaken).
-// A new relationship lets go of the record's row in the upstream's inbox of
-// unbound identities.
+// is wrapped in RelationshipEndError. A record a live observation relationship
+// on this upstream already places is refused (ErrRelationshipRecordTaken). A
+// new relationship lets go of the upstream's unmatched record, if it had one.
 func (p *PG) CreateRelationship(ctx context.Context, actorID string, spec RelationshipSpec, sc RelationshipScopes) (*Relationship, error) {
 	t, ok := relationship.ByName(spec.Type)
 	if !ok {
@@ -300,7 +291,7 @@ func (p *PG) CreateRelationship(ctx context.Context, actorID string, spec Relati
 	if !validBy(spec.By) {
 		return nil, ErrRelationshipBy
 	}
-	if err := validIdentityValue(spec.Value); err != nil {
+	if err := validRecordValue(spec.Value); err != nil {
 		return nil, err
 	}
 	if spec.UpstreamInstance == "" {
@@ -330,29 +321,25 @@ func (p *PG) CreateRelationship(ctx context.Context, actorID string, spec Relati
 	if spec.UpstreamKind == spec.DownstreamKind && upID == downID {
 		return nil, ErrRelationshipItself
 	}
-	keyID, err := identityKeyID(ctx, tx, spec.Key)
+	keyID, err := recordKeyID(ctx, tx, spec.Key)
 	if err != nil {
 		return nil, err
 	}
-	// The record's identity lock, the one an identity binding's write takes,
-	// so a binding and a relationship racing on one record serialize.
-	if err := lockAdvisory(ctx, tx, identityLockKey(upID, keyID, spec.Value)); err != nil {
+	// The record's lock, so two writes racing on one record run one after the
+	// other, and the second sees the first's row.
+	if err := lockAdvisory(ctx, tx, recordLockKey(upID, keyID, spec.Value)); err != nil {
 		return nil, err
 	}
-	var bound, taken bool
-	if err := tx.QueryRow(ctx, `select
-			exists (select 1 from identity_binding where observed_by_id = $1 and property_type_id = $2 and value = $3),
-			exists (select 1 from observation_relationship where upstream_component_id = $1 and key_id = $2 and value = $3 and ended_at is null)`,
-		upID, keyID, spec.Value).Scan(&bound, &taken); err != nil {
-		return nil, fmt.Errorf("storage: read the record's routes: %w", err)
+	var taken bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from observation_relationship
+			where upstream_component_id = $1 and key_id = $2 and value = $3 and ended_at is null)`,
+		upID, keyID, spec.Value).Scan(&taken); err != nil {
+		return nil, fmt.Errorf("storage: read the record's relationship: %w", err)
 	}
-	switch {
-	case bound:
-		return nil, ErrRelationshipIdentityBound
-	case taken:
+	if taken {
 		return nil, ErrRelationshipRecordTaken
 	}
-	componentID, systemID := identityOwnerArc(spec.DownstreamKind, downID)
+	componentID, systemID := relationshipEndArc(spec.DownstreamKind, downID)
 	var id string
 	if err := tx.QueryRow(ctx, `insert into observation_relationship
 			(upstream_component_id, upstream_instance, downstream_component_id, downstream_system_id, key_id, value, by)
@@ -367,11 +354,11 @@ func (p *PG) CreateRelationship(ctx context.Context, actorID string, spec Relati
 		}
 		return nil, fmt.Errorf("storage: insert observation relationship: %w", err)
 	}
-	// The record is placed now: its row in the upstream's inbox of unbound
-	// identities is let go in the same transaction, as a binding's is.
-	if _, err := tx.Exec(ctx, `delete from unbound_identity where observed_by_id = $1 and property_type_id = $2 and value = $3`,
+	// The record is placed now, so its unmatched record goes in the same
+	// transaction.
+	if _, err := tx.Exec(ctx, `delete from unmatched_record where observed_by_id = $1 and key_id = $2 and value = $3`,
 		upID, keyID, spec.Value); err != nil {
-		return nil, fmt.Errorf("storage: let go of the unbound identity: %w", err)
+		return nil, fmt.Errorf("storage: let go of the unmatched record: %w", err)
 	}
 	after, err := scanRelationship(tx.QueryRow(ctx, `select `+observationCols+observationFrom+` where r.id = $1`, id))
 	if err != nil {
@@ -477,7 +464,7 @@ func lockRelationshipForWrite(ctx context.Context, tx pgx.Tx, id string, sc Rela
 	}
 	t, _ := relationship.ByName(r.Type)
 	for _, end := range []struct{ name, kind, id string }{{"downstream", r.DownstreamKind, r.DownstreamID}, {"upstream", r.UpstreamKind, r.UpstreamID}} {
-		ok, err := inScopeTree(ctx, tx, identityOwnerTable(end.kind), end.id, sc.read(end.kind))
+		ok, err := inScopeTree(ctx, tx, relationshipEndTable(end.kind), end.id, sc.read(end.kind))
 		if err != nil {
 			return nil, err
 		}
@@ -493,12 +480,12 @@ func lockRelationshipForWrite(ctx context.Context, tx pgx.Tx, id string, sc Rela
 		name, kind, id string
 		set            scope.Set
 	}{{"downstream", r.DownstreamKind, r.DownstreamID, sc.update(r.DownstreamKind)}, {"upstream", r.UpstreamKind, r.UpstreamID, upAction}} {
-		ok, err := inScopeTree(ctx, tx, identityOwnerTable(end.kind), end.id, end.set)
+		ok, err := inScopeTree(ctx, tx, relationshipEndTable(end.kind), end.id, end.set)
 		if err != nil {
 			return nil, err
 		}
 		if !ok {
-			return nil, &RelationshipEndError{End: end.name, Kind: end.kind, Err: identityOwnerForbidden(end.kind)}
+			return nil, &RelationshipEndError{End: end.name, Kind: end.kind, Err: relationshipEndForbidden(end.kind)}
 		}
 	}
 	return r, nil
@@ -718,4 +705,27 @@ func validBy(by string) bool {
 		}
 	}
 	return false
+}
+
+// relationshipEndArc is an end's id in the column its kind has, the other
+// column null.
+func relationshipEndArc(kind, id string) (componentID, systemID any) {
+	if kind == relationship.KindComponent {
+		return id, nil
+	}
+	return nil, id
+}
+
+func relationshipEndTable(kind string) scopeTable {
+	if kind == relationship.KindComponent {
+		return componentTable
+	}
+	return systemTable
+}
+
+func relationshipEndForbidden(kind string) error {
+	if kind == relationship.KindComponent {
+		return ErrComponentForbidden
+	}
+	return ErrSystemForbidden
 }

@@ -16,7 +16,7 @@ import (
 // every room with its meeting state, and its webhook posts name the room by
 // id, singly at a meeting's start and end and all at once in a batched
 // report, each signed as the server checks it. A room id the account has not
-// seen joins it, which is how the lab hears an unbound room.
+// seen joins it, which is how the lab hears an unmatched room.
 func uccPlatform(t *testing.T) *Component {
 	t.Helper()
 	e := shippedEngine(t)

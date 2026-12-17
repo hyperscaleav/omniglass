@@ -21,13 +21,13 @@ import (
 // The fleet's one meeting platform is an observing component that speaks for every room and
 // lists every device (#2790, ADR-1282): on a corporate lab, one poll of its
 // paged room list lands each room's call state and headcount on the system
-// the lab's installer bound that room's id to, and one poll of its paged
+// the service observes by that room's id, and one poll of its paged
 // device list lands each device's platform status and firmware on the component
-// its id is bound to, all of it the calendar's and the world's own: the plan's
+// the service observes by its id, all of it the calendar's and the world's own: the plan's
 // scenario resolved at the same size, the world of the headquarters, and the
 // calendar it implies. A signed meeting-started post lands on the system its
-// room id names, and a room id and a device id nobody bound land in the
-// observing component's unbound inbox.
+// room id names, and a room id and a device id no relationship names stay
+// unmatched records.
 func TestIntegrationCorporateMeetingPlatformFansOut(t *testing.T) {
 	ctx := context.Background()
 	const systems = 20
@@ -249,33 +249,33 @@ func TestIntegrationCorporateMeetingPlatformFansOut(t *testing.T) {
 		time.Sleep(15 * time.Second)
 	}
 
-	// An unbound room id and an unbound device id land in the observing component's unbound inbox.
-	var unbound struct {
-		Identities []struct {
+	// A room id and a device id no relationship names stay unmatched records.
+	var unmatched struct {
+		Records []struct {
 			Key, Value string
-		} `json:"identities"`
+		} `json:"records"`
 	}
 	deadline = time.Now().Add(6 * time.Minute)
 	for {
-		if err := get("/components/"+url.PathEscape(observedBy)+"/unbound-identities", &unbound); err == nil {
+		if err := get("/components/"+url.PathEscape(observedBy)+"/unmatched", &unmatched); err == nil {
 			room, device := false, false
-			for _, u := range unbound.Identities {
+			for _, u := range unmatched.Records {
 				room = room || (u.Key == "ucc-room-id" && strings.HasPrefix(u.Value, "zr-"))
 				device = device || (u.Key == "ucc-device-id" && strings.HasPrefix(u.Value, "zd-"))
 			}
 			if room && device {
 				// The account's rooms list holds rooms only: a device id is
-				// bound as a device, so it never waits as a room (#2757).
-				for _, u := range unbound.Identities {
+				// observed as a device, so it never waits as a room (#2757).
+				for _, u := range unmatched.Records {
 					if u.Key == "ucc-room-id" && strings.HasPrefix(u.Value, "dev-") {
-						t.Fatalf("the observing component %s holds %q unbound as a room id, want device ids only as devices", observedBy, u.Value)
+						t.Fatalf("the observing component %s holds %q unmatched as a room id, want device ids only as devices", observedBy, u.Value)
 					}
 				}
 				break
 			}
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("after six minutes the observing component %s holds %v unbound, want a room and a device nobody bound", observedBy, unbound.Identities)
+			t.Fatalf("after six minutes the observing component %s holds %v unmatched, want a room and a device no relationship names", observedBy, unmatched.Records)
 		}
 		time.Sleep(10 * time.Second)
 	}

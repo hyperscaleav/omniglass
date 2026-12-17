@@ -42,14 +42,14 @@ func TestSplitIdentified(t *testing.T) {
 	}
 }
 
-// TestPlanFanOut: each identified sample lands on the owner its identity's
-// binding names, at the instance the wire names (an identified table's row,
+// TestPlanFanOut: each sample naming a record lands on what the record's
+// relationship says it is about, at the instance the wire names (an identified table's row,
 // ADR-2865; empty for the owner's own value),
-// naming its observing component and endpoint in source, admitted only for a collected
-// key; an identity no binding places lands on no owner and is aggregated for
-// the observing component's inbox, dated by the server's clock and naming only catalog
-// keys; an identity that is no valid identity is dropped
-// whole, never recorded.
+// naming its service and endpoint in source, admitted only for a collected
+// key, with the id of each relationship that placed one; two records about
+// one system share its rows. A record no relationship names lands on nothing
+// and is counted as unmatched, dated by the server's clock and naming only
+// catalog keys; one that is no valid record is dropped whole.
 func TestPlanFanOut(t *testing.T) {
 	t0 := time.Date(2026, 10, 29, 9, 0, 0, 0, time.UTC)
 	fanned := &ogv1.TelemetryBatch{
@@ -63,9 +63,13 @@ func TestPlanFanOut(t *testing.T) {
 			{Name: "call-state", ValueJson: `"active"`, Identity: room("zr-x"), Ts: timestamppb.New(t0.Add(time.Minute))},
 			{Name: "call-state", ValueJson: `"idle"`, Identity: &ogv1.Identity{Key: "ucc-room-id", Value: "bad\x00id"}},
 		},
-		Events: []*ogv1.EventSample{{Name: "call-started", Message: "started", Identity: room("zr-a")}},
+		Events: []*ogv1.EventSample{{Name: "call-started", Message: "started", Identity: room("zr-a2")}},
 	}
-	owners := map[storage.IdentityKey]storage.IdentityOwner{{Key: "ucc-room-id", Value: "zr-a"}: {Kind: "system", ID: "sys-a"}}
+	owners := map[storage.IdentityKey]storage.IdentityOwner{
+		{Key: "ucc-room-id", Value: "zr-a"}:  {Kind: "system", ID: "sys-a", RelationshipID: "rel-a"},
+		{Key: "ucc-room-id", Value: "zr-a2"}: {Kind: "system", ID: "sys-a", RelationshipID: "rel-a2"},
+		{Key: "ucc-room-id", Value: "zr-b"}:  {Kind: "system", ID: "sys-b", RelationshipID: "rel-b"}, // named by no sample
+	}
 	p := planFanOut(fanned, "observer-1", "meetings-cloud", "webhook", owners, fanCatalog(), t0.Add(time.Hour), nil)
 
 	if len(p.rows.Metrics) != 1 || len(p.rows.Events) != 1 || len(p.rows.Properties) != 0 {
@@ -78,16 +82,19 @@ func TestPlanFanOut(t *testing.T) {
 	if e := p.rows.Events[0]; e.OwnerID != "sys-a" || e.Instance != "" || e.Source != "meetings-cloud/webhook" {
 		t.Errorf("fanned event = %+v", e)
 	}
+	if got := strings.Join(p.rows.Relationships, ","); got != "rel-a,rel-a2" {
+		t.Errorf("relationships = %s, want the two that placed a row, once each", got)
+	}
 	if p.rows.Writer.Component != "observer-1" {
-		t.Errorf("writer = %+v, want the fan-out writer bound to the observing component", p.rows.Writer)
+		t.Errorf("writer = %+v, want the service's own fan-out writer", p.rows.Writer)
 	}
-	if len(p.unbound) != 1 {
-		t.Fatalf("unbound = %+v, want zr-x alone (the invalid identity is not recorded)", p.unbound)
+	if len(p.unmatched) != 1 {
+		t.Fatalf("unmatched = %+v, want zr-x alone (the invalid one is not kept)", p.unmatched)
 	}
-	u := p.unbound[0]
+	u := p.unmatched[0]
 	if u.ObservedByID != "observer-1" || u.Key != "ucc-room-id" || u.Value != "zr-x" || u.Count != 3 ||
 		!u.FirstAt.Equal(t0.Add(time.Hour)) || !u.LastAt.Equal(t0.Add(time.Hour)) || strings.Join(u.Keys, ",") != "call-state,participant-count" {
-		t.Errorf("unbound = %+v", u)
+		t.Errorf("unmatched = %+v", u)
 	}
 	if p.invalid != 1 {
 		t.Errorf("invalid = %d, want the one sample whose identity carries a NUL", p.invalid)

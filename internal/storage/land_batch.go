@@ -43,14 +43,14 @@ type IngestBatch struct {
 	// Nil reads them there. Read only, so a caller may share one set across
 	// batches.
 	CommandTargeted map[string]bool
-	// Unbound is what the batch heard of identities its observing component has no
-	// binding for (#1282), upserted into the observing component's inbox in the batch's
+	// Unmatched is what the batch heard of records no relationship names
+	// (#1282), kept in the service's unmatched records in the batch's
 	// transaction, so a redelivery counts nothing twice.
-	Unbound []UnboundIdentityWrite
-	// Fanned is the batch's values an observing component fans out to the owners its
-	// identity bindings name (#1282, ADR-1282), landed in the same
-	// transaction under the fan-out writer. Nil on a batch that names no
-	// bound identity, which then costs exactly what it did before.
+	Unmatched []UnmatchedRecordWrite
+	// Fanned is the batch's values that land on the systems and components a
+	// service observes (#1282, ADR-1282), landed in the same transaction
+	// under the fan-out writer. Nil on a batch that names no placed record,
+	// which then costs nothing more.
 	Fanned *FannedRows
 	// Groups is an outpost's tick (#1582): each task's rows under its own
 	// writer, all landed in the batch's one transaction under its one
@@ -81,19 +81,24 @@ type IngestBatch struct {
 	SeenEndpoint string
 }
 
-// ErrFanoutStale marks a batch whose fanned rows name an owner the
-// observing component no longer binds: transient, so the ingest redelivers it and
-// resolves the bindings again, never a refusal that would drop the batch.
-var ErrFanoutStale = errors.New("storage: a fanned row's owner is no longer bound; resolve again")
+// ErrFanoutStale marks a batch whose records were placed by relationships
+// that changed before it landed: one it used has ended, or a record it held
+// as unmatched has one now. It is transient, so the ingest redelivers the
+// batch and resolves its records again, never a refusal that would drop it.
+var ErrFanoutStale = errors.New("storage: a relationship the batch used has changed; resolve again")
 
-// FannedRows are a batch's fanned values, each row on its bound owner's
-// arc, at the empty instance, naming the observing component in its source, all for
-// Writer (a FanoutWriter).
+// FannedRows are the values a batch lands on what a service observes, each
+// row on its own system or component and naming the service in its source,
+// all for Writer (a FanoutWriter).
 type FannedRows struct {
-	Writer     KeyWriter
-	Metrics    []MetricSampleWrite
-	Properties []PropertySampleWrite
-	Events     []EventWrite
+	Writer KeyWriter
+	// Relationships is the id of every observation relationship that placed a
+	// row. The landing checks each is still live, so a relationship that ended
+	// after the batch was resolved lands nothing.
+	Relationships []string
+	Metrics       []MetricSampleWrite
+	Properties    []PropertySampleWrite
+	Events        []EventWrite
 }
 
 // fannedKeyed is every fanned row as the writer check reads it.
@@ -515,15 +520,15 @@ func (p *PG) landIsolated(ctx context.Context, bt *batchTx, live []landGroup, re
 
 // landGroups lands the groups' rows lane by lane, each lane in the statements
 // one group's rows would take: the sets of each row identity (an outpost's tasks
-// share one, an observing component's fanned rows another) in one writer call, every log
-// line in one, every unbound identity in one. coalesced is the property rows
+// share one, a service's fanned rows another) in one writer call, every log
+// line in one, every unmatched record in one. coalesced is the property rows
 // the transition guard held back as unchanged.
 func (p *PG) landGroups(ctx context.Context, tx pgx.Tx, groups []landGroup) (coalesced int, err error) {
 	var props []propertySet
 	var metrics []metricSet
 	var events []eventSet
 	var lines []LogLineWrite
-	var unbound []UnboundIdentityWrite
+	var unmatched []UnmatchedRecordWrite
 	for _, g := range groups {
 		if len(g.Properties) > 0 {
 			props = append(props, propertySet{w: g.Writer, evs: g.Properties})
@@ -546,7 +551,7 @@ func (p *PG) landGroups(ctx context.Context, tx pgx.Tx, groups []landGroup) (coa
 			}
 		}
 		lines = append(lines, g.LogLines...)
-		unbound = append(unbound, g.Unbound...)
+		unmatched = append(unmatched, g.Unmatched...)
 	}
 	for _, sets := range byWriteIdentity(props, func(s propertySet) KeyWriter { return s.w }) {
 		n, err := p.writePropertySets(ctx, tx, sets, true)
@@ -570,8 +575,8 @@ func (p *PG) landGroups(ctx context.Context, tx pgx.Tx, groups []landGroup) (coa
 			return 0, err
 		}
 	}
-	if len(unbound) > 0 {
-		if err := writeUnboundIdentities(ctx, tx, mergeUnbound(unbound)); err != nil {
+	if len(unmatched) > 0 {
+		if err := writeUnmatchedRecords(ctx, tx, mergeUnmatched(unmatched)); err != nil {
 			return 0, err
 		}
 	}

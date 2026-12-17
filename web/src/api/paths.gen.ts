@@ -904,34 +904,6 @@ export interface paths {
       error: og.getComponentHealthResponseError["data"];
     };
   };
-  "/components/{name}/identity-bindings": {
-    get: {
-      path: { "name": string };
-      query: never;
-      body: never;
-      bodyRequired: false;
-      data: og.listIdentityBindingsResponseSuccess["data"];
-      error: og.listIdentityBindingsResponseError["data"];
-    };
-  };
-  "/components/{name}/identity-bindings/{key}/{value}": {
-    put: {
-      path: { "name": string; "key": string; "value": string };
-      query: never;
-      body: NonNullable<Parameters<typeof og.putIdentityBinding>[3]>;
-      bodyRequired: true;
-      data: og.putIdentityBindingResponseSuccess["data"];
-      error: og.putIdentityBindingResponseError["data"];
-    };
-    delete: {
-      path: { "name": string; "key": string; "value": string };
-      query: never;
-      body: never;
-      bodyRequired: false;
-      data: og.deleteIdentityBindingResponseSuccess["data"];
-      error: og.deleteIdentityBindingResponseError["data"];
-    };
-  };
   "/components/{name}/impairment": {
     get: {
       path: { "name": string };
@@ -1106,14 +1078,14 @@ export interface paths {
       error: og.fireComponentSimulationResponseError["data"];
     };
   };
-  "/components/{name}/unbound-identities": {
+  "/components/{name}/unmatched": {
     get: {
       path: { "name": string };
       query: never;
       body: never;
       bodyRequired: false;
-      data: og.listUnboundIdentitiesResponseSuccess["data"];
-      error: og.listUnboundIdentitiesResponseError["data"];
+      data: og.listUnmatchedRecordsResponseSuccess["data"];
+      error: og.listUnmatchedRecordsResponseError["data"];
     };
   };
   "/components/{name}:listTags": {

@@ -93,7 +93,7 @@ describe("ReconciliationPanel", () => {
   });
 });
 
-const polledOrigin: ValueOriginBody = { kind: "polled", label: "ucc-rooms, poll rooms, observed by Meeting Platform", summary: "Read by ucc-rooms' rooms poll, observed by Meeting Platform, which fans each record out to the owner bound to it.", driver: "ucc-rooms", polls: ["rooms"], endpoint: "https", observed_by: "Meeting Platform" };
+const polledOrigin: ValueOriginBody = { kind: "polled", label: "ucc-rooms, poll rooms, observed by Meeting Platform", summary: "Read by ucc-rooms' rooms poll, observed by Meeting Platform, which reports on this as one of its records.", driver: "ucc-rooms", polls: ["rooms"], endpoint: "https", observed_by: "Meeting Platform" };
 
 describe("ReconciliationPanel origins (#2864)", () => {
   it("says where the observed value came from, as the server worked it out", async () => {

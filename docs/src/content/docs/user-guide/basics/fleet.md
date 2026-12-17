@@ -502,31 +502,33 @@ udp or snmp endpoint has nothing to send, so it needs a driver). A stale sample 
 healthy outpost points at the component or the network path, not at collection. An offline outpost
 says nothing about the component. This card is the one place an outpost appears on these pages.
 
-**Identities** appears only on a component that speaks for many owners, an **observing component** (a cloud
-service reporting every meeting space it runs, a controller fronting many components). Each value it reports
-names an identity, a match key and its value (`ucc-room-id` `hq-mr86-1`), and an identity
-binding ties that identity to the system or component it is about, so its values land there and
-not on the observing component
+**Records** appears only on a **service**: a component that reports on other things, such as a cloud
+platform reporting every room it runs or a controller in front of many devices. Each thing it reports
+on is a record, named by a key and a value (`ucc-room-id` `hq-mr86-1`). An
+[observation relationship](/concepts/fleet/relationships/) says which system or component the record is
+about, and the record's values land there, not on the service
 ([shared-API collection](/concepts/collection/#shared-api-collection-one-component-many-owners)).
-The card lists the two halves, with a count of each beside its label. **Fans out to** is every
-binding: the key, the value, and the owner as a link to its page; an owner you cannot read is
-counted (**and 2 more you cannot see**) and never named. A system the observing component observes through an
-[observation relationship](/concepts/fleet/relationships/) is not on this card: it shows on that
-system's **Relationships** panel. **Heard, not bound** is every identity the
-observing component reported that no binding places, with how many times it was heard, when it was last heard
-and the keys its values carried. Those values land on no owner until a binding is made (the raw log
-line of a webhook post still lands on the observing component), and the list keeps an identity for seven days
-after it was last heard.
 
-**Bind** on an unbound row opens a picker in place: choose the system or component its values land
-on and confirm, and the row moves up to Fans out to; the next value naming it lands on that owner,
-observed, with the observing component named as its source. The picker offers only owners you may update, and
-the button shows only when you may update the observing component, because a binding writes onto both of its
-ends and costs update on both. When the server refuses, the row says why in plain words: **Not
-allowed** (a permission one end lacks, named), **Not found** (the owner is gone, or outside what you
-can see) or **Not a valid binding** (the rules refuse it, such as a location or an outpost as the owner).
-The X on a bound row unbinds it after a confirm, and its next value waits under Heard, not bound
-again. The CLI does the same with `omniglass component identity-binding` (`list`, `update`, `delete`) and `omniglass component unbound-identity list`.
+The card has two lists, with a count of each beside its label. **Observes** is every record with a
+relationship: the key, the value, and a link to the system or component it lands on. A relationship
+whose other end you cannot read is counted (**and 2 more relationships you cannot see**), never named.
+**Unmatched** is every record with no relationship, with how many times it was heard, when it was last heard
+and the keys its values carried. Those values land nowhere until you relate the record (the raw log
+line of a webhook post is still kept on the service). A record leaves the list seven days after it was
+last heard.
+
+**Relate** on an unmatched row opens a picker in place. Choose the system or component the record is
+about and confirm. The row moves up to Observes, and the next value naming the record lands there, with
+the service named as its source. A relationship writes onto both of its ends, so it needs update on
+both: the button shows only when you may update the service, and the picker offers only what you may
+update. When the server says no, the row says why in plain words: **Not allowed** (a permission you
+lack on one end, named), **Not found** (it is gone, or outside what you can see) or **Not a valid
+relationship** (the rules refuse it).
+
+The X on an observed row ends its relationship after a confirm. Values already landed stay, and the
+record goes back to Unmatched when it is next heard. The CLI does the same with
+`omniglass component relationship list`, `omniglass relationship create` and `delete`, and
+`omniglass component unmatched list`.
 
 **Dependencies** says what this component needs and what needs it, apart from where it sits. A
 dependency edge is one of four kinds: **power** (fed from an outlet of the upstream, a PDU),

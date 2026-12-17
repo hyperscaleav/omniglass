@@ -15,9 +15,10 @@ import (
 // The component a value came through is called observed by (ADR-3624, #3633).
 // It was called the conduit, and the columns that carried it were
 // source_conduit_id (on metric_series, property and event) and conduit_id (on
-// identity_binding and unbound_identity). The migration is a rename: these
-// tests plant rows under the old names, migrate forward, and read the same rows
-// by the new names.
+// identity_binding and unbound_identity, which a later migration moves into
+// observation_relationship and unmatched_record). The migration is a rename:
+// these tests plant rows under the old names, migrate forward, and read the
+// same rows by the new names.
 
 const observedByRenameVersion = "20261217055124"
 
@@ -120,15 +121,15 @@ func TestObservedByRenameKeepsEveryRow(t *testing.T) {
 			t.Errorf("%s observed_by_id = %q, want the component %q it carried before", q.what, got, o.observer)
 		}
 	}
-	var binding, unbound string
-	if err := o.conn.QueryRow(ctx, `select observed_by_id::text from identity_binding where id = $1`, o.bindingID).Scan(&binding); err != nil {
-		t.Fatalf("read the binding by the new name: %v", err)
+	var binding, unmatched string
+	if err := o.conn.QueryRow(ctx, `select upstream_component_id::text from observation_relationship where id = $1`, o.bindingID).Scan(&binding); err != nil {
+		t.Fatalf("read the relationship the binding became: %v", err)
 	}
-	if err := o.conn.QueryRow(ctx, `select observed_by_id::text from unbound_identity where value = 'R-999'`).Scan(&unbound); err != nil {
-		t.Fatalf("read the unbound identity by the new name: %v", err)
+	if err := o.conn.QueryRow(ctx, `select observed_by_id::text from unmatched_record where value = 'R-999'`).Scan(&unmatched); err != nil {
+		t.Fatalf("read the unmatched record the unbound identity became: %v", err)
 	}
-	if binding != o.observer || unbound != o.observer {
-		t.Errorf("binding %q and unbound identity %q, want both the component %q", binding, unbound, o.observer)
+	if binding != o.observer || unmatched != o.observer {
+		t.Errorf("relationship %q and unmatched record %q, want both the component %q", binding, unmatched, o.observer)
 	}
 	// A second series with the same key and another observer still gets its own
 	// row: the unique series key kept the column, under its new name.
@@ -145,7 +146,7 @@ func TestObservedByRenameKeepsEveryRow(t *testing.T) {
 			t.Errorf("columns still named %s: %v", old, got)
 		}
 	}
-	want := []string{"event.observed_by_id", "identity_binding.observed_by_id", "metric_series.observed_by_id", "property.observed_by_id", "unbound_identity.observed_by_id"}
+	want := []string{"event.observed_by_id", "metric_series.observed_by_id", "property.observed_by_id", "unmatched_record.observed_by_id"}
 	if got := columnsNamed(t, o.conn, "observed_by_id"); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("columns named observed_by_id = %v, want %v", got, want)
 	}
@@ -169,10 +170,11 @@ func TestObservedByRenameKeepsEveryRow(t *testing.T) {
 	}
 }
 
-// TestObservedByRenameRunsTwice: the file run again over a migrated database
-// changes nothing and does not fail, and run over one that never had the old
-// names (a fresh install ran the old files then this one, so both hold) is the
-// same case.
+// TestObservedByRenameRunsTwice: the file run again over a database it has
+// migrated changes nothing and does not fail, and run over one that never had
+// the old names (a fresh install ran the old files then this one, so both
+// hold) is the same case. The database is held at the schema the rename left,
+// before the two identity tables it names are gone.
 func TestObservedByRenameRunsTwice(t *testing.T) {
 	t.Parallel()
 	dsn := storagetest.NewDSN(t)
@@ -186,6 +188,9 @@ func TestObservedByRenameRunsTwice(t *testing.T) {
 
 	if err := migrate.Run(dsn); err != nil {
 		t.Fatalf("migrate forward: %v", err)
+	}
+	if err := migrate.RollbackBelow(dsn, bindingsMoveVersion); err != nil {
+		t.Fatalf("hold the schema the rename left: %v", err)
 	}
 	for i := 1; i <= 2; i++ {
 		if _, err := o.conn.Exec(ctx, strings.TrimPrefix(up, "-- migrate:up")); err != nil {

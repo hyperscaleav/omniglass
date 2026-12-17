@@ -147,11 +147,12 @@ func liveInstanceSQL(instance, source, observedBy, ownerKind, arc, transports, k
 }
 
 // observerLiveSQL is whether a row's observer, named in its source
-// (ADR-2877 point 6), still reports the key at the row's instance. A observer-fanned row
-// (ADR-1282) names `<component>/<endpoint>`, an endpoint the observing component holds and
-// the owner does not, so it is live while that endpoint exists, its driver
-// still emits the key, and the observing component's binding for the owner exists: an
-// unbound identity no longer reaches the owner, so its last value is frozen.
+// (ADR-2877 point 6), still reports the key at the row's instance. A row a
+// service reported (ADR-1282) names `<component>/<endpoint>`, an endpoint the
+// service holds and the owner does not, so it is live while that endpoint
+// exists, its driver still emits the key, and the service has a live
+// observation relationship to the owner. Once that ends nothing more reaches
+// the owner, so its last value is frozen.
 // Any other row is live when its source is empty, names no transport (a push
 // sender's own name, which nothing retires), or names an endpoint the owner
 // has now whose driver still emits the key. A source naming a transport the
@@ -165,9 +166,10 @@ func observerLiveSQL(instance, source, observedBy, ownerKind, arc, transports, k
 			exists (select 1 from endpoint e
 				where e.component = %[2]s and e.name = regexp_replace(%[1]s, '^.*/', '')
 				  and %[8]s)
-			and exists (select 1 from `+identityRoutesSQL+` b
-				where b.observed_by_id = %[2]s and ((%[3]s = 'component' and b.component_id = %[4]s)
-					or (%[3]s = 'system' and b.system_id = %[4]s)))
+			and exists (select 1 from observation_relationship r
+				where r.ended_at is null and r.upstream_component_id = %[2]s
+					and ((%[3]s = 'component' and r.downstream_component_id = %[4]s)
+						or (%[3]s = 'system' and r.downstream_system_id = %[4]s)))
 		else %[1]s = '' or not (%[1]s = any(%[5]s::text[]))
 			or exists (select 1 from endpoint e
 				where %[3]s = 'component' and e.component = %[4]s and e.name = %[1]s

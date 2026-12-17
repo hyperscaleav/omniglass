@@ -89,10 +89,10 @@ type Store interface {
 	// for a deleted task counts as task-gone, not loss. It is asked only about
 	// the ids ResolveTaskOwners left out.
 	GoneTasks(ctx context.Context, taskIDs []string) (map[string]bool, error)
-	// ResolveIdentityBindings resolves the identities one batch names on each
-	// observing component against that observing component's bindings, every observing component in one read
-	// (#1282, #1582), in system mode.
-	ResolveIdentityBindings(ctx context.Context, ids map[string][]storage.IdentityKey) (map[string]*storage.IdentityResolution, error)
+	// ResolveRecordOwners resolves the records one batch names on each service
+	// against that service's live observation relationships, every service in
+	// one read (#1282, #1582, #3633), in system mode.
+	ResolveRecordOwners(ctx context.Context, ids map[string][]storage.IdentityKey) (map[string]*storage.IdentityResolution, error)
 	ListMetricTypes(ctx context.Context) ([]storage.MetricType, error)
 	ListPropertyTypes(ctx context.Context) ([]storage.PropertyType, error)
 	// The event-type catalog snapshot: with the log kind gone from property_type,

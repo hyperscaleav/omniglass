@@ -63,10 +63,10 @@ Wait
 Type `omniglass endpoint create --component "$ucc" --driver ucc-webhook --inputs '{"signing-key":"meetings-cloud-signing"}' | jq -c '{name, webhook: (.webhook | {path, scheme, signed})}'`
 Enter
 Wait
-Type "# It names each post's room: bind the huddle's room to the huddle system, where its calls land"
+Type "# It names each post's room: relate the huddle's room to the huddle system, where its calls land"
 Enter
 Wait
-Type `omniglass component identity-binding update "$ucc" ucc-room-id zr-huddle-north --owner-kind system --owner "$huddle" | jq -c '{key, value, owner: .owner_name}'`
+Type `omniglass relationship create --type observation --upstream "$ucc" --key ucc-room-id --value zr-huddle-north --downstream-kind system --downstream "$huddle" | jq -c '{upstream_verb, downstream, key, value}'`
 Enter
 Wait
 Hide

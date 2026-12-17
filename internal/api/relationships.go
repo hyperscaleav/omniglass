@@ -262,7 +262,7 @@ func registerRelationshipRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		Path:          "/relationships",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Make a relationship",
-		Description:   "Makes one relationship. Today that is an observation: a service component (such as a UCC platform) observes a system or another component on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on that system or component. One record has one subject: a record that already has a live observation relationship on this service is a 409, and so is one an identity binding already routes. A service does not observe itself (422): its own values already land on it. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system, component:update for a component) and on the upstream service (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new relationship lets go of its record's row in the service's unbound list.",
+		Description:   "Makes one relationship. Today that is an observation: a service component (such as a UCC platform) observes a system or another component on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on that system or component. One record has one subject: a record that already has a live observation relationship on this service is a 409. A service does not observe itself (422): its own values already land on it. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system, component:update for a component) and on the upstream service (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. Making one takes its record off the service's unmatched records.",
 	}, []string{"component", "update"}, []string{"system", "update"}), func(ctx context.Context, in *createRelationshipInput) (*relationshipOutput, error) {
 		r, err := gw.CreateRelationship(ctx, actorID(ctx), storage.RelationshipSpec{
 			Type: in.Body.Type, UpstreamKind: in.Body.UpstreamKind, Upstream: in.Body.Upstream, UpstreamInstance: in.Body.UpstreamInstance,
@@ -351,12 +351,10 @@ func mapRelationshipErr(err error) error {
 		return huma.Error422UnprocessableEntity("a service does not observe itself: a value it reports about itself already lands on it, so name the system or the other component the record describes")
 	case errors.Is(err, storage.ErrRelationshipInstance):
 		return huma.Error422UnprocessableEntity("an observation is on the record its value names: leave upstream_instance out, or set it to the value")
-	case errors.Is(err, storage.ErrIdentityBindingKeyUnregistered):
+	case errors.Is(err, storage.ErrRecordKeyUnregistered):
 		return huma.Error422UnprocessableEntity("the key is not a registered property type; register it, or use one that is (e.g. ucc-room-id)")
-	case errors.Is(err, storage.ErrIdentityBindingValue):
+	case errors.Is(err, storage.ErrRecordValue):
 		return huma.Error422UnprocessableEntity("a record's value is 1 to 256 characters")
-	case errors.Is(err, storage.ErrRelationshipIdentityBound):
-		return huma.Error409Conflict("an identity binding on this service already routes this record; delete the binding before observing the record through a relationship")
 	case errors.Is(err, storage.ErrRelationshipRecordTaken):
 		return huma.Error409Conflict("this record already has a live observation relationship on this service, and a record has one subject; end that relationship first")
 	case errors.Is(err, storage.ErrRelationshipEnded):

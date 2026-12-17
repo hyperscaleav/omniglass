@@ -419,7 +419,7 @@ func TestSchedulingServiceListsItsRoomsAsRecords(t *testing.T) {
 			t.Fatal("the second covered room is not listed")
 		}
 		if u, ok := got["unassigned-room"].(map[string]any); !ok || u["state"] != "free" {
-			t.Fatalf("the unbound room reads %v", got["unassigned-room"])
+			t.Fatalf("the unassigned room reads %v", got["unassigned-room"])
 		}
 	}
 	at = held.Start

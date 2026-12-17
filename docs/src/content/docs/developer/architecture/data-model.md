@@ -687,14 +687,6 @@ collection: {
     instance: text {constraint: primary_key}
     source: text {constraint: primary_key}
   }
-  identity_binding: {
-    shape: sql_table
-    id: uuid {constraint: primary_key}
-    component_id: uuid {constraint: foreign_key}
-    observed_by_id: uuid {constraint: foreign_key}
-    property_type_id: uuid {constraint: foreign_key}
-    system_id: uuid {constraint: foreign_key}
-  }
   lease: {
     shape: sql_table
     name: text {constraint: primary_key}
@@ -774,15 +766,15 @@ collection: {
     id: text {constraint: primary_key}
     endpoint_id: uuid {constraint: foreign_key}
   }
-  unbound_identity: {
-    shape: sql_table
-    observed_by_id: uuid {constraint: primary_key}
-    property_type_id: uuid {constraint: primary_key}
-    value: text {constraint: primary_key}
-  }
   unclaimed_source: {
     shape: sql_table
     id: uuid {constraint: primary_key}
+  }
+  unmatched_record: {
+    shape: sql_table
+    key_id: uuid {constraint: primary_key}
+    observed_by_id: uuid {constraint: primary_key}
+    value: text {constraint: primary_key}
   }
   webhook_token: {
     shape: sql_table
@@ -919,10 +911,6 @@ catalog.standard_property.property_type_id -> telemetry.property_type.id
 catalog.standard_property.standard_id -> catalog.standard.id
 catalog.system_type.parent_id -> catalog.system_type.id
 collection.deleted_endpoint_instance.component_id -> fleet.component.id
-collection.identity_binding.component_id -> fleet.component.id
-collection.identity_binding.observed_by_id -> fleet.component.id
-collection.identity_binding.property_type_id -> telemetry.property_type.id
-collection.identity_binding.system_id -> fleet.system.id
 collection.observation_relationship.downstream_component_id -> fleet.component.id
 collection.observation_relationship.downstream_system_id -> fleet.system.id
 collection.observation_relationship.key_id -> telemetry.property_type.id
@@ -946,8 +934,8 @@ collection.table_instance.endpoint_id -> collection.table_read.endpoint_id
 collection.table_instance.function_name -> collection.table_read.function_name
 collection.table_read.endpoint_id -> fleet.endpoint.id
 collection.task.endpoint_id -> fleet.endpoint.id
-collection.unbound_identity.observed_by_id -> fleet.component.id
-collection.unbound_identity.property_type_id -> telemetry.property_type.id
+collection.unmatched_record.key_id -> telemetry.property_type.id
+collection.unmatched_record.observed_by_id -> fleet.component.id
 collection.webhook_token.endpoint_id -> fleet.endpoint.id
 collection.webhook_token.secret_id -> config.secret.id
 config.assistant_conversation.user_id -> identity.users.id
@@ -1190,7 +1178,8 @@ telemetry.system_event_rule_variable_read.rule_id -> telemetry.system_event_rule
   [events](/concepts/telemetry/events/), [commands](/concepts/telemetry/commands/), log lines), their catalogs,
   the rules and alarms raised off them, and the notification lane.
 - **collection**: where telemetry is gathered: outposts, their tasks and self-logs, webhook tokens,
-  identity bindings and the inboxes of unclaimed sources.
+  [relationships](/concepts/fleet/relationships/) and their history, unmatched records, and the inboxes of
+  unclaimed sources.
 - **config**: what parameterizes everything above: settings, [variables and
   secrets](/concepts/values/variables/), label rules, credentials and OAuth clients.
 - **content**: blobs, [files](/concepts/values/files/) and [tag](/concepts/values/tags/) bindings.

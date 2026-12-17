@@ -147,8 +147,9 @@ func TestIntegrationCorporateSchedulingReadsTheCalendar(t *testing.T) {
 	// The fleet's one scheduling service is an observing component at the headquarters
 	// (ADR-1282): one poll reads every room it books as a record naming its
 	// room by the system's name, and each record's values land on the system
-	// the lab's installer bound that room id to, the calendar's own booked
-	// meetings for it. A room id nobody bound lands in its unbound inbox.
+	// the service observes by that room id, the calendar's own booked
+	// meetings for it. A room id no relationship names stays an unmatched
+	// record.
 	var observedBy string
 	var covers []world.Cover
 	for _, svc := range w.Services {
@@ -220,16 +221,16 @@ func TestIntegrationCorporateSchedulingReadsTheCalendar(t *testing.T) {
 	if judged == 0 {
 		t.Fatal("every covered room is also pushed for; no room tells the observing component's values apart")
 	}
-	var unbound struct {
-		Identities []struct {
+	var unmatched struct {
+		Records []struct {
 			Key, Value string
-		} `json:"identities"`
+		} `json:"records"`
 	}
 	deadline := time.Now().Add(5 * time.Minute)
 	for {
-		if err := get("/components/"+url.PathEscape(observedBy)+"/unbound-identities", &unbound); err == nil {
+		if err := get("/components/"+url.PathEscape(observedBy)+"/unmatched", &unmatched); err == nil {
 			found := false
-			for _, u := range unbound.Identities {
+			for _, u := range unmatched.Records {
 				found = found || (u.Key == "sched-room-id" && u.Value == "unassigned-room")
 			}
 			if found {
@@ -237,7 +238,7 @@ func TestIntegrationCorporateSchedulingReadsTheCalendar(t *testing.T) {
 			}
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("after five minutes the observing component %s holds %v unbound, want the room nobody bound", observedBy, unbound.Identities)
+			t.Fatalf("after five minutes the observing component %s holds %v unmatched, want the room no relationship names", observedBy, unmatched.Records)
 		}
 		time.Sleep(10 * time.Second)
 	}

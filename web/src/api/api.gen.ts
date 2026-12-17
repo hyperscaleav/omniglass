@@ -6437,38 +6437,6 @@ export type HeartbeatSettings = {
   target: string;
 };
 
-/**
- * What kind of owner the identity names: a component or a system
- */
-export type IdentityBindingBodyOwnerKind = typeof IdentityBindingBodyOwnerKind[keyof typeof IdentityBindingBodyOwnerKind];
-
-
-export const IdentityBindingBodyOwnerKind = {
-  component: 'component',
-  system: 'system',
-} as const;
-
-export type IdentityBindingBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /** When the binding was made */
-  created_at: string;
-  /** The match key: a registered property type naming what kind of identity the value is (e.g. ucc-room-id) */
-  key: string;
-  /** Name of the observing component: the component whose endpoint reports the identity, the path rather than the owner */
-  observed_by: string;
-  /** The observing component's uuid */
-  observed_by_id: string;
-  /** The owner's uuid, the address to navigate by */
-  owner_id: string;
-  /** What kind of owner the identity names: a component or a system */
-  owner_kind: IdentityBindingBodyOwnerKind;
-  /** Name of the owner the identity's values land on */
-  owner_name: string;
-  /** The identity value the observing component reports (e.g. the id a UCC service gives one of the rooms it reports on) */
-  value: string;
-};
-
 export type IdentityLinkBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -6941,20 +6909,6 @@ export type ListGroupsOutputBody = {
   readonly $schema?: string;
   /** @nullable */
   groups: GroupBody[] | null;
-};
-
-export type ListIdentityBindingsOutputBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /**
-     * The bindings whose owner the caller can read, ordered by key then value
-     * @nullable
-     */
-  bindings: IdentityBindingBody[] | null;
-  /** How many more bindings this observing component has whose owner is outside the caller's read: counted, never named */
-  hidden: number;
-  /** The observing component, as addressed */
-  observed_by: string;
 };
 
 /**
@@ -10121,29 +10075,6 @@ export type PushOutputBody = {
   rejected?: PushRejection[] | null;
 };
 
-/**
- * What kind of owner the identity names. A component or a system; a location or an outpost owns no observed sample, so neither is an owner here
- */
-export type PutIdentityBindingInputBodyOwnerKind = typeof PutIdentityBindingInputBodyOwnerKind[keyof typeof PutIdentityBindingInputBodyOwnerKind];
-
-
-export const PutIdentityBindingInputBodyOwnerKind = {
-  component: 'component',
-  system: 'system',
-} as const;
-
-export type PutIdentityBindingInputBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /**
-     * Name or uuid of the owner the identity's values land on, or a dotted address
-     * @minLength 1
-     */
-  owner: string;
-  /** What kind of owner the identity names. A component or a system; a location or an outpost owns no observed sample, so neither is an owner here */
-  owner_kind: PutIdentityBindingInputBodyOwnerKind;
-};
-
 export type RaiseAlarmInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -11912,41 +11843,44 @@ export type TestPersonalRuleOutputBody = {
   matches: RuleMatchBody[] | null;
 };
 
-export type UnboundIdentityBody = {
-  /** How many samples named it, across the window it has been heard in */
-  count: number;
-  /** When the observing component first reported it unbound */
-  first_heard_at: string;
-  /** The match key: the property type the driver's identity names (e.g. ucc-room-id) */
-  key: string;
-  /**
-     * The metric, property and event keys its samples carried, which a binding would land on its owner
-     * @nullable
-     */
-  keys_carried: string[] | null;
-  /** When the observing component last reported it */
-  last_heard_at: string;
-  /** The identity's value as the observing component reported it */
-  value: string;
-};
-
-export type UnboundIdentitiesOutputBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /** The observing component */
-  component: string;
-  /**
-     * The identities it reported that no binding places, most recently heard first
-     * @nullable
-     */
-  identities: UnboundIdentityBody[] | null;
-};
-
 export type UnlinkSelfInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /** Your current password, as linking asks */
   current_password: string;
+};
+
+/**
+ * A record a service reported that has no relationship yet, so its values land nowhere until an operator says which system or component it is about.
+ */
+export type UnmatchedRecordBody = {
+  /** How many samples named the record, across the time it has been heard */
+  count: number;
+  /** When the service first reported the record with no relationship for it */
+  first_heard_at: string;
+  /** The record's key: a registered property type naming what kind of id the value is (e.g. ucc-room-id) */
+  key: string;
+  /**
+     * The metrics, properties and events its samples carried, which an observation relationship would land on its system or component
+     * @nullable
+     */
+  keys_carried: string[] | null;
+  /** When the service last reported the record */
+  last_heard_at: string;
+  /** The record's value: the service's own id for what it reported on */
+  value: string;
+};
+
+export type UnmatchedRecordsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The service component */
+  component: string;
+  /**
+     * The records it reported that no relationship names, most recently heard first
+     * @nullable
+     */
+  records: UnmatchedRecordBody[] | null;
 };
 
 export type UpdateActionRuleInputBody = {
@@ -18455,145 +18389,6 @@ export const getComponentHealth = async (name: string,
 
 
 
-export type listIdentityBindingsResponse200 = {
-  data: ListIdentityBindingsOutputBody
-  status: 200
-}
-
-export type listIdentityBindingsResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 200>
-}
-
-export type listIdentityBindingsResponseSuccess = (listIdentityBindingsResponse200) & {
-  headers: Headers;
-};
-export type listIdentityBindingsResponseError = (listIdentityBindingsResponseDefault) & {
-  headers: Headers;
-};
-
-export type listIdentityBindingsResponse = (listIdentityBindingsResponseSuccess | listIdentityBindingsResponseError)
-
-export const getListIdentityBindingsUrl = (name: string,) => {
-
-
-
-
-  return `/components/${name}/identity-bindings`
-}
-
-/**
- * The identity bindings of this observing component: each value it reports under a match key (a registered property type, such as ucc-room-id) and the one system or component that value's samples land on. A component that speaks for many owners (a cloud service, a controller fronting many components) is the observing component, the path rather than the owner. Each binding is named only when its owner is inside the caller's read on its tier (system:read for a system owner, component:read for a component owner); the rest are counted in hidden, never named. Gated by component:read; an observing component outside it is a non-disclosing 404.
- * @summary List the identities an observing component fans out
- */
-export const listIdentityBindings = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listIdentityBindingsResponse> => {
-
-  return ogFetch<listIdentityBindingsResponse>(getListIdentityBindingsUrl(name),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-);}
-
-
-
-export type deleteIdentityBindingResponse204 = {
-  data: void
-  status: 204
-}
-
-export type deleteIdentityBindingResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 204>
-}
-
-export type deleteIdentityBindingResponseSuccess = (deleteIdentityBindingResponse204) & {
-  headers: Headers;
-};
-export type deleteIdentityBindingResponseError = (deleteIdentityBindingResponseDefault) & {
-  headers: Headers;
-};
-
-export type deleteIdentityBindingResponse = (deleteIdentityBindingResponseSuccess | deleteIdentityBindingResponseError)
-
-export const getDeleteIdentityBindingUrl = (name: string,
-    key: string,
-    value: string,) => {
-
-
-
-
-  return `/components/${name}/identity-bindings/${key}/${value}`
-}
-
-/**
- * Removes the binding of this value, reported by the observing component under this match key, so its samples no longer land on the owner it named. Unbinding writes onto both ends, so it costs a write on both: gated by component:update on the observing component, and it also needs update on the binding's owner (component:update, or system:update for a system), a 403 naming it when the caller reads the owner but cannot write it. A binding whose owner the caller cannot read is a 404, as one that does not exist is: the list does not name it either. Hard delete: the row is removed.
- * @summary Unbind an identity an observing component reports
- */
-export const deleteIdentityBinding = async (name: string,
-    key: string,
-    value: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteIdentityBindingResponse> => {
-
-  return ogFetch<deleteIdentityBindingResponse>(getDeleteIdentityBindingUrl(name,key,value),
-  {
-    ...options,
-    method: 'DELETE'
-
-
-  }
-);}
-
-
-
-export type putIdentityBindingResponse200 = {
-  data: IdentityBindingBody
-  status: 200
-}
-
-export type putIdentityBindingResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 200>
-}
-
-export type putIdentityBindingResponseSuccess = (putIdentityBindingResponse200) & {
-  headers: Headers;
-};
-export type putIdentityBindingResponseError = (putIdentityBindingResponseDefault) & {
-  headers: Headers;
-};
-
-export type putIdentityBindingResponse = (putIdentityBindingResponseSuccess | putIdentityBindingResponseError)
-
-export const getPutIdentityBindingUrl = (name: string,
-    key: string,
-    value: string,) => {
-
-
-
-
-  return `/components/${name}/identity-bindings/${key}/${value}`
-}
-
-/**
- * Ties this value, reported by the observing component under this match key, to one owner, a system or a component, so the observing component's samples naming it land on that owner. One identity on one observing component has exactly one owner: a put naming the owner it is already bound to changes nothing, and one naming a different owner moves it. The match key must be a registered property type (422 otherwise), and the owner a component or a system other than the observing component itself (a location or an outpost owns no observed sample, and a value with no identity already lands on the observing component: each a 422). The value rides the path as one percent-encoded segment, so a value carrying a slash, a space or another reserved character is escaped (room%2F1) and round-trips. A binding writes onto both of its ends, so it costs a write on both: gated by component:update on the observing component, and it also needs the owner's update (component:update, or system:update for a system, refused with a 403 naming it before anything resolves). Each end resolves in its own tier's read scope and must be inside its update scope: an end outside the read scope is a non-disclosing 404, one readable but not writable a 403. A move also needs update on the owner it leaves; refused, it says the identity is bound to another owner but never which one.
- * @summary Bind an identity an observing component reports to its owner
- */
-export const putIdentityBinding = async (name: string,
-    key: string,
-    value: string,
-    putIdentityBindingInputBody: NonReadonly<PutIdentityBindingInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<putIdentityBindingResponse> => {
-
-  return ogFetch<putIdentityBindingResponse>(getPutIdentityBindingUrl(name,key,value),
-  {
-    ...options,
-    ...jsonRequestOptions('PUT', putIdentityBindingInputBody, options?.headers)
-  }
-);}
-
-
-
 export type getComponentImpairmentResponse200 = {
   data: ImpairmentFields
   status: 200
@@ -19437,40 +19232,40 @@ export const fireComponentSimulation = async (name: string,
 
 
 
-export type listUnboundIdentitiesResponse200 = {
-  data: UnboundIdentitiesOutputBody
+export type listUnmatchedRecordsResponse200 = {
+  data: UnmatchedRecordsOutputBody
   status: 200
 }
 
-export type listUnboundIdentitiesResponseDefault = {
+export type listUnmatchedRecordsResponseDefault = {
   data: ErrorModel
   status: Exclude<HTTPStatusCodes, 200>
 }
 
-export type listUnboundIdentitiesResponseSuccess = (listUnboundIdentitiesResponse200) & {
+export type listUnmatchedRecordsResponseSuccess = (listUnmatchedRecordsResponse200) & {
   headers: Headers;
 };
-export type listUnboundIdentitiesResponseError = (listUnboundIdentitiesResponseDefault) & {
+export type listUnmatchedRecordsResponseError = (listUnmatchedRecordsResponseDefault) & {
   headers: Headers;
 };
 
-export type listUnboundIdentitiesResponse = (listUnboundIdentitiesResponseSuccess | listUnboundIdentitiesResponseError)
+export type listUnmatchedRecordsResponse = (listUnmatchedRecordsResponseSuccess | listUnmatchedRecordsResponseError)
 
-export const getListUnboundIdentitiesUrl = (name: string,) => {
-
-
+export const getListUnmatchedRecordsUrl = (name: string,) => {
 
 
-  return `/components/${name}/unbound-identities`
+
+
+  return `/components/${name}/unmatched`
 }
 
 /**
- * A component that speaks for many owners (an observing component) lands each value its driver identifies on the owner an identity binding names; a value naming an identity it has no binding for lands on no owner and is kept here, one row per match key and value (a count, first and last heard, the keys it carried), bounded at 1024 per observing component with the least recently heard evicted, and aged out after seven days. Binding one (PUT .../identity-bindings/{key}/{value}) makes the next value naming it land on its owner. Gated by component:read; an out-of-scope observing component is a non-disclosing 404.
- * @summary List the identities an observing component reported that no binding places
+ * A service component reports records about other systems and components. A record's values land on the system or component its observation relationship names. A record with no relationship lands on nothing and is kept here, one row per key and value, with how many samples named it, when it was first and last heard, and what its samples carried. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making an observation relationship for a record (POST /relationships) takes it off this list, and its next values land. Gated by component:read; a service outside it is a non-disclosing 404.
+ * @summary List the records a service reported that no relationship names
  */
-export const listUnboundIdentities = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listUnboundIdentitiesResponse> => {
+export const listUnmatchedRecords = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listUnmatchedRecordsResponse> => {
 
-  return ogFetch<listUnboundIdentitiesResponse>(getListUnboundIdentitiesUrl(name),
+  return ogFetch<listUnmatchedRecordsResponse>(getListUnmatchedRecordsUrl(name),
   {
     ...options,
     method: 'GET'
@@ -26385,7 +26180,7 @@ export const getDeletePropertyTypeUrl = (namespace: string,
 }
 
 /**
- * Removes a custom property by name. Official properties are read-only. A property a calc rule writes is a 409 naming the rule, and one identity bindings use as their match key is a 409 counting them. Gated by property_type:delete. Hard delete: the row is removed.
+ * Removes a custom property by name. Official properties are read-only. A property a calc rule writes is a 409 naming the rule, and one relationships use as their record's key is a 409 counting them. Gated by property_type:delete. Hard delete: the row is removed.
  * @summary Delete a property
  */
 export const deletePropertyType = async (namespace: string,
@@ -26661,7 +26456,7 @@ export const getCreateRelationshipUrl = () => {
 }
 
 /**
- * Makes one relationship. Today that is an observation: a service component (such as a UCC platform) observes a system or another component on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on that system or component. One record has one subject: a record that already has a live observation relationship on this service is a 409, and so is one an identity binding already routes. A service does not observe itself (422): its own values already land on it. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system, component:update for a component) and on the upstream service (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new relationship lets go of its record's row in the service's unbound list.
+ * Makes one relationship. Today that is an observation: a service component (such as a UCC platform) observes a system or another component on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on that system or component. One record has one subject: a record that already has a live observation relationship on this service is a 409. A service does not observe itself (422): its own values already land on it. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system, component:update for a component) and on the upstream service (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. Making one takes its record off the service's unmatched records.
  * @summary Make a relationship
  */
 export const createRelationship = async (createRelationshipInputBody: NonReadonly<CreateRelationshipInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createRelationshipResponse> => {

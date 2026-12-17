@@ -115,7 +115,7 @@ with two fields:
 
 - `records` names the array in the JSON body (`rooms`, or `data.rooms`). Each element is read as
   its own payload, so every emit (and the identity) reads once per element.
-- `identity` names the **match key**, a registered property type such as `ucc-room-id`, and the
+- `identity` names the **key**, a registered property type such as `ucc-room-id`, and the
   extract that reads its value off each element.
 
 ```yaml
@@ -182,28 +182,31 @@ polls:
 One driver may carry several such polls on its one endpoint (an endpoint is named for its transport, so
 a component holds one `https` endpoint): the UCC platform's `ucc-rooms` polls its rooms, its dashboard
 and its managed devices, each identifying its own records by its own key (`ucc-room-id` for the rooms
-and the dashboard, `ucc-device-id` for the devices), so one binding ties a room id to a system and
-another a device id to a component.
+and the dashboard, `ucc-device-id` for the devices), so one relationship
+says which system a room id is, and another which component a device id is.
 
 A page-number API: `paginate: { style: page, page_param: page, first_page: 1, size_param: per_page, size: 100, pages_from: meta.total_pages }`.
 `paginate` rides a GET poll that declares `records`; a save refuses it anywhere else.
 
-An identified value lands on the system or component its identity is **bound** to on this
-component, never on the component itself ([shared-API
-collection](/concepts/collection/#shared-api-collection-one-component-many-owners)). Bind an
-identity where its values arrive, on the observing component:
+A record's values land on the system or component the record is **about**, never on the service that
+reported it ([shared-API
+collection](/concepts/collection/#shared-api-collection-one-component-many-owners)). You say what a
+record is about by making an [observation relationship](/concepts/fleet/relationships/) from the
+service, naming the record's key and value:
 
 ```bash
-omniglass component identity-binding update hq-meeting-1 ucc-room-id hq-huddle-room-1 \
-  --owner-kind system --owner hq-huddle-room-1
+omniglass relationship create --type observation \
+  --upstream hq-meeting-1 --key ucc-room-id --value hq-huddle-room-1 \
+  --downstream-kind system --downstream hq-huddle-room-1
 ```
 
-Until it is bound, its values land on no owner and wait in the component's unbound inbox
-(`omniglass component unbound-identity list hq-meeting-1`), where each row shows the
-match key, the value, how often it was heard and the keys it carried; binding it makes the next value
-land on its owner. A binding costs update on both ends: on the observing component and on the owner.
-Only collected keys fan out, and a fanned value lands at the owner's own (empty) instance, its
-source naming the observing component and its endpoint (`hq-meeting-1/https`).
+Until you do, the record is **unmatched**: its values land nowhere. List a service's unmatched
+records with `omniglass component unmatched list hq-meeting-1`. Each row shows the key, the value,
+how often the record was heard and the keys it carried. Once the relationship is made, the next value
+lands. Making one needs update on both ends: the service and the system or component.
+
+Only collected keys land this way. Each value lands on the system or component itself (the empty
+instance), and its source names the service and its endpoint (`hq-meeting-1/https`).
 
 ## Tables over SNMP: walk
 

@@ -84,7 +84,7 @@ export function entityLabel(e: Labelled): string {
 //   - components/TemplateCreate.tsx: the template catalog is served by kind,
 //     then name, from the binary, and is filtered to a kind here.
 // The other comparators called byLabel (pages/Rules.tsx, pages/CalcRules.tsx,
-// lib/identity_bindings.ts, lib/outline.ts) are not this one: they order by the
+// lib/service_records.ts, lib/outline.ts) are not this one: they order by the
 // RENDERED label, or sort lists the client assembles from other sources.
 //
 // Whitespace counts as unset, the same way entityLabel treats it, so a label of

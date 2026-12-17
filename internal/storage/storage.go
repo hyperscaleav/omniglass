@@ -804,13 +804,13 @@ type Gateway interface {
 	RecordUnclaimedSources(ctx context.Context, us []UnclaimedSource) error
 	ListUnclaimedSources(ctx context.Context) ([]UnclaimedSource, error)
 	ClaimUnclaimedSource(ctx context.Context, host, transport, source string) (bool, error)
-	// ListUnboundIdentities reads an observing component's inbox of identities no binding
-	// places (#1282), scoped by component read on the observing component.
-	ListUnboundIdentities(ctx context.Context, observerRef string, read scope.Set) ([]UnboundIdentity, error)
-	// ResolveIdentityBindings resolves the identities one ingest batch names
-	// on each observing component against that observing component's bindings, every observing component in one
-	// read (#1282, #1582), in system mode.
-	ResolveIdentityBindings(ctx context.Context, ids map[string][]IdentityKey) (map[string]*IdentityResolution, error)
+	// ListUnmatchedRecords reads the records a service reported that no
+	// relationship names (#1282, #3633), scoped by component read on it.
+	ListUnmatchedRecords(ctx context.Context, serviceRef string, read scope.Set) ([]UnmatchedRecord, error)
+	// ResolveRecordOwners resolves the records one ingest batch names on each
+	// service against that service's live observation relationships, every
+	// service in one read (#1282, #1582, #3633), in system mode.
+	ResolveRecordOwners(ctx context.Context, ids map[string][]IdentityKey) (map[string]*IdentityResolution, error)
 	// Relationships (#3632, Epic #3624): the relationship type catalog the
 	// boot seed reconciles and the API lists, and the relationships made,
 	// listed, ended and purged. Phase 0 builds the observation type.
@@ -1228,16 +1228,6 @@ type Gateway interface {
 	AddMember(ctx context.Context, actorID, systemName, componentName string, read, action, componentRead, componentAction scope.Set) error
 	RemoveMember(ctx context.Context, actorID, systemName, componentName string, read, action, componentRead, componentAction scope.Set) error
 	SetPrimaryMember(ctx context.Context, actorID, systemName, componentName string, read, action, componentRead, componentAction scope.Set) error
-
-	// Identity bindings (#1385, ADR-1282): an observing component's reported value
-	// under a match key, tied to the one system or component it names. A binding
-	// has two ends and costs a write on both: the observing component resolves in
-	// componentRead then componentUpdate, the owner in its own tier's read then
-	// update, and a move also needs update on the owner it leaves. The list
-	// names an owner only inside the caller's read on its tier and counts the rest.
-	ListIdentityBindings(ctx context.Context, observedBy string, componentRead, systemRead scope.Set) (*IdentityBindingList, error)
-	PutIdentityBinding(ctx context.Context, actorID, observedBy, key, value string, owner IdentityBindingOwner, sc IdentityBindingScopes) (*IdentityBinding, error)
-	DeleteIdentityBinding(ctx context.Context, actorID, observedBy, key, value string, sc IdentityBindingScopes) error
 
 	// Component dependencies (#1648): an edge from a dependent to its upstream,
 	// of kind power (with the outlet), host, path (with an optional port) or

@@ -326,8 +326,8 @@ the client address the server resolves: the connection's peer, or the rightmost 
 **The URL and its token.** Creating a webhook endpoint mints its token (128 random bits) as a
 `webhook-token` secret on the component: sealed, revealed only under `secret:reveal`, deleted with the
 endpoint, and rotated by `POST /endpoints/{endpoint}:rotateToken`. A sender posts to
-`/api/v1/webhooks/<token>`. The token names one endpoint and so one component, which is the observing component for
-any identities a post names ([shared-API collection](/concepts/collection/#shared-api-collection-one-component-many-owners)).
+`/api/v1/webhooks/<token>`. The token names one endpoint and so one component, which is the service for
+any records a post names ([shared-API collection](/concepts/collection/#shared-api-collection-one-component-many-owners)).
 
 **The scheme** is declared by the driver, never defaulted:
 

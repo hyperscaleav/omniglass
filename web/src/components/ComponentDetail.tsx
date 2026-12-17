@@ -563,9 +563,9 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 </section>
               )}
             </Show>
-            {/* A component that speaks for many owners (an observing component, #1389):
-                the identities it fans out and the ones it heard unbound. It
-                renders nothing on a component that speaks only for itself. */}
+            {/* A service's records (#1389, #3633): the ones it observes and
+                the unmatched ones. It renders nothing on a component that
+                reports only on itself. */}
             <Show when={component()}>
               {(c) => (
                 <IdentitiesPanel

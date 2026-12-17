@@ -273,7 +273,7 @@ func seedObservation(ctx context.Context, gw storage.Gateway, actorID, upstream,
 		Type: relationship.TypeObservation, UpstreamKind: relationship.KindComponent, Upstream: upstream,
 		DownstreamKind: downstreamKind, Downstream: downstreamID, Key: key, Value: value, By: relationship.BySeed,
 	}, sc)
-	if errors.Is(err, storage.ErrRelationshipRecordTaken) || errors.Is(err, storage.ErrRelationshipIdentityBound) {
+	if errors.Is(err, storage.ErrRelationshipRecordTaken) {
 		return nil
 	}
 	return err

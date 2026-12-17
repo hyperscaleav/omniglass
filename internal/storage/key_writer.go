@@ -57,8 +57,8 @@ func (e *KeyWriterError) Error() string {
 			"(the row's component %q; the outpost's platform component %q)", e.Key, e.Owner, e.Component)
 	}
 	if e.fanned {
-		return fmt.Sprintf("%s: an observing component's fanned value lands only on an owner one of its identity bindings names "+
-			"(the row's owner %q; the observing component %q)", e.Key, e.Owner, e.Component)
+		return fmt.Sprintf("%s: a value a service reports lands only on a system or component it has a live observation relationship to "+
+			"(the row's owner %q; the service %q)", e.Key, e.Owner, e.Component)
 	}
 	msg := writerclass.Refusal(e.Class, e.Key, e.Writer, e.Rule)
 	if e.Class == writerclass.OutpostProbe && e.Writer == writerclass.Outpost {
@@ -93,19 +93,19 @@ type KeyWriter struct {
 	bound string
 	// calc is a calc rule's lineage; set only by the calc tick.
 	calc *sampleLineage
-	// fanOwners is the owners a fan-out writer's observing component has bound, each as
-	// kind and id, once admitWrites has read them; a row on any other owner
-	// is refused. Fan-out writers only.
+	// fanOwners is the systems and components a fan-out writer's service
+	// observes, each as kind and id, once they are read; a row on any other
+	// owner is refused. Fan-out writers only.
 	fanOwners map[string]bool
 	// self holds the writer to an outpost's self-report (#1625): Component is the
 	// outpost's platform component, and only an outpost-self key on it is admitted.
 	self bool
 }
 
-// FanoutWriter is an observing component's value fanned out to the owner its identity
-// binding names (#1282, ADR-1282): observed, admitted only for a collected
-// key, and held to an owner one of observing component's bindings names. observing component is the
-// observing component's id.
+// FanoutWriter writes a value a service reported about a system or another
+// component (#1282, ADR-1282): observed, admitted only for a collected key,
+// and only on what the service has a live observation relationship to.
+// observedBy is the service's id.
 func FanoutWriter(observedBy string) KeyWriter {
 	return KeyWriter{Kind: writerclass.Fanout, Component: observedBy}
 }
@@ -319,7 +319,7 @@ func admitWrites(ctx context.Context, q querier, lane writeLane, w KeyWriter, ro
 		w.bound = bound
 	}
 	if w.Kind == writerclass.Fanout && w.fanOwners == nil {
-		owners, err := fanBinding(ctx, q, w.Component, rows)
+		owners, err := observedOwners(ctx, q, w.Component, rows)
 		if err != nil {
 			return err
 		}
@@ -374,12 +374,12 @@ func outpostBinding(ctx context.Context, q querier, w KeyWriter) (string, error)
 // fanEvalKey is one owner of a fan-out writer's set: its kind and id.
 func fanEvalKey(kind, id string) string { return kind + "\x00" + id }
 
-// fanBinding reads, in one statement, which of the rows' owners the observing component
-// routes to, through an identity binding or a live observation relationship
-// (identityRoutesSQL): the fan-out writer's fence, re-read in the write's own
-// transaction whatever the ingest resolved before it, so a binding deleted
-// in between refuses the row. An observing component that is no uuid binds nothing.
-func fanBinding(ctx context.Context, q querier, observedBy string, rows []keyedWrite) (map[string]bool, error) {
+// observedOwners reads, in one statement, which of the rows' owners the
+// service observes now: the fan-out writer's fence for rows written outside a
+// batch, read in the write's own transaction, so a relationship ended since
+// refuses the row. A service that is no uuid observes nothing. A batch's
+// fence is fanGroups.
+func observedOwners(ctx context.Context, q querier, observedBy string, rows []keyedWrite) (map[string]bool, error) {
 	owners := map[string]bool{}
 	if !isUUID(observedBy) {
 		return owners, nil
@@ -393,16 +393,18 @@ func fanBinding(ctx context.Context, q querier, observedBy string, rows []keyedW
 	if len(ids) == 0 {
 		return owners, nil
 	}
-	got, err := q.Query(ctx, `select owner_kind, coalesce(component_id, system_id)::text from `+identityRoutesSQL+` b
-		where observed_by_id = $1::uuid and coalesce(component_id, system_id) = any($2::uuid[])`, observedBy, ids)
+	got, err := q.Query(ctx, `select case when downstream_system_id is not null then 'system' else 'component' end,
+			coalesce(downstream_component_id, downstream_system_id)::text
+		from observation_relationship where ended_at is null and upstream_component_id = $1::uuid
+			and (downstream_component_id = any($2::uuid[]) or downstream_system_id = any($2::uuid[]))`, observedBy, ids)
 	if err != nil {
-		return nil, fmt.Errorf("storage: read the observing component's bindings: %w", err)
+		return nil, fmt.Errorf("storage: read what the service observes: %w", err)
 	}
 	defer got.Close()
 	for got.Next() {
 		var kind, id string
 		if err := got.Scan(&kind, &id); err != nil {
-			return nil, fmt.Errorf("storage: read the observing component's bindings: %w", err)
+			return nil, fmt.Errorf("storage: read what the service observes: %w", err)
 		}
 		owners[fanEvalKey(kind, id)] = true
 	}

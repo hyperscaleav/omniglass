@@ -148,6 +148,20 @@ terms:
     plural: records
     definition: One row a driver reads from a list, such as a UCC platform's entry for a system, named by the service's own ID.
     audience: operator
+  - word: unmatched record
+    plural: unmatched records
+    definition: A record a service reported that has no relationship yet, so its values land nowhere until an operator says which system or component it is about.
+    audience: operator
+    schema: UnmatchedRecordBody
+    retired:
+      - word: identity binding
+        pattern: '(?i)\bidentity[-_ ]bindings?\b'
+        origin: "#3633"
+        replacement: observation relationship (what says which system or component a service's record is about)
+      - word: unbound identity
+        pattern: '(?i)\bunbound[-_ ](?:identit(?:y|ies)|inbox(?:es)?)\b'
+        origin: "#3633"
+        replacement: unmatched record
   - word: presence
     plural: presences
     definition: Whether a reported row, such as an outlet, a port or a record, is still reported (live, missing, ended, never reported or unknown).

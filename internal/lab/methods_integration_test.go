@@ -229,19 +229,8 @@ func landed(get func(string, any) error, compID, comp, ep string, keys []string)
 		}
 	}
 	owners := []string{"/components/" + compID}
-	var b struct {
-		Bindings []struct {
-			OwnerKind string `json:"owner_kind"`
-			OwnerID   string `json:"owner_id"`
-		} `json:"bindings"`
-	}
-	if err := get("/components/"+compID+"/identity-bindings", &b); err == nil {
-		for _, x := range b.Bindings {
-			owners = append(owners, "/"+x.OwnerKind+"s/"+x.OwnerID)
-		}
-	}
-	// A record observed through an observation relationship (#3632) lands on
-	// the relationship's downstream, as a bound id lands on its owner.
+	// A record a service reports lands on what its observation relationship
+	// says it is about (#3632), so that is where its keys are read.
 	var r struct {
 		Relationships []struct {
 			DownstreamKind string `json:"downstream_kind"`

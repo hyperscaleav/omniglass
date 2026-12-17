@@ -398,7 +398,7 @@ func (o Origin) Summary() string {
 		return "Pushed to the API."
 	}
 	if o.Restricted {
-		return "Observed by " + o.ObservedBy + ", a component outside your scope, which fans the value out to the owner bound to it."
+		return "Observed by " + o.ObservedBy + ", a component outside your scope."
 	}
 	var how string
 	switch {
@@ -414,7 +414,7 @@ func (o Origin) Summary() string {
 		return how + "."
 	}
 	if o.ObservedBy != "" {
-		return how + ", observed by " + o.ObservedBy + ", which fans each record out to the owner bound to it."
+		return how + ", observed by " + o.ObservedBy + ", which reports on this as one of its records."
 	}
 	return how + " over " + o.Endpoint + "."
 }

@@ -1,0 +1,169 @@
+-- migrate:up
+
+-- Identity bindings become observation relationships (#3633, Epic #3624), and
+-- the inbox of unbound identities becomes the unmatched records. Both old
+-- tables are dropped in the same transaction that moves their rows, after the
+-- counts are checked, so a failure leaves the old tables as they were. A
+-- database where the old tables are already gone is left alone, so the file is
+-- safe to run twice.
+
+-- A record a service reported that no relationship names: one row per
+-- service, key and value, with how often and when it was heard and the types
+-- its samples carried. Nothing about the value lands on any system or
+-- component. Bounded per service and aged out by the writer.
+CREATE TABLE IF NOT EXISTS public.unmatched_record (
+    observed_by_id uuid NOT NULL REFERENCES public.component(id) ON DELETE CASCADE,
+    key_id uuid NOT NULL REFERENCES public.property_type(id) ON DELETE CASCADE,
+    value text NOT NULL,
+    heard_count bigint NOT NULL,
+    first_heard_at timestamp with time zone NOT NULL,
+    last_heard_at timestamp with time zone NOT NULL,
+    carried_type_ids uuid[] NOT NULL DEFAULT '{}',
+    PRIMARY KEY (observed_by_id, key_id, value)
+);
+CREATE INDEX IF NOT EXISTS unmatched_record_heard_idx ON public.unmatched_record (observed_by_id, last_heard_at DESC);
+
+DO $$
+DECLARE
+    bindings bigint;
+    moved bigint;
+    unbound bigint;
+    unmatched bigint;
+BEGIN
+    IF to_regclass('public.identity_binding') IS NOT NULL THEN
+        LOCK TABLE public.identity_binding IN ACCESS EXCLUSIVE MODE;
+        LOCK TABLE public.observation_relationship IN SHARE ROW EXCLUSIVE MODE;
+
+        -- Every binding, with how it was made. A binding has no column for
+        -- that, but each write left an audit row in its own transaction: one
+        -- naming a person (or their token) means it was made by hand, one
+        -- naming nobody was the seed's. The latest write is the one that put
+        -- the binding where it is. An observation relationship that already
+        -- routes the same record keeps routing it; the binding then moves as
+        -- an ended relationship, so it is still on record.
+        CREATE TEMP TABLE moved_binding ON COMMIT DROP AS
+        SELECT b.id, b.observed_by_id, b.property_type_id, b.value, b.component_id, b.system_id, b.created_at,
+            CASE WHEN a.by_person THEN 'hand' ELSE 'seed' END AS by,
+            EXISTS (SELECT 1 FROM public.observation_relationship r
+                WHERE r.upstream_component_id = b.observed_by_id AND r.key_id = b.property_type_id
+                    AND r.value = b.value AND r.ended_at IS NULL) AS already_routed
+        FROM public.identity_binding b
+        LEFT JOIN (
+            SELECT DISTINCT ON (resource_id) resource_id,
+                (actor_user_id IS NOT NULL OR coalesce(actor_username, '') <> '') AS by_person
+            FROM public.audit_log
+            WHERE resource = 'identity_binding' AND verb IN ('create', 'update')
+            ORDER BY resource_id, seq DESC
+        ) a ON a.resource_id = b.id::text;
+
+        -- The relationship keeps the binding's id: both are uuidv7, and the
+        -- audit rows that name the binding then still name the relationship
+        -- it became.
+        INSERT INTO public.observation_relationship (id, upstream_component_id, upstream_instance,
+            downstream_component_id, downstream_system_id, key_id, value, by, created_at, ended_at)
+        SELECT id, observed_by_id, value, component_id, system_id, property_type_id, value, by, created_at,
+            CASE WHEN already_routed THEN greatest(now(), created_at) END
+        FROM moved_binding;
+
+        -- The history trigger wrote a row for each, naming both ends. It is
+        -- dated when the binding was made, not when this ran, and an ended
+        -- one gets its second row, dated now.
+        UPDATE public.relationship_history h SET at = m.created_at, ended_at = NULL
+        FROM moved_binding m WHERE h.relationship_id = m.id AND h.change = 'created';
+        INSERT INTO public.relationship_history (relationship_type, relationship_id, change, at,
+            upstream_kind, upstream_id, upstream_name, upstream_instance,
+            downstream_kind, downstream_id, downstream_name, downstream_instance, by, ended_at, extra)
+        SELECT h.relationship_type, h.relationship_id, 'ended', r.ended_at,
+            h.upstream_kind, h.upstream_id, h.upstream_name, h.upstream_instance,
+            h.downstream_kind, h.downstream_id, h.downstream_name, h.downstream_instance, h.by, r.ended_at, h.extra
+        FROM moved_binding m
+        JOIN public.observation_relationship r ON r.id = m.id
+        JOIN public.relationship_history h ON h.relationship_id = m.id AND h.change = 'created'
+        WHERE m.already_routed;
+
+        SELECT count(*) INTO bindings FROM public.identity_binding;
+        SELECT count(*) INTO moved FROM public.identity_binding b
+        JOIN public.observation_relationship r ON r.id = b.id
+            AND r.upstream_component_id = b.observed_by_id AND r.key_id = b.property_type_id AND r.value = b.value
+            AND r.downstream_component_id IS NOT DISTINCT FROM b.component_id
+            AND r.downstream_system_id IS NOT DISTINCT FROM b.system_id
+            AND r.created_at = b.created_at
+        WHERE EXISTS (SELECT 1 FROM public.relationship_history h WHERE h.relationship_id = b.id);
+        IF moved <> bindings THEN
+            RAISE EXCEPTION 'moved % of % identity bindings into observation relationships; nothing was changed', moved, bindings;
+        END IF;
+        DROP TABLE moved_binding;
+        DROP TABLE public.identity_binding;
+    END IF;
+
+    IF to_regclass('public.unbound_identity') IS NOT NULL THEN
+        LOCK TABLE public.unbound_identity IN ACCESS EXCLUSIVE MODE;
+        INSERT INTO public.unmatched_record (observed_by_id, key_id, value, heard_count, first_heard_at, last_heard_at, carried_type_ids)
+        SELECT observed_by_id, property_type_id, value, heard_count, first_heard_at, last_heard_at, carried_type_ids
+        FROM public.unbound_identity;
+        GET DIAGNOSTICS unmatched = ROW_COUNT;
+        SELECT count(*) INTO unbound FROM public.unbound_identity;
+        IF unmatched <> unbound THEN
+            RAISE EXCEPTION 'moved % of % unbound identities into unmatched records; nothing was changed', unmatched, unbound;
+        END IF;
+        DROP TABLE public.unbound_identity;
+    END IF;
+END $$;
+
+-- migrate:down
+
+CREATE TABLE IF NOT EXISTS public.identity_binding (
+    id uuid DEFAULT uuidv7() NOT NULL PRIMARY KEY,
+    observed_by_id uuid NOT NULL REFERENCES public.component(id) ON DELETE CASCADE,
+    property_type_id uuid NOT NULL REFERENCES public.property_type(id) ON DELETE RESTRICT,
+    value text NOT NULL,
+    owner_kind text NOT NULL,
+    component_id uuid REFERENCES public.component(id) ON DELETE CASCADE,
+    system_id uuid REFERENCES public.system(id) ON DELETE CASCADE,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT identity_binding_value_check CHECK (char_length(value) BETWEEN 1 AND 256),
+    CONSTRAINT identity_binding_owner_kind_check CHECK (owner_kind = ANY (ARRAY['component'::text, 'system'::text])),
+    CONSTRAINT identity_binding_owner_arc CHECK (
+        ((owner_kind = 'component'::text) AND (component_id IS NOT NULL) AND (system_id IS NULL))
+        OR ((owner_kind = 'system'::text) AND (system_id IS NOT NULL) AND (component_id IS NULL))),
+    CONSTRAINT identity_binding_identity_key UNIQUE (observed_by_id, property_type_id, value)
+);
+CREATE INDEX IF NOT EXISTS identity_binding_component_idx ON public.identity_binding (component_id)
+    WHERE component_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS identity_binding_system_idx ON public.identity_binding (system_id)
+    WHERE system_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS identity_binding_property_type_idx ON public.identity_binding (property_type_id);
+
+CREATE TABLE IF NOT EXISTS public.unbound_identity (
+    observed_by_id uuid NOT NULL REFERENCES public.component(id) ON DELETE CASCADE,
+    property_type_id uuid NOT NULL REFERENCES public.property_type(id) ON DELETE CASCADE,
+    value text NOT NULL,
+    heard_count bigint NOT NULL,
+    first_heard_at timestamp with time zone NOT NULL,
+    last_heard_at timestamp with time zone NOT NULL,
+    carried_type_ids uuid[] NOT NULL DEFAULT '{}',
+    PRIMARY KEY (observed_by_id, property_type_id, value)
+);
+CREATE INDEX IF NOT EXISTS unbound_identity_heard_idx ON public.unbound_identity (observed_by_id, last_heard_at DESC);
+
+-- A live relationship goes back to a binding when it was one (an audit row
+-- still names it as an identity binding) or when it ends on a component, which
+-- the older server makes no other way. The rest stay: the older server routes
+-- by both stores. An ended one stays too, since a binding cannot be ended.
+CREATE TEMP TABLE moved_back ON COMMIT DROP AS
+SELECT r.* FROM public.observation_relationship r
+WHERE r.ended_at IS NULL AND (r.downstream_component_id IS NOT NULL
+    OR r.id::text IN (SELECT resource_id FROM public.audit_log WHERE resource = 'identity_binding'));
+INSERT INTO public.identity_binding (id, observed_by_id, property_type_id, value, owner_kind, component_id, system_id, created_at)
+SELECT id, upstream_component_id, key_id, value,
+    CASE WHEN downstream_system_id IS NOT NULL THEN 'system' ELSE 'component' END,
+    downstream_component_id, downstream_system_id, created_at
+FROM moved_back;
+DELETE FROM public.observation_relationship WHERE id IN (SELECT id FROM moved_back);
+DELETE FROM public.relationship_history WHERE relationship_id IN (SELECT id FROM moved_back);
+DROP TABLE moved_back;
+
+INSERT INTO public.unbound_identity (observed_by_id, property_type_id, value, heard_count, first_heard_at, last_heard_at, carried_type_ids)
+SELECT observed_by_id, key_id, value, heard_count, first_heard_at, last_heard_at, carried_type_ids
+FROM public.unmatched_record;
+DROP TABLE IF EXISTS public.unmatched_record;

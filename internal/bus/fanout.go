@@ -13,14 +13,15 @@ import (
 	ogv1 "github.com/hyperscaleav/omniglass/proto/og/v1"
 )
 
-// The fan-out (#1282, ADR-1282): one owner-resolution step the outpost lane and
-// the webhook lane both pass. A sample naming an identity (a match key and
-// its value) is the observing component's report about another owner: it lands on the
-// one owner the observing component's identity binding for it names, or on no owner at
-// all, kept in the observing component's inbox. Nothing in the payload names an owner:
-// the identity is resolved only against the bindings of the observing component the
-// batch is already confined to (the task's component on the outpost lane, the
-// webhook token's component on the push lane).
+// The fan-out (#1282, ADR-1282, #3633): one step the outpost lane and the
+// webhook lane both pass, which works out what each record a service reports
+// is about. A sample naming a record (a key and its value) lands on the one
+// system or component the service's live observation relationship for that
+// record names, or on nothing at all, kept as an unmatched record. Nothing in
+// the payload names an owner: the record is resolved only against the
+// relationships of the service the batch is already confined to (the task's
+// component on the outpost lane, the webhook token's component on the push
+// lane).
 
 // splitIdentified takes a batch's identified samples out for the fan-out:
 // own is the batch with only the observing component's own samples (its log lines kept),
@@ -116,24 +117,24 @@ func identityKey(id *ogv1.Identity) (storage.IdentityKey, bool) {
 const maxKeysCarried = 32
 
 // fanPlan is what the fan-out derives from one batch's identified samples:
-// the rows that land on their bound owners, what the observing component heard that no
-// binding places, and how many samples named no valid identity.
+// the rows that land on what their records are about, the unmatched records
+// no relationship names, and how many samples named no valid record.
 type fanPlan struct {
-	rows    storage.FannedRows
-	unbound []storage.UnboundIdentityWrite
-	invalid int
+	rows      storage.FannedRows
+	unmatched []storage.UnmatchedRecordWrite
+	invalid   int
 }
 
-// planFanOut derives the fanned rows (pure). Each sample whose identity is
-// bound lands on its owner's arc through the lane's own derivation, with the
+// planFanOut derives the fanned rows (pure). Each sample whose record is
+// placed lands on its owner's arc through the lane's own derivation, with the
 // fan-out writer (collected keys only), at the instance the sample names (an
-// identified table's row, ADR-2865, else empty: the observing component's endpoint is no
+// identified table's row, ADR-2865, else empty: the service's endpoint is no
 // endpoint of the owner, ADR-1282 point 6) and naming its observer in source
-// as <component>/<endpoint>. Each unbound
-// identity is aggregated for the inbox: how many samples named it, first
-// and last, and the keys they carried. now dates a sample that carries no
-// time. t counts each sample that lands no row under its outcome (#1641):
-// unidentified, unbound, or its lane's refusal.
+// as <component>/<endpoint>. The rows carry the id of every relationship that
+// placed one, for the landing to check. Each unmatched record is counted: how
+// many samples named it, first and last, and the keys they carried. now dates
+// a sample that carries no time. t counts each sample that lands no row under
+// its outcome (#1641): unidentified, unmatched, or its lane's refusal.
 func planFanOut(fanned *ogv1.TelemetryBatch, observedByID, observedByName, endpoint string,
 	owners map[storage.IdentityKey]storage.IdentityOwner, reg collection.Catalog, now time.Time, t *delivery.Tally) fanPlan {
 	w := storage.FanoutWriter(observedByID)
@@ -144,18 +145,18 @@ func planFanOut(fanned *ogv1.TelemetryBatch, observedByID, observedByName, endpo
 		first, last time.Time
 		keys        []string
 	}
-	unbound := map[storage.IdentityKey]*heard{}
+	unmatched := map[storage.IdentityKey]*heard{}
 	var order []storage.IdentityKey
-	// hear records one unbound sample, dated by the server's clock (a
-	// device's or payload's time would let an old record age out the moment
-	// it lands, or a future one outlive the inbox's window), and remembers
-	// its key only when the lane's catalog holds it, at most
-	// maxKeysCarried, so the row names only keys a binding would land.
+	// hear counts one sample of an unmatched record, dated by the server's
+	// clock (a device's or payload's time would let an old record age out the
+	// moment it lands, or a future one outlive the window), and remembers its
+	// key only when the lane's catalog holds it, at most maxKeysCarried, so
+	// the row names only keys a relationship would land.
 	hear := func(k storage.IdentityKey, key string, known bool) {
-		h, ok := unbound[k]
+		h, ok := unmatched[k]
 		if !ok {
 			h = &heard{first: now, last: now}
-			unbound[k] = h
+			unmatched[k] = h
 			order = append(order, k)
 		}
 		h.count++
@@ -163,11 +164,18 @@ func planFanOut(fanned *ogv1.TelemetryBatch, observedByID, observedByName, endpo
 			h.keys = append(h.keys, key)
 		}
 	}
-	// route sorts one sample: its owner's sub-batch when bound, the inbox
-	// when not, nothing when its identity is no valid identity.
-	byOwner := map[storage.IdentityOwner]*ogv1.TelemetryBatch{}
-	var owned []storage.IdentityOwner
-	sub := func(o storage.IdentityOwner) *ogv1.TelemetryBatch {
+	// route sorts one sample: its owner's sub-batch when its record is
+	// placed, the unmatched records when not, nothing when it names no valid
+	// record. Two records about one owner share its sub-batch.
+	byOwner := map[sampleArc]*ogv1.TelemetryBatch{}
+	var owned []sampleArc
+	used := map[string]bool{}
+	sub := func(placed storage.IdentityOwner) *ogv1.TelemetryBatch {
+		if !used[placed.RelationshipID] {
+			used[placed.RelationshipID] = true
+			p.rows.Relationships = append(p.rows.Relationships, placed.RelationshipID)
+		}
+		o := sampleArc{Kind: placed.Kind, ID: placed.ID}
 		b, ok := byOwner[o]
 		if !ok {
 			b = &ogv1.TelemetryBatch{Ts: fanned.GetTs(), Source: source}
@@ -216,45 +224,45 @@ func planFanOut(fanned *ogv1.TelemetryBatch, observedByID, observedByName, endpo
 	// endpoint as an instance: a sample's own (an identified row) stands.
 	none := storage.TaskOwner{}
 	for _, o := range owned {
-		b, arc := byOwner[o], sampleArc{Kind: o.Kind, ID: o.ID}
-		p.rows.Metrics = append(p.rows.Metrics, deriveMetrics(b, arc, none, reg, w, t)...)
-		p.rows.Properties = append(p.rows.Properties, deriveProperties(b, arc, none, reg, w, t)...)
-		p.rows.Events = append(p.rows.Events, deriveEvents(b, arc, none, reg, w, t)...)
+		b := byOwner[o]
+		p.rows.Metrics = append(p.rows.Metrics, deriveMetrics(b, o, none, reg, w, t)...)
+		p.rows.Properties = append(p.rows.Properties, deriveProperties(b, o, none, reg, w, t)...)
+		p.rows.Events = append(p.rows.Events, deriveEvents(b, o, none, reg, w, t)...)
 	}
 	for _, k := range order {
-		h := unbound[k]
+		h := unmatched[k]
 		keys := slices.Clone(h.keys)
 		slices.Sort(keys)
-		p.unbound = append(p.unbound, storage.UnboundIdentityWrite{ObservedByID: observedByID, Key: k.Key, Value: k.Value,
+		p.unmatched = append(p.unmatched, storage.UnmatchedRecordWrite{ObservedByID: observedByID, Key: k.Key, Value: k.Value,
 			Count: h.count, FirstAt: h.first, LastAt: h.last, Keys: keys})
 	}
 	return p
 }
 
-// unboundWarnWindow is how often the ingest warns about one observing component's
-// unbound identities: once per observing component per window, never per sample (#1200's
-// discipline); the inbox holds the detail.
-const unboundWarnWindow = 5 * time.Minute
+// unmatchedWarnWindow is how often the ingest warns about one service's
+// unmatched records: once per service per window, never per sample (#1200's
+// discipline); the service's unmatched records hold the detail.
+const unmatchedWarnWindow = 5 * time.Minute
 
-// unboundWarner remembers, per observing component, when it last warned and how many
-// unbound samples it has heard since.
-type unboundWarner struct {
+// unmatchedWarner remembers, per service, when it last warned and how many
+// samples of unmatched records it has heard since.
+type unmatchedWarner struct {
 	mu    sync.Mutex
 	last  map[string]time.Time
 	quiet map[string]int
 }
 
-// note records n unbound samples on an observing component and warns when the observing component's
-// window has closed, naming what the window held. Entries whose window
-// closed long ago are forgotten, so the map is bounded by the observing components heard
-// recently.
-func (u *unboundWarner) note(observedBy, name string, n, identities int, now time.Time) {
+// note counts n samples of unmatched records on a service and warns when the
+// service's window has closed, naming what the window held. Entries whose
+// window closed long ago are forgotten, so the map is bounded by the services
+// heard recently.
+func (u *unmatchedWarner) note(observedBy, name string, n, records int, now time.Time) {
 	u.mu.Lock()
 	if u.last == nil {
 		u.last, u.quiet = map[string]time.Time{}, map[string]int{}
 	}
 	at, seen := u.last[observedBy]
-	if seen && now.Sub(at) < unboundWarnWindow {
+	if seen && now.Sub(at) < unmatchedWarnWindow {
 		u.quiet[observedBy] += n
 		u.mu.Unlock()
 		return
@@ -262,13 +270,13 @@ func (u *unboundWarner) note(observedBy, name string, n, identities int, now tim
 	suppressed := u.quiet[observedBy]
 	u.last[observedBy], u.quiet[observedBy] = now, 0
 	for c, t := range u.last {
-		if now.Sub(t) > 2*unboundWarnWindow {
+		if now.Sub(t) > 2*unmatchedWarnWindow {
 			delete(u.last, c)
 			delete(u.quiet, c)
 		}
 	}
 	u.mu.Unlock()
-	slog.Warn("observing component reported identities no binding places, kept in its unbound inbox",
-		"facility", "ingest", "observed_by", name, "samples", n, "identities", identities,
-		"suppressed_since_last_warning", suppressed, "window", unboundWarnWindow.String())
+	slog.Warn("a service reported records no relationship names, kept as its unmatched records",
+		"facility", "ingest", "observed_by", name, "samples", n, "records", records,
+		"suppressed_since_last_warning", suppressed, "window", unmatchedWarnWindow.String())
 }

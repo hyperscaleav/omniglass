@@ -4,8 +4,8 @@
 // plane, where one API key reads every room and one webhook subscription hears about
 // all of them. It is the proving sim for the fan-out (ADR-1282): a driver polling GET
 // /api/rooms reads the room list as records, each naming its room by id, and the
-// webhook posts name the room in their body, so each value lands on the system its
-// room id is bound to and an unbound room lands in the observing component's inbox.
+// webhook posts name the room in their body, so each value lands on the system the
+// service observes by that id and any other room stays an unmatched record.
 //
 // It answers the shapes a real cloud UCC platform's reference documents (#2865,
 // reference/README.md), under our own names: a room list, the dashboard's rooms
@@ -36,9 +36,9 @@
 // The account is one component for the whole fleet and speaks for every room the
 // world covers, and lists every component of those rooms the world says a meeting
 // platform manages. The ids are the world's (a room is its system's name, a component
-// has the stable id the world gives it); the lab seed binds each id to its system or
-// component as an installer would, and an id nobody bound lands in the observing component's
-// unbound inbox. The rooms the world places read off the lab calendar: a room is in a
+// has the stable id the world gives it); the lab seed makes the observation
+// relationship from each id to its system or component as an installer would, and an id
+// with none stays an unmatched record. The rooms the world places read off the lab calendar: a room is in a
 // call exactly when its meeting has somebody in it, a booked meeting nobody came to
 // leaves the room available but still booked, and the platform posts
 // room.meeting.started and room.meeting.ended at each boundary. A room or a component the
@@ -92,8 +92,9 @@ func roomPath(id, field string) string      { return pathRooms + "." + id + "." 
 func componentPath(id, field string) string { return pathComponents + "." + id + "." + field }
 
 // The rooms on the account when no world places any (the dev fleet's, which has
-// none). The dev seed binds the first four ids to the lab's conference systems; zr-boardroom-b is a room the platform knows and nobody bound,
-// so its values land in the observing component's unbound inbox until an operator binds it.
+// none). The dev seed relates the first four ids to the lab's conference systems;
+// zr-boardroom-b is a room the platform knows and no relationship names, so it stays an
+// unmatched record until an operator makes one.
 func seedRooms() map[string]any {
 	room := func(name, state, meeting string, participants int) map[string]any {
 		return map[string]any{"name": name, "state": state, "meeting": meeting, "participants": participants}
@@ -121,9 +122,8 @@ func fixtureComponent(id string) bool {
 	return ok
 }
 
-// Components the platform lists that no room of the world places: zd-spare-bar is one
-// nobody bound, so its values land in the observing component's unbound inbox until an operator
-// binds it.
+// Components the platform lists that no room of the world places: zd-spare-bar has
+// no relationship, so it stays an unmatched record until an operator makes one.
 func seedComponents() map[string]any {
 	return map[string]any{
 		"zd-spare-bar":   map[string]any{"name": "Spare video bar", "room_id": "zr-boardroom-b", "type": "bar", "status": "online", "firmware": "2.6.1", "last_seen": 0},

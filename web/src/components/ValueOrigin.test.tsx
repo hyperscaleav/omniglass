@@ -6,7 +6,7 @@ import type { ValueOriginBody } from "../api/api.gen";
 const fanned: ValueOriginBody = {
   kind: "polled",
   label: "ucc-rooms, poll rooms, observed by Meeting Platform",
-  summary: "Read by ucc-rooms' rooms poll, observed by Meeting Platform, which fans each record out to the owner bound to it.",
+  summary: "Read by ucc-rooms' rooms poll, observed by Meeting Platform, which reports on this as one of its records.",
   driver: "ucc-rooms",
   polls: ["rooms"],
   endpoint: "https",
@@ -54,7 +54,7 @@ describe("ValueOrigin", () => {
   });
 
   it("names an observing component the caller cannot read and nothing else of it", () => {
-    inRouter(() => <ValueOrigin origin={{ kind: "polled", label: "observed by Meeting Platform", summary: "Observed by Meeting Platform, a component outside your scope, which fans the value out to the owner bound to it.", observed_by: "Meeting Platform", restricted: true }} />);
+    inRouter(() => <ValueOrigin origin={{ kind: "polled", label: "observed by Meeting Platform", summary: "Observed by Meeting Platform, a component outside your scope.", observed_by: "Meeting Platform", restricted: true }} />);
     const el = screen.getByTestId("value-origin");
     expect(el.textContent).toBe("observed by Meeting Platform");
     expect(el.textContent).not.toContain("ucc-rooms");

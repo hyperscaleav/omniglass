@@ -744,25 +744,25 @@
    "name": "ucc-room-id",
    "data_type": "string",
    "label": "UCC room id",
-   "description": "The id a unified-communications service gives one of the rooms it reports on. A driver on the service's component reads it off each record, and an identity binding on that component ties each id to the system or component it names."
+   "description": "The id a unified-communications service gives one of the rooms it reports on. A driver on the service's component reads it off each record, and an observation relationship from that component says which system or component each id is."
   },
   {
    "name": "ucc-device-id",
    "data_type": "string",
    "label": "UCC device id",
-   "description": "The id a unified-communications service gives one of the devices it lists. A driver on the service's component reads it off each record, and an identity binding on that component ties each id to the component it names."
+   "description": "The id a unified-communications service gives one of the devices it lists. A driver on the service's component reads it off each record, and an observation relationship from that component says which component each id is."
   },
   {
    "name": "sched-room-id",
    "data_type": "string",
    "label": "Scheduling room id",
-   "description": "The id a room-booking platform gives one of the rooms it serves. A driver on the service's component reads it off each record, and an identity binding on that component ties each id to the system or component it names."
+   "description": "The id a room-booking platform gives one of the rooms it serves. A driver on the service's component reads it off each record, and an observation relationship from that component says which system or component each id is."
   },
   {
    "name": "recording-room-id",
    "data_type": "string",
    "label": "Recording room id",
-   "description": "The id a recording service gives one of the rooms it records. A driver on the service's component reads it off each record, and an identity binding on that component ties each id to the system it names."
+   "description": "The id a recording service gives one of the rooms it records. A driver on the service's component reads it off each record, and an observation relationship from that component says which system each id is."
   }
  ],
  "metric_types": [

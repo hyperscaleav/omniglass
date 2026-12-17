@@ -16,7 +16,7 @@ import (
 // exist, and one it reads but cannot write is a 403 naming the downstream.
 func TestObservingNeedsUpdateOnTheDownstream(t *testing.T) {
 	t.Parallel()
-	f := newBindingE2E(t)
+	f := newRelationshipE2E(t)
 	service := grant{role: "observer-editor", scopeKind: "component", scopeID: f.ids["ucc-cloud"]}
 	serviceOnly := f.user("service-only", service)
 	serviceReader := f.user("service-reads-all", service, grant{role: "viewer", scopeKind: "all"})
@@ -42,7 +42,7 @@ func TestObservingNeedsUpdateOnTheDownstream(t *testing.T) {
 // Holding update on the observed component alone makes none either.
 func TestObservingNeedsUpdateOnTheService(t *testing.T) {
 	t.Parallel()
-	f := newBindingE2E(t)
+	f := newRelationshipE2E(t)
 	panel := grant{role: "observer-editor", scopeKind: "component", scopeID: f.ids["panel-1"]}
 	panelOnly := f.user("panel-only", panel)
 	panelReader := f.user("panel-reads-all", panel, grant{role: "viewer", scopeKind: "all"})
@@ -64,7 +64,7 @@ func TestObservingNeedsUpdateOnTheService(t *testing.T) {
 // counted and never named, and such a relationship cannot be ended by it.
 func TestAComponentsRelationshipsCountAnEndTheCallerCannotRead(t *testing.T) {
 	t.Parallel()
-	f := newBindingE2E(t)
+	f := newRelationshipE2E(t)
 	var room, panel relationshipWire
 	mustJSON(t, f.c.do(f.owner, http.MethodPost, "/relationships", observeBody("ucc-cloud", "R-A", "room-a"), http.StatusCreated), &room)
 	f.c.do(f.owner, http.MethodPost, "/relationships", observeBody("ucc-cloud", "R-B", "room-b"), http.StatusCreated)

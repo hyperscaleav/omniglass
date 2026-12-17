@@ -1,0 +1,114 @@
+package storage
+
+import (
+	"context"
+	"fmt"
+)
+
+// The ingest's read of where each record goes (#1282, #3633): every record one
+// batch names, resolved in one statement against the live observation
+// relationships of the service that reported it. It runs in the ingest's
+// system mode, as the rest of ingest does: who may place a record was checked
+// when the relationship was made (update on both ends), and the landing reads
+// the relationship again in its own transaction (fanGroups).
+
+// IdentityKey is one record a sample names: its key and value.
+type IdentityKey struct {
+	Key   string
+	Value string
+}
+
+// IdentityOwner is what a record is about, by kind and id, and the
+// observation relationship that says so: the row the batch's last-reported
+// stamp lands on, and the one the landing checks is still live.
+type IdentityOwner struct {
+	Kind           string
+	ID             string
+	RelationshipID string
+}
+
+// IdentityResolution is one batch's records resolved on one service: the
+// service's name (a sample about another owner names it in source) and what
+// each placed record is about. A record absent from Owners is unmatched.
+type IdentityResolution struct {
+	ObservedByName string
+	Owners         map[IdentityKey]IdentityOwner
+}
+
+// ResolveRecordOwners resolves, in one read, the records named on each
+// service (by its id) against that service's live observation relationships
+// alone: an outpost's tick names a service per task group (#1582), a push
+// names one. The result holds a resolution per service that exists; a service
+// that is no uuid, or no longer exists, is absent from the answer.
+func (p *PG) ResolveRecordOwners(ctx context.Context, ids map[string][]IdentityKey) (map[string]*IdentityResolution, error) {
+	var services, on, keys, values []string
+	for c, cids := range ids {
+		if !isUUID(c) || len(cids) == 0 {
+			continue
+		}
+		services = append(services, c)
+		for _, id := range cids {
+			on, keys, values = append(on, c), append(keys, id.Key), append(values, id.Value)
+		}
+	}
+	if len(services) == 0 {
+		return nil, nil
+	}
+	// Each record is one search of the live record index, in no order: the
+	// map below needs none.
+	rows, err := p.pool.Query(ctx, `
+		select c.id::text, c.name, r.key, r.value, r.kind, r.owner, r.id
+		from component c
+		left join (
+			select u.service, u.key, u.value, o.id::text as id,
+				case when o.downstream_system_id is not null then 'system' else 'component' end as kind,
+				coalesce(o.downstream_component_id, o.downstream_system_id)::text as owner
+			from unnest($2::uuid[], $3::text[], $4::text[]) as u(service, key, value)
+			join property_type t on t.name = u.key
+			join observation_relationship o on o.upstream_component_id = u.service and o.key_id = t.id
+				and o.value = u.value and o.ended_at is null) r on r.service = c.id
+		where c.id = any($1::uuid[])`, services, on, keys, values)
+	if err != nil {
+		return nil, fmt.Errorf("storage: resolve the records: %w", err)
+	}
+	defer rows.Close()
+	out := make(map[string]*IdentityResolution, len(services))
+	for rows.Next() {
+		var id, name string
+		var k, v, kind, owner, rel *string
+		if err := rows.Scan(&id, &name, &k, &v, &kind, &owner, &rel); err != nil {
+			return nil, fmt.Errorf("storage: resolve the records: %w", err)
+		}
+		res := out[id]
+		if res == nil {
+			res = &IdentityResolution{ObservedByName: name, Owners: map[IdentityKey]IdentityOwner{}}
+			out[id] = res
+		}
+		if k != nil {
+			res.Owners[IdentityKey{Key: *k, Value: *v}] = IdentityOwner{Kind: *kind, ID: *owner, RelationshipID: *rel}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("storage: resolve the records: %w", err)
+	}
+	rows.Close()
+	// Each observation relationship whose record the batch named is stamped
+	// as last reported now (absorbing #3607's last-named stamp), by the
+	// coalesced stamp an endpoint's last-seen time uses: one statement per
+	// batch, a write per relationship at most every few seconds.
+	var reported []string
+	for _, res := range out {
+		for _, o := range res.Owners {
+			reported = append(reported, o.RelationshipID)
+		}
+	}
+	if err := observationLive.stamp(ctx, p.pool, reported, liveStampEvery); err != nil {
+		return nil, fmt.Errorf("storage: stamp the records reported: %w", err)
+	}
+	return out, nil
+}
+
+// observationLive is an observation relationship's coalesced last-reported
+// stamp. A relationship can be purged while the batch that named its record
+// is in flight, so first sight checks the relationship row still exists.
+var observationLive = liveStamp{table: "observation_relationship_live", key: "relationship_id", at: "last_reported_at", owner: "observation_relationship"}

@@ -438,8 +438,8 @@ func (p Poll) MinIntervalOr() time.Duration {
 }
 
 // The bounds of a table's expiry (ADR-2877 point 4, current-best): seven
-// days when a table declares none, the age-out the unbound-identity and
-// unclaimed-source inboxes hold to, and a minute to a year when it does.
+// days when a table declares none, the age-out the unmatched records and
+// the unclaimed sources hold to, and a minute to a year when it does.
 const (
 	DefaultTableExpiry = 7 * 24 * time.Hour
 	MinTableExpiry     = time.Minute

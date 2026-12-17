@@ -1,6 +1,6 @@
 ---
 title: Relationships
-description: "How components and systems are tied together: a relationship has two ends and a type, and the first type is a service observing a system on one record it reports."
+description: "How components and systems are tied together: a relationship has two ends and a type, and the first type is a service observing a system or a component on one record it reports."
 sidebar:
   order: 104
 ---
@@ -26,35 +26,39 @@ Every relationship has the same parts:
 The words are the same everywhere: a field in the API, a label in the console and a word in these
 pages name the same thing.
 
-## Observation: a service observes a system
+## Observation: a service observes a system or a component
 
-A service such as a UCC platform reports on many systems at once. It is
+A service such as a UCC platform reports on many systems and devices at once. It is
 [one component](/concepts/collection/#shared-api-collection-one-component-many-owners) whose driver
 names each record it reports by a **key** (a registered property type, such as `ucc-room-id`) and a
 **value** (the service's own id for the room, such as `R-415A`).
 
-An **observation relationship** ties one such record to the system it describes. The service
-component is the upstream, the system is the downstream, and the record is the upstream's instance.
-From then on, the service's values for that record land on the system, not on the service:
+An **observation relationship** ties one such record to the system or component it describes. The
+service is the upstream, the system or component is the downstream, and the record is the upstream's
+instance. From then on, the service's values for that record land on the downstream, not on the
+service:
 
-- Each value is stored once, on the system, and its `source` names the service and the endpoint it
+- Each value is stored once, on the system or component, and its `source` names the service and the endpoint it
   came through (`<service>/<endpoint>`).
-- The values show on the system's page and are read by the system's
+- The values show on its page and are read by its
   [calc rules](/concepts/rules/calculations/), the same as any of its own values.
 - The relationship keeps when the service last reported its record (`last_reported_at`). It is
   stamped by the server's clock each time a batch names the record.
 
-**One record has one subject.** A service can tie a record to one system only: a second live
-relationship on the same record is refused (409). A record can also reach its owner through an
-[identity binding](/concepts/collection/#identity-binding-an-observing-components-identity-tied-to-its-owner), and
-one record is held by one of the two, never both: a relationship on a record a binding already
-routes is refused (409), and so is the reverse. Making the relationship takes the record off the
-service's list of records it has heard but not placed.
+**One record has one subject.** A service can tie a record to one system or component only: a second
+live relationship on the same record is refused (409). To move a record, end its relationship and
+make a new one. A service does not observe itself (422): its own values already land on it.
+
+**A record with no relationship is unmatched.** Its values land nowhere, and the service keeps it in
+its [unmatched records](/concepts/collection/#shared-api-collection-one-component-many-owners)
+(`GET /components/{name}/unmatched`). Making the relationship takes the record off that list, and
+ending it lets the record show up there again when it is next heard. Values that landed before you
+ended it stay where they are.
 
 ## Making and ending a relationship
 
 A relationship writes onto both of its ends, so making one **costs a write on both**: update on the
-downstream (`system:update` for a system) and the type's permission on the upstream (`component:update`
+downstream (`system:update` for a system, `component:update` for a component) and the type's permission on the upstream (`component:update`
 on the service, for an observation). An end you cannot read is answered as if it does not exist (404);
 an end you can read but not update is refused (403), naming that end's kind.
 
@@ -73,8 +77,9 @@ history keeps the names even after an end is gone.
 
 ## Reading relationships
 
-`GET /systems/{name}/relationships` (`system:read`) lists a system's live relationships, and
-`GET /relationships` lists them across the fleet, filtered by type or by either end. You see a
+`GET /systems/{name}/relationships` (`system:read`) lists a system's live relationships.
+`GET /components/{name}/relationships` (`component:read`) lists a component's, at either end: what it
+observes and what observes it. `GET /relationships` lists them across the fleet, filtered by type or by either end. You see a
 relationship only when you can read both of its ends. One whose other end is outside your read is
 never named: it is counted in `hidden` instead.
 
@@ -86,8 +91,12 @@ Each is one line that reads from the system's side, in the type's own words:
 none) and is a link to its page, the value is the record
 it reports under, and the line ends with when the service **last reported** it, or **not reported
 yet**. A relationship whose other end you cannot read is counted ("and 2 more you cannot see"),
-never named. A system with no relationships shows no panel. The panel only reads: you make and end
-relationships through the API or the CLI.
+never named. A system with no relationships shows no panel, and this panel only reads.
+
+A service's page has a **Records** card instead. It lists the records the service observes and its
+unmatched ones, and you can make or end an observation relationship there
+([fleet](/user-guide/basics/fleet/)). The API and the CLI (`omniglass relationship create` and
+`delete`) do the same.
 
 ## Relationships in a driver
 
@@ -117,7 +126,7 @@ slot assignments and system membership, not from relationships.
     upstream_component_id: 'The service component that reports the record',
     upstream_instance: 'The record, named by its value',
     downstream_system_id: 'The system the record describes',
-    downstream_component_id: 'A component the record describes; refused for now (see Limits today)',
+    downstream_component_id: 'The component the record describes',
     key_id: 'The record key, a registered property type',
     value: "The service's own id for the record, 1 to 256 characters",
     by: 'How the relationship was made: hand, proposal, match, derived or seed',
@@ -137,10 +146,11 @@ slot assignments and system membership, not from relationships.
 ## Limits today
 
 - **Observation is the only type.** Power, connection, host, signal, management, containment and
-  assignment relationships, and moving identity bindings and dependencies into relationships, come in
-  later phases of [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
-- **An observation points to a system only.** One to a component is refused (422) until a component
-  page lists its relationships ([#3633](https://github.com/hyperscaleav/omniglass/issues/3633)).
+  assignment relationships, and moving dependencies into relationships, come in later phases of
+  [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
+- **An observed device does not say so on its page.** Its values name the service in their source, and
+  `GET /components/{name}/relationships` lists what observes it, but its page has no Relationships
+  panel yet ([#1396](https://github.com/hyperscaleav/omniglass/issues/1396)).
 - **Rules do not read observed values yet.** A system's event rules read its values through its slots,
   and a slot filled through an observation relationship arrives with the health model work
   ([#3636](https://github.com/hyperscaleav/omniglass/issues/3636)).

@@ -129,13 +129,13 @@ but one `jsonpath`, and a table emit with a `name[instance]` suffix (the row is 
 
 A poll declaring both an `identity` and an `instance` reads an **identified table**
 ([ADR-2865](/developer/architecture/decisions/adr-2865/),
-amending ADR-2877 point 11): each record is fanned out to the owner its identity's binding names, and
+amending ADR-2877 point 11): each record goes to the owner its observation relationship names, and
 lands there at the instance its `instance` field names, so one poll lands a room's two cameras as two
 instances on that room. Rows are named within their owner (two rooms may each hold a row of one name);
 a name shared within one owner lands as `<name>#<index>`, the index its position among that owner's rows,
 with a fault. No complete read is accounted for an identified table, so its rows are not tracked
 missing or ended and it takes no `expiry`: a row a read stops listing holds its last value, live to the
-owner's reads, until the poll stops emitting the key or the identity's binding goes. The lab's `ucc-rooms` driver reads each
+owner's reads, until the poll stops emitting the key or the relationship ends. The lab's `ucc-rooms` driver reads each
 room's peripherals this way (`records: peripherals`, `identity` the room, `instance: { jsonpath: id }`).
 
 A row instance is **live** while the latest complete read of its table saw it: a read that no longer
@@ -623,9 +623,9 @@ derives them from the spec on every read, so a star whose key has since left the
 out. Stars change nothing about collection: they decide only what a page shows first.
 
 A value is starred when the driver that produced it stars its key, read off the value's own
-source: the endpoint that observed it, or the observing component's endpoint for a value an observing component fanned out.
-So an observing component's stars show on the systems and components its records land on (a room's call state
-from a meeting platform), never on the observing component itself unless it holds the value too. The
+source: the endpoint that observed it, or the service's endpoint for a value a service reported.
+So a service's stars show on the systems and components its records land on (a room's call state
+from a meeting platform), never on the service itself unless it holds the value too. The
 view reads `omniglass component glance <name>` (`GET /views/components/{name}/glance`) and
 `omniglass system glance <name>` (`GET /views/systems/{name}/glance`) answer an owner's starred
 keys, each with its lane and the producing driver's fastest poll that emits it, and the rows that

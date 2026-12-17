@@ -88,14 +88,17 @@ func (p *PG) originLookup(ctx context.Context, q querier, ownerKind, arc string,
 	if len(names) == 0 {
 		return lk, nil
 	}
-	// An observing component this owner is bound to wins a name two components share.
+	// Of two components that share a name, the one that observes this owner
+	// wins, then one that did before: a past value keeps naming it after the
+	// relationship ends.
 	rows, err := q.Query(ctx, `select c.id::text, c.name, coalesce(e.name, ''), coalesce(e.transport, ''), coalesce(d.name, ''), d.spec,
-			exists (select 1 from `+identityRoutesSQL+` b where b.observed_by_id = c.id and (b.component_id = $2::uuid or b.system_id = $2::uuid)) as bound
+			coalesce((select max(case when r.ended_at is null then 2 else 1 end) from observation_relationship r
+				where r.upstream_component_id = c.id and (r.downstream_component_id = $2::uuid or r.downstream_system_id = $2::uuid)), 0) as observes
 		from component c
 		left join endpoint e on e.component = c.id
 		left join driver d on d.id = e.driver_id
 		where c.name = any($1::text[])
-		order by bound desc, c.id`, names, arc)
+		order by observes desc, c.id`, names, arc)
 	if err != nil {
 		return lk, fmt.Errorf("storage: origin observing components of %s: %w", arc, err)
 	}
@@ -103,8 +106,8 @@ func (p *PG) originLookup(ctx context.Context, q querier, ownerKind, arc string,
 	for rows.Next() {
 		var id, name, epName, transport, drv string
 		var spec []byte
-		var bound bool
-		if err := rows.Scan(&id, &name, &epName, &transport, &drv, &spec, &bound); err != nil {
+		var observes int
+		if err := rows.Scan(&id, &name, &epName, &transport, &drv, &spec, &observes); err != nil {
 			return lk, fmt.Errorf("storage: scan origin observing component: %w", err)
 		}
 		c, ok := lk.Observers[name]
@@ -112,7 +115,7 @@ func (p *PG) originLookup(ctx context.Context, q querier, ownerKind, arc string,
 			c = valueorigin.Observer{ID: id, Name: name, Endpoints: map[string]valueorigin.Endpoint{}}
 		}
 		if c.ID != id {
-			continue // the bound observing component of that name came first
+			continue // the one that observes this owner came first
 		}
 		if epName != "" {
 			c.Endpoints[epName] = valueorigin.Endpoint{Name: epName, Transport: transport, Driver: drv, Spec: parseEndpointSpec(spec)}

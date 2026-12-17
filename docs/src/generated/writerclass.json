@@ -234,7 +234,7 @@
       },
       {
         "writer": "fan-out",
-        "doc": "an observing component's value fanned out to the owner its identity binding names (ADR-1282)"
+        "doc": "a value a service reports, landed on the system or component its observation relationship names (ADR-1282)"
       },
       {
         "writer": "command",

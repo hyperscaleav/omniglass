@@ -210,7 +210,7 @@ func TestAMeasuredCorporateLabReadsItsPushLane(t *testing.T) {
 	wantRow(t, rows, delivery.Property, uint64(pushes), uint64(pushes), 0, map[delivery.Outcome]uint64{delivery.Stored: uint64(pushes)})
 
 	// The reports carry a state for every room on the account: each bound
-	// room stored, the platform's own demo rooms in the unbound inbox, and
+	// room stored, the platform's own demo rooms as unmatched records, and
 	// nothing lost.
 	hookRows := pushRows(t, f, delivery.Window{From: hookFrom, To: hookTo})
 	stored := uint64(0)

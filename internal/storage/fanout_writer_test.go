@@ -11,11 +11,25 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
-// fanFixture is an observing component (disp-1) with one identity bound to a system and a
-// second system bound to nothing.
+// fanFixture is a service (disp-1) that observes one system on one record,
+// and a second system nothing observes.
 type fanFixture struct {
 	writerFixture
-	observedBy, bound, unbound string
+	observedBy, observed, unobserved string
+	// relationship is the one by which disp-1 observes room-a.
+	relationship string
+}
+
+// observes makes the observation relationship by which upstream's record
+// (ucc-room-id, value) is about the downstream, and returns its id.
+func (f writerFixture) observes(t *testing.T, upstream, value, kind, downstream string) string {
+	t.Helper()
+	r, err := f.gw.CreateRelationship(f.ctx, f.actor, storage.RelationshipSpec{Type: "observation", UpstreamKind: "component", Upstream: upstream,
+		DownstreamKind: kind, Downstream: downstream, Key: "ucc-room-id", Value: value}, allRelScopes())
+	if err != nil {
+		t.Fatalf("observe %s on %s from %s: %v", downstream, value, upstream, err)
+	}
+	return r.ID
 }
 
 func newFanFixture(t *testing.T) fanFixture {
@@ -27,18 +41,13 @@ func newFanFixture(t *testing.T) fanFixture {
 			t.Fatalf("create system %s: %v", name, err)
 		}
 	}
-	sc := storage.IdentityBindingScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
-	if _, err := f.gw.PutIdentityBinding(f.ctx, f.actor, "disp-1", "ucc-room-id", "zr-a", storage.IdentityBindingOwner{Kind: "system", Name: "room-a"}, sc); err != nil {
-		t.Fatalf("bind: %v", err)
-	}
-	var ff fanFixture
-	ff.writerFixture = f
+	ff := fanFixture{writerFixture: f, relationship: f.observes(t, "disp-1", "zr-a", "system", "room-a")}
 	for name, dst := range map[string]*string{"disp-1": &ff.observedBy} {
 		if err := f.conn.QueryRow(f.ctx, `select id::text from component where name = $1`, name).Scan(dst); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for name, dst := range map[string]*string{"room-a": &ff.bound, "room-b": &ff.unbound} {
+	for name, dst := range map[string]*string{"room-a": &ff.observed, "room-b": &ff.unobserved} {
 		if err := f.conn.QueryRow(f.ctx, `select id::text from system where name = $1`, name).Scan(dst); err != nil {
 			t.Fatal(err)
 		}
@@ -46,12 +55,12 @@ func newFanFixture(t *testing.T) fanFixture {
 	return ff
 }
 
-// TestFanoutWriterIsHeldToTheObserverBindings: the fan-out writer (ADR-1282
-// point 6) lands a collected key on an owner the observing component's bindings name, and
-// the gateway refuses, before anything lands, a row on an owner the observing component
-// has not bound, and any key outside the collected class: an outpost-probe key,
-// a platform key, a calc rule's output.
-func TestFanoutWriterIsHeldToTheObserverBindings(t *testing.T) {
+// TestFanoutWriterIsHeldToWhatItsServiceObserves: the fan-out writer
+// (ADR-1282 point 6) lands a collected key on a system or component its
+// service observes, and the gateway refuses, before anything lands, a row on
+// any other, and any key outside the collected class: an outpost-probe key, a
+// platform key, a calc rule's output.
+func TestFanoutWriterIsHeldToWhatItsServiceObserves(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
@@ -72,22 +81,22 @@ func TestFanoutWriterIsHeldToTheObserverBindings(t *testing.T) {
 	metric := func(owner, key string) []storage.MetricSampleWrite {
 		return []storage.MetricSampleWrite{{OwnerKind: "system", OwnerID: owner, Key: key, Value: 1, Source: "disp-1/http"}}
 	}
-	if err := f.gw.InsertMetricSamples(f.ctx, w, metric(f.bound, "participant-count")); err != nil {
-		t.Fatalf("a collected key on a bound owner: %v", err)
+	if err := f.gw.InsertMetricSamples(f.ctx, w, metric(f.observed, "participant-count")); err != nil {
+		t.Fatalf("a collected key on an observed system: %v", err)
 	}
-	if n := f.count(t, `select count(*) from `+storagetest.MetricRows+` metric where system_id = $1 and provenance = 'observed'`, f.bound); n != 1 {
+	if n := f.count(t, `select count(*) from `+storagetest.MetricRows+` metric where system_id = $1 and provenance = 'observed'`, f.observed); n != 1 {
 		t.Fatalf("the fanned metric landed %d rows on its owner, want one observed row", n)
 	}
 	for _, c := range []struct {
 		name string
 		err  error
 	}{
-		{"an owner the observing component has not bound", f.gw.InsertMetricSamples(f.ctx, w, metric(f.unbound, "participant-count"))},
-		{"an outpost-probe key", f.gw.InsertMetricSamples(f.ctx, w, metric(f.bound, "tcp-connect-time"))},
-		{"a calc rule's output", f.gw.InsertMetricSamples(f.ctx, w, metric(f.bound, "avg-uptime"))},
-		{"a platform key", f.gw.InsertPropertySamples(f.ctx, w, []storage.PropertySampleWrite{{OwnerKind: "system", OwnerID: f.bound, Key: "health", Value: "ok"}})},
-		{"another observing component's bound owner", f.gw.InsertMetricSamples(f.ctx, storage.FanoutWriter(f.unbound), metric(f.bound, "participant-count"))},
-		{"the observing component itself", f.gw.InsertMetricSamples(f.ctx, w, []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: f.observedBy, Key: "participant-count", Value: 1}})},
+		{"a system the service does not observe", f.gw.InsertMetricSamples(f.ctx, w, metric(f.unobserved, "participant-count"))},
+		{"an outpost-probe key", f.gw.InsertMetricSamples(f.ctx, w, metric(f.observed, "tcp-connect-time"))},
+		{"a calc rule's output", f.gw.InsertMetricSamples(f.ctx, w, metric(f.observed, "avg-uptime"))},
+		{"a platform key", f.gw.InsertPropertySamples(f.ctx, w, []storage.PropertySampleWrite{{OwnerKind: "system", OwnerID: f.observed, Key: "health", Value: "ok"}})},
+		{"a system another service observes", f.gw.InsertMetricSamples(f.ctx, storage.FanoutWriter(f.unobserved), metric(f.observed, "participant-count"))},
+		{"the service itself", f.gw.InsertMetricSamples(f.ctx, w, []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: f.observedBy, Key: "participant-count", Value: 1}})},
 	} {
 		if !errors.Is(c.err, storage.ErrKeyWriterRefused) {
 			t.Errorf("%s: err = %v, want ErrKeyWriterRefused", c.name, c.err)
@@ -98,12 +107,12 @@ func TestFanoutWriterIsHeldToTheObserverBindings(t *testing.T) {
 	}
 }
 
-// TestResolveIdentityBindingsInOneRead: the fan-out's read (system mode, the
-// binding is the fence) maps each identity a batch names to its bound owner
-// and leaves an unbound one out, naming the observing component. Every observing component a tick
-// names resolves in the same read, each against its own bindings alone
-// (#1582), and an observing component that is no component resolves to nothing.
-func TestResolveIdentityBindingsInOneRead(t *testing.T) {
+// TestRecordsResolveInOneRead: the fan-out's read (system mode) maps each
+// record a batch names to what its relationship says it is about, and leaves
+// an unmatched one out, naming the service. Every service a tick names
+// resolves in the same read, each against its own relationships alone
+// (#1582), and a service that is no component resolves to nothing.
+func TestRecordsResolveInOneRead(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
@@ -113,16 +122,13 @@ func TestResolveIdentityBindingsInOneRead(t *testing.T) {
 	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "disp-9"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
-	sc := storage.IdentityBindingScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
-	if _, err := f.gw.PutIdentityBinding(f.ctx, f.actor, "disp-9", "ucc-room-id", "zr-a", storage.IdentityBindingOwner{Kind: "system", Name: "room-b"}, sc); err != nil {
-		t.Fatalf("bind on disp-9: %v", err)
-	}
+	f.observes(t, "disp-9", "zr-a", "system", "room-b")
 	var other string
 	if err := f.conn.QueryRow(f.ctx, `select id::text from component where name = 'disp-9'`).Scan(&other); err != nil {
 		t.Fatal(err)
 	}
 	zrA, zrZ := storage.IdentityKey{Key: "ucc-room-id", Value: "zr-a"}, storage.IdentityKey{Key: "ucc-room-id", Value: "zr-z"}
-	got, err := f.gw.ResolveIdentityBindings(f.ctx, map[string][]storage.IdentityKey{
+	got, err := f.gw.ResolveRecordOwners(f.ctx, map[string][]storage.IdentityKey{
 		f.observedBy:                           {zrA, zrZ},
 		other:                                  {zrA},
 		"not-a-uuid":                           {zrA},
@@ -132,41 +138,65 @@ func TestResolveIdentityBindingsInOneRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(got) != 2 {
-		t.Fatalf("resolved %d observing components, want the two that exist: %+v", len(got), got)
+		t.Fatalf("resolved %d services, want the two that exist: %+v", len(got), got)
 	}
 	res := got[f.observedBy]
 	if res == nil || res.ObservedByName != "disp-1" {
 		t.Fatalf("disp-1 resolves to %+v", res)
 	}
-	if o, ok := res.Owners[zrA]; !ok || o.Kind != "system" || o.ID != f.bound {
-		t.Errorf("zr-a on disp-1 resolves to %+v (%v), want the bound system", o, ok)
+	if o, ok := res.Owners[zrA]; !ok || o.Kind != "system" || o.ID != f.observed || o.RelationshipID != f.relationship {
+		t.Errorf("zr-a on disp-1 resolves to %+v (%v), want room-a through its relationship", o, ok)
 	}
 	if _, ok := res.Owners[zrZ]; ok {
-		t.Error("an unbound identity resolved to an owner")
+		t.Error("an unmatched record resolved to an owner")
 	}
-	if res := got[other]; res == nil || res.ObservedByName != "disp-9" || len(res.Owners) != 1 || res.Owners[zrA].ID != f.unbound {
-		t.Errorf("zr-a on disp-9 resolves to %+v, want its own observing component's room-b", res)
+	if res := got[other]; res == nil || res.ObservedByName != "disp-9" || len(res.Owners) != 1 || res.Owners[zrA].ID != f.unobserved {
+		t.Errorf("zr-a on disp-9 resolves to %+v, want its own service's room-b", res)
 	}
 }
 
-// TestAStaleFanOutIsRedeliveredNotDropped: a binding deleted between the
+// TestAStaleFanOutIsRedeliveredNotDropped: a relationship ended between the
 // ingest's resolve and the batch's transaction makes its fanned rows stale.
-// The batch is not refused (which would drop the observing component's own rows and
-// every other owner's with it): it fails transiently, writes nothing, and the
-// redelivery resolves the bindings afresh.
+// The batch is not refused (which would drop the service's own rows and every
+// other owner's with it): it fails for now, writes nothing, and the
+// redelivery resolves its records afresh. So does a row on an owner none of
+// the batch's relationships lead to, and a relationship ended while its
+// service still observes the same system on another record: the ended record
+// stops at once.
 func TestAStaleFanOutIsRedeliveredNotDropped(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
 	}
 	f := newFanFixture(t)
-	_, err := f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: "stale", Writer: storage.PushWriter(),
-		Metrics: []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: f.observedBy, Key: "participant-count", Value: 1}},
-		Fanned: &storage.FannedRows{Writer: storage.FanoutWriter(f.observedBy), Metrics: []storage.MetricSampleWrite{
-			{OwnerKind: "system", OwnerID: f.unbound, Key: "participant-count", Value: 2, Source: "disp-1/http"}}},
-	})
-	if err == nil || storage.IsRefusedWrite(err) || !errors.Is(err, storage.ErrFanoutStale) {
-		t.Fatalf("a stale fan-out: err = %v (refused %v), want ErrFanoutStale, redelivered", err, storage.IsRefusedWrite(err))
+	land := func(owner string, relationships ...string) error {
+		_, err := f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: "stale", Writer: storage.PushWriter(),
+			Metrics: []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: f.observedBy, Key: "participant-count", Value: 1}},
+			Fanned: &storage.FannedRows{Writer: storage.FanoutWriter(f.observedBy), Relationships: relationships, Metrics: []storage.MetricSampleWrite{
+				{OwnerKind: "system", OwnerID: owner, Key: "participant-count", Value: 2, Source: "disp-1/http"}}},
+		})
+		return err
+	}
+	all := scope.Set{All: true}
+	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "disp-9"}, all, all, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	second := f.observes(t, "disp-1", "zr-a2", "system", "room-a")
+	elsewhere := f.observes(t, "disp-9", "zr-a", "system", "room-a")
+	if err := f.gw.EndRelationship(f.ctx, f.actor, second, allRelScopes()); err != nil {
+		t.Fatal(err)
+	}
+	for name, err := range map[string]error{
+		"a row on a system no relationship leads to":        land(f.unobserved, f.relationship),
+		"a row naming no relationship":                      land(f.observed),
+		"an ended relationship to a system observed still":  land(f.observed, second),
+		"an ended relationship beside the live one":         land(f.observed, f.relationship, second),
+		"another service's relationship to the same system": land(f.observed, elsewhere),
+		"a relationship that does not exist":                land(f.observed, "00000000-0000-0000-0000-000000000000"),
+	} {
+		if err == nil || storage.IsRefusedWrite(err) || !errors.Is(err, storage.ErrFanoutStale) {
+			t.Errorf("%s: err = %v (refused %v), want ErrFanoutStale, redelivered", name, err, storage.IsRefusedWrite(err))
+		}
 	}
 	if n := f.count(t, `select count(*) from `+storagetest.MetricRows+` metric`); n != 0 {
 		t.Errorf("a stale batch landed %d rows", n)
@@ -176,23 +206,34 @@ func TestAStaleFanOutIsRedeliveredNotDropped(t *testing.T) {
 	}
 }
 
-// TestTheInboxNeverHoldsABoundIdentity: a batch that resolved an identity
-// unbound and commits after the operator bound it does not put it back in
-// the inbox.
-func TestTheInboxNeverHoldsABoundIdentity(t *testing.T) {
+// TestARecordObservedWhileItsBatchLandsIsResolvedAgain: a batch that resolved
+// a record as unmatched, and lands after a person made its relationship, is
+// stale: kept as unmatched its value would be lost, so it is resolved again
+// and lands. A record whose relationship ended is unmatched as any other is.
+func TestARecordObservedWhileItsBatchLandsIsResolvedAgain(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
 	}
 	f := newFanFixture(t)
 	now := time.Now().UTC()
-	if _, err := f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: "late", Writer: storage.PushWriter(), Unbound: []storage.UnboundIdentityWrite{
+	late := storage.IngestBatch{BatchID: "late", Writer: storage.PushWriter(), Unmatched: []storage.UnmatchedRecordWrite{
 		{ObservedByID: f.observedBy, Key: "ucc-room-id", Value: "zr-a", Count: 1, FirstAt: now, LastAt: now, Keys: []string{"call-state"}},
-	}}); err != nil {
+	}}
+	if _, err := f.gw.LandBatch(f.ctx, late); !errors.Is(err, storage.ErrFanoutStale) {
+		t.Fatalf("landing a record observed since as unmatched = %v, want ErrFanoutStale", err)
+	}
+	if n := f.count(t, `select (select count(*) from unmatched_record) + (select count(*) from telemetry_receipt where batch_id = 'late')`); n != 0 {
+		t.Errorf("the stale batch left %d rows, want none", n)
+	}
+	if err := f.gw.EndRelationship(f.ctx, f.actor, f.relationship, allRelScopes()); err != nil {
 		t.Fatal(err)
 	}
-	if n := f.count(t, `select count(*) from unbound_identity where value = 'zr-a'`); n != 0 {
-		t.Errorf("a bound identity was written into the inbox (%d rows)", n)
+	if _, err := f.gw.LandBatch(f.ctx, late); err != nil {
+		t.Fatalf("the redelivery, once the relationship ended: %v", err)
+	}
+	if n := f.count(t, `select count(*) from unmatched_record where value = 'zr-a'`); n != 1 {
+		t.Errorf("the record is unmatched on %d rows, want one", n)
 	}
 }
 
@@ -210,10 +251,7 @@ func TestAStaleFlagOnAFannedRowIsHeldToTheCatalog(t *testing.T) {
 	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "panel-2"}, all, all, all, all, all); err != nil {
 		t.Fatalf("component: %v", err)
 	}
-	sc := storage.IdentityBindingScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
-	if _, err := f.gw.PutIdentityBinding(f.ctx, f.actor, "disp-1", "ucc-room-id", "zr-b", storage.IdentityBindingOwner{Kind: "component", Name: "panel-2"}, sc); err != nil {
-		t.Fatalf("bind: %v", err)
-	}
+	observed := f.observes(t, "disp-1", "zr-b", "component", "panel-2")
 	var panel string
 	if err := f.conn.QueryRow(f.ctx, `select id::text from component where name = 'panel-2'`).Scan(&panel); err != nil {
 		t.Fatal(err)
@@ -238,7 +276,7 @@ func TestAStaleFlagOnAFannedRowIsHeldToTheCatalog(t *testing.T) {
 		t.Helper()
 		before := f.count(t, `select count(*) from component_calc_rule_pending`)
 		if _, err := f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: id, Writer: storage.PushWriter(),
-			Fanned: &storage.FannedRows{Writer: storage.FanoutWriter(f.observedBy), Metrics: []storage.MetricSampleWrite{
+			Fanned: &storage.FannedRows{Writer: storage.FanoutWriter(f.observedBy), Relationships: []string{observed}, Metrics: []storage.MetricSampleWrite{
 				{OwnerKind: "component", OwnerID: panel, Namespace: namespace, BareInEffect: bare, Key: "fan-in", Value: 2, Source: "disp-1/http"}}},
 		}); err != nil {
 			t.Fatalf("land %s: %v", id, err)

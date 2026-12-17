@@ -136,10 +136,9 @@ func TestWebhookIngressEndToEnd(t *testing.T) {
 	hookURL := srv.URL + "/api/v1/webhooks/" + token
 
 	// The account-wide UCC platform names each post's room by id, so the
-	// room the test starts its meetings in is bound to the component the
-	// calls land on (#1282); the raw lines stay on the observing component.
-	c.do(owner, http.MethodPut, "/components/ucc-1/identity-bindings/ucc-room-id/huddle",
-		map[string]string{"owner_kind": "component", "owner": "room-1"}, http.StatusOK)
+	// service observes the component the calls land on by the room the test
+	// starts its meetings in (#1282); the raw lines stay on the service.
+	c.do(owner, http.MethodPost, "/relationships", observeComponentBody("ucc-1", "huddle", "room-1"), http.StatusCreated)
 
 	// The simulated UCC platform, subscribed to the endpoint's URL.
 	engine := shipped.Engine(t)

@@ -29,13 +29,13 @@ type countingStore struct {
 	resolves atomic.Int64
 }
 
-func (c *countingStore) ResolveIdentityBindings(ctx context.Context, ids map[string][]storage.IdentityKey) (map[string]*storage.IdentityResolution, error) {
+func (c *countingStore) ResolveRecordOwners(ctx context.Context, ids map[string][]storage.IdentityKey) (map[string]*storage.IdentityResolution, error) {
 	c.resolves.Add(1)
-	return c.PG.ResolveIdentityBindings(ctx, ids)
+	return c.PG.ResolveRecordOwners(ctx, ids)
 }
 
 // fanIngest is an observing component (meetings-cloud) polled by outpost-a's task t-rooms
-// over its http endpoint, two of its room ids bound to systems, and a second
+// over its http endpoint, observing a system on each of two room ids, and a second
 // outpost holding a task of its own on another component.
 type fanIngest struct {
 	ctx        context.Context
@@ -45,6 +45,7 @@ type fanIngest struct {
 	srv        *Server
 	observedBy string
 	actor      string
+	roomA      string // the relationship by which meetings-cloud observes room-a on zr-a
 	seq        int
 }
 
@@ -100,22 +101,41 @@ func newFanIngest(t *testing.T, opts ...storage.Option) *fanIngest {
 	if err := conn.QueryRow(ctx, `select user_id from person where username = 'root'`).Scan(&f.actor); err != nil {
 		t.Fatal(err)
 	}
-	f.bind(t, "zr-a", "room-a")
-	f.bind(t, "zr-b", "room-b")
+	f.roomA = f.observeRoom(t, "zr-a", "room-a")
+	f.observeRoom(t, "zr-b", "room-b")
 	f.store = &countingStore{PG: gw}
 	f.srv = &Server{store: f.store, orphans: newOrphanTally(orphanWindow)}
 	return f
 }
 
-func (f *fanIngest) scopes() storage.IdentityBindingScopes {
+func allRelationshipScopes() storage.RelationshipScopes {
 	all := scope.Set{All: true}
-	return storage.IdentityBindingScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
+	return storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
 }
 
-func (f *fanIngest) bind(t *testing.T, value, system string) {
+// observe makes service's record (ucc-room-id, value) about a system or a
+// component, and returns the relationship's id.
+func (f *fanIngest) observe(t *testing.T, service, value, kind, name string) string {
 	t.Helper()
-	if _, err := f.gw.PutIdentityBinding(f.ctx, f.actor, "meetings-cloud", "ucc-room-id", value, storage.IdentityBindingOwner{Kind: "system", Name: system}, f.scopes()); err != nil {
-		t.Fatalf("bind %s: %v", value, err)
+	r, err := f.gw.CreateRelationship(f.ctx, f.actor, storage.RelationshipSpec{Type: "observation", Upstream: service,
+		DownstreamKind: kind, Downstream: name, Key: "ucc-room-id", Value: value}, allRelationshipScopes())
+	if err != nil {
+		t.Fatalf("observe %s on %s: %v", name, value, err)
+	}
+	return r.ID
+}
+
+// observeRoom makes meetings-cloud's record value about a system.
+func (f *fanIngest) observeRoom(t *testing.T, value, system string) string {
+	t.Helper()
+	return f.observe(t, "meetings-cloud", value, "system", system)
+}
+
+// end ends a relationship.
+func (f *fanIngest) end(t *testing.T, id string) {
+	t.Helper()
+	if err := f.gw.EndRelationship(f.ctx, f.actor, id, allRelationshipScopes()); err != nil {
+		t.Fatalf("end relationship %s: %v", id, err)
 	}
 }
 
@@ -199,10 +219,11 @@ func (f *fanIngest) count(t *testing.T, sql string, args ...any) int {
 
 // TestBothArrivalsFanOutTheSameRows is the epic's acceptance (#1282): a
 // outpost polling the observing component's room list and the observing component posting the same
-// list to its webhook land the same rows, each room's values on its bound
-// system, observed, at the empty instance, naming the observing component and its
-// endpoint in source; the unidentified sample stays on the observing component; the
-// unbound room lands nowhere and waits in the observing component's inbox.
+// list to its webhook land the same rows, each room's values on the system
+// its relationship names, observed, at the empty instance, naming the service
+// and its endpoint in source; the sample naming no record stays on the
+// service; the room with no relationship lands nowhere and waits as an
+// unmatched record.
 func TestBothArrivalsFanOutTheSameRows(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
@@ -237,7 +258,7 @@ func TestBothArrivalsFanOutTheSameRows(t *testing.T) {
 		if !shown {
 			t.Errorf("%s: room-a's properties read %+v, want call-state is active", lane, effs)
 		}
-		inbox, err := f.gw.ListUnboundIdentities(f.ctx, "meetings-cloud", scope.Set{All: true})
+		inbox, err := f.gw.ListUnmatchedRecords(f.ctx, "meetings-cloud", scope.Set{All: true})
 		if err != nil || len(inbox) != 1 || inbox[0].Value != "zr-x" || inbox[0].Count != 2 {
 			t.Errorf("%s: inbox = %+v (%v), want zr-x heard twice", lane, inbox, err)
 		}
@@ -255,11 +276,11 @@ func TestBothArrivalsFanOutTheSameRows(t *testing.T) {
 	}
 }
 
-// TestFanOutFollowsTheBindings: binding an unbound identity makes its next
-// value land on the owner with no restart; deleting the binding makes the
-// next one unbound again; a redelivery lands nothing twice; an outpost-probe key
-// named under a bound identity is never written on the owner.
-func TestFanOutFollowsTheBindings(t *testing.T) {
+// TestFanOutFollowsTheRelationships: a relationship made for an unmatched
+// record makes its next value land with no restart; ending it makes the next
+// one unmatched again at once; a redelivery lands nothing twice; an
+// outpost-probe key named under a placed record is never written on the owner.
+func TestFanOutFollowsTheRelationships(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
 	}
@@ -267,43 +288,41 @@ func TestFanOutFollowsTheBindings(t *testing.T) {
 	subject, ev := f.outpostLane(rooms("zr-x"))
 	f.deliver(t, subject, ev, "first")
 	f.deliver(t, subject, ev, "first") // a redelivery
-	inbox, _ := f.gw.ListUnboundIdentities(f.ctx, "meetings-cloud", scope.Set{All: true})
+	inbox, _ := f.gw.ListUnmatchedRecords(f.ctx, "meetings-cloud", scope.Set{All: true})
 	if len(inbox) != 1 || inbox[0].Count != 2 {
 		t.Fatalf("inbox = %+v, want zr-x heard twice once (the redelivery counted nothing)", inbox)
 	}
 
-	f.bind(t, "zr-x", "room-c")
-	if inbox, _ := f.gw.ListUnboundIdentities(f.ctx, "meetings-cloud", scope.Set{All: true}); len(inbox) != 0 {
-		t.Errorf("after binding, the inbox still holds %+v", inbox)
+	observed := f.observeRoom(t, "zr-x", "room-c")
+	if inbox, _ := f.gw.ListUnmatchedRecords(f.ctx, "meetings-cloud", scope.Set{All: true}); len(inbox) != 0 {
+		t.Errorf("once observed, the record is still unmatched: %+v", inbox)
 	}
 	probed := rooms("zr-x")
 	probed.Metrics = append(probed.Metrics, &ogv1.MetricSample{Name: "tcp-connect-time", Value: 1, Identity: room("zr-x")})
 	subject, ev = f.outpostLane(probed)
 	f.deliver(t, subject, ev, "")
 	if n := f.count(t, `select count(*) from property p join system s on s.id = p.system_id where s.name = 'room-c' and p.provenance = 'observed'`); n != 1 {
-		t.Errorf("after binding, room-c holds %d call-state rows, want one", n)
+		t.Errorf("once observed, room-c holds %d call-state rows, want one", n)
 	}
 	if n := f.count(t, `select count(*) from `+storagetest.MetricRows+` m join metric_type t on t.id = m.metric_type_id where t.name = 'tcp-connect-time'`); n != 0 {
-		t.Errorf("an outpost-probe key under a bound identity landed %d rows", n)
+		t.Errorf("an outpost-probe key under a placed record landed %d rows", n)
 	}
 
-	if err := f.gw.DeleteIdentityBinding(f.ctx, f.actor, "meetings-cloud", "ucc-room-id", "zr-x", f.scopes()); err != nil {
-		t.Fatal(err)
-	}
+	f.end(t, observed)
 	subject, ev = f.outpostLane(rooms("zr-x"))
 	f.deliver(t, subject, ev, "")
 	if n := f.count(t, `select count(*) from `+storagetest.MetricRows+` m join system s on s.id = m.system_id where s.name = 'room-c'`); n != 1 {
-		t.Errorf("after unbinding, room-c holds %d metric rows, want the one landed while bound", n)
+		t.Errorf("after the end, room-c holds %d metric rows, want the one landed while it was observed", n)
 	}
-	inbox, _ = f.gw.ListUnboundIdentities(f.ctx, "meetings-cloud", scope.Set{All: true})
+	inbox, _ = f.gw.ListUnmatchedRecords(f.ctx, "meetings-cloud", scope.Set{All: true})
 	if len(inbox) != 1 || inbox[0].Value != "zr-x" {
-		t.Errorf("after unbinding, inbox = %+v, want zr-x again", inbox)
+		t.Errorf("after the end, the unmatched records are %+v, want zr-x again", inbox)
 	}
 }
 
 // TestConfinementComesBeforeTheFanOut: an outpost cannot land a fanned value
 // through another outpost's task: the batch is an orphan, dropped before any
-// identity is read, and nothing lands on the bound owners.
+// record is read, and nothing lands on the observed systems.
 func TestConfinementComesBeforeTheFanOut(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
@@ -316,10 +335,10 @@ func TestConfinementComesBeforeTheFanOut(t *testing.T) {
 		t.Errorf("an orphan batch's identities were read %d times, want none", n)
 	}
 	if rows := f.landed(t); len(rows) != 0 {
-		t.Errorf("an orphan batch landed %v on the bound owners", rows)
+		t.Errorf("an orphan batch landed %v on the observed systems", rows)
 	}
 	// And an outpost's own task on another component cannot reach this
-	// observing component's bindings: its identities resolve on its own observing component.
+	// service's relationships: its records resolve on its own service.
 	ev = rooms("zr-a")
 	ev.TaskId, ev.OutpostId = "t-other", "outpost-b"
 	f.deliver(t, collection.TelemetrySubject("outpost-b"), asTick(ev), "")
@@ -329,8 +348,8 @@ func TestConfinementComesBeforeTheFanOut(t *testing.T) {
 }
 
 // TestFanOutResolvesOwnersInOneRead: a batch of two hundred identified
-// records, each about its own bound system, issues exactly the statements a
-// batch of three does: the identities resolve in one read, the gateway's
+// records, each about its own observed system, issues exactly the statements a
+// batch of three does: the records resolve in one read, the gateway's
 // fence is one read, and each owner's arc comes with it (#1282). Measured on
 // the metric lane, which lands in one statement however many rows; the
 // property lane writes a row per statement, as it always has.
@@ -346,7 +365,7 @@ func TestFanOutResolvesOwnersInOneRead(t *testing.T) {
 		if _, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: name}, all, all, all); err != nil {
 			t.Fatal(err)
 		}
-		f.bind(t, fmt.Sprintf("zr-%03d", i), name)
+		f.observeRoom(t, fmt.Sprintf("zr-%03d", i), name)
 	}
 	statements := func(n int) int {
 		ev := &ogv1.TelemetryBatch{}
@@ -384,10 +403,7 @@ func TestAnOwnersRuleJudgesAFannedValue(t *testing.T) {
 	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "bar-p"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.PutIdentityBinding(f.ctx, f.actor, "meetings-cloud", "ucc-room-id", "zr-p",
-		storage.IdentityBindingOwner{Kind: "component", Name: "bar-p"}, f.scopes()); err != nil {
-		t.Fatal(err)
-	}
+	f.observe(t, "meetings-cloud", "zr-p", "component", "bar-p")
 	if _, err := f.gw.CreateEventRule(f.ctx, "", storage.EventRuleSpec{Name: "in-a-call", SampleKey: "call-state",
 		Fire: rules.Criteria{Expr: `value == "active"`}, Severity: "high", FireEventType: "rule-fired"}, all); err != nil {
 		t.Fatal(err)
@@ -425,10 +441,7 @@ func TestARulesFannedAlarmClearsAcrossAObserverRename(t *testing.T) {
 	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "bar-r"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.PutIdentityBinding(f.ctx, f.actor, "meetings-cloud", "ucc-room-id", "zr-r",
-		storage.IdentityBindingOwner{Kind: "component", Name: "bar-r"}, f.scopes()); err != nil {
-		t.Fatal(err)
-	}
+	f.observe(t, "meetings-cloud", "zr-r", "component", "bar-r")
 	if _, err := f.gw.CreateEventRule(f.ctx, "", storage.EventRuleSpec{Name: "in-a-call-r", SampleKey: "call-state",
 		Fire: rules.Criteria{Expr: `value == "active"`}, Severity: "high", FireEventType: "rule-fired"}, all); err != nil {
 		t.Fatal(err)
@@ -497,10 +510,10 @@ func TestAFannedSampleNamesItsObserverAcrossARename(t *testing.T) {
 	}
 }
 
-// TestATickResolvesEveryObserverInOneRead: an outpost tick whose groups poll two
-// observing components, each naming identities bound on its own observing component, resolves them
-// all in one read (#1582), and each value still lands on the owner its own
-// observing component binds: a value fans out only through its group's observing component.
+// TestATickResolvesEveryObserverInOneRead: an outpost tick whose groups poll
+// two services, each naming records of its own, resolves them all in one read
+// (#1582), and each value still lands on what its own service observes: a
+// value lands only through its group's service.
 func TestATickResolvesEveryObserverInOneRead(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
@@ -517,11 +530,9 @@ func TestATickResolvesEveryObserverInOneRead(t *testing.T) {
 			('t-rooms-2', 'poll', (select id from endpoint where name = 'http-r'), true)`); err != nil {
 		t.Fatalf("second observing component: %v", err)
 	}
-	// zr-b is bound on meetings-cloud to room-b; on rooms-cloud the same id
-	// is another room's, so a mixed-up resolution lands it on the wrong one.
-	if _, err := f.gw.PutIdentityBinding(f.ctx, f.actor, "rooms-cloud", "ucc-room-id", "zr-b", storage.IdentityBindingOwner{Kind: "system", Name: "room-c"}, f.scopes()); err != nil {
-		t.Fatalf("bind on rooms-cloud: %v", err)
-	}
+	// zr-b is room-b's on meetings-cloud; on rooms-cloud the same id is
+	// another room's, so a mixed-up resolution lands it on the wrong one.
+	f.observe(t, "rooms-cloud", "zr-b", "system", "room-c")
 	meetings, other := rooms("zr-a"), rooms("zr-b")
 	meetings.TaskId, other.TaskId = "t-rooms", "t-rooms-2"
 	tick := asTick(meetings)
@@ -543,12 +554,12 @@ func TestATickResolvesEveryObserverInOneRead(t *testing.T) {
 }
 
 // TestAFannedValueIsLiveWhileItsObserverStillReportsIt holds ADR-2877 point 6
-// for a observer-fanned value: its source names the observing component's endpoint, not
-// one of the owner's, so it is live while that endpoint exists and the
-// observing component's binding for the owner exists. Removing the binding ends it, as
-// deleting the observing component's endpoint does: the value is frozen (nothing
-// refreshes it) and the owner-level read leaves it out, while its rows stay
-// on their series.
+// for a value a service reported: its source names the service's endpoint, not
+// one of the owner's, so it is live while that endpoint exists and the service
+// has a live relationship to the owner. Ending the relationship ends it, as
+// deleting the service's endpoint does: the value is frozen (nothing refreshes
+// it) and the owner-level read leaves it out, while its rows stay on their
+// series.
 func TestAFannedValueIsLiveWhileItsObserverStillReportsIt(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
@@ -570,22 +581,20 @@ func TestAFannedValueIsLiveWhileItsObserverStillReportsIt(t *testing.T) {
 	subject, ev := f.outpostLane(rooms("zr-a"))
 	f.deliver(t, subject, ev, "")
 	if got := callState(f); got != `"active"` {
-		t.Fatalf("a bound room: call-state is %q, want active", got)
+		t.Fatalf("an observed room: call-state is %q, want active", got)
 	}
-	if err := f.gw.DeleteIdentityBinding(f.ctx, f.actor, "meetings-cloud", "ucc-room-id", "zr-a", f.scopes()); err != nil {
-		t.Fatalf("unbind zr-a: %v", err)
-	}
+	f.end(t, f.roomA)
 	if got := callState(f); got != "" {
-		t.Fatalf("the binding removed: call-state is %q, want no live value", got)
+		t.Fatalf("the relationship ended: call-state is %q, want no live value", got)
 	}
 	if n := f.count(t, `select count(*) from property p join system s on s.id = p.system_id where s.name = 'room-a' and p.provenance = 'observed'`); n != 1 {
-		t.Fatalf("the binding removed: room-a holds %d property rows, want its one row kept", n)
+		t.Fatalf("the relationship ended: room-a holds %d property rows, want its one row kept", n)
 	}
 
-	// Bound again it is live again; its observing component's endpoint deleted ends it.
-	f.bind(t, "zr-a", "room-a")
+	// Observed again it is live again; its service's endpoint deleted ends it.
+	f.observeRoom(t, "zr-a", "room-a")
 	if got := callState(f); got != `"active"` {
-		t.Fatalf("rebound: call-state is %q, want active", got)
+		t.Fatalf("observed again: call-state is %q, want active", got)
 	}
 	if _, err := f.conn.Exec(f.ctx, `delete from endpoint where name = 'http'`); err != nil {
 		t.Fatalf("delete the observing component's endpoint: %v", err)
@@ -645,7 +654,7 @@ func TestARenamedObserverIsStillOneObserver(t *testing.T) {
 }
 
 // TestAnIdentifiedRowLandsAtItsInstance (ADR-2865): a sample an identified table
-// read names a row of lands on the owner its identity binds, at that row's
+// read names a row of lands on the owner its record is about, at that row's
 // instance, beside the owner's own value of the key; two rows of one room are
 // two instances.
 func TestAnIdentifiedRowLandsAtItsInstance(t *testing.T) {

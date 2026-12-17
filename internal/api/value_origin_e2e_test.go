@@ -92,9 +92,10 @@ func newOriginRig(t *testing.T) *originRig {
 			t.Fatalf("attach %s: %v", n, err)
 		}
 	}
-	sc := storage.IdentityBindingScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
-	if _, err := gw.PutIdentityBinding(ctx, "", "meetings-cloud", "ucc-room-id", "zr-1", storage.IdentityBindingOwner{Kind: "system", Name: "boardroom"}, sc); err != nil {
-		t.Fatalf("bind: %v", err)
+	if _, err := gw.CreateRelationship(ctx, "", storage.RelationshipSpec{Type: "observation", Upstream: "meetings-cloud",
+		DownstreamKind: "system", Downstream: "boardroom", Key: "ucc-room-id", Value: "zr-1"},
+		storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}); err != nil {
+		t.Fatalf("observe the boardroom: %v", err)
 	}
 	busSrv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, gw)
 	if err != nil {

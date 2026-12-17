@@ -1593,9 +1593,9 @@ drivers:
         # {account_id, object}}, the object the meeting. It names no room: the
         # room is the meeting's host, the room's own account, so the driver
         # reads payload.object.host_id as the room's identity and the ingest
-        # lands the call on the system bound to it on this component (the
-        # observing component). A host no binding places (a meeting no room hosts) lands on
-        # no system, counted in the observing component's unbound inbox.
+        # lands the call on the system this service observes by that id. A host
+        # no relationship names (a meeting no room hosts) lands on no
+        # system, counted as an unmatched record.
         - name: room-meeting-started
           match: { header: { name: X-UCC-Event, equals: room.meeting.started } }
           identity: { key: ucc-room-id, extract: { jsonpath: payload.object.host_id } }

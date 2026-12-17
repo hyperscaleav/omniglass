@@ -75,15 +75,12 @@ var Subsystems = []Cluster{
 		// The webhook transport (#1024): a webhook endpoint's token binding,
 		// and the inbox of senders no endpoint claims.
 		"webhook_token", "unclaimed_source",
-		// identity_binding ties an observing component's reported identity to
-		// the system or component it names (#1385, ADR-1282); unbound_identity
-		// is the observing component's inbox of identities no binding places (#1388).
-		"identity_binding", "unbound_identity",
 		// The relationship model (#3632, Epic #3624): the type catalog, the
-		// observation type's own table (a service observing a system on a
-		// record), when each record was last reported, and the history every
+		// observation type's own table (a service observing a system or a
+		// component on a record), when each record was last reported, the
+		// records no relationship names (#3633), and the history every
 		// relationship write leaves.
-		"relationship_type", "observation_relationship", "observation_relationship_live", "relationship_history",
+		"relationship_type", "observation_relationship", "observation_relationship_live", "unmatched_record", "relationship_history",
 		// table_read and table_instance are which rows each table a task
 		// reads last saw (#2886, ADR-2877): a table row is live while the
 		// latest complete read of its table saw it.

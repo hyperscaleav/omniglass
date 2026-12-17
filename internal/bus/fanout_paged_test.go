@@ -89,11 +89,11 @@ func TestOnePollFansEveryPageOut(t *testing.T) {
 		t.Skip("integration test needs Postgres")
 	}
 	f := newFanIngest(t)
-	f.bind(t, "zr-auditorium-av", "room-a") // page 1
-	f.bind(t, "zr-boardroom-a", "room-c")   // page 1
-	f.bind(t, "zr-boardroom-b", "room-b")   // page 2
-	f.bind(t, "zr-briefing-av", "room-c")   // page 2
-	// zr-huddle-north is the only room on page 3 and is not bound.
+	f.observeRoom(t, "zr-auditorium-av", "room-a") // page 1
+	f.observeRoom(t, "zr-boardroom-a", "room-c")   // page 1
+	f.observeRoom(t, "zr-boardroom-b", "room-b")   // page 2
+	f.observeRoom(t, "zr-briefing-av", "room-c")   // page 2
+	// zr-huddle-north is the only room on page 3, and nothing observes it.
 	c := newPagedObserver(t)
 
 	c.failOn.Store(2)
@@ -106,8 +106,8 @@ func TestOnePollFansEveryPageOut(t *testing.T) {
 	if rows := f.landed(t); len(rows) != 0 {
 		t.Errorf("a poll with a failed page landed %v", rows)
 	}
-	if inbox, _ := f.gw.ListUnboundIdentities(f.ctx, "meetings-cloud", scope.Set{All: true}); len(inbox) != 0 {
-		t.Errorf("a poll with a failed page left %+v in the inbox", inbox)
+	if inbox, _ := f.gw.ListUnmatchedRecords(f.ctx, "meetings-cloud", scope.Set{All: true}); len(inbox) != 0 {
+		t.Errorf("a poll with a failed page left unmatched records %+v", inbox)
 	}
 
 	c.failOn.Store(0)
@@ -132,8 +132,8 @@ func TestOnePollFansEveryPageOut(t *testing.T) {
 			t.Errorf("landed rows lack %q:\n%s", want, rows)
 		}
 	}
-	inbox, err := f.gw.ListUnboundIdentities(f.ctx, "meetings-cloud", scope.Set{All: true})
+	inbox, err := f.gw.ListUnmatchedRecords(f.ctx, "meetings-cloud", scope.Set{All: true})
 	if err != nil || len(inbox) != 1 || inbox[0].Value != "zr-huddle-north" {
-		t.Errorf("inbox = %+v (%v), want the page-3 room zr-huddle-north", inbox, err)
+		t.Errorf("unmatched = %+v (%v), want the page-3 room zr-huddle-north", inbox, err)
 	}
 }
