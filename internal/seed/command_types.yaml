@@ -110,3 +110,40 @@ command_types:
       against the power state.
     target_property_type: power-state
     settle_window_seconds: 15
+  # What a management platform sends for a component it manages (#3633,
+  # Epic #3624). The platform's own driver binds them, and its management
+  # relationship names the record they act on. Neither acts on the platform
+  # itself, so neither is disruptive here: the hold on a reboot is the
+  # managed component's, taken from the reboot it was asked for.
+  - name: device-reboot
+    label: Reboot Managed Component
+    description: >-
+      Tell a management platform to restart one component it manages, named by
+      the record the platform knows it as. A fire-and-forget command: it opens
+      no intended value, and its outpost's execution report settles it.
+    settle_window_seconds: 0
+    params_schema:
+      type: object
+      required: [record]
+      additionalProperties: false
+      properties:
+        record:
+          type: string
+          description: The record the platform knows the component by.
+  - name: set-device-volume
+    label: Set Managed Volume
+    description: >-
+      Tell a management platform to set the output volume of one component it
+      manages, as a fraction of its range (0 to 1). A settleable command: it
+      opens an intended volume and settles when a later reading of that
+      component's volume agrees.
+    target_metric_type: volume
+    settle_window_seconds: 15
+    params_schema:
+      type: object
+      required: [record]
+      additionalProperties: false
+      properties:
+        record:
+          type: string
+          description: The record the platform knows the component by.

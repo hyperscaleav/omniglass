@@ -59,6 +59,21 @@ type Rooms interface {
 	Offline(system string) bool
 	// Listed is the components of the covered rooms a platform lists, in id order.
 	Listed() []ListedComponent
+	// Manage is the listed component with this id, as a platform that manages
+	// it can act on it (#3633). False for an id nobody lists, and for a
+	// component this simulator does not serve or that takes no such request.
+	Manage(id string) (Managed, bool)
+}
+
+// Managed is a listed component as the platform that manages it can ask things
+// of it: a UCC platform reads its volume, sets it and reboots it.
+type Managed interface {
+	// Volume is the output volume as a ratio from 0 to 1, false when it has none.
+	Volume() (float64, bool)
+	// SetVolume sets the output volume, a ratio from 0 to 1.
+	SetVolume(ratio float64) error
+	// Reboot restarts it, which clears a hang.
+	Reboot() error
 }
 
 // roomsProvider is a component that can say what its rooms hold.
@@ -81,6 +96,7 @@ func (noRooms) Place(string) (calendar.Room, bool)              { return calenda
 func (noRooms) MeetingNow(calendar.Room) (calendar.Entry, bool) { return calendar.Entry{}, false }
 func (noRooms) Offline(string) bool                             { return false }
 func (noRooms) Listed() []ListedComponent                       { return nil }
+func (noRooms) Manage(string) (Managed, bool)                   { return nil, false }
 func (noRooms) State(calendar.Room) calendar.RoomState {
 	return calendar.RoomState{Phase: calendar.PhaseIdle, Occupancy: calendar.PhaseIdle}
 }

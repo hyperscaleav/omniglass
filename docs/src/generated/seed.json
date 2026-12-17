@@ -2052,6 +2052,16 @@
    "name": "set-power",
    "label": "Set Power",
    "description": "Tell a component to turn on, turn off, or enter standby. A settleable command against the power state."
+  },
+  {
+   "name": "device-reboot",
+   "label": "Reboot Managed Component",
+   "description": "Tell a management platform to restart one component it manages, named by the record the platform knows it as. A fire-and-forget command: it opens no intended value, and its outpost's execution report settles it."
+  },
+  {
+   "name": "set-device-volume",
+   "label": "Set Managed Volume",
+   "description": "Tell a management platform to set the output volume of one component it manages, as a fraction of its range (0 to 1). A settleable command: it opens an intended volume and settles when a later reading of that component's volume agrees."
   }
  ],
  "notification_types": [
@@ -4740,6 +4750,7 @@
    "version": "1.0.0",
    "transport": "https",
    "polls": 4,
+   "commands": 1,
    "stars": [
     "call-state",
     "participant-count",
@@ -5014,7 +5025,8 @@
    "label": "UCC Rooms and Devices",
    "version": "1.0.0",
    "transport": "https",
-   "polls": 4,
+   "polls": 5,
+   "commands": 2,
    "stars": [
     "room-status",
     "call-state",

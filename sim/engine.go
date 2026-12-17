@@ -73,6 +73,9 @@ func NewEngineOver(cat *spec.Catalog) *Engine {
 	// A switch port's link follows its peer (#2875), derived after every
 	// source that darkens a peer.
 	e.arb.DeriveWants(LinkSource, e.linkWants)
+	// A component that has locked up is dark until it is rebooted (#3633),
+	// wanted afresh on every settle from the state its fault holds.
+	e.arb.DeriveWants(HangSource, e.hangWants)
 	return e
 }
 
@@ -229,6 +232,7 @@ func (e *Engine) buildComponent(snap ComponentSnapshot, peersByRoom map[roomKey]
 			return nil, fmt.Errorf("registering handlers on %q: %w", snap.Hostname, err)
 		}
 		dev.outlets = g.Handlers().Outlets
+		dev.managed, dev.hung = g.Handlers().Managed, g.Handlers().Hung
 	}
 
 	// A family's shared protocol surfaces (sim/surface) are built for this
@@ -618,6 +622,16 @@ func (e *Engine) hostAddrs() map[string]string {
 	return out
 }
 
+// byHostname is the component the engine serves by that hostname, nil for none.
+func (e *Engine) byHostname(hostname string) *Component {
+	for _, c := range e.Components() {
+		if c.Hostname == hostname {
+			return c
+		}
+	}
+	return nil
+}
+
 // Components returns the components currently loaded.
 func (e *Engine) Components() []*Component {
 	e.mu.Lock()
@@ -668,6 +682,7 @@ func (e *Engine) installSeams(dev *Component) {
 	dev.arbSrc = func() *Arbiter { return e.arb }
 	dev.productSrc = e.productIdentity
 	dev.addrSrc = e.hostAddrs
+	dev.peerSrc = e.byHostname
 	dev.memo = &e.rooms
 	dev.observe = e.obs.component(dev.ComponentID, dev.Hostname)
 	dev.Logger = func(l RequestLog) {

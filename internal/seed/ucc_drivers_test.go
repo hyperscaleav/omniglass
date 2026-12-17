@@ -201,8 +201,8 @@ func TestTheShippedRoomListDeclaresTokenPaging(t *testing.T) {
 // its paging rule names the platform's own cursor.
 func TestTheShippedDriverReadsThePlatformsDevices(t *testing.T) {
 	sp := shippedSpec(t, "ucc-rooms")
-	if len(sp.Polls) != 4 || sp.Polls[0].Name != "rooms" || sp.Polls[1].Name != "dashboard" || sp.Polls[2].Name != "peripherals" || sp.Polls[3].Name != "devices" {
-		t.Fatalf("ucc-rooms polls = %d, want its rooms, its dashboard, its peripherals and its devices", len(sp.Polls))
+	if len(sp.Polls) != 5 || sp.Polls[0].Name != "rooms" || sp.Polls[1].Name != "dashboard" || sp.Polls[2].Name != "peripherals" || sp.Polls[3].Name != "devices" || sp.Polls[4].Name != "volumes" {
+		t.Fatalf("ucc-rooms polls = %d, want its rooms, its dashboard, its peripherals, its devices and its volumes", len(sp.Polls))
 	}
 	poll := pollNamed(t, "ucc-rooms", "devices")
 	if pg := poll.Request.Paginate; pg == nil || pg.Style != driver.PageCursor || pg.CursorFrom != "next_page_token" || pg.CursorParam != "next_page_token" || pg.SizeParam != "page_size" {
@@ -233,6 +233,32 @@ func TestTheShippedDriverReadsThePlatformsDevices(t *testing.T) {
 	}
 	if read["software-version"]["zd-spare-bar"] != "2.6.1" {
 		t.Errorf("software-version = %v, want the app version the platform lists", read["software-version"])
+	}
+}
+
+// TestTheShippedDriverReadsThePlatformsVolumes pins ucc-rooms's volumes poll to
+// the platform's /api/devices/volumes (#3633): keyed by the platform's device id
+// like the devices poll, paged by the platform's own cursor, and a platform that
+// lists no component it can set a volume on answers an empty list, which is no
+// fault. The volume it lands is a ratio from a percent.
+func TestTheShippedDriverReadsThePlatformsVolumes(t *testing.T) {
+	poll := pollNamed(t, "ucc-rooms", "volumes")
+	if pg := poll.Request.Paginate; pg == nil || pg.CursorFrom != "next_page_token" || pg.SizeParam != "page_size" || poll.Records != "volumes" {
+		t.Fatalf("the volumes poll = %+v", poll)
+	}
+	if poll.Identity == nil || poll.Identity.Key != "ucc-device-id" {
+		t.Fatalf("the volumes poll identity = %+v, want ucc-device-id", poll.Identity)
+	}
+	fn := bake(poll.Name, poll.Records, poll.Identity, poll.Emits)
+	got, faults := fn.Interpret(driver.HTTPPayload(platformGet(t, "/api/devices/volumes"), &poll.Request), time.Now())
+	if len(faults) > 0 || len(got) != 0 {
+		t.Errorf("a platform with nothing to read a volume of: %d samples, faults %v", len(got), faults)
+	}
+	fn = bake(poll.Name, poll.Records, poll.Identity, poll.Emits)
+	body := []byte(`{"next_page_token": "", "page_size": 1, "volumes": [{"device_id": "dev-a", "volume": 65}]}`)
+	got, faults = fn.Interpret(driver.HTTPPayload(body, &poll.Request), time.Now())
+	if len(faults) > 0 || len(got) != 1 || got[0].Name != "volume" || got[0].Identity.Value != "dev-a" || got[0].Text != "0.65" {
+		t.Errorf("a record of 65 percent: %+v, faults %v", got, faults)
 	}
 }
 

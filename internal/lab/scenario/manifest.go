@@ -113,7 +113,7 @@ type Service struct {
 	Name    Ref `yaml:"name"`
 	Profile Ref `yaml:"profile"`
 	// Label is what the service's component reads as in a console (#2757),
-	// "Meeting Platform" rather than its component type's "Generic Service".
+	// "UCC Platform" rather than its component type's "Generic Service".
 	// Empty leaves the platform's own label.
 	Label string `yaml:"label"`
 	Line  int    `yaml:"-"`

@@ -147,3 +147,99 @@ func TestTheCallCycleKeepsNoScheduleOfItsOwn(t *testing.T) {
 		t.Fatalf("a dialed call did not hold: active %v dialed %v", f.Read(pathActive), f.Read(pathDialed))
 	}
 }
+
+// The codec has a fault that locks it up (#3633): it plants one path, and the
+// codec reads as hung until a reboot, whichever way the reboot comes.
+func TestAHungCodecIsHungUntilItIsRebooted(t *testing.T) {
+	s := Spec()
+	f := spectest.NewFake(s, "kestrel-relay-c1")
+	if s.Hung(f) {
+		t.Fatal("a healthy codec reads hung")
+	}
+	var fault spec.Fault
+	for _, x := range s.Faults {
+		if x.Name == "hangs" {
+			fault = x
+		}
+	}
+	if fault.Name == "" || len(fault.Pins) != 1 {
+		t.Fatalf("faults = %+v, want one named hangs holding one path", s.Faults)
+	}
+	_ = f.Write(fault.Pins[0].Path, fault.Pins[0].Value)
+	if !s.Hung(f) {
+		t.Fatal("the codec the fault holds does not read hung")
+	}
+	call(t, f, "POST /api/admin/reboot", nil)
+	if s.Hung(f) {
+		t.Fatal("the codec still reads hung after its own reboot")
+	}
+	// The fault is still planted: a reboot clears the hang, not the plant.
+	if f.Read(fault.Pins[0].Path) != fault.Pins[0].Value {
+		t.Fatalf("a reboot cleared the planted path: %v", f.Read(fault.Pins[0].Path))
+	}
+}
+
+// A hang the operator clears and plants again hangs again: the reboot's mark
+// is dropped once nothing holds the fault.
+func TestAPlantedHangAfterARebootHangsAgain(t *testing.T) {
+	s := Spec()
+	f := spectest.NewFake(s, "kestrel-relay-c1")
+	var latch spec.Tick
+	for _, tk := range s.Ticks {
+		if tk.Name == "hang_latch" {
+			latch = tk
+		}
+	}
+	if latch.Run == nil {
+		t.Fatal("the codec has no tick that drops the reboot's mark")
+	}
+	run := func() {
+		for _, ch := range latch.Run(f, spec.TickContext{Room: spectest.IdleRoom(), Now: f.Clock, Rand: behave.NewSource("relay")}) {
+			_ = f.Write(ch.Path, ch.Value)
+		}
+	}
+	pin := s.Faults[0].Pins[0]
+	_ = f.Write(pin.Path, pin.Value)
+	for _, ch := range s.Managed.Reboot(f) {
+		_ = f.Write(ch.Path, ch.Value)
+	}
+	run()
+	if s.Hung(f) {
+		t.Fatal("a rebooted codec whose fault is still planted reads hung")
+	}
+	_ = f.Write(pin.Path, f.Default(pin.Path)) // the operator clears the fault
+	run()
+	_ = f.Write(pin.Path, pin.Value) // and plants it again
+	if !s.Hung(f) {
+		t.Fatal("a hang planted again after the first was cleared does not hang")
+	}
+}
+
+// A platform that manages the codec reads its volume, sets it, and reboots it.
+func TestThePlatformCanReadSetAndRebootTheCodec(t *testing.T) {
+	m := Spec().Managed
+	if m == nil || m.Volume == nil || m.SetVolume == nil || m.Reboot == nil {
+		t.Fatalf("managed face = %+v", m)
+	}
+	f := spectest.NewFake(Spec(), "kestrel-relay-c1")
+	if v, ok := m.Volume(f); !ok || v < 0 || v > 1 {
+		t.Fatalf("volume = %v, %v", v, ok)
+	}
+	for _, ch := range m.SetVolume(f, 0.8) {
+		_ = f.Write(ch.Path, ch.Value)
+	}
+	if v, _ := m.Volume(f); v != 0.8 {
+		t.Fatalf("after setting 0.8 the volume reads %v", v)
+	}
+	call(t, f, "POST /api/call/dial", nil)
+	for _, ch := range m.Reboot(f) {
+		_ = f.Write(ch.Path, ch.Value)
+	}
+	if f.Read(pathActive) != false || f.Read(pathBootEpoch) != f.Clock.Unix() {
+		t.Fatalf("after a managed reboot: active %v anchor %v", f.Read(pathActive), f.Read(pathBootEpoch))
+	}
+	// The volume is kept across a reboot, as a codec keeps its settings.
+	if v, _ := m.Volume(f); v != 0.8 {
+		t.Fatalf("a reboot changed the volume to %v", v)
+	}
+}

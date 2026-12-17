@@ -197,7 +197,7 @@ func Run(ctx context.Context, cfg Config) error {
 	arb := engine.Arbiter()
 	arb.SetNet(impairs)
 	problems := newProblemExecutor(cfg.World, engine.Calendar(), arb, engine.Now, log)
-	warnedPower := false
+	warnedPower, warnedHang := false, false
 	settle := func() {
 		devs := engine.Components()
 		if problems != nil {
@@ -213,6 +213,11 @@ func Run(ctx context.Context, cfg Config) error {
 		if !impairs.netAdmin && !warnedPower && slices.Contains(arb.Sources(), sim.PowerSource) {
 			warnedPower = true
 			log.Warn("an outlet is off but what it feeds keeps answering: the simulator lacks NET_ADMIN or --impairments")
+		}
+		// A hung component is dark the same way (#3633).
+		if !impairs.netAdmin && !warnedHang && slices.Contains(arb.Sources(), sim.HangSource) {
+			warnedHang = true
+			log.Warn("a component has locked up but keeps answering: the simulator lacks NET_ADMIN or --impairments")
 		}
 		impairedCount.Store(int64(len(impairs.status().Impaired)))
 	}
@@ -277,7 +282,7 @@ func Run(ctx context.Context, cfg Config) error {
 		case <-problemT.C:
 			// The calendar's windows and the outlets' cuts (#2915) both move on
 			// the clock, not on the next pull.
-			if problems != nil || engine.Powered() {
+			if problems != nil || engine.Powered() || engine.CanHang() {
 				settle()
 			}
 		case <-flushT.C:

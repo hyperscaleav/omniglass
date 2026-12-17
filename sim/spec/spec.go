@@ -322,6 +322,23 @@ type Handlers struct {
 	Push     *PushFace
 	Outlets  OutletsFunc
 	Faults   []Fault
+	Managed  *ManagedFace
+	Hung     func(d Component) bool
+}
+
+// ManagedFace is what a platform that manages the component can do to it
+// (#3633): read its output volume, set it, and reboot it. It is the
+// component's own account of what each does to its state, so the platform's
+// simulator never needs to know the component's state paths. A nil function
+// is something the component cannot be asked.
+type ManagedFace struct {
+	// Volume is the output volume as a ratio from 0 to 1, false when the
+	// component has none.
+	Volume func(d Component) (ratio float64, ok bool)
+	// SetVolume is the state a volume change writes.
+	SetVolume func(d Component, ratio float64) []surface.Change
+	// Reboot is the state a reboot writes. It is what clears a hang too.
+	Reboot func(d Component) []surface.Change
 }
 
 // Outlet is one switched outlet of a power source as it reads now (#2915):
@@ -379,6 +396,13 @@ type Spec struct {
 	// Faults are the named ways the component fails inside itself (see
 	// Fault), which a scene or an operator plants by name (#3175).
 	Faults []Fault
+	// Managed is what a platform that manages the component can ask of it
+	// (#3633), nil for a component no platform manages.
+	Managed *ManagedFace
+	// Hung says the component has locked up and answers nothing on the
+	// network until it is rebooted (#3633), read from the state a fault holds.
+	// The engine keeps a hung component dark, as it does an unplugged one.
+	Hung func(d Component) bool
 }
 
 // validate refuses a family the engine could not serve faithfully.
