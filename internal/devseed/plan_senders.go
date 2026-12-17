@@ -16,8 +16,8 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/spec"
 )
 
-// A plan's webhook sender (#1747) is an outside actor that speaks for systems
-// as a component of its own: a meeting platform account whose rooms are the
+// A plan's webhook sender (#1747) is a service that speaks for systems, a
+// component of its own: a meeting platform account whose rooms are the
 // systems it covers (the whole fleet's, #2790). It seeds as that component,
 // one webhook endpoint of the driver its simulator profile names (server
 // hosted, so on no outpost), a signing secret minted for this seed alone, and
@@ -244,6 +244,9 @@ func seedPlanServices(ctx context.Context, gw storage.Gateway, actorID string, r
 			if p.Records != "" && p.Identity != nil {
 				keys = append(keys, p.Identity.Key)
 			}
+		}
+		if len(keys) == 0 && len(recordKeysOf(sp)) > 0 {
+			continue // it sends its records itself (seedPlanPushers); its polls are its health check
 		}
 		if len(keys) == 0 {
 			return 0, fmt.Errorf("devseed: service %s: driver %s has no poll reading records by an identity", c.Key, drivers[c.Product])

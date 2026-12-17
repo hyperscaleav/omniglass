@@ -111,6 +111,16 @@ func TestTestsDoNotBorrowTheSeedCatalog(t *testing.T) {
 		// live simulator on a clock offset into a meeting, so naming the
 		// shipped platform is what it tests (#2800).
 		"internal/lab/calendar_clock_offset_integration_test.go": true,
+		// The lab's services that push (#3633): the scenario declares them, the
+		// seed gives each its product, its record key and its relationships,
+		// and the server times each shipped driver's quiet, so naming the
+		// shipped products is what these test.
+		"internal/lab/scenario/scenario_test.go":               true,
+		"internal/lab/scheduling_calendar_integration_test.go": true,
+		"internal/devseed/plan_test.go":                        true,
+		"internal/storage/pushed_watch_test.go":                true,
+		"internal/api/simfleet_e2e_test.go":                    true,
+		"sim/simoutpost/pushers_integration_test.go":           true,
 	}
 
 	raw, err := seed.FactsJSON()

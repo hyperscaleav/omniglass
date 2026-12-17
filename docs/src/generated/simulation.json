@@ -73,12 +73,23 @@
       "name": "booking-service",
       "manufacturer": "Shinra Cloud",
       "deviceType": "cloud-service",
-      "summary": "Room-booking platform's integration: pushes each booked location's day, read off the lab calendar, through /telemetry:push",
+      "summary": "Booking platform that pushes one record per system it books, read off the lab calendar, through /telemetry:push",
       "interfaces": [],
       "models": [
         {
           "product": "booking-service",
-          "model": "Booking Service (integration)"
+          "model": "Booking Service",
+          "driver": "booking-service-push",
+          "componentType": "generic-service"
+        }
+      ],
+      "faults": [
+        {
+          "name": "stops-pushing",
+          "summary": "The service has gone quiet: it sends no bookings at all, so nothing arrives until it is fixed",
+          "holds": [
+            "status.push.state = stopped"
+          ]
         }
       ]
     },
@@ -1668,6 +1679,34 @@
           "holds": [
             "status.recorder.state = failed"
           ]
+        }
+      ]
+    },
+    {
+      "package": "supportdesk",
+      "name": "support-desk",
+      "manufacturer": "Shinra Cloud",
+      "deviceType": "cloud-service",
+      "summary": "Support desk that pushes a system's ticket state when it changes, and answers a health check",
+      "interfaces": [
+        {
+          "name": "http-api",
+          "protocol": "http",
+          "port": 443,
+          "tls": true,
+          "auth": "header"
+        },
+        {
+          "name": "icmp",
+          "protocol": "icmp"
+        }
+      ],
+      "models": [
+        {
+          "product": "support-desk",
+          "model": "Support Desk",
+          "driver": "support-desk-api",
+          "componentType": "generic-service"
         }
       ]
     },

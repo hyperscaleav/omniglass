@@ -284,13 +284,32 @@ type Surface struct {
 // surface's typed accessors read and write through d).
 type SurfaceFunc func(d Component) Surface
 
-// PushFace is the face of a component that is an outside actor, not a component on the
-// network: it holds a bearer token, reads the systems its grant names and pushes
-// each one's batch on a cadence (#1743). Body is that batch for one system, JSON,
-// read from the component and its clock.
+// PushFace is the face of a service that sends its data itself (#1743,
+// #3633): it holds a bearer token for a user who may push as its component and
+// nothing else, and pushes what it knows as records, one per system it speaks
+// for. Which system a record lands on is Omniglass's to say, by the service's
+// observation relationships; the record only names itself, by its key.
 type PushFace struct {
+	// Every is the time between pushes, or, OnChange, between looks for a
+	// changed record.
 	Every time.Duration
-	Body  func(d Component, owner string) ([]byte, error)
+	// OnChange pushes only the records that differ from what was last
+	// accepted, and nothing at all when none does.
+	OnChange bool
+	// Key is the record key's type, which each record names itself by.
+	Key string
+	// Record is what the service knows about one system now, read from the
+	// component and its clock.
+	Record func(d Component, system string) (Record, error)
+	// Holds, when set, says the service has stopped pushing, read from the
+	// state a fault holds.
+	Holds func(d Component) bool
+}
+
+// Record is one record's values: numbers by metric key, texts by property key.
+type Record struct {
+	Metrics    map[string]float64
+	Properties map[string]string
 }
 
 // Handlers is what a family's protocol servers call.
@@ -394,8 +413,8 @@ func (s Spec) validate() error {
 	if err := validateFaults(s.Name, s.State, s.Faults); err != nil {
 		return err
 	}
-	if s.Push != nil && (s.Push.Body == nil || s.Push.Every < time.Second) {
-		return fmt.Errorf("family %q has a push face with no body or a cadence under a second", s.Name)
+	if s.Push != nil && (s.Push.Record == nil || s.Push.Key == "" || s.Push.Every < time.Second) {
+		return fmt.Errorf("family %q has a push face with no record, no record key or a cadence under a second", s.Name)
 	}
 	routes := map[string]bool{}
 	for _, r := range s.HTTP {

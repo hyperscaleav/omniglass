@@ -8,9 +8,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/hyperscaleav/omniglass/internal/labcatalog"
-	"github.com/hyperscaleav/omniglass/internal/seed"
 )
 
 // shippedDriverCost is the committed driver cost sweep (#1871), written by
@@ -293,7 +290,7 @@ func kindlessDrivers(f DriverCostFacts) []string {
 }
 
 // DriverCostFactsJSON is docs/src/generated/drivercost.json: the shipped
-// plan joined with the committed sweep. A driver with no transport is an
+// plan joined with the committed sweep. A driver whose kind is unknown is an
 // error, not a blank row in the kind table.
 func DriverCostFactsJSON() ([]byte, error) {
 	t, err := ReadDriverCostTable(shippedDriverCost)
@@ -301,11 +298,7 @@ func DriverCostFactsJSON() ([]byte, error) {
 		return nil, err
 	}
 	targets, skips := ShippedDriverSweep()
-	transports := seed.ShippedDriverTransports()
-	for d, tr := range labcatalog.DriverTransports() {
-		transports[d] = tr
-	}
-	f := driverCostFacts(targets, skips, transports, t)
+	f := driverCostFacts(targets, skips, FleetDriverTransports(), t)
 	if k := kindlessDrivers(f); len(k) > 0 {
 		return nil, fmt.Errorf("drivers with no transport to roll up by: %s", strings.Join(k, ", "))
 	}

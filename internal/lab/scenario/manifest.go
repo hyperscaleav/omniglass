@@ -42,10 +42,10 @@ type Manifest struct {
 	Sites      SiteBounds  `yaml:"sites"`
 	Standards  []Standard  `yaml:"standards"`
 	Archetypes []Archetype `yaml:"archetypes"`
-	// Pushers are the outside actors each site has (#1743), declared like
-	// its devices: an emulator profile with a push face (a token pusher) or
-	// a webhook face (a signed-webhook sender, #1747), how many a site, and
-	// how many of the site's systems each is scoped to.
+	// Pushers are the services each site has that send their data themselves
+	// (#1743, #3633): a simulator profile with a push face (it pushes with a
+	// token) or a webhook face (it posts signed webhooks, #1747), how many a
+	// site, and how many of the site's systems each speaks for.
 	Pushers []Pusher `yaml:"pushers"`
 	// Services are the polled cloud services the scenario has (#2765): one
 	// account for the whole fleet, not a box in each room or a service a
@@ -78,26 +78,29 @@ func (m *Manifest) ZoneOf(archetype string) string {
 	return m.TimeZone.Name
 }
 
-// Pusher is one outside actor a scenario places at every site, PerSite of
-// them a site, each scoped to Systems of the site's systems, or to every one
-// when Systems is omitted. Its profile's face says what kind it is: a push
-// face (a booking service, say) makes a token pusher, whose user the
-// lab seeds and whose token it mints per run, granted telemetry:push on its
-// systems; a webhook face (the meeting platform's account, #1747) makes a
-// signed-webhook sender, a component the lab seeds with a webhook endpoint
-// and a signing secret minted per run, its rooms bound to its systems.
+// Pusher is one service a scenario places at every site, PerSite of them a
+// site, each speaking for Systems of the site's systems, or for every one when
+// Systems is omitted. Each is a component the lab seeds. Its profile's face
+// says how its data arrives: a push face (a booking service, say) sends it
+// itself, as a user the lab seeds, granted telemetry:push on that one
+// component, with a token minted per run; a webhook face (the meeting
+// platform's account, #1747) posts signed webhooks to an endpoint the lab
+// seeds, with a signing secret minted per run. An observation relationship, or
+// an identity binding, ties each of its records to its system.
 type Pusher struct {
 	Name    Ref  `yaml:"name"`
 	Profile Ref  `yaml:"profile"`
 	PerSite int  `yaml:"per_site"`
 	Systems *int `yaml:"systems"`
-	Line    int  `yaml:"-"`
+	// Label is what its component reads as in a console, as a service's is.
+	Label string `yaml:"label"`
+	Line  int    `yaml:"-"`
 }
 
 // UnmarshalYAML decodes a pusher and keeps its line.
 func (p *Pusher) UnmarshalYAML(n *yaml.Node) error {
 	type plain Pusher
-	if err := decodeKnown(n, (*plain)(p), "name", "profile", "per_site", "systems"); err != nil {
+	if err := decodeKnown(n, (*plain)(p), "name", "profile", "per_site", "systems", "label"); err != nil {
 		return err
 	}
 	p.Line = n.Line

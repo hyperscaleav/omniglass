@@ -183,16 +183,16 @@ func TestPlanOutpostTokenFlow(t *testing.T) {
 // The token is in no other service's env and not in a config hash.
 func TestPlanPusherTokenFlow(t *testing.T) {
 	o := testOptions()
-	o.Pushers = []Pusher{{Name: "sim-booking-service", Profile: "booking-service", Outpost: OutpostName,
+	o.Pushers = []Pusher{{Name: "sim-bookings", Profile: "bookings", Outpost: OutpostName,
 		Token: "bk_0a0b0c0d_secret", TokenHash: "pushhash", TokenPrefix: "0a0b0c0d"}}
 	s, err := Plan(o)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := simoutpost.PushersEnv + "=sim-booking-service=booking-service:bk_0a0b0c0d_secret"; !slices.Contains(s.Outpost.Env, want) {
+	if want := simoutpost.PushersEnv + "=sim-bookings=bookings:bk_0a0b0c0d_secret"; !slices.Contains(s.Outpost.Env, want) {
 		t.Fatalf("outpost env %v, want %s", s.Outpost.Env, want)
 	}
-	if want := PusherTokensEnv + "=sim-booking-service=pushhash:0a0b0c0d"; !slices.Contains(s.Seed.Env, want) {
+	if want := PusherTokensEnv + "=sim-bookings=pushhash:0a0b0c0d"; !slices.Contains(s.Seed.Env, want) {
 		t.Fatalf("seed env %v, want %s", s.Seed.Env, want)
 	}
 	for _, svc := range []Service{s.DB, s.Seed, s.Server} {
@@ -213,17 +213,17 @@ func TestPlanPusherTokenFlow(t *testing.T) {
 func TestPlanScaleLabGivesEachSiteOutpostItsOwnPushers(t *testing.T) {
 	o := scaleOptions()
 	o.Pushers = []Pusher{
-		{Name: "hq-booking-1", Profile: "booking-service", Outpost: "edge-hq", Token: "bk_1_hq", TokenHash: "hhq", TokenPrefix: "p1"},
-		{Name: "branch-01-booking-1", Profile: "booking-service", Outpost: "edge-branch-01", Token: "bk_2_br", TokenHash: "hbr", TokenPrefix: "p2"},
+		{Name: "hq-booking-1", Profile: "bookings", Outpost: "edge-hq", Token: "bk_1_hq", TokenHash: "hhq", TokenPrefix: "p1"},
+		{Name: "branch-01-booking-1", Profile: "bookings", Outpost: "edge-branch-01", Token: "bk_2_br", TokenHash: "hbr", TokenPrefix: "p2"},
 	}
 	s, err := Plan(o)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]string{
-		"edge-hq":          simoutpost.PushersEnv + "=hq-booking-1=booking-service:bk_1_hq",
+		"edge-hq":          simoutpost.PushersEnv + "=hq-booking-1=bookings:bk_1_hq",
 		"edge-regional-01": "",
-		"edge-branch-01":   simoutpost.PushersEnv + "=branch-01-booking-1=booking-service:bk_2_br",
+		"edge-branch-01":   simoutpost.PushersEnv + "=branch-01-booking-1=bookings:bk_2_br",
 	}
 	for _, n := range s.Outposts {
 		var got string
@@ -250,7 +250,7 @@ func TestPlanScaleLabGivesEachSiteOutpostItsOwnPushers(t *testing.T) {
 // plan refuses it rather than seed a user nothing holds.
 func TestPlanRefusesAPusherOnNoOutpost(t *testing.T) {
 	o := scaleOptions()
-	o.Pushers = []Pusher{{Name: "x-booking-1", Profile: "booking-service", Outpost: "edge-nowhere", Token: "t", TokenHash: "h", TokenPrefix: "p"}}
+	o.Pushers = []Pusher{{Name: "x-booking-1", Profile: "bookings", Outpost: "edge-nowhere", Token: "t", TokenHash: "h", TokenPrefix: "p"}}
 	if _, err := Plan(o); err == nil || !strings.Contains(err.Error(), "edge-nowhere") {
 		t.Fatalf("plan with a pusher on no outpost: %v, want refused naming the outpost", err)
 	}

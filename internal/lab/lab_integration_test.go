@@ -86,7 +86,7 @@ func corporateLabConfig(t *testing.T, systems int) Config {
 		token := "lab-it-" + name
 		cfg.SiteOutposts = append(cfg.SiteOutposts, SiteOutpost{Name: name, Token: token, TokenHash: tokenHash(token), Components: site.Simulated()})
 		for _, p := range site.Pushers {
-			if p.IsComponent() {
+			if !p.Pushes {
 				continue
 			}
 			tok := "lab-it-push-" + p.Name

@@ -177,7 +177,7 @@ func learnerOptions() (Options, error) {
 		outpost := scenario.SiteOutpost(site.Name)
 		o.SiteOutposts = append(o.SiteOutposts, SiteOutpost{Name: outpost, Token: minted, TokenHash: minted, Components: site.Simulated()})
 		for _, ps := range site.Pushers {
-			if ps.IsComponent() {
+			if !ps.Pushes {
 				continue
 			}
 			o.Pushers = append(o.Pushers, Pusher{Name: ps.Name, Profile: ps.Profile, Outpost: outpost, Token: minted, TokenHash: minted, TokenPrefix: minted})

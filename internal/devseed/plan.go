@@ -71,8 +71,9 @@ type PlanPhase struct {
 // PlanResult is what a SeedPlan wrote and where the time went.
 type PlanResult struct {
 	Locations, Systems, Components, Slots, Endpoints int
-	// Pushers is the outside actors seeded (#1743): one service user
-	// each, granted the pusher role on its systems, holding no token.
+	// Pushers is the services seeded that push their own data (#1743,
+	// #3633): one component each, with a user granted the pusher role on that
+	// component alone, holding no token.
 	Pushers int
 	// Senders is the webhook senders seeded (#1747): one component each,
 	// counted in Components, with one webhook endpoint (not counted in
@@ -207,6 +208,8 @@ type planRows struct {
 	Systems    []systemRow
 	Components []componentRow
 	Senders    []senderRow
+	// Pushers are the services that send their own data (#3633).
+	Pushers []pusherRow
 	// Services are the polled services (#2765): components with no slot and no webhook.
 	Services []serviceRow
 	// Dependencies are the power dependencies the plan's feeds declare
@@ -231,6 +234,9 @@ func (r planRows) pusherComponents() int {
 	for _, s := range r.Services {
 		seen[s.Comp] = true
 	}
+	for _, s := range r.Pushers {
+		seen[s.Comp] = true
+	}
 	return len(seen)
 }
 
@@ -245,9 +251,14 @@ func (r planRows) members() int {
 	return n
 }
 
-// rowsOf flattens a plan. Pure. Every place takes the label the site calls it
+// rowsOf flattens a plan with every service it declares. Pure.
+func rowsOf(p *scenario.Plan) planRows { return planRowsOf(p, true) }
+
+// planRowsOf flattens a plan. Pure. sending false leaves out the services that
+// only push: with no outpost no simulator runs, so nothing would ever push for
+// them and each would raise its not-heard alarm for a fault nobody planted. Every place takes the label the site calls it
 // by, generated from the plan (#2934); its name stays the address.
-func rowsOf(p *scenario.Plan) planRows {
+func planRowsOf(p *scenario.Plan, sending bool) planRows {
 	var r planRows
 	seen := map[string]bool{}
 	add := func(l locationRow) {
@@ -308,13 +319,16 @@ func rowsOf(p *scenario.Plan) planRows {
 			}
 		}
 		for _, ps := range site.Pushers {
-			if !ps.IsComponent() {
+			if !ps.HasAddress() && !sending {
 				continue
 			}
 			r.Components = append(r.Components, componentRow{Key: ps.Name, Name: ps.Name, Label: ps.Label, Product: ps.Profile, Site: site.Name, Room: site.Name})
 			comp := len(r.Components) - 1
 			if ps.Webhook {
 				r.Senders = append(r.Senders, senderRow{Comp: comp, Systems: ps.Systems, Service: ps.Service})
+			}
+			if ps.Pushes {
+				r.Pushers = append(r.Pushers, pusherRow{Comp: comp, Systems: ps.Systems})
 			}
 			if ps.Service {
 				r.Services = append(r.Services, serviceRow{Comp: comp, Systems: ps.Systems})
@@ -352,7 +366,7 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 		return res, fmt.Errorf("devseed: create the standards from their templates: %w", err)
 	}
 	run.done("standards")
-	rows := rowsOf(p)
+	rows := planRowsOf(p, opts.Endpoints)
 	senders, err := shippedSenders(rows)
 	if err != nil {
 		return res, err
@@ -375,7 +389,7 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 	}
 	run.done("lifecycle")
 	res.Locations, res.Systems, res.Components, res.Slots = len(rows.Locations), len(rows.Systems), len(rows.Components), len(rows.Components)-rows.pusherComponents()-rows.members()
-	n, err := seedPlanPushers(ctx, gw, actorID, p, sysIDs)
+	n, err := seedPlanPushers(ctx, gw, actorID, rows, compIDs, sysIDs)
 	if err != nil {
 		return res, err
 	}
@@ -472,32 +486,6 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 	}
 	run.done("scene endpoints and telemetry")
 	return res, nil
-}
-
-// seedPlanPushers seeds each pusher the plan declares as its own service
-// user, granted the pusher role on exactly its systems (GrantPusher,
-// the shape the dev fleet's pusher takes). Its token is the lab's to mint
-// per run, so none is set here.
-func seedPlanPushers(ctx context.Context, gw storage.Gateway, actorID string, p *scenario.Plan, sysIDs map[string]string) (int, error) {
-	n := 0
-	for _, site := range p.Sites {
-		for _, ps := range site.Pushers {
-			if ps.IsComponent() {
-				continue // a sender speaks as its component (seedPlanSenders); a service is polled
-			}
-			for _, sys := range ps.Systems {
-				id, ok := sysIDs[sys]
-				if !ok {
-					return n, fmt.Errorf("devseed: pusher %s is scoped to system %q, which the plan does not seed", ps.Name, sys)
-				}
-				if err := GrantPusher(ctx, gw, actorID, ps.Name, id); err != nil {
-					return n, err
-				}
-			}
-			n++
-		}
-	}
-	return n, nil
 }
 
 // seedLifecycle dates the plan's fleet (#3052, ADR-3052). Each product's

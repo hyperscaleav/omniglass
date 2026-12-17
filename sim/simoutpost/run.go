@@ -46,11 +46,10 @@ type Config struct {
 	Impairments bool
 	// Applier realizes impairments; nil is the kernel's (impair.Netlink).
 	Applier applier
-	// Pushers are the outside actors the lab's scenario declared on this
-	// outpost (#1743): each runs as an emulator component of its profile with a
-	// push face, holding the token minted for its user, and pushes the
-	// systems its grant names through POST /telemetry:push. None pushes
-	// nothing.
+	// Pushers are the services on this outpost that send their data themselves
+	// (#1743, #3633): each holds the token minted for its user and pushes as its
+	// own component, through POST /telemetry:push, a record per system the world
+	// says it speaks for. None pushes nothing.
 	Pushers []Pusher
 	// World is the world this simulator simulates (#2773): the rooms and
 	// components the scenario planned, loaded from the world file the lab wrote.
@@ -181,12 +180,12 @@ func Run(ctx context.Context, cfg Config) error {
 
 	profileFor := profileIDFor(cat)
 	subs := newSubscriber(cfg.ServerURL, cat)
+	push, err := startPushers(cat, cfg.ServerURL, cfg.Pushers, cfg.World, sim.Clock{Offset: cfg.ClockOffset})
+	if err != nil {
+		return err
+	}
+	defer push.stop()
 	if len(cfg.Pushers) > 0 {
-		pushers, err := startPushers(cat, cfg.ServerURL, cfg.Pushers, cfg.World, sim.Clock{Offset: cfg.ClockOffset})
-		if err != nil {
-			return err
-		}
-		defer pushers.StopAll()
 		log.Info("pushers started", "pushers", len(cfg.Pushers))
 	}
 	// The scripted problems on the lab calendar (#2769) are applied by one
@@ -204,7 +203,8 @@ func Run(ctx context.Context, cfg Config) error {
 		if problems != nil {
 			problems.reconcile(devs, impairs.netAdmin)
 		}
-		_, errs := arb.Settle(devs)
+		net, errs := arb.Settle(devs)
+		cutPushes(devs, net)
 		for _, err := range errs {
 			log.Warn("an impairment did not apply", "error", err)
 		}
@@ -227,11 +227,12 @@ func Run(ctx context.Context, cfg Config) error {
 		lastRefused = msg
 	}
 	pull := func() {
-		components, err := pullList(nc, cfg.Name, caps)
+		list, err := pullList(nc, cfg.Name, caps, push.names())
 		if err != nil {
-			log.Warn("device list pull failed", "error", err)
+			log.Warn("component list pull failed", "error", err)
 			return
 		}
+		components := list.Components
 		snaps, skips := plan(components, profileFor, cfg.World)
 		for _, s := range skips {
 			log.Debug("not simulating", "component", s.Name, "reason", s.Reason)
@@ -242,10 +243,16 @@ func Run(ctx context.Context, cfg Config) error {
 				stored[d.ComponentID] = impairmentOf(*d.Impairment)
 			}
 		}
-		if err := serveFleet(engine, arb, snaps, stored, faultLog); err != nil {
-			log.Warn("some devices did not start", "error", err)
+		broken := map[string]impair.Impairment{}
+		for name, imp := range list.Pushers {
+			broken[name] = impairmentOf(imp)
+		}
+		pushFaults := push.impair(broken)
+		if err := serveFleet(engine, arb, snaps, stored, func(errs []error) { faultLog(append(errs, pushFaults...)) }); err != nil {
+			log.Warn("some components did not start", "error", err)
 		}
 		settle()
+		push.credential(engine.Components())
 		if st := impairs.status(); st.Error != "" {
 			log.Warn("impairments did not apply", "error", st.Error)
 		}
@@ -279,20 +286,17 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 }
 
-func pullList(nc *nats.Conn, name string, caps collection.SimCapabilities) ([]collection.SimComponent, error) {
-	req, err := json.Marshal(collection.SimlistRequest{Capabilities: caps})
+func pullList(nc *nats.Conn, name string, caps collection.SimCapabilities, pushers []string) (collection.SimlistReply, error) {
+	var reply collection.SimlistReply
+	req, err := json.Marshal(collection.SimlistRequest{Capabilities: caps, Pushers: pushers})
 	if err != nil {
-		return nil, err
+		return reply, err
 	}
 	msg, err := nc.Request(collection.SimlistSubject(name), req, 5*time.Second)
 	if err != nil {
-		return nil, err
+		return reply, err
 	}
-	var reply collection.SimlistReply
-	if err := json.Unmarshal(msg.Data, &reply); err != nil {
-		return nil, err
-	}
-	return reply.Components, nil
+	return reply, json.Unmarshal(msg.Data, &reply)
 }
 
 // flush publishes the hits seen since the last flush with the components being

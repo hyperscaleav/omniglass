@@ -117,7 +117,7 @@ func TestPlanNeverHandsOutAnAddressInUse(t *testing.T) {
 // The simulated block is finite; a plan past it says so rather than
 // wrapping into addresses outside the block.
 func TestPlanRefusesPastTheBlock(t *testing.T) {
-	var prof []wire.Interface
+	prof := []wire.Interface{{Protocol: "http", Port: 80}}
 	used := map[string]bool{}
 	for i := 0; i < AddressCap; i++ {
 		used[Address(i)] = true
@@ -126,6 +126,16 @@ func TestPlanRefusesPastTheBlock(t *testing.T) {
 		ProfileFor: func(string) (spec.Definition, bool) { return defOf(t, prof...), true }, DriverOf: func(string) string { return "" }})
 	if err == nil {
 		t.Fatal("a full block planned an address")
+	}
+}
+
+// A product whose simulator answers on nothing (a service that only pushes,
+// #3633) takes no address: there is nothing to reach there.
+func TestPlanGivesAServiceThatOnlyPushesNoAddress(t *testing.T) {
+	got, err := Plan([]Component{{ID: "booking", Product: "x"}}, nil, Catalog{
+		ProfileFor: func(string) (spec.Definition, bool) { return defOf(t), true }, DriverOf: func(string) string { return "" }})
+	if err != nil || len(got) != 0 {
+		t.Errorf("plan = %+v, %v; want nothing planned", got, err)
 	}
 }
 

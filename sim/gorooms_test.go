@@ -41,9 +41,9 @@ func roomsSpec(target string) spec.Spec {
 			d.Publish(spec.Event{Name: "went", Data: `{"ok":true}`})
 			return spec.JSON(map[string]bool{"ok": true})
 		}}},
-		Push: &spec.PushFace{Every: 30 * time.Second, Body: func(d spec.Component, owner string) ([]byte, error) {
-			room, _ := spec.RoomsOf(d).Place(owner)
-			return json.Marshal(map[string]any{"owner": owner, "today": spec.RoomsOf(d).Bookings(room).Today})
+		Push: &spec.PushFace{Every: 30 * time.Second, Key: "wt-room-id", Record: func(d spec.Component, system string) (spec.Record, error) {
+			room, _ := spec.RoomsOf(d).Place(system)
+			return spec.Record{Metrics: map[string]float64{"today": float64(spec.RoomsOf(d).Bookings(room).Today)}}, nil
 		}},
 	}
 }
@@ -174,22 +174,27 @@ func TestAFamilyWithNoTargetSendsNothing(t *testing.T) {
 	time.Sleep(50 * time.Millisecond) // a post that was sent would be here by now
 }
 
-// A family's push is the body its Go func renders, for each system, valid JSON.
-func TestAFamilyPushesTheBodyItRenders(t *testing.T) {
+// A family's push is the record its Go func reads for each system, named by the key
+// the family declares.
+func TestAFamilyPushesTheRecordItReads(t *testing.T) {
 	w, cal := parityWorld("svc-1", roomsFamily, parityCovers())
 	d, _ := roomsComponent(t, "", w, cal, parityRoom)
 	if d.PushEvery() != 30*time.Second {
 		t.Fatalf("push every %v, want 30s", d.PushEvery())
 	}
-	b, err := d.RenderPush("sys-a")
+	b, err := d.RenderRecord("sys-a")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var got struct {
-		Owner string
-		Today int
+		RecordKey struct{ Key, Value string } `json:"record_key"`
+		Metrics   []struct {
+			Name  string
+			Value float64
+		}
 	}
-	if err := json.Unmarshal(b, &got); err != nil || got.Owner != "sys-a" || got.Today == 0 {
-		t.Errorf("push = %s (%v), want sys-a's meetings today", b, err)
+	if err := json.Unmarshal(b, &got); err != nil || got.RecordKey.Key != "wt-room-id" || got.RecordKey.Value != "sys-a" ||
+		len(got.Metrics) != 1 || got.Metrics[0].Name != "today" || got.Metrics[0].Value == 0 {
+		t.Errorf("record = %s (%v), want sys-a's meetings today", b, err)
 	}
 }

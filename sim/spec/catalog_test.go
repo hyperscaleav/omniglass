@@ -159,13 +159,14 @@ func TestAFamilyOfOneIsNamedForItsProduct(t *testing.T) {
 	}
 }
 
-// A push face a family declares must have a body and a cadence a sender of record
-// would keep.
-func TestAFamilyPushFaceNeedsABodyAndACadence(t *testing.T) {
-	body := func(spec.Component, string) ([]byte, error) { return []byte("{}"), nil }
+// A push face a family declares must have a record, the key it goes by and a cadence
+// a sender of record would keep.
+func TestAFamilyPushFaceNeedsARecordAKeyAndACadence(t *testing.T) {
+	record := func(spec.Component, string) (spec.Record, error) { return spec.Record{}, nil }
 	base := spec.Spec{Name: "pusher", Models: []spec.Model{{Product: "pusher-1"}}}
 	for name, face := range map[string]*spec.PushFace{
-		"no body": {Every: 30 * time.Second}, "too fast": {Every: time.Millisecond, Body: body},
+		"no record": {Every: 30 * time.Second, Key: "k"}, "no key": {Every: 30 * time.Second, Record: record},
+		"too fast": {Every: time.Millisecond, Key: "k", Record: record},
 	} {
 		s := base
 		s.Push = face
@@ -174,7 +175,7 @@ func TestAFamilyPushFaceNeedsABodyAndACadence(t *testing.T) {
 		}
 	}
 	s := base
-	s.Push = &spec.PushFace{Every: 30 * time.Second, Body: body}
+	s.Push = &spec.PushFace{Every: 30 * time.Second, Key: "k", Record: record}
 	f, err := spec.NewFamily(s)
 	if err != nil {
 		t.Fatal(err)

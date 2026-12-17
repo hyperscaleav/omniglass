@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -55,14 +56,10 @@ func TestSeedPlanLandsThePlannedRows(t *testing.T) {
 	if wantSystems != 20 || wantComponents != p.Totals.Components {
 		t.Fatalf("plan has %d systems and %d slot fills, want 20 and %d components", wantSystems, wantComponents, p.Totals.Components)
 	}
-	// Each platform (#1747) and each polled service (#2765, #2790) is a
-	// component of its own, staffing no slot.
+	// Each service (#1747, #2765, #3633) is a component of its own, staffing
+	// no slot.
 	for _, site := range p.Sites {
-		for _, ps := range site.Pushers {
-			if ps.IsComponent() {
-				wantComponents++
-			}
-		}
+		wantComponents += len(site.Pushers)
 	}
 	if res.Systems != wantSystems || res.Components != wantComponents || res.Slots != wantSlots {
 		t.Fatalf("result = %d systems, %d components, %d slots; want %d, %d, %d", res.Systems, res.Components, res.Slots, wantSystems, wantComponents, wantSlots)
@@ -416,63 +413,111 @@ func TestSeedPlanPlacesEachSitesEndpointsOnItsOutpost(t *testing.T) {
 	})
 }
 
-// SeedPlan seeds each pusher the plan declares (#1743) as its own service
-// user holding the pusher role (telemetry:push alone) on exactly the
-// systems the plan scoped it to, and no token: the lab mints one per run.
-func TestSeedPlanGrantsEachPlannedPusherItsSystems(t *testing.T) {
+// SeedPlan seeds each service the plan says sends its own data (#3633) as its
+// own user holding the pusher role (telemetry:push alone) on exactly that one
+// component, and no token: the lab mints one per run. Which systems it speaks
+// for is its observation relationships' to say: one for each system the plan
+// gives it, on the record key its driver declares, marked as made by the seed
+// and so never audited.
+func TestSeedPlanGivesEachPusherItsComponentAndItsRelationships(t *testing.T) {
 	t.Parallel()
 	ctx, gw, conn := openSeededGateway(t)
 	p := corporatePlan(t, 20)
+	keyOf := map[string]string{"booking-service": "booking-room-id", "support-desk": "support-space-id"}
 	want := map[string][]string{}
 	for _, site := range p.Sites {
 		for _, ps := range site.Pushers {
-			if ps.IsComponent() {
-				continue // a platform or a service speaks as its component, holding no grant (#1747)
+			if !ps.Pushes {
+				continue // a platform posts webhooks and a service is polled: neither holds a grant
 			}
-			want[ps.Name] = append([]string(nil), ps.Systems...)
+			for _, sys := range ps.Systems {
+				want[ps.Name] = append(want[ps.Name], keyOf[ps.Profile]+"="+sys+" on "+sys)
+			}
 			sort.Strings(want[ps.Name])
 		}
 	}
-	if len(want) == 0 {
-		t.Fatal("the corporate plan declares no pushers")
+	if len(want) < 2 {
+		t.Fatalf("the corporate plan declares %d services that push, want the booking services and the support desk", len(want))
 	}
-	res, err := devseed.SeedPlan(ctx, gw, "", p, devseed.PlanOptions{})
+	planOutposts(t, ctx, gw, "only")
+	res, err := devseed.SeedPlan(ctx, gw, "", p, devseed.PlanOptions{Endpoints: true, Outpost: "only"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if res.Pushers != len(want) {
 		t.Errorf("result = %d pushers, want %d", res.Pushers, len(want))
 	}
+	granted := map[string]int{}
 	rows, err := conn.Query(ctx, `
-		select s.name, r.name, r.permissions::text, g.scope_kind, g.scope_op, y.name
+		select s.name, r.name, r.permissions::text, g.scope_kind, g.scope_op, c.name
 		from machine s join user_grant g on g.user_id = s.user_id
 		join role r on r.id = g.role_id
-		left join system y on y.id::text = g.scope_id::text`)
+		left join component c on c.id::text = g.scope_id::text`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer rows.Close()
-	got := map[string][]string{}
 	for rows.Next() {
 		var svc, role, perms, kind, op string
-		var sys *string
-		if err := rows.Scan(&svc, &role, &perms, &kind, &op, &sys); err != nil {
+		var comp *string
+		if err := rows.Scan(&svc, &role, &perms, &kind, &op, &comp); err != nil {
 			t.Fatal(err)
 		}
-		if role != devseed.PusherRole || perms != "{telemetry:push}" || kind != "system" || op != "self" || sys == nil {
-			t.Errorf("pusher %s holds %s %s on %s %s, want the pusher role on a system", svc, role, perms, kind, op)
+		if role != devseed.PusherRole || perms != "{telemetry:push}" || kind != "component" || op != "self" || comp == nil || *comp != svc {
+			t.Errorf("pusher %s holds %s %s on %s %s, want the pusher role on its own component alone", svc, role, perms, kind, op)
 			continue
 		}
-		got[svc] = append(got[svc], *sys)
+		granted[svc]++
 	}
 	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	for name := range want {
+		if granted[name] != 1 {
+			t.Errorf("pusher %s holds %d grants, want one", name, granted[name])
+		}
+	}
+	if len(granted) != len(want) {
+		t.Errorf("%d pushers hold a grant, want %d", len(granted), len(want))
+	}
+
+	got := map[string][]string{}
+	var made []string
+	rels, err := conn.Query(ctx, `
+		select o.id::text, c.name, pt.name || '=' || o.value || ' on ' || y.name, o.by
+		from observation_relationship o join component c on c.id = o.upstream_component_id
+		join property_type pt on pt.id = o.key_id join system y on y.id = o.downstream_system_id
+		where c.name = any($1) and o.ended_at is null`, slices.Collect(maps.Keys(want)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rels.Close()
+	for rels.Next() {
+		var id, comp, what, by string
+		if err := rels.Scan(&id, &comp, &what, &by); err != nil {
+			t.Fatal(err)
+		}
+		if by != "seed" {
+			t.Errorf("%s: %s was made by %q, want the seed", comp, what, by)
+		}
+		made = append(made, id)
+		got[comp] = append(got[comp], what)
+	}
+	if err := rels.Err(); err != nil {
 		t.Fatal(err)
 	}
 	for name := range got {
 		sort.Strings(got[name])
 	}
-	if fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Errorf("pusher grants = %v, want %v", got, want)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("observation relationships = %v, want %v", got, want)
+	}
+	var audited int
+	if err := conn.QueryRow(ctx, `select count(*) from audit_log where resource_id = any($1)`, made).Scan(&audited); err != nil {
+		t.Fatal(err)
+	}
+	if audited != 0 {
+		t.Errorf("the seeded relationships wrote %d audit rows, want none", audited)
 	}
 	var tokens int
 	if err := conn.QueryRow(ctx, `select count(*) from credential c join machine s on s.user_id = c.user_id`).Scan(&tokens); err != nil {
@@ -480,6 +525,24 @@ func TestSeedPlanGrantsEachPlannedPusherItsSystems(t *testing.T) {
 	}
 	if tokens != 0 {
 		t.Errorf("the seeded pushers hold %d tokens, want none until the lab mints them", tokens)
+	}
+}
+
+// A lab with no outpost runs no simulator, so nothing would ever push for a
+// service that only pushes: the seed leaves it out, rather than hand the
+// learner a not-heard alarm for a fault nobody planted (#3633).
+func TestSeedPlanLeavesOutAServiceNobodyWouldPushFor(t *testing.T) {
+	t.Parallel()
+	ctx, gw, conn := openSeededGateway(t)
+	if _, err := devseed.SeedPlan(ctx, gw, "", corporatePlan(t, 20), devseed.PlanOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := conn.QueryRow(ctx, `select count(*) from component c join product p on p.id = c.product_id where p.name = 'booking-service'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Errorf("%d booking services seeded with no outpost to run them, want none", n)
 	}
 }
 
@@ -500,8 +563,8 @@ func TestSeedPlanSeedsTheMeetingPlatformItsWebhookRoomsAndDevices(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Senders != len(wantSite) || res.Services != 3 {
-		t.Errorf("result = %d senders and %d services, want %d and 3", res.Senders, res.Services, len(wantSite))
+	if res.Senders != len(wantSite) || res.Services != 4 {
+		t.Errorf("result = %d senders and %d services, want %d and 4", res.Senders, res.Services, len(wantSite))
 	}
 
 	// One ucc-webhook endpoint, on the platform component at the headquarters,
@@ -806,11 +869,7 @@ func TestSeedPlanOnboardsEveryComponentUnderTheWorldsName(t *testing.T) {
 		for _, r := range w.Sites[0].Rooms {
 			want += len(r.Components)
 		}
-		for _, svc := range w.Services {
-			if svc.Webhook || svc.Polled {
-				want++
-			}
-		}
+		want += len(w.Services)
 	}
 	if len(byID) != want {
 		t.Fatalf("the plan seeded %d components, the worlds name %d", len(byID), want)

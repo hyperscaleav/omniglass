@@ -1704,6 +1704,62 @@ drivers:
           emits:
             - { name: booking-state, extract: { jsonpath: state } }
             - { name: booking-count, extract: { jsonpath: remaining } }
+  - id: booking-service-push
+    label: Booking Service Push
+    version: "1.0.0"
+    spec:
+      version: 1
+      # The booking platform sends its data itself (#3633), so nothing is
+      # dialed: no transport, no polls, no endpoint. Each record names itself
+      # by its booking-room-id and lands on the system the service's
+      # observation relationship names. It pushes every 30 s, so two minutes
+      # with nothing is three lost pushes: then it counts as not heard.
+      provides:
+        - type: observation
+          serves: booking
+          instances: records
+          for: system
+          record_key: { key: booking-room-id, unique: true }
+          values: [booking-state, booking-count]
+          expect_every: 2m
+          record_every: 2m
+  - id: support-desk-api
+    label: Support Desk
+    version: "1.0.0"
+    spec:
+      version: 1
+      # The support desk pushes a ticket's state only when it changes (#3633),
+      # so it may say nothing for hours and silence proves nothing. The health
+      # check does: its answer shows the desk is up, and when it stops
+      # answering the component's reachability alarm says so. The API answers
+      # over https on 443, its key pinned on first use, every request carrying
+      # its key in the X-Support-Key header.
+      transport: https
+      stars: [service-state]
+      inputs:
+        - { name: host, kind: string, required: true }
+        - { name: port, kind: number, default: "443" }
+        - { name: tls-mode, kind: string, default: pin }
+        - { name: key, kind: secret, secret_type: api-key, required: true }
+      session:
+        credential: key
+        scheme: api-key
+        api_key: { in: header, name: X-Support-Key }
+      provides:
+        - type: observation
+          instances: records
+          for: system
+          record_key: { key: support-space-id, unique: true }
+          values: [support-ticket-state]
+      health_check: { poll: health, every: 30s }
+      polls:
+        - name: health
+          schedule: { every: 30s }
+          request: { path: /api/health }
+          emits:
+            - { name: service-state, extract: { jsonpath: status } }
+            - { name: software-version, extract: { jsonpath: version } }
+            - { name: uptime, extract: { jsonpath: uptime } }
   - id: ucc-rooms
     label: UCC Rooms and Devices
     version: "1.0.0"

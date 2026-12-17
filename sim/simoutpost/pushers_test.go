@@ -2,6 +2,7 @@ package simoutpost
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -11,7 +12,9 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/sim"
+	"github.com/hyperscaleav/omniglass/sim/impair"
 	"github.com/hyperscaleav/omniglass/sim/simtest/shipped"
+	"github.com/hyperscaleav/omniglass/sim/world"
 )
 
 // An outpost's pushers (#1743) reach its emulator as one env value, name, profile
@@ -54,60 +57,130 @@ func TestParsePushersKeepsTheTokenOutOfItsError(t *testing.T) {
 	}
 }
 
-// grantServer is a server's two push-face routes, granting each token the
-// one system named for it and recording which token pushed for which system.
-type grantServer struct {
+// pushRoute is a server's push route, recording which component each token
+// pushed as and the records it named last.
+type pushRoute struct {
 	mu     sync.Mutex
-	grants map[string]string
 	pushed map[string]string
+	pushes int
 }
 
-func (s *grantServer) handler() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/v1/auth/me", func(w http.ResponseWriter, r *http.Request) {
-		tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		_ = json.NewEncoder(w).Encode(map[string]any{"grants": []map[string]string{{"scope_kind": "system", "scope_id": s.grants[tok]}}})
-	})
-	mux.HandleFunc("POST /api/v1/telemetry:push", func(w http.ResponseWriter, r *http.Request) {
-		var b struct {
-			Owner struct{ Ref string } `json:"owner"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&b)
-		s.mu.Lock()
-		s.pushed[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")] = b.Owner.Ref
-		s.mu.Unlock()
-		_ = json.NewEncoder(w).Encode(map[string]any{"accepted": 2})
-	})
-	return mux
+func (s *pushRoute) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		Owner   struct{ Kind, Ref string } `json:"owner"`
+		Records []struct {
+			RecordKey struct{ Key, Value string } `json:"record_key"`
+		} `json:"records"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&b)
+	got := b.Owner.Kind + " " + b.Owner.Ref + ":"
+	for _, rec := range b.Records {
+		got += " " + rec.RecordKey.Key + "=" + rec.RecordKey.Value
+	}
+	s.mu.Lock()
+	s.pushed[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")] = got
+	s.pushes++
+	s.mu.Unlock()
+	_ = json.NewEncoder(w).Encode(map[string]any{"accepted": len(b.Records)})
 }
 
-// The emulator runs each of its outpost's pushers as a component of its profile
-// holding its own token (#1743), so each pushes for the systems its own grant
-// names as soon as it starts, and stops when the emulator does.
+func (s *pushRoute) read() (map[string]string, int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return maps.Clone(s.pushed), s.pushes
+}
+
+// bookingWorld is a world whose booking services each speak for one system.
+func bookingWorld(systemOf map[string]string) *world.World {
+	w := &world.World{Version: world.Version}
+	for name, sys := range systemOf {
+		w.Services = append(w.Services, world.Service{Name: name, Profile: "booking-service", Covers: []world.Cover{{System: sys}}})
+	}
+	return w
+}
+
+// The emulator runs each service that only pushes as a component of its
+// profile holding its own token (#1743, #3633), so each pushes as itself, a
+// record for each system the world says it speaks for, as soon as it starts.
 func TestStartPushersRunsEachPusherWithItsToken(t *testing.T) {
-	srv := &grantServer{grants: map[string]string{"tok-a": "sys-a", "tok-b": "sys-b"}, pushed: map[string]string{}}
-	ts := httptest.NewServer(srv.handler())
+	srv := &pushRoute{pushed: map[string]string{}}
+	ts := httptest.NewServer(srv)
 	defer ts.Close()
-	e, err := startPushers(shipped.Catalog(t), ts.URL, []Pusher{
+	p, err := startPushers(shipped.Catalog(t), ts.URL, []Pusher{
 		{Name: "a-booking-1", Profile: "booking-service", Token: "tok-a"},
 		{Name: "b-booking-1", Profile: "booking-service", Token: "tok-b"},
-	}, nil, sim.Clock{})
+	}, bookingWorld(map[string]string{"a-booking-1": "sys-a", "b-booking-1": "sys-b"}), sim.Clock{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer e.StopAll()
-	deadline := time.Now().Add(5 * time.Second)
+	defer p.stop()
+	if got := p.names(); !slices.Equal(got, []string{"a-booking-1", "b-booking-1"}) {
+		t.Errorf("runs %v, want both booking services", got)
+	}
+	want := map[string]string{
+		"tok-a": "component a-booking-1: booking-room-id=sys-a",
+		"tok-b": "component b-booking-1: booking-room-id=sys-b",
+	}
+	deadline := time.Now().Add(10 * time.Second)
 	for {
-		srv.mu.Lock()
-		a, b := srv.pushed["tok-a"], srv.pushed["tok-b"]
-		srv.mu.Unlock()
-		if a == "sys-a" && b == "sys-b" {
+		got, _ := srv.read()
+		if maps.Equal(got, want) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("pushed %v, want tok-a for sys-a and tok-b for sys-b", srv.pushed)
+			t.Fatalf("pushed %v, want %v", got, want)
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// What an operator breaks on a service that only pushes reaches it by name
+// (#3633): its stops-pushing fault, or a cut link, silences it, and putting it
+// right starts it again. A fault it does not have is reported.
+func TestAnOperatorSilencesAPusher(t *testing.T) {
+	srv := &pushRoute{pushed: map[string]string{}}
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+	// Its own loop is stopped before it is told of the server, so this test's
+	// pushes are the only ones the server sees.
+	p, err := startPushers(shipped.Catalog(t), "http://127.0.0.1:1", []Pusher{{Name: "a-booking-1", Profile: "booking-service", Token: "tok-a"}},
+		bookingWorld(map[string]string{"a-booking-1": "sys-a"}), sim.Clock{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.stop()
+	booking := p.own.Components()[0]
+	booking.StopPush()
+	booking.SetPushCredential(ts.URL, "tok-a")
+	pushes := func() bool {
+		t.Helper()
+		_, before := srv.read()
+		_ = booking.PushOnce(t.Context())
+		_, after := srv.read()
+		return after > before
+	}
+	if !pushes() {
+		t.Fatal("a healthy booking service sent nothing")
+	}
+	for name, broken := range map[string]impair.Impairment{
+		"stops-pushing": {Faults: []impair.ComponentFault{{Name: "stops-pushing"}}},
+		"unplugged":     {Unplugged: true},
+	} {
+		if errs := p.impair(map[string]impair.Impairment{"a-booking-1": broken}); len(errs) != 0 {
+			t.Errorf("%s did not hold: %v", name, errs)
+		}
+		if pushes() {
+			t.Errorf("%s: the service still pushed", name)
+		}
+		if errs := p.impair(nil); len(errs) != 0 {
+			t.Errorf("%s did not lift: %v", name, errs)
+		}
+		if !pushes() {
+			t.Errorf("%s lifted: the service sent nothing", name)
+		}
+	}
+	if errs := p.impair(map[string]impair.Impairment{"a-booking-1": {Faults: []impair.ComponentFault{{Name: "no-such-fault"}}}}); len(errs) == 0 {
+		t.Error("a fault the service does not have was not reported")
 	}
 }
 
