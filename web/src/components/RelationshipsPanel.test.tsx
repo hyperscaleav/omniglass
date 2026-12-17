@@ -299,6 +299,21 @@ describe("RelationshipsPanel", () => {
       expect(row(q, rels[0]!)).toBeTruthy();
     });
 
+    it("adds the name in the picker where a label and its system both repeat, as two sites' Huddle 1 do", async () => {
+      const huddles = ["hq", "regional"].map((site) => ({ ...systems[0]!, id: uuidFor(`${site}-huddle`), name: `${site}-huddle`, label: "Huddle 1" }));
+      const bars: Comp[] = huddles.map((s) => ({
+        id: uuidFor(`bar-${s.name}`), name: `bar-${s.name}`, label: "Conferencing Bar", system: s.name, system_id: s.id, system_count: 1, actions: ["update"],
+      }));
+      const q = await mount({ unmatched: inbox(annex), systems: [...systems, ...huddles], components: [...components, ...bars] });
+      fireEvent.click(q.getByRole("button", { name: "Relate zr-annex-1" }));
+      const options = [...q.getByRole("combobox").querySelectorAll("option")].map((o) => o.textContent);
+      expect(options).toContain("Conferencing Bar · Huddle 1 (bar-hq-huddle)");
+      expect(options).toContain("Conferencing Bar · Huddle 1 (bar-regional-huddle)");
+      expect(options).toContain("Huddle 1 (hq-huddle)");
+      expect(options).toContain("Huddle 1 (regional-huddle)");
+      expect(new Set(options).size).toBe(options.length);
+    });
+
     it("links a component to its page", async () => {
       const panel = rel("amp-ch-1", { downstream: "panel-1", downstream_id: uuidFor("panel-1"), downstream_label: "Panel 1" });
       const q = await mount({ rels: { relationships: [panel] } });

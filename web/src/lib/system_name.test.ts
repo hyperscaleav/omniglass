@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { componentAddress, componentWithAddress, systemAddress, systemWithAddress } from "./system_name";
+import { componentAddress, componentWithAddress, distinctTexts, systemAddress, systemWithAddress } from "./system_name";
 
 // A system is known by two things (#2757): the name a company gave its room
 // ("Curie") and where the room is (its location, "Hq Tower 12 01"). The
@@ -52,5 +52,19 @@ describe("a component's name and the system it is in", () => {
 
   it("is the name alone when it is placed nowhere", () => {
     expect(componentWithAddress(bar, systems, locations)).toBe("Conferencing Bar");
+  });
+});
+
+// Two sites can each have a "Huddle 1" with a "Conferencing Bar" in it, so the
+// address alone does not always tell two choices apart (#3633).
+describe("choices that would read the same", () => {
+  it("adds the name to each one that repeats, and leaves the others alone", () => {
+    expect(
+      distinctTexts([
+        { id: "1", name: "hq-bar-1", text: "Conferencing Bar · Huddle 1" },
+        { id: "2", name: "regional-bar-1", text: "Conferencing Bar · Huddle 1" },
+        { id: "3", name: "hq-codec-1", text: "Codec · Auditorium" },
+      ]).map((c) => c.text),
+    ).toEqual(["Conferencing Bar · Huddle 1 (hq-bar-1)", "Conferencing Bar · Huddle 1 (regional-bar-1)", "Codec · Auditorium"]);
   });
 });

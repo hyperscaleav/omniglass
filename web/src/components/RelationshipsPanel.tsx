@@ -16,7 +16,7 @@ import { withBase } from "../lib/base";
 import { componentsQuery } from "../lib/components";
 import { systemsQuery, type System } from "../lib/systems";
 import { locationsQuery } from "../lib/locations";
-import { componentAddress, componentWithAddress, systemAddress, systemWithAddress } from "../lib/system_name";
+import { componentAddress, componentWithAddress, distinctTexts, systemAddress, systemWithAddress } from "../lib/system_name";
 import { confirmAction } from "../lib/confirm";
 import {
   endHref,
@@ -162,9 +162,8 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   const choices = createMemo(() => {
     const { systems: s, components: c } = downstreamChoices(systems.data ?? [], components.data ?? [], props.id, me.data);
     return {
-      systems: s,
-      components: c
-        .map((x) => ({ id: x.id, text: componentWithAddress(x, systemById(), locationById()) }))
+      systems: distinctTexts(s.map((x) => ({ id: x.id, name: x.name, text: systemWithAddress(x, placeOf(x)) }))),
+      components: distinctTexts(c.map((x) => ({ id: x.id, name: x.name, text: componentWithAddress(x, systemById(), locationById()) })))
         .sort((a, b) => a.text.localeCompare(b.text, undefined, { numeric: true })),
     };
   });
@@ -429,7 +428,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                                           <option value="">Pick a system or component…</option>
                                           <Show when={choices().systems.length > 0}>
                                             <optgroup label="Systems">
-                                              <For each={choices().systems}>{(s) => <option value={`system:${s.id}`}>{systemWithAddress(s, placeOf(s))}</option>}</For>
+                                              <For each={choices().systems}>{(s) => <option value={`system:${s.id}`}>{s.text}</option>}</For>
                                             </optgroup>
                                           </Show>
                                           <Show when={choices().components.length > 0}>

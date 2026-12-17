@@ -44,3 +44,12 @@ export function componentWithAddress(component: Labelled & { system_id?: string;
   const address = componentAddress(component, systems, locations);
   return address ? `${entityLabel(component)} · ${address}` : entityLabel(component);
 }
+
+// distinctTexts keeps a picker's choices apart (#3633). Two sites can each have
+// a "Huddle 1" with a "Conferencing Bar" in it, and then the label and its
+// address are the same for both; each one that repeats also says its name.
+export function distinctTexts<T extends { name: string; text: string }>(choices: readonly T[]): T[] {
+  const seen = new Map<string, number>();
+  for (const c of choices) seen.set(c.text, (seen.get(c.text) ?? 0) + 1);
+  return choices.map((c) => (seen.get(c.text)! > 1 ? { ...c, text: `${c.text} (${c.name})` } : c));
+}
