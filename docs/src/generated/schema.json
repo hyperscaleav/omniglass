@@ -7207,6 +7207,11 @@
       "type": "interval",
       "nullable": false,
       "default": "'00:00:00'::interval"
+     },
+     {
+      "name": "upstream_keys",
+      "type": "jsonb",
+      "nullable": true
      }
     ],
     "checks": [

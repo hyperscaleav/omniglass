@@ -239,6 +239,10 @@ func mapMetricTypeErr(err error) error {
 	if errors.As(err, &inUse) {
 		return huma.Error409Conflict(inUse.Error())
 	}
+	var readThrough *storage.UpstreamKeyInUseError
+	if errors.As(err, &readThrough) {
+		return huma.Error409Conflict(readThrough.Error())
+	}
 	switch {
 	case errors.Is(err, storage.ErrMetricTypeNotFound):
 		return huma.Error404NotFound("metric type not found")

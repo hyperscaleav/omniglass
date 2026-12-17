@@ -331,6 +331,9 @@ func (p *PG) DeleteMetricType(ctx context.Context, actorID, name string) error {
 		}
 		return fmt.Errorf("storage: audit image metric_type %q: %w", name, err)
 	}
+	if err := upstreamKeyInUse(ctx, tx, rules.LaneMetric, name); err != nil {
+		return err
+	}
 	// A savepoint, so a refused delete leaves the transaction readable for
 	// naming the calc rules that hold the key.
 	if _, err := tx.Exec(ctx, `savepoint type_delete`); err != nil {

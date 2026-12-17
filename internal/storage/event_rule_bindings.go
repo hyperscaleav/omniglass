@@ -824,6 +824,9 @@ func (p *PG) DeleteEventRuleBinding(ctx context.Context, actorID, rule, binding 
 	if _, err := tx.Exec(ctx, `delete from component_event_rule_binding where id = $1::uuid`, old.ID); err != nil {
 		return fmt.Errorf("storage: delete event rule binding: %w", err)
 	}
+	if err := refreshUpstreamKeys(ctx, tx, r.ID); err != nil {
+		return err
+	}
 	if err := p.settleBindingWrite(ctx, tx, actorID, r, comps, before); err != nil {
 		return err
 	}

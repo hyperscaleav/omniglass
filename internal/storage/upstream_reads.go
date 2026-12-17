@@ -31,12 +31,49 @@ import (
 
 // upstreamColumn is, in ruleCols, the keys a rule or any of its bindings reads
 // through a relationship, each with its lane and, for a property, its data
-// type. A key gone from the catalog has a null type, and the criteria reading
-// it no longer compile.
-const upstreamColumn = `(select jsonb_object_agg(u.key, jsonb_build_array(u.lane, case u.lane
-		when 'metric' then (select '' from metric_type_in_effect() mt where mt.name = u.key)
-		else (select pt.data_type from property_type_in_effect() pt where pt.name = u.key) end))
-	from component_event_rule_upstream_read u where u.rule_id = %[1]sid)`
+// type: a plain column of the rule's row (refreshUpstreamKeys), so reading a
+// rule costs nothing more for it. A key a rule reads cannot be deleted from the
+// catalog (UpstreamKeyInUseError), and a property's data type is fixed.
+const upstreamColumn = `%[1]supstream_keys`
+
+// refreshUpstreamKeys rewrites a rule's upstream_keys from its read index, in
+// the transaction that changed the index, and writes nothing when they are as
+// they were.
+func refreshUpstreamKeys(ctx context.Context, tx pgx.Tx, ruleID string) error {
+	if _, err := tx.Exec(ctx, `with k as (select jsonb_object_agg(u.key, jsonb_build_array(u.lane, case u.lane
+			when 'metric' then '' else (select pt.data_type from property_type_in_effect() pt where pt.name = u.key) end)) as keys
+		from (select distinct key, lane from component_event_rule_upstream_read where rule_id = $1::uuid) u)
+		update component_event_rule r set upstream_keys = k.keys from k where r.id = $1::uuid and r.upstream_keys is distinct from k.keys`, ruleID); err != nil {
+		return fmt.Errorf("storage: record what a rule reads through relationships: %w", err)
+	}
+	return nil
+}
+
+// UpstreamKeyInUseError is a delete of a metric or property type that rules
+// read through a relationship: they would no longer compile.
+type UpstreamKeyInUseError struct {
+	Key   string
+	Rules []string
+}
+
+func (e *UpstreamKeyInUseError) Error() string {
+	return fmt.Sprintf("event rules %s read %q through a relationship; change them before deleting it", strings.Join(e.Rules, ", "), e.Key)
+}
+
+// upstreamKeyInUse refuses a catalog delete of a key rules read through a
+// relationship (nil when none do).
+func upstreamKeyInUse(ctx context.Context, q querier, lane rules.Lane, key string) error {
+	rows, err := q.Query(ctx, `select distinct r.name from component_event_rule_upstream_read u join component_event_rule r on r.id = u.rule_id
+		where u.key = $1 and u.lane = $2 order by 1`, key, string(lane))
+	if err != nil {
+		return fmt.Errorf("storage: rules reading %q through a relationship: %w", key, err)
+	}
+	names, err := scanNames(rows, "rules reading through a relationship")
+	if err != nil || len(names) == 0 {
+		return err
+	}
+	return &UpstreamKeyInUseError{Key: key, Rules: names}
+}
 
 // upstreamKeys are the keys a rule reads through relationships, by name.
 type upstreamKeys map[string]upstreamKey
@@ -140,8 +177,11 @@ func writeUpstreamReads(ctx context.Context, tx pgx.Tx, ruleID, bindingID string
 		return fmt.Errorf("storage: clear what a rule reads through relationships: %w", err)
 	}
 	reads, err := rules.CriteriaUpstreamReads(fire, clear)
-	if err != nil || len(reads) == 0 {
+	if err != nil {
 		return err
+	}
+	if len(reads) == 0 {
+		return refreshUpstreamKeys(ctx, tx, ruleID)
 	}
 	var types, names, lanes []string
 	for _, k := range rules.UpstreamKeysOf(reads) {
@@ -152,7 +192,7 @@ func writeUpstreamReads(ctx context.Context, tx pgx.Tx, ruleID, bindingID string
 		ruleID, bindingID, types, names, lanes); err != nil {
 		return fmt.Errorf("storage: record what a rule reads through relationships: %w", err)
 	}
-	return nil
+	return refreshUpstreamKeys(ctx, tx, ruleID)
 }
 
 // requireUpstreamRead refuses criteria that read a value through a relationship

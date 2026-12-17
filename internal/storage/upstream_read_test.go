@@ -1,6 +1,7 @@
 package storage_test
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -447,5 +448,132 @@ func TestARuleReadingThroughARelationshipTakesAnAllScopeRead(t *testing.T) {
 	if _, err := r.gw.CreateEventRuleBinding(r.ctx, "", "own-only", storage.EventRuleBindingSpec{Component: "display-1",
 		Overrides: storage.EventRuleOverrides{Fire: &fire}, VariableRead: r.all}, narrow, narrow); !errors.Is(err, storage.ErrCriteriaUpstreamForbidden) {
 		t.Errorf("a binding reading a PDU by someone who reads only the display: %v, want forbidden", err)
+	}
+}
+
+// Finding the rules on a landing's keys reads each rule row once, as it did
+// before rules could read through relationships: what a rule reads that way is
+// on its row, so the statement never looks in the read index for each rule, and
+// its pages read stay near a plain read of the rules on those keys.
+func TestALandingFindsItsRulesWithoutTheReadIndex(t *testing.T) {
+	t.Parallel()
+	r := newDrawRig(t)
+	// An install with many rules of its own, on many keys.
+	mustExec(t, r.conn, `insert into component_event_rule (name, sample_key, sample_lane, fire_criteria, fire_event_type_id, enabled)
+		select 'op-' || g, t.name, 'metric', '{"expr":"value > 1"}', (select id from event_type where name = 'rule-fired'), true
+		from generate_series(1, 2000) g cross join lateral (select name from metric_type order by md5(name || g) limit 1) t`)
+	mustExec(t, r.conn, `analyze`)
+	counter := querycount.New()
+	lander, err := storage.NewPG(r.ctx, r.dsn, storage.WithQueryTracer(counter))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(lander.Close)
+	lander.EventKicks()
+	if err := insertMetrics(r.ctx, lander, []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: "server-1",
+		Key: "outlet-current", Instance: "3", Value: 1, TS: time.Now().UTC()}, {OwnerKind: "component", OwnerID: "server-1",
+		Key: "current", Value: 1, TS: time.Now().UTC()}}); err != nil {
+		t.Fatal(err)
+	}
+	var stmt string
+	for _, s := range counter.Statements() {
+		if strings.HasPrefix(strings.TrimSpace(s), "select exists (select 1 from component_event_rule_binding b") {
+			stmt = s
+		}
+	}
+	if stmt == "" {
+		t.Fatal("the landing never read its rules")
+	}
+	keys := []string{"outlet-current", "current", "temperature", "endpoint-reachable", "link-state", "power-state"}
+	type node struct {
+		Relation string  `json:"Relation Name"`
+		Loops    float64 `json:"Actual Loops"`
+		Hit      int     `json:"Shared Hit Blocks"`
+		Read     int     `json:"Shared Read Blocks"`
+		Plans    []node  `json:"Plans"`
+	}
+	explain := func(sql string) (node, float64) {
+		t.Helper()
+		var raw []byte
+		if err := r.conn.QueryRow(r.ctx, "explain (analyze, buffers, format json) "+sql, keys).Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		var out []struct {
+			Plan     node    `json:"Plan"`
+			Planning float64 `json:"Planning Time"`
+		}
+		if err := json.Unmarshal(raw, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out[0].Plan, out[0].Planning
+	}
+	explain(stmt) // warm
+	plan, planning := explain(stmt)
+	var walk func(n node)
+	walk = func(n node) {
+		if n.Relation == "component_event_rule_upstream_read" {
+			t.Errorf("finding the rules reads the read index (%v times)", n.Loops)
+		}
+		for _, c := range n.Plans {
+			walk(c)
+		}
+	}
+	walk(plan)
+	// The read as it was before rules could read through a relationship: the
+	// same columns, the rules found by their own key alone.
+	at := strings.Index(stmt, "from (select r.*")
+	if at < 0 {
+		t.Fatalf("no rule source in %s", stmt)
+	}
+	before := strings.Replace(stmt[:at], "r.own, ", "", 1) + "from component_event_rule r where r.enabled and r.sample_key = any($1)"
+	explain(before)
+	plain, planningBefore := explain(before)
+	pages, base := plan.Hit+plan.Read, plain.Hit+plain.Read
+	t.Logf("pages read: %d, the read before %d; planning %.2f ms, before %.2f ms", pages, base, planning, planningBefore)
+	if pages > base+base/4+10 {
+		t.Errorf("finding the rules read %d pages, the read before %d", pages, base)
+	}
+	timeIt := func(sql string) time.Duration {
+		start := time.Now()
+		for range 200 {
+			rows, err := r.conn.Query(r.ctx, sql, keys)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for rows.Next() {
+			}
+			rows.Close()
+		}
+		return time.Since(start) / 200
+	}
+	timeIt(stmt)
+	t.Logf("time per read: %v, before %v", timeIt(stmt), timeIt(before))
+}
+
+// A key a rule reads through a relationship cannot be deleted from the catalog:
+// the rule would no longer compile.
+func TestAKeyARuleReadsThroughARelationshipIsNotDeleted(t *testing.T) {
+	t.Parallel()
+	r := newDrawRig(t)
+	if _, err := r.gw.CreateMetricType(r.ctx, "", storage.MetricTypeSpec{Name: "outlet-volts", DataType: "float"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.gw.CreatePropertyType(r.ctx, "", storage.PropertyTypeSpec{Name: "outlet-mode", DataType: "string"}); err != nil {
+		t.Fatal(err)
+	}
+	r.rule(t, "low-volts", `value == "on" && upstream.power["outlet-volts"] < 100`)
+	r.rule(t, "outlet-mode-off", `value == "on" && upstream.power["outlet-mode"] == "off"`)
+	var inUse *storage.UpstreamKeyInUseError
+	if err := r.gw.DeleteMetricType(r.ctx, "", "outlet-volts"); !errors.As(err, &inUse) || !strings.Contains(err.Error(), "low-volts") {
+		t.Errorf("deleting a metric a rule reads through a relationship: %v, want it refused naming the rule", err)
+	}
+	if err := r.gw.DeletePropertyType(r.ctx, "", "outlet-mode"); !errors.As(err, &inUse) || !strings.Contains(err.Error(), "outlet-mode-off") {
+		t.Errorf("deleting a property a rule reads through a relationship: %v, want it refused naming the rule", err)
+	}
+	if err := r.gw.DeleteEventRule(r.ctx, "", "low-volts", r.all); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.gw.DeleteMetricType(r.ctx, "", "outlet-volts"); err != nil {
+		t.Errorf("deleting the key once no rule reads it: %v", err)
 	}
 }

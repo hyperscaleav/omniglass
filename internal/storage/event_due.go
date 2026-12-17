@@ -335,6 +335,18 @@ func (p *PG) resolveEvalKeys(ctx context.Context, wakes []Wake) {
 // take, as a worklist change's post-commit read is bounded.
 const evalKeyLookupBound = time.Second
 
+// eventKeysReadSQL reads the enabled rules on the keys $1, and those that read
+// one of them through a relationship (#3634) by the rule's own upstream_keys,
+// whose partial index holds only such rules: each rule row once, with no look
+// in the read index. Each row says whether a binding overrides the criteria and
+// whether the rule is on one of the keys itself.
+var eventKeysReadSQL = `select exists (select 1 from component_event_rule_binding b where b.rule_id = r.id and (b.fire_criteria is not null or b.clear_criteria is not null)),
+		r.own, ` + ruleCols("r.") + `
+	from (select r.*, true as own from component_event_rule r where r.enabled and r.sample_key = any($1)
+		union all
+		select r.*, false from component_event_rule r where r.enabled and r.upstream_keys is not null and r.upstream_keys ?| $1
+			and r.sample_key <> all($1)) r`
+
 // eventKeysRead is the enabled component event rules' sample keys among keys,
 // each with whether a sample of it that did not change moves nothing: no rule
 // on the key reads a window, an age, a variable or a value through a
@@ -342,11 +354,7 @@ const evalKeyLookupBound = time.Second
 // skippable). through is the keys among keys that some enabled rule reads
 // through a relationship (#3634), found by the same statement.
 func (p *PG) eventKeysRead(ctx context.Context, tx pgx.Tx, keys []string) (safe, through map[string]bool, err error) {
-	rows, err := tx.Query(ctx, `select exists (select 1 from component_event_rule_binding b where b.rule_id = r.id and (b.fire_criteria is not null or b.clear_criteria is not null)),
-			r.sample_key = any($1), array(select u.key from component_event_rule_upstream_read u where u.rule_id = r.id and u.key = any($1)),
-			`+ruleCols("r.")+`
-		from component_event_rule r where r.enabled and (r.sample_key = any($1)
-			or r.id = any(array(select u.rule_id from component_event_rule_upstream_read u where u.key = any($1))))`, keys)
+	rows, err := tx.Query(ctx, eventKeysReadSQL, keys)
 	if err != nil {
 		return nil, nil, fmt.Errorf("storage: due marks: rule keys: %w", err)
 	}
@@ -354,13 +362,14 @@ func (p *PG) eventKeysRead(ctx context.Context, tx pgx.Tx, keys []string) (safe,
 	safe, through = map[string]bool{}, map[string]bool{}
 	for rows.Next() {
 		var overridden, own bool
-		var read []string
-		r, err := scanEventRuleAfter(rows, &overridden, &own, &read)
+		r, err := scanEventRuleAfter(rows, &overridden, &own)
 		if err != nil {
 			return nil, nil, err
 		}
-		for _, k := range read {
-			through[k] = true
+		for _, k := range keys {
+			if _, ok := r.upstream[k]; ok {
+				through[k] = true
+			}
 		}
 		if !own {
 			continue

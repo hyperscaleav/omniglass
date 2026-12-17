@@ -265,6 +265,9 @@ func (p *PG) DeletePropertyType(ctx context.Context, actorID, name string) error
 	if err := recordKeyInUse(ctx, tx, name); err != nil {
 		return err
 	}
+	if err := upstreamKeyInUse(ctx, tx, rules.LaneProperty, name); err != nil {
+		return err
+	}
 	// A savepoint, so a refused delete leaves the transaction readable for
 	// naming the calc rules that hold the key.
 	if _, err := tx.Exec(ctx, `savepoint type_delete`); err != nil {
