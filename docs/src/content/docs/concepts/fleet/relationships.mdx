@@ -337,6 +337,31 @@ alarm bodies the acknowledge and snooze routes return) show it as `observed_by`,
 ids. A reader who may not read a service (`component:read`) sees its name and not its id, as a value's
 `observed_by` goes.
 
+## Data that came through a service, seen from both sides
+
+When a service reports on a component or a system, the data sits on the page of the thing it is
+about. The service's own page shows it too, so you can read it from either end.
+
+- **Where it landed.** Every value, event and log line read says which service it came through, as
+  `observed_by`: a name and an id. The console shows the name as a link to that service. A reader
+  who may not view the service (`component:read`) sees the name and no id, so there is no link.
+- **What a service reported on others.** The service's page lists the newest value of each thing it
+  reported, and its events and log lines, each named and linked to the component or system it
+  landed on. The Telemetry tab holds the values. The Timeline holds the events and lines, over the
+  range the page shows.
+- **Both ends must be viewable.** The service and the thing it reported on are each checked against
+  what the reader may view. A row on something the reader may not view is not named. It is
+  counted, and the console says "and 12 more you cannot see".
+- **Ended relationships still count.** The lists start from the service's relationships, ended ones
+  too, so data a service reported keeps showing after the relationship ends.
+- **A log line lands once.** If its record is placed on a component, the line is stored there and
+  not also on the service. A line about a system, or about a record nothing matches, stays on the
+  service.
+
+The reads are `GET /components/{name}/reported/values`, `.../reported/events` and
+`.../reported/logs`. They need `component:read` on the service. The `omniglass component` commands
+in the CLI are generated from them.
+
 ## The tables
 
 <SchemaTable
@@ -383,8 +408,10 @@ ids. A reader who may not read a service (`component:read`) sees its name and no
 - **Moving a record takes two steps.** You end its relationship, then make the new one. Values that
   arrive in between do not land, and they are not kept to land later. A single step that moves a
   record comes with [#3639](https://github.com/hyperscaleav/omniglass/issues/3639).
-- **The list of observing services is not shown in the console yet.** Alarms carry `observed_by` in the
-  API ([#3739](https://github.com/hyperscaleav/omniglass/issues/3739)).
+- **A property shows on a service's list only if it was stamped when it landed.** A property
+  reported before this was recorded, or written by a path that does not stamp it, is on its owner
+  but not on the service's list.
+- **A log line about a system stays on the service.** A system has no log of its own yet.
 - **A system's own values show one service for each key.** When two services report the same key on a
   system, the newest value is the one a system rule reads, so only that service is listed.
 - **A service leaves a list at the next evaluation unless its relationship ended.** If its endpoint is

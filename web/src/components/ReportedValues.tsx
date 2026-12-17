@@ -4,6 +4,7 @@ import { withBase } from "../lib/base";
 import { hiddenWords, reportedValuesQuery } from "../lib/reported";
 import { endHref } from "../lib/relationships";
 import { useRead } from "../lib/read";
+import { entityLabel } from "../lib/entities";
 import { fmtTime } from "../lib/format";
 import Eyebrow from "./Eyebrow";
 
@@ -42,7 +43,7 @@ export default function ReportedValues(props: { component: string }): JSX.Elemen
                   {(r) => (
                     <tr data-testid="reported-value-row">
                       <td><OwnerLink kind={r.owner_kind} id={r.owner_id} name={r.owner} /></td>
-                      <td class="font-data text-xs">{r.label || r.key}{r.instance ? ` (${r.instance})` : ""}</td>
+                      <td class="font-data text-xs">{entityLabel({ name: r.key, label: r.label })}{r.instance ? ` (${r.instance})` : ""}</td>
                       <td class="font-data text-xs">{show(r.value)}{r.unit ? ` ${r.unit}` : ""}</td>
                       <td class="whitespace-nowrap text-xs text-muted">{fmtTime(r.ts)}</td>
                     </tr>

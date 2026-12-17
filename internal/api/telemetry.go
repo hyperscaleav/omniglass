@@ -97,7 +97,7 @@ type pushRecord struct {
 	Metrics    []pushMetric   `json:"metrics,omitempty" doc:"Numeric observations the record carries"`
 	Properties []pushProperty `json:"properties,omitempty" doc:"Categorical observations the record carries"`
 	Events     []pushEvent    `json:"events,omitempty" doc:"Occurrences the record carries"`
-	Logs       []pushLog      `json:"logs,omitempty" doc:"Log lines the record carries. A line lands once, on the component the record is about, and names the service it came through. A record about a system, or one no relationship places, keeps its lines on the service"`
+	Logs       []pushLog      `json:"logs,omitempty" doc:"Log lines the record carries. A line lands once, on the component the record is about, and names the service it came through. A record about a system, or one no relationship matches, keeps its lines on the service"`
 }
 
 type pushInput struct {

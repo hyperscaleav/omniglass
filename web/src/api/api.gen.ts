@@ -10102,7 +10102,7 @@ export type PushRecord = {
      */
   events?: PushEvent[] | null;
   /**
-     * Log lines the record carries. A line lands once, on the component the record is about, and names the service it came through. A record about a system, or one no relationship places, keeps its lines on the service
+     * Log lines the record carries. A line lands once, on the component the record is about, and names the service it came through. A record about a system, or one no relationship matches, keeps its lines on the service
      * @nullable
      */
   logs?: PushLog[] | null;

@@ -375,6 +375,12 @@ produced the value, so when several functions of one driver emit the same key th
 them. A value observed by a component you cannot read names that component and nothing of its
 driver, endpoint or poll, as its own page does for you.
 
+The service's name in that line is a link, when you may view the service. It takes you to the
+service's page. There, the Telemetry tab lists what the service reported on others, and the
+Timeline lists the events and log lines it reported, each linked to the component or system it
+landed on. A row you may not view is counted, not named. A service that reported nothing on others
+shows no list.
+
 The line is not worked out in the browser: every read that returns a value carries a `value_origin`
 block (kind, label, summary, driver, polls, listeners, endpoint, observed by, rule) generated on the server from
 the sample and the driver catalog, so the API, the CLI and the console say the same thing.
