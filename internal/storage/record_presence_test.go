@@ -635,3 +635,60 @@ func TestDeletingTheComponentOfAMissingRecordLeavesThePassWell(t *testing.T) {
 		t.Fatalf("%d presence rows are left for a deleted component (%v), want none", n, err)
 	}
 }
+
+// lastWritten is the last record-presence value written on the subject.
+func (r *presenceRig) lastWritten(subject string) string {
+	r.t.Helper()
+	parts := strings.Split(r.written(subject), ",")
+	return parts[len(parts)-1]
+}
+
+// Two syncs may overlap. One reads "missing", the record is reported and its
+// own sync finds nothing to do, then the first writes. The value must still
+// end live, with no alarm left open.
+func TestARecordReportedWhileAPassWritesMissingEndsLive(t *testing.T) {
+	t.Parallel()
+	r := newPresenceRig(t)
+	r.sweep(time.Now().UTC().Add(-time.Hour))
+	r.subject("codec-1", "D-1")
+	r.report("D-1")
+	r.sweep(r.last.Add(15 * time.Second))
+	if got := r.written("codec-1"); got != "live@ucc" {
+		t.Fatalf("setup: written %q", got)
+	}
+	storagetest.StopClock(t, r.dsn, r.last.Add(5*time.Second))
+	storage.OnRecordPresenceRead(r.svc, func() { r.report("D-1") })
+	r.read("left-out", "other")
+	r.sweep(r.last.Add(30 * time.Second))
+	r.sweep(r.last.Add(15 * time.Second))
+	if got := r.lastWritten("codec-1"); got != "live@ucc" {
+		t.Fatalf("the record was reported, but the last value is %q (all: %s)", got, r.written("codec-1"))
+	}
+	if r.missing() != "" {
+		t.Fatalf("missing %q after the report", r.missing())
+	}
+	if _, open, _ := r.alarms("codec-1"); open != 0 {
+		t.Fatalf("%d alarms left open for a record that is listed", open)
+	}
+}
+
+// The other order: a sync reads "live", the record is left out and its own sync
+// writes missing, then the first one writes. The value must end missing.
+func TestARecordLeftOutWhileAPassWritesLiveEndsMissing(t *testing.T) {
+	t.Parallel()
+	r := newPresenceRig(t)
+	r.sweep(time.Now().UTC().Add(-time.Hour))
+	r.subject("codec-1", "D-1")
+	storagetest.StopClock(t, r.dsn, r.last.Add(5*time.Second))
+	storage.OnRecordPresenceRead(r.svc, func() { r.read("left-out", "other") })
+	r.report("D-1")
+	r.sweep(r.last.Add(30 * time.Second))
+	r.sweep(r.last.Add(15 * time.Second))
+	if got := r.lastWritten("codec-1"); got != "missing@ucc" {
+		t.Fatalf("the record was left out, but the last value is %q (all: %s)", got, r.written("codec-1"))
+	}
+	var st string
+	if err := r.conn.QueryRow(r.ctx, `select presence from record_presence_state where service_id = $1`, r.svc).Scan(&st); err != nil || st != "missing" {
+		t.Fatalf("state %q, %v; want missing", st, err)
+	}
+}

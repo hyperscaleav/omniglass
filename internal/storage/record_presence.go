@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -73,8 +74,8 @@ func recordReadServices(reads []recordRead) []string {
 // that is not missing already. One statement for each read, writing only the
 // rows that change. The listed values are a hashed anti-join, not a compare
 // against each value for each record: a plan made without the values (a
-// generic one) cannot hash an `<> all` array. A record never reported has no live row, so it stays
-// never reported.
+// generic one) cannot hash an `<> all` array. A record never reported has no
+// live row, so it stays never reported.
 func markRecordsLeftOut(ctx context.Context, tx pgx.Tx, reads []recordRead) error {
 	for _, r := range reads {
 		values := r.read.Values
@@ -107,6 +108,10 @@ func (p *PG) clearRecordsReported(ctx context.Context, ids []string) error {
 	return nil
 }
 
+// recordPresenceAfterRead lets a test stop a sync between its first read and
+// its write, keyed by service id. A hook runs once.
+var recordPresenceAfterRead sync.Map
+
 // recordPresenceBatch bounds the properties one write of presence carries.
 const recordPresenceBatch = 5000
 
@@ -114,6 +119,24 @@ const recordPresenceBatch = 5000
 // row l: ended once it has ended, missing while missing_since is set, else
 // live.
 const relationshipPresenceSQL = `case when r.ended_at is not null then 'ended' when l.missing_since is not null then 'missing' else 'live' end`
+
+// presencePairsSQL reads, for each (service, owner) pair, the presence it has
+// now, the instance and presence last noted, and the service's name. It is run
+// inside the write, after the pair's live rows are locked.
+const presencePairsSQL = `
+	select c.service::text, c.kind, c.owner::text, coalesce(svc.name, st.instance), d.presence, st.instance, st.presence
+	from unnest($1::uuid[], $2::uuid[], $3::text[]) c(service, owner, kind)
+	left join component svc on svc.id = c.service
+	left join record_presence_state st on st.service_id = c.service and st.owner_id = c.owner
+	left join lateral (
+		select case when bool_or(r.ended_at is null and l.missing_since is not null) then 'missing'
+			when bool_or(r.ended_at is null) then 'live' else 'ended' end as presence
+		from observation_relationship r
+		join observation_relationship_live l on l.relationship_id = r.id
+		where r.upstream_component_id = c.service
+		  and (r.downstream_component_id = c.owner or r.downstream_system_id = c.owner)
+		having count(*) > 0) d on true
+	order by c.service, c.owner`
 
 // syncRecordPresence writes record-presence where it changed, then notes what
 // it wrote, so a presence is written once however often this runs.
@@ -164,30 +187,16 @@ func (p *PG) syncRecordPresence(ctx context.Context, services, ids []string) err
 					where r.upstream_component_id = s.service_id
 					  and (r.downstream_component_id = s.owner_id or r.downstream_system_id = s.owner_id))
 			)
-			select c.service::text, c.kind, c.owner::text, coalesce(svc.name, st.instance), d.presence, st.instance, st.presence
-			from cand c
-			left join component svc on svc.id = c.service
-			left join record_presence_state st on st.service_id = c.service and st.owner_id = c.owner
-			left join lateral (
-				select case when bool_or(r.ended_at is null and l.missing_since is not null) then 'missing'
-					when bool_or(r.ended_at is null) then 'live' else 'ended' end as presence
-				from observation_relationship r
-				join observation_relationship_live l on l.relationship_id = r.id
-				where r.upstream_component_id = c.service
-				  and (r.downstream_component_id = c.owner or r.downstream_system_id = c.owner)
-				having count(*) > 0) d on true
+			select c.service::text, c.kind, c.owner::text from cand c
 			order by c.service, c.owner limit $3`, services, ids, recordPresenceBatch)
 		if err != nil {
 			return fmt.Errorf("storage: records whose presence changed: %w", err)
 		}
-		var pairService, pairOwner, kind, owner, svcName, presence, oldInstance, oldPresence []string
-		var sv, k, o, n string
-		var now, oi, op *string
-		if _, err := pgx.ForEachRow(rows, []any{&sv, &k, &o, &n, &now, &oi, &op}, func() error {
-			pairService, pairOwner = append(pairService, sv), append(pairOwner, o)
-			kind, owner, svcName = append(kind, k), append(owner, o), append(svcName, n)
-			presence = append(presence, textOf(now))
-			oldInstance, oldPresence = append(oldInstance, textOf(oi)), append(oldPresence, textOf(op))
+		var pairService, pairOwner, pairKind []string
+		var sv, o string
+		var k string
+		if _, err := pgx.ForEachRow(rows, []any{&sv, &k, &o}, func() error {
+			pairService, pairOwner, pairKind = append(pairService, sv), append(pairOwner, o), append(pairKind, k)
 			return nil
 		}); err != nil {
 			return fmt.Errorf("storage: records whose presence changed: %w", err)
@@ -195,14 +204,45 @@ func (p *PG) syncRecordPresence(ctx context.Context, services, ids []string) err
 		if len(pairService) == 0 {
 			return nil
 		}
+		for _, sv := range pairService {
+			if f, ok := recordPresenceAfterRead.LoadAndDelete(sv); ok {
+				f.(func())()
+			}
+		}
 		err = p.sampleWrite(ctx, "record presence", func(ctx context.Context, tx pgx.Tx) error {
+			// The pairs above are only a hint. Lock the live rows of the pairs
+			// in a fixed order, then work out each presence, so that no
+			// landing changes a row between the read and the write. A pass
+			// that waits here reads what the one before it committed.
+			if _, err := tx.Exec(ctx, `select l.relationship_id from observation_relationship_live l
+				join observation_relationship r on r.id = l.relationship_id
+				join unnest($1::uuid[], $2::uuid[]) c(service, owner)
+					on r.upstream_component_id = c.service and (r.downstream_component_id = c.owner or r.downstream_system_id = c.owner)
+				order by l.relationship_id for update of l`, pairService, pairOwner); err != nil {
+				return err
+			}
+			var rowService, kind, owner, svcName, presence, oldInstance, oldPresence []string
+			rows, err := tx.Query(ctx, presencePairsSQL, pairService, pairOwner, pairKind)
+			if err != nil {
+				return err
+			}
+			var sv, k, o, n string
+			var now, oi, op *string
+			if _, err := pgx.ForEachRow(rows, []any{&sv, &k, &o, &n, &now, &oi, &op}, func() error {
+				rowService, kind, owner, svcName = append(rowService, sv), append(kind, k), append(owner, o), append(svcName, n)
+				presence = append(presence, textOf(now))
+				oldInstance, oldPresence = append(oldInstance, textOf(oi)), append(oldPresence, textOf(op))
+				return nil
+			}); err != nil {
+				return err
+			}
 			dbTime, err := dbNow(ctx, tx)
 			if err != nil {
 				return err
 			}
 			var writes []PropertySampleWrite
 			var stService, stOwner, stKind, stInstance, stPresence []string
-			for i := range pairService {
+			for i := range rowService {
 				want := presence[i]
 				if want == "" {
 					want = "ended" // every relationship of the pair is gone
@@ -221,7 +261,7 @@ func (p *PG) syncRecordPresence(ctx context.Context, services, ids []string) err
 				if want == "ended" && written == "" && oldInstance[i] == "" {
 					continue // nothing was ever written, so there is nothing to end
 				}
-				stService, stOwner, stKind = append(stService, pairService[i]), append(stOwner, owner[i]), append(stKind, kind[i])
+				stService, stOwner, stKind = append(stService, rowService[i]), append(stOwner, owner[i]), append(stKind, kind[i])
 				stInstance, stPresence = append(stInstance, svcName[i]), append(stPresence, want)
 			}
 			// Each owner is named by its id, which is its primary key, so the
@@ -251,7 +291,7 @@ func (p *PG) syncRecordPresence(ctx context.Context, services, ids []string) err
 					join observation_relationship_live l2 on l2.relationship_id = r.id
 					join unnest($1::uuid[], $2::uuid[]) c(service, owner)
 						on r.upstream_component_id = c.service and (r.downstream_component_id = c.owner or r.downstream_system_id = c.owner)) x
-				where l.relationship_id = x.relationship_id and l.presence_written is distinct from x.presence`, pairService, pairOwner)
+				where l.relationship_id = x.relationship_id and l.presence_written is distinct from x.presence`, rowService, owner)
 			return err
 		})
 		if err != nil {
@@ -309,7 +349,7 @@ func recordDueArrays(ctx context.Context, q querier) (ids, keys, kinds []string,
 }
 
 // RecordPresencePass is the server clock's pass over how long each record has
-// gone unreported (#3633). It does four things, each over the whole set: it
+// gone unreported (#3633). It does three things, each over the whole set: it
 // notes which services that declare a record_every are heard; it marks as
 // missing each live record not reported for its record_every; and it writes
 // the presence of every record that changed. All times are the database's.
