@@ -485,8 +485,8 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 		bind := outpostBinding(outpost, owner)
 		if sampleCount(v) > 0 {
 			sampled = append(sampled, v)
-			identityWants(wants, v, bind.ObservedBy)
 		}
+		identityWants(wants, v, bind.ObservedBy)
 		resolved = append(resolved, resolvedGroup{view: v, owner: owner, bind: bind, table: tables[i], list: listed[i]})
 	}
 	var reg collection.Catalog
@@ -496,6 +496,9 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 		if reg, batch.CommandTargeted, err = s.catalog.get(ctx, s.store, sampled...); err != nil {
 			return err
 		}
+	}
+	if len(wants) > 0 {
+		var err error
 		if identities, err = s.resolveIdentities(ctx, wants); err != nil {
 			return err
 		}
@@ -505,10 +508,11 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 		v := r.view
 		group := storage.IngestGroup{TaskID: v.GetTaskId(), Writer: r.bind.Writer, LogLines: taskLogWrites(v, r.owner),
 			SeenEndpoint: r.owner.EndpointID, TableRead: r.table, RecordRead: r.list}
-		if sampleCount(v) > 0 {
+		if sampleCount(v) > 0 || identifiedLogs(v) > 0 {
 			rows := s.deriveSamples(v, r.bind, reg, identities, t)
 			group.Metrics, group.Properties, group.Events = rows.Metrics, rows.Properties, rows.Events
 			group.Fanned, group.Unmatched = rows.Fanned, rows.Unmatched
+			group.LogLines = append(group.LogLines, rows.Strays...)
 		}
 		batch.Groups = append(batch.Groups, group)
 	}
@@ -792,16 +796,21 @@ func (s *Server) land(ctx context.Context, id string, ev *ogv1.TelemetryBatch, b
 	if bind.LogOutpost != "" && bind.SampleOwner != nil {
 		batch.LogLines = append(batch.LogLines, taskLogWrites(ev, *bind.SampleOwner)...)
 	}
-	if bind.SampleOwner != nil && sampleCount(ev) > 0 {
+	if bind.SampleOwner != nil && (sampleCount(ev) > 0 || identifiedLogs(ev) > 0) {
 		// The catalog is kept between batches and rebuilt only when the
 		// catalogs change (#1279): one fingerprint read, not three catalogs.
 		// The command-targeted property names ride with it (#1299). A name
-		// the kept catalog lacks reads the catalogs at once (#1928).
-		reg, targeted, err := s.catalog.get(ctx, s.store, ev)
-		if err != nil {
-			return err
+		// the kept catalog lacks reads the catalogs at once (#1928). A batch of
+		// log lines alone reads none.
+		var reg collection.Catalog
+		if sampleCount(ev) > 0 {
+			var targeted map[string]bool
+			var err error
+			if reg, targeted, err = s.catalog.get(ctx, s.store, ev); err != nil {
+				return err
+			}
+			batch.CommandTargeted = targeted
 		}
-		batch.CommandTargeted = targeted
 		wants := map[string][]storage.IdentityKey{}
 		identityWants(wants, ev, bind.ObservedBy)
 		identities, err := s.resolveIdentities(ctx, wants)
@@ -811,6 +820,7 @@ func (s *Server) land(ctx context.Context, id string, ev *ogv1.TelemetryBatch, b
 		rows := s.deriveSamples(ev, bind, reg, identities, &batch.Tally)
 		batch.Metrics, batch.Properties, batch.Events = rows.Metrics, rows.Properties, rows.Events
 		batch.Fanned, batch.Unmatched = rows.Fanned, rows.Unmatched
+		batch.LogLines = append(batch.LogLines, rows.Strays...)
 	}
 	// The endpoint delivered this batch, whatever the sinks kept of it: an
 	// instanced series, an unchanged property the guard skipped, a sample a
@@ -846,6 +856,9 @@ type sampleRows struct {
 	Events     []storage.EventWrite
 	Fanned     *storage.FannedRows
 	Unmatched  []storage.UnmatchedRecordWrite
+	// Strays are the log lines that named a record and landed nowhere else
+	// (#3739): the service keeps them as its own.
+	Strays []storage.LogLineWrite
 }
 
 // deriveSamples derives one batch's samples under bind. Each lane derives
@@ -870,7 +883,15 @@ func (s *Server) deriveSamples(ev *ogv1.TelemetryBatch, bind ingestBinding, reg 
 		Events:     deriveEvents(own, bind.Arc, *bind.SampleOwner, reg, bind.Writer, t),
 	}
 	if fanned != nil {
-		rows.Fanned, rows.Unmatched = s.fanOut(fanned, bind, reg, identities[bind.ObservedBy], t)
+		var strays []fanStray
+		rows.Fanned, rows.Unmatched, strays = s.fanOut(fanned, bind, reg, identities[bind.ObservedBy], t)
+		for _, st := range strays {
+			if st.task {
+				rows.Strays = append(rows.Strays, taskLineWrite(fanned, st.line, *bind.SampleOwner))
+			} else {
+				rows.Strays = append(rows.Strays, pushLineWrite(fanned, st.line, bind.LogComponent))
+			}
+		}
 	}
 	return rows
 }
@@ -915,12 +936,15 @@ func (s *Server) resolveIdentities(ctx context.Context, wants map[string][]stora
 // resolve against lands none of them, nor does one whose service resolved
 // nothing: those count unidentified in t, one with no relationship unmatched
 // (#1641).
-func (s *Server) fanOut(fanned *ogv1.TelemetryBatch, bind ingestBinding, reg collection.Catalog, res *storage.IdentityResolution, t *delivery.Tally) (*storage.FannedRows, []storage.UnmatchedRecordWrite) {
+func (s *Server) fanOut(fanned *ogv1.TelemetryBatch, bind ingestBinding, reg collection.Catalog, res *storage.IdentityResolution, t *delivery.Tally) (*storage.FannedRows, []storage.UnmatchedRecordWrite, []fanStray) {
 	n := sampleCount(fanned)
+	// A line the fan-out cannot place stays with its service, whatever the
+	// reason (#3739): a log line is raw arrival, never dropped for its record.
+	all := fanStrays(fanned)
 	if bind.ObservedBy == "" {
 		slog.Warn("identified samples on a batch with no observing component, dropped", "facility", "ingest", "samples", n)
 		tallySamples(t, fanned, delivery.Unidentified)
-		return nil, nil
+		return nil, nil, all
 	}
 	if res == nil {
 		// The observing component is no component any longer, or nothing the batch named
@@ -928,11 +952,11 @@ func (s *Server) fanOut(fanned *ogv1.TelemetryBatch, bind ingestBinding, reg col
 		slog.Warn("identified samples dropped: no observing component to resolve them on, or no valid identity",
 			"facility", "ingest", "observed_by", bind.ObservedBy, "samples", n)
 		tallySamples(t, fanned, delivery.Unidentified)
-		return nil, nil
+		return nil, nil, all
 	}
 	plan := planFanOut(fanned, bind.ObservedBy, res.ObservedByName, bind.ObservedByEndpoint, res.Owners, reg, time.Now().UTC(), t)
 	var rows *storage.FannedRows
-	if len(plan.rows.Metrics)+len(plan.rows.Properties)+len(plan.rows.Events) > 0 {
+	if len(plan.rows.Metrics)+len(plan.rows.Properties)+len(plan.rows.Events)+len(plan.rows.LogLines) > 0 {
 		rows = &plan.rows
 	}
 	if len(plan.unmatched) > 0 {
@@ -945,7 +969,7 @@ func (s *Server) fanOut(fanned *ogv1.TelemetryBatch, bind ingestBinding, reg col
 	if plan.invalid > 0 {
 		slog.Warn("samples naming no valid identity dropped", "facility", "ingest", "observed_by", res.ObservedByName, "samples", plan.invalid)
 	}
-	return rows, plan.unmatched
+	return rows, plan.unmatched, plan.strays
 }
 
 // tallySamples counts every sample of ev, by its lane's kind, under o.
@@ -1048,21 +1072,31 @@ func logLineWrites(ev *ogv1.TelemetryBatch, component string) []storage.LogLineW
 	}
 	out := make([]storage.LogLineWrite, 0, len(logs))
 	for _, l := range logs {
-		out = append(out, storage.LogLineWrite{
-			OwnerKind:     "component",
-			OwnerID:       component,
-			Instance:      l.GetInstance(),
-			Source:        lineSource(ev, l),
-			Severity:      l.GetSeverity(),
-			Facility:      l.GetFacility(),
-			Message:       l.GetMessage(),
-			Attributes:    l.GetAttributes(),
-			Labels:        l.GetLabels(),
-			CorrelationID: l.GetCorrelationId(),
-			TS:            lineTime(ev, l),
-		})
+		// A line naming a record is the fan-out's to place (#3739): it lands
+		// on what the record is about, or comes back here as its service's own.
+		if l.GetIdentity() != nil {
+			continue
+		}
+		out = append(out, pushLineWrite(ev, l, component))
 	}
 	return out
+}
+
+// pushLineWrite is one push line as the component's own log line.
+func pushLineWrite(ev *ogv1.TelemetryBatch, l *ogv1.LogLine, component string) storage.LogLineWrite {
+	return storage.LogLineWrite{
+		OwnerKind:     "component",
+		OwnerID:       component,
+		Instance:      l.GetInstance(),
+		Source:        lineSource(ev, l),
+		Severity:      l.GetSeverity(),
+		Facility:      l.GetFacility(),
+		Message:       l.GetMessage(),
+		Attributes:    l.GetAttributes(),
+		Labels:        l.GetLabels(),
+		CorrelationID: l.GetCorrelationId(),
+		TS:            lineTime(ev, l),
+	}
 }
 
 // taskLogWrites turns an outpost-lane batch's task_logs (#1145) into log_line
@@ -1077,25 +1111,33 @@ func taskLogWrites(ev *ogv1.TelemetryBatch, owner storage.TaskOwner) []storage.L
 	}
 	out := make([]storage.LogLineWrite, 0, len(logs))
 	for _, l := range logs {
-		source := l.GetSource()
-		if source == "" {
-			source = owner.Transport
+		if l.GetIdentity() != nil { // the fan-out's to place (#3739)
+			continue
 		}
-		out = append(out, storage.LogLineWrite{
-			OwnerKind:     "component",
-			OwnerID:       owner.ComponentID,
-			Instance:      owner.EndpointName,
-			Source:        source,
-			Severity:      l.GetSeverity(),
-			Facility:      l.GetFacility(),
-			Message:       l.GetMessage(),
-			Attributes:    l.GetAttributes(),
-			Labels:        l.GetLabels(),
-			CorrelationID: l.GetCorrelationId(),
-			TS:            lineTime(ev, l),
-		})
+		out = append(out, taskLineWrite(ev, l, owner))
 	}
 	return out
+}
+
+// taskLineWrite is one collected line as its task's component's own log line.
+func taskLineWrite(ev *ogv1.TelemetryBatch, l *ogv1.LogLine, owner storage.TaskOwner) storage.LogLineWrite {
+	source := l.GetSource()
+	if source == "" {
+		source = owner.Transport
+	}
+	return storage.LogLineWrite{
+		OwnerKind:     "component",
+		OwnerID:       owner.ComponentID,
+		Instance:      owner.EndpointName,
+		Source:        source,
+		Severity:      l.GetSeverity(),
+		Facility:      l.GetFacility(),
+		Message:       l.GetMessage(),
+		Attributes:    l.GetAttributes(),
+		Labels:        l.GetLabels(),
+		CorrelationID: l.GetCorrelationId(),
+		TS:            lineTime(ev, l),
+	}
 }
 
 // outpostLogWrites turns an outpost-lane batch's raw log lines into outpost_log writes:

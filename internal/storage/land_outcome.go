@@ -118,6 +118,7 @@ func tallyGroup(t *delivery.Tally, g IngestGroup, o delivery.Outcome) (propertie
 	if f := g.Fanned; f != nil {
 		t.Add(delivery.Metric, o, len(f.Metrics))
 		t.Add(delivery.Event, o, len(f.Events))
+		t.Add(delivery.Log, o, len(f.LogLines))
 		properties += len(f.Properties)
 	}
 	return properties

@@ -167,7 +167,8 @@ type Emitted struct {
 	Emit int
 	// Record is the record's index in its function's records (#1386), zero
 	// when the function reads none; Identity is the identity the record
-	// read, nil on a log line and on a function declaring none.
+	// read, nil on a function declaring none and on a line of a record whose
+	// identity did not resolve (#3739).
 	Record   int
 	Identity *Identity
 	// Rows is a table read's (LaneTable, #2886): the instance of every row
@@ -565,8 +566,8 @@ type emitFault struct {
 // interpretRecord reads one record (the whole payload when the function
 // declares no records): its identity, then every emit skip does not name (a
 // walk reads its get's emits and its rows' apart). A record whose identity
-// does not resolve lands nothing but its log lines (a log line never fans
-// out and carries no identity).
+// does not resolve lands nothing but its log lines, which then carry no
+// identity and stay on the service (#3739).
 func (fn *BakedFunction) interpretRecord(p Payload, ts time.Time, record int, skip func(BakedEmit) bool) ([]Emitted, recordFaults) {
 	if p.docs == nil {
 		p.docs = &parsedDocs{}
@@ -596,8 +597,12 @@ func (fn *BakedFunction) interpretRecord(p Payload, ts time.Time, record int, sk
 		if landed {
 			e.Emit, e.Record = i, record
 			if em.Lane != LaneLog {
-				e.Instance, e.Identity = em.Instance, id
+				e.Instance = em.Instance
 			}
+			// A log line names its record too (#3739): the server places it
+			// on what the record is about. Its instance stays its own: the
+			// record's table row names no line.
+			e.Identity = id
 			out = append(out, e)
 		}
 	}

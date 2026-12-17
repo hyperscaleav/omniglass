@@ -75,7 +75,7 @@ func Route(fns []*driver.BakedFunction, msg driver.Message, at time.Time) Routed
 // under the endpoint's name. The lane's writer admits only collected
 // keys (ADR-0161), whatever a driver emits. A sample's identity (#1386) rides
 // beside it, a claim the ingest resolves only against the endpoint
-// component's bindings; the raw line carries none.
+// component's bindings; the raw line carries none, and a driver's log line carries its record's (#3739).
 func Batch(componentID, endpoint string, r Routed) *ogv1.TelemetryBatch {
 	b := &ogv1.TelemetryBatch{
 		Owner:  &ogv1.Owner{Kind: "component", Ref: componentID},
@@ -96,7 +96,8 @@ func Batch(componentID, endpoint string, r Routed) *ogv1.TelemetryBatch {
 				Identity: collection.WireIdentity(d.Identity)})
 		case d.Lane == driver.LaneLog:
 			b.Logs = append(b.Logs, &ogv1.LogLine{Message: valid(d.Text), Severity: d.Severity, Facility: valid(d.Facility),
-				Source: valid(d.Source), Attributes: d.Attributes, Instance: endpoint, Ts: ts})
+				Source: valid(d.Source), Attributes: d.Attributes, Instance: endpoint, Ts: ts,
+				Identity: collection.WireIdentity(d.Identity)})
 		case d.IsText:
 			vj, _ := json.Marshal(d.Text)
 			b.Properties = append(b.Properties, &ogv1.PropertySample{Name: d.Name, Instance: d.Instance, ValueJson: string(vj), Ts: ts,

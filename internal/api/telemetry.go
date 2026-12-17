@@ -97,6 +97,7 @@ type pushRecord struct {
 	Metrics    []pushMetric   `json:"metrics,omitempty" doc:"Numeric observations the record carries"`
 	Properties []pushProperty `json:"properties,omitempty" doc:"Categorical observations the record carries"`
 	Events     []pushEvent    `json:"events,omitempty" doc:"Occurrences the record carries"`
+	Logs       []pushLog      `json:"logs,omitempty" doc:"Log lines the record carries. A line lands once, on the component the record is about, and names the service it came through. A record about a system, or one no relationship places, keeps its lines on the service"`
 }
 
 type pushInput struct {
@@ -188,7 +189,7 @@ func registerTelemetryRoutes(api huma.API, a *authenticator, gw storage.Gateway,
 		}
 		items := len(in.Body.Metrics) + len(in.Body.Properties) + len(in.Body.Events) + len(in.Body.Logs)
 		for i, r := range in.Body.Records {
-			n := len(r.Metrics) + len(r.Properties) + len(r.Events)
+			n := len(r.Metrics) + len(r.Properties) + len(r.Events) + len(r.Logs)
 			if n == 0 {
 				return nil, huma.Error422UnprocessableEntity(fmt.Sprintf("record %d (%s %q) carries no value", i+1, r.RecordKey.Key, r.RecordKey.Value))
 			}
@@ -312,20 +313,18 @@ func registerTelemetryRoutes(api huma.API, a *authenticator, gw storage.Gateway,
 			if err := take.add(&ogv1.Identity{Key: r.RecordKey.Key, Value: r.RecordKey.Value}, r.Metrics, r.Properties, r.Events); err != nil {
 				return nil, err
 			}
-			if take.count() > before {
+			recorded := take.count() > before
+			for _, l := range r.Logs {
+				batch.Logs = append(batch.Logs, pushLine(l, &ogv1.Identity{Key: r.RecordKey.Key, Value: r.RecordKey.Value}))
+				recorded = true
+			}
+			if recorded {
 				out.Body.Accepted.Records++
 			}
 		}
 
 		for _, l := range in.Body.Logs {
-			line := &ogv1.LogLine{
-				Message: l.Message, Source: l.Source, Severity: l.Severity,
-				Facility: l.Facility, CorrelationId: l.CorrelationID,
-			}
-			if !l.TS.IsZero() {
-				line.Ts = timestamppb.New(l.TS.UTC())
-			}
-			batch.Logs = append(batch.Logs, line)
+			batch.Logs = append(batch.Logs, pushLine(l, nil))
 		}
 
 		// Everything rejected means nothing to publish: report it and stop rather than
@@ -350,6 +349,19 @@ func registerTelemetryRoutes(api huma.API, a *authenticator, gw storage.Gateway,
 		out.Body.Accepted.Logs = len(batch.Logs)
 		return out, nil
 	})
+}
+
+// pushLine is one pushed log line as the batch carries it, naming its record
+// when it was sent in one (#3739).
+func pushLine(l pushLog, of *ogv1.Identity) *ogv1.LogLine {
+	line := &ogv1.LogLine{
+		Message: l.Message, Source: l.Source, Severity: l.Severity,
+		Facility: l.Facility, CorrelationId: l.CorrelationID, Identity: of,
+	}
+	if !l.TS.IsZero() {
+		line.Ts = timestamppb.New(l.TS.UTC())
+	}
+	return line
 }
 
 // pushItems takes a push's values into its batch, each held to its lane's

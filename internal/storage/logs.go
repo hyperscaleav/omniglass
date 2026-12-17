@@ -34,6 +34,10 @@ type LogLineWrite struct {
 	Labels        []byte
 	CorrelationID string
 	TS            time.Time
+	// ObservedByID is the component the line came through (#3739): set on a
+	// line the ingest placed on the component its record is about, empty on a
+	// line a component reported itself.
+	ObservedByID string
 }
 
 // OutpostLogWrite is one of an outpost's own log lines to persist: the self-log lane
@@ -147,8 +151,10 @@ func (p *PG) writeLogLines(ctx context.Context, tx pgx.Tx, lines []LogLineWrite)
 	instances := make([]string, n)
 	sources := make([]string, n)
 	messages := make([]string, n)
+	observers := make([]string, n)
 	sevs, facs, attrs, labels, corrs := make([]*string, n), make([]*string, n), make([]*string, n), make([]*string, n), make([]*string, n)
 	for i, l := range lines {
+		observers[i] = l.ObservedByID
 		if l.OwnerKind != "component" {
 			return fmt.Errorf("storage: log line %s: log_line is component-owned (#589), refusing owner_kind %q (an outpost's self-logs land in outpost_log)", l.OwnerID, l.OwnerKind)
 		}
@@ -179,19 +185,20 @@ func (p *PG) writeLogLines(ctx context.Context, tx pgx.Tx, lines []LogLineWrite)
 	// order by construction, not by trusting the sequence to follow the
 	// insert's row order (the pattern InsertEvents uses).
 	rows, err := tx.Query(ctx, `with u as (
-			select * from unnest($1::timestamptz[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[], $10::text[])
-				with ordinality as u(ts, arc, instance, source, severity, facility, message, attributes, labels, correlation_id, ord)
+			select * from unnest($1::timestamptz[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[], $10::text[], $11::text[])
+				with ordinality as u(ts, arc, instance, source, severity, facility, message, attributes, labels, correlation_id, observed_by, ord)
 		), a as (
 			select u.ord, nextval(pg_get_serial_sequence('log_line', 'id')) as id from u
 		), ins as (
-			insert into log_line (id, ts, component_id, instance, source, severity, facility, message, attributes, labels, correlation_id)
+			insert into log_line (id, ts, component_id, instance, source, severity, facility, message, attributes, labels, correlation_id, observed_by_id)
 			overriding system value
-			select a.id, u.ts, u.arc::uuid, u.instance, u.source, u.severity, u.facility, u.message, u.attributes::jsonb, u.labels::jsonb, u.correlation_id
+			select a.id, u.ts, u.arc::uuid, u.instance, u.source, u.severity, u.facility, u.message, u.attributes::jsonb, u.labels::jsonb, u.correlation_id,
+				nullif(u.observed_by, '')::uuid
 			from u join a on a.ord = u.ord
 			returning id, received_at
 		)
 		select a.id, ins.received_at from a join ins on ins.id = a.id order by a.ord`,
-		ts, arcs, instances, sources, sevs, facs, messages, attrs, labels, corrs)
+		ts, arcs, instances, sources, sevs, facs, messages, attrs, labels, corrs, observers)
 	type landedLine struct {
 		id       int64
 		received time.Time
