@@ -959,7 +959,7 @@ func (UnimplementedGateway) SeedPlatformVariable(context.Context, string, string
 func (UnimplementedGateway) ComponentIsService(context.Context, string) (bool, error) {
 	return false, nil
 }
-func (UnimplementedGateway) RecordHeardAges(context.Context, time.Time, time.Time) (int, error) {
+func (UnimplementedGateway) RecordHeardAges(context.Context) (int, error) {
 	return 0, nil
 }
 func (UnimplementedGateway) OutpostCheckins(context.Context) ([]OutpostCheckin, error) {

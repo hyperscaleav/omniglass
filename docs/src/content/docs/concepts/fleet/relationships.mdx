@@ -104,10 +104,11 @@ omniglass event-rule binding create not-heard --product our-booking-service
 
 - **A new service** gets one whole `expect_every` to push for the first time. If it never does, the
   alarm raises then.
-- **After the server was away** for more than 30 seconds, each service that was not already late gets
-  one whole `expect_every` again, since nobody was listening. One that was already late keeps its alarm.
-- **Leave room for one lost push.** A service that pushes every 30 seconds might declare
-  `expect_every: 2m`.
+- **After the server was away** for more than 30 seconds, the time it was away is not counted, since
+  nobody was listening. Each service's wait goes on from where it was, and one that was already late
+  keeps its alarm.
+- **Leave room for one lost push**, such as one sent while the server was away. A service that pushes
+  every 30 seconds might declare `expect_every: 2m`.
 
 **A service that pushes only when something changes** can be quiet for hours and be well. Its driver
 leaves `expect_every` out and names a `health_check` instead: a poll an outpost runs. While that

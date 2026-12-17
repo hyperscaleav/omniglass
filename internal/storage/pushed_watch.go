@@ -23,9 +23,9 @@ import (
 // the push's own landing.
 var componentPushLive = liveStamp{table: "component_push_live", key: "component_id", at: "last_pushed_at", owner: "component"}
 
-// HeardGap is how long the pass may have been away before the time is taken
-// as time no server was listening: two of its intervals, so one late or lost
-// pass is not a gap.
+// HeardGap is how long the pass may have been away before that time is left
+// out, as time no server was listening: two of its intervals, so one late or
+// lost pass is not a gap.
 const HeardGap = 2 * HeardAgeEvery
 
 // HeardAgeEvery is how often the heard ages are written.
@@ -71,87 +71,95 @@ func expectedDrivers(ctx context.Context, q querier) (ids []string, every []floa
 const pushedOnlyExpectingSQL = `(d.spec is not null and coalesce(d.spec->>'transport', '') = ''
 	and exists (select 1 from jsonb_array_elements(coalesce(d.spec->'provides', '[]'::jsonb)) e where coalesce(e->>'expect_every', '') <> ''))`
 
-// expectedComponents is every component whose product's driver is one of
-// those ($1 ids, $2 seconds), as a CTE (id, every).
-const expectedComponents = `with expected as (
-	select c.id, w.every from unnest($1::uuid[], $2::float8[]) w(driver_id, every)
-	join product p on p.driver_id = w.driver_id join component c on c.product_id = p.id)`
-
-// RecordHeardAges writes heard-age-ratio, at now, for every component whose
-// driver only receives pushes and declares expect_every, and returns how many
-// it wrote. Every read and write is over the whole set, none per component.
+// RecordHeardAges writes heard-age-ratio for every component whose driver only
+// receives pushes and declares expect_every, and returns how many it wrote.
+// Every read and write is over the whole set, none per component.
 //
 // Silence counts from the later of the component's last push and the time the
 // server started waiting for it, which is when the pass first met it. So a
 // service just made gets one whole expect_every to push for the first time,
 // and raises its alarm after that if it never does.
 //
-// previous is when the last pass finished. A gap longer than HeardGap is time
-// when no server was listening, which says nothing about the services: each
-// that was not already late when the gap began is waited for afresh from now.
-// One already late keeps its age, so a restart never clears its alarm.
-func (p *PG) RecordHeardAges(ctx context.Context, now, previous time.Time) (int, error) {
+// Each row keeps when a pass last wrote it. A gap longer than HeardGap is time
+// when no server was listening, which says nothing about the services, so the
+// wait moves forward by that much: each is as late after the gap as it was
+// before it, and one that pushed during it is heard now. The time is kept in
+// the pass's own transaction, so a pass that failed, on this server or
+// another, leaves the last one that worked.
+//
+// Every time here is the database's, which is the clock that stamps a push.
+func (p *PG) RecordHeardAges(ctx context.Context) (int, error) {
 	drivers, every, err := expectedDrivers(ctx, p.pool)
 	if err != nil {
 		return 0, err
 	}
-	now = now.UTC().Truncate(time.Microsecond) // as Postgres keeps it, so an age compares exactly
 	var writes []MetricSampleWrite
 	write := func() error {
 		return p.sampleWrite(ctx, "record heard ages", func(ctx context.Context, tx pgx.Tx) error {
 			writes = writes[:0]
+			now, err := dbNow(ctx, tx)
+			if err != nil {
+				return err
+			}
 			add := func(component string, ratio float64) {
 				writes = append(writes, MetricSampleWrite{OwnerKind: "component", OwnerID: component, Key: writerclass.HeardAgeRatio, Value: ratio, TS: now})
 			}
-			// A component no longer expected to push reads 0 once, so an alarm
-			// it left open clears.
-			gone, err := tx.Query(ctx, expectedComponents+`
-				delete from pushed_component_watch w where not exists (select 1 from expected e where e.id = w.component_id)
-				returning w.component_id::text`, drivers, every)
-			if err != nil {
-				return fmt.Errorf("storage: end heard-age watches: %w", err)
-			}
-			ids, err := pgx.CollectRows(gone, pgx.RowTo[string])
-			if err != nil {
-				return fmt.Errorf("storage: end heard-age watches: %w", err)
-			}
-			for _, id := range ids {
-				add(id, 0)
-			}
-			if _, err := tx.Exec(ctx, expectedComponents+`
-				insert into pushed_component_watch (component_id, waiting_since)
-				select e.id, $3 from expected e where not exists (select 1 from pushed_component_watch w where w.component_id = e.id)
-				order by e.id on conflict (component_id) do nothing`, drivers, every, now); err != nil {
-				return fmt.Errorf("storage: start heard-age watches: %w", err)
-			}
-			if !previous.IsZero() && now.Sub(previous) > HeardGap {
-				if _, err := tx.Exec(ctx, expectedComponents+`
-					update pushed_component_watch w set waiting_since = $3
-					from expected e left join component_push_live l on l.component_id = e.id
-					where w.component_id = e.id
-					  and extract(epoch from $4::timestamptz - greatest(w.waiting_since, l.last_pushed_at)) <= e.every`,
-					drivers, every, now, previous); err != nil {
-					return fmt.Errorf("storage: restart heard-age watches: %w", err)
-				}
-			}
-			// Each component's row is held against its delete, so none of the
-			// set's samples can name one that is gone.
-			rows, err := tx.Query(ctx, expectedComponents+`
-				select c.id::text, e.every, greatest(w.waiting_since, l.last_pushed_at)
-				from component c join expected e on e.id = c.id join pushed_component_watch w on w.component_id = c.id
-				left join component_push_live l on l.component_id = c.id
+			// Each component's row is held against its delete first, as a
+			// delete takes it first too, so none of the set's samples can name
+			// one that is gone.
+			ids, secs := []string{}, []float64{} // never nil: a null array would match no row
+			rows, err := tx.Query(ctx, `select c.id::text, w.every from unnest($1::uuid[], $2::float8[]) w(driver_id, every)
+				join product p on p.driver_id = w.driver_id join component c on c.product_id = p.id
 				order by c.id for key share of c`, drivers, every)
 			if err != nil {
-				return fmt.Errorf("storage: read heard ages: %w", err)
+				return fmt.Errorf("storage: components that must push: %w", err)
 			}
 			var id string
-			var secs float64
-			var since time.Time
-			if _, err := pgx.ForEachRow(rows, []any{&id, &secs, &since}, func() error {
-				add(id, heardAgeRatio(now, since, time.Duration(secs*float64(time.Second))))
+			var sec float64
+			if _, err := pgx.ForEachRow(rows, []any{&id, &sec}, func() error {
+				ids, secs = append(ids, id), append(secs, sec)
 				return nil
 			}); err != nil {
-				return fmt.Errorf("storage: read heard ages: %w", err)
+				return fmt.Errorf("storage: components that must push: %w", err)
+			}
+			// A component no longer expected to push reads 0 once, so an alarm
+			// it left open clears.
+			ended, err := tx.Query(ctx, `delete from pushed_component_watch where not component_id = any($1::uuid[])
+				returning component_id::text`, ids)
+			if err != nil {
+				return fmt.Errorf("storage: end heard-age watches: %w", err)
+			}
+			gone, err := pgx.CollectRows(ended, pgx.RowTo[string])
+			if err != nil {
+				return fmt.Errorf("storage: end heard-age watches: %w", err)
+			}
+			for _, id := range gone {
+				add(id, 0)
+			}
+			rows, err = tx.Query(ctx, `
+				with expected as (select * from unnest($1::uuid[], $2::float8[]) e(id, every)), kept as (
+					select w.component_id, greatest(w.waiting_since, l.last_pushed_at) as since, w.checked_at
+					from pushed_component_watch w left join component_push_live l on l.component_id = w.component_id
+				), watched as (
+					insert into pushed_component_watch as w (component_id, waiting_since, checked_at)
+					select e.id, case when k.component_id is null then $3::timestamptz
+						when $3::timestamptz - k.checked_at > $4::interval then $3::timestamptz - greatest(k.checked_at - k.since, interval '0')
+						else k.since end, $3::timestamptz
+					from expected e left join kept k on k.component_id = e.id order by e.id
+					on conflict (component_id) do update set waiting_since = excluded.waiting_since, checked_at = excluded.checked_at
+					returning w.component_id, w.waiting_since
+				)
+				select e.id::text, e.every, w.waiting_since from watched w join expected e on e.id = w.component_id`,
+				ids, secs, now, HeardGap)
+			if err != nil {
+				return fmt.Errorf("storage: heard ages: %w", err)
+			}
+			var since time.Time
+			if _, err := pgx.ForEachRow(rows, []any{&id, &sec, &since}, func() error {
+				add(id, heardAgeRatio(now, since, time.Duration(sec*float64(time.Second))))
+				return nil
+			}); err != nil {
+				return fmt.Errorf("storage: heard ages: %w", err)
 			}
 			if len(writes) == 0 {
 				return nil

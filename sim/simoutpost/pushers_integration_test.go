@@ -151,8 +151,7 @@ func TestTheBookingServiceLandsItsRecordsAndSaysWhenItGoesQuiet(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		now := time.Now()
-		if _, err := gw.RecordHeardAges(ctx, now, now.Add(-storage.HeardAgeEvery)); err != nil {
+		if _, err := gw.RecordHeardAges(ctx); err != nil {
 			t.Fatal(err)
 		}
 		return open() == 1

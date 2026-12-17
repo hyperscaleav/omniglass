@@ -2,62 +2,28 @@ package bus
 
 import (
 	"context"
-	"errors"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	ogv1 "github.com/hyperscaleav/omniglass/proto/og/v1"
 
 	"github.com/hyperscaleav/omniglass/internal/collection"
 )
 
-// heardStore counts heard-age passes and answers each with err.
+// heardStore counts heard-age passes.
 type heardStore struct {
 	fakeStore
-	passes   atomic.Int64
-	err      error
-	previous time.Time
+	passes atomic.Int64
 }
 
-func (h *heardStore) RecordHeardAges(_ context.Context, _, previous time.Time) (int, error) {
+func (h *heardStore) RecordHeardAges(context.Context) (int, error) {
 	h.passes.Add(1)
-	h.previous = previous
-	return 0, h.err
+	return 0, nil
 }
 
 func TestHeardAgeRunsOnTheClock(t *testing.T) {
 	st := &heardStore{}
 	runsOnTheClock(t, st, "heard-age", func() bool { return st.passes.Load() > 0 })
-}
-
-// While the database is away no push can land, so no service is heard. The
-// first pass that works again is told how long that lasted, from the last
-// pass that worked and not from the last one that failed.
-func TestAFailedHeardAgePassCountsAsTimeNobodyListened(t *testing.T) {
-	st := &heardStore{}
-	var h heardAges
-	at := time.Date(2026, 12, 17, 9, 0, 0, 0, time.UTC)
-	ctx := context.Background()
-	if err := h.record(ctx, st, at.Add(15*time.Second), at); err != nil || !st.previous.Equal(at) {
-		t.Fatalf("a healthy pass: previous %v, %v; want the clock's %v", st.previous, err, at)
-	}
-	worked := at.Add(15 * time.Second)
-	st.err = errors.New("the database is away")
-	for i := 1; i <= 8; i++ {
-		prev := worked.Add(time.Duration(i-1) * 15 * time.Second)
-		if err := h.record(ctx, st, prev.Add(15*time.Second), prev); err == nil {
-			t.Fatal("a failed pass answered nil")
-		}
-	}
-	st.err = nil
-	back := worked.Add(9 * 15 * time.Second)
-	if err := h.record(ctx, st, back, back.Add(-15*time.Second)); err != nil || !st.previous.Equal(worked) {
-		t.Errorf("the first pass back was told %v, want the last that worked, %v", st.previous, worked)
-	}
-	if err := h.record(ctx, st, back.Add(15*time.Second), back); err != nil || !st.previous.Equal(back) {
-		t.Errorf("the pass after that was told %v, want the clock's %v", st.previous, back)
-	}
 }
 
 // serviceLane is a push by the service itself: records it names, no endpoint.

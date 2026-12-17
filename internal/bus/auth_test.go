@@ -64,7 +64,7 @@ func (f fakeStore) RecordHeartbeat(context.Context, string, string) error { retu
 func (f fakeStore) GetOutpost(context.Context, string, scope.Set) (*storage.Outpost, error) {
 	return &storage.Outpost{}, nil
 }
-func (f fakeStore) RecordHeardAges(context.Context, time.Time, time.Time) (int, error) {
+func (f fakeStore) RecordHeardAges(context.Context) (int, error) {
 	return 0, nil
 }
 func (f fakeStore) OutpostCheckins(context.Context) ([]storage.OutpostCheckin, error) {

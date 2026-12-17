@@ -19,7 +19,8 @@ import (
 
 // A service that only pushes has no endpoint to probe, so the server says how
 // long it has been quiet, and the shipped not-heard rule raises its one
-// outage alarm (#3633). Time is passed in: no test here waits.
+// outage alarm (#3633). Each test stops the database's clock and moves it: none
+// waits.
 
 // pushedSpec is a driver that only receives pushes, one every two minutes.
 const pushedSpec = `{"version": 1, "provides": [{"type": "observation", "serves": "booking", "instances": "records", "for": "system",
@@ -35,7 +36,7 @@ type heardRig struct {
 	gw   *storage.PG
 	conn *pgx.Conn
 	ids  map[string]string
-	// last is when the pass last ran, as the clock keeps it.
+	// last is when the pass last ran.
 	last time.Time
 }
 
@@ -44,7 +45,14 @@ func newHeardRig(t *testing.T) *heardRig {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
 	}
-	gw, ctx, dsn := platformGatewayDSN(t)
+	_, ctx, dsn := platformGatewayDSN(t)
+	// A session reads the stopped clock only if it starts after the first stop.
+	storagetest.StopClock(t, dsn, time.Now())
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(gw.Close)
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -89,15 +97,18 @@ func (r *heardRig) service(name, product string) {
 func (r *heardRig) heard(name string, at time.Time) {
 	r.t.Helper()
 	if _, err := r.conn.Exec(r.ctx, `insert into component_push_live (component_id, last_pushed_at) values ($1, $2)
-		on conflict (component_id) do update set last_pushed_at = excluded.last_pushed_at`, r.ids[name], at); err != nil {
+		on conflict (component_id) do update set last_pushed_at = excluded.last_pushed_at`, r.ids[name], at.Truncate(time.Microsecond)); err != nil {
 		r.t.Fatal(err)
 	}
 }
 
-// pass writes the heard ages at a time and evaluates the rules on them.
+// pass moves the database's clock to a time, writes the heard ages, and
+// evaluates the rules on them.
 func (r *heardRig) pass(at time.Time) {
 	r.t.Helper()
-	if _, err := r.gw.RecordHeardAges(r.ctx, at, r.last); err != nil {
+	at = at.Truncate(time.Microsecond) // as Postgres keeps a time
+	storagetest.StopClock(r.t, r.dsn, at)
+	if _, err := r.gw.RecordHeardAges(r.ctx); err != nil {
 		r.t.Fatalf("heard ages at %s: %v", at, err)
 	}
 	r.last = at
@@ -204,9 +215,10 @@ func TestANewServiceGetsOneExpectEveryToPushFirst(t *testing.T) {
 	r.want("after its first push", "bookings", 1, 0)
 }
 
-// Time when no server was listening says nothing about the services. After it,
-// each that was well is waited for afresh, so no false alarm; one that was
-// already late keeps its alarm, so a restart never clears a true one.
+// Time when no server was listening is not counted as quiet: the wait goes on
+// from where it was. So a service that leaves room for one lost push raises no
+// false alarm, and one already late keeps its alarm, since a restart never
+// clears a true one.
 func TestAServerAwayRaisesNoFalseNotHeardAlarm(t *testing.T) {
 	t.Parallel()
 	r := newHeardRig(t)
@@ -215,31 +227,129 @@ func TestAServerAwayRaisesNoFalseNotHeardAlarm(t *testing.T) {
 	r.service("late", "lab-bookings")
 	start := time.Now().UTC().Add(-3 * time.Hour)
 	r.pass(start)
-	for i := range 10 {
-		at := start.Add(time.Duration(i) * 30 * time.Second)
+	for i := range 5 { // one push a minute, where its driver allows two
+		at := start.Add(time.Duration(i) * time.Minute)
 		r.heard("well", at)
-		r.every(at, at.Add(30*time.Second))
+		r.every(at, at.Add(time.Minute))
 	}
 	r.want("before the gap", "well", 0, 0)
 	r.want("before the gap", "late", 1, 1)
+	age := r.ratio("late")
 
 	back := r.last.Add(time.Hour)
 	r.pass(back)
-	r.want("the first pass back", "well", 0, 0)
-	r.want("the first pass back", "late", 1, 1)
-	r.heard("well", back.Add(20*time.Second))
-	r.every(back, back.Add(2*time.Minute))
+	if got := r.ratio("well"); math.Abs(got-0.5) > 0.01 {
+		t.Errorf("after the gap the heard age = %v, want 0.5, as before it", got)
+	}
+	if got := r.ratio("late"); math.Abs(got-age) > 0.01 {
+		t.Errorf("after the gap the late one's heard age = %v, want %v, as before it", got, age)
+	}
+	// The push it made during the gap was lost. Its next comes a whole minute
+	// after the server is back.
+	r.every(back, back.Add(time.Minute))
+	r.heard("well", back.Add(time.Minute))
+	r.every(r.last, back.Add(2*time.Minute))
 	r.want("heard again in time", "well", 0, 0)
 	r.want("still quiet", "late", 1, 1)
 
-	// One that did stop while the server was away is found one expect_every
-	// after it is back.
+	// One that stopped while the server was away has the rest of its wait to
+	// be heard in, and no more.
 	gone := r.last.Add(time.Hour)
 	r.pass(gone)
-	r.every(gone, gone.Add(2*time.Minute))
-	r.want("one expect_every after the second gap", "well", 0, 0)
-	r.every(r.last, gone.Add(2*time.Minute+15*time.Second))
+	r.every(gone, gone.Add(time.Minute))
+	r.want("the rest of the wait after the second gap", "well", 0, 0)
+	r.every(r.last, gone.Add(time.Minute+15*time.Second))
 	r.want("past it, still quiet", "well", 1, 1)
+}
+
+// A push that landed while the pass was away was heard, so quiet counts from
+// the pass that finds it, not from before it.
+func TestAPushDuringTheGapStartsTheWaitAgain(t *testing.T) {
+	t.Parallel()
+	r := newHeardRig(t)
+	r.service("bookings", "lab-bookings")
+	start := time.Now().UTC().Add(-3 * time.Hour)
+	r.pass(start)
+	r.every(start, start.Add(time.Minute))
+	r.heard("bookings", r.last.Add(10*time.Minute))
+	r.pass(r.last.Add(time.Hour))
+	if got := r.ratio("bookings"); got != 0 {
+		t.Errorf("heard age = %v, want 0", got)
+	}
+}
+
+// Servers that restart often do not hide a quiet service: each restart only
+// leaves out the time it took, so the wait still runs out.
+func TestFrequentRestartsDoNotHideAQuietService(t *testing.T) {
+	t.Parallel()
+	r := newHeardRig(t)
+	r.official("lab-bookings")
+	r.service("bookings", "lab-bookings")
+	r.pass(time.Now().UTC().Add(-3 * time.Hour))
+	for range 4 { // four half minutes up, a minute down between each
+		r.every(r.last, r.last.Add(30*time.Second))
+		r.want("within expect_every of time up", "bookings", 0, 0)
+		r.pass(r.last.Add(time.Minute))
+	}
+	r.every(r.last, r.last.Add(15*time.Second))
+	r.want("past expect_every of time up", "bookings", 1, 1)
+}
+
+// What a server remembers of a pass that failed must not outlive its turn at
+// the job. One whose pass was cut short, and that takes the job back days
+// after another server had it, leaves a late service's alarm open.
+func TestAServerBackAfterAFailedPassKeepsALateAlarm(t *testing.T) {
+	t.Parallel()
+	r := newHeardRig(t)
+	r.official("lab-bookings")
+	r.service("bookings", "lab-bookings")
+	start := time.Now().UTC().Add(-80 * time.Hour)
+	r.pass(start)
+	cut, cancel := context.WithCancel(r.ctx)
+	cancel()
+	if _, err := r.gw.RecordHeardAges(cut); err == nil {
+		t.Fatal("a pass cut short answered nil")
+	}
+
+	first := r.gw
+	other, err := storage.NewPG(r.ctx, r.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(other.Close)
+	r.gw = other
+	r.every(start, start.Add(3*time.Minute))
+	r.want("under the other server", "bookings", 1, 1)
+	// Three days on, the other server is still passing every 15 seconds.
+	if _, err := r.conn.Exec(r.ctx, `update pushed_component_watch set checked_at = $1`, start.Add(72*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	r.gw, r.last = first, start.Add(72*time.Hour)
+	r.every(r.last, r.last.Add(15*time.Second))
+	r.want("the first server back", "bookings", 1, 1)
+	if got := r.ratio("bookings"); got < 1000 {
+		t.Errorf("heard age = %v, want the whole three days", got)
+	}
+}
+
+// A heard age is the database's account alone: it stamps the pushes, so it
+// says how long ago they were. A server whose own clock is off writes the same.
+func TestAHeardAgeIsByTheDatabasesClock(t *testing.T) {
+	t.Parallel()
+	for name, off := range map[string]time.Duration{"the database ahead": 10 * time.Minute, "the database behind": -10 * time.Minute} {
+		r := newHeardRig(t)
+		r.service("bookings", "lab-bookings")
+		at := time.Now().UTC().Add(off)
+		r.pass(at.Add(-15 * time.Second))
+		if _, err := r.conn.Exec(r.ctx, `update pushed_component_watch set waiting_since = $1`, at.Add(-time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		r.heard("bookings", at.Add(-time.Minute))
+		r.pass(at)
+		if got := r.ratio("bookings"); math.Abs(got-0.5) > 0.01 {
+			t.Errorf("%s: heard age = %v, want 0.5", name, got)
+		}
+	}
 }
 
 // A service that is no longer expected to push, since its driver dropped
@@ -262,7 +372,7 @@ func TestAServiceNoLongerExpectedClearsItsAlarm(t *testing.T) {
 	}
 	r.every(r.last, r.last.Add(15*time.Second))
 	r.want("no longer expected", "bookings", 1, 0)
-	if n, err := r.gw.RecordHeardAges(r.ctx, r.last.Add(time.Minute), r.last); err != nil || n != 0 {
+	if n, err := r.gw.RecordHeardAges(r.ctx); err != nil || n != 0 {
 		t.Errorf("a later pass wrote %d (%v), want none", n, err)
 	}
 }
@@ -317,19 +427,16 @@ func TestHeardAgesCostNothingPerService(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(gw.Close)
-	at := time.Now().UTC()
 	cost := func(n int) int {
 		t.Helper()
 		for len(r.ids) < n {
 			r.service(fmt.Sprintf("bookings-%d", len(r.ids)), "lab-bookings")
 		}
-		at = at.Add(storage.HeardAgeEvery)
-		if _, err := gw.RecordHeardAges(r.ctx, at, at.Add(-storage.HeardAgeEvery)); err != nil {
+		if _, err := gw.RecordHeardAges(r.ctx); err != nil {
 			t.Fatal(err)
 		}
-		at = at.Add(storage.HeardAgeEvery)
 		counter.Reset()
-		if got, err := gw.RecordHeardAges(r.ctx, at, at.Add(-storage.HeardAgeEvery)); err != nil || got != n {
+		if got, err := gw.RecordHeardAges(r.ctx); err != nil || got != n {
 			t.Fatalf("wrote %d ages (%v), want %d", got, err, n)
 		}
 		return counter.N()

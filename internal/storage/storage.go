@@ -1187,7 +1187,7 @@ type Gateway interface {
 	ComponentIsService(ctx context.Context, componentID string) (bool, error)
 	// RecordHeardAges writes heard-age-ratio for every component whose driver
 	// only receives pushes and says how often (#3633), and returns how many.
-	RecordHeardAges(ctx context.Context, now, previous time.Time) (int, error)
+	RecordHeardAges(ctx context.Context) (int, error)
 	PlatformMetricInstancesAt(ctx context.Context, componentID, key string, value float64) ([]string, error)
 	// QueueForecastInputs reads what the capacity forecast job needs from the
 	// platform metric history and the task table (#3281).

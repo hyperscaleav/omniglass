@@ -43,7 +43,7 @@ type Store interface {
 	OutpostCheckins(ctx context.Context) ([]storage.OutpostCheckin, error)
 	// RecordHeardAges writes how long each service that only pushes has been
 	// quiet (#3633), over the whole set at once.
-	RecordHeardAges(ctx context.Context, now, previous time.Time) (int, error)
+	RecordHeardAges(ctx context.Context) (int, error)
 	RecordPlatformMetrics(ctx context.Context, rows []storage.PlatformMetric) error
 	// StampRuleSweep, MarkServerSeen, ReleaseRuleSweep and ServerSweepAges are
 	// the rule sweep age's shared-database half (#1986): this server's
