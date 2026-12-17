@@ -109,7 +109,10 @@
   --og-average: #fb923c; --og-disaster: #e11d48;
   /* the badge TEXT of a verdict hue where the fill hue is under AA as text on its own
      tint (#972); the fill, strip and timeline keep the hue above */
-  --og-disaster-ink: #ff6f8b;
+  --og-disaster-ink: #ff6f8b; --og-secondary-ink: #f45fe4;
+  /* This red is so near the dark ground that its badge needs more of it to show as
+     clearly as the rest. */
+  --og-disaster-fill: 22%; --og-disaster-line: 60%;
   /* incomplete: a commissioning gap, not a fault. Deliberately a cool indigo
      rather than any warm hue, so a half-built fleet never reads as a wall of
      alarm beside the warning amber and error red it sits next to. */
@@ -132,6 +135,9 @@
   --og-healthy: #0e7a51;
   --og-average: #d97516; --og-disaster: #c81e3f;
   --og-average-ink: #9c4d09; --og-disaster-ink: #a31530; --og-healthy-ink: #0a6a45;
+  --og-error-ink: #a8232a; --og-warning-ink: #7a4d0b; --og-success-ink: #0a6a45; --og-info-ink: #2652b8;
+  --og-primary-ink: #08695f; --og-secondary-ink: #a3168f;
+  --og-up-ink: #08695f; --og-unknown-ink: #485b75; --og-snoozed-ink: #5c3fb8; --og-incomplete-ink: #434ea3;
   --og-incomplete: #5561b8;
   --tag-l: .46; --tag-c: .15;
 }
@@ -152,24 +158,46 @@
 .menu-active .text-muted { color: color-mix(in srgb, var(--color-neutral-content) var(--og-selected-muted-alpha), transparent); }
 .menu-active .text-faint { color: color-mix(in srgb, var(--color-neutral-content) var(--og-selected-faint-alpha), transparent); }
 
-/* domain badge variants: same shape as daisyUI badge-soft, carrying a color
-   daisyUI ships no semantic for. Use as `badge badge-up`, etc. */
-.badge-up       { color: var(--og-up);       background: color-mix(in oklch, var(--og-up) 15%, transparent);       border-color: color-mix(in oklch, var(--og-up) 45%, transparent); }
-.badge-unknown  { color: var(--og-unknown);  background: color-mix(in oklch, var(--og-unknown) 15%, transparent);  border-color: color-mix(in oklch, var(--og-unknown) 45%, transparent); }
-.badge-snoozed  { color: var(--og-snoozed);  background: color-mix(in oklch, var(--og-snoozed) 15%, transparent);  border-color: color-mix(in oklch, var(--og-snoozed) 45%, transparent); }
-.badge-incomplete { color: var(--og-incomplete); background: color-mix(in oklch, var(--og-incomplete) 15%, transparent); border-color: color-mix(in oklch, var(--og-incomplete) 45%, transparent); }
+/* Every tinted badge is one recipe (#3718): its hue at one fill and one border,
+   and its text in an ink that reads on that fill. daisyUI's own badge-soft box
+   nearly vanishes on the dark ground, so beside a house badge the two did not look
+   lined up. A badge below only names its hue, and its ink where the hue is under
+   AA as text. Unlayered, so it wins over daisyUI's layered rules.
+   contrast.test.ts holds the text and how evenly the boxes show. */
+.badge-soft, .badge-ghost, .badge-healthy, .badge-average, .badge-disaster,
+.badge-up, .badge-unknown, .badge-snoozed, .badge-incomplete, .tag-pill {
+  color: var(--badge-ink, var(--badge-hue));
+  background: color-mix(in oklch, var(--badge-hue) var(--badge-fill, 12%), transparent);
+  border-color: color-mix(in oklch, var(--badge-hue) var(--badge-line, 45%), transparent);
+}
+.badge-soft                 { --badge-hue: var(--badge-color, var(--color-base-content)); }
+.badge-soft.badge-error     { --badge-hue: var(--color-error);     --badge-ink: var(--og-error-ink, var(--color-error)); }
+.badge-soft.badge-warning   { --badge-hue: var(--color-warning);   --badge-ink: var(--og-warning-ink, var(--color-warning)); }
+.badge-soft.badge-success   { --badge-hue: var(--color-success);   --badge-ink: var(--og-success-ink, var(--color-success)); }
+.badge-soft.badge-info      { --badge-hue: var(--color-info);      --badge-ink: var(--og-info-ink, var(--color-info)); }
+.badge-soft.badge-primary   { --badge-hue: var(--color-primary);   --badge-ink: var(--og-primary-ink, var(--color-primary)); }
+.badge-soft.badge-secondary { --badge-hue: var(--color-secondary); --badge-ink: var(--og-secondary-ink, var(--color-secondary)); }
+/* domain badges: a color daisyUI ships no semantic for. Use as `badge badge-up`, etc. */
+.badge-up         { --badge-hue: var(--og-up);         --badge-ink: var(--og-up-ink, var(--og-up)); }
+.badge-unknown    { --badge-hue: var(--og-unknown);    --badge-ink: var(--og-unknown-ink, var(--og-unknown)); }
+.badge-snoozed    { --badge-hue: var(--og-snoozed);    --badge-ink: var(--og-snoozed-ink, var(--og-snoozed)); }
+.badge-incomplete { --badge-hue: var(--og-incomplete); --badge-ink: var(--og-incomplete-ink, var(--og-incomplete)); }
 /* the two severity hues daisyUI has no slot for (#917): a level whose catalog
    color is orange or darkred. lib/severity.ts maps the color tokens; nothing
    else should name these directly. */
-.badge-average  { color: var(--og-average-ink, var(--og-average));  background: color-mix(in oklch, var(--og-average) 15%, transparent);  border-color: color-mix(in oklch, var(--og-average) 45%, transparent); }
-.badge-disaster { color: var(--og-disaster-ink, var(--og-disaster)); background: color-mix(in oklch, var(--og-disaster) 22%, transparent); border-color: color-mix(in oklch, var(--og-disaster) 60%, transparent); }
+.badge-average  { --badge-hue: var(--og-average);  --badge-ink: var(--og-average-ink, var(--og-average)); }
+.badge-disaster { --badge-hue: var(--og-disaster); --badge-ink: var(--og-disaster-ink, var(--og-disaster)); --badge-fill: var(--og-disaster-fill, 12%); --badge-line: var(--og-disaster-line, 45%); }
+/* neutral chip: the app's neutral and fallback chip (type chips, ids, group names,
+   the audit verb fallback). daisyUI's own fill is nearly the color of our cards.
+   The text color is the strongest hue there is, so a lighter line matches the rest. */
+.badge-ghost    { --badge-hue: var(--color-base-content); --badge-line: 30%; }
 /* Healthy is green (#1067, reversing #872's grey, which read as unknown). One
    token, three tiers: the pill and the strip segment wear it at the weight of
    the trouble hues; text-healthy is the muted tier for dense views (the
    outline's slots, the map's icons, the uptime figure), so a healthy fleet
    still reads calm and the one amber branch still pops. Unknown keeps the grey
    badge-ghost. */
-.badge-healthy { color: var(--og-healthy-ink, var(--og-healthy)); background: color-mix(in oklch, var(--og-healthy) 15%, transparent); border-color: color-mix(in oklch, var(--og-healthy) 45%, transparent); }
+.badge-healthy { --badge-hue: var(--og-healthy); --badge-ink: var(--og-healthy-ink, var(--og-healthy)); }
 .bg-healthy    { background-color: var(--og-healthy); }
 .text-healthy  { color: color-mix(in oklch, var(--og-healthy) 70%, transparent); }
 /* solid fill for a timeline segment, the StateStrip counterpart to bg-success /
@@ -187,16 +215,12 @@
 .border-incomplete\/45 { border-color: color-mix(in oklch, var(--og-incomplete) 45%, transparent); }
 .bg-incomplete\/5      { background-color: color-mix(in oklch, var(--og-incomplete) 5%, transparent); }
 
-/* tag pill: one seed hue (--tag-h, supplied per chip from the key name),
-   composed with the per-theme --tag-l / --tag-c into text, a 45%-toward-
-   transparent outline, and a 15% translucent fill, the same color-mix shape as
-   the domain badges. Unlayered, so it wins over daisyUI's layered badge color.
+/* tag pill: only names its color, from one seed hue (--tag-h, supplied per chip
+   from the key name) and the per-theme --tag-l / --tag-c. Its text, fill and
+   border come from the shared badge rule above.
    Use as `badge badge-sm tag-pill` with style="--tag-h: <deg>". */
 .tag-pill {
-  --tag-seed: oklch(var(--tag-l, .6) var(--tag-c, .14) var(--tag-h, 220));
-  color: var(--tag-seed);
-  background: color-mix(in oklch, var(--tag-seed) 15%, transparent);
-  border-color: color-mix(in oklch, var(--tag-seed) 45%, transparent);
+  --badge-hue: oklch(var(--tag-l, .6) var(--tag-c, .14) var(--tag-h, 220));
 }
 /* the right-edge fade on a one-line tag row that overflows its column, the
    ellipsis cue for the hover-to-reveal tooltip. Applied only when clipped. */
@@ -206,33 +230,20 @@
 }
 
 
-/* On the light ground daisyUI's soft badges paint the theme's own hue as text on a
+/* On the light ground daisyUI's soft alerts paint the theme's own hue as text on a
    tint of itself, which is 2.5 to 4.3:1 (#972); the light theme gives them an ink a
-   shade darker, per hue. The dark theme's hues clear AA as they are. */
-[data-theme="omniglass-light"] .badge-soft.badge-warning { color: #7a4d0b; }
-[data-theme="omniglass-light"] .badge-soft.badge-success { color: #0a6a45; }
-[data-theme="omniglass-light"] .badge-soft.badge-info    { color: #2652b8; }
-[data-theme="omniglass-light"] .badge-soft.badge-error   { color: #a8232a; }
-[data-theme="omniglass-light"] .badge-soft.badge-primary { color: #08695f; }
-[data-theme="omniglass-light"] .alert-soft.alert-warning { color: #7a4d0b; }
-[data-theme="omniglass-light"] .alert-soft.alert-success { color: #0a6a45; }
-[data-theme="omniglass-light"] .alert-soft.alert-info    { color: #2652b8; }
-[data-theme="omniglass-light"] .alert-soft.alert-error   { color: #a8232a; }
+   shade darker, per hue. The dark theme's hues clear AA as they are. Soft badges
+   get the same inks from the shared badge rule above. */
+[data-theme="omniglass-light"] .alert-soft.alert-warning { color: var(--og-warning-ink); }
+[data-theme="omniglass-light"] .alert-soft.alert-success { color: var(--og-success-ink); }
+[data-theme="omniglass-light"] .alert-soft.alert-info    { color: var(--og-info-ink); }
+[data-theme="omniglass-light"] .alert-soft.alert-error   { color: var(--og-error-ink); }
 
 /* An unselected tab is the ink at 50% in daisyUI, 3.4:1 on the light ground (#972):
    it takes the faint tier. Same :not() list as daisyUI's rule, unlayered, so it wins. */
 .tab:not(:checked, label:has(:checked), :hover, .tab-active, [aria-selected=true], [aria-current]:not([aria-current=false],[aria-current=""])) {
   color: color-mix(in srgb, var(--color-base-content) var(--og-text-faint-alpha), transparent);
 }
-
-/* neutral chip, fixed once for the whole app. daisyUI 5's badge-ghost resolves
-   to bg-base-200, which on our card surfaces is nearly the surrounding color, so
-   a ghost badge reads as background-less. badge-ghost is the app's neutral and
-   fallback chip (type chips, ids, group names, the audit verb fallback), so give
-   it a distinct, theme-aware fill here, once, in the same color-mix shape as the
-   variants above. This rule is unlayered, so it wins over daisyUI's layered one
-   and every ghost badge becomes a visible pill in both themes. */
-.badge-ghost    { color: var(--color-base-content); background: color-mix(in oklch, var(--color-base-content) 12%, transparent); border-color: color-mix(in oklch, var(--color-base-content) 22%, transparent); }
 
 /* ===== button intents: the app's semantic button vocabulary =====
    One intent class per button, composed from daisyUI theme tokens so a future
