@@ -1,0 +1,29 @@
+title: Read a system's alarms at a glance
+description: Each alarm takes one line, what it caused folds under it, and a click opens everything about it.
+setup:
+  - until: { get: /alarms, contains: root_alarm, timeout: 240000 }
+steps:
+  - goto: /systems/hq-auditorium-1
+    caption: An auditorium is down. Each alarm is one line.
+  - wait: { selector: '[data-testid=alarms-box] >> text=caused 1 alarm' }
+    caption: The cause comes first. What it caused is folded away.
+  - click: { role: button, name: caused 1 alarm }
+    caption: Unfold it to see what else went wrong.
+  - wait: { selector: '[data-testid=alarms-box] >> text=A component this system needs is down' }
+    caption: The system's own alarm sits under its cause.
+    hold: 1000
+  - click: { role: button, name: Acknowledge Reachability lost }
+    caption: Acknowledge without leaving the line.
+  - wait: { selector: '[data-testid=alarms-box] [data-testid=alarm-acknowledged] >> visible=true' }
+    caption: A green check says someone has seen it.
+  - click: '[data-testid=alarms-box] [data-testid=alarm-message]:has-text("Reachability lost")'
+    caption: Click an alarm to open it.
+  - wait: { selector: '[data-testid=alarm-detail] >> text=reachability-lost' }
+    caption: Its rule, its history and every action are here.
+    poster: true
+    hold: 2000
+  - goto: /alarms?state=active
+    caption: The Alarms page shows the whole fleet the same way.
+  - wait: { selector: '[data-alarm] >> text=caused 1 alarm >> nth=0' }
+    caption: One line each, with what each one caused.
+    hold: 1500
