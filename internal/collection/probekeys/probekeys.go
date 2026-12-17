@@ -108,7 +108,7 @@ const (
 	// PollHeldCount is how many of an endpoint's due polls its gate held in
 	// a report window (#1650) because the endpoint's own probe reads it
 	// unreachable, a disruptive command it was sent holds it (#1651), or a
-	// path upstream holds it (#1652, which holds its due probes too, counted
+	// connection upstream holds it (#1652, which holds its due probes too, counted
 	// here): never sent, so not a failure and no backoff, counted once in
 	// each interval it waits through. A poll whose held session is still
 	// making its first connection counts here too (#2755). Landed only when

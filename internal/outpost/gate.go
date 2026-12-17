@@ -34,7 +34,7 @@ import (
 // reason alone, so an unreachable endpoint keeps its probe credential, starts
 // its held sessions and re-arms its listeners, and only the probe reopens it.
 //
-// A component reached through another (a path dependency, #1652) adds a
+// A component reached through another (a connection relationship, #1652) adds a
 // third: upstream, which the outpost derives from the upstream's gate and not
 // from anything the endpoint did (upstream.go).
 
@@ -101,7 +101,7 @@ func rejectionOf(r rung, class, fingerprint string) string {
 type reasonKind string
 
 const (
-	// reasonUpstream is a path upstream's gate closed (#1652): derived on
+	// reasonUpstream is a connection upstream's gate closed (#1652): derived on
 	// the outpost from the upstream endpoints' reasons, held while it is closed,
 	// then waiting for the endpoint's own probe to read up.
 	reasonUpstream reasonKind = "upstream"
@@ -274,12 +274,12 @@ type gates struct {
 	routes map[string]string
 }
 
-// upstreamTopology is the path dependencies the worklist carries (#1652):
-// each endpoint's component, its path upstreams, the endpoints with a probe
+// upstreamTopology is the connections the worklist carries (#1652):
+// each endpoint's component, its connection upstreams, the endpoints with a probe
 // task, and each component's name.
 type upstreamTopology struct {
 	componentOf map[string]string
-	edges       map[string][]pathUpstream
+	edges       map[string][]connectionUpstream
 	probed      map[string]bool
 }
 
@@ -290,7 +290,7 @@ func newGates() *gates {
 		upSeen: map[string]bool{}, routes: map[string]string{}}
 }
 
-// topology takes the path dependencies off the worklist and derives the
+// topology takes the connections off the worklist and derives the
 // upstream reasons anew. An adopted reason whose name the outpost did not know
 // takes it from the edges now.
 func (g *gates) topology(t upstreamTopology, now time.Time) {

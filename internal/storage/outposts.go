@@ -127,16 +127,17 @@ type WorklistTask struct {
 	Ladder *driver.EffectiveLadder
 	// ComponentID is the component the endpoint hangs off (#1652).
 	ComponentID string
-	// PathUpstreams is every path dependency of the endpoint's component
-	// (#1652): the upstream and its in-band endpoints on the same outpost. None
-	// for an out-of-band endpoint, and none for an upstream with no in-band
-	// endpoint on this outpost (a cross-outpost path is #1655).
-	PathUpstreams []PathUpstream
+	// ConnectionUpstreams is the upstream of every live connection
+	// relationship of the endpoint's component (#1652): the upstream and its
+	// in-band endpoints on the same outpost. None for an out-of-band endpoint,
+	// and none for an upstream with no in-band endpoint on this outpost (one
+	// on another outpost is #1655).
+	ConnectionUpstreams []ConnectionUpstream
 }
 
-// PathUpstream is one path upstream a worklist task's endpoint is reached
+// ConnectionUpstream is one component a worklist task's endpoint is reached
 // through (#1652).
-type PathUpstream struct {
+type ConnectionUpstream struct {
 	ComponentID   string
 	ComponentName string
 	EndpointIDs   []string
@@ -800,12 +801,12 @@ func (p *PG) OutpostWorklist(ctx context.Context, name string) (Worklist, error)
 			Retry:          t.SessionRetry,
 		}
 	}, fingerprint.Of)
-	upstreams, err := pathUpstreams(ctx, p.pool, held, name)
+	upstreams, err := connectionUpstreams(ctx, p.pool, held, name)
 	if err != nil {
 		return Worklist{}, fmt.Errorf("storage: outpost worklist %q: %w", name, err)
 	}
 	for idx := range wl.Tasks {
-		wl.Tasks[idx].PathUpstreams = upstreams[wl.Tasks[idx].EndpointID]
+		wl.Tasks[idx].ConnectionUpstreams = upstreams[wl.Tasks[idx].EndpointID]
 	}
 	// config_generation moves at operator-config pace: the max endpoint
 	// updated_at (epoch seconds) across the outpost's endpoints, 0 when none.
@@ -842,33 +843,35 @@ func collectedEndpointIDs(ctx context.Context, q querier, name string) ([]string
 	return ids, rows.Err()
 }
 
-// pathUpstreams is every in-band endpoint's path upstreams on the collector
-// (#1652), in one statement whatever the outpost carries: for each path edge
-// from the endpoint's component, the upstream and its in-band endpoints
-// placed on the same outpost. An out-of-band endpoint carries none, and an
-// upstream with no in-band endpoint on the outpost is left out.
-func pathUpstreams(ctx context.Context, q querier, held []string, name string) (map[string][]PathUpstream, error) {
+// connectionUpstreams is what every in-band endpoint on the collector is
+// reached through (#1652), in one statement whatever the outpost carries: for
+// each component the endpoint's is connected through, on any of its ports, the
+// upstream and its in-band endpoints placed on the same outpost. An out-of-band
+// endpoint carries none, and an upstream with no in-band endpoint on the
+// outpost is left out.
+func connectionUpstreams(ctx context.Context, q querier, held []string, name string) (map[string][]ConnectionUpstream, error) {
 	rows, err := q.Query(ctx, `
-		select i.id::text, d.upstream_id::text, c.name, array_agg(u.id::text order by u.id)
+		select i.id::text, r.upstream_component_id::text, c.name, array_agg(distinct u.id::text order by u.id::text)
 		from endpoint i
-		join component_dependency d on d.component_id = i.component and d.kind = 'path'
-		join component c on c.id = d.upstream_id
-		join endpoint u on u.component = d.upstream_id and not u.out_of_band
-		`+placementForSQL("u", "pu", `select u2.id from endpoint u2 where u2.component in (select upstream_id from component_dependency where kind = 'path')`)+`
+		join connection_relationship r on r.downstream_component_id = i.component and r.ended_at is null
+		join component c on c.id = r.upstream_component_id
+		join endpoint u on u.component = r.upstream_component_id and not u.out_of_band
+		`+placementForSQL("u", "pu", `select u2.id from endpoint u2 where u2.component in (select r2.upstream_component_id
+			from endpoint i2 join connection_relationship r2 on r2.downstream_component_id = i2.component and r2.ended_at is null where i2.id = any($1::uuid[]))`)+`
 		where i.id = any($1::uuid[]) and not i.out_of_band
 			and `+collectedBySQL("pu.outpost_id", "u.transport", "$2")+`
-		group by i.id, d.upstream_id, c.name
-		order by i.id, d.upstream_id`, held, name)
+		group by i.id, r.upstream_component_id, c.name
+		order by i.id, r.upstream_component_id`, held, name)
 	if err != nil {
-		return nil, fmt.Errorf("path upstreams: %w", err)
+		return nil, fmt.Errorf("connection upstreams: %w", err)
 	}
 	defer rows.Close()
-	out := map[string][]PathUpstream{}
+	out := map[string][]ConnectionUpstream{}
 	for rows.Next() {
 		var ep string
-		var pu PathUpstream
+		var pu ConnectionUpstream
 		if err := rows.Scan(&ep, &pu.ComponentID, &pu.ComponentName, &pu.EndpointIDs); err != nil {
-			return nil, fmt.Errorf("scan path upstream: %w", err)
+			return nil, fmt.Errorf("scan connection upstream: %w", err)
 		}
 		out[ep] = append(out[ep], pu)
 	}

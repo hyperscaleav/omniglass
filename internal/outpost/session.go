@@ -821,7 +821,7 @@ func (m *sessionManager) settle() {
 	}
 }
 
-// upstreamHeld is whether the endpoint is held by a path upstream (#1652):
+// upstreamHeld is whether the endpoint is held by a connection upstream (#1652):
 // its probes are not run.
 func (m *sessionManager) upstreamHeld(endpointID string) bool {
 	if m == nil {
@@ -1085,7 +1085,7 @@ func (m *sessionManager) nextHoldExpiry() (time.Time, bool) {
 
 // observe takes each endpoint's fingerprint and published rejection off the
 // worklist: a gate under another fingerprint lifts, one carried back from
-// before a restart is adopted. The path dependencies it carries (#1652) are
+// before a restart is adopted. The connections it carries (#1652) are
 // the gates' topology, taken before the endpoints that left are dropped, so an
 // adopted upstream reason is derived against them.
 func (m *sessionManager) observe(tasks []collection.TaskSpec) {
@@ -1131,13 +1131,13 @@ func (m *sessionManager) observe(tasks []collection.TaskSpec) {
 	m.settle()
 }
 
-// topologyOf is the path dependencies a worklist carries (#1652): each
-// endpoint's component, its path upstreams, and whether it has a probe (a
+// topologyOf is the connections a worklist carries (#1652): each
+// endpoint's component, its connection upstreams, and whether it has a probe (a
 // task that is not a baked poll) to wait for once its upstream opens. Only a
 // dependent's task carries its component; an upstream's is read off the edge
 // that names it.
 func topologyOf(tasks []collection.TaskSpec) upstreamTopology {
-	t := upstreamTopology{componentOf: map[string]string{}, edges: map[string][]pathUpstream{}, probed: map[string]bool{}}
+	t := upstreamTopology{componentOf: map[string]string{}, edges: map[string][]connectionUpstream{}, probed: map[string]bool{}}
 	for _, task := range tasks {
 		ep := task.EndpointID
 		if ep == "" {
@@ -1149,12 +1149,12 @@ func topologyOf(tasks []collection.TaskSpec) upstreamTopology {
 		if !driver.IsBaked(task.Spec) {
 			t.probed[ep] = true
 		}
-		if _, ok := t.edges[ep]; ok || len(task.PathUpstreams) == 0 {
+		if _, ok := t.edges[ep]; ok || len(task.ConnectionUpstreams) == 0 {
 			continue
 		}
-		ups := make([]pathUpstream, len(task.PathUpstreams))
-		for i, pu := range task.PathUpstreams {
-			ups[i] = pathUpstream{component: pu.ComponentID, name: pu.ComponentName, endpoints: pu.EndpointIDs}
+		ups := make([]connectionUpstream, len(task.ConnectionUpstreams))
+		for i, pu := range task.ConnectionUpstreams {
+			ups[i] = connectionUpstream{component: pu.ComponentID, name: pu.ComponentName, endpoints: pu.EndpointIDs}
 			for _, u := range pu.EndpointIDs {
 				if _, ok := t.componentOf[u]; !ok {
 					t.componentOf[u] = pu.ComponentID

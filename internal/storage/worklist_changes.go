@@ -115,25 +115,25 @@ var secretUserOutpostsSQL = `
 	select pl.outpost_id, e.transport from endpoint e ` + placementForSQL("e", "pl", `select id from hit`) + `
 	where e.id in (select id from hit)`
 
-// pathEdgeOutpostsSQL selects the outposts whose worklist carries the path edge
-// from component $2 to upstream $3: those where both have an in-band endpoint,
-// the join OutpostWorklist's path upstreams make.
-var pathEdgeOutpostsSQL = `
+// connectionOutpostsSQL selects the outposts whose worklist carries the
+// connection of component $2 through upstream $3: those where both have an
+// in-band endpoint, the join OutpostWorklist's connection upstreams make.
+var connectionOutpostsSQL = `
 	select pi.outpost_id, i.transport from endpoint i
 	` + placementForSQL("i", "pi", `select id from endpoint where component = $2`) + `
 	join endpoint u on u.component = $3 and not u.out_of_band
 	` + placementForSQL("u", "pu", `select id from endpoint where component = $3`) + ` and ` + sameCollectorSQL("u", "pu", "i", "pi") + `
 	where i.component = $2 and not i.out_of_band`
 
-// pathDependentOutpostsSQL selects the outposts whose worklist carries component $2
-// as a path upstream, by name: a rename changes each of them.
-var pathDependentOutpostsSQL = `
-	select pi.outpost_id, i.transport from component_dependency d
-	join endpoint i on i.component = d.component_id and not i.out_of_band
-	` + placementForSQL("i", "pi", `select i2.id from endpoint i2 join component_dependency d2 on d2.component_id = i2.component where d2.upstream_id = $2 and d2.kind = 'path'`) + `
-	join endpoint u on u.component = d.upstream_id and not u.out_of_band
+// connectedThroughOutpostsSQL selects the outposts whose worklist carries component $2
+// as a connection upstream, by name: a rename changes each of them.
+var connectedThroughOutpostsSQL = `
+	select pi.outpost_id, i.transport from connection_relationship r
+	join endpoint i on i.component = r.downstream_component_id and not i.out_of_band
+	` + placementForSQL("i", "pi", `select i2.id from endpoint i2 join connection_relationship r2 on r2.downstream_component_id = i2.component where r2.upstream_component_id = $2 and r2.ended_at is null`) + `
+	join endpoint u on u.component = r.upstream_component_id and not u.out_of_band
 	` + placementForSQL("u", "pu", `select id from endpoint where component = $2`) + ` and ` + sameCollectorSQL("u", "pu", "i", "pi") + `
-	where d.upstream_id = $2 and d.kind = 'path'`
+	where r.upstream_component_id = $2 and r.ended_at is null`
 
 // componentOutpostsSQL selects the outposts of component $2's own endpoints: a
 // relocation changes the location secrets only they resolve.

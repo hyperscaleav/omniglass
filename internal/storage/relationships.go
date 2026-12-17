@@ -543,13 +543,15 @@ func (p *PG) CreateRelationship(ctx context.Context, actorID string, spec Relati
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit create relationship: %w", err)
 	}
+	p.relationshipsMoved(ctx, after)
 	return after, nil
 }
 
 // insertRelationship writes one relationship in tx, its ends resolved in the
 // caller's scope and spec checked against the type, with its audit row when a
-// person or a token makes it. A person's create and an accepted proposal both
-// come through here.
+// person or a token makes it, and tells the outposts whose worklist carries
+// it. A person's create and an accepted proposal both come through here, and
+// both call relationshipsMoved once they commit.
 func insertRelationship(ctx context.Context, tx pgx.Tx, actorID string, t relationship.Type, upID, downID string, spec RelationshipSpec) (*Relationship, error) {
 	keyID := ""
 	if spec.Key != "" {
@@ -581,6 +583,9 @@ func insertRelationship(ctx context.Context, tx pgx.Tx, actorID string, t relati
 	after, err := readRelationship(ctx, tx, t.Name, id)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read new %s relationship: %w", t.Name, err)
+	}
+	if err := announceConnection(ctx, tx, t.Name, downID, upID); err != nil {
+		return nil, err
 	}
 	if relationship.Audited(spec.By) {
 		if err := writeAuditRes(ctx, tx, actorID, "create", "relationship", after.ID, nil, after.audit()); err != nil {
@@ -712,17 +717,20 @@ func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc Relatio
 	if before.EndedAt != nil {
 		return ErrRelationshipEnded
 	}
-	if _, err := endRelationship(ctx, tx, actorID, before); err != nil {
+	ended, err := endRelationship(ctx, tx, actorID, before)
+	if err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("storage: commit end relationship: %w", err)
 	}
+	p.relationshipsMoved(ctx, ended)
 	return nil
 }
 
 // endRelationship ends a live relationship in tx, its row locked, with the
-// audit row of the person who ended it.
+// audit row of the person who ended it, and tells the outposts whose worklist
+// carried it. Its caller calls relationshipsMoved once it commits.
 func endRelationship(ctx context.Context, tx pgx.Tx, actorID string, before *Relationship) (*Relationship, error) {
 	if _, err := tx.Exec(ctx, `update `+relationshipTable(before.Type)+` set ended_at = greatest(now(), created_at) where id = $1`, before.ID); err != nil {
 		return nil, fmt.Errorf("storage: end relationship: %w", err)
@@ -730,6 +738,9 @@ func endRelationship(ctx context.Context, tx pgx.Tx, actorID string, before *Rel
 	after, err := readRelationship(ctx, tx, before.Type, before.ID)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read ended relationship: %w", err)
+	}
+	if err := announceConnection(ctx, tx, after.Type, after.DownstreamID, after.UpstreamID); err != nil {
+		return nil, err
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "delete", "relationship", before.ID, before.audit(), after.audit()); err != nil {
 		return nil, err

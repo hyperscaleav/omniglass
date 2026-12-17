@@ -9,13 +9,13 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// TestOutpostWorklistCarriesPathUpstreams pins #1652's worklist end: an in-band
+// TestOutpostWorklistCarriesConnectionUpstreams pins #1652's worklist end: an in-band
 // endpoint of a component reached through another carries the upstream, by
 // id and name, with the upstream's in-band endpoints on the same outpost. An
 // out-of-band endpoint carries none, an upstream with no in-band endpoint on
-// the outpost is left out, power and host edges are not path upstreams, and
+// the outpost is left out, power and host edges are not connection upstreams, and
 // deleting the edge drops it.
-func TestOutpostWorklistCarriesPathUpstreams(t *testing.T) {
+func TestOutpostWorklistCarriesConnectionUpstreams(t *testing.T) {
 	t.Parallel()
 	f := newDepFixture(t)
 	ctx := context.Background()
@@ -36,10 +36,10 @@ func TestOutpostWorklistCarriesPathUpstreams(t *testing.T) {
 	}
 	f.endpoint(t, "pdu-p", "icmp", false)
 	f.endpoint(t, "host-p", "icmp", false)
-	f.depend(t, "dev-p", "gw-p", storage.DependencyPath, "")
-	f.depend(t, "dev-p", "far-p", storage.DependencyPath, "")
-	f.depend(t, "dev-p", "pdu-p", storage.DependencyPower, "3")
-	f.depend(t, "dev-p", "host-p", storage.DependencyHost, "")
+	f.depend(t, "dev-p", "gw-p", "connection", "")
+	f.depend(t, "dev-p", "far-p", "connection", "")
+	f.depend(t, "dev-p", "pdu-p", "power", "3")
+	f.depend(t, "dev-p", "host-p", "host", "")
 
 	byEndpoint := func() map[string]storage.WorklistTask {
 		t.Helper()
@@ -58,25 +58,23 @@ func TestOutpostWorklistCarriesPathUpstreams(t *testing.T) {
 	if gwTask.ComponentID == "" || devTask.ComponentID == "" || devTask.ComponentID == gwTask.ComponentID {
 		t.Fatalf("component ids gw %q dev %q; want each its own", gwTask.ComponentID, devTask.ComponentID)
 	}
-	want := []storage.PathUpstream{{ComponentID: gwTask.ComponentID, ComponentName: "gw-p", EndpointIDs: []string{gwIn}}}
-	if !slices.EqualFunc(devTask.PathUpstreams, want, samePathUpstream) {
-		t.Fatalf("dev path upstreams = %+v; want only the gateway's in-band endpoint on this outpost %+v", devTask.PathUpstreams, want)
+	want := []storage.ConnectionUpstream{{ComponentID: gwTask.ComponentID, ComponentName: "gw-p", EndpointIDs: []string{gwIn}}}
+	if !slices.EqualFunc(devTask.ConnectionUpstreams, want, sameConnectionUpstream) {
+		t.Fatalf("dev connection upstreams = %+v; want only the gateway's in-band endpoint on this outpost %+v", devTask.ConnectionUpstreams, want)
 	}
-	if len(oobTask.PathUpstreams) != 0 {
-		t.Fatalf("out-of-band endpoint carries %+v; want none", oobTask.PathUpstreams)
+	if len(oobTask.ConnectionUpstreams) != 0 {
+		t.Fatalf("out-of-band endpoint carries %+v; want none", oobTask.ConnectionUpstreams)
 	}
-	if len(gwTask.PathUpstreams) != 0 {
-		t.Fatalf("the upstream carries %+v; want none", gwTask.PathUpstreams)
+	if len(gwTask.ConnectionUpstreams) != 0 {
+		t.Fatalf("the upstream carries %+v; want none", gwTask.ConnectionUpstreams)
 	}
 
-	if err := f.gw.DeleteComponentDependency(ctx, f.actor, "dev-p", storage.DependencyPath, "gw-p", all, all); err != nil {
-		t.Fatalf("delete path edge: %v", err)
-	}
-	if got := byEndpoint()[devIn].PathUpstreams; len(got) != 0 {
-		t.Fatalf("dev path upstreams after the edge was deleted = %+v; want none", got)
+	unrelate(t, f.gw, "connection", "dev-p", "gw-p")
+	if got := byEndpoint()[devIn].ConnectionUpstreams; len(got) != 0 {
+		t.Fatalf("dev connection upstreams after the edge was deleted = %+v; want none", got)
 	}
 }
 
-func samePathUpstream(a, b storage.PathUpstream) bool {
+func sameConnectionUpstream(a, b storage.ConnectionUpstream) bool {
 	return a.ComponentID == b.ComponentID && a.ComponentName == b.ComponentName && slices.Equal(a.EndpointIDs, b.EndpointIDs)
 }

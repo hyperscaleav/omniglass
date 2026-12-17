@@ -17,7 +17,7 @@ import (
 
 // Every write that changes what OutpostWorklist serves, beyond the endpoint
 // writes, announces the outposts it touched (#1997): a secret an endpoint's
-// inputs resolve, a path edge, the platform report window, and a move or a
+// inputs resolve, a connection, the platform report window, and a move or a
 // rename that changes which secret or which upstream name a task carries.
 // Skipped under -short.
 
@@ -209,7 +209,7 @@ func TestWorklistWritersPathEdges(t *testing.T) {
 	f := newWritersFixture(t)
 	ctx, gw, all := f.ctx, f.gw, scope.Set{All: true}
 
-	// A task carries a path upstream only when the upstream also has an
+	// A task carries a connection upstream only when the upstream also has an
 	// in-band endpoint on the task's outpost, so amp-b gains one on edge-a.
 	comp, outpost := "amp-b", "edge-a"
 	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{
@@ -219,44 +219,44 @@ func TestWorklistWritersPathEdges(t *testing.T) {
 	}
 	expectChanges(t, f.changes, "a second amp-b endpoint", "edge-a")
 
-	// A path edge rides the dependent's tasks on the outposts the upstream shares.
-	if _, err := gw.CreateComponentDependency(ctx, "", "amp-a", storage.ComponentDependencySpec{Upstream: "amp-b", Kind: storage.DependencyPath}, all, all); err != nil {
-		t.Fatal(err)
-	}
-	expectChanges(t, f.changes, "a path edge add", "edge-a")
+	// A connection rides the downstream's tasks on the outposts the upstream shares.
+	relate(t, gw, "connection", "amp-a", "amp-b", "")
+	expectChanges(t, f.changes, "a connection made", "edge-a")
 
 	// amp-c's outpost holds no amp-b endpoint, so its worklist is unchanged.
-	if _, err := gw.CreateComponentDependency(ctx, "", "amp-c", storage.ComponentDependencySpec{Upstream: "amp-b", Kind: storage.DependencyPath}, all, all); err != nil {
-		t.Fatal(err)
-	}
-	f.quiet(t, "a path edge with no shared outpost")
+	relate(t, gw, "connection", "amp-c", "amp-b", "")
+	f.quiet(t, "a connection with no shared outpost")
 
-	// The upstream's name rides the dependent's worklist too.
+	// The upstream's name rides the downstream's worklist too.
 	if _, err := gw.RenameComponent(ctx, "", "amp-b", "amp-b2", all, all, false); err != nil {
 		t.Fatal(err)
 	}
-	expectChanges(t, f.changes, "a path upstream rename", "edge-a")
+	expectChanges(t, f.changes, "a rename of what a connection goes through", "edge-a")
 
-	if err := gw.DeleteComponentDependency(ctx, "", "amp-a", storage.DependencyPath, "amp-b2", all, all); err != nil {
+	ended, err := gw.ListComponentRelationships(ctx, "amp-a", "connection", allRelScopes())
+	if err != nil || len(ended.Relationships) != 1 {
+		t.Fatalf("amp-a's connections = %+v %v", ended, err)
+	}
+	unrelate(t, gw, "connection", "amp-a", "amp-b2")
+	expectChanges(t, f.changes, "a connection ended", "edge-a")
+	if err := gw.PurgeRelationship(ctx, "", ended.Relationships[0].ID, allRelScopes()); err != nil {
 		t.Fatal(err)
 	}
-	expectChanges(t, f.changes, "a path edge delete", "edge-a")
+	f.quiet(t, "a purge of a connection that had ended")
 
-	// A host edge, and a rename with no path dependents, change no worklist.
-	if _, err := gw.CreateComponentDependency(ctx, "", "amp-a", storage.ComponentDependencySpec{Upstream: "amp-c", Kind: storage.DependencyHost}, all, all); err != nil {
-		t.Fatal(err)
-	}
-	f.quiet(t, "a host edge add")
+	// A host relationship, and a rename of what nothing connects through, change no worklist.
+	relate(t, gw, "host", "amp-a", "amp-c", "")
+	f.quiet(t, "a host relationship made")
 	if _, err := gw.RenameComponent(ctx, "", "amp-c", "amp-c2", all, all, false); err != nil {
 		t.Fatal(err)
 	}
-	f.quiet(t, "a rename with no path dependents")
+	f.quiet(t, "a rename of a host")
 
-	// A refused edge announces nothing.
-	if _, err := gw.CreateComponentDependency(ctx, "", "amp-a", storage.ComponentDependencySpec{Upstream: "amp-a", Kind: storage.DependencyPath}, all, all); err == nil {
-		t.Fatal("a self edge was accepted")
+	// A refused relationship announces nothing.
+	if _, err := gw.CreateRelationship(ctx, "", storage.RelationshipSpec{Type: "connection", Upstream: "amp-a", DownstreamKind: "component", Downstream: "amp-a"}, allRelScopes()); err == nil {
+		t.Fatal("a component was connected to itself")
 	}
-	f.quiet(t, "a refused path edge")
+	f.quiet(t, "a refused connection")
 }
 
 func TestWorklistWritersReportWindow(t *testing.T) {
