@@ -381,6 +381,11 @@ Timeline lists the events and log lines it reported, each linked to the componen
 landed on. A row you may not view is counted, not named. A service that reported nothing on others
 shows no list.
 
+On the Relationships panel, each thing a service observes or manages is one row. Click a row, or
+press Enter on it, to open a side panel with the values, events and log lines the service
+reported on that thing, the IDs it uses, and the buttons to manage or end the relationship. The same
+panel opens from the thing's own page. See [Relationships](/concepts/fleet/relationships/#the-side-panel).
+
 The line is not worked out in the browser: every read that returns a value carries a `value_origin`
 block (kind, label, summary, driver, polls, listeners, endpoint, observed by, rule) generated on the server from
 the sample and the driver catalog, so the API, the CLI and the console say the same thing.

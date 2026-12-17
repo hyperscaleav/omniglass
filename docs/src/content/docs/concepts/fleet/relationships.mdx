@@ -239,22 +239,44 @@ names the other end:
 - On the platform: **Observes Codec** and **Manages Codec**.
 - On a system: **Observed by Meeting Platform**.
 
-The other end reads by its label (its name when it has none) and links to its page. On a service's page a
-system also reads with its location and a component with the system it is in, so five components called
-Conferencing Bar can be told apart. Two lines that would still read the same also show the name, or the
-ID when one component is linked twice. A component driven through a control processor's port reads **on
-port 3**. When a service both observes and manages one component, there are two lines, one for each fact,
-so each has its own **End**. A relationship whose other end you cannot read is counted ("and 2 more you
-cannot see"), never named. A page with none shows no panel.
+A page shows **one row for each thing**. The other end reads by its label (its name when it has none).
+On a service's page a system also reads with its location and a component with the system it is in, so
+five components called Conferencing Bar can be told apart. When a service both observes and manages one
+component, that is one row, and the line joins the words: **Observes and manages Codec**, or **Observed
+and managed by UCC Platform** on the codec. A component driven through a control processor's port reads
+**on port 3**. A relationship whose other end you cannot read is counted ("and 2 more you cannot see"),
+never named. A page with none shows no panel.
 
-A line says nothing about time while all is well. Point at a name, or move to it with the keyboard, to
-see when the service last reported it and the ID the service uses for it. A line says more only when
-something is off:
+A row says nothing about time while all is well. It says more only when something is off, and it shows
+the worst state among its relationships:
 
 - **missing 5m** (in the warning tone): the service stopped listing it five minutes ago.
 - **not reported yet**: the service has never reported it.
 - A clock and an age, such as **2m** (in the warning tone): the service itself has gone quiet, so nobody
-  can tell. The service's own page says this once, at the top of the panel, and not on every line.
+  can tell. The service's own page says this once, at the top of the panel, and not on every row.
+
+### The side panel
+
+Click anywhere on a row, or move to it with the keyboard and press Enter or Space, to open a side panel
+with everything the service reports on that thing. The panel is the same from both ends: open the
+codec's row on the platform's page, or the platform's row on the codec's page, and it shows what the
+platform reports on that codec. The open panel is in the address (`?related=`), so Back closes it.
+
+The panel has, in this order:
+
+1. The thing's name with its location or system, a link to its own page, and one line such as
+   **Observed and managed by UCC Platform**.
+2. **Values**: each metric and property, with when it was last reported. A key reported through two
+   endpoints shows as two lines that say which endpoint.
+3. **Events and logs**, over the time range the page shows.
+4. **IDs and relationships**: each ID the service uses for the thing, with its own **End**, and **Manage**
+   when the thing can be managed. Ending a relationship and making a management one happen here, not on
+   the row. A thing known by two kinds of ID shows both.
+
+A part with nothing in it takes no space. When the service has reported nothing yet, the panel says so in
+one line. A reader who may not view what the service reports sees that said in plain words. An unmatched
+row opens the same panel with its ID, how many times it was heard, when it was first and last heard and
+the names of the values it sent, and **Relate** in place of the others.
 
 A service's page lists what it observes and manages under two headings, **Systems** and **Components**, each
 with how many there are. A component it both observes and manages counts once. A heading with nothing under
@@ -269,12 +291,12 @@ looks in each ID, name and label, and in the location or system beside the name.
 You can make and end relationships from a service's page, with the same two update permissions the API
 asks for (update on this page and on the other end):
 
-- **Relate** on an unmatched row opens a picker in place. Choose the system or component it is
+- **Relate** on an unmatched row, in the row or in its panel, opens a picker. Choose the system or component it is
   and confirm. The row moves up to an **Observes** line.
-- **Manage** on an observed component's line makes a management relationship too, so
+- **Manage** in a row's panel makes a management relationship too, so
   commands for that component can go through the service. A system takes no command, so its line has no
   such button.
-- The X on any line ends that one fact after a confirm. Values already landed stay. An ended observation
+- **End** in a row's panel ends that one fact after a confirm. Values already landed stay. An ended observation
   puts it back under Unmatched.
 
 When the server says no, the panel says why in plain words: **Not allowed** (a permission you lack on one
@@ -387,7 +409,11 @@ about. The service's own page shows it too, so you can read it from either end.
   service.
 
 The reads are `GET /components/{name}/reported/values`, `.../reported/events` and
-`.../reported/logs`. They need `component:read` on the service. The `omniglass component` commands
+`.../reported/logs`. They need `component:read` on the service. Each takes `owner_kind` (`component` or
+`system`) and `owner` (a name or an id), together, to read only what the service reported on that one
+thing; the side panel asks this way. The owner is checked as the reader's own view of it: one the reader
+may not view answers exactly as one that does not exist, and a narrowed read has no hidden count. Logs
+narrowed to a system are empty, since a system's lines stay on the service. The `omniglass component` commands
 in the CLI are generated from them.
 
 ## The tables
