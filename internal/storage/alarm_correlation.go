@@ -464,14 +464,14 @@ func (p *PG) recheckRoots(ctx context.Context) error {
 	if len(marked) == 0 {
 		return nil
 	}
+	if err := noJIT(ctx, tx); err != nil {
+		return err
+	}
 	ids, err := collectStrings(ctx, tx, quietBelowSQL, marked)
 	if err != nil {
 		return fmt.Errorf("storage: alarms to check for a root: %w", err)
 	}
 	if len(ids) > 0 {
-		if err := noJIT(ctx, tx); err != nil {
-			return err
-		}
 		round, comps, err := readRound(ctx, tx, ids, false)
 		if err != nil {
 			return err
