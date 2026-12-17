@@ -190,6 +190,13 @@
   ],
   "behaviors": [
    {
+    "name": "hang_latch",
+    "interval": "5s",
+    "writes": [
+     "status.sim.recovered"
+    ]
+   },
+   {
     "name": "call_cycle",
     "interval": "60s",
     "writes": [

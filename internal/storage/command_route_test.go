@@ -23,12 +23,12 @@ const uccSpec = `{"version": 1, "transport": "tcp",
 	"polls": [{"name": "status", "schedule": {"every": "30s"}, "request": {"line": "DEVICES"},
 		"emits": [{"name": "volume", "extract": {"regex": "^VOL (\\S+)$"}}]}],
 	"commands": [
-		{"command_type": "device-reboot", "request": {"line": "REBOOT ${arg.record} ${arg.mode}"}},
-		{"command_type": "set-device-volume", "request": {"line": "VOL ${arg.record} ${arg.level}"}},
+		{"command_type": "rig-reboot", "request": {"line": "REBOOT ${arg.record} ${arg.mode}"}},
+		{"command_type": "rig-set-volume", "request": {"line": "VOL ${arg.record} ${arg.level}"}},
 		{"command_type": "set-device-mute", "request": {"line": "MUTE ${arg.record} ${value}"}, "settle": {"from": "response", "extract": {"regex": "^MUTED (\\S+)$"}}}],
 	"provides": [{"type": "management", "instances": "records",
-		"operations": {"reboot": {"command": "device-reboot", "record": "$instance", "mode": "soft"}},
-		"declared_value_writes": {"volume": {"command": "set-device-volume", "record": "$instance"}, "mute": {"command": "set-device-mute", "record": "$instance"}},
+		"operations": {"reboot": {"command": "rig-reboot", "record": "$instance", "mode": "soft"}},
+		"declared_value_writes": {"volume": {"command": "rig-set-volume", "record": "$instance"}, "mute": {"command": "set-device-mute", "record": "$instance"}},
 		"record_key": {"key": "ucc-room-id", "unique": true}}]}`
 
 // codecSpec is a codec with no command of its own; rebootingCodecSpec has its
@@ -57,8 +57,8 @@ func newRouteRig(t *testing.T, codecDriver string) *routeRig {
 		t.Fatal(err)
 	}
 	for _, ct := range []storage.CommandTypeSpec{
-		{Name: "device-reboot", ParamsSchema: []byte(`{"type":"object","required":["record","mode"],"additionalProperties":false,"properties":{"record":{"type":"string"},"mode":{"type":"string"},"reason":{"type":"string"}}}`)},
-		{Name: "set-device-volume", TargetMetricType: "volume", SettleWindowSeconds: 15, ValueParam: "level",
+		{Name: "rig-reboot", ParamsSchema: []byte(`{"type":"object","required":["record","mode"],"additionalProperties":false,"properties":{"record":{"type":"string"},"mode":{"type":"string"},"reason":{"type":"string"}}}`)},
+		{Name: "rig-set-volume", TargetMetricType: "volume", SettleWindowSeconds: 15, ValueParam: "level",
 			ParamsSchema: []byte(`{"type":"object","required":["record","level"],"additionalProperties":false,"properties":{"record":{"type":"string"},"level":{"type":"number"}}}`)},
 		{Name: "set-device-mute", TargetPropertyType: "mute", SettleWindowSeconds: 15},
 	} {

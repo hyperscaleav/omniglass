@@ -172,10 +172,10 @@ func managedReboots(t testing.TB, db *querycost.DB, items int) *storage.PG {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"device-reboot", "set-device-volume", "set-device-mute"} {
+	for _, name := range []string{"rig-reboot", "rig-set-volume", "set-device-mute"} {
 		spec := storage.CommandTypeSpec{Name: name}
 		switch name {
-		case "set-device-volume":
+		case "rig-set-volume":
 			spec.TargetMetricType, spec.SettleWindowSeconds, spec.ValueParam = "volume", 15, "level"
 			spec.ParamsSchema = []byte(`{"type":"object","required":["level"],"properties":{"level":{"type":"number"}}}`)
 		case "set-device-mute":

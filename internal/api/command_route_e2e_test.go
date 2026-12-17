@@ -48,15 +48,6 @@ func TestRoutedCommandOverHTTP(t *testing.T) {
 	}
 	t.Cleanup(gw.Close)
 	all := scope.Set{All: true}
-	for _, name := range []string{"device-reboot", "set-device-volume"} {
-		spec := storage.CommandTypeSpec{Name: name}
-		if name == "set-device-volume" {
-			spec.TargetMetricType, spec.SettleWindowSeconds = "volume", 15
-		}
-		if _, err := gw.CreateCommandType(f.ctx, "", spec); err != nil {
-			t.Fatal(err)
-		}
-	}
 	if _, err := gw.CreateOutpost(f.ctx, "", storage.OutpostSpec{Name: "edge-cloud"}, all, all); err != nil {
 		t.Fatal(err)
 	}
