@@ -22,6 +22,8 @@ import (
 const (
 	dependenciesMoveVersion = "20261217165000"
 	dependenciesMoveFile    = "migrations/20261217165000_dependencies_become_relationships.sql"
+	// dropProposalsVersion is the migration that drops the old proposal table.
+	dropProposalsVersion = "20261217172000"
 )
 
 // edgeRow is one dependency as either store holds it.
@@ -47,11 +49,13 @@ const newEdgesSQL = `select id::text, type, up::text, coalesce(inst, ''), down::
 	union all select id, 'host', upstream_component_id, upstream_instance, downstream_component_id, '', created_at from host_relationship
 	union all select id, 'signal', upstream_component_id, upstream_instance, downstream_component_id, carries, created_at from signal_relationship) r order by id`
 
+// oldProposalsSQL reads the old table with its states in the inbox's words.
 const oldProposalsSQL = `select id::text, case kind when 'path' then 'connection' else kind end, upstream_id::text, outlet || port, component_id::text,
-	source, evidence::text, state, coalesce(decided_by::text, ''), proposed_at, observed_at, decided_at from dependency_proposal order by id`
+	source, evidence::text, case state when 'open' then 'waiting' when 'accepted' then 'approved' else 'rejected' end,
+	coalesce(decided_by::text, ''), proposed_at, observed_at, decided_at from dependency_proposal order by id`
 
 const newProposalsSQL = `select id::text, relationship_type, upstream_component_id::text, coalesce(upstream_instance, ''), downstream_component_id::text,
-	source, evidence::text, state, coalesce(decided_by::text, ''), created_at, observed_at, decided_at from relationship_proposal order by id`
+	source, evidence::text, state, coalesce(decided_by::text, ''), proposed_at, observed_at, decided_at from relationship_proposal order by id`
 
 // plantDependencies is a database below the move with 60 displays (d-1 to
 // d-60), 4 upstreams (up-1 to up-4) and, over them: 60 power rows, 20 of them
@@ -151,7 +155,9 @@ func TestEveryDependencyBecomesOneRelationship(t *testing.T) {
 	requireSame(t, "relationships", edges, collect[edgeRow](t, o.conn, newEdgesSQL))
 	requireSame(t, "relationship proposals", props, proposals(t, o, newProposalsSQL))
 	requireSame(t, "dependencies after the move", edges, collect[edgeRow](t, o.conn, oldEdgesSQL))
-	requireSame(t, "old proposals after the move", props, proposals(t, o, oldProposalsSQL))
+	if n := o.scalar(t, `select count(*) from pg_class where relname = 'dependency_proposal'`); n != 0 {
+		t.Errorf("the dependency proposal table is still here after the last migration")
+	}
 	for table, want := range map[string]int{"power_relationship": 60, "connection_relationship": 50, "signal_relationship": 30, "host_relationship": 6} {
 		if n := o.scalar(t, `select count(*) from `+table); n != want {
 			t.Errorf("%s holds %d rows, want %d", table, n, want)
@@ -308,6 +314,12 @@ func TestMovingTheDependenciesTwiceChangesNothing(t *testing.T) {
 	if err := migrate.Run(o.dsn); err != nil {
 		t.Fatalf("migrate forward: %v", err)
 	}
+	// The last migration drops the old proposal table. Taking it back brings
+	// its rows back from relationship_proposal, so the move runs over both.
+	if err := migrate.RollbackBelow(o.dsn, dropProposalsVersion); err != nil {
+		t.Fatalf("roll the drop back: %v", err)
+	}
+	requireSame(t, "old proposals restored", propsBefore, proposals(t, o, oldProposalsSQL))
 	image := func() string {
 		t.Helper()
 		var parts []string
@@ -364,6 +376,9 @@ func TestALaterMoveTakesWhatTheOldServerWroteSince(t *testing.T) {
 	o := plantDependencies(t)
 	if err := migrate.Run(o.dsn); err != nil {
 		t.Fatalf("migrate forward: %v", err)
+	}
+	if err := migrate.RollbackBelow(o.dsn, dropProposalsVersion); err != nil {
+		t.Fatalf("roll the drop of the old proposal table back: %v", err)
 	}
 	mustExec(t, o.conn, `insert into component_dependency (component_id, upstream_id, kind, outlet)
 		select d.id, u.id, 'power', '9' from component d, component u where d.name = 'd-60' and u.name = 'up-1'`)

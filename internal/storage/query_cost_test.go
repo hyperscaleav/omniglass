@@ -3,6 +3,7 @@ package storage_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -520,13 +521,12 @@ func TestQueryCostOfThePassOverRecordsNotReportedInTime(t *testing.T) {
 }
 
 // A switch connects, powers and hosts a large site, each port and outlet a row
-// its driver lists, and everything on it is proposed on another port too
-// (#3634). The fleet's list, the switch's own and the proposals each read
+// its driver lists (#3634). The fleet's list and the switch's own each read
 // their rows, the words for them and their presence in a set number of
 // statements.
 func TestQueryCostOfListingRelationships(t *testing.T) {
 	t.Parallel()
-	var made, named, proposed int
+	var made, named int
 	querycost.Check(t, querycost.Path{
 		Name: "list the relationships and proposals of a large switch",
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
@@ -547,8 +547,6 @@ func TestQueryCostOfListingRelationships(t *testing.T) {
 				db.Exec(t, `insert into `+ty+`_relationship (upstream_component_id, upstream_instance, downstream_component_id, by) select u.id, substr(d.name, 6), d.id, 'hand'`+leaves)
 			}
 			db.Exec(t, `insert into signal_relationship (upstream_component_id, upstream_instance, downstream_component_id, carries, by) select u.id, substr(d.name, 6), d.id, 'media', 'hand'`+leaves)
-			db.Exec(t, `insert into relationship_proposal (relationship_type, upstream_component_id, upstream_instance, downstream_component_id, source)
-				select 'connection', u.id, substr(d.name, 6), d.id, 'switch-tables'`+leaves)
 			db.Exec(t, `analyze`)
 			return func() error {
 				fleet, err := gw.ListRelationships(ctx, storage.RelationshipFilter{}, all)
@@ -559,19 +557,10 @@ func TestQueryCostOfListingRelationships(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				ps, err := gw.ListRelationshipProposals(ctx, storage.RelationshipProposalFilter{Component: "core"}, all)
-				if err != nil {
-					return err
-				}
-				made, named, proposed = len(fleet.Relationships)+len(core.Relationships), 0, len(ps.Proposals)
+				made, named = len(fleet.Relationships)+len(core.Relationships), 0
 				for _, r := range core.Relationships {
 					if r.UpstreamRow == "port" && r.Presence == "live" {
 						named++
-					}
-				}
-				for _, p := range ps.Proposals {
-					if p.UpstreamRow != "port" {
-						proposed--
 					}
 				}
 				return nil
@@ -580,9 +569,99 @@ func TestQueryCostOfListingRelationships(t *testing.T) {
 		Verify: func(t testing.TB, db *querycost.DB, items int) {
 			// Power and connection are on ports; the type's instances decide
 			// which rows its word comes from.
-			if made != 2*5*items || named < 2*items || proposed != items {
-				t.Errorf("listed %d relationships, %d on a live port, and %d proposals on a port; want %d, at least %d and %d", made, named, proposed, 10*items, 2*items, items)
+			if made != 2*5*items || named < 2*items {
+				t.Errorf("listed %d relationships and %d on a live port; want %d and at least %d", made, named, 10*items, 2*items)
 			}
 		},
 	})
+}
+
+// The approvals inbox holds a large site's proposals, every component plugged
+// into one switch and proposed on a port (#3754). A page of the inbox, the next
+// page, and a page for a caller who reads only some of the components each read
+// their rows, their words and what the caller may decide in a set number of
+// statements, and the page reads a set number of pages whatever the length of
+// the queue.
+func TestQueryCostOfThePageOfApprovals(t *testing.T) {
+	t.Parallel()
+	var first, second, scoped, waiting, readable int
+	r := querycost.Check(t, querycost.Path{
+		Name: "page through a large inbox of proposed relationships",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'core', (select id from product limit 1)`)
+			db.Exec(t, `insert into component (name, product_id) select 'leaf-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+			db.Exec(t, `insert into relationship_proposal (relationship_type, upstream_component_id, upstream_instance, downstream_component_id, source, evidence, proposed_at)
+				select 'connection', u.id, 'ge' || substr(d.name, 6), d.id, 'switch-tables', '[{"table":"lldpRemTable","row":"0.1.1","field":"lldpRemSysName","value":"x","port":"ge1"}]',
+					timestamptz '2026-12-01' + (substr(d.name, 6)::int) * interval '1 second'
+				from component u, component d where u.name = 'core' and d.name like 'leaf-%'`)
+			db.Exec(t, `analyze`)
+			var some []string
+			rows, err := db.Conn.Query(ctx, `select id::text from component where name = 'core' or name in (select 'leaf-' || n from generate_series(1, $1::int) n)`, min(100, items))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for rows.Next() {
+				var id string
+				if err := rows.Scan(&id); err != nil {
+					t.Fatal(err)
+				}
+				some = append(some, id)
+			}
+			rows.Close()
+			readable = len(some) - 1 // the switch is read but proposes nothing as a downstream
+			all := scope.Set{All: true}
+			full := storage.ApprovalScopes{RelationshipScopes: allRelScopes(), LocationRead: all}
+			part := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: scope.Set{IDs: some}, ComponentUpdate: scope.Set{IDs: some[:min(50, len(some))]},
+				SystemRead: all, SystemUpdate: all}, LocationRead: all}
+			return func() error {
+				a, err := gw.ListApprovals(ctx, storage.ApprovalFilter{State: "waiting"}, full)
+				if err != nil {
+					return err
+				}
+				b, err := gw.ListApprovals(ctx, storage.ApprovalFilter{State: "waiting", Offset: 50}, full)
+				if err != nil {
+					return err
+				}
+				c, err := gw.ListApprovals(ctx, storage.ApprovalFilter{State: "waiting"}, part)
+				if err != nil {
+					return err
+				}
+				first, second, scoped, waiting = len(a.Items), len(b.Items), len(c.Items), a.Waiting
+				return nil
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			if first != min(50, items) || second != max(0, min(50, items-50)) || scoped != min(50, readable) || waiting != items {
+				t.Errorf("pages of %d, %d and %d (scoped), %d waiting; want %d, %d, %d and %d", first, second, scoped, waiting, min(50, items), max(0, min(50, items-50)), min(50, readable), items)
+			}
+		},
+	})
+	// The page of a caller who reads everything walks the index in the order
+	// proposed and stops at the page: it reads no more at the larger size, and
+	// does not scan the table. (A caller who reads only some components pays for
+	// the scope's own expansion, which is not this page's.)
+	pages := func(run querycost.Run) (most int64, found int) {
+		for sql, c := range run.Costs {
+			if strings.Contains(sql, "from approval_item a where") && strings.Contains(sql, " limit $") && !strings.Contains(sql, "vis_comp") {
+				most, found = max(most, c.Pages/max(c.Calls, 1)), found+1
+				if strings.Contains(c.Plan, "Seq Scan on public.relationship_proposal") {
+					t.Errorf("the page of %d items scanned the table:\n%s", run.Items, c.Plan)
+				}
+			}
+		}
+		return most, found
+	}
+	small, foundSmall := pages(r.Small)
+	large, foundLarge := pages(r.Large)
+	if foundSmall != 1 || foundLarge != 1 {
+		t.Fatalf("found %d and %d statements for the page, want one each", foundSmall, foundLarge)
+	}
+	if large > 2*small+20 {
+		t.Errorf("the page reads %d pages a call at %d items and %d at %d: it should not grow with the queue", small, r.Small.Items, large, r.Large.Items)
+	}
 }

@@ -19,7 +19,7 @@ var Subsystems = []Cluster{
 	{Name: "fleet", Tables: []string{
 		"location", "location_type", "location_type_property", "location_type_metric",
 		"system", "system_member",
-		"component", "component_dependency", "dependency_proposal",
+		"component", "component_dependency",
 		"endpoint", "endpoint_live",
 		// A component that only pushes its values (#3633): when it last
 		// pushed, and since when the server has waited to hear from it.
