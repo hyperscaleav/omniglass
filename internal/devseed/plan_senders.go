@@ -21,12 +21,11 @@ import (
 // systems it covers (the whole fleet's, #2790). It seeds as that component,
 // one webhook endpoint of the driver its simulator profile names (server
 // hosted, so on no outpost), a signing secret minted for this seed alone, and
-// one route per system, named for the system, on the driver's room identity:
-// an observation relationship for a key in observedKeys (#3632), else an
-// identity binding. The simulator learns the routed names and adds each as a
-// room, so its report names every system. The account keeps the rooms its
-// profile ships with too, and those land in the observing component's unbound inbox
-// (#1756). Everything is read from the profile and the driver spec: nothing
+// one observation relationship per system (#3633), on the record the driver's
+// room identity names by the system's name. The simulator learns the observed
+// names and adds each as a room, so its report names every system. The account
+// keeps the rooms its profile ships with too, and those wait in the platform's
+// list of unmatched records (#1756). Everything is read from the profile and the driver spec: nothing
 // here knows the platform by name.
 
 // senderRow is a sender of a plan: the index of its component in the plan's
@@ -35,14 +34,14 @@ type senderRow struct {
 	Comp    int
 	Systems []string
 	// Service is a sender that is also a polled service (#2790): the
-	// service's seed binds its ids (rooms and devices), so the sender seeds
+	// service's seed observes its records (rooms and devices), so the sender seeds
 	// only its endpoint and signing secret.
 	Service bool
 }
 
 // plannedSender is one sender's seed, decided before any row: the driver of
 // its endpoint, the input that takes the signing secret, the secret's name
-// and type, and the identity key each of its systems binds on.
+// and type, and the key its record of each system is named on.
 type plannedSender struct {
 	Comp       int    // index into the plan's components
 	Component  string // that component's plan key, the sender's name
@@ -137,12 +136,12 @@ func mintSecretValue() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-// seedPlanSenders seeds each planned sender's secret, endpoint and bindings,
+// seedPlanSenders seeds each planned sender's secret, endpoint and observation
+// relationships,
 // and returns how many it seeded.
 func seedPlanSenders(ctx context.Context, gw storage.Gateway, actorID string, senders []plannedSender, compIDs []string, sysIDs map[string]string) (int, error) {
 	all := scope.Set{All: true}
-	sc := storage.IdentityBindingScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
-	rsc := storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
+	sc := storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
 	for _, s := range senders {
 		st, err := gw.GetSecretType(ctx, s.SecretType)
 		if err != nil {
@@ -176,14 +175,8 @@ func seedPlanSenders(ctx context.Context, gw storage.Gateway, actorID string, se
 			if !ok {
 				return 0, fmt.Errorf("devseed: sender %s speaks for system %q, which the plan does not seed", s.Component, sys)
 			}
-			if observedKeys[s.Key] {
-				if err := seedObservation(ctx, gw, actorID, comp, s.Key, sys, id, rsc); err != nil {
-					return 0, fmt.Errorf("devseed: observe %s %s=%s on its system: %w", s.Component, s.Key, sys, err)
-				}
-				continue
-			}
-			if _, err := gw.PutIdentityBinding(ctx, actorID, comp, s.Key, sys, storage.IdentityBindingOwner{Kind: "system", Name: id}, sc); err != nil {
-				return 0, fmt.Errorf("devseed: bind %s %s=%s to its system: %w", s.Component, s.Key, sys, err)
+			if err := seedObservation(ctx, gw, actorID, comp, s.Key, sys, relationship.KindSystem, id, sc); err != nil {
+				return 0, fmt.Errorf("devseed: observe the system of %s %s=%s: %w", s.Component, s.Key, sys, err)
 			}
 		}
 	}
@@ -204,17 +197,12 @@ type serviceRow struct {
 // where the seed is told.
 var componentKeys = map[string]bool{"ucc-device-id": true}
 
-// observedKeys are the room keys a service's records reach their system by
-// through an observation relationship (#3632) in place of an identity
-// binding: the meeting platform's room record. Every other room key still
-// binds (phase 1 of #3624 moves the rest).
-var observedKeys = map[string]bool{"ucc-room-id": true}
-
-// seedPlanServices binds each polled service's ids as an installer would, on
-// the match key each of its drivers' polls names (ADR-1282): a room id (the
-// system's name, the id the simulator's world gives the room) to its system,
-// and a device id (the world's id for it, scenario.DeviceID) to the component
-// the plan seeded for it, for each system the service covers. Omniglass learns
+// seedPlanServices makes the observation relationships of each polled service
+// as an installer would, one per record its drivers' polls report (#3633): a
+// room record (named by the system's name, the id the simulator's world gives
+// the room) to its system, and a device record (named by the world's id for it,
+// scenario.DeviceID) to the component the plan seeded for it, for each system
+// the service covers. Omniglass learns
 // which id is which from this configuration; the simulator names its rooms and
 // devices by the same ids from its world. The service's own endpoints are the
 // ordinary polled ones. It returns how many services it seeded.
@@ -223,8 +211,7 @@ func seedPlanServices(ctx context.Context, gw storage.Gateway, actorID string, r
 		return 0, nil
 	}
 	all := scope.Set{All: true}
-	sc := storage.IdentityBindingScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
-	rsc := storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
+	sc := storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
 	drivers := map[string]string{}
 	for _, p := range fleetProducts() {
 		drivers[p.Name] = p.Driver
@@ -256,8 +243,8 @@ func seedPlanServices(ctx context.Context, gw storage.Gateway, actorID string, r
 					if !scenario.PlatformManages(row.Platform) || !covers[row.System] {
 						continue
 					}
-					if _, err := gw.PutIdentityBinding(ctx, actorID, compIDs[sr.Comp], key, scenario.DeviceID(row.Name), storage.IdentityBindingOwner{Kind: "component", Name: compIDs[i]}, sc); err != nil {
-						return 0, fmt.Errorf("devseed: bind %s %s=%s to its component: %w", c.Key, key, row.Name, err)
+					if err := seedObservation(ctx, gw, actorID, compIDs[sr.Comp], key, scenario.DeviceID(row.Name), relationship.KindComponent, compIDs[i], sc); err != nil {
+						return 0, fmt.Errorf("devseed: observe the component of %s %s=%s: %w", c.Key, key, row.Name, err)
 					}
 				}
 				continue
@@ -267,14 +254,8 @@ func seedPlanServices(ctx context.Context, gw storage.Gateway, actorID string, r
 				if !ok {
 					return 0, fmt.Errorf("devseed: service %s covers system %q, which the plan does not seed", c.Key, sys)
 				}
-				if observedKeys[key] {
-					if err := seedObservation(ctx, gw, actorID, compIDs[sr.Comp], key, sys, id, rsc); err != nil {
-						return 0, fmt.Errorf("devseed: observe %s %s=%s on its system: %w", c.Key, key, sys, err)
-					}
-					continue
-				}
-				if _, err := gw.PutIdentityBinding(ctx, actorID, compIDs[sr.Comp], key, sys, storage.IdentityBindingOwner{Kind: "system", Name: id}, sc); err != nil {
-					return 0, fmt.Errorf("devseed: bind %s %s=%s to its system: %w", c.Key, key, sys, err)
+				if err := seedObservation(ctx, gw, actorID, compIDs[sr.Comp], key, sys, relationship.KindSystem, id, sc); err != nil {
+					return 0, fmt.Errorf("devseed: observe the system of %s %s=%s: %w", c.Key, key, sys, err)
 				}
 			}
 		}
@@ -283,15 +264,14 @@ func seedPlanServices(ctx context.Context, gw storage.Gateway, actorID string, r
 }
 
 // seedObservation makes the observation relationship by which a service's
-// room record (key=value, the system's name) lands on that system, named by
-// its uuid since a name is unique only within a location, made by the seed so
-// it writes no audit row. A re-seed finds the record
-// already observed and keeps it; a lab seeded before #3632 finds the record
-// bound and keeps that binding, since a record is held by one or the other.
-func seedObservation(ctx context.Context, gw storage.Gateway, actorID, upstream, key, value, systemID string, sc storage.RelationshipScopes) error {
+// record (key=value) lands on the system or component it describes. The
+// downstream is named by its uuid, since a name is unique only within a
+// location. The seed made it (by: seed), so it writes no audit row. A re-seed
+// finds the record already observed and keeps it, whatever it points to now.
+func seedObservation(ctx context.Context, gw storage.Gateway, actorID, upstream, key, value, downstreamKind, downstreamID string, sc storage.RelationshipScopes) error {
 	_, err := gw.CreateRelationship(ctx, actorID, storage.RelationshipSpec{
 		Type: relationship.TypeObservation, UpstreamKind: relationship.KindComponent, Upstream: upstream,
-		DownstreamKind: relationship.KindSystem, Downstream: systemID, Key: key, Value: value, By: relationship.BySeed,
+		DownstreamKind: downstreamKind, Downstream: downstreamID, Key: key, Value: value, By: relationship.BySeed,
 	}, sc)
 	if errors.Is(err, storage.ErrRelationshipRecordTaken) || errors.Is(err, storage.ErrRelationshipIdentityBound) {
 		return nil
