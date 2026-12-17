@@ -328,11 +328,11 @@ func TestPruneSamplesReachesAnIndexOnEveryArc(t *testing.T) {
 	t.Parallel()
 	f := newPruneFixture(t)
 	want := map[string]map[string]string{
-		"property": {"component": "property_series_idx", "system": "property_system_owner_idx", "location": "property_location_owner_idx"},
+		"property": {"component": "property_series_idx", "system": "property_system_series_idx", "location": "property_location_owner_idx"},
 	}
 	// The series indexes that end in ts DESC; the property evaluation-key indexes for a
 	// system or a location are ordered by id instead.
-	tsOrdered := map[string]bool{"property_series_idx": true}
+	tsOrdered := map[string]bool{"property_series_idx": true, "property_system_series_idx": true}
 	for lane, arcs := range want {
 		// The lane's own prune, and a typed prune of one type with a window of
 		// its own (#417), which differ only in the type predicate.
