@@ -596,8 +596,8 @@ func TestQueryCostOfReadingWhatAServiceReported(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				if len(e.Rows) != min(200, (items+1)/2) || e.Hidden != items/2 {
-					return fmt.Errorf("%d events read and %d hidden, want %d and %d", len(e.Rows), e.Hidden, min(200, (items+1)/2), items/2)
+				if len(e.Rows) != min(200, (items+1)/2) || e.Hidden != min(items/2, storage.ReportedHiddenCap) {
+					return fmt.Errorf("%d events read and %d hidden, want %d and %d", len(e.Rows), e.Hidden, min(200, (items+1)/2), min(items/2, storage.ReportedHiddenCap))
 				}
 				l, err := gw.ReportedLogs(ctx, id, storage.Trailing(24*time.Hour), 200, storage.LogFilter{}, all)
 				if err != nil {
