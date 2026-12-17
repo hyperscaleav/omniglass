@@ -109,6 +109,12 @@ describe("AlarmRows", () => {
     expect(within(rowOf("port")).queryByTestId("alarm-worse")).toBeNull();
   });
 
+  it("leaves what has cleared out of the severity a fold shows for an open cause", async () => {
+    await mount([row("port"), row("codec", causedBy("port", { severity: "high", clearedAt: ago(0) }))]);
+    expect(within(rowOf("port")).getByRole("button", { name: "caused 1 alarm" })).toBeInTheDocument();
+    expect(within(rowOf("port")).queryByTestId("alarm-worse")).toBeNull();
+  });
+
   it("keeps a group open when the list is read again", async () => {
     const list = () => [row("port"), row("codec", causedBy("port"))];
     const { setAlarms } = await mount(list());

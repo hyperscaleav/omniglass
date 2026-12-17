@@ -6,7 +6,7 @@ import { uuidFor } from "./testids";
 // under it, and an owner pulled down only by such alarms reads impacted by the
 // cause.
 
-const al = (id: string, cause?: string) => ({ id, consequential: cause !== undefined, root: cause ? { id: cause } : null });
+const al = (id: string, cause?: string, clearedAt?: string) => ({ id, consequential: cause !== undefined, root: cause ? { id: cause } : null, clearedAt });
 const shape = (g: ReturnType<typeof groupByCause<ReturnType<typeof al>>>) => g.map((x) => [x.alarm.id, x.caused.map((c) => c.id)]);
 
 describe("groupByCause", () => {
@@ -24,6 +24,11 @@ describe("groupByCause", () => {
 
   it("gathers a chain under its first cause", () => {
     expect(shape(groupByCause([al("c", "b"), al("a"), al("b", "a")]))).toEqual([["a", ["c", "b"]]]);
+  });
+
+  it("never folds an open alarm under one that cleared", () => {
+    const at = "2026-08-15T14:00:00Z";
+    expect(shape(groupByCause([al("port", undefined, at), al("codec", "port"), al("fan", "port", at)]))).toEqual([["port", ["fan"]], ["codec", []]]);
   });
 
   it.each([

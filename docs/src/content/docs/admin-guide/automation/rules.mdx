@@ -110,8 +110,8 @@ its endpoint has read `down` for the rule's fire sustain (above), the rule's row
 shows **1 open**, its blade lists the component and the endpoint, and the component and its system
 carry an alarm at the rule's severity with its label as the message. The sustain is timed from the
 server's clock when it evaluates the first `down` sample, and a waiting sustain is picked up by the server's 5s sweep tick, so the alarm
-opens up to a tick after the sustain runs out. Opened from its system, the component's blade names the
-rule beside the alarm (**by rule** `reachability-lost`), so an alarm a rule raised is never mistaken
+opens up to a tick after the sustain runs out. Click the alarm and its side panel names the
+rule (**Raised by rule** `reachability-lost`), so an alarm a rule raised is never mistaken
 for one a person raised. Plug it back in and the next `up` reading clears it.
 
 A planned disruption does not raise it: while a disruptive command (a reboot, an outlet cut) holds an
@@ -283,8 +283,8 @@ it judges each sample alone, so it could only ever answer that a trend never fir
 
 A rule's blade states its criteria in words (**Fires**, **Clears**) and keeps the expressions it
 judges by behind **Show expression** (an absent clear is `!(fire)`). Its **Open alarms** section links
-to **the alarms page** narrowed to that rule, and each alarm on that page links back to its rule (the
-rule's name beside the message, and **Raised by rule** in the alarm's drawer). The alarms page filters
+to **the alarms page** narrowed to that rule, and each alarm's side panel links back to its rule
+(**Raised by rule**). The alarms page filters
 the rows it has loaded by `rule`; narrowing on the server, and showing the rule's cleared alarms too,
 follow the alarm history work.
 

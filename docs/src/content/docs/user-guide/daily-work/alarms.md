@@ -28,7 +28,7 @@ Raising one takes two things:
 - a **message**, for whoever reads it later. Write it for the person who finds this at 8am, not for you.
 
 **Not every alarm is raised by hand.** An [event rule](/admin-guide/automation/rules/) raises and clears its
-own as telemetry lands: such an alarm says **by rule** and the rule's name, and the rule clears it
+own as telemetry lands: its side panel says **Raised by rule** and names it, and the rule clears it
 when the rule clears (the official reachability rule does this for every endpoint that stops
 answering). You acknowledge it like any other. Clearing it by hand works too, and **a hand clear of a
 rule's alarm holds until the rule clears and fires again**, whatever the input: a rule acts on

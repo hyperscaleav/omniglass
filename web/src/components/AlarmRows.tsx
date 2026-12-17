@@ -80,8 +80,9 @@ export default function AlarmRows<T extends RowAlarm>(props: {
   const scale = useSeverity();
   const times = () => props.times ?? "raised";
   const has = (): Show3 => ({ on: !!props.on, place: !!props.place, times: times() });
+  // What has cleared says nothing about how bad an open cause is now.
   const worse = (g: CauseGroup<T>): string | undefined =>
-    g.caused.map((c) => c.severity).reduce<string | undefined>((w, s) => (scale().rank(s) > scale().rank(w ?? g.alarm.severity) ? s : w), undefined);
+    g.caused.filter((c) => g.alarm.clearedAt || !c.clearedAt).map((c) => c.severity).reduce<string | undefined>((w, s) => (scale().rank(s) > scale().rank(w ?? g.alarm.severity) ? s : w), undefined);
 
   const Row = (p: { a: T; group?: CauseGroup<T>; under?: boolean; last?: boolean }) => {
     const open = () => !!p.group && props.folds.isOpen(p.a.id);

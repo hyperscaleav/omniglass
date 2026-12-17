@@ -12,19 +12,22 @@ export type AlarmRoot = AlarmRootBody;
 // CauseGroup is one alarm and the alarms in the same list it caused.
 export type CauseGroup<A> = { alarm: A; caused: A[] };
 
-type Caused = { id: string; consequential: boolean; root: Pick<AlarmRoot, "id"> | null };
+type Caused = { id: string; consequential: boolean; root: Pick<AlarmRoot, "id"> | null; clearedAt?: string | null };
 
 // groupByCause gathers a list into its causes, each with what it caused, all in
 // the list's own order. An alarm whose cause is not in the list (filtered out,
 // on another page, or one the reader cannot open) is a group of its own, so
-// every alarm is either listed or counted, never neither. strays "last" puts
+// every alarm is either listed or counted, never neither. So is an open alarm
+// whose cause has cleared: a fold never hides open work under something that is
+// over. strays "last" puts
 // those after the rest: in a storm whose cause is not loaded, they would
 // otherwise bury every alarm that stands on its own.
 export function groupByCause<A extends Caused>(alarms: readonly A[], strays: "in place" | "last" = "in place"): CauseGroup<A>[] {
   const at = new Map(alarms.map((a, i) => [a.id, i] as const));
   const causeOf = (a: A): A | undefined => {
     const i = a.consequential && a.root && a.root.id !== a.id ? at.get(a.root.id) : undefined;
-    return i === undefined ? undefined : alarms[i];
+    const cause = i === undefined ? undefined : alarms[i];
+    return cause?.clearedAt && !a.clearedAt ? undefined : cause;
   };
   // The first cause in the chain that is in the list. Alarms that name each
   // other have none, so the one listed first stands for them.

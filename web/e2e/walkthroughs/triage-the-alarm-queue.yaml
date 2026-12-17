@@ -20,13 +20,13 @@ steps:
   - goto: /alarms?state=active&severity=disaster,high
     caption: Every open alarm you can read, worst first. A link to this page keeps the filter.
   - wait: { text: Queue demo panel dark }
-    caption: One line each, with how bad, what is wrong, what it is on and since when.
+    caption: One line each.
   - click: { role: button, name: Acknowledge Queue demo panel dark, exact: true }
     caption: Acknowledge says you have seen it. The alarm stays raised.
   - wait: { selector: '[data-alarm]:has-text("Queue demo panel dark") >> [data-testid=alarm-controls] >> [data-testid=alarm-acknowledged]' }
     caption: A green check takes its place. Point at it to read who and when.
   - click: { role: button, name: Snooze Queue demo fan failing, exact: true }
-    caption: Snooze silences another alarm's notifications for a while, for everyone.
+    caption: Snooze silences another for a while.
   - click: { role: button, name: 1 hour }
     caption: An hour.
   - wait: { selector: '[data-alarm]:has-text("Queue demo fan failing") >> text=snoozed >> visible=true' }
