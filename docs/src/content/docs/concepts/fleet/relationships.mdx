@@ -81,7 +81,9 @@ history keeps the names even after an end is gone.
 `GET /components/{name}/relationships` (`component:read`) lists a component's, at either end: what it
 observes and what observes it. `GET /relationships` lists them across the fleet, filtered by type or by either end. You see a
 relationship only when you can read both of its ends. One whose other end is outside your read is
-never named: it is counted in `hidden` instead.
+never named: it is counted in `hidden` instead. A component's list counts each end on its own:
+`hidden_downstreams` for the ones it is the upstream of, such as the records it observes, and
+`hidden_upstreams` for the ones it is the downstream of, such as a service that observes it.
 
 ## The Relationships panel
 
@@ -148,6 +150,9 @@ slot assignments and system membership, not from relationships.
 - **Observation is the only type.** Power, connection, host, signal, management, containment and
   assignment relationships, and moving dependencies into relationships, come in later phases of
   [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
+- **Moving a record takes two steps.** You end its relationship, then make the new one. Values that
+  arrive in between do not land, and they are not kept to land later. A single step that moves a
+  record comes with [#3639](https://github.com/hyperscaleav/omniglass/issues/3639).
 - **An observed device does not say so on its page.** Its values name the service in their source, and
   `GET /components/{name}/relationships` lists what observes it, but its page has no Relationships
   panel yet ([#1396](https://github.com/hyperscaleav/omniglass/issues/1396)).

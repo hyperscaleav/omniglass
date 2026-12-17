@@ -98,6 +98,11 @@ type Relationship struct {
 type RelationshipList struct {
 	Relationships []Relationship
 	Hidden        int
+	// HiddenDownstreams is how many of Hidden have a downstream the caller
+	// cannot read. On a component's list, where the component is always
+	// readable, that is the hidden ones it is the upstream of; the rest of
+	// Hidden observe it.
+	HiddenDownstreams int
 }
 
 // RelationshipSpec is a relationship to make. Each end is named by kind and
@@ -600,7 +605,8 @@ func (p *PG) ListComponentRelationships(ctx context.Context, component string, s
 
 // relationshipListQuery is a relationship list's two statements over one
 // type's own table: Rows names the live rows whose both ends the caller can
-// read, and Hidden counts the rest the list selects. Both carry the caller's
+// read, and Hidden counts the rest the list selects, then how many of those have
+// a downstream the caller cannot read. Both carry the caller's
 // read scope in their WHERE, so the database never returns a row or a name
 // outside it. Args binds both.
 type relationshipListQuery struct {
@@ -666,7 +672,7 @@ func observationListQuery(source string, conds []string, args []any, anchorDowns
 		where ` + where + ` and ` + visible + `
 		order by coalesce(ds.name, dc.name), uc.name, pt.name, r.value, r.id`,
 		Hidden: with + `
-		select count(*) from ` + source + ` r
+		select count(*), count(*) filter (where not ` + down + `) from ` + source + ` r
 		where ` + where + ` and not ` + visible,
 		Args: args,
 	}
@@ -680,7 +686,7 @@ func (p *PG) runRelationshipList(ctx context.Context, q relationshipListQuery) (
 	br := p.pool.SendBatch(ctx, b)
 	defer func() { _ = br.Close() }()
 	out := &RelationshipList{Relationships: []Relationship{}}
-	if err := br.QueryRow().Scan(&out.Hidden); err != nil {
+	if err := br.QueryRow().Scan(&out.Hidden, &out.HiddenDownstreams); err != nil {
 		return nil, fmt.Errorf("storage: count hidden relationships: %w", err)
 	}
 	rows, err := br.Query()

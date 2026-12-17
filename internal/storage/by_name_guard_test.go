@@ -35,8 +35,6 @@ var byNameAllowed = map[string]string{
 	"latestIntendedSQL property_type":      "the same: which command types target the key, by any row of its name",
 	"collectedBy metric_type":              "the same: which command type targets the key, by any row of its name",
 	"collectedBy property_type":            "the same: which command type targets the key, by any row of its name",
-	"ResolveRecordOwners property_type":    "a relationship holds its record key by id, possibly the builtin row a shipped key was made with before a local one shadowed it: any row of the name is the record's key, so its values keep landing",
-	"unmatchedStillUnplaced property_type": "the same question as ResolveRecordOwners, asked again inside the landing transaction",
 	"reconcileStandardMarks property_type": "a system rule reads a key by its bare name (system_event_rule_read.key), the name the reconcile's join to it always matched",
 }
 

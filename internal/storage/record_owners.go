@@ -66,7 +66,7 @@ func (p *PG) ResolveRecordOwners(ctx context.Context, ids map[string][]IdentityK
 				case when o.downstream_system_id is not null then 'system' else 'component' end as kind,
 				coalesce(o.downstream_component_id, o.downstream_system_id)::text as owner
 			from observation_relationship o
-			join property_type t on t.id = o.key_id
+			join property_type_in_effect() t on t.id = o.key_id
 			join unnest($2::uuid[], $3::text[], $4::text[]) as u(service, key, value)
 				on u.service = c.id and u.key = t.name and u.value = o.value
 			where o.upstream_component_id = c.id and o.ended_at is null) r on true

@@ -505,7 +505,7 @@ Composes, per endpoint, the latest reachability, the probe-layer signals that co
 
 List a component's relationships
 
-This component's live relationships at either end: the records it reports about other systems and components when it is a service, and the services that observe it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted in hidden, never named. Gated by component:read; a component outside it is a non-disclosing 404.
+This component's live relationships at either end: the records it reports about other systems and components when it is a service, and the services that observe it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted, never named: in hidden_downstreams when this component is its upstream, in hidden_upstreams when it is its downstream. Gated by component:read; a component outside it is a non-disclosing 404.
 
 - Route: `GET /api/v1/components/{name}/relationships`
 - Gate: `component:read`

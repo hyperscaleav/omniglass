@@ -135,7 +135,10 @@ type listComponentRelationshipsOutput struct {
 	Body struct {
 		Component     string             `json:"component" doc:"The component, as addressed"`
 		Relationships []relationshipBody `json:"relationships" doc:"The component's live relationships, at either end, whose other end the caller can read"`
-		Hidden        int                `json:"hidden" doc:"How many more live relationships the component has whose other end is outside the caller's read: counted, never named"`
+		// Counted by end, since the two mean different things: what this
+		// component observes, and what observes it.
+		HiddenDownstreams int `json:"hidden_downstreams" doc:"How many more live relationships this component is the upstream of, such as the records it observes, whose downstream is outside the caller's read: counted, never named"`
+		HiddenUpstreams   int `json:"hidden_upstreams" doc:"How many more live relationships this component is the downstream of, such as a service that observes it, whose upstream is outside the caller's read: counted, never named"`
 	}
 }
 
@@ -242,7 +245,7 @@ func registerRelationshipRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		Method:      http.MethodGet,
 		Path:        "/components/{name}/relationships",
 		Summary:     "List a component's relationships",
-		Description: "This component's live relationships at either end: the records it reports about other systems and components when it is a service, and the services that observe it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted in hidden, never named. Gated by component:read; a component outside it is a non-disclosing 404.",
+		Description: "This component's live relationships at either end: the records it reports about other systems and components when it is a service, and the services that observe it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted, never named: in hidden_downstreams when this component is its upstream, in hidden_upstreams when it is its downstream. Gated by component:read; a component outside it is a non-disclosing 404.",
 	}, "component", "read"), func(ctx context.Context, in *componentRelationshipsInput) (*listComponentRelationshipsOutput, error) {
 		l, err := gw.ListComponentRelationships(ctx, in.Name, relationshipScopes(ctx, a))
 		if err != nil {
@@ -251,7 +254,8 @@ func registerRelationshipRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		out := &listComponentRelationshipsOutput{}
 		out.Body.Component = in.Name
 		out.Body.Relationships = toRelationshipBodies(l.Relationships)
-		out.Body.Hidden = l.Hidden
+		out.Body.HiddenDownstreams = l.HiddenDownstreams
+		out.Body.HiddenUpstreams = l.Hidden - l.HiddenDownstreams
 		return out, nil
 	})
 
@@ -353,6 +357,8 @@ func mapRelationshipErr(err error) error {
 		return huma.Error422UnprocessableEntity("an observation is on the record its value names: leave upstream_instance out, or set it to the value")
 	case errors.Is(err, storage.ErrRecordKeyUnregistered):
 		return huma.Error422UnprocessableEntity("the key is not a registered property type; register it, or use one that is (e.g. ucc-room-id)")
+	case errors.Is(err, storage.ErrRecordKeyNotInEffect):
+		return huma.Error422UnprocessableEntity("another property type of the same name is used instead of this one; give the key by its name")
 	case errors.Is(err, storage.ErrRecordValue):
 		return huma.Error422UnprocessableEntity("a record's value is 1 to 256 characters")
 	case errors.Is(err, storage.ErrRelationshipRecordTaken):

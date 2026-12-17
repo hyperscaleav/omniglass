@@ -311,7 +311,7 @@ func unmatchedStillUnplaced(ctx context.Context, bt *batchTx, groups []landGroup
 	}
 	var placed bool
 	if err := bt.QueryRow(ctx, `select exists (select 1 from unnest($1::uuid[], $2::text[], $3::text[]) as u(service, key, value)
-		join property_type t on t.name = u.key
+		join property_type_in_effect() t on t.name = u.key
 		join observation_relationship r on r.upstream_component_id = u.service and r.key_id = t.id
 			and r.value = u.value and r.ended_at is null)`, on, keys, values).Scan(&placed); err != nil {
 		return fmt.Errorf("storage: read the unmatched records' relationships: %w", err)

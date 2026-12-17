@@ -21,7 +21,7 @@ func TestCurrentAuditResources(t *testing.T) {
 		"calc_rule":                    {"component_calc_rule", "system_calc_rule"},
 		"component_calc_rule":          {"component_calc_rule"},
 		"system_calc_rule_binding":     {"system_calc_rule_binding"},
-		"identity_binding":             {"relationship"},
+		"identity_binding":             {"identity_binding"},
 		"relationship":                 {"relationship"},
 		"auth":                         {"auth"},
 	} {

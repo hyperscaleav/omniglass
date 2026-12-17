@@ -464,7 +464,7 @@ var catalog = []tooldef.Def{
 	{
 		Name:        "list-component-relationships",
 		Title:       "List a component's relationships",
-		Description: "This component's live relationships at either end: the records it reports about other systems and components when it is a service, and the services that observe it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted in hidden, never named. Gated by component:read; a component outside it is a non-disclosing 404.",
+		Description: "This component's live relationships at either end: the records it reports about other systems and components when it is a service, and the services that observe it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted, never named: in hidden_downstreams when this component is its upstream, in hidden_upstreams when it is its downstream. Gated by component:read; a component outside it is a non-disclosing 404.",
 		Method:      "GET",
 		Path:        "/components/{name}/relationships",
 		Permission:  "component:read",

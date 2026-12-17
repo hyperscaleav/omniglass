@@ -15,13 +15,11 @@ import (
 // name, so one rule's history reads as one list across the upgrade.
 
 // retiredAuditResources maps a retired audit resource name to the name its
-// kind writes now. An identity binding became an observation relationship and
-// kept its id (#3633), so its rows read as that relationship's.
+// kind writes now.
 var retiredAuditResources = map[string]string{
 	"event_rule":         "component_event_rule",
 	"event_rule_binding": "component_event_rule_binding",
 	"standard_rule":      "system_event_rule",
-	"identity_binding":   "relationship",
 }
 
 // retiredCalcRuleResource is the one calc rule name both tiers wrote before

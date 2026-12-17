@@ -48,6 +48,9 @@ type relationshipWire struct {
 type relationshipListWire struct {
 	Relationships []relationshipWire `json:"relationships"`
 	Hidden        int                `json:"hidden"`
+	// A component's list counts each end apart.
+	HiddenUpstreams   int `json:"hidden_upstreams"`
+	HiddenDownstreams int `json:"hidden_downstreams"`
 }
 
 func observeBody(service, value, system string) map[string]any {

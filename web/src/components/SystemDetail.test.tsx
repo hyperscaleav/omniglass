@@ -120,7 +120,7 @@ function world(over: { actions?: string[]; health?: unknown; slots?: unknown[]; 
     "/components/{name}/alarms": { alarms: [] },
     "/components/{name}/alarms/{id}:timeline": { entries: [{ at: "2026-08-15T14:00:00Z", kind: "event", what: "icmp-unreachable", alarm: "al-1" }] },
     "/components/{name}/dependencies": { upstream: [], downstream: [] },
-    "/components/{name}/relationships": { relationships: [], hidden: 0 },
+    "/components/{name}/relationships": { relationships: [], hidden_upstreams: 0, hidden_downstreams: 0 },
     "/components/{name}/unmatched": { records: [] },
     "/components/{name}/instances": { keys: [] },
     "/components/{name}/memberships": { memberships: [] },

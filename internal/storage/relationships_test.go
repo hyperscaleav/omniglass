@@ -596,7 +596,8 @@ func TestRelationshipListsReadOnlyTheCallersScope(t *testing.T) {
 		return n
 	}
 	count := func(sql string, args []any) (n int) {
-		if err := f.conn.QueryRow(f.ctx, sql, args...).Scan(&n); err != nil {
+		var downstreams int
+		if err := f.conn.QueryRow(f.ctx, sql, args...).Scan(&n, &downstreams); err != nil {
 			t.Fatalf("%v\n%s", err, sql)
 		}
 		return n
@@ -722,5 +723,83 @@ func TestARecordKeyInUseIsNotDeleted(t *testing.T) {
 	}
 	if err := f.gw.DeletePropertyType(f.ctx, "", "amp-channel"); err != nil {
 		t.Fatalf("delete a key no relationship uses: %v", err)
+	}
+}
+
+// Deleting a component removes every relationship it is the upstream of, ended
+// ones too, by a foreign key that looks them up by that column alone. The live
+// record index leaves ended rows out, so the lookup has a full index of its
+// own (the unindexed-fk-child-under-bulk-delete entry).
+func TestDeletingAServiceFindsItsRelationshipsThroughAnIndex(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newRelFixture(t)
+	// The cascade finds its rows as this select does.
+	plan, err := accesspath.Explain(f.ctx, f.conn, `select id from observation_relationship where upstream_component_id = $1`, f.observedBy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, why := plan.MustReach("observation_relationship", "observation_relationship_upstream_component_idx"); !ok {
+		t.Errorf("the foreign key's cascade cannot reach an index: %s", why)
+	}
+}
+
+// A record has one subject however its key is named (#3633). A release can ship
+// a key an operator already registered: the operator's stays the one the name
+// reaches. The shipped one is refused by its uuid, since it would be a second
+// live relationship on a record that has one, and a relationship already on it
+// places nothing.
+func TestARecordHasOneSubjectWhenItsKeyIsShadowed(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newRelFixture(t)
+	const name = "desk-pod-id"
+	var mine, shipped string
+	if err := f.conn.QueryRow(f.ctx, `insert into property_type (namespace, name, data_type) values ('local', $1, 'string') returning id::text`, name).Scan(&mine); err != nil {
+		t.Fatal(err)
+	}
+	spec := func(key, value, room string) storage.RelationshipSpec {
+		s := observe(value, room)
+		s.Key = key
+		return s
+	}
+	if _, err := f.gw.CreateRelationship(f.ctx, f.actor, spec(name, "pod-a", "room-a"), allRelScopes()); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.conn.QueryRow(f.ctx, `insert into property_type (namespace, name, data_type, official) values ('builtin', $1, 'string', true) returning id::text`, name).Scan(&shipped); err != nil {
+		t.Fatal(err)
+	}
+	for what, c := range map[string]struct {
+		key, value string
+		want       error
+	}{
+		"the same record by name":              {name, "pod-a", storage.ErrRelationshipRecordTaken},
+		"the same record by the key's uuid":    {mine, "pod-a", storage.ErrRelationshipRecordTaken},
+		"the same record by the shadowed uuid": {shipped, "pod-a", storage.ErrRecordKeyNotInEffect},
+		"another record by the shadowed uuid":  {shipped, "pod-b", storage.ErrRecordKeyNotInEffect},
+		"a uuid that is no property type's":    {"019b0000-0000-7000-8000-000000000000", "pod-b", storage.ErrRecordKeyUnregistered},
+		"a new record by the key's own uuid":   {mine, "pod-c", nil},
+	} {
+		if _, err := f.gw.CreateRelationship(f.ctx, f.actor, spec(c.key, c.value, "room-b"), allRelScopes()); !errors.Is(err, c.want) {
+			t.Errorf("%s = %v, want %v", what, err, c.want)
+		}
+	}
+	// A binding made on the shipped key before this slice moves as it was.
+	var up, down string
+	if err := f.conn.QueryRow(f.ctx, `select upstream_component_id::text, downstream_system_id::text from observation_relationship where key_id = $1 and value = 'pod-c'`, mine).Scan(&up, &down); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, f.conn, `insert into observation_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
+		values ($1, 'pod-a', $2, $3, 'pod-a', 'hand')`, up, down, shipped)
+	k := storage.IdentityKey{Key: name, Value: "pod-a"}
+	for range 3 {
+		res, err := f.gw.ResolveRecordOwners(f.ctx, map[string][]storage.IdentityKey{f.observedBy: {k}})
+		if err != nil || res[f.observedBy] == nil || res[f.observedBy].Owners[k].ID != f.rooms["room-a"] {
+			t.Fatalf("the record resolves to %+v (%v), want room-a alone", res, err)
+		}
 	}
 }

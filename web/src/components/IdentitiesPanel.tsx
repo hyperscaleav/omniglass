@@ -43,7 +43,9 @@ import { withBase } from "../lib/base";
 // component that has neither renders nothing: most report only on themselves.
 //
 // A relationship whose other end the caller cannot read is counted, never named
-// (the server already leaves it out of the list). Making or ending one writes
+// (the server already leaves it out of the list). Only the ones this component
+// is the upstream of count here: a service the caller cannot read that observes
+// THIS component is no record of its own. Making or ending one writes
 // onto both ends, so the controls show only when the caller may update this
 // component, and the picker offers only what the caller may update too. The
 // server has the last word, and its refusal is shown in plain words on the row
@@ -53,7 +55,7 @@ import { withBase } from "../lib/base";
 // hands back, so an open picker and its focus survive the next read.
 
 const hasContent = (observed: number, r?: ComponentRelationships, u?: UnmatchedRecords) =>
-  observed + (r?.hidden ?? 0) + (u?.records ?? []).length > 0;
+  observed + (r?.hidden_downstreams ?? 0) + (u?.records ?? []).length > 0;
 
 const stableKeys = { equals: (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]) };
 
@@ -80,7 +82,7 @@ export default function IdentitiesPanel(props: { component: string; canUpdate: b
   const unmatched = createMemo(() => unmatchedQ.data?.records ?? []);
   const content = () => hasContent(observed().length, relationshipsQ.data, unmatchedQ.data);
   createEffect(content, (v) => { setLive(v); });
-  const hidden = () => relationshipsQ.data?.hidden ?? 0;
+  const hidden = () => relationshipsQ.data?.hidden_downstreams ?? 0;
   const observedKeys = createMemo(() => observed().map((b) => b.id), stableKeys);
   const observedByKey = createMemo(() => new Map(observed().map((b) => [b.id, b])));
   const unmatchedKeys = createMemo(() => unmatched().map((u) => recordRowKey(u.key, u.value)), stableKeys);

@@ -6781,8 +6781,10 @@ export type ListComponentRelationshipsOutputBody = {
   readonly $schema?: string;
   /** The component, as addressed */
   component: string;
-  /** How many more live relationships the component has whose other end is outside the caller's read: counted, never named */
-  hidden: number;
+  /** How many more live relationships this component is the upstream of, such as the records it observes, whose downstream is outside the caller's read: counted, never named */
+  hidden_downstreams: number;
+  /** How many more live relationships this component is the downstream of, such as a service that observes it, whose upstream is outside the caller's read: counted, never named */
+  hidden_upstreams: number;
   /**
      * The component's live relationships, at either end, whose other end the caller can read
      * @nullable
@@ -9545,9 +9547,9 @@ export type PlatformViewOutputBody = {
 };
 
 export type RunIdentity = {
-  /** The match key, a registered property type */
+  /** The record's key, a registered property type */
   key: string;
-  /** The value the record carried for it */
+  /** The service's own id for the record */
   value: string;
 };
 
@@ -9557,7 +9559,7 @@ export type RunIdentity = {
 export type RunSampleLabels = {[key: string]: string};
 
 export type RunSample = {
-  /** The identity the sample's record carried (a match key and its value), when its function declares one; the server lands it on the owner the observing component's binding names */
+  /** The record the sample came from (a key and its value), when its function names one; the sample lands on the system or component the service's observation relationship for that record points at */
   identity?: RunIdentity;
   /** Which value of the key the sample is (a table's row, an outlet or a port; a static name[instance] emit's instance); absent for the key's own value */
   instance?: string;
@@ -19129,7 +19131,7 @@ export const getListComponentRelationshipsUrl = (name: string,) => {
 }
 
 /**
- * This component's live relationships at either end: the records it reports about other systems and components when it is a service, and the services that observe it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted in hidden, never named. Gated by component:read; a component outside it is a non-disclosing 404.
+ * This component's live relationships at either end: the records it reports about other systems and components when it is a service, and the services that observe it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted, never named: in hidden_downstreams when this component is its upstream, in hidden_upstreams when it is its downstream. Gated by component:read; a component outside it is a non-disclosing 404.
  * @summary List a component's relationships
  */
 export const listComponentRelationships = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentRelationshipsResponse> => {

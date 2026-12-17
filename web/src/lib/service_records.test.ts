@@ -72,7 +72,7 @@ describe("observedRecords", () => {
   it("keeps the component's own observations, not the relationships that point at it or of another type", () => {
     const mine = row({ value: "R-1" });
     const list = [mine, row({ upstream_id: uuidFor("other") }), row({ type: "management" })];
-    expect(observedRecords({ component: "ucc", relationships: list, hidden: 0 }, service)).toEqual([mine]);
-    expect(observedRecords({ component: "ucc", relationships: null, hidden: 0 }, service)).toEqual([]);
+    expect(observedRecords({ component: "ucc", relationships: list, hidden_upstreams: 0, hidden_downstreams: 0 }, service)).toEqual([mine]);
+    expect(observedRecords({ component: "ucc", relationships: null, hidden_upstreams: 0, hidden_downstreams: 0 }, service)).toEqual([]);
   });
 });

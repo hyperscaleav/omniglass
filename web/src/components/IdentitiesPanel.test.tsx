@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, fireEvent, waitFor, within } from "../testing/render";
+import { cleanup, render, fireEvent, waitFor, within } from "../testing/render";
 import IdentitiesPanel from "./IdentitiesPanel";
 import {
   type ComponentRelationships,
@@ -48,7 +48,8 @@ const observation = (value: string, downstream: string, kind: "system" | "compon
 const bound: ComponentRelationships = {
   component: SERVICE,
   relationships: [observation("zr-boardroom-a", "boardroom-a", "system", "Boardroom A"), observation("zr-huddle-north", "huddle-north", "system", "Huddle North")],
-  hidden: 2,
+  hidden_upstreams: 0,
+  hidden_downstreams: 2,
 };
 const annex = {
   key: "ucc-room-id",
@@ -102,8 +103,27 @@ describe("IdentitiesPanel", () => {
   });
 
   it("renders nothing on a component that reports only on itself", async () => {
-    const { queryByTestId } = await mount({ relationships: { component: SERVICE, relationships: [], hidden: 0 }, unmatched: { component: SERVICE, records: [] } });
+    const { queryByTestId } = await mount({ relationships: { component: SERVICE, relationships: [], hidden_upstreams: 0, hidden_downstreams: 0 }, unmatched: { component: SERVICE, records: [] } });
     expect(queryByTestId("leaf-identities")).toBeNull();
+  });
+
+  // A codec a service observes is no service (#3633): the service the reader
+  // cannot open is at the other end, and that is not this component's record.
+  it("renders nothing on a component observed by a service the reader cannot open", async () => {
+    const { queryByTestId, container } = await mount({
+      relationships: { component: SERVICE, relationships: [], hidden_upstreams: 1, hidden_downstreams: 0 },
+      unmatched: { component: SERVICE, records: [] },
+    });
+    expect(queryByTestId("leaf-identities")).toBeNull();
+    expect(container.textContent).toBe("");
+  });
+
+  it("counts only what it observes on a service that is itself observed", async () => {
+    const q = await mount({ relationships: { ...bound, hidden_upstreams: 3, hidden_downstreams: 1 } });
+    expect(within(observedList(q)).getByText("and 1 more relationship you cannot see")).toBeTruthy();
+    cleanup();
+    const none = await mount({ relationships: { ...bound, hidden_upstreams: 3, hidden_downstreams: 0 } });
+    expect(none.container.textContent).not.toContain("you cannot see");
   });
 
   it("lists each record with what it lands on linked, and counts the ones the caller cannot see", async () => {
@@ -139,7 +159,7 @@ describe("IdentitiesPanel", () => {
   });
 
   it("links a component to its page", async () => {
-    const q = await mount({ relationships: { component: SERVICE, relationships: [observation("amp-ch-1", "panel-1", "component", "Panel 1")], hidden: 0 } });
+    const q = await mount({ relationships: { component: SERVICE, relationships: [observation("amp-ch-1", "panel-1", "component", "Panel 1")], hidden_upstreams: 0, hidden_downstreams: 0 } });
     expect(within(observedList(q)).getByRole("link", { name: "Panel 1" }).getAttribute("href")).toBe(`/components/${uuidFor("panel-1")}`);
   });
 
@@ -161,7 +181,7 @@ describe("IdentitiesPanel", () => {
   });
 
   it("says when nothing has a relationship yet but records are waiting", async () => {
-    const q = await mount({ relationships: { component: SERVICE, relationships: [], hidden: 0 } });
+    const q = await mount({ relationships: { component: SERVICE, relationships: [], hidden_upstreams: 0, hidden_downstreams: 0 } });
     expect(q.getByText("No relationships yet.")).toBeTruthy();
     expect(within(unmatchedList(q)).getByText("zr-annex-1")).toBeTruthy();
   });
@@ -291,11 +311,11 @@ describe("IdentitiesPanel", () => {
     pollsBoth("unmatched", bound, { component: SERVICE, records: [] }));
 
   it("keeps polling the relationships when they answered empty before the unmatched records did", () =>
-    pollsBoth("relationships", { component: SERVICE, relationships: [], hidden: 0 }, inbox));
+    pollsBoth("relationships", { component: SERVICE, relationships: [], hidden_upstreams: 0, hidden_downstreams: 0 }, inbox));
 
   it("offers no end on a relationship whose other end the caller cannot update, or cannot see listed", async () => {
     const q = await mount({
-      relationships: { component: SERVICE, relationships: [observation("zr-boardroom-a", "boardroom-a"), observation("zr-x", "elsewhere")], hidden: 0 },
+      relationships: { component: SERVICE, relationships: [observation("zr-boardroom-a", "boardroom-a"), observation("zr-x", "elsewhere")], hidden_upstreams: 0, hidden_downstreams: 0 },
       systems: [{ ...systems[0], actions: ["read"] }, systems[1], systems[2]],
     });
     expect(q.queryByRole("button", { name: "End zr-boardroom-a" })).toBeNull();

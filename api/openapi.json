@@ -11645,8 +11645,13 @@
             "description": "The component, as addressed",
             "type": "string"
           },
-          "hidden": {
-            "description": "How many more live relationships the component has whose other end is outside the caller's read: counted, never named",
+          "hidden_downstreams": {
+            "description": "How many more live relationships this component is the upstream of, such as the records it observes, whose downstream is outside the caller's read: counted, never named",
+            "format": "int64",
+            "type": "integer"
+          },
+          "hidden_upstreams": {
+            "description": "How many more live relationships this component is the downstream of, such as a service that observes it, whose upstream is outside the caller's read: counted, never named",
             "format": "int64",
             "type": "integer"
           },
@@ -11664,7 +11669,8 @@
         "required": [
           "component",
           "relationships",
-          "hidden"
+          "hidden_downstreams",
+          "hidden_upstreams"
         ],
         "type": "object"
       },
@@ -19933,11 +19939,11 @@
         "additionalProperties": false,
         "properties": {
           "key": {
-            "description": "The match key, a registered property type",
+            "description": "The record's key, a registered property type",
             "type": "string"
           },
           "value": {
-            "description": "The value the record carried for it",
+            "description": "The service's own id for the record",
             "type": "string"
           }
         },
@@ -19952,7 +19958,7 @@
         "properties": {
           "identity": {
             "$ref": "#/components/schemas/RunIdentity",
-            "description": "The identity the sample's record carried (a match key and its value), when its function declares one; the server lands it on the owner the observing component's binding names"
+            "description": "The record the sample came from (a key and its value), when its function names one; the sample lands on the system or component the service's observation relationship for that record points at"
           },
           "instance": {
             "description": "Which value of the key the sample is (a table's row, an outlet or a port; a static name[instance] emit's instance); absent for the key's own value",
@@ -33321,7 +33327,7 @@
     },
     "/components/{name}/relationships": {
       "get": {
-        "description": "This component's live relationships at either end: the records it reports about other systems and components when it is a service, and the services that observe it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted in hidden, never named. Gated by component:read; a component outside it is a non-disclosing 404.",
+        "description": "This component's live relationships at either end: the records it reports about other systems and components when it is a service, and the services that observe it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted, never named: in hidden_downstreams when this component is its upstream, in hidden_upstreams when it is its downstream. Gated by component:read; a component outside it is a non-disclosing 404.",
         "operationId": "list-component-relationships",
         "parameters": [
           {

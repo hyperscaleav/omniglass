@@ -18,6 +18,9 @@ var (
 	// ErrRecordKeyUnregistered is a record's key that is no registered
 	// property type.
 	ErrRecordKeyUnregistered = errors.New("storage: the record's key is not a registered property type")
+	// ErrRecordKeyNotInEffect is a record's key given by the uuid of a property
+	// type its own name does not reach: another of that name is used instead.
+	ErrRecordKeyNotInEffect = errors.New("storage: the record's key is not the property type its name reaches")
 	// ErrRecordValue is a record's value outside 1 to 256 characters.
 	ErrRecordValue = errors.New("storage: a record's value is 1 to 256 characters")
 )
@@ -33,15 +36,23 @@ func validRecordValue(value string) error {
 	return nil
 }
 
-// recordKeyID resolves a record's key to its registered property type's id.
+// recordKeyID resolves a record's key to its registered property type's id. A
+// service reports a key by its name, so a uuid is taken only when the name
+// reaches that row: two rows of one name would let one record have two
+// subjects.
 func recordKeyID(ctx context.Context, q txQuerier, key string) (string, error) {
 	var id string
-	err := q.QueryRow(ctx, `select id from `+refRows("property_type", key)+` property_type where `+catalogRefCol(key)+` = $1`, key).Scan(&id)
+	var inEffect bool
+	err := q.QueryRow(ctx, `select id, exists (select 1 from property_type_in_effect() e where e.id = property_type.id)
+		from `+refRows("property_type", key)+` property_type where `+catalogRefCol(key)+` = $1`, key).Scan(&id, &inEffect)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrRecordKeyUnregistered
 	}
 	if err != nil {
 		return "", fmt.Errorf("storage: resolve the record's key: %w", err)
+	}
+	if !inEffect {
+		return "", ErrRecordKeyNotInEffect
 	}
 	return id, nil
 }

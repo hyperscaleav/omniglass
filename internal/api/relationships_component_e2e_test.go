@@ -69,7 +69,7 @@ func TestAComponentsRelationshipsCountAnEndTheCallerCannotRead(t *testing.T) {
 	mustJSON(t, f.c.do(f.owner, http.MethodPost, "/relationships", observeBody("ucc-cloud", "R-A", "room-a"), http.StatusCreated), &room)
 	f.c.do(f.owner, http.MethodPost, "/relationships", observeBody("ucc-cloud", "R-B", "room-b"), http.StatusCreated)
 	mustJSON(t, f.c.do(f.owner, http.MethodPost, "/relationships", observeComponentBody("ucc-cloud", "D-1", "panel-1"), http.StatusCreated), &panel)
-	if l := f.relationships(f.owner, "/components/ucc-cloud/relationships"); len(l.Relationships) != 3 || l.Hidden != 0 {
+	if l := f.relationships(f.owner, "/components/ucc-cloud/relationships"); len(l.Relationships) != 3 || l.HiddenUpstreams != 0 || l.HiddenDownstreams != 0 {
 		t.Fatalf("the service's list = %+v, want its three", l)
 	}
 	if l := f.relationships(f.owner, "/components/panel-1/relationships"); len(l.Relationships) != 1 || l.Relationships[0].ID != panel.ID || l.Relationships[0].Upstream != "ucc-cloud" {
@@ -80,7 +80,7 @@ func TestAComponentsRelationshipsCountAnEndTheCallerCannotRead(t *testing.T) {
 		grant{role: "room-editor", scopeKind: "system", scopeID: f.ids["room-a"]})
 	raw := string(f.c.do(narrow, http.MethodGet, "/components/ucc-cloud/relationships", nil, http.StatusOK))
 	l := f.relationships(narrow, "/components/ucc-cloud/relationships")
-	if len(l.Relationships) != 1 || l.Relationships[0].ID != room.ID || l.Hidden != 2 || strings.Contains(raw, "room-b") || strings.Contains(raw, "panel-1") {
+	if len(l.Relationships) != 1 || l.Relationships[0].ID != room.ID || l.HiddenDownstreams != 2 || l.HiddenUpstreams != 0 || strings.Contains(raw, "room-b") || strings.Contains(raw, "panel-1") {
 		t.Fatalf("the service's list to a reader of room-a = %s, want room-a named and two counted", raw)
 	}
 	if st, raw := f.c.send(narrow, http.MethodGet, "/components/panel-1/relationships", nil); st != http.StatusNotFound {
@@ -92,5 +92,39 @@ func TestAComponentsRelationshipsCountAnEndTheCallerCannotRead(t *testing.T) {
 	f.c.do(narrow, http.MethodDelete, "/relationships/"+room.ID, nil, http.StatusNoContent)
 	if got := f.relationshipAudits(room.ID); len(got) != 2 || !strings.HasPrefix(got[1], "delete:narrow-reader:") {
 		t.Errorf("audit rows after the end = %v, want the create and one end naming who ended it", got)
+	}
+}
+
+// What a caller cannot read is counted by the end it is at (#3633): a device
+// observed by a service the caller cannot open counts one hidden upstream and
+// no hidden downstream, so its page never reads as a service's. A service that
+// is itself observed counts each end on its own. Neither names what is hidden.
+func TestAComponentsHiddenRelationshipsAreCountedByEnd(t *testing.T) {
+	t.Parallel()
+	f := newRelationshipE2E(t)
+	f.component("monitor", f.display)
+	f.c.do(f.owner, http.MethodPost, "/relationships", observeComponentBody("ucc-cloud", "D-1", "panel-1"), http.StatusCreated)
+	f.c.do(f.owner, http.MethodPost, "/relationships", observeComponentBody("monitor", "M-1", "ucc-cloud"), http.StatusCreated)
+	f.c.do(f.owner, http.MethodPost, "/relationships", observeBody("ucc-cloud", "R-A", "room-a"), http.StatusCreated)
+	f.c.do(f.owner, http.MethodPost, "/relationships", observeBody("ucc-cloud", "R-B", "room-b"), http.StatusCreated)
+	for _, c := range []struct {
+		component             string
+		upstreams, downstream int
+		never                 []string
+	}{
+		{"panel-1", 1, 0, []string{"ucc-cloud", "D-1", f.ids["ucc-cloud"]}},
+		{"ucc-cloud", 1, 3, []string{"monitor", "M-1", "panel-1", "room-a", "room-b"}},
+	} {
+		tok := f.user("reads-"+c.component, grant{role: "observer-editor", scopeKind: "component", scopeID: f.ids[c.component]})
+		raw := string(f.c.do(tok, http.MethodGet, "/components/"+c.component+"/relationships", nil, http.StatusOK))
+		l := f.relationships(tok, "/components/"+c.component+"/relationships")
+		if len(l.Relationships) != 0 || l.HiddenUpstreams != c.upstreams || l.HiddenDownstreams != c.downstream {
+			t.Errorf("%s read alone = %s, want none named, %d hidden upstream and %d hidden downstream", c.component, raw, c.upstreams, c.downstream)
+		}
+		for _, n := range c.never {
+			if strings.Contains(raw, n) {
+				t.Errorf("%s read alone names the hidden %q: %s", c.component, n, raw)
+			}
+		}
 	}
 }

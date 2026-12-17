@@ -23,6 +23,10 @@ CREATE TABLE IF NOT EXISTS public.unmatched_record (
 );
 CREATE INDEX IF NOT EXISTS unmatched_record_heard_idx ON public.unmatched_record (observed_by_id, last_heard_at DESC);
 
+-- Deleting a component removes every relationship it is the upstream of, the
+-- ended ones too, and the live record index covers only the live ones.
+CREATE INDEX IF NOT EXISTS observation_relationship_upstream_component_idx ON public.observation_relationship (upstream_component_id);
+
 DO $$
 DECLARE
     bindings bigint;
@@ -111,6 +115,8 @@ BEGIN
 END $$;
 
 -- migrate:down
+
+DROP INDEX IF EXISTS public.observation_relationship_upstream_component_idx;
 
 CREATE TABLE IF NOT EXISTS public.identity_binding (
     id uuid DEFAULT uuidv7() NOT NULL PRIMARY KEY,

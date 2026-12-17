@@ -194,17 +194,19 @@ func TestAMovedRelationshipSaysHowItWasMade(t *testing.T) {
 	if n := o.scalar(t, `select count(*) from audit_log a join observation_relationship r on r.id::text = a.resource_id where a.resource = 'identity_binding'`); n != audits {
 		t.Errorf("%d of the %d old audit rows still name a relationship", n, audits)
 	}
-	// The audit read finds them under the old name and the new one.
+	// The audit read finds them by the name they were written under, and only
+	// them: an old row reads as what it was.
 	gw, err := storage.NewPG(context.Background(), o.dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(gw.Close)
-	for _, name := range []string{"identity_binding", "relationship"} {
-		rows, err := gw.ListAuditLog(context.Background(), storage.AuditFilter{Resource: name, Limit: 5})
-		if err != nil || len(rows) != 5 || rows[0].Resource != "identity_binding" || rows[0].CurrentResource != "relationship" || rows[0].ActorName != "olga" {
-			t.Errorf("the audit trail read by %q = %+v (%v), want the bindings' rows, read as relationships and naming who wrote them", name, rows, err)
-		}
+	rows, err := gw.ListAuditLog(context.Background(), storage.AuditFilter{Resource: "identity_binding", Limit: 5})
+	if err != nil || len(rows) != 5 || rows[0].Resource != "identity_binding" || rows[0].CurrentResource != "identity_binding" || rows[0].ActorName != "olga" {
+		t.Errorf("the audit trail read by identity_binding = %+v (%v), want the bindings' rows under their own name, naming who wrote them", rows, err)
+	}
+	if rows, err := gw.ListAuditLog(context.Background(), storage.AuditFilter{Resource: "relationship", Limit: 5}); err != nil || len(rows) != 0 {
+		t.Errorf("the audit trail read by relationship = %+v (%v), want no binding's row", rows, err)
 	}
 }
 

@@ -506,8 +506,10 @@ one credential. We call it a **service**. Its data lands on the systems and comp
   [observation relationship](/concepts/fleet/relationships/#observation-a-service-observes-a-system-or-a-component)
   goes from the service, on that record, to one system or component. The same value on another service
   is another record.
-- **One read per batch.** Ingest looks up every record a batch names in one read, inside the batch's
-  one transaction. A batch from an outpost is held to the services that outpost collects. A post on the
+- **One read per batch.** Ingest looks up every record a batch names in one read, before the batch's
+  transaction starts. Inside the transaction, the landing checks that those relationships still say
+  the same. If one changed, nothing from the batch lands, and the batch is looked up and landed again.
+  A batch from an outpost is held to the services that outpost collects. A post on the
   [webhook lane](/concepts/collection/transports/#push-ingress-webhooks-on-the-server) is held to the
   component its token names. Both land the same rows.
 - **A paged list is one collection.** A service's list API comes in pages, so its poll declares how
