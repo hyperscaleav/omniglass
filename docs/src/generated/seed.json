@@ -381,10 +381,10 @@
    "description": "The health of a component, system or location. A component's and a system's is the worst of its own open alarms; a location's is the worst of the systems under it. Recorded transition-only, so the series is the transitions: when it broke and when it came back, not a sample per check. incomplete is written no more: it stays readable in the history an older release recorded, where it meant a slot short of parts never put in. The system-incomplete rule's alarm says that now."
   },
   {
-   "name": "record-presence",
+   "name": "listed-by-service",
    "data_type": "string",
-   "label": "Record Presence",
-   "description": "Whether a service still lists the record it keeps about this component or system, one value for each service (the instance). live means it lists it, missing means a complete read of its list left it out or it was not reported for as long as its driver allows, ended means the relationship to the service ended. Written by the server only when this changes."
+   "label": "Listed By Service",
+   "description": "Whether a service still reports on this component or system, one value for each service (the instance). live means it does, missing means a complete read of its list left it out or it was not reported for as long as its driver allows, ended means the relationship to the service ended. Written by the server only when this changes."
   },
   {
    "name": "server-version",
@@ -6253,10 +6253,10 @@
    "clear_event_type": "rule-cleared"
   },
   {
-   "name": "record-not-listed",
+   "name": "not-listed-by-service",
    "label": "Not listed by its service",
-   "description": "A service that keeps a record about this component has stopped listing it. The alarm's instance names the service. The record may have been removed there, or its id may have changed.",
-   "sample_key": "record-presence",
+   "description": "A service that reports on this component has stopped listing it. The alarm's instance names the service. The component may have been removed there, or its ID there may have changed.",
+   "sample_key": "listed-by-service",
    "fire": "value == \"missing\"",
    "clear": "value == \"live\" || value == \"ended\"",
    "severity": "warning",

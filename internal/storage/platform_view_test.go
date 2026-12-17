@@ -800,7 +800,7 @@ var platformKeysOffPage = map[string]string{
 	// The age of a service that pushes (#3633).
 	writerclass.HeardAgeRatio: "on the service's own component page: it says the service is quiet, nothing of the platform",
 	// The presence of one record a service observes (#3633).
-	writerclass.RecordPresence: "on the component or system the record is about: it says whether a service still lists that record, nothing of the platform",
+	writerclass.ListedByService: "on the component or system the record is about: it says whether a service still lists that record, nothing of the platform",
 	// The Outposts page already shows each outpost's release and its mark.
 	writerclass.ReleaseSkew: offOutpostDetail,
 

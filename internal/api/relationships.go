@@ -360,7 +360,7 @@ func mapRelationshipErr(err error) error {
 	case errors.Is(err, storage.ErrRelationshipEndKind):
 		return huma.Error422UnprocessableEntity("this relationship type does not allow that kind at that end: an upstream is a component; an observation's downstream is a system or a component, and a management relationship's a component")
 	case errors.Is(err, storage.ErrRelationshipItself):
-		return huma.Error422UnprocessableEntity("a service does not observe itself: a value it reports about itself already lands on it, so name the system or the other component the record describes")
+		return huma.Error422UnprocessableEntity("a service does not observe itself: a value it reports about itself already lands on it, so name the system or the other component it describes")
 	case errors.Is(err, storage.ErrRelationshipInstance):
 		return huma.Error422UnprocessableEntity("an observation is on the record its value names: leave upstream_instance out, or set it to the value")
 	case errors.Is(err, storage.ErrRelationshipManagesComponents):
@@ -368,7 +368,7 @@ func mapRelationshipErr(err error) error {
 	case errors.Is(err, storage.ErrRelationshipManagementInstance):
 		return huma.Error422UnprocessableEntity("say what the upstream manages it on: a record (key and value, with upstream_instance left out or set to the value), or a port (upstream_instance alone)")
 	case errors.Is(err, storage.ErrRelationshipManaged):
-		return huma.Error409Conflict("this record or port already has a live management relationship on this upstream, and it has one subject; end that relationship first")
+		return huma.Error409Conflict("something is already managed under this ID or port on this upstream; end that relationship first")
 	case errors.Is(err, storage.ErrRelationshipCycle):
 		return huma.Error409Conflict("this would close a loop: the upstream is the downstream itself, or is already managed by it, directly or through others")
 	case errors.Is(err, storage.ErrRecordKeyUnregistered):
@@ -378,7 +378,7 @@ func mapRelationshipErr(err error) error {
 	case errors.Is(err, storage.ErrRecordValue):
 		return huma.Error422UnprocessableEntity("a record's value is 1 to 256 characters")
 	case errors.Is(err, storage.ErrRelationshipRecordTaken):
-		return huma.Error409Conflict("this record already has a live observation relationship on this service, and a record has one subject; end that relationship first")
+		return huma.Error409Conflict("this service already reports on something else under this ID; end that relationship first")
 	case errors.Is(err, storage.ErrRelationshipEnded):
 		return huma.Error409Conflict("this relationship has already ended")
 	case errors.Is(err, storage.ErrRelationshipNotEnded):

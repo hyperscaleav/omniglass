@@ -53,7 +53,7 @@ server running it, so it runs on every server by design.
 | rule reconcile | 1 min | clock | event rule state against the newest samples, healing a rare race, read from marks kept in Postgres so a survivor resumes where the holder stopped, reading at most a fixed span of ids a pass and catching up over several; it runs when due, not at every boot |
 | check-in age | 15 s | clock | every claimed outpost's `checkin-age` |
 | heard age | 15 s | clock | `heard-age-ratio` on every component whose driver only receives pushes and declares `expect_every`, all in one pass; a pass that failed counts as time nobody listened |
-| record presence | 15 s | clock | marks each live record not reported for its driver's `record_every` as missing, for services that are heard, and writes `record-presence` for every record whose presence changed, all in sets; time the server was away is not counted |
+| record presence | 15 s | clock | marks each live record not reported for its driver's `record_every` as missing, for services that are heard, and writes `listed-by-service` for every record whose presence changed, all in sets; time the server was away is not counted |
 | command queue health | 15 s | clock | the fleet's command queue health, on each outpost's platform component |
 | receipt prune | 1 h | clock | telemetry receipts older than a day |
 | sample retention | 1 h, or 1 min while a lane is behind | clock | samples past their retention window ([storage](/developer/architecture/storage/#what-a-retention-pass-reports)) |
