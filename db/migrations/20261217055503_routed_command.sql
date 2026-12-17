@@ -46,10 +46,15 @@ CREATE INDEX IF NOT EXISTS command_hold_live_idx ON public.command_hold (command
 -- A command's intended values keep their history when the command's own row
 -- goes (its component was deleted and the value is on another owner): the link
 -- is cleared, not the value.
-ALTER TABLE public.metric_declared ALTER COLUMN command_id DROP NOT NULL;
-ALTER TABLE public.metric_declared DROP CONSTRAINT IF EXISTS metric_declared_command_id_fkey;
-ALTER TABLE public.metric_declared ADD CONSTRAINT metric_declared_command_id_fkey
-    FOREIGN KEY (command_id) REFERENCES public.command(id) ON DELETE SET NULL;
+DO $$
+BEGIN
+    IF to_regclass('public.metric_declared') IS NOT NULL THEN
+        ALTER TABLE public.metric_declared ALTER COLUMN command_id DROP NOT NULL;
+        ALTER TABLE public.metric_declared DROP CONSTRAINT IF EXISTS metric_declared_command_id_fkey;
+        ALTER TABLE public.metric_declared ADD CONSTRAINT metric_declared_command_id_fkey
+            FOREIGN KEY (command_id) REFERENCES public.command(id) ON DELETE SET NULL;
+    END IF;
+END $$;
 ALTER TABLE public.property DROP CONSTRAINT IF EXISTS property_command_id_fkey;
 ALTER TABLE public.property ADD CONSTRAINT property_command_id_fkey
     FOREIGN KEY (command_id) REFERENCES public.command(id) ON DELETE SET NULL;

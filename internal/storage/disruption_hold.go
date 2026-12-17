@@ -47,8 +47,7 @@ func plannedDisruption(published string) (int64, bool) {
 
 // heldByPlannedDisruption reports whether a fire of r on the component's
 // instance is held back at now: r reads endpoint-reachable and the endpoint
-// the instance names publishes a gate holding a planned disruption
-// (plannedDisruption), or r reads a switch port's link and every dependent
+// the instance names is held by a planned disruption (endpointHeld), or r reads a switch port's link and every dependent
 // on the port is so held (portHeld), and now is inside that command's hold, its last
 // delivery plus its type's hold_seconds by the server's clock. It reads; it
 // takes no lock.
@@ -150,19 +149,30 @@ func portHeld(ctx context.Context, q querier, r EventRule, switchID, port string
 	return true, nil
 }
 
-// endpointHeld reports whether the endpoint publishes a gate holding a planned
-// disruption whose hold is still running at now.
+// endpointHeld reports whether the endpoint is held by a planned disruption
+// still running at now: one its own published gate names, or one the server
+// recorded for a command another outpost sent (command_hold, #3633), until the
+// endpoint reads up again after that command ran. A refusal beside either is
+// never held, and an out-of-band endpoint (a BMC) is not taken down, so the
+// recorded hold leaves it alone. One statement reads the gate and the hold.
 func endpointHeld(ctx context.Context, q querier, r EventRule, e endpointRef, now time.Time) (bool, error) {
-	gates, err := latestRejections(ctx, q, []endpointRef{e})
-	if err != nil {
-		return false, err
+	var gate string
+	var recorded bool
+	if err := q.QueryRow(ctx, endpointHoldSQL, e.componentID, e.instance, now).Scan(&gate, &recorded); err != nil {
+		return false, fmt.Errorf("storage: rule %s: what holds %s: %w", r.Name, e.instance, err)
 	}
-	command, ok := plannedDisruption(gates[0])
+	if _, refused, _ := rejection.ParseSet(gate); refused {
+		return false, nil
+	}
+	if recorded {
+		return true, nil
+	}
+	command, ok := plannedDisruption(gate)
 	if !ok {
 		return false, nil
 	}
 	var until time.Time
-	err = q.QueryRow(ctx, `select c.dispatched_at + make_interval(secs => ct.hold_seconds)
+	err := q.QueryRow(ctx, `select c.dispatched_at + make_interval(secs => ct.hold_seconds)
 		from command c join command_type ct on ct.id = c.command_type_id
 		where c.id = $1 and ct.disruptive and c.dispatched_at is not null`, command).Scan(&until)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -173,3 +183,14 @@ func endpointHeld(ctx context.Context, q querier, r EventRule, e endpointRef, no
 	}
 	return now.Before(until), nil
 }
+
+// endpointHoldSQL reads one endpoint ($1 its component, $2 its name) at $3:
+// the gate it last published, and whether a live command_hold covers it.
+var endpointHoldSQL = `select coalesce((select value #>> '{}' from property
+		where owner_kind = 'component' and component_id = $1::uuid and instance = $2 and provenance = 'observed'
+		  and property_type_id = (select id from property_type where namespace = 'builtin' and name = 'endpoint-rejection')
+		order by ts desc, id desc limit 1), ''),
+	exists (select 1 from command_hold h join command c on c.id = h.command_id join command_type ct on ct.id = c.command_type_id
+		where h.component_id = $1::uuid and h.ended_at is null and h.downstream_instance is null and ` + holdRunningSQL("$3::timestamptz") + `
+		  and not exists (select 1 from endpoint e where e.component = h.component_id and e.name = $2 and e.out_of_band)
+		  and not ` + backUpSinceSQL("h.component_id", "$2") + `)`

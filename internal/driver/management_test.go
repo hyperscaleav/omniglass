@@ -51,16 +51,25 @@ func TestAManagementProvidesNamesTheCommandsItSends(t *testing.T) {
 	if err != nil {
 		t.Fatalf("its own JSON does not parse: %v", err)
 	}
-	p := again.Provide("management")
-	if p == nil {
-		t.Fatal("no management entry")
+	reboot, how := again.Managed("ucc-room-id", "reboot", "")
+	if reboot == nil || how == nil || how.CommandType != "device-reboot" {
+		t.Fatalf("reboot = %+v by %+v", reboot, how)
 	}
-	args := p.Operations["reboot"].ArgsFor("D-88")
-	if p.Operations["reboot"].Command != "device-reboot" || len(args) != 2 || string(args["record"]) != `"D-88"` || string(args["mode"]) != `"soft"` {
-		t.Errorf("reboot for D-88 = %s with %s", p.Operations["reboot"].Command, args)
+	args := reboot.ArgsFor("D-88")
+	if reboot.Command != "device-reboot" || len(args) != 2 || string(args["record"]) != `"D-88"` || string(args["mode"]) != `"soft"` {
+		t.Errorf("reboot for D-88 = %s with %s", reboot.Command, args)
 	}
-	if w := p.DeclaredValueWrites["volume"]; w.Command != "set-device-volume" || string(w.ArgsFor("D-88")["record"]) != `"D-88"` {
+	if w, _ := again.Managed("ucc-room-id", "set-volume", "volume"); w == nil || w.Command != "set-device-volume" || string(w.ArgsFor("D-88")["record"]) != `"D-88"` {
 		t.Errorf("volume for D-88 = %+v", w)
+	}
+	for name, c := range map[string][3]string{
+		"another record key":       {"serial-number", "reboot", ""},
+		"a port":                   {"", "reboot", ""},
+		"a command it cannot send": {"ucc-room-id", "set-input", "video-input"},
+	} {
+		if m, b := again.Managed(c[0], c[1], c[2]); m != nil || b != nil {
+			t.Errorf("%s = %+v by %+v, want nothing", name, m, b)
+		}
 	}
 }
 

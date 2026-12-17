@@ -57,7 +57,7 @@ func (p *PG) WriteReplyObservation(ctx context.Context, componentID, key, instan
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err := writeReplyObservation(ctx, tx, "component", componentID, key, instance, value, "tcp", time.Now().UTC()); err != nil {
+	if err := writeReplyObservation(ctx, tx, "component", componentID, key, instance, value, "tcp", "", time.Now().UTC()); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

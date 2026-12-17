@@ -111,14 +111,35 @@ func argText(raw json.RawMessage) (string, bool) {
 	return s, err == nil
 }
 
-// Provide is the spec's first entry for a relationship type, or nil.
-func (s *Spec) Provide(relType string) *Provide {
-	for i := range s.Provides {
-		if s.Provides[i].Type == relType {
-			return &s.Provides[i]
+// Managed is how this driver sends a command type to a component it manages:
+// its own command and that command's binding. recordKey is the key of the
+// management relationship (empty on a port), which picks the provides entry.
+// The command is the entry's operation for the type or, for a type that sets
+// target, its declared value write of that key. Both nil when the driver has
+// neither.
+func (s *Spec) Managed(recordKey, commandType, target string) (*ManagedCommand, *CommandBinding) {
+	for _, p := range s.Provides {
+		key := ""
+		if p.RecordKey != nil {
+			key = p.RecordKey.Key
+		}
+		if p.Type != relationship.TypeManagement || key != recordKey {
+			continue
+		}
+		m, ok := p.Operations[commandType]
+		if !ok && target != "" {
+			m, ok = p.DeclaredValueWrites[target]
+		}
+		if !ok {
+			continue
+		}
+		for i := range s.Commands {
+			if s.Commands[i].CommandType == m.Command {
+				return &m, &s.Commands[i]
+			}
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 // ProvideState is the one value of a provided relationship that says the

@@ -55,3 +55,106 @@ func TestQueryCostOfCheckingAlarmsBelowARemovedRelationship(t *testing.T) {
 		},
 	})
 }
+
+// managedReboots fills db with items codecs, each managed by one platform as
+// its own record and read by another outpost, and a reboot of each sent
+// through the platform, its first delivery gone silent.
+func managedReboots(t testing.TB, db *querycost.DB, items int) *storage.PG {
+	ctx, all := context.Background(), scope.Set{All: true}
+	gw := db.Gateway(t)
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range []string{"cloud", "site"} {
+		if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: o}, all, all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"device-reboot", "set-device-volume", "set-device-mute"} {
+		spec := storage.CommandTypeSpec{Name: name}
+		switch name {
+		case "set-device-volume":
+			spec.TargetMetricType, spec.SettleWindowSeconds, spec.ValueParam = "volume", 15, "level"
+			spec.ParamsSchema = []byte(`{"type":"object","required":["level"],"properties":{"level":{"type":"number"}}}`)
+		case "set-device-mute":
+			spec.TargetPropertyType, spec.SettleWindowSeconds = "mute", 15
+		}
+		if _, err := gw.CreateCommandType(ctx, "", spec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, spec := range map[string]string{"ucc-proto": uccSpec, "codec-proto": codecSpec} {
+		if _, err := gw.CreateDriver(ctx, "", storage.Driver{Name: name, Label: name, Version: "1.0.0", Spec: []byte(spec)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Exec(t, `insert into component (name, product_id) select 'ucc', (select id from product limit 1)`)
+	db.Exec(t, `insert into component (name, product_id) select 'codec-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+	db.Exec(t, `insert into endpoint (name, transport, component, outpost_id, driver_id, params)
+		select 'tcp', 'tcp', c.id, (select user_id from outpost where name = case when c.name = 'ucc' then 'cloud' else 'site' end),
+			(select id from driver where name = case when c.name = 'ucc' then 'ucc-proto' else 'codec-proto' end), '{"target": "10.0.0.1:1"}'
+		from component c where c.name = 'ucc' or c.name like 'codec-%'`)
+	db.Exec(t, `insert into management_relationship (upstream_component_id, upstream_instance, downstream_component_id, key_id, value, by)
+		select (select id from component where name = 'ucc'), 'D-' || name, id, (select id from property_type where name = 'ucc-room-id'), 'D-' || name, 'seed'
+		from component where name like 'codec-%'`)
+	db.Exec(t, `insert into command (owner_kind, component_id, command_type_id, instance, status, dispatched_at, first_dispatched_at, delivery_count,
+			relationship_type, relationship_id, target_kind, target_id, via_component_id)
+		select 'component', r.downstream_component_id, (select id from command_type where name = 'reboot'), '', 'issued', now() - interval '1 minute', now() - interval '1 minute', 1,
+			'management', r.id, 'component', r.downstream_component_id, r.upstream_component_id
+		from management_relationship r`)
+	return gw
+}
+
+// A platform's outpost pulls a reboot of every codec the platform manages
+// (#3633), each held by the server as it goes.
+func TestQueryCostOfPullingManagedReboots(t *testing.T) {
+	t.Parallel()
+	var pulled int
+	querycost.Check(t, querycost.Path{
+		Name: "pull a reboot of every component a platform manages",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw := managedReboots(t, db, items)
+			return func() error {
+				got, err := gw.PendingOutpostCommands(context.Background(), "cloud")
+				pulled = len(got)
+				return err
+			}
+		},
+		LocksPerItem: "each command delivered is claimed by a row lock, so no second pull delivers it",
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var held int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from command_hold`).Scan(&held); err != nil {
+				t.Fatal(err)
+			}
+			if pulled != items || held != items {
+				t.Errorf("pulled %d and held %d, want %d of each", pulled, held, items)
+			}
+		},
+	})
+}
+
+// The settlement sweep ends the hold of every codec that is back.
+func TestQueryCostOfEndingCommandHolds(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "end the holds of every component that is back up",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw := managedReboots(t, db, items)
+			db.Exec(t, `insert into command_hold (command_id, component_id) select id, component_id from command`)
+			db.Exec(t, `update command set executed_at = now() - interval '30 seconds'`)
+			db.Exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, instance, value, provenance, source)
+				select now() - s.ago, 'component', c.id, (select id from property_type where name = 'endpoint-reachable'), 'tcp', to_jsonb(s.v), 'observed', 'tcp'
+				from component c cross join (values ('down', interval '20 seconds'), ('up', interval '5 seconds')) s(v, ago) where c.name like 'codec-%'`)
+			return func() error { return gw.ExportEndCommandHolds(context.Background()) }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var ended int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from command_hold where ended_at is not null`).Scan(&ended); err != nil {
+				t.Fatal(err)
+			}
+			if ended != items {
+				t.Errorf("ended %d holds, want %d", ended, items)
+			}
+		},
+	})
+}

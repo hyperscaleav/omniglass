@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"github.com/hyperscaleav/omniglass/internal/key"
 	"log/slog"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -127,6 +129,12 @@ type CommandWatch struct {
 // unexecuted command and reads the status itself, since a command that aged
 // out of its window unexecuted is a delivery loss to count whatever status
 // its settlement then stamped.
+//
+// A command sent through a managing component (#3633) is carried by that
+// component's endpoints and never by its own component's: carriesSQL picks
+// them, so the component's own outpost leaves the row out and the managing
+// component's outpost pulls it, found by via_component_id. One whose
+// relationship has ended is nobody's, and times out.
 func commandCandidates(lower, components string, issuedOnly bool) string {
 	from := "command c"
 	status := ""
@@ -138,11 +146,16 @@ func commandCandidates(lower, components string, issuedOnly bool) string {
 		// so command is always searched by the component the outpost holds, and
 		// not scanned whole and joined, whatever the planner guesses about the
 		// size of the held set.
+		// A component's own commands and the ones it sends for others are two
+		// index searches.
+		live := `c0.owner_kind = 'component' and c0.executed_at is null` + strings.ReplaceAll(status, "c.status", "c0.status") + `
+			  and c0.ts > ` + lower
 		from = components + ` h
 		cross join lateral (select c0.* from command c0
-			where c0.component_id = h.component_id and c0.owner_kind = 'component'
-			  and c0.executed_at is null` + strings.ReplaceAll(status, "c.status", "c0.status") + `
-			  and c0.ts > ` + lower + ` offset 0) c`
+			where c0.component_id = h.component_id and c0.relationship_id is null and ` + live + `
+			union all
+			select c0.* from command c0
+			where c0.via_component_id = h.component_id and ` + live + ` offset 0) c`
 	}
 	// The actuating endpoint is chosen first, on the same tables as before
 	// placement existed, so command is still searched by its own indexes. The
@@ -155,19 +168,42 @@ func commandCandidates(lower, components string, issuedOnly bool) string {
 			c.id, c.ts, c.status, c.dispatched_at, c.first_dispatched_at, c.delivery_count, ct.name as command_type, c.params,
 			i.id as endpoint_id, i.transport, i.params as endpoint_params, d.spec,
 			ct.disruptive, ct.quiet_seconds, ct.hold_seconds, ct.disruptive_when,
-			c.component_id::text as target_id, coalesce(ct.power_outlet_param, '') as power_outlet_param
+			c.component_id::text as target_id, coalesce(ct.power_outlet_param, '') as power_outlet_param,
+			coalesce(ct.value_param, '') as value_param, r.id is not null as managed, r.upstream_instance as managed_instance,
+			coalesce(rk.name, '') as managed_key, coalesce(` + commandTargetSQL + `, '') as target
 		from ` + from + `
 		join command_type ct on ct.id = c.command_type_id
-		join endpoint i on i.component = c.component_id and i.driver_id is not null
+		` + commandRouteJoins + `
+		join endpoint i on i.component = ` + carrierSQL + ` and i.driver_id is not null
 		join driver d on d.id = i.driver_id
 		where c.owner_kind = 'component'
 		  and c.executed_at is null` + status + `
 		  and c.ts > ` + lower + `
-		  and jsonb_path_exists(d.spec, '$.commands[*] ? (@.command_type == $ct)', jsonb_build_object('ct', ct.name))
+		  and ` + carriesSQL("d.spec") + `
 		order by c.id, i.name)
 		select k.*, pl.outpost_id
 		from k
 		join endpoint_placement_for(array(select endpoint_id from k)) pl on pl.endpoint_id = k.endpoint_id`
+}
+
+// commandRouteJoins is the live relationship a command (aliased c) goes
+// through, as r, and its record key's name, as rk; both null for the
+// component's own command and for one whose relationship has ended. It joins
+// the key its type ct sets too (commandTargetSQL).
+const commandRouteJoins = `left join management_relationship r on r.id = c.relationship_id and r.ended_at is null
+		left join property_type rk on rk.id = r.key_id
+		` + commandTargetJoins
+
+// carrierSQL is the component whose endpoints carry a command: its own, or
+// the one it is sent through.
+const carrierSQL = `(case when c.relationship_id is null then c.component_id else c.via_component_id end)`
+
+// carriesSQL is whether a driver spec (an SQL expression) has what carries
+// the command c of type ct: a command of its own for the type, or, for one
+// sent through a managing component, that driver's way to send it.
+func carriesSQL(spec string) string {
+	return `(case when c.relationship_id is null then ` + ownBindingSQL(spec, "ct.name") + `
+			else r.id is not null and ` + managesBindingSQL(spec, "rk.name", "ct.name", commandTargetSQL) + ` end)`
 }
 
 // PendingOutpostCommands resolves and marks dispatched the commands an outpost
@@ -222,7 +258,8 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 		select k.id, k.command_type, k.params, k.endpoint_id, k.transport, k.endpoint_params, k.spec,
 			(select pr.value from property pr where pr.command_id = k.id and pr.provenance = 'intended' order by pr.id desc limit 1),
 			(select m.value from metric_declared m where m.command_id = k.id order by m.id desc limit 1),
-			k.disruptive, k.quiet_seconds, k.hold_seconds, k.target_id, coalesce(k.outpost_id::text, ''), k.power_outlet_param, k.disruptive_when
+			k.disruptive, k.quiet_seconds, k.hold_seconds, k.target_id, coalesce(k.outpost_id::text, ''), k.power_outlet_param, k.disruptive_when,
+			k.managed, coalesce(k.managed_instance, ''), k.managed_key, k.target, k.value_param
 		from candidate k
 		where `+collectedBySQL("k.outpost_id", "k.transport", "$1")+`
 		  and (k.dispatched_at is null or k.dispatched_at < now() - interval '`+redeliverAfter+`')`, outpost)
@@ -247,12 +284,17 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 		outpostID      string
 		outletParam    string
 		when           []byte
+		// managed is a command sent for another component, on the record or
+		// port managedInstance.
+		managed                                         bool
+		managedInstance, managedKey, target, valueParam string
 	}
 	var pending []pendingRow
 	for rows.Next() {
 		var r pendingRow
 		if err := rows.Scan(&r.id, &r.commandType, &r.params, &r.endpointID, &r.transport, &r.endpointParams, &r.spec, &r.intendedProp, &r.intendedMetric,
-			&r.disruptive, &r.quiet, &r.hold, &r.targetID, &r.outpostID, &r.outletParam, &r.when); err != nil {
+			&r.disruptive, &r.quiet, &r.hold, &r.targetID, &r.outpostID, &r.outletParam, &r.when,
+			&r.managed, &r.managedInstance, &r.managedKey, &r.target, &r.valueParam); err != nil {
 			return nil, fmt.Errorf("storage: scan pending command: %w", err)
 		}
 		pending = append(pending, r)
@@ -263,6 +305,7 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 
 	var out []CommandDelivery
 	var delivered []dispatch
+	var asks []holdAsk
 	ids := make([]int64, len(pending))
 	for i, r := range pending {
 		ids[i] = r.id
@@ -271,22 +314,43 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 	if err != nil {
 		return nil, err
 	}
-	for _, r := range pending {
+	// How each managed command is sent is its carrying driver's to say; the
+	// commands it sends are read together, for the param each takes its value in.
+	specs := make([]*driver.Spec, len(pending))
+	var sent []string
+	for i, r := range pending {
 		sp, err := driver.Parse(r.spec)
 		if err != nil {
 			continue // a stored spec is validated at write; skip corruption
 		}
-		var binding *driver.CommandBinding
-		for i := range sp.Commands {
-			if sp.Commands[i].CommandType == r.commandType {
-				binding = &sp.Commands[i]
-				break
+		specs[i] = sp
+		if how, _ := sp.Managed(r.managedKey, r.commandType, r.target); r.managed && how != nil {
+			sent = append(sent, how.Command)
+		}
+	}
+	sentValueParams, err := p.commandValueParams(ctx, sent)
+	if err != nil {
+		return nil, err
+	}
+	for i, r := range pending {
+		sp := specs[i]
+		if sp == nil {
+			continue
+		}
+		params := json.RawMessage(r.params)
+		binding := ownBinding(sp, r.commandType)
+		if r.managed {
+			var how *driver.ManagedCommand
+			if how, binding = sp.Managed(r.managedKey, r.commandType, r.target); binding != nil {
+				if params, err = managedParams(*how, r.managedInstance, params, r.valueParam, sentValueParams[how.Command], intendedJSON(r.intendedProp, r.intendedMetric)); err != nil {
+					return nil, err
+				}
 			}
 		}
 		if binding == nil {
 			continue // the jsonb predicate already ensured this, defensively kept
 		}
-		req, err := driver.RenderCommand(*binding, intendedString(r.intendedProp, r.intendedMetric), intendedJSON(r.intendedProp, r.intendedMetric), paramsMap(r.params))
+		req, err := driver.RenderCommand(*binding, intendedString(r.intendedProp, r.intendedMetric), intendedJSON(r.intendedProp, r.intendedMetric), paramsMap(params))
 		if err != nil {
 			// An unrenderable binding is terminal, not retryable, and there is
 			// exactly one delivery endpoint per command, so recording the fault
@@ -299,7 +363,7 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 		}
 		d := CommandDelivery{
 			ID:          r.id,
-			CommandType: r.commandType,
+			CommandType: binding.CommandType,
 			Transport:   r.transport,
 			Target:      targetOf(r.endpointParams),
 			Line:        req.Line,
@@ -311,11 +375,9 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 		// A disruptive type with a hold condition holds only for the issues
 		// whose param meets it (#2891); one with none holds on every issue.
 		if r.disruptive && disruptsWith(r.when, r.params) {
-			hold, err := p.holdSet(ctx, r.targetID, r.outpostID, r.outletParam != "", OutletParam(r.params, r.outletParam))
-			if err != nil {
-				return nil, err
-			}
-			d.Disruptive, d.QuietSeconds, d.HoldSeconds, d.HoldEndpoints = true, r.quiet, r.hold, hold
+			d.Disruptive, d.QuietSeconds, d.HoldSeconds = true, r.quiet, r.hold
+			asks = append(asks, holdAsk{at: len(out), HoldInput: HoldInput{Target: r.targetID, Outpost: r.outpostID, Power: r.outletParam != "",
+				Outlet: OutletParam(r.params, r.outletParam)}})
 		}
 		if driver.IsHTTP(r.transport) {
 			// An http command is its own request (#902): no session to ride,
@@ -337,7 +399,15 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 		}
 		d.Watch = watches[r.id]
 		out = append(out, d)
-		delivered = append(delivered, dispatch{r.id, r.endpointID})
+		// A command sent for another component is held by the server's own
+		// record too, since that component is often read by another outpost.
+		delivered = append(delivered, dispatch{id: r.id, endpointID: r.endpointID, holds: r.managed && d.Disruptive})
+	}
+	if err := p.holdSets(ctx, asks); err != nil {
+		return nil, err
+	}
+	for _, a := range asks {
+		out[a.at].HoldEndpoints = ResolveHoldSet(a.HoldInput)
 	}
 	claimed, err := p.markDispatched(ctx, delivered)
 	if err != nil {
@@ -354,10 +424,44 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 	return kept, nil
 }
 
-// dispatch is one command a pull delivers and the endpoint it rides.
+// commandValueParams is the param each of these command types takes its
+// intended value in, by name; a type with none is absent.
+func (p *PG) commandValueParams(ctx context.Context, names []string) (map[string]string, error) {
+	out := map[string]string{}
+	if len(names) == 0 {
+		return out, nil
+	}
+	rows, err := p.pool.Query(ctx, `select name, value_param from command_type_in_effect() command_type where name = any($1::text[]) and value_param is not null`, names)
+	if err != nil {
+		return nil, fmt.Errorf("storage: value params of %v: %w", names, err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name, param string
+		if err := rows.Scan(&name, &param); err != nil {
+			return nil, err
+		}
+		out[name] = param
+	}
+	return out, rows.Err()
+}
+
+// ownBinding is the spec's own binding for a command type, or nil.
+func ownBinding(sp *driver.Spec, commandType string) *driver.CommandBinding {
+	for i := range sp.Commands {
+		if sp.Commands[i].CommandType == commandType {
+			return &sp.Commands[i]
+		}
+	}
+	return nil
+}
+
+// dispatch is one command a pull delivers, the endpoint it rides, and whether
+// its delivery writes a command_hold on the component it takes down.
 type dispatch struct {
 	id         int64
 	endpointID string
+	holds      bool
 }
 
 // markDispatched stamps one pull's deliveries (#1626, #1631): dispatched_at
@@ -382,8 +486,12 @@ func (p *PG) markDispatched(ctx context.Context, delivered []dispatch) (map[int6
 	}
 	ids := make([]int64, len(delivered))
 	endpoints := make([]string, len(delivered))
+	holds := map[int64]bool{}
 	for i, d := range delivered {
 		ids[i], endpoints[i] = d.id, d.endpointID
+		if d.holds {
+			holds[d.id] = true
+		}
 	}
 	err := p.sampleWrite(ctx, "mark commands dispatched", func(ctx context.Context, tx pgx.Tx) error {
 		clear(claimed) // the write may run again
@@ -432,6 +540,9 @@ func (p *PG) markDispatched(ctx context.Context, delivered []dispatch) (map[int6
 		rows.Close()
 		if err := rows.Err(); err != nil {
 			return fmt.Errorf("storage: mark %d commands dispatched: %w", len(ids), err)
+		}
+		if err := startCommandHolds(ctx, tx, holds, claimed); err != nil {
+			return err
 		}
 		for _, f := range firsts {
 			p.recordCommandLatency(ctx, tx, f.id, PlatformMetric{ComponentID: f.platform, Key: writerclass.CommandDispatchLatency,
@@ -651,10 +762,22 @@ func (p *PG) recordRenderFault(ctx context.Context, id int64, endpointID string,
 // execErr is the stored (masked) execution error, which a failure's reason
 // carries.
 func (p *PG) settleFromResponse(ctx context.Context, tx pgx.Tx, commandID int64, ownerKind, arc, instance, commandType, endpointID, execErr, reply string) (*settlementOutcome, error) {
-	var epName, transport string
+	var epName, transport, via, viaName, managedKey, target string
+	var managed bool
 	var spec []byte
-	err := tx.QueryRow(ctx, `select e.name, e.transport, d.spec from endpoint e join driver d on d.id = e.driver_id where e.id = $1`,
-		endpointID).Scan(&epName, &transport, &spec)
+	// A command sent through a managing component reads its reply by that
+	// component's own binding, and the value it carries is that component's
+	// report about this one (#3633).
+	err := tx.QueryRow(ctx, `select e.name, e.transport, d.spec, c.relationship_id is not null, coalesce(c.via_component_id::text, ''), coalesce(v.name, ''),
+			coalesce(rk.name, ''), coalesce(`+commandTargetSQL+`, '')
+		from command c join command_type ct on ct.id = c.command_type_id
+		join endpoint e on e.id = $1 join driver d on d.id = e.driver_id
+		left join component v on v.id = c.via_component_id
+		left join management_relationship r on r.id = c.relationship_id
+		left join property_type rk on rk.id = r.key_id
+		`+commandTargetJoins+`
+		where c.id = $2`,
+		endpointID, commandID).Scan(&epName, &transport, &spec, &managed, &via, &viaName, &managedKey, &target)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -665,11 +788,9 @@ func (p *PG) settleFromResponse(ctx context.Context, tx pgx.Tx, commandID int64,
 	if err != nil {
 		return nil, nil // a stored spec is validated at write; nothing to read it by
 	}
-	var binding *driver.CommandBinding
-	for i := range sp.Commands {
-		if sp.Commands[i].CommandType == commandType {
-			binding = &sp.Commands[i]
-		}
+	binding := ownBinding(sp, commandType)
+	if managed {
+		_, binding = sp.Managed(managedKey, commandType, target)
 	}
 	if binding == nil || binding.Settle == nil || binding.Settle.From != driver.SettleFromResponse {
 		return nil, nil
@@ -705,6 +826,12 @@ func (p *PG) settleFromResponse(ctx context.Context, tx pgx.Tx, commandID int64,
 	if series == "" {
 		series, observer = "@"+epName, epName
 	}
+	if managed {
+		observer = viaName + "/" + epName
+		if instance == "" {
+			series = "@" + observer
+		}
+	}
 	// The reply is an observation of a property target, recorded where the
 	// driver's polls of it land: held to the property's validation like any
 	// telemetry (a value outside it fails the command and records nothing),
@@ -733,7 +860,7 @@ func (p *PG) settleFromResponse(ctx context.Context, tx pgx.Tx, commandID int64,
 			if err != nil {
 				return nil, err
 			}
-			if err := writeReplyObservation(ctx, tx, ownerKind, arc, ct.TargetPropertyType, at, verdict.Value, observer, now); err != nil {
+			if err := writeReplyObservation(ctx, tx, ownerKind, arc, ct.TargetPropertyType, at, verdict.Value, observer, via, now); err != nil {
 				return nil, fmt.Errorf("storage: record command %d reply as an observation: %w", commandID, err)
 			}
 			// Evaluated like any sample of the key (#3207): the reconcile's
@@ -781,8 +908,9 @@ func observedSinceDispatch(ctx context.Context, q querier, commandID int64, late
 // binding, as an observation of the command's property target. It is held to
 // the target's writer class like every observation (ADR-0161): a command's
 // reply never writes a key a command may not, whatever its type was stored
-// targeting.
-func writeReplyObservation(ctx context.Context, tx pgx.Tx, ownerKind, arc, key, instance, value, source string, ts time.Time) error {
+// targeting. via is the component a managed command's reply came through,
+// empty for the component's own reply.
+func writeReplyObservation(ctx context.Context, tx pgx.Tx, ownerKind, arc, key, instance, value, source, via string, ts time.Time) error {
 	if err := admitWrites(ctx, tx, writeProperty, gatewayWriter(writerclass.CommandReply), []keyedWrite{{key: key, instance: instance}}); err != nil {
 		return err
 	}
@@ -790,9 +918,9 @@ func writeReplyObservation(ctx context.Context, tx pgx.Tx, ownerKind, arc, key, 
 	if err != nil {
 		return err
 	}
-	sql := fmt.Sprintf(`insert into property (ts, owner_kind, %s, property_type_id, instance, value, provenance, source)
-		values ($1, $2, $3, (select id from property_type_in_effect() property_type where name = $4), $5, to_jsonb($6::text), 'observed', $7)`, col)
-	_, err = tx.Exec(ctx, sql, ts, ownerKind, arc, key, instance, value, source)
+	sql := fmt.Sprintf(`insert into property (ts, owner_kind, %s, property_type_id, instance, value, provenance, source, source_conduit_id)
+		values ($1, $2, $3, (select id from property_type_in_effect() property_type where name = $4), $5, to_jsonb($6::text), 'observed', $7, nullif($8, '')::uuid)`, col)
+	_, err = tx.Exec(ctx, sql, ts, ownerKind, arc, key, instance, value, source, via)
 	return err
 }
 
@@ -893,58 +1021,93 @@ func targetOf(raw []byte) string {
 	return p.Target
 }
 
-// holdSet loads what ResolveHoldSet reads for one disruptive delivery: the
-// components reachable from the target over host edges (and, for a power
-// command, the power edges from the target), the power and host edges among
-// them, and their endpoints placed on the delivering outpost. The walk is a
-// union recursive CTE, so a cycle that got in anyway terminates.
-func (p *PG) holdSet(ctx context.Context, target, outpostID string, power bool, outlet string) ([]string, error) {
-	rows, err := p.pool.Query(ctx, `
-		with recursive reach(id) as (
-			select $1::uuid
-			union
-			select d.component_id from component_dependency d join reach r on d.upstream_id = r.id
-			where d.kind = 'host' or (d.kind = 'power' and $2 and d.upstream_id = $1::uuid)
-		)
-		select d.component_id::text, d.upstream_id::text, d.kind, coalesce(d.outlet, '')
-		from component_dependency d join reach r on d.upstream_id = r.id
-		where d.kind in ('host', 'power')`, target, power)
-	if err != nil {
-		return nil, fmt.Errorf("storage: hold-set edges for %s: %w", target, err)
+// holdAsk is one disruptive delivery, at its place in the pull, and what
+// ResolveHoldSet reads for it.
+type holdAsk struct {
+	at int
+	HoldInput
+}
+
+// holdSets loads what ResolveHoldSet reads for a pull's disruptive
+// deliveries: the components reachable from each target over host edges (and,
+// for a power command, the power edges from the target), the power and host
+// edges among them, and their endpoints placed on the delivering outpost. It
+// is two statements however many commands a pull reboots. The walk is a union
+// recursive CTE, so a cycle that got in anyway terminates.
+func (p *PG) holdSets(ctx context.Context, asks []holdAsk) error {
+	if len(asks) == 0 {
+		return nil
 	}
-	in := HoldInput{Target: target, Outpost: outpostID, Power: power, Outlet: outlet}
-	reach := []string{target}
-	for rows.Next() {
-		var e HoldEdge
-		if err := rows.Scan(&e.ComponentID, &e.UpstreamID, &e.Kind, &e.Outlet); err != nil {
-			rows.Close()
-			return nil, fmt.Errorf("storage: scan hold-set edge: %w", err)
+	targets, outposts, power := make([]string, len(asks)), make([]string, len(asks)), make([]bool, len(asks))
+	// reach is which asks each component is reached by.
+	reach := map[string]map[int]bool{}
+	reached := func(component string, ask int) {
+		if reach[component] == nil {
+			reach[component] = map[int]bool{}
 		}
-		in.Edges = append(in.Edges, e)
-		reach = append(reach, e.ComponentID)
+		reach[component][ask] = true
+	}
+	for i, a := range asks {
+		targets[i], outposts[i], power[i] = a.Target, a.Outpost, a.Power
+		reached(a.Target, i)
+	}
+	rows, err := p.pool.Query(ctx, `
+		with recursive ask as (
+			select ord, target::uuid as target, power from unnest($1::text[], $2::bool[]) with ordinality as a(target, power, ord)
+		),
+		reach(ord, power, target, id) as (
+			select ord, power, target, target from ask
+			union
+			select r.ord, r.power, r.target, d.component_id from component_dependency d join reach r on d.upstream_id = r.id
+			where d.kind = 'host' or (d.kind = 'power' and r.power and d.upstream_id = r.target)
+		)
+		select r.ord - 1, d.component_id::text, d.upstream_id::text, d.kind, coalesce(d.outlet, '')
+		from component_dependency d join reach r on d.upstream_id = r.id
+		where d.kind in ('host', 'power')
+		order by r.ord, d.upstream_id, d.component_id, d.kind, d.outlet`, targets, power)
+	if err != nil {
+		return fmt.Errorf("storage: hold-set edges: %w", err)
+	}
+	for rows.Next() {
+		var i int
+		var e HoldEdge
+		if err := rows.Scan(&i, &e.ComponentID, &e.UpstreamID, &e.Kind, &e.Outlet); err != nil {
+			rows.Close()
+			return fmt.Errorf("storage: scan hold-set edge: %w", err)
+		}
+		asks[i].Edges = append(asks[i].Edges, e)
+		reached(e.ComponentID, i)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("storage: hold-set edges for %s: %w", target, err)
+		return fmt.Errorf("storage: hold-set edges: %w", err)
 	}
-	rows, err = p.pool.Query(ctx, `select e.id::text, e.component::text, coalesce(pl.outpost_id::text, ''), e.out_of_band from endpoint e
-		`+placementForSQL("e", "pl", `select e2.id from endpoint e2 where e2.component = any($1::uuid[])`)+`
-		where e.component = any($1::uuid[]) and `+collectedByIDSQL("pl.outpost_id", "e.transport", "$2::text"), reach, outpostID)
-	if err != nil {
-		return nil, fmt.Errorf("storage: hold-set endpoints for %s: %w", target, err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var e HoldEndpoint
-		if err := rows.Scan(&e.ID, &e.ComponentID, &e.Outpost, &e.OutOfBand); err != nil {
-			return nil, fmt.Errorf("storage: scan hold-set endpoint: %w", err)
+	components := slices.Sorted(maps.Keys(reach))
+	slices.Sort(outposts)
+	for _, outpost := range slices.Compact(outposts) { // one, the outpost pulling
+		rows, err := p.pool.Query(ctx, `select e.id::text, e.component::text, coalesce(pl.outpost_id::text, ''), e.out_of_band from endpoint e
+			`+placementForSQL("e", "pl", `select e2.id from endpoint e2 where e2.component = any($1::uuid[])`)+`
+			where e.component = any($1::uuid[]) and `+collectedByIDSQL("pl.outpost_id", "e.transport", "$2::text"), components, outpost)
+		if err != nil {
+			return fmt.Errorf("storage: hold-set endpoints: %w", err)
 		}
-		in.Endpoints = append(in.Endpoints, e)
+		defer rows.Close()
+		for rows.Next() {
+			var e HoldEndpoint
+			if err := rows.Scan(&e.ID, &e.ComponentID, &e.Outpost, &e.OutOfBand); err != nil {
+				return fmt.Errorf("storage: scan hold-set endpoint: %w", err)
+			}
+			for i := range reach[e.ComponentID] {
+				if asks[i].Outpost == outpost {
+					asks[i].Endpoints = append(asks[i].Endpoints, e)
+				}
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("storage: hold-set endpoints: %w", err)
+		}
 	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("storage: hold-set endpoints for %s: %w", target, err)
-	}
-	return ResolveHoldSet(in), nil
+	return nil
 }
 
 // DefaultWatchEvery is how often a settle watch reads, unless the poll
@@ -958,7 +1121,8 @@ const DefaultWatchEvery = time.Second
 // counts), read every second or at the poll's min_interval when slower, until
 // the window's end, issue plus the settle window, delivered as the time left
 // at the read (a duration, never a timestamp the outpost would compare to its
-// own clock, #2912). A command with no target or no window, or whose window
+// own clock, #2912). A command sent through a managing component is watched
+// on that component's tasks as well as its own (#3633). A command with no target or no window, or whose window
 // has closed, has none.
 func (p *PG) settleWatches(ctx context.Context, ids []int64, outpost string) (map[int64][]CommandWatch, error) {
 	out := map[int64][]CommandWatch{}
@@ -966,15 +1130,15 @@ func (p *PG) settleWatches(ctx context.Context, ids []int64, outpost string) (ma
 		return out, nil
 	}
 	rows, err := p.pool.Query(ctx, `with c as (
-			select c.id, c.ts, c.component_id, ct.settle_window_seconds as window,
+			select c.id, c.ts, c.component_id, c.via_component_id, ct.settle_window_seconds as window,
 				coalesce((select pt.name from property_type pt where pt.id = ct.target_property_type_id),
 					(select mt.name from metric_type mt where mt.id = ct.target_metric_type_id), '') as target
 			from command c join command_type ct on ct.id = c.command_type_id
 			where c.id = any($1::bigint[]) and ct.settle_window_seconds > 0)
 		select c.id, (extract(epoch from (c.ts + make_interval(secs => c.window) - clock_timestamp())) * 1000)::bigint,
 			t.id::text, coalesce(t.spec->>'function', ''), coalesce(dr.spec, '{}'::jsonb)
-		from c join endpoint e on e.component = c.component_id
-		`+placementForSQL("e", "pl", `select e2.id from endpoint e2 where e2.component in (select component_id from c)`)+`
+		from c join endpoint e on e.component in (c.component_id, c.via_component_id)
+		`+placementForSQL("e", "pl", `select e2.id from endpoint e2 where e2.component in (select component_id from c union all select via_component_id from c)`)+`
 			and `+collectedBySQL("pl.outpost_id", "e.transport", "$2")+`
 		join task t on t.endpoint_id = e.id
 		join driver dr on dr.id = e.driver_id
