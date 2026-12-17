@@ -554,7 +554,7 @@ func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) (
 		// bare name, which reaches another row (#1433).
 		if ev.judgedBare() {
 			noteDue(ctx, rules.LaneMetric, ev.OwnerKind, arcs[i], ev.Key, ev.Instance, ev.Source, ts, ev.Value)
-			if err := eval.observe(ctx, tx, rules.LaneMetric, ev.OwnerKind, arcs[i], ev.Key, ev.Instance, ev.Source, ts, ev.Value); err != nil {
+			if err := eval.observe(ctx, tx, rules.LaneMetric, ev.OwnerKind, arcs[i], ev.Key, ev.Instance, ev.Source, observedByID(w), ts, ev.Value); err != nil {
 				return err
 			}
 		}

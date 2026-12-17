@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -51,6 +52,88 @@ type transitionsKey struct{}
 type transitionBuffer struct {
 	comp []compTransition
 	sys  []sysTransition
+	// sets are the changes to the observers a firing already in the database
+	// names (#3633), the newest of each series, written once with the batch.
+	sets []observerChange
+}
+
+// observerChange is a new set of observing components for one firing.
+type observerChange struct {
+	rule, owner, instance string
+	observers             []string
+}
+
+// setComp records a component firing's new observers. A firing the batch
+// opens (its newest buffered transition is a fire) takes them there, so
+// the row is written once with them; one already in the database is updated
+// once at the batch's flush, however many times its observers moved.
+func (b *transitionBuffer) setComp(rule, comp, instance string, observers []string) {
+	for i := len(b.comp) - 1; i >= 0; i-- {
+		if e := &b.comp[i]; e.r.ID == rule && e.compID == comp && e.instance == instance {
+			if e.fire {
+				e.s.observers = observers
+				return
+			}
+			break
+		}
+	}
+	for i := range b.sets {
+		if c := &b.sets[i]; c.rule == rule && c.owner == comp && c.instance == instance {
+			c.observers = observers
+			return
+		}
+	}
+	b.sets = append(b.sets, observerChange{rule, comp, instance, observers})
+}
+
+// observerArray is a list of ids as the text of a uuid array, for a statement
+// that writes one array a row from a text array.
+func observerArray(ids []string) string {
+	return "{" + strings.Join(ids, ",") + "}"
+}
+
+// observerArrays is observerArray of each list.
+func observerArrays(lists [][]string) []string {
+	out := make([]string, len(lists))
+	for i, l := range lists {
+		out[i] = observerArray(l)
+	}
+	return out
+}
+
+// setFiringObservers records a component firing's new observers: with the
+// batch's other writes when the transitions are held, else at once, on the
+// firing and on its open alarm's copy.
+func (p *PG) setFiringObservers(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, instance string, observers []string) error {
+	if tb := transitionsFrom(ctx); tb != nil {
+		tb.setComp(r.ID, comp.ID, instance, observers)
+		return nil
+	}
+	return writeComponentObservers(ctx, tx, []observerChange{{r.ID, comp.ID, instance, observers}})
+}
+
+// writeComponentObservers writes new observers on component firings and the
+// open alarms they hold, one statement each however many there are; a row
+// whose observers are already those is not written.
+func writeComponentObservers(ctx context.Context, tx pgx.Tx, changes []observerChange) error {
+	if len(changes) == 0 {
+		return nil
+	}
+	rs, cs, is, os := make([]string, len(changes)), make([]string, len(changes)), make([]string, len(changes)), make([]string, len(changes))
+	for i, c := range changes {
+		rs[i], cs[i], is[i], os[i] = c.rule, c.owner, c.instance, observerArray(c.observers)
+	}
+	if _, err := tx.Exec(ctx, `update component_event_rule_firing f set observed_by = t.o::uuid[]
+		from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[]) as t(r, c, i, o)
+		where f.rule_id = t.r and f.component_id = t.c and f.instance = t.i and f.observed_by is distinct from t.o::uuid[]`, rs, cs, is, os); err != nil {
+		return fmt.Errorf("storage: write the observers of %d rule firings: %w", len(changes), err)
+	}
+	if _, err := tx.Exec(ctx, `update alarm a set observed_by = t.o::uuid[]
+		from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[]) as t(r, c, i, o)
+		where a.component_id = t.c and a.cleared_at is null and `+ruleAlarmOn("t.r", "t.i")+` and a.observed_by is distinct from t.o::uuid[]`, rs, cs, is, os); err != nil {
+		return fmt.Errorf("storage: write the observers of %d rule alarms: %w", len(changes), err)
+	}
+	return nil
 }
 
 // transitionsFrom is the batch's buffer, nil when a transition writes at once.
@@ -186,7 +269,13 @@ func alarmSeverityErr(err error) error {
 // ---- the component tier ----
 
 // flushComponentTransitions writes the batch's component transitions.
-func (p *PG) flushComponentTransitions(ctx context.Context, tx pgx.Tx, transitions []compTransition) error {
+func (p *PG) flushComponentTransitions(ctx context.Context, tx pgx.Tx, tb *transitionBuffer) error {
+	transitions := tb.comp
+	// The firings already there that changed observers, before any round ends
+	// one: an update of a firing that ends is no write.
+	if err := writeComponentObservers(ctx, tx, tb.sets); err != nil {
+		return err
+	}
 	if len(transitions) == 0 {
 		return nil
 	}
@@ -225,14 +314,14 @@ func (p *PG) writeComponentRound(ctx context.Context, tx pgx.Tx, round []compTra
 
 	// Fires: the firings, then the alarms they raise.
 	if len(fires) > 0 {
-		rs, cs, is := make([]string, len(fires)), make([]string, len(fires)), make([]string, len(fires))
+		rs, cs, is, obs := make([]string, len(fires)), make([]string, len(fires)), make([]string, len(fires)), make([]string, len(fires))
 		for i, e := range fires {
-			rs[i], cs[i], is[i] = e.r.ID, e.compID, e.instance
+			rs[i], cs[i], is[i], obs[i] = e.r.ID, e.compID, e.instance, observerArray(e.s.observers)
 		}
-		rows, err := tx.Query(ctx, `insert into component_event_rule_firing (rule_id, component_id, instance, since)
-			select t.r, t.c, t.i, now() from unnest($1::uuid[], $2::uuid[], $3::text[]) as t(r, c, i)
+		rows, err := tx.Query(ctx, `insert into component_event_rule_firing (rule_id, component_id, instance, since, observed_by)
+			select t.r, t.c, t.i, now(), t.o::uuid[] from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[]) as t(r, c, i, o)
 			on conflict (rule_id, component_id, instance) do nothing
-			returning rule_id::text, component_id::text, instance`, rs, cs, is)
+			returning rule_id::text, component_id::text, instance`, rs, cs, is, obs)
 		if err != nil {
 			return fmt.Errorf("storage: record %d rule firings: %w", len(fires), err)
 		}
@@ -258,19 +347,19 @@ func (p *PG) writeComponentRound(ctx context.Context, tx pgx.Tx, round []compTra
 		}
 		alarms := map[string]string{} // component/dedup key -> alarm id
 		var newAlarms []string        // "component/dedup" of those this round opened
-		var rc, rsev, rmsg, rkey, rrule []string
+		var rc, rsev, rmsg, rkey, rrule, robs []string
 		for _, e := range raising {
 			if e.r.Severity == "" {
 				continue
 			}
 			rc, rsev, rmsg = append(rc, e.compID), append(rsev, e.r.Severity), append(rmsg, ruleMessage(e.r))
-			rkey, rrule = append(rkey, ruleDedupKey(e.r.ID, e.instance)), append(rrule, e.r.ID)
+			rkey, rrule, robs = append(rkey, ruleDedupKey(e.r.ID, e.instance)), append(rrule, e.r.ID), append(robs, observerArray(e.s.observers))
 		}
 		if len(rc) > 0 {
-			rows, err := tx.Query(ctx, `insert into alarm (component_id, severity, message, dedup_key, raised_by_rule_id)
-				select t.c, t.sev, t.msg, t.k, t.r from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::uuid[]) as t(c, sev, msg, k, r)
+			rows, err := tx.Query(ctx, `insert into alarm (component_id, severity, message, dedup_key, raised_by_rule_id, observed_by)
+				select t.c, t.sev, t.msg, t.k, t.r, t.o::uuid[] from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::uuid[], $6::text[]) as t(c, sev, msg, k, r, o)
 				on conflict (component_id, dedup_key) where cleared_at is null do nothing
-				returning id::text, component_id::text, dedup_key`, rc, rsev, rmsg, rkey, rrule)
+				returning id::text, component_id::text, dedup_key`, rc, rsev, rmsg, rkey, rrule, robs)
 			if err != nil {
 				return alarmSeverityErr(fmt.Errorf("storage: raise %d rule alarms: %w", len(rc), err))
 			}

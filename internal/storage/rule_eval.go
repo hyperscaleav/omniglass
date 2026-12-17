@@ -292,7 +292,7 @@ func ruleMessage(r EventRule) string {
 // (a deadlock, a recompute fault) is logged and rolled back to the savepoint,
 // and the sample itself still lands. An ingest is never refused for a rule's
 // sake.
-func (e *ruleEvaluator) observe(ctx context.Context, tx pgx.Tx, lane rules.Lane, ownerKind, ownerID, key, instance, source string, ts time.Time, value any) error {
+func (e *ruleEvaluator) observe(ctx context.Context, tx pgx.Tx, lane rules.Lane, ownerKind, ownerID, key, instance, source, observedBy string, ts time.Time, value any) error {
 	// Event rules judge component-owned samples only; a system-owned sample
 	// (a system calc rule's output, #997) is not judged until #1002.
 	if e == nil || ownerKind != "component" || len(e.byKey[key]) == 0 {
@@ -304,7 +304,7 @@ func (e *ruleEvaluator) observe(ctx context.Context, tx pgx.Tx, lane rules.Lane,
 	if err != nil {
 		return fmt.Errorf("storage: rule savepoint: %w", err)
 	}
-	judged, err := e.evaluateOrFault(ctx, sp, lane, ownerID, key, instance, source, ts, value)
+	judged, err := e.evaluateOrFault(ctx, sp, lane, ownerID, key, instance, source, observedBy, ts, value)
 	if err != nil {
 		_ = sp.Rollback(ctx)
 		slog.Warn("event rule evaluation failed; the sample landed, the rule will be evaluated again by the next sweep", "facility", "rules",
@@ -329,8 +329,8 @@ func (e *ruleEvaluator) observe(ctx context.Context, tx pgx.Tx, lane rules.Lane,
 // would. Nil in production.
 var evaluateFault atomic.Pointer[func(key, instance string) error]
 
-func (e *ruleEvaluator) evaluateOrFault(ctx context.Context, tx pgx.Tx, lane rules.Lane, ownerID, key, instance, source string, ts time.Time, value any) ([]string, error) {
-	return e.judge(ctx, tx, lane, ownerID, key, instance, source, ts, value)
+func (e *ruleEvaluator) evaluateOrFault(ctx context.Context, tx pgx.Tx, lane rules.Lane, ownerID, key, instance, source, observedBy string, ts time.Time, value any) ([]string, error) {
+	return e.judge(ctx, tx, lane, ownerID, key, instance, source, observedBy, ts, value)
 }
 
 // markForReevaluate leaves, for each rule the failed evaluation would have
@@ -432,7 +432,7 @@ func (e *ruleEvaluator) stampJudged(ctx context.Context, tx pgx.Tx) error {
 // nothing it says can continue one.
 //
 // It returns the ids of the rules that judged the sample.
-func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, ownerID, key, instance, source string, ts time.Time, value any) ([]string, error) {
+func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, ownerID, key, instance, source, observedBy string, ts time.Time, value any) ([]string, error) {
 	if f := evaluateFault.Load(); f != nil {
 		if err := (*f)(key, instance); err != nil {
 			return nil, err
@@ -490,24 +490,32 @@ func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, o
 		// The instance's other observers are read only when this one's
 		// clear would act on what they may still report: a firing in force
 		// or a fire streak pending.
-		others := func() (rules.Action, error) {
+		others := func() (rules.Action, []string, error) {
 			obs, err := e.p.newestSamples(ctx, tx, lane, key, ownerID, instance)
 			if err != nil {
-				return rules.Hold, err
+				return rules.Hold, nil, err
 			}
 			var rest []observerValue
 			for _, s := range obs {
-				if s.observer != observerOf(source) {
-					rest = append(rest, observerValue{s.source, s.value})
+				// The sample's own observer: the same endpoint name on another
+				// observing component is another observer (#3633).
+				if s.observer != observerOf(source) || s.observedBy != observedBy {
+					rest = append(rest, observerValue{s.source, s.value, s.observedBy})
 				}
 			}
-			a, decided, _ := e.p.decideObservers(r, o, instance, rest, history)
+			a, decided, _, holders := e.p.decideObservers(r, o, instance, rest, history)
 			if !decided {
-				return rules.Clear, nil
+				return rules.Clear, nil, nil
 			}
-			return a, nil
+			return a, holders, nil
 		}
-		if err := e.p.stepRule(ctx, tx, r, &o.comp, instance, action, e.now, sampled(value), others); err != nil {
+		s := sampled(value)
+		if ok {
+			// A sample the rule could not evaluate moves no one's place in
+			// the firing's observers.
+			s.by = observedBy
+		}
+		if err := e.p.stepRule(ctx, tx, r, &o.comp, instance, action, e.now, s, others); err != nil {
 			return nil, err
 		}
 	}
@@ -533,29 +541,36 @@ func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, o
 // or break a fire streak first asks whether another observer still fires
 // (or holds), and the worse of the two acts. Nil when action already
 // reduces every observer (decideObservers).
-func (p *PG) stepRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, instance string, action rules.Action, now time.Time, s transitionSample, others func() (rules.Action, error)) error {
+func (p *PG) stepRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, instance string, action rules.Action, now time.Time, s transitionSample, others func() (rules.Action, []string, error)) error {
 	lock := ruleSeriesLockKey(r.ID, comp.ID, instance)
 	if w := streakWritesFrom(ctx); w == nil || !w.locked[lock] {
 		if err := lockRuleSeries(ctx, tx, r.ID, comp.ID, instance); err != nil {
 			return err
 		}
 	}
-	inForce, err := firingRead(ctx, tx, r, comp.ID, instance)
+	held, err := firingRead(ctx, tx, r, comp.ID, instance)
 	if err != nil {
 		return err
 	}
+	inForce := held.inForce
 	prev, err := loadStreak(ctx, tx, r.ID, comp.ID, instance)
 	if err != nil {
 		return err
 	}
+	// The sample's own decision, before the other observers' are asked: the
+	// set of observers the firing names moves by it (nextObservers).
+	own := action
 	if action == rules.Clear && others != nil && (inForce || prev.Pending == rules.Fire) {
-		rest, err := others()
+		rest, holders, err := others()
 		if err != nil {
 			return err
 		}
 		if actionRank(rest) > actionRank(action) {
 			action = rest
 		}
+		// The other observers' answer is the whole answer: the sample's own
+		// clears, so the set is theirs.
+		s.holders, s.full = holders, true
 	}
 	action = unlessInForce(action, inForce)
 	next, effect := rules.Step(prev, action, now, r.FireSustain, r.ClearSustain)
@@ -576,29 +591,67 @@ func (p *PG) stepRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Compone
 			return err
 		}
 	}
+	if effect == rules.Fire {
+		// The firing opens naming the observers whose values fire the rule.
+		s.observers = nextObservers(nil, own, s)
+	}
 	if effect != rules.Hold {
 		// The firing moves with the effect: what the batch read of it is
 		// read again, should another source of the instance evaluate after.
 		if transitionsFrom(ctx) != nil {
 			// A buffered transition is not in the database yet: the batch's
 			// own view of the series' firing moves with it.
-			streakWritesFrom(ctx).setFiring(r.ID, comp.ID, instance, effect == rules.Fire)
+			streakWritesFrom(ctx).setFiring(r.ID, comp.ID, instance, firingState{inForce: effect == rules.Fire, row: effect == rules.Fire, observers: s.observers})
 		} else {
 			streakWritesFrom(ctx).forgetFiring(r.ID, comp.ID, instance)
+		}
+	} else if held.row {
+		// The firing holds: its observers move with the sample, and the row
+		// is written only when they did (#3633).
+		if next := nextObservers(held.observers, own, s); !slices.Equal(next, held.observers) {
+			streakWritesFrom(ctx).setFiring(r.ID, comp.ID, instance, firingState{inForce: true, row: true, observers: next})
+			if err := p.setFiringObservers(ctx, tx, r, comp, instance, next); err != nil {
+				return err
+			}
 		}
 	}
 	return p.applyRule(ctx, tx, r, comp, instance, effect, s)
 }
 
-// firingRead is firingInForce, from what the tick's batch read of it when it
+// nextObservers is the set of observing components a firing names after a
+// step (#3633). A step that read every observer (full) names those whose
+// values fire the rule. One that read only the sample being judged moves the
+// set by it: its observer joins when the sample fires the rule and leaves when
+// it does not, and every other observer stays as it was, for its own samples
+// to move. A sample the owner reported itself has no observer and moves
+// nothing.
+func nextObservers(stored []string, own rules.Action, s transitionSample) []string {
+	if s.full {
+		return s.holders
+	}
+	if own == rules.Fire {
+		return addObserver(stored, s.by)
+	}
+	return dropObserver(stored, s.by)
+}
+
+// firingState is what a rule holds on one series: in force when it has a
+// firing row or an open alarm of the rule's, row when it has the firing row,
+// and the observing components that row names.
+type firingState struct {
+	inForce, row bool
+	observers    []string
+}
+
+// firingRead is firingHeld, from what the tick's batch read of it when it
 // has read it.
-func firingRead(ctx context.Context, tx pgx.Tx, r EventRule, componentID, instance string) (bool, error) {
+func firingRead(ctx context.Context, tx pgx.Tx, r EventRule, componentID, instance string) (firingState, error) {
 	if w := streakWritesFrom(ctx); w != nil {
 		if v, ok := w.firing[streakWriteKey{streakComponent, r.ID, componentID, instance}]; ok {
 			return v, nil
 		}
 	}
-	return firingInForce(ctx, tx, r, componentID, instance)
+	return firingHeld(ctx, tx, r, componentID, instance)
 }
 
 // ruleSeriesLockKey is the advisory-lock key one rule's series on one
@@ -616,15 +669,25 @@ func ruleSeriesLockKey(ruleID, componentID, instance string) string {
 // neither adopts it nor writes an event, and a recovery ends it through
 // endFiring, which resolves it; the alarm is never stranded.
 func firingInForce(ctx context.Context, tx pgx.Tx, r EventRule, componentID, instance string) (bool, error) {
-	var inForce bool
-	if err := tx.QueryRow(ctx, `select exists (select 1 from component_event_rule_firing where rule_id = $1::uuid
-			and component_id = $2::uuid and instance = $3)
-		or exists (select 1 from alarm a where a.component_id = $2::uuid and a.cleared_at is null
-			and `+ruleAlarmOn("$1::uuid", "$3")+`)`,
-		r.ID, componentID, instance).Scan(&inForce); err != nil {
-		return false, fmt.Errorf("storage: rule %s firing: %w", r.Name, err)
+	st, err := firingHeld(ctx, tx, r, componentID, instance)
+	return st.inForce, err
+}
+
+// firingHeld is firingInForce with the firing row's observers (#3633), in the
+// one statement.
+func firingHeld(ctx context.Context, tx pgx.Tx, r EventRule, componentID, instance string) (firingState, error) {
+	var st firingState
+	var observers []string
+	var row bool
+	if err := tx.QueryRow(ctx, `select f.rule_id is not null, coalesce(f.observed_by::text[], '{}'),
+			f.rule_id is not null or exists (select 1 from alarm a where a.component_id = $2::uuid and a.cleared_at is null
+				and `+ruleAlarmOn("$1::uuid", "$3")+`)
+		from (select 1) one left join component_event_rule_firing f on f.rule_id = $1::uuid and f.component_id = $2::uuid and f.instance = $3`,
+		r.ID, componentID, instance).Scan(&row, &observers, &st.inForce); err != nil {
+		return firingState{}, fmt.Errorf("storage: rule %s firing: %w", r.Name, err)
 	}
-	return inForce, nil
+	st.row, st.observers = row, observers
+	return st, nil
 }
 
 // unlessInForce turns an action already in force (a fire already
@@ -645,6 +708,9 @@ type seriesSample struct {
 	// called when it was written.
 	observer string
 	value    any
+	// observedBy is the observing component that reported the sample (its
+	// id), "" for one the owner reported itself (#3633).
+	observedBy string
 }
 
 // observerOf is observerKeySQL for a sample being judged: a fanned
@@ -678,7 +744,7 @@ func instanceSamples(series []seriesSample) [][]seriesSample {
 func observerValues(series []seriesSample) []observerValue {
 	out := make([]observerValue, len(series))
 	for i, s := range series {
-		out[i] = observerValue{s.source, s.value}
+		out[i] = observerValue{s.source, s.value, s.observedBy}
 	}
 	return out
 }
@@ -713,12 +779,12 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string) 
 	transports, native := textArrayLiteral(transportNames()), textArrayLiteral(nativeKeys())
 	if lane == rules.LaneMetric {
 		key := `(select k.name from metric_type k where k.id = ` + typeID + `)`
-		return fmt.Sprintf(`select coalesce(jsonb_agg(jsonb_build_array(o.source, o.value, o.observer) order by o.observer), '[]'::jsonb) as value from (
-			select distinct on (%[6]s) s.source, n.value, %[6]s as observer
+		return fmt.Sprintf(`select coalesce(jsonb_agg(jsonb_build_array(o.source, o.value, o.observer, o.observed_by_id) order by o.observer), '[]'::jsonb) as value from (
+			select distinct on (%[6]s, s.observed_by_id) s.source, n.value, %[6]s as observer, s.observed_by_id
 			from metric_series s cross join lateral (%[4]s) n
 			where s.owner_id = %[1]s and s.owner_kind = 'component' and s.metric_type_id = %[2]s and s.instance = %[3]s
 			  and (s.provenance <> 'observed' or %[7]s = any(%[8]s) or %[5]s)
-			order by %[6]s, n.ts desc, n.id desc) o`, component, typeID, instance, metricNewestSQL("s.id", days),
+			order by %[6]s, s.observed_by_id, n.ts desc, n.id desc) o`, component, typeID, instance, metricNewestSQL("s.id", days),
 			observerLiveSQL("s.instance", "s.source", "s.observed_by_id", "'component'", component, transports, key, native),
 			observerKeySQL("s.source", "s.observed_by_id"), key, native)
 	}
@@ -732,17 +798,17 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string) 
 				where x.component_id = %[1]s and x.property_type_id = %[2]s and x.provenance = 'observed' and x.instance = %[3]s
 				  and x.source > src.source
 				order by x.source limit 1) nx)
-		select coalesce(jsonb_agg(jsonb_build_array(o.source, o.value, o.observer) order by o.observer), '[]'::jsonb) as value from (
-			(select distinct on (b.observer) b.source, b.value, b.observer from (
-				select n.source, n.value, n.ts, n.id, %[7]s as observer
+		select coalesce(jsonb_agg(jsonb_build_array(o.source, o.value, o.observer, o.observed_by_id) order by o.observer), '[]'::jsonb) as value from (
+			(select distinct on (b.observer, b.observed_by_id) b.source, b.value, b.observer, b.observed_by_id from (
+				select n.source, n.value, n.ts, n.id, %[7]s as observer, n.observed_by_id
 				from src cross join lateral (select x.source, x.value #>> '{}' as value, x.observed_by_id, x.ts, x.id from property x
 					where x.component_id = %[1]s and x.property_type_id = %[2]s and x.provenance = 'observed' and x.instance = %[3]s
 					  and x.source = src.source
 					order by x.ts desc, x.id desc limit 1) n
 				where %[5]s = any(%[6]s) or %[4]s) b
-			order by b.observer, b.ts desc, b.id desc)
+			order by b.observer, b.observed_by_id, b.ts desc, b.id desc)
 			union all
-			select t.source, t.value, t.source from (select x.source, x.value #>> '{}' as value, x.provenance from property x
+			select t.source, t.value, t.source, null::uuid from (select x.source, x.value #>> '{}' as value, x.provenance from property x
 				where x.component_id = %[1]s and x.property_type_id = %[2]s and x.instance = %[3]s
 				order by x.ts desc, x.id desc limit 1) t
 			where t.provenance <> 'observed') o`, component, typeID, instance,
@@ -763,7 +829,7 @@ func textArrayLiteral(names []string) string {
 
 // decodeObservers reads seriesNewestSQL's array into one instance's samples.
 func decodeObservers(component, instance string, raw []byte) ([]seriesSample, error) {
-	var triples [][3]any
+	var triples [][4]any
 	if err := json.Unmarshal(raw, &triples); err != nil {
 		return nil, fmt.Errorf("storage: decode an instance's observers: %w", err)
 	}
@@ -771,7 +837,8 @@ func decodeObservers(component, instance string, raw []byte) ([]seriesSample, er
 	for _, tr := range triples {
 		src, _ := tr[0].(string)
 		obs, _ := tr[2].(string)
-		out = append(out, seriesSample{component: component, instance: instance, source: src, observer: obs, value: tr[1]})
+		by, _ := tr[3].(string)
+		out = append(out, seriesSample{component: component, instance: instance, source: src, observer: obs, value: tr[1], observedBy: by})
 	}
 	return out, nil
 }
@@ -824,22 +891,22 @@ func newestSamplesOn(ctx context.Context, tx pgx.Tx, lane rules.Lane, key, compo
 		return "(s.provenance <> 'observed' or $1 = any(" + native + ") or " +
 			observerLiveSQL("s.instance", "s.source", "s.observed_by_id", "'component'", owner, transports, "$1", native) + ")"
 	}
-	q := fmt.Sprintf(`select x.component_id, x.instance, x.source, x.observer, x.value from (
-			select distinct on (s.component_id, s.instance, %[5]s) s.component_id::text as component_id, s.instance, s.source,
+	q := fmt.Sprintf(`select x.component_id, x.instance, x.source, x.observer, x.value, coalesce(x.observed_by_id::text, '') from (
+			select distinct on (s.component_id, s.instance, %[5]s, s.observed_by_id) s.component_id::text as component_id, s.instance, s.source,
 				%[5]s as observer, %[1]s as value, s.provenance, s.observed_by_id
 			from %[2]s s join `+catalogRows(typeTable, "")+` t on t.id = s.%[4]s_id
 			where t.name = $1 and s.component_id is not null and ($2::uuid is null or s.component_id = $2::uuid)
-			order by s.component_id, s.instance, %[5]s, s.ts desc, s.id desc) x
+			order by s.component_id, s.instance, %[5]s, s.observed_by_id, s.ts desc, s.id desc) x
 		where (x.provenance <> 'observed' or $1 = any(%[6]s) or %[7]s)`, value, table, typeTable, typeTable, observer, native,
 		observerLiveSQL("x.instance", "x.source", "x.observed_by_id", "'component'", "x.component_id::uuid", transports, "$1", native))
 	if lane == rules.LaneMetric {
 		// Each component series' newest sample, one probe a series rather
 		// than a read of the key's history.
-		q = `select distinct on (s.owner_id, s.instance, ` + observer + `) s.owner_id::text, s.instance, s.source, ` + observer + `, n.value
+		q = `select distinct on (s.owner_id, s.instance, ` + observer + `, s.observed_by_id) s.owner_id::text, s.instance, s.source, ` + observer + `, n.value, coalesce(s.observed_by_id::text, '')
 			from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
 			cross join lateral (` + metricNewestSQL("s.id", days) + `) n
 			where t.name = $1 and s.owner_kind = 'component' and ($2::uuid is null or s.owner_id = $2::uuid) and ` + live("s.owner_id") + `
-			order by s.owner_id, s.instance, ` + observer + `, n.ts desc, n.id desc`
+			order by s.owner_id, s.instance, ` + observer + `, s.observed_by_id, n.ts desc, n.id desc`
 	}
 	args := []any{key, nullIfEmpty(componentID)}
 	rows, err := tx.Query(ctx, q, args...)
@@ -850,7 +917,7 @@ func newestSamplesOn(ctx context.Context, tx pgx.Tx, lane rules.Lane, key, compo
 	var out []seriesSample
 	for rows.Next() {
 		var s seriesSample
-		if err := rows.Scan(&s.component, &s.instance, &s.source, &s.observer, &s.value); err != nil {
+		if err := rows.Scan(&s.component, &s.instance, &s.source, &s.observer, &s.value, &s.observedBy); err != nil {
 			return nil, err
 		}
 		out = append(out, s)
@@ -920,11 +987,11 @@ func (p *PG) primeSeries(ctx context.Context, tx pgx.Tx, r EventRule, o *ruleOwn
 	if err != nil {
 		return err
 	}
-	action, ok, value := p.decideObservers(r, o, instance, observerValues(inst), history)
+	action, ok, value, holders := p.decideObservers(r, o, instance, observerValues(inst), history)
 	if !ok {
 		return nil
 	}
-	return p.stepRule(ctx, tx, r, &o.comp, instance, action, now, sampled(value), nil)
+	return p.stepRule(ctx, tx, r, &o.comp, instance, action, now, sampledBy(value, holders), nil)
 }
 
 // transitionSample is the sample that moved a rule across a transition, which its
@@ -933,9 +1000,23 @@ func (p *PG) primeSeries(ctx context.Context, tx pgx.Tx, r EventRule, o *ruleOwn
 type transitionSample struct {
 	value any
 	ok    bool
+	// by is the observing component (its id) that reported the sample, "" for
+	// one the owner reported itself, and holders are the observing components
+	// whose samples fire the rule, which are every observer's when full
+	// (#3633). observers is the set a firing that opens names, set by stepRule.
+	by        string
+	holders   []string
+	full      bool
+	observers []string
 }
 
 func sampled(v any) transitionSample { return transitionSample{value: v, ok: true} }
+
+// sampledBy is a sample that every observer of its series was read for: the
+// observers whose values fire the rule are holders (#3633).
+func sampledBy(v any, holders []string) transitionSample {
+	return transitionSample{value: v, ok: true, holders: holders, full: true}
+}
 
 // applyRule acts on a transition that took effect: a fire starts the rule's
 // firing, a clear ends it.
@@ -959,8 +1040,8 @@ func (p *PG) startFiring(ctx context.Context, tx pgx.Tx, r EventRule, comp *Comp
 		tb.comp = append(tb.comp, compTransition{fire: true, r: r, compID: comp.ID, name: comp.Name, instance: instance, s: s})
 		return nil
 	}
-	tag, err := tx.Exec(ctx, `insert into component_event_rule_firing (rule_id, component_id, instance, since)
-		values ($1::uuid, $2::uuid, $3, now()) on conflict (rule_id, component_id, instance) do nothing`, r.ID, comp.ID, instance)
+	tag, err := tx.Exec(ctx, `insert into component_event_rule_firing (rule_id, component_id, instance, since, observed_by)
+		values ($1::uuid, $2::uuid, $3, now(), $4::uuid[]) on conflict (rule_id, component_id, instance) do nothing`, r.ID, comp.ID, instance, observerArray(s.observers))
 	if err != nil {
 		return fmt.Errorf("storage: rule %s firing on %s: %w", r.Name, comp.Name, err)
 	}
@@ -971,6 +1052,13 @@ func (p *PG) startFiring(ctx context.Context, tx pgx.Tx, r EventRule, comp *Comp
 	alarmID, err := p.raiseRuleAlarm(ctx, tx, "", r, comp, instance)
 	if err != nil {
 		return err
+	}
+	// The alarm keeps a copy of the firing's observers (#3633), written only
+	// when it names one: this path raises through the shared alarm raise.
+	if alarmID != "" && len(s.observers) > 0 {
+		if _, err := tx.Exec(ctx, `update alarm set observed_by = $2::uuid[] where id = $1::uuid`, alarmID, observerArray(s.observers)); err != nil {
+			return fmt.Errorf("storage: rule %s alarm observers on %s: %w", r.Name, comp.Name, err)
+		}
 	}
 	return writeRuleEvent(ctx, tx, r, r.FireEventType, comp, instance, alarmID, s, clearCause{})
 }
@@ -1156,6 +1244,11 @@ func (p *PG) sweepEventRulesWith(ctx context.Context, now time.Time, streaks fun
 	if err := p.recheckRoots(ctx); err != nil {
 		slog.Warn("the alarms under a removed relationship could not be checked; the next sweep tries again", "facility", "rules", "error", err.Error())
 	}
+	// The services whose observation relationship ended, dropped from the
+	// firings and alarms that name them (#3633).
+	if err := p.dropObserversWithoutRelationship(ctx); err != nil {
+		slog.Warn("the observers of open firings could not be checked; the next sweep tries again", "facility", "rules", "error", err.Error())
+	}
 	// The order of resolution (#3101): caused alarms whose root cleared and
 	// which are still failing past their sustain become roots. Then the
 	// health of components a correlation marked (#3102).
@@ -1240,7 +1333,7 @@ func (p *PG) sweepStreakBatch(ctx context.Context, dues []dueStreak) error {
 			return err
 		}
 	}
-	if err := p.flushComponentTransitions(hctx, tx, tb.comp); err != nil {
+	if err := p.flushComponentTransitions(hctx, tx, tb); err != nil {
 		return err
 	}
 	if err := deferred.flush(ctx, p, tx); err != nil {
@@ -1365,12 +1458,12 @@ func (p *PG) sweepStreakIn(ctx context.Context, tx pgx.Tx, d dueStreak) error {
 	if !live {
 		return nil
 	}
-	act, comp, value, err := p.streakStillHolds(ctx, tx, r, d)
+	act, comp, s, err := p.streakStillHolds(ctx, tx, r, d)
 	if err != nil {
 		return err
 	}
 	if act != nil {
-		if err := p.applyRule(ctx, tx, *act, comp, d.instance, d.streak.Pending, sampled(value)); err != nil {
+		if err := p.applyRule(ctx, tx, *act, comp, d.instance, d.streak.Pending, s); err != nil {
 			return err
 		}
 	}
@@ -1381,36 +1474,38 @@ func (p *PG) sweepStreakIn(ctx context.Context, tx pgx.Tx, d dueStreak) error {
 // by r (the rule as the sweep locked it), and returns the rule to act as
 // and the component to act on, with the newest sample's value, or a nil
 // rule when the act no longer holds.
-func (p *PG) streakStillHolds(ctx context.Context, tx pgx.Tx, r EventRule, d dueStreak) (*EventRule, *Component, any, error) {
+func (p *PG) streakStillHolds(ctx context.Context, tx pgx.Tx, r EventRule, d dueStreak) (*EventRule, *Component, transitionSample, error) {
 	m := newRuleMatcher(p, nil)
 	o, err := m.ownerFacts(ctx, tx, d.component)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, transitionSample{}, err
 	}
 	r, on := m.bound(r, o, d.instance)
 	if !on {
-		return nil, nil, nil, nil
+		return nil, nil, transitionSample{}, nil
 	}
 	newest, err := p.newestSamples(ctx, tx, r.SampleLane, r.SampleKey, d.component, d.instance)
 	if err != nil || len(newest) == 0 {
-		return nil, nil, nil, err
+		return nil, nil, transitionSample{}, err
 	}
 	history, err := p.ruleHistory(ctx, tx, r, o, d.instance)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, transitionSample{}, err
 	}
-	action, ok, value := p.decideObservers(r, o, d.instance, observerValues(newest), history)
+	action, ok, value, holders := p.decideObservers(r, o, d.instance, observerValues(newest), history)
 	if !ok || action != d.streak.Pending {
-		return nil, nil, nil, nil
+		return nil, nil, transitionSample{}, nil
 	}
 	inForce, err := firingInForce(ctx, tx, r, d.component, d.instance)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, transitionSample{}, err
 	}
 	if unlessInForce(action, inForce) == rules.Hold {
-		return nil, nil, nil, nil
+		return nil, nil, transitionSample{}, nil
 	}
-	return &r, &o.comp, value, nil
+	s := sampledBy(value, holders)
+	s.observers = holders
+	return &r, &o.comp, s, nil
 }
 
 // clearRuleAlarms clears a rule's open alarms on every component keep
@@ -2305,12 +2400,12 @@ func (p *PG) judgeSeriesTx(ctx context.Context, tx pgx.Tx, actorID string, r Eve
 	if err != nil {
 		return false, err
 	}
-	action, _, value := p.decideObservers(r, o, instance, observerValues(newest), history)
+	action, _, value, holders := p.decideObservers(r, o, instance, observerValues(newest), history)
 	now, err := dbNow(ctx, tx)
 	if err != nil {
 		return false, err
 	}
-	return false, p.stepRule(ctx, tx, r, &o.comp, instance, action, now, sampled(value), nil)
+	return false, p.stepRule(ctx, tx, r, &o.comp, instance, action, now, sampledBy(value, holders), nil)
 }
 
 // RuleEvaluationFailures are the running totals of event rule evaluations that
