@@ -46,7 +46,7 @@ From then on, the service's values for that record land on the system, not on th
 
 **One record has one subject.** A service can tie a record to one system only: a second live
 relationship on the same record is refused (409). A record can also reach its owner through an
-[identity binding](/concepts/collection/#identity-binding-a-conduits-identity-tied-to-its-owner), and
+[identity binding](/concepts/collection/#identity-binding-an-observing-components-identity-tied-to-its-owner), and
 one record is held by one of the two, never both: a relationship on a record a binding already
 routes is refused (409), and so is the reverse. Making the relationship takes the record off the
 service's list of records it has heard but not placed.

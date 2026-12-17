@@ -362,7 +362,7 @@ the origin is in the reconciliation, beside it.
 | **by calc rule *name*** | a [calc rule](/admin-guide/automation/calc-rules/) derived it, linked to the rule | *Calculated by calc rule room-occupancy.* |
 | ***driver*, poll *name*** | a driver's poll read it over the component's own endpoint | *Read by ucc-rooms' rooms poll over https.* |
 | ***driver*, listener *name*** | a driver's listener heard it (a webhook or a held session) | *Heard by ucc-webhook's meeting-started listener over webhook.* |
-| ***driver*, poll *name*, via *conduit*** | a [conduit](/concepts/collection/) component's poll read it for many owners and fanned it out to this one | *Read by ucc-rooms' rooms poll, via Meeting Platform, which fans each record out to the owner bound to it.* |
+| ***driver*, poll *name*, observed by *component*** | an [observing component](/concepts/collection/)'s poll read it for many owners and fanned it out to this one | *Read by ucc-rooms' rooms poll, observed by Meeting Platform, which fans each record out to the owner bound to it.* |
 | **pushed by *sender*** | a sender wrote it to the push API | |
 | **seeded by the training scene** | a demo scene wrote it; no device observed it | *Seeded by the training scene, not observed by a device.* |
 | **outpost, *endpoint*** | the outpost itself reported it (a probe, a failed collection), not a driver's function | *Reported by the outpost itself over https, not by a driver's function.* |
@@ -372,11 +372,11 @@ has no endpoint of its own: the platform's one poll read every room and passed e
 the system its room id is bound to. An event row names the same way; one an event rule derived is
 named by its rule, as before. A sample records who observed it, not which function of the driver
 produced the value, so when several functions of one driver emit the same key the line names each of
-them. A value that came through a conduit you cannot read names the conduit and nothing of its
-driver, endpoint or poll, as a conduit's own page does for you.
+them. A value that came through an observing component you cannot read names the observing component and nothing of its
+driver, endpoint or poll, as an observing component's own page does for you.
 
 The line is not worked out in the browser: every read that returns a value carries a `value_origin`
-block (kind, label, summary, driver, polls, listeners, endpoint, conduit, rule) generated on the server from
+block (kind, label, summary, driver, polls, listeners, endpoint, observing component, rule) generated on the server from
 the sample and the driver catalog, so the API, the CLI and the console say the same thing.
 
 ## A key's instances

@@ -691,7 +691,7 @@ collection: {
     shape: sql_table
     id: uuid {constraint: primary_key}
     component_id: uuid {constraint: foreign_key}
-    conduit_id: uuid {constraint: foreign_key}
+    observed_by_id: uuid {constraint: foreign_key}
     property_type_id: uuid {constraint: foreign_key}
     system_id: uuid {constraint: foreign_key}
   }
@@ -776,7 +776,7 @@ collection: {
   }
   unbound_identity: {
     shape: sql_table
-    conduit_id: uuid {constraint: primary_key}
+    observed_by_id: uuid {constraint: primary_key}
     property_type_id: uuid {constraint: primary_key}
     value: text {constraint: primary_key}
   }
@@ -920,7 +920,7 @@ catalog.standard_property.standard_id -> catalog.standard.id
 catalog.system_type.parent_id -> catalog.system_type.id
 collection.deleted_endpoint_instance.component_id -> fleet.component.id
 collection.identity_binding.component_id -> fleet.component.id
-collection.identity_binding.conduit_id -> fleet.component.id
+collection.identity_binding.observed_by_id -> fleet.component.id
 collection.identity_binding.property_type_id -> telemetry.property_type.id
 collection.identity_binding.system_id -> fleet.system.id
 collection.observation_relationship.downstream_component_id -> fleet.component.id
@@ -946,7 +946,7 @@ collection.table_instance.endpoint_id -> collection.table_read.endpoint_id
 collection.table_instance.function_name -> collection.table_read.function_name
 collection.table_read.endpoint_id -> fleet.endpoint.id
 collection.task.endpoint_id -> fleet.endpoint.id
-collection.unbound_identity.conduit_id -> fleet.component.id
+collection.unbound_identity.observed_by_id -> fleet.component.id
 collection.unbound_identity.property_type_id -> telemetry.property_type.id
 collection.webhook_token.endpoint_id -> fleet.endpoint.id
 collection.webhook_token.secret_id -> config.secret.id

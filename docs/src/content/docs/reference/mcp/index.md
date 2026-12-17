@@ -86,16 +86,16 @@ for it: the strictest of the class, the caller's roles and an override on the to
 | [`list-component-event-rules`](/reference/mcp/tools/components/#list-component-event-rules) | List the event rules bound to a component | `component:read` | read-only, idempotent |
 | [`list-component-events`](/reference/mcp/tools/components/#list-component-events) | List a component's recent events | `component:read` | read-only, idempotent |
 | [`get-component-health`](/reference/mcp/tools/components/#get-component-health) | Read a component's health | `component:read` | read-only, idempotent |
-| [`list-identity-bindings`](/reference/mcp/tools/components/#list-identity-bindings) | List the identities a conduit component fans out | `component:read` | read-only, idempotent |
-| [`put-identity-binding`](/reference/mcp/tools/components/#put-identity-binding) | Bind an identity a conduit reports to its owner | `component:update` | destructive, idempotent |
-| [`delete-identity-binding`](/reference/mcp/tools/components/#delete-identity-binding) | Unbind an identity a conduit reports | `component:update` | destructive, idempotent |
+| [`list-identity-bindings`](/reference/mcp/tools/components/#list-identity-bindings) | List the identities an observing component fans out | `component:read` | read-only, idempotent |
+| [`put-identity-binding`](/reference/mcp/tools/components/#put-identity-binding) | Bind an identity an observing component reports to its owner | `component:update` | destructive, idempotent |
+| [`delete-identity-binding`](/reference/mcp/tools/components/#delete-identity-binding) | Unbind an identity an observing component reports | `component:update` | destructive, idempotent |
 | [`list-component-logs`](/reference/mcp/tools/components/#list-component-logs) | List a component's recent log lines | `component:read` | read-only, idempotent |
 | [`list-component-metrics`](/reference/mcp/tools/components/#list-component-metrics) | List a component's effective metrics | `component:read` | read-only, idempotent |
 | [`list-component-metric-series`](/reference/mcp/tools/components/#list-component-metric-series) | Read one metric series' samples | `component:read` | read-only, idempotent |
 | [`list-component-properties`](/reference/mcp/tools/components/#list-component-properties) | List a component's properties and where each stands | `component:read` | read-only, idempotent |
 | [`list-component-property-series`](/reference/mcp/tools/components/#list-component-property-series) | Read one property series' change history | `component:read` | read-only, idempotent |
 | [`get-component-reachability`](/reference/mcp/tools/components/#get-component-reachability) | Read a component's per-endpoint reachability | `component:read` | read-only, idempotent |
-| [`list-unbound-identities`](/reference/mcp/tools/components/#list-unbound-identities) | List the identities a conduit reported that no binding places | `component:read` | read-only, idempotent |
+| [`list-unbound-identities`](/reference/mcp/tools/components/#list-unbound-identities) | List the identities an observing component reported that no binding places | `component:read` | read-only, idempotent |
 | [`list-component-tags`](/reference/mcp/tools/components/#list-component-tags) | List tags on a component | `component:read` | read-only, idempotent |
 | [`remove-component-tag`](/reference/mcp/tools/components/#remove-component-tag) | Remove a tag value from a component | `component:update` | destructive |
 | [`set-component-tag`](/reference/mcp/tools/components/#set-component-tag) | Set a tag value on a component | `component:update` | adds |

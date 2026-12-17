@@ -502,26 +502,26 @@ udp or snmp endpoint has nothing to send, so it needs a driver). A stale sample 
 healthy outpost points at the component or the network path, not at collection. An offline outpost
 says nothing about the component. This card is the one place an outpost appears on these pages.
 
-**Identities** appears only on a component that speaks for many owners, a **conduit** (a cloud
+**Identities** appears only on a component that speaks for many owners, an **observing component** (a cloud
 service reporting every meeting space it runs, a controller fronting many components). Each value it reports
 names an identity, a match key and its value (`ucc-room-id` `hq-mr86-1`), and an identity
 binding ties that identity to the system or component it is about, so its values land there and
-not on the conduit
+not on the observing component
 ([shared-API collection](/concepts/collection/#shared-api-collection-one-component-many-owners)).
 The card lists the two halves, with a count of each beside its label. **Fans out to** is every
 binding: the key, the value, and the owner as a link to its page; an owner you cannot read is
-counted (**and 2 more you cannot see**) and never named. A system the conduit observes through an
+counted (**and 2 more you cannot see**) and never named. A system the observing component observes through an
 [observation relationship](/concepts/fleet/relationships/) is not on this card: it shows on that
 system's **Relationships** panel. **Heard, not bound** is every identity the
-conduit reported that no binding places, with how many times it was heard, when it was last heard
+observing component reported that no binding places, with how many times it was heard, when it was last heard
 and the keys its values carried. Those values land on no owner until a binding is made (the raw log
-line of a webhook post still lands on the conduit), and the list keeps an identity for seven days
+line of a webhook post still lands on the observing component), and the list keeps an identity for seven days
 after it was last heard.
 
 **Bind** on an unbound row opens a picker in place: choose the system or component its values land
 on and confirm, and the row moves up to Fans out to; the next value naming it lands on that owner,
-observed, with the conduit named as its source. The picker offers only owners you may update, and
-the button shows only when you may update the conduit, because a binding writes onto both of its
+observed, with the observing component named as its source. The picker offers only owners you may update, and
+the button shows only when you may update the observing component, because a binding writes onto both of its
 ends and costs update on both. When the server refuses, the row says why in plain words: **Not
 allowed** (a permission one end lacks, named), **Not found** (the owner is gone, or outside what you
 can see) or **Not a valid binding** (the rules refuse it, such as a location or an outpost as the owner).

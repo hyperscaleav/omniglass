@@ -191,7 +191,7 @@ A page-number API: `paginate: { style: page, page_param: page, first_page: 1, si
 An identified value lands on the system or component its identity is **bound** to on this
 component, never on the component itself ([shared-API
 collection](/concepts/collection/#shared-api-collection-one-component-many-owners)). Bind an
-identity where its values arrive, on the conduit component:
+identity where its values arrive, on the observing component:
 
 ```bash
 omniglass component identity-binding update hq-meeting-1 ucc-room-id hq-huddle-room-1 \
@@ -201,9 +201,9 @@ omniglass component identity-binding update hq-meeting-1 ucc-room-id hq-huddle-r
 Until it is bound, its values land on no owner and wait in the component's unbound inbox
 (`omniglass component unbound-identity list hq-meeting-1`), where each row shows the
 match key, the value, how often it was heard and the keys it carried; binding it makes the next value
-land on its owner. A binding costs update on both ends: on the conduit component and on the owner.
+land on its owner. A binding costs update on both ends: on the observing component and on the owner.
 Only collected keys fan out, and a fanned value lands at the owner's own (empty) instance, its
-source naming the conduit and its endpoint (`hq-meeting-1/https`).
+source naming the observing component and its endpoint (`hq-meeting-1/https`).
 
 ## Tables over SNMP: walk
 

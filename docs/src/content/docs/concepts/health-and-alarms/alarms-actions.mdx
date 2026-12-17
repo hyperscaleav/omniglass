@@ -334,7 +334,7 @@ Criteria are [expressions](/concepts/rules/expressions/) at the **criteria** sit
 `{"expr": "..."}`, with five bindings: `value` (a metric's number, or a property's value typed by its
 data type), `key`, `instance` (which value of the key, a port or an outlet, empty for the component's
 own; a probe key's is its endpoint), `source` (the observer: the endpoint whose task collected it, a
-push sender, `<conduit>/<endpoint>`) and `component` (its `name` and `type`). A rule watching one
+push sender, `<component>/<endpoint>`) and `component` (its `name` and `type`). A rule watching one
 endpoint's plain value names it as the source (`source == "http"`); the move to the empty instance
 rewrote a criterion naming an endpoint as the instance to name it as the source (#2885). A metric's criteria may also read `window` and `age`
 ([below](#a-trend-rule-reads-a-window-not-a-sample)). A criterion must yield true or false; one that

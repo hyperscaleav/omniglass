@@ -262,7 +262,7 @@
     {
       "table": "identity_binding",
       "shape": "id only",
-      "reason": "a conduit's identity tied to its owner, addressed by its conduit, match key and value; nothing names it",
+      "reason": "an observing component's identity tied to its owner, addressed by its observing component, match key and value; nothing names it",
       "labelled": false
     },
     {
@@ -776,7 +776,7 @@
     {
       "table": "unbound_identity",
       "shape": "id only",
-      "reason": "an identity a conduit reported that no binding places, one row per conduit, match key and value; read as the conduit's list, never addressed by name",
+      "reason": "an identity an observing component reported that no binding places, one row per observing component, match key and value; read as the observing component's list, never addressed by name",
       "labelled": false
     },
     {

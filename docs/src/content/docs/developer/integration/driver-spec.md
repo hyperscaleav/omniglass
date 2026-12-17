@@ -623,9 +623,9 @@ derives them from the spec on every read, so a star whose key has since left the
 out. Stars change nothing about collection: they decide only what a page shows first.
 
 A value is starred when the driver that produced it stars its key, read off the value's own
-source: the endpoint that observed it, or the conduit's endpoint for a value a conduit fanned out.
-So a conduit's stars show on the systems and components its records land on (a room's call state
-from a meeting platform), never on the conduit component itself unless it holds the value too. The
+source: the endpoint that observed it, or the observing component's endpoint for a value an observing component fanned out.
+So an observing component's stars show on the systems and components its records land on (a room's call state
+from a meeting platform), never on the observing component itself unless it holds the value too. The
 view reads `omniglass component glance <name>` (`GET /views/components/{name}/glance`) and
 `omniglass system glance <name>` (`GET /views/systems/{name}/glance`) answer an owner's starred
 keys, each with its lane and the producing driver's fastest poll that emits it, and the rows that
