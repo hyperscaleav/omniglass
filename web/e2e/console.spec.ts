@@ -588,7 +588,10 @@ test.describe("operator console", () => {
 
     await page.goto(`/web/products?open=${product.namespace}/${product.name}`);
     const row = blade.getByTestId(`effective-rule-${rule}`);
-    await expect(row.getByTestId("rule-via")).toHaveText("bound here");
+    // On the row, or once under the list when every rule here is bound the same
+    // way, as it is when a shipped rule is bound to the same product.
+    await expect(row).toBeVisible();
+    await expect(row.getByTestId("rule-via").or(blade.getByTestId("effective-component-event").getByTestId("rule-via-shared"))).toHaveText(/^(Each )?bound here\.?$/);
     await row.getByRole("button", { name: `Show how ${rule} applies here` }).click();
     await row.getByRole("button", { name: `Override Severity for ${rule}` }).click();
     await row.getByLabel(`Severity for ${rule}`, { exact: true }).selectOption("high");

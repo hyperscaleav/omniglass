@@ -106,13 +106,13 @@ when the spec stops, so dropping `fan-speed[exhaust]` from the spec takes exhaus
 owner-level read at once; it is never missing (a table row is, below). A rule on `fan-speed` judges
 each instance on its own and raises one alarm per hot instance, named by it.
 
-**A table read lands one instance per row.** A JSON poll that reads `records` with no `identity`
+**A table read lands one instance per row.** A JSON poll that reads `records` with no `record_key`
 reads a table on its own component ([the driver spec](/developer/integration/driver-spec/)): each record is a
 row, named by the poll's declared `instance` field, else by its index in the read, and each row is an
 instance of every emit's type, the endpoint that read it in `source`. A row whose declared name is
 empty falls back to its index with a fault, and two rows sharing a name in one read land as
-`<name>#<index>` with a fault naming the duplicate, the read still complete. A poll declaring both an
-`identity` and an `instance` reads an **identified table**
+`<name>#<index>` with a fault naming the duplicate, the read still complete. A poll declaring both a
+`record_key` and an `instance` reads an **identified table**
 ([ADR-2865](/developer/architecture/decisions/adr-2865/),
 amending ADR-2877 point 11): each record lands on the owner its observation relationship names, at the row
 its `instance` names, rows named within their owner; no complete read is accounted for it, so its rows
