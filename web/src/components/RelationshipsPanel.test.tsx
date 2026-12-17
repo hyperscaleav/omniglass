@@ -770,6 +770,14 @@ describe("RelationshipsPanel", () => {
       expect(within(row(q, rel("dev-42", { downstream: "bar-a", downstream_id: BAR }))).queryByText("unknown")).toBeNull();
     });
 
+    it("draws no health badge for an end that is healthy: quiet states take no space", async () => {
+      const fine = of("connection", ["codec-1", CODEC], ["bar-a", BAR], { upstream_instance: "ge1", upstream_row: "port" });
+      const q = await mountBar([fine, connectedThrough()]);
+      expect(within(row(q, connectedThrough())).getByText("outage")).toBeTruthy();
+      expect(within(row(q, fine)).queryByText("healthy")).toBeNull();
+      expect(q.container.textContent).not.toContain("healthy");
+    });
+
     it("marks a port its switch reports down and an outlet its PDU reports off, and nothing for one that is on", async () => {
       const down = connectedThrough("ge2", { upstream_state: "down", upstream_off: true });
       const off = poweredBy("3", { upstream_state: "off", upstream_off: true });

@@ -96,7 +96,7 @@ import {
 // off ("port ge2 down", "outlet 3 off"), which is what explains the component
 // being dark; "not reported yet" when the upstream has never listed the row; and
 // "holding this" when the upstream's gate holds this component's endpoints. A
-// row of a type the page relies on carries the other end's health.
+// row of a type the page relies on carries the other end's health when it is not healthy; a healthy end takes no space.
 //
 // Below them are the PROPOSED relationships discovery found evidence for (a
 // switch's LLDP neighbor and forwarding tables naming what is plugged into a
@@ -527,7 +527,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
             </Show>
           </span>
           <span class="flex shrink-0 items-center gap-1">
-            <Show when={row().other.kind === "component" && relies(catalog().get(row().rel.type))}>
+            <Show when={row().other.kind === "component" && relies(catalog().get(row().rel.type)) && healthOf(row().other.id) !== "healthy"}>
               <HealthBadge health={healthOf(row().other.id)} size="sm" />
             </Show>
             <Show when={canManage(row())}>
