@@ -54,6 +54,6 @@ refs: [3556, 1282, 1396, 1395, 2608, 3562, 3563, 3564, 3565]
     own a room, and every binding would be copied.
   - An alarm on every quiet feed by default: whether a device should be fed is a site's choice, so a
     default alarm would be wrong for many sites.
-- **Amended (#3624):** the identity binding is no longer the only link. A system's record can reach it
-  through an observation relationship, and one record is held by one of the two, never both
+- **Amended (#3624):** the observation relationship is now the one link. Every `identity_binding` row
+  became one, for systems and components alike, and the binding table is gone
   ([ADR-3624](/developer/architecture/decisions/adr-3624/)).

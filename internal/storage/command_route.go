@@ -564,7 +564,8 @@ func managedInstancePresence(ctx context.Context, q querier, upstreamID, keyID, 
 
 // managedPresenceSQL is managedInstancePresence as an SQL expression over the
 // upstream component, the record's key and its value or port (each an SQL
-// expression), so a list of relationships can read it row by row.
+// expression). It serves one command; a list of relationships reads them all
+// in one joined statement instead (readManagedPresence).
 func managedPresenceSQL(upstream, key, instance string) string {
 	observed := func(where string) string {
 		return `exists (select 1 from observation_relationship ro left join observation_relationship_live lo on lo.relationship_id = ro.id
