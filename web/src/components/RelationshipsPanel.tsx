@@ -650,7 +650,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
               <Show when={g.kept().length > 0}>
                 <div class="flex flex-col gap-1.5">
                   <Show when={g.label}>{(label) => <Eyebrow label={`${label()} (${g.ends()})`} />}</Show>
-                  <ul class="flex flex-col gap-1.5" aria-label={g.label ?? "Relies on"} data-testid={`relationships-${g.key}`}>
+                  <ul class="flex flex-col gap-1.5" aria-label={g.label ? g.label : "Relies on"} data-testid={`relationships-${g.key}`}>
                     <For each={g.shown()}>{(id) => <RowLine id={id} />}</For>
                   </ul>
                   <Show when={!g.label && further().length > 0}>
