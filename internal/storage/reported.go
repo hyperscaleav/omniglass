@@ -32,12 +32,41 @@ type reportedOwners struct {
 	ended map[string]bool
 }
 
+// ReportedOwner narrows a reported read to one component or system, for a page
+// that shows what a service reported on that one thing (#3739). The caller has
+// already resolved it in the reader's view; the storage read only narrows. The
+// hidden count is then zero: asking about one thing must not be a way to count
+// what else the reader cannot see.
+type ReportedOwner struct {
+	Kind string // "component" or "system"
+	ID   string
+}
+
+// onlyOwner is the one owner a read was narrowed to, if any.
+func onlyOwner(only []ReportedOwner) (ReportedOwner, bool) {
+	if len(only) == 0 {
+		return ReportedOwner{}, false
+	}
+	return only[0], true
+}
+
 // reportedOwnersOf reads the owners the service's observation relationships
-// point to (ended ones too) and splits them by the reader's view.
-func reportedOwnersOf(ctx context.Context, q querier, serviceID string, comp, sys scope.Set) (reportedOwners, error) {
+// point to (ended ones too) and splits them by the reader's view. With one
+// given, it reads that owner's relationships alone, so a service with
+// thousands of records reads one thing's.
+func reportedOwnersOf(ctx context.Context, q querier, serviceID string, comp, sys scope.Set, only ...ReportedOwner) (reportedOwners, error) {
+	narrow, args := "", []any{serviceID}
+	one, narrowed := onlyOwner(only)
+	if narrowed {
+		col := "downstream_component_id"
+		if one.Kind == "system" {
+			col = "downstream_system_id"
+		}
+		narrow, args = " and "+col+" = $2::uuid", append(args, one.ID)
+	}
 	rows, err := q.Query(ctx, `select downstream_component_id::text, downstream_system_id::text, bool_or(ended_at is null)
-		from observation_relationship where upstream_component_id = $1::uuid
-		group by downstream_component_id, downstream_system_id`, serviceID)
+		from observation_relationship where upstream_component_id = $1::uuid`+narrow+`
+		group by downstream_component_id, downstream_system_id`, args...)
 	if err != nil {
 		return reportedOwners{}, fmt.Errorf("storage: read what %s observes: %w", serviceID, err)
 	}
@@ -82,6 +111,9 @@ func reportedOwnersOf(ctx context.Context, q querier, serviceID string, comp, sy
 			}
 		}
 	}
+	if narrowed {
+		out.hiddenComponents, out.hiddenSystems = nil, nil
+	}
 	return out, nil
 }
 
@@ -122,8 +154,8 @@ type ReportedValues struct {
 // on the components and systems it observes, by owner name, key and instance,
 // the first limit of them. compRead and sysRead are the reader's view of each
 // tier.
-func (p *PG) ReportedValues(ctx context.Context, serviceID string, limit int, compRead, sysRead scope.Set) (ReportedValues, error) {
-	owners, err := reportedOwnersOf(ctx, p.pool, serviceID, compRead, sysRead)
+func (p *PG) ReportedValues(ctx context.Context, serviceID string, limit int, compRead, sysRead scope.Set, only ...ReportedOwner) (ReportedValues, error) {
+	owners, err := reportedOwnersOf(ctx, p.pool, serviceID, compRead, sysRead, only...)
 	if err != nil {
 		return ReportedValues{}, err
 	}
@@ -295,21 +327,43 @@ func cappedHidden(ctx context.Context, q querier, sel string, args ...any) (n in
 	return n, false, nil
 }
 
+// eventOwners is the condition that keeps events on the owners given, with its
+// arguments added to args. A side with no owners adds nothing, so a read
+// narrowed to one thing is an equality on that thing's own column and not an
+// either-or the planner cannot use an index for.
+func eventOwners(args []any, comps, syss []string) (string, []any) {
+	var parts []string
+	if len(comps) > 0 {
+		args = append(args, comps)
+		parts = append(parts, fmt.Sprintf("e.component_id = any($%d::uuid[])", len(args)))
+	}
+	if len(syss) > 0 {
+		args = append(args, syss)
+		parts = append(parts, fmt.Sprintf("e.system_id = any($%d::uuid[])", len(args)))
+	}
+	if len(parts) == 0 {
+		return "false", args
+	}
+	if len(parts) == 1 {
+		return parts[0], args
+	}
+	return "(" + parts[0] + " or " + parts[1] + ")", args
+}
+
 // ReportedEvents lists the events the service reported on the components and
 // systems it observes inside rng, newest first. It reads the service's own
 // events through event_observed_by_ts_idx and keeps those on an owner the
 // reader may view.
-func (p *PG) ReportedEvents(ctx context.Context, serviceID string, rng HistoryRange, limit int, compRead, sysRead scope.Set) (ReportedEvents, error) {
-	owners, err := reportedOwnersOf(ctx, p.pool, serviceID, compRead, sysRead)
+func (p *PG) ReportedEvents(ctx context.Context, serviceID string, rng HistoryRange, limit int, compRead, sysRead scope.Set, only ...ReportedOwner) (ReportedEvents, error) {
+	owners, err := reportedOwnersOf(ctx, p.pool, serviceID, compRead, sysRead, only...)
 	if err != nil {
 		return ReportedEvents{}, err
 	}
 	var out ReportedEvents
 	if len(owners.hiddenComponents)+len(owners.hiddenSystems) > 0 {
 		cbound, cargs := rng.predicate("e.ts", serviceID)
-		cargs = append(cargs, owners.hiddenComponents, owners.hiddenSystems)
-		if out.Hidden, out.HiddenCapped, err = cappedHidden(ctx, p.pool, fmt.Sprintf(`select 1 from event e where e.observed_by_id = $1::uuid and %s
-			and (e.component_id = any($%d::uuid[]) or e.system_id = any($%d::uuid[]))`, cbound, len(cargs)-1, len(cargs)), cargs...); err != nil {
+		cond, cargs := eventOwners(cargs, owners.hiddenComponents, owners.hiddenSystems)
+		if out.Hidden, out.HiddenCapped, err = cappedHidden(ctx, p.pool, fmt.Sprintf(`select 1 from event e where e.observed_by_id = $1::uuid and %s and %s`, cbound, cond), cargs...); err != nil {
 			return out, fmt.Errorf("storage: count the events %s reported: %w", serviceID, err)
 		}
 	}
@@ -317,16 +371,15 @@ func (p *PG) ReportedEvents(ctx context.Context, serviceID string, rng HistoryRa
 		return out, nil
 	}
 	bound, args := rng.predicate("e.ts", serviceID, limit+1)
-	args = append(args, owners.components, owners.systems)
+	cond, args := eventOwners(args, owners.components, owners.systems)
 	rows, err := p.pool.Query(ctx, fmt.Sprintf(`
 		select e.id, e.ts, et.name, e.instance, e.message, e.attributes, e.owner_kind, coalesce(e.component_id, e.system_id)::text,
 			`+ownerNameSQL("coalesce(e.component_id, e.system_id)")+`
 		from event e
 		join event_type et on et.id = e.event_type_id
-		where e.observed_by_id = $1::uuid and %s
-			and (e.component_id = any($%d::uuid[]) or e.system_id = any($%d::uuid[]))
+		where e.observed_by_id = $1::uuid and %s and %s
 		order by e.ts desc, e.id desc
-		limit $2`, bound, len(args)-1, len(args)), args...)
+		limit $2`, bound, cond), args...)
 	if err != nil {
 		return out, fmt.Errorf("storage: read the events %s reported: %w", serviceID, err)
 	}
@@ -363,8 +416,12 @@ type ReportedLogs struct {
 // ReportedLogs lists the log lines the service reported on the components it
 // observes inside rng, newest first. A system keeps no log of its own, so a
 // line about a system stays on the service and is not here.
-func (p *PG) ReportedLogs(ctx context.Context, serviceID string, rng HistoryRange, limit int, filter LogFilter, compRead scope.Set) (ReportedLogs, error) {
-	owners, err := reportedOwnersOf(ctx, p.pool, serviceID, compRead, scope.Set{})
+func (p *PG) ReportedLogs(ctx context.Context, serviceID string, rng HistoryRange, limit int, filter LogFilter, compRead scope.Set, only ...ReportedOwner) (ReportedLogs, error) {
+	// A system keeps no log of its own, so narrowed to one, nothing is read.
+	if one, narrowed := onlyOwner(only); narrowed && one.Kind == "system" {
+		return ReportedLogs{}, nil
+	}
+	owners, err := reportedOwnersOf(ctx, p.pool, serviceID, compRead, scope.Set{}, only...)
 	if err != nil {
 		return ReportedLogs{}, err
 	}

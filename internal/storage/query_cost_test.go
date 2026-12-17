@@ -612,6 +612,55 @@ func TestQueryCostOfReadingWhatAServiceReported(t *testing.T) {
 	})
 }
 
+// The side panel reads what a service reported on one thing (#3739): its
+// values, events and log lines for one component, and its values and events
+// for one system. The filter goes into the SQL, so the read costs one thing's
+// rows and never the service's records: the same statements, and the rows read
+// do not grow with them.
+func TestQueryCostOfReadingWhatAServiceReportedOnOneThing(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "read what a service reported on one component and on one system",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw, id := reportedFixture(t, db, items)
+			var codec, room string
+			if err := db.Conn.QueryRow(ctx, `select id::text from component where name = 'codec-1'`).Scan(&codec); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Conn.QueryRow(ctx, `select id::text from system where name = 'room-2'`).Scan(&room); err != nil {
+				t.Fatal(err)
+			}
+			return func() error {
+				for _, one := range []storage.ReportedOwner{{Kind: "component", ID: codec}, {Kind: "system", ID: room}} {
+					v, err := gw.ReportedValues(ctx, id, 200, all, all, one)
+					if err != nil {
+						return err
+					}
+					if len(v.Rows) != 2 || v.Total != 2 || v.Hidden != 0 {
+						return fmt.Errorf("%s: %d values, total %d, hidden %d, want 2, 2, 0", one.Kind, len(v.Rows), v.Total, v.Hidden)
+					}
+					e, err := gw.ReportedEvents(ctx, id, storage.Trailing(24*time.Hour), 200, all, all, one)
+					if err != nil {
+						return err
+					}
+					if len(e.Rows) != 1 || e.Hidden != 0 {
+						return fmt.Errorf("%s: %d events, hidden %d, want 1, 0", one.Kind, len(e.Rows), e.Hidden)
+					}
+					l, err := gw.ReportedLogs(ctx, id, storage.Trailing(24*time.Hour), 200, storage.LogFilter{}, all, one)
+					if err != nil {
+						return err
+					}
+					if want := map[string]int{"component": 1, "system": 0}[one.Kind]; len(l.Rows) != want || l.Hidden != 0 {
+						return fmt.Errorf("%s: %d log lines, hidden %d, want %d, 0", one.Kind, len(l.Rows), l.Hidden, want)
+					}
+				}
+				return nil
+			}
+		},
+	})
+}
+
 // A system's property keeps its past values, and a long-lived series has many.
 // The values read picks each series' newest one by an index, so its cost is the
 // number of series and never how much history each holds (#3739). The history

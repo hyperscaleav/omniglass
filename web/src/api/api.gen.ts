@@ -13404,7 +13404,19 @@ export type ListComponentReportedEventsParams = {
   since?: string;
   /** Only the occurrences at or before this RFC 3339 time. Defaults to now; must not be earlier than since */
   until?: string;
+  /** Narrow to what the service reported on one thing: its kind. Needs owner */
+  owner_kind?: ListComponentReportedEventsOwnerKind;
+  /** Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist */
+  owner?: string;
 };
+
+export type ListComponentReportedEventsOwnerKind = typeof ListComponentReportedEventsOwnerKind[keyof typeof ListComponentReportedEventsOwnerKind];
+
+
+export const ListComponentReportedEventsOwnerKind = {
+  component: 'component',
+  system: 'system',
+} as const;
 
 export type ListComponentReportedLogsParams = {
   /** Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out */
@@ -13418,6 +13430,10 @@ export type ListComponentReportedLogsParams = {
   since?: string;
   /** Only the lines at or before this RFC 3339 time. Defaults to now; must not be earlier than since */
   until?: string;
+  /** Narrow to what the service reported on one thing: its kind. Needs owner */
+  owner_kind?: ListComponentReportedLogsOwnerKind;
+  /** Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist */
+  owner?: string;
 };
 
 export type ListComponentReportedLogsSeverity = typeof ListComponentReportedLogsSeverity[keyof typeof ListComponentReportedLogsSeverity];
@@ -13434,6 +13450,14 @@ export const ListComponentReportedLogsSeverity = {
   debug: 'debug',
 } as const;
 
+export type ListComponentReportedLogsOwnerKind = typeof ListComponentReportedLogsOwnerKind[keyof typeof ListComponentReportedLogsOwnerKind];
+
+
+export const ListComponentReportedLogsOwnerKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
 export type ListComponentReportedValuesParams = {
   /**
    * The most rows to return, by owner, key and instance
@@ -13441,7 +13465,19 @@ export type ListComponentReportedValuesParams = {
    * @maximum 1000
    */
   limit?: number;
+  /** Narrow to what the service reported on one thing: its kind. Needs owner */
+  owner_kind?: ListComponentReportedValuesOwnerKind;
+  /** Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist */
+  owner?: string;
 };
+
+export type ListComponentReportedValuesOwnerKind = typeof ListComponentReportedValuesOwnerKind[keyof typeof ListComponentReportedValuesOwnerKind];
+
+
+export const ListComponentReportedValuesOwnerKind = {
+  component: 'component',
+  system: 'system',
+} as const;
 
 export type ListDependencyProposalsParams = {
   /** Only proposals in this state; absent, every state (open first) */

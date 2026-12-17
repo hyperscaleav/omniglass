@@ -3619,6 +3619,8 @@ func generatedCommands() []*cobra.Command {
 					cmd := func() *cobra.Command {
 						var qSince string
 						var qUntil string
+						var qOwnerKind string
+						var qOwner string
 						cmd := &cobra.Command{
 							Use:     "list <name>",
 							Short:   "List the events a component reported on others",
@@ -3634,6 +3636,12 @@ func generatedCommands() []*cobra.Command {
 								if cmd.Flags().Changed("until") {
 									q.Set("until", fmt.Sprintf("%v", qUntil))
 								}
+								if cmd.Flags().Changed("owner-kind") {
+									q.Set("owner_kind", fmt.Sprintf("%v", qOwnerKind))
+								}
+								if cmd.Flags().Changed("owner") {
+									q.Set("owner", fmt.Sprintf("%v", qOwner))
+								}
 								if enc := q.Encode(); enc != "" {
 									path += "?" + enc
 								}
@@ -3642,6 +3650,8 @@ func generatedCommands() []*cobra.Command {
 						}
 						cmd.Flags().StringVar(&qSince, "since", "", "Only the occurrences at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent")
 						cmd.Flags().StringVar(&qUntil, "until", "", "Only the occurrences at or before this RFC 3339 time. Defaults to now; must not be earlier than since")
+						cmd.Flags().StringVar(&qOwnerKind, "owner-kind", "", "Narrow to what the service reported on one thing: its kind. Needs owner")
+						cmd.Flags().StringVar(&qOwner, "owner", "", "Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist")
 						return cmd
 					}()
 					return cmd
@@ -3659,6 +3669,8 @@ func generatedCommands() []*cobra.Command {
 						var qQ string
 						var qSince string
 						var qUntil string
+						var qOwnerKind string
+						var qOwner string
 						cmd := &cobra.Command{
 							Use:     "list <name>",
 							Short:   "List the log lines a component reported on others",
@@ -3680,6 +3692,12 @@ func generatedCommands() []*cobra.Command {
 								if cmd.Flags().Changed("until") {
 									q.Set("until", fmt.Sprintf("%v", qUntil))
 								}
+								if cmd.Flags().Changed("owner-kind") {
+									q.Set("owner_kind", fmt.Sprintf("%v", qOwnerKind))
+								}
+								if cmd.Flags().Changed("owner") {
+									q.Set("owner", fmt.Sprintf("%v", qOwner))
+								}
 								if enc := q.Encode(); enc != "" {
 									path += "?" + enc
 								}
@@ -3690,6 +3708,8 @@ func generatedCommands() []*cobra.Command {
 						cmd.Flags().StringVar(&qQ, "q", "", "Only lines whose message contains this text, case-insensitively")
 						cmd.Flags().StringVar(&qSince, "since", "", "Only the lines at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent")
 						cmd.Flags().StringVar(&qUntil, "until", "", "Only the lines at or before this RFC 3339 time. Defaults to now; must not be earlier than since")
+						cmd.Flags().StringVar(&qOwnerKind, "owner-kind", "", "Narrow to what the service reported on one thing: its kind. Needs owner")
+						cmd.Flags().StringVar(&qOwner, "owner", "", "Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist")
 						return cmd
 					}()
 					return cmd
@@ -3704,6 +3724,8 @@ func generatedCommands() []*cobra.Command {
 				parent.AddCommand(func() *cobra.Command {
 					cmd := func() *cobra.Command {
 						var qLimit int
+						var qOwnerKind string
+						var qOwner string
 						cmd := &cobra.Command{
 							Use:     "list <name>",
 							Short:   "List the values a component reported on others",
@@ -3716,6 +3738,12 @@ func generatedCommands() []*cobra.Command {
 								if cmd.Flags().Changed("limit") {
 									q.Set("limit", fmt.Sprintf("%v", qLimit))
 								}
+								if cmd.Flags().Changed("owner-kind") {
+									q.Set("owner_kind", fmt.Sprintf("%v", qOwnerKind))
+								}
+								if cmd.Flags().Changed("owner") {
+									q.Set("owner", fmt.Sprintf("%v", qOwner))
+								}
 								if enc := q.Encode(); enc != "" {
 									path += "?" + enc
 								}
@@ -3723,6 +3751,8 @@ func generatedCommands() []*cobra.Command {
 							},
 						}
 						cmd.Flags().IntVar(&qLimit, "limit", 0, "The most rows to return, by owner, key and instance")
+						cmd.Flags().StringVar(&qOwnerKind, "owner-kind", "", "Narrow to what the service reported on one thing: its kind. Needs owner")
+						cmd.Flags().StringVar(&qOwner, "owner", "", "Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist")
 						return cmd
 					}()
 					return cmd

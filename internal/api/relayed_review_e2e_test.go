@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -195,4 +197,90 @@ func TestAPushedValueNamesTheServiceByLabelOverHTTP(t *testing.T) {
 	if o == nil || o.Kind != "pushed" || o.Summary != "Pushed to the API by UCC Platform." || o.Label != "pushed by UCC Platform" {
 		t.Errorf("origin = %+v, want pushed, named by the label in both sentences", o)
 	}
+}
+
+// A service's reads take one owner as a filter, so a side panel reads what the
+// service reported on that one thing (#3739). The owner is a component or a
+// system, by name or uuid, held to its own tier's view; one the reader cannot
+// view answers as one that does not exist.
+func TestAServicesReportedReadsTakeOneOwnerOverHTTP(t *testing.T) {
+	t.Parallel()
+	r := newRelayedRig(t)
+	conn, err := pgx.Connect(r.ctx, r.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(r.ctx)
+	sysID := entityID(t, r.c, r.owner, "/systems", "boardroom")
+	var rel string
+	if err := conn.QueryRow(r.ctx, `select id::text from observation_relationship where downstream_system_id = $1`, sysID).Scan(&rel); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: "own-1", Writer: storage.PushWriter(), Fanned: &storage.FannedRows{
+		Writer: storage.FanoutWriter(r.service), Relationships: []string{rel},
+		Metrics: []storage.MetricSampleWrite{{OwnerKind: "system", OwnerID: sysID, Key: "participant-count", Value: 7, Source: "meetings-cloud/http"}},
+		Events:  []storage.EventWrite{{OwnerKind: "system", OwnerID: sysID, Key: "call-started", Message: "boardroom call", Source: "meetings-cloud/http"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	get := func(tok, read, q string, status int) []byte {
+		t.Helper()
+		return r.c.do(tok, http.MethodGet, "/components/meetings-cloud/reported/"+read+q, nil, status)
+	}
+	owners := func(raw []byte) []string {
+		var w reportedWire
+		if err := json.Unmarshal(raw, &w); err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, v := range w.Values {
+			out = append(out, v.Owner)
+		}
+		for _, e := range w.Events {
+			out = append(out, e.Owner)
+		}
+		for _, l := range w.Logs {
+			out = append(out, l.Owner)
+		}
+		sort.Strings(out)
+		return out
+	}
+	same := func(what string, got, want []string) {
+		t.Helper()
+		if strings.Join(got, ",") != strings.Join(want, ",") {
+			t.Errorf("%s: %v, want %v", what, got, want)
+		}
+	}
+	same("values on codec-2", owners(get(r.owner, "values", "?owner_kind=component&owner=codec-2", 200)), []string{"codec-2"})
+	same("values on boardroom, by uuid", owners(get(r.owner, "values", "?owner_kind=system&owner="+sysID, 200)), []string{"boardroom"})
+	same("events on boardroom", owners(get(r.owner, "events", "?owner_kind=system&owner=boardroom", 200)), []string{"boardroom"})
+	same("events on codec-2", owners(get(r.owner, "events", "?owner_kind=component&owner=codec-2", 200)), []string{"codec-2"})
+	same("logs on codec-2", owners(get(r.owner, "logs", "?owner_kind=component&owner=codec-2", 200)), []string{"codec-2"})
+	same("logs on a system, which keeps none", owners(get(r.owner, "logs", "?owner_kind=system&owner=boardroom", 200)), nil)
+	// The two tiers do not share a name space: a component's ref is not a system.
+	get(r.owner, "values", "?owner_kind=system&owner=codec-2", http.StatusNotFound)
+	get(r.owner, "values", "?owner=codec-2", http.StatusUnprocessableEntity)
+	get(r.owner, "values", "?owner_kind=component", http.StatusUnprocessableEntity)
+
+	// A reader of the service alone cannot view codec-2: the same answer as an
+	// owner that does not exist, and the unfiltered read still only counts.
+	svcOnly := userWithGrants(t, r.ctx, r.dsn, "svc-only", []grant{{role: "viewer", scopeKind: "component", scopeID: r.service}})
+	hiddenOne := get(svcOnly, "values", "?owner_kind=component&owner=codec-2", http.StatusNotFound)
+	missing := get(svcOnly, "values", "?owner_kind=component&owner=no-such-thing", http.StatusNotFound)
+	var a, b map[string]any
+	_ = json.Unmarshal(hiddenOne, &a)
+	_ = json.Unmarshal(missing, &b)
+	delete(a, "detail")
+	delete(b, "detail")
+	if fmt.Sprint(a) != fmt.Sprint(b) {
+		t.Errorf("an owner the reader cannot view answers %s, an absent one %s: they must match", hiddenOne, missing)
+	}
+	if strings.Contains(string(hiddenOne), "codec-2") && !strings.Contains(string(missing), "codec-2") {
+		t.Errorf("the refusal names the owner it hides: %s", hiddenOne)
+	}
+	var w reportedWire
+	if err := json.Unmarshal(get(svcOnly, "values", "", http.StatusOK), &w); err != nil || w.Hidden == 0 {
+		t.Errorf("the unfiltered read counts what it hides: %+v %v", w, err)
+	}
+	// An owner the service never reported on is a viewable thing with nothing from it.
+	same("values on a thing the service does not observe", owners(get(r.owner, "values", "?owner_kind=component&owner=meetings-cloud", 200)), nil)
 }

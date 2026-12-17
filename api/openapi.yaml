@@ -24754,6 +24754,23 @@ paths:
               - "2026-11-24T00:00:00Z"
             format: date-time
             type: string
+        - description: "Narrow to what the service reported on one thing: its kind. Needs owner"
+          explode: false
+          in: query
+          name: owner_kind
+          schema:
+            description: "Narrow to what the service reported on one thing: its kind. Needs owner"
+            enum:
+              - component
+              - system
+            type: string
+        - description: "Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist"
+          explode: false
+          in: query
+          name: owner
+          schema:
+            description: "Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist"
+            type: string
       responses:
         "200":
           content:
@@ -24826,6 +24843,23 @@ paths:
               - "2026-11-24T00:00:00Z"
             format: date-time
             type: string
+        - description: "Narrow to what the service reported on one thing: its kind. Needs owner"
+          explode: false
+          in: query
+          name: owner_kind
+          schema:
+            description: "Narrow to what the service reported on one thing: its kind. Needs owner"
+            enum:
+              - component
+              - system
+            type: string
+        - description: "Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist"
+          explode: false
+          in: query
+          name: owner
+          schema:
+            description: "Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist"
+            type: string
       responses:
         "200":
           content:
@@ -24865,6 +24899,23 @@ paths:
             maximum: 1000
             minimum: 1
             type: integer
+        - description: "Narrow to what the service reported on one thing: its kind. Needs owner"
+          explode: false
+          in: query
+          name: owner_kind
+          schema:
+            description: "Narrow to what the service reported on one thing: its kind. Needs owner"
+            enum:
+              - component
+              - system
+            type: string
+        - description: "Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist"
+          explode: false
+          in: query
+          name: owner
+          schema:
+            description: "Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist"
+            type: string
       responses:
         "200":
           content:

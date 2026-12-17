@@ -1230,6 +1230,8 @@ Arguments:
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--owner` | string | (none) | Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist |
+| `--owner-kind` | string | (none) | Narrow to what the service reported on one thing: its kind. Needs owner |
 | `--since` | string | (none) | Only the occurrences at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent |
 | `--until` | string | (none) | Only the occurrences at or before this RFC 3339 time. Defaults to now; must not be earlier than since |
 
@@ -1258,6 +1260,8 @@ Arguments:
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--owner` | string | (none) | Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist |
+| `--owner-kind` | string | (none) | Narrow to what the service reported on one thing: its kind. Needs owner |
 | `--q` | string | (none) | Only lines whose message contains this text, case-insensitively |
 | `--severity` | string | (none) | Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out |
 | `--since` | string | (none) | Only the lines at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent |
@@ -1289,6 +1293,8 @@ Arguments:
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--limit` | int | `0` | The most rows to return, by owner, key and instance |
+| `--owner` | string | (none) | Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist |
+| `--owner-kind` | string | (none) | Narrow to what the service reported on one thing: its kind. Needs owner |
 
 Example:
 

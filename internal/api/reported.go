@@ -40,8 +40,10 @@ type reportedValueBody struct {
 }
 
 type reportedValuesInput struct {
-	Name  string `path:"name" doc:"The service's name, or a dotted address"`
-	Limit int    `query:"limit" minimum:"1" maximum:"1000" default:"200" doc:"The most rows to return, by owner, key and instance"`
+	Name      string `path:"name" doc:"The service's name, or a dotted address"`
+	Limit     int    `query:"limit" minimum:"1" maximum:"1000" default:"200" doc:"The most rows to return, by owner, key and instance"`
+	OwnerKind string `query:"owner_kind" enum:"component,system" doc:"Narrow to what the service reported on one thing: its kind. Needs owner"`
+	Owner     string `query:"owner" doc:"Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist"`
 }
 
 type reportedValuesOutput struct {
@@ -66,9 +68,11 @@ type reportedEventBody struct {
 }
 
 type reportedEventsInput struct {
-	Name  string    `path:"name" doc:"The service's name, or a dotted address"`
-	Since time.Time `query:"since" doc:"Only the occurrences at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent" example:"2026-11-23T00:00:00Z"`
-	Until time.Time `query:"until" doc:"Only the occurrences at or before this RFC 3339 time. Defaults to now; must not be earlier than since" example:"2026-11-24T00:00:00Z"`
+	Name      string    `path:"name" doc:"The service's name, or a dotted address"`
+	Since     time.Time `query:"since" doc:"Only the occurrences at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent" example:"2026-11-23T00:00:00Z"`
+	Until     time.Time `query:"until" doc:"Only the occurrences at or before this RFC 3339 time. Defaults to now; must not be earlier than since" example:"2026-11-24T00:00:00Z"`
+	OwnerKind string    `query:"owner_kind" enum:"component,system" doc:"Narrow to what the service reported on one thing: its kind. Needs owner"`
+	Owner     string    `query:"owner" doc:"Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist"`
 }
 
 type reportedEventsOutput struct {
@@ -98,11 +102,13 @@ type reportedLogBody struct {
 }
 
 type reportedLogsInput struct {
-	Name     string    `path:"name" doc:"The service's name, or a dotted address"`
-	Severity string    `query:"severity" enum:"emergency,alert,critical,error,warning,notice,info,debug" doc:"Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out"`
-	Q        string    `query:"q" maxLength:"200" doc:"Only lines whose message contains this text, case-insensitively"`
-	Since    time.Time `query:"since" doc:"Only the lines at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent" example:"2026-11-23T00:00:00Z"`
-	Until    time.Time `query:"until" doc:"Only the lines at or before this RFC 3339 time. Defaults to now; must not be earlier than since" example:"2026-11-24T00:00:00Z"`
+	Name      string    `path:"name" doc:"The service's name, or a dotted address"`
+	Severity  string    `query:"severity" enum:"emergency,alert,critical,error,warning,notice,info,debug" doc:"Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out"`
+	Q         string    `query:"q" maxLength:"200" doc:"Only lines whose message contains this text, case-insensitively"`
+	Since     time.Time `query:"since" doc:"Only the lines at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent" example:"2026-11-23T00:00:00Z"`
+	Until     time.Time `query:"until" doc:"Only the lines at or before this RFC 3339 time. Defaults to now; must not be earlier than since" example:"2026-11-24T00:00:00Z"`
+	OwnerKind string    `query:"owner_kind" enum:"component,system" doc:"Narrow to what the service reported on one thing: its kind. Needs owner"`
+	Owner     string    `query:"owner" doc:"Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist"`
 }
 
 type reportedLogsOutput struct {
@@ -130,6 +136,30 @@ func registerReportedRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		return view{id: comp.ID, name: comp.Name, comp: a.scopeFor(ctx, "component", "read"), sys: a.scopeFor(ctx, "system", "read")}, nil
 	}
 
+	// only resolves the owner a read was narrowed to, in the caller's view of
+	// that owner's tier. An owner the caller may not view is the same 404 as one
+	// that does not exist, so a narrowed read is no way to ask about it.
+	only := func(ctx context.Context, kind, ref string) ([]storage.ReportedOwner, error) {
+		switch {
+		case kind == "" && ref == "":
+			return nil, nil
+		case kind == "" || ref == "":
+			return nil, huma.Error422UnprocessableEntity("owner and owner_kind go together: give both, or neither")
+		case kind == "system":
+			sys, err := gw.GetSystem(ctx, ref, a.scopeFor(ctx, "system", "read"))
+			if err != nil {
+				return nil, mapSystemErr(err)
+			}
+			return []storage.ReportedOwner{{Kind: "system", ID: sys.ID}}, nil
+		default:
+			comp, err := gw.GetComponent(ctx, ref, a.scopeFor(ctx, "component", "read"))
+			if err != nil {
+				return nil, mapComponentErr(err)
+			}
+			return []storage.ReportedOwner{{Kind: "component", ID: comp.ID}}, nil
+		}
+	}
+
 	huma.Register(api, a.gated(huma.Operation{
 		OperationID: "list-component-reported-values",
 		Extensions:  mcpExposed(),
@@ -142,7 +172,11 @@ func registerReportedRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		if err != nil {
 			return nil, err
 		}
-		res, err := gw.ReportedValues(ctx, v.id, in.Limit, v.comp, v.sys)
+		one, err := only(ctx, in.OwnerKind, in.Owner)
+		if err != nil {
+			return nil, err
+		}
+		res, err := gw.ReportedValues(ctx, v.id, in.Limit, v.comp, v.sys, one...)
 		if err != nil {
 			return nil, huma.Error500InternalServerError("read what the service reported")
 		}
@@ -179,7 +213,11 @@ func registerReportedRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		if err != nil {
 			return nil, err
 		}
-		res, err := gw.ReportedEvents(ctx, v.id, rng, eventReadLimit, v.comp, v.sys)
+		one, err := only(ctx, in.OwnerKind, in.Owner)
+		if err != nil {
+			return nil, err
+		}
+		res, err := gw.ReportedEvents(ctx, v.id, rng, eventReadLimit, v.comp, v.sys, one...)
 		if err != nil {
 			return nil, huma.Error500InternalServerError("read what the service reported")
 		}
@@ -216,7 +254,11 @@ func registerReportedRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		if err != nil {
 			return nil, err
 		}
-		res, err := gw.ReportedLogs(ctx, v.id, rng, logReadLimit, storage.LogFilter{Severity: in.Severity, Text: in.Q}, v.comp)
+		one, err := only(ctx, in.OwnerKind, in.Owner)
+		if err != nil {
+			return nil, err
+		}
+		res, err := gw.ReportedLogs(ctx, v.id, rng, logReadLimit, storage.LogFilter{Severity: in.Severity, Text: in.Q}, v.comp, one...)
 		if err != nil {
 			if errors.Is(err, storage.ErrUnknownSeverity) {
 				return nil, huma.Error422UnprocessableEntity(err.Error())

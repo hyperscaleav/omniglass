@@ -905,9 +905,9 @@ type Gateway interface {
 	// ended relationships' too. serviceID is a resolved component id; compRead
 	// and sysRead are the reader's view of each tier. What lands on an owner
 	// the reader cannot view is counted in Hidden and never returned.
-	ReportedValues(ctx context.Context, serviceID string, limit int, compRead, sysRead scope.Set) (ReportedValues, error)
-	ReportedEvents(ctx context.Context, serviceID string, window HistoryRange, limit int, compRead, sysRead scope.Set) (ReportedEvents, error)
-	ReportedLogs(ctx context.Context, serviceID string, window HistoryRange, limit int, filter LogFilter, compRead scope.Set) (ReportedLogs, error)
+	ReportedValues(ctx context.Context, serviceID string, limit int, compRead, sysRead scope.Set, only ...ReportedOwner) (ReportedValues, error)
+	ReportedEvents(ctx context.Context, serviceID string, window HistoryRange, limit int, compRead, sysRead scope.Set, only ...ReportedOwner) (ReportedEvents, error)
+	ReportedLogs(ctx context.Context, serviceID string, window HistoryRange, limit int, filter LogFilter, compRead scope.Set, only ...ReportedOwner) (ReportedLogs, error)
 
 	// The outpost tier: the edge runtime's enrollment lifecycle and worklist. An outpost
 	// is fleet-wide (all-scope create/enroll/read, like a user). The claim,

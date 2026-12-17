@@ -534,6 +534,8 @@ Returns the occurrences the component, a service, reported on the components and
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `name` | string | yes | The service's name, or a dotted address |
+| `owner` | string | no | Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist |
+| `owner_kind` | string | no | Narrow to what the service reported on one thing: its kind. Needs owner |
 | `since` | string | no | Only the occurrences at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent |
 | `until` | string | no | Only the occurrences at or before this RFC 3339 time. Defaults to now; must not be earlier than since |
 
@@ -551,6 +553,8 @@ Returns the log lines the component, a service, reported on the components it ob
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `name` | string | yes | The service's name, or a dotted address |
+| `owner` | string | no | Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist |
+| `owner_kind` | string | no | Narrow to what the service reported on one thing: its kind. Needs owner |
 | `q` | string | no | Only lines whose message contains this text, case-insensitively |
 | `severity` | string | no | Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out |
 | `since` | string | no | Only the lines at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent |
@@ -571,6 +575,8 @@ Returns the newest value of each metric and property the component, a service, r
 |---|---|---|---|
 | `limit` | integer | no | The most rows to return, by owner, key and instance |
 | `name` | string | yes | The service's name, or a dotted address |
+| `owner` | string | no | Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist |
+| `owner_kind` | string | no | Narrow to what the service reported on one thing: its kind. Needs owner |
 
 ## `list-unmatched-records`
 
