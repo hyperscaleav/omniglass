@@ -114,7 +114,7 @@ shots:
       - wait: { selector: '[data-testid=alarms-box]' }
         focus: here
         expect: ["Alarms", "Reachability lost", "main-display-1"]
-        zoom: 1.4
+        zoom: 1.25
         hold: 1600
       # Beat 4: the display the alarm names, its outage at the top of its page.
       # Whichever room lists first, its alarm names that room's main display.
