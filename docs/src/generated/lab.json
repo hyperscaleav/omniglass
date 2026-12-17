@@ -98,13 +98,6 @@
   ],
   "walkthroughs": [
     {
-      "id": "accept-a-switch-port-dependency",
-      "title": "Accept a switch port dependency",
-      "description": "Read what the switch's LLDP and forwarding tables say is plugged into each port, accept the camera on its port, and see the dependency recorded.",
-      "lab": [],
-      "setup": []
-    },
-    {
       "id": "add-a-component",
       "title": "Add a component",
       "description": "Add a display to a system from the Simulation page, with a simulated device as its address, pick its credential, test it, and land on its collected values.",
@@ -112,9 +105,9 @@
       "setup": []
     },
     {
-      "id": "add-a-dependency",
-      "title": "Add and remove a dependency",
-      "description": "Read what a power device feeds, try an edge that would close a cycle and read the server's refusal, then add a real upstream and remove it again.",
+      "id": "add-a-relationship",
+      "title": "Add and end a relationship",
+      "description": "Read what a power device feeds, try a relationship that would close a loop and read the server's refusal, then add a real upstream and end it again.",
       "lab": [],
       "setup": []
     },
@@ -122,6 +115,13 @@
       "id": "alarm-on-what-you-are-looking-at",
       "title": "Alarm on what you are looking at",
       "description": "From a component's Telemetry, start a rule on one metric, see the form name what is missing, preview it in plain words, and save it bound to that component.",
+      "lab": [],
+      "setup": []
+    },
+    {
+      "id": "approve-a-switch-port-relationship",
+      "title": "Approve a switch port relationship",
+      "description": "Read what the switch's LLDP and forwarding tables say is plugged into each port, approve the camera on its port, and see the relationship recorded.",
       "lab": [],
       "setup": []
     },
