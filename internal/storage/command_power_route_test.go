@@ -171,7 +171,7 @@ func (r *powerRig) refused(t *testing.T, sc storage.CommandRouteScopes) *storage
 	if !errors.As(err, &refusal) {
 		t.Fatalf("issue %s = %v, want a route refusal", r.asked, err)
 	}
-	if strings.Contains(refusal.Reason, "—") || strings.Contains(refusal.Reason, "\n") {
+	if strings.Contains(refusal.Reason, "\u2014") || strings.Contains(refusal.Reason, "\n") {
 		t.Errorf("the refusal is not one plain sentence: %q", refusal.Reason)
 	}
 	return refusal

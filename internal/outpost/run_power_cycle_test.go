@@ -114,8 +114,8 @@ func TestACameraIsPowerCycledThroughASimulatedSwitchPort(t *testing.T) {
 	powerCycleOverTheWire(t, "edge-poecycle", "gantry-poe-snmp", "gantry-poe-api", "basic-auth",
 		"login", map[string]string{"username": "gantry", "password": "gantry"}, "port", "ge2", "poe-cycle", "poe-state",
 		func(read func(string) any) bool { return fmt.Sprint(read("status.ports.1.poe_until")) != "0" }, func(state map[string]any) {
-			// A camera is plugged into ge2 and draws its power from it, as a
-			// room fills the port in.
+			// A camera is plugged into ge2 and draws its power from it, as the
+			// lab's rack fills the port in.
 			port := state["status"].(map[string]any)["ports"].([]any)[1].(map[string]any)
 			port["neighbor_host"], port["neighbor_mac"], port["poe_mw"] = "camera-1", "02:00:00:00:00:02", 7000
 		})

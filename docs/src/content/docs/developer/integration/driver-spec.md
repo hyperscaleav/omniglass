@@ -593,11 +593,11 @@ provides:
 
 | Field | What it says |
 |---|---|
-| `instances` | What the feed is called on this device: `outlets`, `ports` or `outputs` |
-| `values` | The keys the device reports for each outlet or port |
-| `state.key` | The key that says if an outlet or port is on. It is the one the device's own table poll emits |
+| `instances` | What the feed is called on the PDU or switch: `outlets`, `ports` or `outputs` |
+| `values` | The keys it reports for each outlet or port |
+| `state.key` | The key that says if an outlet or port is on. It is the key its own table poll emits |
 | `state.off` | The values of that key that mean it is off |
-| `operations` | Each command a component fed by it may be asked for (`power-cycle` or `poe-cycle`), and the device's own command that does it |
+| `operations` | Each command a component fed by it may be asked for (`power-cycle` or `poe-cycle`), and its own command that does it |
 | `reboot_drops_power` | Set on a PoE switch. A reboot of the switch takes the power of every port it feeds, so a reboot holds them too |
 
 As for [management](/concepts/fleet/relationships/#relationships-in-a-driver), the command must be in

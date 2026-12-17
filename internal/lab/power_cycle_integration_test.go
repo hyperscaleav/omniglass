@@ -19,16 +19,16 @@ import (
 )
 
 // A component is power cycled through what feeds it (#3634). On the corporate
-// lab, a conference room's display is fed by its rack's PDU, outlet 1, and its
+// lab, a conference system's display is fed by its rack's PDU, outlet 1, and its
 // camera by its switch's port ge2. The power relationship is made by SQL (its
 // create route is a later slice's), the cycle is asked of the display or the
-// camera, and the PDU or switch, a real device on a real daemon, sends it, cuts
+// camera, and the PDU or switch, a simulated component on a real daemon, sends it, cuts
 // the outlet or port and brings it back. The command stays on the component
 // and settles when the PDU or switch reads the outlet or port off and then on.
 
-// conferenceRoom is the first conference room of the headquarters that holds
+// conferenceSystem is the first conference system of the headquarters that holds
 // every component the cycle needs, by the world's own naming.
-func conferenceRoom(t *testing.T, systems int, slots ...string) (system string, name map[string]string) {
+func conferenceSystem(t *testing.T, systems int, slots ...string) (system string, name map[string]string) {
 	t.Helper()
 	m, err := scenario.Shipped("corporate")
 	if err != nil {
@@ -64,14 +64,14 @@ func conferenceRoom(t *testing.T, systems int, slots ...string) (system string, 
 			}
 		}
 	}
-	t.Fatalf("the headquarters holds no conference room with %v", slots)
+	t.Fatalf("the headquarters holds no conference system with %v", slots)
 	return "", nil
 }
 
 func cycleOverTheLab(t *testing.T, name, upstreamSlot, downstreamSlot, instance, commandType, stateKey string) {
 	ctx := context.Background()
 	const systems = 20
-	_, names := conferenceRoom(t, systems, upstreamSlot, downstreamSlot)
+	_, names := conferenceSystem(t, systems, upstreamSlot, downstreamSlot)
 	upstream, downstream := names[upstreamSlot], names[downstreamSlot]
 	base, client := startCorporateLabWith(t, name, systems)
 	api := base + "/api/v1"
