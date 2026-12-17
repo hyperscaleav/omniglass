@@ -197,8 +197,10 @@ func landRecordsPath(name string, matched, compared bool) querycost.Path {
 				if err := db.Conn.QueryRow(ctx, `select (select count(*) from service_record_field), (select count(*) from match_due)`).Scan(&kept, &due); err != nil {
 					t.Fatal(err)
 				}
-				if kept != 2*items || due != 0 {
-					t.Errorf("%d fields kept and %d records due a match again, want %d and none", kept, due, 2*items)
+				// Past the bound on unmatched records, what they say goes with them.
+				want := 2 * max(wantLanded, wantUnmatched)
+				if kept != want || due != 0 {
+					t.Errorf("%d fields kept and %d records due a match again, want %d and none", kept, due, want)
 				}
 			}
 			if landed != wantLanded || unmatched != wantUnmatched {

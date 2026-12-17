@@ -369,43 +369,44 @@ func lookupCandidates(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int
 				with ordinality as u(service, key_id, value, link, kind, members, cand, says, n)
 			join property_type_in_effect() t on t.name = u.cand
 		), hits as materialized (
-			select ask.n, v.component_id, v.system_id, null::uuid as rel
+			-- Each hit carries what was asked, so nothing below joins back to ask:
+			-- the planner cannot know how many there are, and compares each with each.
+			select ask.*, v.component_id, v.system_id, null::uuid as rel
 			from ask join match_value v on v.value = ask.says and v.key_id = ask.cand
 			where (v.component_id is not null) = (ask.kind = 'component' or ask.members)
 			union all
-			select ask.n, r.downstream_component_id, r.downstream_system_id, r.id
+			select ask.*, r.downstream_component_id, r.downstream_system_id, r.id
 			from ask join service_record_field f on f.field_value = ask.says and f.field_key_id = ask.cand
 			join observation_relationship r on r.upstream_component_id = f.service_id and r.key_id = f.key_id and r.value = f.value and r.ended_at is null
 			where (r.downstream_component_id is not null) = (ask.kind = 'component' or ask.members)
 			  and not exists (select 1 from match_value v where v.owner_id = coalesce(r.downstream_component_id, r.downstream_system_id)
 				and v.key_id = ask.cand and v.value is not null)
-		), `+soundLinksSQL+`, good as (
-			select ask.n, h.component_id, h.system_id, h.rel,
+		), `+soundLinksSQL+`, good as materialized (
+			select h.*,
 				case when h.rel is null then exists (select 1 from match_value o
-						where o.owner_id = coalesce(h.component_id, h.system_id) and o.key_id = ask.cand and o.value <> ask.says)
+						where o.owner_id = coalesce(h.component_id, h.system_id) and o.key_id = h.cand and o.value <> h.says)
 					else exists (select 1 from observation_relationship r
-						join service_record_field f on f.service_id = r.upstream_component_id and f.key_id = r.key_id and f.value = r.value and f.field_key_id = ask.cand
-						where r.ended_at is null and f.field_value <> ask.says and r.id is distinct from ask.link
+						join service_record_field f on f.service_id = r.upstream_component_id and f.key_id = r.key_id and f.value = r.value and f.field_key_id = h.cand
+						where r.ended_at is null and f.field_value <> h.says and r.id is distinct from h.link
 						  and (r.downstream_component_id = h.component_id or r.downstream_system_id = h.system_id)) end as torn
-			from ask join hits h on h.n = ask.n
-			left join sound on sound.rel = h.rel
-			where h.rel is null or (sound.rel is not null and (ask.link is null or not ask.link = any(sound.through)))
+			from hits h left join sound on sound.rel = h.rel
+			where h.rel is null or (sound.rel is not null and (h.link is null or not h.link = any(sound.through)))
 		), aimed as (
-			select n, component_id as component, null::uuid as system, rel, torn from good join ask using (n) where ask.kind = 'component'
+			select n, service, key_id, value, component_id as component, null::uuid as system, rel, torn from good where kind = 'component'
 			union all
-			select n, null, system_id, rel, torn from good join ask using (n) where ask.kind = 'system' and not ask.members
+			select n, service, key_id, value, null, system_id, rel, torn from good where kind = 'system' and not members
 			union all
-			select n, null, m.system_id, rel, torn from good join ask using (n) join system_member m on m.component_id = good.component_id where ask.members
+			select g.n, g.service, g.key_id, g.value, null, m.system_id, g.rel, g.torn from good g join system_member m on m.component_id = g.component_id where g.members
 		)
 		select a.n, coalesce(a.component, a.system)::text,
 			coalesce((array_agg(a.rel::text order by a.rel) filter (where a.rel is not null))[1], ''),
 			bool_or(a.rel is null), bool_and(a.torn),
-			exists (select 1 from observation_relationship e where e.upstream_component_id = ask.service and e.key_id = ask.key_id and e.value = ask.value
+			exists (select 1 from observation_relationship e where e.upstream_component_id = a.service and e.key_id = a.key_id and e.value = a.value
 				and e.by = 'match' and e.ended_at is not null
 				and (e.downstream_component_id = a.component or e.downstream_system_id = a.system))
-		from aimed a join ask using (n)
-		where a.component is distinct from ask.service and match_scope_holds(ask.service, a.component, a.system)
-		group by a.n, a.component, a.system, ask.service, ask.key_id, ask.value
+		from aimed a
+		where a.component is distinct from a.service and match_scope_holds(a.service, a.component, a.system)
+		group by a.n, a.component, a.system, a.service, a.key_id, a.value
 		order by 1, 2`, services, keyIDs, values, links, kinds, members, cands, says)
 	if err != nil {
 		return nil, fmt.Errorf("storage: look up what records match: %w", err)

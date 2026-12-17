@@ -102,6 +102,11 @@ CREATE TABLE IF NOT EXISTS public.observation_match (
     proof_relationship_id uuid
 );
 
+-- The links a match made that were ended, by record: the pass asks of each
+-- candidate whether a person took this record off it.
+CREATE INDEX IF NOT EXISTS observation_relationship_ended_match_idx ON public.observation_relationship (upstream_component_id, key_id, value)
+    WHERE by = 'match' AND ended_at IS NOT NULL;
+
 -- Where a system is: its own location, or the nearest one above it.
 CREATE OR REPLACE FUNCTION public.system_place(of uuid) RETURNS uuid
 LANGUAGE sql STABLE AS $f$
@@ -369,6 +374,7 @@ DROP TRIGGER IF EXISTS match_due_component ON public.component;
 DROP TRIGGER IF EXISTS match_due_member ON public.system_member;
 DROP TRIGGER IF EXISTS match_due_relationship ON public.observation_relationship;
 DROP TRIGGER IF EXISTS match_value_keep ON public.property;
+DROP INDEX IF EXISTS public.observation_relationship_ended_match_idx;
 DROP TABLE IF EXISTS public.observation_match;
 DROP TABLE IF EXISTS public.match_due;
 DROP TABLE IF EXISTS public.service_record_field;
