@@ -215,10 +215,9 @@
 .border-incomplete\/45 { border-color: color-mix(in oklch, var(--og-incomplete) 45%, transparent); }
 .bg-incomplete\/5      { background-color: color-mix(in oklch, var(--og-incomplete) 5%, transparent); }
 
-/* tag pill: one seed hue (--tag-h, supplied per chip from the key name),
-   composed with the per-theme --tag-l / --tag-c into text, a 45%-toward-
-   transparent outline, and a 15% translucent fill, the same color-mix shape as
-   the domain badges. Unlayered, so it wins over daisyUI's layered badge color.
+/* tag pill: only names its color, from one seed hue (--tag-h, supplied per chip
+   from the key name) and the per-theme --tag-l / --tag-c. Its text, fill and
+   border come from the shared badge rule above.
    Use as `badge badge-sm tag-pill` with style="--tag-h: <deg>". */
 .tag-pill {
   --badge-hue: oklch(var(--tag-l, .6) var(--tag-c, .14) var(--tag-h, 220));
@@ -231,9 +230,10 @@
 }
 
 
-/* On the light ground daisyUI's soft badges paint the theme's own hue as text on a
+/* On the light ground daisyUI's soft alerts paint the theme's own hue as text on a
    tint of itself, which is 2.5 to 4.3:1 (#972); the light theme gives them an ink a
-   shade darker, per hue. The dark theme's hues clear AA as they are. */
+   shade darker, per hue. The dark theme's hues clear AA as they are. Soft badges
+   get the same inks from the shared badge rule above. */
 [data-theme="omniglass-light"] .alert-soft.alert-warning { color: var(--og-warning-ink); }
 [data-theme="omniglass-light"] .alert-soft.alert-success { color: var(--og-success-ink); }
 [data-theme="omniglass-light"] .alert-soft.alert-info    { color: var(--og-info-ink); }
