@@ -208,9 +208,10 @@ func TestTheMatchAndLandingsNeverDeadlock(t *testing.T) {
 // A mark that names every service (a location moved), or every record of one
 // service (it moved), is split into one mark a record before a round reads
 // it, so a round too big to finish in time is split in two until it does:
-// every record is matched, and nothing is set aside for good. Not parallel:
-// it makes rounds fail, and another test that does so would undo it.
+// every record is matched, and nothing is set aside for good.
 func TestABroadMarkIsSplitSoATooBigRoundCanBe(t *testing.T) {
+	// Serial: it makes rounds fail through a package-level hook, which another
+	// test that sets it would undo, and which would fail that test's rounds.
 	const records, most = 600, 100
 	for _, mark := range []string{"every service", "one service"} {
 		r := newMatchRig(t)

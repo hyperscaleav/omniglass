@@ -1151,9 +1151,17 @@ func (p *PG) moveComponentOnce(ctx context.Context, actorID, name string, move C
 	if err != nil {
 		return nil, err
 	}
+	// A service that moves with it never matches itself or what moves with
+	// it, and where it matches is guardMatchScope's, above.
+	moved, err := componentBrings(ctx, tx, after.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range moved {
+		delete(matchedAfter, id)
+	}
 	if err := guardMatchedMove(ctx, tx, matchedBefore, matchedAfter, func() ([]string, []string, error) {
-		components, err := componentBrings(ctx, tx, after.ID)
-		return components, nil, err
+		return moved, nil, nil
 	}, move.Match); err != nil {
 		return nil, err
 	}
