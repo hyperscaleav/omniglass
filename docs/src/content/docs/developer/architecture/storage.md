@@ -104,8 +104,9 @@ costs.
   one is set ([core entities](/concepts/fleet/core-entities/#ownership-the-exclusive-arc)).
 - **Lineage lives on the derived row.** A property row carries its provenance (`observed`,
   `calculated`, `intended`, `declared`) and a CHECK enforces which lineage pointer each must carry: an
-  intended value names its command, a calculated one its rule. A derived row is the evidence of the
-  run that wrote it; there is no separate execution table.
+  intended value names its command while that command exists, and a calculated one its rule. When a
+  command's row is deleted (with its component), the link is cleared and the value is kept. A derived
+  row is the evidence of the run that wrote it; there is no separate execution table.
 - **A write struct takes the `Write` suffix**, the bare noun is the row (`MetricSampleWrite` in,
   `MetricSample` back)
   ([ADR-0072](/developer/architecture/decisions/adr-0072/)).
