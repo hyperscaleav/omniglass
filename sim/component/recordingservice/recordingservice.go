@@ -17,7 +17,7 @@
 // one account-wide service, the way a real recording platform is: GET
 // /api/recordings lists the rooms it covers, one record each (ADR-1282), its id the
 // system the room belongs to; a driver walks the pages once and each record's values
-// land on the system its room id is bound to.
+// land on the system the service observes by that room id.
 //
 // The family replaced the recording-service YAML profile; its wire matched the profile's before the
 // profile was deleted (#2826); the driver contract test now holds it.

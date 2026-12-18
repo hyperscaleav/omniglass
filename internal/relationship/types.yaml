@@ -5,7 +5,10 @@
 # (behaviors.go); a type that only recombines them is a row here plus its own
 # <type>_relationship table, and a type that needs a new behavior needs code.
 #
-# Each phase of #3624 adds the types it builds. Phase 0 builds observation.
+# Each phase of #3624 adds the types it builds. Phase 0 built observation, and
+# phase 1 management.
+#
+# The rows are in name order.
 #
 # Fields:
 #   name                  the type, and the prefix of its table (<name>_relationship)
@@ -26,6 +29,27 @@
 #   freshness             when a downstream counts as fresh again after its upstream recovers
 #   behaviors             what the type passes on, each a behavior and its parameters
 relationship_types:
+  - name: management
+    upstream_verb: manages
+    downstream_verb: managed by
+    upstream_kinds: [component]
+    downstream_kinds: [component]
+    # A record a service lists, or a port a control processor drives (#3633).
+    upstream_instances: [records, ports]
+    downstream_instances: []
+    per_upstream_instance: 1
+    extra_columns: [key, value]
+    upstream_permission: update
+    on_delete: { upstream: removed, downstream: removed }
+    quorum_allowed: false
+    fills_slots: false
+    proposals: true
+    freshness: at_once
+    behaviors:
+      - name: explains
+        scopes: [sent_commands]
+      - name: routes_commands
+      - name: routes_declared_values
   - name: observation
     upstream_verb: observes
     downstream_verb: observed by

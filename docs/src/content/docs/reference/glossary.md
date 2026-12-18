@@ -33,11 +33,11 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **instance** | One row of a value a component reports many of, such as outlet 3 of a power unit or port ge5 of a switch, read and alarmed on like any value of its own. |  |  |  |
 | **label** | The optional friendly string a person reads in place of a name. |  |  | display name, label template |
 | **location** | A place the fleet occupies, from a campus down to a room, nested under the location it sits in. | `/locations` | `location` |  |
+| **management** | A relationship type where one component can send commands and values for another, such as a UCC platform that reboots a codec. |  |  |  |
 | **notification** | One message about an alarm sent on one channel, such as a webhook, an email or the inbox. | `/notifications` | `notification` |  |
-| **observation** | A relationship type where one component reports the actual state of a system, such as a UCC platform observing a system's call state. |  |  |  |
+| **observation** | A relationship type where one component reports the actual state of a system, such as a UCC platform observing a system's call state. |  |  | conduit |
 | **outage** | The health of a system that cannot do its job. |  |  |  |
 | **presence** | Whether a reported row, such as an outlet, a port or a record, is still reported (live, missing, ended, never reported or unknown). |  |  |  |
-| **record** | One row a driver reads from a list, such as a UCC platform's entry for a system, named by the service's own ID. |  |  |  |
 | **relationship** | How two things in the fleet are joined, such as a UCC platform that observes a system. | `/relationships` |  |  |
 | **root alarm** | An alarm that caused others on the components that depend on its own; it pages for them. |  |  |  |
 | **secret** | An encrypted credential set at one level of the fleet and inherited below it. | `/secrets` | `secret` |  |
@@ -79,6 +79,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **product** | A concrete model a vendor sells, with the driver that collects from it and the component type it is classified under. | `/products` | `product` |  |
 | **property type** | A categorical signal in the catalog, a value a component reports or is declared to have. | `/property-types` | `property_type` |  |
 | **quorum** | How many working components a system slot needs. While a slot has them, a fault in it raises no alarm on the system, so a spare covers a failure. A quorum of 0 makes the slot optional. |  |  |  |
+| **record** | One entry in what a service sends, about one thing and under the service's own ID for it, such as a UCC platform's entry for a codec. A driver and the API use the word; the console does not. |  |  |  |
 | **relationship type** | The kind of a relationship, such as observation, and what it passes on. | `/relationship-types` | `relationship_type` |  |
 | **role** | A named bundle of permissions granted to users, which may inherit another role's. | `/roles` | `role` |  |
 | **row noun** | The word a table read gives its rows, such as outlet or port, which the console shows in place of instance. |  |  |  |
@@ -98,6 +99,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **task** | An outpost's unit of collection, a poll it runs or a listener it holds on one endpoint. | `/tasks` | `task` |  |
 | **transport** | The wire an endpoint speaks over, such as ssh, https or snmp, built into Omniglass. | `/transports` | `endpoint` |  |
 | **unclaimed source** | A device an outpost heard from that no endpoint claims yet, waiting to be adopted or ignored. | `/unclaimed-sources` | `outpost` |  |
+| **unmatched record** | A record a service reported that has no relationship yet, so its values land nowhere until an operator says which system or component it is about. The console lists it under Unmatched. |  |  | identity binding, unbound identity |
 | **user** | Who a role is granted to, a person who signs in or a machine user that holds tokens. | `/users` | `user` | principal, service account, human |
 | **user group** | A set of users granted roles together, each member inheriting the group's grants. | `/user-groups` | `user_group` | principal group |
 | **vendor** | An organization behind products, a manufacturer, an integrator or a developer. | `/vendors` | `vendor` |  |

@@ -25,6 +25,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 	ogv1 "github.com/hyperscaleav/omniglass/proto/og/v1"
+	"github.com/hyperscaleav/omniglass/sim/impair"
 	"github.com/hyperscaleav/omniglass/sim/simhub"
 	"github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go"
@@ -115,7 +116,7 @@ type Server struct {
 	clock           *clock.Clock              // runs the singleton jobs, one server at a time (ADR-0419)
 	extraJobs       func(*Server) []clock.Job // jobs other packages put on the clock (Config.ClockJobs)
 	orphans         *orphanTally              // the outpost lane's orphaned batches, warned and counted (#1200)
-	unboundWarn     unboundWarner             // a conduit's unbound identities, warned once per window (#1282)
+	unmatchedWarn   unmatchedWarner           // a service's unmatched records, warned once per window (#1282)
 	catalog         catalogCache              // the ingest sample catalog, kept until a catalog changes (#1279)
 	stopOrphanFlush context.CancelFunc        // ends the orphan count's flush
 	lanesMu         sync.Mutex                // guards lanes
@@ -421,7 +422,7 @@ var clockLease time.Duration
 // the clock that holds their leases in Postgres (ADR-0419).
 func (s *Server) startClock() error {
 	s.clock = clock.New(clock.Config{Leases: s.store, Holder: clockHolder(), Lease: clockLease})
-	for _, start := range []func() error{s.startSampleRetention, s.startReceiptPrune, s.startCheckinAge, s.startCommandHealth, s.startRuleReconcile, s.startWorklistNudge, s.startDiscovery, s.startCapacityForecast} {
+	for _, start := range []func() error{s.startSampleRetention, s.startReceiptPrune, s.startCheckinAge, s.startHeardAge, s.startRecordPresence, s.startCommandHealth, s.startRuleReconcile, s.startWorklistNudge, s.startDiscovery, s.startCapacityForecast} {
 		if err := start(); err != nil {
 			return fmt.Errorf("bus: clock: %w", err)
 		}
@@ -802,11 +803,7 @@ func (s *Server) subscribeSim() error {
 		for _, d := range devices {
 			sd := collection.SimComponent{ComponentID: d.ComponentID, Name: d.Name, Product: d.Product, Address: d.Address}
 			if d.Impairment != nil {
-				i := *d.Impairment
-				imp := collection.SimImpairment{Unplugged: i.Unplugged, LatencyMs: i.LatencyMs, JitterMs: i.JitterMs, LossPct: i.LossPct, RateKbit: i.RateKbit}
-				for _, f := range i.Faults {
-					imp.Faults = append(imp.Faults, collection.SimComponentFault{Name: f.Name, Input: f.Input})
-				}
+				imp := simImpairment(*d.Impairment)
 				sd.Impairment = &imp
 			}
 			if h, ok := hooks[d.ComponentID]; ok {
@@ -824,6 +821,16 @@ func (s *Server) subscribeSim() error {
 		var req collection.SimlistRequest
 		_ = json.Unmarshal(msg.Data, &req)
 		s.sims.Pulled(outpost, req.Capabilities, ids)
+		broken, err := s.store.PusherSimImpairments(ctx, req.Pushers)
+		if err != nil {
+			return // read failed; drop, the simulator re-pulls
+		}
+		for name, imp := range broken {
+			if reply.Pushers == nil {
+				reply.Pushers = map[string]collection.SimImpairment{}
+			}
+			reply.Pushers[name] = simImpairment(imp)
+		}
 		b, err := json.Marshal(reply)
 		if err != nil {
 			return
@@ -849,6 +856,15 @@ func (s *Server) subscribeSim() error {
 	}
 	s.subs = append(s.subs, record, list, hits)
 	return nil
+}
+
+// simImpairment is an impairment as the simulator is told it.
+func simImpairment(i impair.Impairment) collection.SimImpairment {
+	imp := collection.SimImpairment{Unplugged: i.Unplugged, LatencyMs: i.LatencyMs, JitterMs: i.JitterMs, LossPct: i.LossPct, RateKbit: i.RateKbit}
+	for _, f := range i.Faults {
+		imp.Faults = append(imp.Faults, collection.SimComponentFault{Name: f.Name, Input: f.Input})
+	}
+	return imp
 }
 
 // settlementSweepEvery is how often the server judges commands whose settle

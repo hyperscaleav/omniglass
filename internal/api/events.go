@@ -35,7 +35,7 @@ type eventBody struct {
 	DerivedByRule   string           `json:"derived_by_rule,omitempty" doc:"The event rule that derived the occurrence, by name; absent when no rule did"`
 	DerivedByRuleID string           `json:"derived_by_rule_id,omitempty" doc:"The deriving rule's uuid while the rule exists; absent once it is deleted (derived_by_rule keeps its name)"`
 	AlarmID         string           `json:"alarm_id,omitempty" doc:"The alarm a rule's fire event opened or its clear event resolved; absent for most events"`
-	ValueOrigin     *valueOriginBody `json:"value_origin,omitempty" required:"false" doc:"Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and conduit that caught it"`
+	ValueOrigin     *valueOriginBody `json:"value_origin,omitempty" required:"false" doc:"Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and observing component that caught it"`
 }
 
 // The event reads take a narrowing (#2437), applied by the read itself so the
@@ -142,7 +142,7 @@ type systemEventBody struct {
 	DerivedByRule   string           `json:"derived_by_rule,omitempty" doc:"The event rule that derived the occurrence, by name; absent when no rule did"`
 	DerivedByRuleID string           `json:"derived_by_rule_id,omitempty" doc:"The deriving rule's uuid while the rule exists; absent once it is deleted (derived_by_rule keeps its name)"`
 	AlarmID         string           `json:"alarm_id,omitempty" doc:"The alarm a rule's fire event opened or its clear event resolved; absent for most events"`
-	ValueOrigin     *valueOriginBody `json:"value_origin,omitempty" required:"false" doc:"Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and conduit that caught it"`
+	ValueOrigin     *valueOriginBody `json:"value_origin,omitempty" required:"false" doc:"Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and observing component that caught it"`
 }
 
 type systemEventsOutput struct {

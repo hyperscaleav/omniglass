@@ -78,7 +78,7 @@ summary: "Every metric, property and event type has exactly one **writer class**
   group against its own writer before anything lands, and a group whose writer its keys' classes refuse
   is dropped alone with the rest of the batch landing. Provenance stays per row (`collector_node_id` and
   `source_conduit_id`), so own and fanned groups in one batch keep theirs. The class a key resolves to,
-  and which writers a class admits, are unchanged.
+  and which writers a class admits, are unchanged. (#3624 renamed `source_conduit_id` to `observed_by_id`.)
 - **Amended (#1625): the platform keys take no prefix.** Point 6 left the prefix to #1094's platform
   metrics. They ship without one (#1094's ruling): a platform key is reserved by its declaration in the
   `platform` map in `internal/writerclass`, as `health` is, and closed to an operator-created type by

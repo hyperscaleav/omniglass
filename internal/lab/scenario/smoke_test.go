@@ -83,7 +83,7 @@ func TestCorporateSmokeSizeSeedsEveryProduct(t *testing.T) {
 }
 
 // A manifest naming the retired per-room ucc-service profile is refused
-// (#1390): the lab's one UCC shape is the account-wide conduit, so a pusher
+// (#1390): the lab's one UCC shape is the account-wide observing component, so a pusher
 // of the old profile reads as the profile it is not.
 func TestManifestRefusesTheRetiredUCCServiceProfile(t *testing.T) {
 	m, err := scenario.Shipped("corporate")

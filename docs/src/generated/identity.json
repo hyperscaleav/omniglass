@@ -90,6 +90,12 @@
       "labelled": false
     },
     {
+      "table": "command_hold",
+      "shape": "id only",
+      "reason": "a component a command sent through another holds while it takes it down (#3633), keyed by command and component; read through its command, never named",
+      "labelled": false
+    },
+    {
       "table": "command_type",
       "shape": "keyspace",
       "reason": "set-input, a command name",
@@ -191,6 +197,12 @@
       "labelled": false
     },
     {
+      "table": "component_push_live",
+      "shape": "id only",
+      "reason": "when a component last pushed a batch that landed (#3633), keyed by the component's uuid; nothing addresses it by name",
+      "labelled": false
+    },
+    {
       "table": "component_type",
       "shape": "key-bearing",
       "labelled": true
@@ -260,12 +272,6 @@
       "labelled": false
     },
     {
-      "table": "identity_binding",
-      "shape": "id only",
-      "reason": "a conduit's identity tied to its owner, addressed by its conduit, match key and value; nothing names it",
-      "labelled": false
-    },
-    {
       "table": "impersonation_session",
       "shape": "id only",
       "labelled": false
@@ -318,6 +324,12 @@
       "reason": "the username analogue for kind=machine: unique like one (#563), on its own rule rather than the entity name rule; a user route takes it beside the uuid, and a word that is both a username and a service name addresses neither (#1133)",
       "labelled": false,
       "no_label": "the identifier IS what every surface shows: userIdent resolves a service user to service.name, and it cannot resolve to a label, which is optional and not unique"
+    },
+    {
+      "table": "management_relationship",
+      "shape": "id only",
+      "reason": "a component managing another on one record or port (#3633); a relationship has no name, so it is addressed by its uuid",
+      "labelled": false
     },
     {
       "table": "metric",
@@ -413,7 +425,7 @@
     {
       "table": "observation_relationship",
       "shape": "id only",
-      "reason": "a service observing a system on one record (#3632); a relationship has no name, so it is addressed by its uuid",
+      "reason": "a service observing a system or a component on one record (#3632); a relationship has no name, so it is addressed by its uuid",
       "labelled": false
     },
     {
@@ -513,6 +525,30 @@
       "shape": "keyspace",
       "reason": "serial-number, a signal name referenced from drivers and templates",
       "labelled": true
+    },
+    {
+      "table": "pushed_component_watch",
+      "shape": "id only",
+      "reason": "since when the server has waited to hear from a component that only pushes (#3633), keyed by the component's uuid; nothing addresses it by name",
+      "labelled": false
+    },
+    {
+      "table": "record_presence_pass",
+      "shape": "id only",
+      "reason": "when the record presence pass last ran (#3633): one row, keyed by a constant true; nothing addresses it by name",
+      "labelled": false
+    },
+    {
+      "table": "record_presence_state",
+      "shape": "id only",
+      "reason": "the listed-by-service the server last wrote for one owner and one service, and the instance it wrote it under (#3633), keyed by both; nothing addresses it by name",
+      "labelled": false
+    },
+    {
+      "table": "record_presence_watch",
+      "shape": "id only",
+      "reason": "since when a service that lists records has been unheard, and when it was last heard again (#3633), keyed by the component's uuid; nothing addresses it by name",
+      "labelled": false
     },
     {
       "table": "relationship_history",
@@ -774,15 +810,15 @@
       "no_label": "no operator surface of its own: only the ingest's conflict check reads a receipt, and nothing renders a receipt row for a label to appear on"
     },
     {
-      "table": "unbound_identity",
-      "shape": "id only",
-      "reason": "an identity a conduit reported that no binding places, one row per conduit, match key and value; read as the conduit's list, never addressed by name",
-      "labelled": false
-    },
-    {
       "table": "unclaimed_source",
       "shape": "id only",
       "reason": "a sender no endpoint claims, one row per listener host, transport and source address; read as a list, never addressed by name",
+      "labelled": false
+    },
+    {
+      "table": "unmatched_record",
+      "shape": "id only",
+      "reason": "a record a service reported that no relationship names, one row per service, key and value; read as the service's list, never addressed by name",
       "labelled": false
     },
     {

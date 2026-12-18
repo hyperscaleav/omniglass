@@ -17,6 +17,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/key"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/transport"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 	ogv1 "github.com/hyperscaleav/omniglass/proto/og/v1"
 	"github.com/nats-io/nats.go/jetstream"
@@ -419,16 +420,19 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 
 	views := make([]*ogv1.TelemetryBatch, 0, len(ev.GetGroups()))
 	var tasks []string
-	var tables []*storage.TableReadWrite // parallel to views
+	var tables []*storage.TableReadWrite  // parallel to views
+	var listed []*storage.RecordReadWrite // parallel to views
 	for _, g := range ev.GetGroups() {
 		v := groupView(ev, g)
 		table := tableReadOf(g, outpost)
-		if taskBound(v) == 0 && table == nil {
+		list := recordReadOf(g, outpost)
+		if taskBound(v) == 0 && table == nil && list == nil {
 			continue // nothing the group's task owns: no owner to resolve
 		}
 		views = append(views, v)
 		tasks = append(tasks, g.GetTaskId())
 		tables = append(tables, table)
+		listed = append(listed, list)
 	}
 	var owners map[string]storage.TaskOwner
 	var gone map[string]bool // tasks with no row at all, among those not resolved
@@ -451,12 +455,13 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 	}
 
 	// The tick's resolved groups, and every identity they name on each
-	// group's conduit, so the fan-out reads once for the whole tick (#1582).
+	// group's observing component, so the fan-out reads once for the whole tick (#1582).
 	type resolvedGroup struct {
 		view  *ogv1.TelemetryBatch
 		owner storage.TaskOwner
 		bind  ingestBinding
 		table *storage.TableReadWrite
+		list  *storage.RecordReadWrite
 	}
 	resolved := make([]resolvedGroup, 0, len(views))
 	wants := map[string][]storage.IdentityKey{}
@@ -480,9 +485,9 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 		bind := outpostBinding(outpost, owner)
 		if sampleCount(v) > 0 {
 			sampled = append(sampled, v)
-			identityWants(wants, v, bind.Conduit)
+			identityWants(wants, v, bind.ObservedBy)
 		}
-		resolved = append(resolved, resolvedGroup{view: v, owner: owner, bind: bind, table: tables[i]})
+		resolved = append(resolved, resolvedGroup{view: v, owner: owner, bind: bind, table: tables[i], list: listed[i]})
 	}
 	var reg collection.Catalog
 	var identities map[string]*storage.IdentityResolution
@@ -499,11 +504,11 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 	for _, r := range resolved {
 		v := r.view
 		group := storage.IngestGroup{TaskID: v.GetTaskId(), Writer: r.bind.Writer, LogLines: taskLogWrites(v, r.owner),
-			SeenEndpoint: r.owner.EndpointID, TableRead: r.table}
+			SeenEndpoint: r.owner.EndpointID, TableRead: r.table, RecordRead: r.list}
 		if sampleCount(v) > 0 {
 			rows := s.deriveSamples(v, r.bind, reg, identities, t)
 			group.Metrics, group.Properties, group.Events = rows.Metrics, rows.Properties, rows.Events
-			group.Fanned, group.Unbound = rows.Fanned, rows.Unbound
+			group.Fanned, group.Unmatched = rows.Fanned, rows.Unmatched
 		}
 		batch.Groups = append(batch.Groups, group)
 	}
@@ -584,6 +589,36 @@ func tableReadOf(g *ogv1.TaskGroup, outpost string) *storage.TableReadWrite {
 	return &storage.TableReadWrite{Instances: rows}
 }
 
+// recordReadOf is a group's complete read of a service's record list (#3633)
+// as the gateway records it, or nil when it carries none. A read naming more
+// records than any read may, or a key or value no record may have, is not the
+// outpost's word on the list: it is dropped with a warning, its samples still
+// landing, and each record stays as it was.
+func recordReadOf(g *ogv1.TaskGroup, outpost string) *storage.RecordReadWrite {
+	rr := g.GetRecordRead()
+	if rr == nil {
+		return nil
+	}
+	values := rr.GetValues()
+	if len(values) > maxTableRows {
+		slog.Warn(recordReadRefusedLog, "facility", "ingest", "outpost", outpost, "task", g.GetTaskId(), "records", len(values), "error", "more records than a read may hold")
+		return nil
+	}
+	for _, v := range values {
+		if err := driver.ValidIdentity(driver.Identity{Key: rr.GetKey(), Value: v}); err != nil {
+			slog.Warn(recordReadRefusedLog, "facility", "ingest", "outpost", outpost, "task", g.GetTaskId(), "error", "a record's value "+err.Error())
+			return nil
+		}
+	}
+	if rr.GetKey() == "" {
+		slog.Warn(recordReadRefusedLog, "facility", "ingest", "outpost", outpost, "task", g.GetTaskId(), "error", "no key")
+		return nil
+	}
+	return &storage.RecordReadWrite{Key: rr.GetKey(), Values: values}
+}
+
+const recordReadRefusedLog = "record read refused: it is not a read's, each record stays as it was"
+
 const tableReadRefusedLog = "table read refused: the rows it names are not a read's, the table's latest read stands"
 
 // groupView is one task group read as the single-task batch every derivation
@@ -603,19 +638,19 @@ func groupView(ev *ogv1.TelemetryBatch, g *ogv1.TaskGroup) *ogv1.TelemetryBatch 
 
 // outpostBinding is a resolved task group's binding on the outpost lane. The outpost's
 // writer is bound to the task's endpoint: the only instance an outpost-probe key
-// lands under (ADR-0161). The task's component is the conduit a fanned
+// lands under (ADR-0161). The task's component is the observing component a fanned
 // sample's identity resolves against, and only it (#1282): the outpost is
 // already confined to it.
 func outpostBinding(outpost string, owner storage.TaskOwner) ingestBinding {
 	w := storage.OutpostWriter(owner.ComponentID, owner.EndpointName)
 	w.Outpost = owner.OutpostID
 	return ingestBinding{
-		LogOutpost:      outpost,
-		SampleOwner:     &owner,
-		Arc:             componentArc(owner),
-		Writer:          w,
-		Conduit:         owner.ComponentID,
-		ConduitEndpoint: owner.EndpointName,
+		LogOutpost:         outpost,
+		SampleOwner:        &owner,
+		Arc:                componentArc(owner),
+		Writer:             w,
+		ObservedBy:         owner.ComponentID,
+		ObservedByEndpoint: owner.EndpointName,
 	}
 }
 
@@ -625,13 +660,9 @@ func outpostBinding(outpost string, owner storage.TaskOwner) ingestBinding {
 //
 // It returns false for a batch whose owner is missing or not addressable, which the
 // caller terminates rather than redelivers: a malformed owner will never resolve.
-// A push names a component or a system (ADR-0422); a location or an outpost owner is
-// refused, since no route pushes for one and nothing authorized that arc. A
-// system batch carries no log lines: log_line is component-only (#589, a log line
-// comes off a component), so a system batch with one is refused whole rather
-// than landing half of it; the route refuses the same batch with a 422 before it
-// is ever published. Refusing here with a named error beats writing a row to the
-// wrong home.
+// Only a component can own a push (#3633): a value about a system comes from a
+// service, which is a component, as a record its relationship lands. Any other
+// owner is refused, as the route refuses it with a 422 before it gets here.
 //
 // o.GetRef() is copied through as-is, dual-accept per ADR-0062 (the push
 // route's own input is documented "by name or id"): the route that publishes
@@ -648,33 +679,21 @@ func apiBinding(ev *ogv1.TelemetryBatch) (ingestBinding, bool) {
 	switch o.GetKind() {
 	case "component":
 		owner := storage.TaskOwner{ComponentID: o.GetRef()}
-		// The component the route authorized is the conduit an identified
+		// The component the route authorized is the observing component an identified
 		// sample resolves against (#1282): the webhook token's one endpoint's
-		// component, its endpoint the batch's source. The push route never
-		// sets an identity.
+		// component, its endpoint the batch's source, or the service a push's
+		// token names, whose records (#3633) land only through that
+		// service's own relationships.
 		return ingestBinding{
-			LogComponent:    o.GetRef(),
-			SampleOwner:     &owner,
-			Arc:             componentArc(owner),
-			Writer:          storage.PushWriter(),
-			Conduit:         o.GetRef(),
-			ConduitEndpoint: ev.GetSource(),
-		}, true
-	case "system":
-		if len(ev.GetLogs()) > 0 {
-			slog.Warn("push batch refused: a system owns no log lines (log_line is component-owned), batch dropped",
-				"ref", o.GetRef(), "logs", len(ev.GetLogs()))
-			return ingestBinding{}, false
-		}
-		// No component and no endpoint: a system's samples are owner-level,
-		// and nothing about this batch is a task's.
-		return ingestBinding{
-			SampleOwner: &storage.TaskOwner{},
-			Arc:         sampleArc{Kind: "system", ID: o.GetRef()},
-			Writer:      storage.PushWriter(),
+			LogComponent:       o.GetRef(),
+			SampleOwner:        &owner,
+			Arc:                componentArc(owner),
+			Writer:             storage.PushWriter(),
+			ObservedBy:         o.GetRef(),
+			ObservedByEndpoint: ev.GetSource(),
 		}, true
 	}
-	slog.Warn("push batch refused: a push names a component or a system, batch dropped",
+	slog.Warn("push batch refused: only a component can own a push, batch dropped",
 		"kind", o.GetKind(), "ref", o.GetRef())
 	return ingestBinding{}, false
 }
@@ -698,7 +717,7 @@ func componentArc(owner storage.TaskOwner) sampleArc {
 // reason this is explicit rather than a single owner. On the outpost lane, log
 // lines are the outpost's self-logs (outpost_log) while samples are owned by the
 // task's component. On the push lane, both land under the component the API
-// authorized, or the samples alone under the system it authorized. At most one
+// authorized. At most one
 // of LogOutpost / LogComponent is set per lane; a nil SampleOwner means the
 // batch's samples must not be written (no samples, or an orphan task). Arc is
 // the owner arc the samples land on, set with SampleOwner; SampleOwner itself
@@ -711,11 +730,11 @@ type ingestBinding struct {
 	SampleOwner  *storage.TaskOwner
 	Arc          sampleArc
 	Writer       storage.KeyWriter
-	// Conduit is the component an identified sample's identity resolves
-	// against (its id) and ConduitEndpoint the endpoint it arrived through
-	// (#1282); empty where no identity may fan out (a system push).
-	Conduit         string
-	ConduitEndpoint string
+	// ObservedBy is the component an identified sample's identity resolves
+	// against (its id) and ObservedByEndpoint the endpoint it arrived through
+	// (#1282); empty where no identity may fan out.
+	ObservedBy         string
+	ObservedByEndpoint string
 }
 
 // sampleCount is how many catalog-resolved observations a batch carries across
@@ -784,23 +803,29 @@ func (s *Server) land(ctx context.Context, id string, ev *ogv1.TelemetryBatch, b
 		}
 		batch.CommandTargeted = targeted
 		wants := map[string][]storage.IdentityKey{}
-		identityWants(wants, ev, bind.Conduit)
+		identityWants(wants, ev, bind.ObservedBy)
 		identities, err := s.resolveIdentities(ctx, wants)
 		if err != nil {
 			return err
 		}
 		rows := s.deriveSamples(ev, bind, reg, identities, &batch.Tally)
 		batch.Metrics, batch.Properties, batch.Events = rows.Metrics, rows.Properties, rows.Events
-		batch.Fanned, batch.Unbound = rows.Fanned, rows.Unbound
+		batch.Fanned, batch.Unmatched = rows.Fanned, rows.Unmatched
 	}
 	// The endpoint delivered this batch, whatever the sinks kept of it: an
 	// instanced series, an unchanged property the guard skipped, a sample a
 	// outpost's clock dated ahead, or a copy of a batch that already landed. Its
 	// freshness is the server's receipt (#933), stamped by the batch's own
-	// transaction (#1928). The push lane has no endpoint, so nothing is
-	// stamped there.
+	// transaction (#1928). A push names no endpoint, so it stamps its
+	// component heard instead (#3633), unless its source names a transport,
+	// which is an endpoint of the component with a stamp of its own.
 	if bind.SampleOwner != nil && taskBound(ev) > 0 {
 		batch.SeenEndpoint = bind.SampleOwner.EndpointID
+	}
+	if bind.LogComponent != "" {
+		if _, isEndpoint := transport.ByName(ev.GetSource()); !isEndpoint {
+			batch.PushedBy = bind.LogComponent
+		}
 	}
 	res, err := s.store.LandBatch(ctx, batch)
 	if err != nil {
@@ -820,7 +845,7 @@ type sampleRows struct {
 	Properties []storage.PropertySampleWrite
 	Events     []storage.EventWrite
 	Fanned     *storage.FannedRows
-	Unbound    []storage.UnboundIdentityWrite
+	Unmatched  []storage.UnmatchedRecordWrite
 }
 
 // deriveSamples derives one batch's samples under bind. Each lane derives
@@ -832,9 +857,9 @@ type sampleRows struct {
 // guard held in the insert itself (LandBatch), so a restart that re-emits an
 // unchanged verdict adds no row, under any dispatch (#455).
 //
-// An identified sample is the conduit's report about another owner (#1282):
+// An identified sample is the observing component's report about another owner (#1282):
 // it is split off here and lands only through the fan-out, never on the
-// conduit, placed by identities, the batch's (or its tick's) one read.
+// observing component, placed by identities, the batch's (or its tick's) one read.
 // Every sample that derives no row is counted in t under its outcome
 // (#1641); nil counts nothing.
 func (s *Server) deriveSamples(ev *ogv1.TelemetryBatch, bind ingestBinding, reg collection.Catalog, identities map[string]*storage.IdentityResolution, t *delivery.Tally) sampleRows {
@@ -845,82 +870,82 @@ func (s *Server) deriveSamples(ev *ogv1.TelemetryBatch, bind ingestBinding, reg 
 		Events:     deriveEvents(own, bind.Arc, *bind.SampleOwner, reg, bind.Writer, t),
 	}
 	if fanned != nil {
-		rows.Fanned, rows.Unbound = s.fanOut(fanned, bind, reg, identities[bind.Conduit], t)
+		rows.Fanned, rows.Unmatched = s.fanOut(fanned, bind, reg, identities[bind.ObservedBy], t)
 	}
 	return rows
 }
 
 // identityWants adds what one batch's identified samples name to wants,
-// under the conduit they resolve on, once each: a tick gathers every group's
-// so its fan-out reads once (#1582). A batch with no conduit, or no
+// under the observing component they resolve on, once each: a tick gathers every group's
+// so its fan-out reads once (#1582). A batch with no observing component, or no
 // identified sample, adds nothing.
-func identityWants(wants map[string][]storage.IdentityKey, ev *ogv1.TelemetryBatch, conduit string) {
-	if conduit == "" {
+func identityWants(wants map[string][]storage.IdentityKey, ev *ogv1.TelemetryBatch, observedBy string) {
+	if observedBy == "" {
 		return
 	}
 	_, fanned := splitIdentified(ev)
 	if fanned == nil {
 		return
 	}
-	have := make(map[storage.IdentityKey]bool, len(wants[conduit]))
-	for _, k := range wants[conduit] {
+	have := make(map[storage.IdentityKey]bool, len(wants[observedBy]))
+	for _, k := range wants[observedBy] {
 		have[k] = true
 	}
 	for _, k := range identityKeys(fanned) {
 		if !have[k] {
 			have[k] = true
-			wants[conduit] = append(wants[conduit], k)
+			wants[observedBy] = append(wants[observedBy], k)
 		}
 	}
 }
 
-// resolveIdentities is the fan-out's one read: every identity wanted,
-// resolved against its own conduit's bindings (#1282). Nothing wanted reads
-// nothing. A returned error is the read's, transient.
+// resolveIdentities is the fan-out's one read: every record wanted, resolved
+// against its own service's live observation relationships (#1282, #3633).
+// Nothing wanted reads nothing. A returned error is the read's, transient.
 func (s *Server) resolveIdentities(ctx context.Context, wants map[string][]storage.IdentityKey) (map[string]*storage.IdentityResolution, error) {
 	if len(wants) == 0 {
 		return nil, nil
 	}
-	return s.store.ResolveIdentityBindings(ctx, wants)
+	return s.store.ResolveRecordOwners(ctx, wants)
 }
 
-// fanOut derives a batch's identified samples from res, their conduit's
-// resolution: the rows that land on their bound owners (nil when none), and
-// what the conduit heard that no binding places, for its inbox. A batch with
-// no conduit to resolve against (a system push, which never carries an
-// identity) lands none of them, nor does one whose conduit resolved nothing:
-// those count unidentified in t, an unbound one unbound (#1641).
-func (s *Server) fanOut(fanned *ogv1.TelemetryBatch, bind ingestBinding, reg collection.Catalog, res *storage.IdentityResolution, t *delivery.Tally) (*storage.FannedRows, []storage.UnboundIdentityWrite) {
+// fanOut derives a batch's samples about other owners from res, what their
+// service's records are about: the rows that land (nil when none), and the
+// unmatched records, which no relationship names. A batch with no service to
+// resolve against lands none of them, nor does one whose service resolved
+// nothing: those count unidentified in t, one with no relationship unmatched
+// (#1641).
+func (s *Server) fanOut(fanned *ogv1.TelemetryBatch, bind ingestBinding, reg collection.Catalog, res *storage.IdentityResolution, t *delivery.Tally) (*storage.FannedRows, []storage.UnmatchedRecordWrite) {
 	n := sampleCount(fanned)
-	if bind.Conduit == "" {
-		slog.Warn("identified samples on a batch with no conduit, dropped", "facility", "ingest", "samples", n)
+	if bind.ObservedBy == "" {
+		slog.Warn("identified samples on a batch with no observing component, dropped", "facility", "ingest", "samples", n)
 		tallySamples(t, fanned, delivery.Unidentified)
 		return nil, nil
 	}
 	if res == nil {
-		// The conduit is no component any longer, or nothing the batch named
+		// The observing component is no component any longer, or nothing the batch named
 		// is a valid identity: nothing to land and nothing to keep.
-		slog.Warn("identified samples dropped: no conduit to resolve them on, or no valid identity",
-			"facility", "ingest", "conduit", bind.Conduit, "samples", n)
+		slog.Warn("identified samples dropped: no observing component to resolve them on, or no valid identity",
+			"facility", "ingest", "observed_by", bind.ObservedBy, "samples", n)
 		tallySamples(t, fanned, delivery.Unidentified)
 		return nil, nil
 	}
-	plan := planFanOut(fanned, bind.Conduit, res.ConduitName, bind.ConduitEndpoint, res.Owners, reg, time.Now().UTC(), t)
+	plan := planFanOut(fanned, bind.ObservedBy, res.ObservedByName, bind.ObservedByEndpoint, res.Owners, reg, time.Now().UTC(), t)
 	var rows *storage.FannedRows
 	if len(plan.rows.Metrics)+len(plan.rows.Properties)+len(plan.rows.Events) > 0 {
 		rows = &plan.rows
 	}
-	if len(plan.unbound) > 0 {
+	if len(plan.unmatched) > 0 {
 		heard := 0
-		for _, u := range plan.unbound {
+		for _, u := range plan.unmatched {
 			heard += int(u.Count)
 		}
-		s.unboundWarn.note(bind.Conduit, res.ConduitName, heard, len(plan.unbound), time.Now())
+		s.unmatchedWarn.note(bind.ObservedBy, res.ObservedByName, heard, len(plan.unmatched), time.Now())
 	}
 	if plan.invalid > 0 {
-		slog.Warn("samples naming no valid identity dropped", "facility", "ingest", "conduit", res.ConduitName, "samples", plan.invalid)
+		slog.Warn("samples naming no valid identity dropped", "facility", "ingest", "observed_by", res.ObservedByName, "samples", plan.invalid)
 	}
-	return rows, plan.unbound
+	return rows, plan.unmatched
 }
 
 // tallySamples counts every sample of ev, by its lane's kind, under o.

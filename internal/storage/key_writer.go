@@ -57,8 +57,8 @@ func (e *KeyWriterError) Error() string {
 			"(the row's component %q; the outpost's platform component %q)", e.Key, e.Owner, e.Component)
 	}
 	if e.fanned {
-		return fmt.Sprintf("%s: a conduit's fanned value lands only on an owner one of its identity bindings names "+
-			"(the row's owner %q; the conduit %q)", e.Key, e.Owner, e.Component)
+		return fmt.Sprintf("%s: a value a service reports lands only on a system or component it has a live observation relationship to "+
+			"(the row's owner %q; the service %q)", e.Key, e.Owner, e.Component)
 	}
 	msg := writerclass.Refusal(e.Class, e.Key, e.Writer, e.Rule)
 	if e.Class == writerclass.OutpostProbe && e.Writer == writerclass.Outpost {
@@ -93,21 +93,21 @@ type KeyWriter struct {
 	bound string
 	// calc is a calc rule's lineage; set only by the calc tick.
 	calc *sampleLineage
-	// fanOwners is the owners a fan-out writer's conduit has bound, each as
-	// kind and id, once admitWrites has read them; a row on any other owner
-	// is refused. Fan-out writers only.
+	// fanOwners is the systems and components a fan-out writer's service
+	// observes, each as kind and id, once they are read; a row on any other
+	// owner is refused. Fan-out writers only.
 	fanOwners map[string]bool
 	// self holds the writer to an outpost's self-report (#1625): Component is the
 	// outpost's platform component, and only an outpost-self key on it is admitted.
 	self bool
 }
 
-// FanoutWriter is a conduit's value fanned out to the owner its identity
-// binding names (#1282, ADR-1282): observed, admitted only for a collected
-// key, and held to an owner one of conduit's bindings names. conduit is the
-// conduit component's id.
-func FanoutWriter(conduit string) KeyWriter {
-	return KeyWriter{Kind: writerclass.Fanout, Component: conduit}
+// FanoutWriter writes a value a service reported about a system or another
+// component (#1282, ADR-1282): observed, admitted only for a collected key,
+// and only on what the service has a live observation relationship to.
+// observedBy is the service's id.
+func FanoutWriter(observedBy string) KeyWriter {
+	return KeyWriter{Kind: writerclass.Fanout, Component: observedBy}
 }
 
 // OutpostWriter is the outpost lane's writer: an outpost's own collection, for the
@@ -151,23 +151,29 @@ func (w KeyWriter) collector() any {
 	return w.Outpost
 }
 
-// sourceConduit is the conduit a fan-out writer's rows record by id
-// (source_conduit_id, #1282), nil for any other writer.
-func (w KeyWriter) sourceConduit() any {
+// observedBy is the observing component a fan-out writer's rows record by id
+// (observed_by_id, #1282), nil for any other writer.
+func (w KeyWriter) observedBy() any {
 	if w.Kind != writerclass.Fanout || !isUUID(w.Component) {
 		return nil
 	}
 	return w.Component
 }
 
+// observedByID is observedBy as an id, "" for a writer that records none.
+func observedByID(w KeyWriter) string {
+	id, _ := w.observedBy().(string)
+	return id
+}
+
 // sourceRendered is a sample row's source as a read shows it: a fanned row
-// names its conduit by its current name (the component its
-// source_conduit_id holds) and its endpoint, so a renamed conduit still reads
+// names its observing component by its current name (the component its
+// observed_by_id holds) and its endpoint, so a renamed observing component still reads
 // as itself; a deleted one keeps the name it was written under; any other
 // row reads its source as stored. alias is the sample table's alias.
 func sourceRendered(alias string) string {
-	return `case when ` + alias + `.source_conduit_id is null then ` + alias + `.source
-		else coalesce((select c.name from component c where c.id = ` + alias + `.source_conduit_id)
+	return `case when ` + alias + `.observed_by_id is null then ` + alias + `.source
+		else coalesce((select c.name from component c where c.id = ` + alias + `.observed_by_id)
 			|| substr(` + alias + `.source, strpos(` + alias + `.source, '/')), ` + alias + `.source) end`
 }
 
@@ -319,7 +325,7 @@ func admitWrites(ctx context.Context, q querier, lane writeLane, w KeyWriter, ro
 		w.bound = bound
 	}
 	if w.Kind == writerclass.Fanout && w.fanOwners == nil {
-		owners, err := fanBinding(ctx, q, w.Component, rows)
+		owners, err := observedOwners(ctx, q, w.Component, rows)
 		if err != nil {
 			return err
 		}
@@ -374,14 +380,14 @@ func outpostBinding(ctx context.Context, q querier, w KeyWriter) (string, error)
 // fanEvalKey is one owner of a fan-out writer's set: its kind and id.
 func fanEvalKey(kind, id string) string { return kind + "\x00" + id }
 
-// fanBinding reads, in one statement, which of the rows' owners the conduit
-// routes to, through an identity binding or a live observation relationship
-// (identityRoutesSQL): the fan-out writer's fence, re-read in the write's own
-// transaction whatever the ingest resolved before it, so a binding deleted
-// in between refuses the row. A conduit that is no uuid binds nothing.
-func fanBinding(ctx context.Context, q querier, conduit string, rows []keyedWrite) (map[string]bool, error) {
+// observedOwners reads, in one statement, which of the rows' owners the
+// service observes now: the fan-out writer's fence for rows written outside a
+// batch, read in the write's own transaction, so a relationship ended since
+// refuses the row. A service that is no uuid observes nothing. A batch's
+// fence is fanGroups.
+func observedOwners(ctx context.Context, q querier, observedBy string, rows []keyedWrite) (map[string]bool, error) {
 	owners := map[string]bool{}
-	if !isUUID(conduit) {
+	if !isUUID(observedBy) {
 		return owners, nil
 	}
 	var ids []string
@@ -393,16 +399,18 @@ func fanBinding(ctx context.Context, q querier, conduit string, rows []keyedWrit
 	if len(ids) == 0 {
 		return owners, nil
 	}
-	got, err := q.Query(ctx, `select owner_kind, coalesce(component_id, system_id)::text from `+identityRoutesSQL+` b
-		where conduit_id = $1::uuid and coalesce(component_id, system_id) = any($2::uuid[])`, conduit, ids)
+	got, err := q.Query(ctx, `select case when downstream_system_id is not null then 'system' else 'component' end,
+			coalesce(downstream_component_id, downstream_system_id)::text
+		from observation_relationship where ended_at is null and upstream_component_id = $1::uuid
+			and (downstream_component_id = any($2::uuid[]) or downstream_system_id = any($2::uuid[]))`, observedBy, ids)
 	if err != nil {
-		return nil, fmt.Errorf("storage: read the conduit's bindings: %w", err)
+		return nil, fmt.Errorf("storage: read what the service observes: %w", err)
 	}
 	defer got.Close()
 	for got.Next() {
 		var kind, id string
 		if err := got.Scan(&kind, &id); err != nil {
-			return nil, fmt.Errorf("storage: read the conduit's bindings: %w", err)
+			return nil, fmt.Errorf("storage: read what the service observes: %w", err)
 		}
 		owners[fanEvalKey(kind, id)] = true
 	}
@@ -530,11 +538,11 @@ func contractKeyRef(ctx context.Context, q querier, table, ref string) error {
 }
 
 // writeIdentity is what a writer stamps on every row it lands beyond the
-// row's own fields: its collecting outpost, its conduit, its provenance and
+// row's own fields: its collecting outpost, its observing component, its provenance and
 // lineage. Writers of one identity land their rows in one statement (#1582).
 func (w KeyWriter) writeIdentity() string {
 	provenance, rule, version, ruleID := w.provenanceArgs()
-	return fmt.Sprint(w.collector(), "\x00", w.sourceConduit(), "\x00", provenance, "\x00", rule, "\x00", version, "\x00", ruleID)
+	return fmt.Sprint(w.collector(), "\x00", w.observedBy(), "\x00", provenance, "\x00", rule, "\x00", version, "\x00", ruleID)
 }
 
 // sharedWriter is the writer a multi-set write stamps its rows with: the

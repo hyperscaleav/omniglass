@@ -29,7 +29,7 @@ import (
 // the simulated block (127.60.0.0/16, which only the seed allocates). A
 // database with no lab mark hands out nothing; a real device's webhook, or
 // one on another loopback address, never; and the outpost's own worklist
-// carries neither the token nor the key. A platform account's bound room ids
+// carries neither the token nor the key. The ids of the rooms a platform account observes
 // (#1747) ride its subscription, so the simulator can add each room.
 func TestSimlistCarriesAWebhookSubscriptionToTheSimulatorAlone(t *testing.T) {
 	if testing.Short() {
@@ -78,14 +78,14 @@ func TestSimlistCarriesAWebhookSubscriptionToTheSimulatorAlone(t *testing.T) {
 		}
 	}
 	// The simulated service is a platform account speaking for two rooms
-	// (#1747): the room ids bound on it ride its subscription, in order, so
+	// (#1747): the room ids it observes them by ride its subscription, in order, so
 	// the simulator adds each to the account.
-	sc := storage.IdentityBindingScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
 	for room, sys := range map[string]string{"room-2": "sys-b", "room-1": "sys-a"} {
 		if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: sys}, all, all, all); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := gw.PutIdentityBinding(ctx, "", "ucc-sim", "ucc-room-id", room, storage.IdentityBindingOwner{Kind: "system", Name: sys}, sc); err != nil {
+		if _, err := gw.CreateRelationship(ctx, "", storage.RelationshipSpec{Type: "observation", Upstream: "ucc-sim",
+			DownstreamKind: "system", Downstream: sys, Key: "ucc-room-id", Value: room, By: "seed"}, storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}); err != nil {
 			t.Fatal(err)
 		}
 	}

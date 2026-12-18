@@ -18,10 +18,10 @@ import (
 )
 
 // The lab's simulated pusher (#1370) holds telemetry:push and nothing else,
-// scoped to ONE system: it pushes there, and every other owner (another
-// system, a component) is the non-disclosing 404. It reads its one owner off
-// its own grant, which is how the simulator learns where to push.
-func TestTheSimulatedPusherPushesOnlyToItsOneSystem(t *testing.T) {
+// scoped to ONE component, the service it runs as (#3633): it pushes as that
+// service, another component is the non-disclosing 404, and a system is
+// refused whoever asks.
+func TestTheSimulatedPusherPushesOnlyAsItsOneService(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("integration test needs Postgres + nats-server")
@@ -36,30 +36,30 @@ func TestTheSimulatedPusherPushesOnlyToItsOneSystem(t *testing.T) {
 		t.Fatal(err)
 	}
 	all := scope.Set{All: true}
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "north-1"}, all, all, all); err != nil {
+		t.Fatal(err)
+	}
 	var target string
-	for _, n := range []string{"booked-room", "other-room"} {
-		s, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: n}, all, all, all)
+	for _, n := range []string{"booking-1", "panel-1"} {
+		c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: n}, all, all, all, all, all)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if n == "booked-room" {
-			target = s.ID
+		if n == "booking-1" {
+			target = c.ID
 		}
 	}
-	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-1"}, all, all, all, all, all); err != nil {
+	if err := devseed.GrantPusher(ctx, gw, "", "sim-bookings", target); err != nil {
 		t.Fatal(err)
 	}
-	if err := devseed.GrantPusher(ctx, gw, "", "sim-booking-service", target); err != nil {
-		t.Fatal(err)
-	}
-	if err := devseed.GrantPusher(ctx, gw, "", "sim-booking-service", target); err != nil {
+	if err := devseed.GrantPusher(ctx, gw, "", "sim-bookings", target); err != nil {
 		t.Fatalf("granting it again: %v", err)
 	}
 	tok, hash, prefix, err := auth.NewBearerToken()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := gw.SetMachineToken(ctx, "", "sim-booking-service", hash, prefix); err != nil || !ok {
+	if ok, err := gw.SetMachineToken(ctx, "", "sim-bookings", hash, prefix); err != nil || !ok {
 		t.Fatalf("set the pusher's token: %v, %v", ok, err)
 	}
 	busSrv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, gw)
@@ -81,8 +81,8 @@ func TestTheSimulatedPusherPushesOnlyToItsOneSystem(t *testing.T) {
 	if err := json.Unmarshal(c.do(tok, http.MethodGet, "/auth/me", nil, http.StatusOK), &me); err != nil {
 		t.Fatal(err)
 	}
-	if len(me.Grants) != 1 || me.Grants[0].ScopeKind != "system" || me.Grants[0].ScopeID != target {
-		t.Fatalf("the pusher's grants = %+v, want one, on the booked room", me.Grants)
+	if len(me.Grants) != 1 || me.Grants[0].ScopeKind != "component" || me.Grants[0].ScopeID != target {
+		t.Fatalf("the pusher's grants = %+v, want one, on the booking service", me.Grants)
 	}
 	for _, p := range me.Permissions {
 		if p != "telemetry:push" && p != "telemetry:read" {
@@ -97,11 +97,11 @@ func TestTheSimulatedPusherPushesOnlyToItsOneSystem(t *testing.T) {
 			"metrics": []map[string]any{{"name": "booking-count", "value": 3}},
 		}, want)
 	}
-	push("system", target, http.StatusAccepted)
-	push("system", "booked-room", http.StatusAccepted)
-	push("system", "other-room", http.StatusNotFound)
+	push("component", target, http.StatusAccepted)
+	push("component", "booking-1", http.StatusAccepted)
 	push("component", "panel-1", http.StatusNotFound)
-	// It reads nothing: no system:read, so even its own system's page is
-	// refused by the permission gate.
-	c.do(tok, http.MethodGet, "/systems/booked-room", nil, http.StatusForbidden)
+	push("system", "north-1", http.StatusUnprocessableEntity)
+	// It reads nothing: no component:read, so even its own page is refused by
+	// the permission gate.
+	c.do(tok, http.MethodGet, "/components/booking-1", nil, http.StatusForbidden)
 }

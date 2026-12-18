@@ -71,6 +71,9 @@ refs: [1641, 1623, 453, 1595, 1639, 1640, 1625, 1628, 1691, 1692, 1696, 1698, 16
     hand against a private image, not through `make test-lab`, which rebuilds the shared dev image.
   - The receipt grew from about 290 to about 675 bytes a batch, past the scaling target at 1,000
     systems; #1699 narrows it or revises the target.
+- **Amended (#3633):** the outcome `unbound` is now `unmatched`, a record no observation relationship
+  names, counted in the service's unmatched records. It still counts as out, not loss
+  ([ADR-1659](/developer/architecture/decisions/adr-1659/)).
 - **Not chosen:**
   - **Counting refusals as out.** A fleet refusing a third of its samples would read 0.
   - **New accounting rows.** They perturb the footprint they measure (#1639); columns on the receipt

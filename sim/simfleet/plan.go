@@ -37,6 +37,9 @@ const (
 	// RecordingKeySecret is the simulated recording service's api key
 	// (#1363), sent in the header its API demands.
 	RecordingKeySecret = "sim-recording-key"
+	// SupportKeySecret is the simulated support desk's api key (#3633), sent
+	// in the header its API demands.
+	SupportKeySecret = "sim-support-key"
 	// BorealLoginSecret is the simulated Boreal display's web admin login
 	// (admin / boreal), the digest its control face demands (#2649).
 	BorealLoginSecret = "sim-boreal-login"
@@ -76,6 +79,7 @@ var AttachSecret = map[string]string{
 	"scheduling-service-api": SchedTokenSecret,
 	"boreal-cast-api":        CastKeySecret,
 	"recording-service-api":  RecordingKeySecret,
+	"support-desk-api":       SupportKeySecret,
 	"lyra-arc-snmp":          CommunitySecret,
 	"lyra-hx-snmp":           CommunitySecret,
 	"ferrite-pdu-snmp":       CommunitySecret,
@@ -170,7 +174,8 @@ type Catalog struct {
 }
 
 // Plan decides the address and endpoints of each component, taken in id
-// order; a component whose product no profile simulates is skipped. An
+// order; a component whose product no profile simulates, or whose profile
+// answers on nothing (it only pushes), is skipped. An
 // address in used (one an existing endpoint already targets) is never handed
 // out: each component takes the lowest free one, so a deletion or a
 // component gaining a product later cannot put two components on one address.
@@ -189,8 +194,8 @@ func Plan(comps []Component, used map[string]bool, cat Catalog) ([]PlannedCompon
 	var out []PlannedComponent
 	for _, c := range sorted {
 		prof, ok := cat.ProfileFor(c.Product)
-		if !ok {
-			continue
+		if !ok || len(prof.Surfaces()) == 0 {
+			continue // a service that only pushes answers on no address
 		}
 		for next < AddressCap && taken[Address(next)] {
 			next++
@@ -253,6 +258,11 @@ var Attach = map[string]func(addr string, shift func(int) int) map[string]string
 	// first use, its key in the header the service demands.
 	"recording-service-api": func(addr string, shift func(int) int) map[string]string {
 		return map[string]string{"host": addr, "port": strconv.Itoa(shift(443)), "key": RecordingKeySecret}
+	},
+	// The support desk's https API on 443 (#3633), its key pinned on first
+	// use: the health check that shows a quiet desk is still up.
+	"support-desk-api": func(addr string, shift func(int) int) map[string]string {
+		return map[string]string{"host": addr, "port": strconv.Itoa(shift(443)), "key": SupportKeySecret}
 	},
 	// The scheduling service's https API on 443 (#2765), its key pinned on
 	// first use, its token in the header the service demands.

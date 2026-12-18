@@ -100,7 +100,7 @@ type KeyInstance struct {
 	EndsAt         *time.Time
 	// ValueOrigin is where the shown value came from (#2864): the observer's
 	// driver and, for a table's row, the very poll that read the table, with
-	// the conduit when fanned.
+	// the observing component when fanned.
 	ValueOrigin valueorigin.Origin
 }
 
@@ -139,7 +139,7 @@ func instancePerspectivesSQL(lane, metricLane string) string {
 	}
 	return walk + `
 		select ` + value + `, x.ts, x.instance, ` + sourceRendered("x") + `,
-		       ` + liveInstanceSQL("x.instance", "x.source", "x.source_conduit_id", "$1", "$2::uuid", "$4", "$3", "$5") + `,
+		       ` + liveInstanceSQL("x.instance", "x.source", "x.observed_by_id", "$1", "$2::uuid", "$4", "$3", "$5") + `,
 		       exists (select 1 from endpoint e where e.component = $2::uuid and e.name = x.instance),
 		       coalesce(t.presence, ''), coalesce(t.endpoint_name, ''), coalesce(t.function_name, ''), t.last_observed_at, t.missing_since
 		from ` + from + ` x
@@ -149,7 +149,7 @@ func instancePerspectivesSQL(lane, metricLane string) string {
 			join driver d on d.id = e.driver_id
 			join table_instance ti on ti.endpoint_id = e.id
 			join table_read tr on tr.endpoint_id = ti.endpoint_id and tr.function_name = ti.function_name
-			where x.source_conduit_id is null and x.instance <> ''
+			where x.observed_by_id is null and x.instance <> ''
 			  and e.component = $2::uuid and e.name = x.source and ti.instance = x.instance
 			  -- A row of a table whose poll emits this key, never another
 			  -- table's row that shares its name (driverEmitsSQL's test).

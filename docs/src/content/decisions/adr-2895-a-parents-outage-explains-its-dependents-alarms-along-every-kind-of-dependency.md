@@ -118,3 +118,4 @@ refs: [2895, 3099, 3100, 3101, 3102, 3108, 2607, 1648, 1652, 2875, 1318, 2927]
   that cause is defined, and not one that opened more than five minutes before it
   ([ADR-3737](/developer/architecture/decisions/adr-3737/)). An alarm raised by hand now always stands
   alone, so point 6's "a hand-raised one is due at the root's clear" no longer applies.
+- **Amended (2026-12-18, #3633):** point 5 no longer holds as written. A root whose component the reader may not read is named by that component's name and label alone, with no id, message or times, and the console shows it as plain text ([ADR-3633](/developer/architecture/decisions/adr-3633/)).

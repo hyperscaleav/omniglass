@@ -20,8 +20,8 @@ import (
 // pushing endpoint-less self, and two systems (room-a, room-b).
 type relFixture struct {
 	writerFixture
-	conduit string
-	rooms   map[string]string
+	observedBy string
+	rooms      map[string]string
 }
 
 func newRelFixture(t *testing.T) relFixture {
@@ -32,7 +32,7 @@ func newRelFixture(t *testing.T) relFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rf := relFixture{writerFixture: f, conduit: c.ID, rooms: map[string]string{}}
+	rf := relFixture{writerFixture: f, observedBy: c.ID, rooms: map[string]string{}}
 	for _, name := range []string{"room-a", "room-b"} {
 		s, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: name}, all, all, all)
 		if err != nil {
@@ -178,24 +178,24 @@ func TestARecordLandsOnItsSystemThroughAnObservationRelationship(t *testing.T) {
 		t.Skip("integration test needs Postgres")
 	}
 	r := newSystemFoldRig(t)
-	conduit := r.ids["m4"]
+	observedBy := r.ids["m4"]
 	write := func(ts ...time.Time) error {
 		var ws []storage.MetricSampleWrite
 		for i, at := range ts {
 			ws = append(ws, storage.MetricSampleWrite{OwnerKind: "system", OwnerID: r.ids["sys-1"], Key: "participant-count",
 				Value: float64(2 * (i + 1)), Source: "m4/http", TS: at})
 		}
-		return r.gw.InsertMetricSamples(r.ctx, storage.FanoutWriter(conduit), ws)
+		return r.gw.InsertMetricSamples(r.ctx, storage.FanoutWriter(observedBy), ws)
 	}
 	now := time.Now()
 	if err := write(now.Add(-3 * time.Hour)); err == nil {
 		t.Fatal("a record with no route landed on the system")
 	}
-	if _, err := r.conn.Exec(r.ctx, `insert into unbound_identity (conduit_id, property_type_id, value, heard_count, first_heard_at, last_heard_at)
-		values ($1, (select id from property_type where name = 'ucc-room-id'), 'R-415A', 3, now(), now())`, conduit); err != nil {
+	if _, err := r.conn.Exec(r.ctx, `insert into unmatched_record (observed_by_id, key_id, value, heard_count, first_heard_at, last_heard_at)
+		values ($1, (select id from property_type where name = 'ucc-room-id'), 'R-415A', 3, now(), now())`, observedBy); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.conn.Exec(r.ctx, `update component set label = 'Meeting Platform' where id = $1`, conduit); err != nil {
+	if _, err := r.conn.Exec(r.ctx, `update component set label = 'Meeting Platform' where id = $1`, observedBy); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.conn.Exec(r.ctx, `update system set label = 'Boardroom' where id = $1`, r.ids["sys-1"]); err != nil {
@@ -210,14 +210,14 @@ func TestARecordLandsOnItsSystemThroughAnObservationRelationship(t *testing.T) {
 		rel.UpstreamLabel != "Meeting Platform" || rel.DownstreamLabel != "Boardroom" {
 		t.Fatalf("relationship = %+v", rel)
 	}
-	if n := count(t, r.conn, `select count(*) from unbound_identity where value = 'R-415A'`); n != 0 {
-		t.Fatal("the new relationship left its record in the unbound inbox")
+	if n := count(t, r.conn, `select count(*) from unmatched_record where value = 'R-415A'`); n != 0 {
+		t.Fatal("the new relationship left its record unmatched")
 	}
-	res, err := r.gw.ResolveIdentityBindings(r.ctx, map[string][]storage.IdentityKey{conduit: {{Key: "ucc-room-id", Value: "R-415A"}}})
+	res, err := r.gw.ResolveRecordOwners(r.ctx, map[string][]storage.IdentityKey{observedBy: {{Key: "ucc-room-id", Value: "R-415A"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o := res[conduit].Owners[storage.IdentityKey{Key: "ucc-room-id", Value: "R-415A"}]; o.Kind != "system" || o.ID != r.ids["sys-1"] || o.RelationshipID != rel.ID {
+	if o := res[observedBy].Owners[storage.IdentityKey{Key: "ucc-room-id", Value: "R-415A"}]; o.Kind != "system" || o.ID != r.ids["sys-1"] || o.RelationshipID != rel.ID {
 		t.Fatalf("resolved owner = %+v, want sys-1 through %s", o, rel.ID)
 	}
 	l, err := r.gw.ListSystemRelationships(r.ctx, "sys-1", allRelScopes())
@@ -229,7 +229,7 @@ func TestARecordLandsOnItsSystemThroughAnObservationRelationship(t *testing.T) {
 	}
 	var landed int
 	if err := r.conn.QueryRow(r.ctx, `select count(*) from `+storagetest.MetricRows+` metric
-		where system_id = $1 and provenance = 'observed' and source = 'm4/http' and source_conduit_id = $2`, r.ids["sys-1"], conduit).Scan(&landed); err != nil {
+		where system_id = $1 and provenance = 'observed' and source = 'm4/http' and observed_by_id = $2`, r.ids["sys-1"], observedBy).Scan(&landed); err != nil {
 		t.Fatal(err)
 	}
 	if landed != 3 {
@@ -253,30 +253,17 @@ func TestARecordLandsOnItsSystemThroughAnObservationRelationship(t *testing.T) {
 	}
 }
 
-// An identity is routed by an identity binding or an observation
-// relationship, never both (#3632): each refuses an identity the other holds,
-// with its own reason, and ending the relationship frees the identity for a
-// binding.
-func TestAnIdentityIsHeldByOneStoreOnly(t *testing.T) {
+// One record has one subject: a second relationship for it is refused while
+// the first is live, and ending the first frees the record for another.
+func TestARecordHasOneSubject(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
 	}
 	f := newRelFixture(t)
-	bsc := storage.IdentityBindingScopes{ComponentRead: scope.Set{All: true}, ComponentUpdate: scope.Set{All: true},
-		SystemRead: scope.Set{All: true}, SystemUpdate: scope.Set{All: true}}
-	if _, err := f.gw.PutIdentityBinding(f.ctx, f.actor, "ucc-cloud", "ucc-room-id", "zr-a", storage.IdentityBindingOwner{Kind: "system", Name: "room-a"}, bsc); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.gw.CreateRelationship(f.ctx, f.actor, observe("zr-a", "room-b"), allRelScopes()); !errors.Is(err, storage.ErrRelationshipIdentityBound) {
-		t.Fatalf("observing a bound identity = %v, want ErrRelationshipIdentityBound", err)
-	}
 	rel, err := f.gw.CreateRelationship(f.ctx, f.actor, observe("zr-b", "room-b"), allRelScopes())
 	if err != nil {
 		t.Fatal(err)
-	}
-	if _, err := f.gw.PutIdentityBinding(f.ctx, f.actor, "ucc-cloud", "ucc-room-id", "zr-b", storage.IdentityBindingOwner{Kind: "system", Name: "room-a"}, bsc); !errors.Is(err, storage.ErrIdentityBindingHeldByRelationship) {
-		t.Fatalf("binding an observed identity = %v, want ErrIdentityBindingHeldByRelationship", err)
 	}
 	if _, err := f.gw.CreateRelationship(f.ctx, f.actor, observe("zr-b", "room-a"), allRelScopes()); !errors.Is(err, storage.ErrRelationshipRecordTaken) {
 		t.Fatalf("a second subject for one record = %v, want ErrRelationshipRecordTaken", err)
@@ -284,8 +271,8 @@ func TestAnIdentityIsHeldByOneStoreOnly(t *testing.T) {
 	if err := f.gw.EndRelationship(f.ctx, f.actor, rel.ID, allRelScopes()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.PutIdentityBinding(f.ctx, f.actor, "ucc-cloud", "ucc-room-id", "zr-b", storage.IdentityBindingOwner{Kind: "system", Name: "room-a"}, bsc); err != nil {
-		t.Fatalf("binding an identity whose relationship ended: %v", err)
+	if _, err := f.gw.CreateRelationship(f.ctx, f.actor, observe("zr-b", "room-a"), allRelScopes()); err != nil {
+		t.Fatalf("a new subject once the first relationship ended: %v", err)
 	}
 }
 
@@ -335,32 +322,33 @@ func resolveOwner(t *testing.T, f relFixture, key, value string) (string, bool) 
 	var owner string
 	err := f.conn.QueryRow(f.ctx, `select downstream_system_id::text from observation_relationship r
 		join property_type pt on pt.id = r.key_id
-		where r.upstream_component_id = $1 and pt.name = $2 and r.value = $3 and r.ended_at is null`, f.conduit, key, value).Scan(&owner)
+		where r.upstream_component_id = $1 and pt.name = $2 and r.value = $3 and r.ended_at is null`, f.observedBy, key, value).Scan(&owner)
 	return owner, err == nil
 }
 
-// Phase 0 observes systems only: an observation relationship to a component
-// is refused with its reason, and so is a type the catalog does not hold, an
-// instance that is not the record, and a key no property type registers.
-func TestAnObservationRelationshipToAComponentIsRefused(t *testing.T) {
+// An observation relationship is refused, and leaves no row, when it points
+// back at its own service, or names a type the catalog does not hold, an
+// instance that is not the record, a key no property type registers, or a
+// value the table would not hold.
+func TestAnObservationRelationshipIsRefusedWithItsReason(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
 	}
 	f := newRelFixture(t)
-	spec := observe("zr-a", "disp-1")
-	spec.DownstreamKind = "component"
-	if _, err := f.gw.CreateRelationship(f.ctx, f.actor, spec, allRelScopes()); !errors.Is(err, storage.ErrRelationshipDownstreamComponent) {
-		t.Fatalf("observing a component = %v, want ErrRelationshipDownstreamComponent", err)
-	}
 	for name, c := range map[string]struct {
 		mut  func(*storage.RelationshipSpec)
 		want error
 	}{
+		"its own service": {func(s *storage.RelationshipSpec) {
+			s.DownstreamKind, s.Downstream = "component", f.observedBy
+		}, storage.ErrRelationshipItself},
+		"a location downstream":      {func(s *storage.RelationshipSpec) { s.DownstreamKind = "location" }, storage.ErrRelationshipEndKind},
+		"an empty value":             {func(s *storage.RelationshipSpec) { s.Value = "" }, storage.ErrRecordValue},
 		"an unknown type":            {func(s *storage.RelationshipSpec) { s.Type = "power" }, storage.ErrRelationshipTypeUnknown},
 		"a system upstream":          {func(s *storage.RelationshipSpec) { s.UpstreamKind = "system" }, storage.ErrRelationshipEndKind},
 		"an instance not the record": {func(s *storage.RelationshipSpec) { s.UpstreamInstance = "other" }, storage.ErrRelationshipInstance},
-		"an unregistered key":        {func(s *storage.RelationshipSpec) { s.Key = "no-such-key" }, storage.ErrIdentityBindingKeyUnregistered},
+		"an unregistered key":        {func(s *storage.RelationshipSpec) { s.Key = "no-such-key" }, storage.ErrRecordKeyUnregistered},
 	} {
 		s := observe("zr-a", "room-a")
 		c.mut(&s)
@@ -370,6 +358,66 @@ func TestAnObservationRelationshipToAComponentIsRefused(t *testing.T) {
 	}
 	if n := f.count(t, `select count(*) from observation_relationship`); n != 0 {
 		t.Fatalf("a refused create left %d rows", n)
+	}
+}
+
+// A service may observe a component as well as a system (#3633): the
+// relationship names both ends, its record routes to the component, and it
+// lists at both ends. Who can read only one end sees it counted, never named.
+func TestAnObservationRelationshipMayEndOnAComponent(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newRelFixture(t)
+	spec := observe("D-1", "disp-1")
+	spec.DownstreamKind = "component"
+	rel, err := f.gw.CreateRelationship(f.ctx, f.actor, spec, allRelScopes())
+	if err != nil {
+		t.Fatalf("observing a component: %v", err)
+	}
+	if rel.DownstreamKind != "component" || rel.DownstreamName != "disp-1" || rel.UpstreamName != "ucc-cloud" || rel.By != "hand" {
+		t.Fatalf("relationship = %+v, want disp-1 observed by ucc-cloud", rel)
+	}
+	if n := f.count(t, `select count(*) from audit_log where resource = 'relationship' and resource_id = $1 and verb = 'create'
+		and new->>'downstream' = 'disp-1' and new->>'downstream_kind' = 'component' and actor_username = 'root'`, rel.ID); n != 1 {
+		t.Errorf("%d audit rows name root and disp-1, want one", n)
+	}
+	key := storage.IdentityKey{Key: "ucc-room-id", Value: "D-1"}
+	res, err := f.gw.ResolveRecordOwners(f.ctx, map[string][]storage.IdentityKey{f.observedBy: {key}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o := res[f.observedBy].Owners[key]; o.Kind != "component" || o.ID != rel.DownstreamID || o.RelationshipID != rel.ID {
+		t.Fatalf("the record resolves to %+v, want the component disp-1", o)
+	}
+	for _, name := range []string{"ucc-cloud", "disp-1"} {
+		l, err := f.gw.ListComponentRelationships(f.ctx, name, "", allRelScopes())
+		if err != nil || len(l.Relationships) != 1 || l.Relationships[0].ID != rel.ID || l.Hidden != 0 {
+			t.Errorf("%s's relationships = %+v, %v; want the one", name, l, err)
+		}
+	}
+	for name, id := range map[string]string{"ucc-cloud": f.observedBy, "disp-1": rel.DownstreamID} {
+		one := storage.RelationshipScopes{ComponentRead: scope.Set{IDs: []string{id}}}
+		l, err := f.gw.ListComponentRelationships(f.ctx, name, "", one)
+		if err != nil || len(l.Relationships) != 0 || l.Hidden != 1 {
+			t.Errorf("%s's list to a reader of it alone = %+v, %v; want one hidden", name, l, err)
+		}
+		other := map[string]string{"ucc-cloud": "disp-1", "disp-1": "ucc-cloud"}[name]
+		if _, err := f.gw.ListComponentRelationships(f.ctx, other, "", one); !errors.Is(err, storage.ErrComponentNotFound) {
+			t.Errorf("%s to a reader of %s alone = %v, want not found", other, name, err)
+		}
+	}
+	// Deleting the component takes the relationship, and its history keeps both names.
+	if _, err := f.conn.Exec(f.ctx, `delete from endpoint where component = $1`, rel.DownstreamID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.DeleteComponent(f.ctx, f.actor, "disp-1", scope.Set{All: true}, scope.Set{All: true}); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.count(t, `select count(*) from relationship_history where relationship_id = $1 and change = 'deleted'
+		and upstream_name = 'ucc-cloud' and downstream_name = 'disp-1' and downstream_kind = 'component'`, rel.ID); n != 1 {
+		t.Errorf("%d deleted history rows name both ends, want one", n)
 	}
 }
 
@@ -548,7 +596,8 @@ func TestRelationshipListsReadOnlyTheCallersScope(t *testing.T) {
 		return n
 	}
 	count := func(sql string, args []any) (n int) {
-		if err := f.conn.QueryRow(f.ctx, sql, args...).Scan(&n); err != nil {
+		var downstreams int
+		if err := f.conn.QueryRow(f.ctx, sql, args...).Scan(&n, &downstreams); err != nil {
 			t.Fatalf("%v\n%s", err, sql)
 		}
 		return n
@@ -592,7 +641,7 @@ func TestRelationshipListsSearchTheDownstreamIndex(t *testing.T) {
 	f := newRelFixture(t)
 	for _, sc := range []storage.RelationshipScopes{
 		allRelScopes(),
-		{ComponentRead: scope.Set{IDs: []string{f.conduit}}, SystemRead: scope.Set{IDs: []string{f.rooms["room-a"]}}},
+		{ComponentRead: scope.Set{IDs: []string{f.observedBy}}, SystemRead: scope.Set{IDs: []string{f.rooms["room-a"]}}},
 	} {
 		sysRows, sysHidden, sysArgs := storage.ExportSystemRelationshipsSQL(f.rooms["room-a"], sc)
 		fleetRows, fleetHidden, fleetArgs := storage.ExportRelationshipsSQL("system", f.rooms["room-a"], sc)
@@ -610,6 +659,147 @@ func TestRelationshipListsSearchTheDownstreamIndex(t *testing.T) {
 			if ok, why := plan.MustReach("observation_relationship", "observation_relationship_downstream_system_idx"); !ok {
 				t.Errorf("%s: %s", name, why)
 			}
+		}
+		// A component is either end, so its list searches both ends' indexes.
+		compRows, compHidden, compArgs := storage.ExportComponentRelationshipsSQL(f.observedBy, sc)
+		for name, sql := range map[string]string{"a component's rows": compRows, "a component's hidden count": compHidden} {
+			plan, err := accesspath.Explain(f.ctx, f.conn, sql, compArgs...)
+			if err != nil {
+				t.Fatalf("explain %s: %v", name, err)
+			}
+			got := map[string]bool{}
+			for _, s := range plan.Scans("observation_relationship") {
+				if s.Cond == "" {
+					t.Errorf("%s walks rather than searches: %s", name, s)
+				}
+				got[s.Index] = true
+			}
+			if !got["observation_relationship_live_record_key"] || !got["observation_relationship_downstream_component_idx"] {
+				t.Errorf("%s searches %v, want each end's index", name, got)
+			}
+		}
+	}
+}
+
+// A property type that names relationships' records is not deleted from under
+// them: the delete is refused with a count, live and ended alike, since an
+// ended one's history names the key too, and goes through once they are
+// purged.
+func TestARecordKeyInUseIsNotDeleted(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newRelFixture(t)
+	if _, err := f.gw.CreatePropertyType(f.ctx, "", storage.PropertyTypeSpec{Name: "amp-channel", DataType: "string", Label: "Amp channel"}); err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, v := range []string{"1", "2"} {
+		spec := observe(v, "room-a")
+		spec.Key = "amp-channel"
+		r, err := f.gw.CreateRelationship(f.ctx, f.actor, spec, allRelScopes())
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, r.ID)
+	}
+	refused := func(when string, want int) {
+		t.Helper()
+		var inUse *storage.RecordKeyInUseError
+		if err := f.gw.DeletePropertyType(f.ctx, "", "amp-channel"); !errors.As(err, &inUse) || inUse.Key != "amp-channel" || inUse.Relationships != want {
+			t.Fatalf("delete the key %s = %v, want RecordKeyInUseError counting %d", when, err, want)
+		}
+	}
+	refused("of two live relationships", 2)
+	for i, id := range ids {
+		if err := f.gw.EndRelationship(f.ctx, f.actor, id, allRelScopes()); err != nil {
+			t.Fatal(err)
+		}
+		refused("once some have ended", 2-i)
+		if err := f.gw.PurgeRelationship(f.ctx, f.actor, id, allRelScopes()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.gw.DeletePropertyType(f.ctx, "", "amp-channel"); err != nil {
+		t.Fatalf("delete a key no relationship uses: %v", err)
+	}
+}
+
+// Deleting a component removes every relationship it is the upstream of, ended
+// ones too, by a foreign key that looks them up by that column alone. The live
+// record index leaves ended rows out, so the lookup has a full index of its
+// own (the unindexed-fk-child-under-bulk-delete entry).
+func TestDeletingAServiceFindsItsRelationshipsThroughAnIndex(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newRelFixture(t)
+	// The cascade finds its rows as this select does.
+	plan, err := accesspath.Explain(f.ctx, f.conn, `select id from observation_relationship where upstream_component_id = $1`, f.observedBy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, why := plan.MustReach("observation_relationship", "observation_relationship_upstream_component_idx"); !ok {
+		t.Errorf("the foreign key's cascade cannot reach an index: %s", why)
+	}
+}
+
+// A record has one subject however its key is named (#3633). A release can ship
+// a key an operator already registered: the operator's stays the one the name
+// reaches. The shipped one is refused by its uuid, since it would be a second
+// live relationship on a record that has one, and a relationship already on it
+// places nothing.
+func TestARecordHasOneSubjectWhenItsKeyIsShadowed(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newRelFixture(t)
+	const name = "desk-pod-id"
+	var mine, shipped string
+	if err := f.conn.QueryRow(f.ctx, `insert into property_type (namespace, name, data_type) values ('local', $1, 'string') returning id::text`, name).Scan(&mine); err != nil {
+		t.Fatal(err)
+	}
+	spec := func(key, value, room string) storage.RelationshipSpec {
+		s := observe(value, room)
+		s.Key = key
+		return s
+	}
+	if _, err := f.gw.CreateRelationship(f.ctx, f.actor, spec(name, "pod-a", "room-a"), allRelScopes()); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.conn.QueryRow(f.ctx, `insert into property_type (namespace, name, data_type, official) values ('builtin', $1, 'string', true) returning id::text`, name).Scan(&shipped); err != nil {
+		t.Fatal(err)
+	}
+	for what, c := range map[string]struct {
+		key, value string
+		want       error
+	}{
+		"the same record by name":              {name, "pod-a", storage.ErrRelationshipRecordTaken},
+		"the same record by the key's uuid":    {mine, "pod-a", storage.ErrRelationshipRecordTaken},
+		"the same record by the shadowed uuid": {shipped, "pod-a", storage.ErrRecordKeyNotInEffect},
+		"another record by the shadowed uuid":  {shipped, "pod-b", storage.ErrRecordKeyNotInEffect},
+		"a uuid that is no property type's":    {"019b0000-0000-7000-8000-000000000000", "pod-b", storage.ErrRecordKeyUnregistered},
+		"a new record by the key's own uuid":   {mine, "pod-c", nil},
+	} {
+		if _, err := f.gw.CreateRelationship(f.ctx, f.actor, spec(c.key, c.value, "room-b"), allRelScopes()); !errors.Is(err, c.want) {
+			t.Errorf("%s = %v, want %v", what, err, c.want)
+		}
+	}
+	// A binding made on the shipped key before this slice moves as it was.
+	var up, down string
+	if err := f.conn.QueryRow(f.ctx, `select upstream_component_id::text, downstream_system_id::text from observation_relationship where key_id = $1 and value = 'pod-c'`, mine).Scan(&up, &down); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, f.conn, `insert into observation_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
+		values ($1, 'pod-a', $2, $3, 'pod-a', 'hand')`, up, down, shipped)
+	k := storage.IdentityKey{Key: name, Value: "pod-a"}
+	for range 3 {
+		res, err := f.gw.ResolveRecordOwners(f.ctx, map[string][]storage.IdentityKey{f.observedBy: {k}})
+		if err != nil || res[f.observedBy] == nil || res[f.observedBy].Owners[k].ID != f.rooms["room-a"] {
+			t.Fatalf("the record resolves to %+v (%v), want room-a alone", res, err)
 		}
 	}
 }

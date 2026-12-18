@@ -232,13 +232,14 @@ Below the endpoints block, the delivery table says how much telemetry the lab lo
 **loss ratio** per kind per hop, `(in - out) / in`, read the same way for every kind
 ([messaging](/developer/architecture/messaging/#accounting-every-item-the-loss-ratio)). Each lane reads apart:
 `outpost` is what the outposts collected and shipped, `push` what was pushed to the server (`POST
-/telemetry:push` and the webhook receivers). The scale lab's push lane comes from the outside actors
-its scenario declares ([the manifest format](/developer/contributing/lab/manifest/#the-manifest-format)): `corporate` places one booking
-service a site, each pushing its four systems' bookings, and one meeting platform account for the
-fleet, posting a signed report of its rooms' meeting state, both every 30 seconds from the simulator
-beside the site's outpost. So every corporate lab reads push rows: metrics and properties from the
-bookings, properties and log lines from the reports. A report names the account's own demo rooms
-too, which no system binds, so the push lane's properties read some `unbound`, which is not loss.
+/telemetry:push` and the webhook receivers). The scale lab's push lane comes from the services its
+scenario declares ([the manifest format](/developer/contributing/lab/manifest/#the-manifest-format)):
+`corporate` places one booking service a site, each pushing a batch of up to four records, one a system,
+and one meeting platform account for the fleet, posting a signed report of its rooms' meeting state,
+both every 30 seconds from the simulator beside the site's outpost. The fleet's support desk pushes too,
+but only when a ticket opens or closes. So every corporate lab reads push rows: metrics and properties
+from the bookings, properties and log lines from the reports. A report names the account's own demo rooms
+too, which no relationship names, so the push lane's properties read some `unmatched`, which is not loss.
 Anything else that pushes to the lab's server during the window, as
 `omniglass telemetry push` against it does, reads on the same lane. A healthy lab reads exactly 0
 for every kind on both:
@@ -312,8 +313,8 @@ push lane's follow, its publish row ahead of its ingest rows:
   published each push (the batches' ledgers, plus the items of any batch that never landed), and it
   is the push lane's only per-kind row: a push crosses no sim, schedule or outpost hop. **out** is the items
   accounted for (`stored`; for properties `coalesced`, an unchanged value skipped on purpose; and
-  `unbound`, an identity no binding places, which the conduit's unbound inbox holds for the operator
-  to assign).
+  `unmatched`, a value whose record no relationship names, which the service's unmatched records show
+  the operator).
 - The **publish** row is the push lane's front door (#1746). Every push and webhook post waits for
   the server's one publish turn, since the push lane publishes one batch at a time, and a wait past
   5 seconds is refused: the pusher is answered `503` and the server mints nothing for it. The row
@@ -339,8 +340,8 @@ carried one (the sample's push lane has pushed no log line).
   `refused-owner` (it asserted an owner on the outpost lane), `refused-task` (task rows outside its
   groups), `refused-batch` (the gateway refused it whole), `refused-metadata` (its delivery metadata
   was unreadable) or `abandoned` (its fifth delivery failed); a later copy of it that lands replaces
-  that reading with its own. An `unbound` identity is not loss: the operator has not assigned it,
-  and the inbox already shows it, so a room id nobody bound (one a demo adds through the simulated meeting platform's own route) reads 0. A `task-gone` batch is not loss either: its task was deleted while it was on the way, so the operator removed what it measured. A refusal is loss on purpose: the sims emit
+  that reading with its own. An `unmatched` value is not loss: the operator has not said what its record is about,
+  and the service's unmatched records already show it, so a room id with no relationship (one a demo adds through the simulated meeting platform's own route) reads 0. A `task-gone` batch is not loss either: its task was deleted while it was on the way, so the operator removed what it measured. A refusal is loss on purpose: the sims emit
   only valid keys, so any refusal in a lab is a bug worth chasing. The JSON (`delivery`) carries every
   outcome's count on every row, with the same keys for every kind.
 - **missing** is a batch that was shipped and never landed and left no receipt: a hole in a boot's
@@ -464,8 +465,8 @@ docker compose -p omniglass-scale exec db psql -U omniglass -d omniglass -c "
   order by m.ts, mt.name"
 ```
 
-Every corporate lab pushes, so every corporate lab writes them: a booking service and a meeting
-platform account at each site ([the manifest format](/developer/contributing/lab/manifest/#the-manifest-format)'s `pushers:`), so the
+Every corporate lab pushes, so every corporate lab writes them: a booking service at each site and one meeting
+platform account ([the manifest format](/developer/contributing/lab/manifest/#the-manifest-format)'s `pushers:`), so the
 number of pushers grows with the sites. To read the turn at a size, run that size and measure it:
 
 ```bash

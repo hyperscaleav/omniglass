@@ -254,8 +254,12 @@ func simComponentPlanner(ctx context.Context, a *authenticator, gw storage.Gatew
 	if err != nil {
 		return nil, huma.Error500InternalServerError("load simulator catalog")
 	}
-	if _, ok := store.ForProduct(product); !ok {
+	def, ok := store.ProfileFor(product)
+	if !ok {
 		return nil, huma.Error422UnprocessableEntity(fmt.Sprintf("no simulator profile simulates the product %q", product))
+	}
+	if len(def.Surfaces()) == 0 {
+		return nil, huma.Error422UnprocessableEntity(fmt.Sprintf("a simulated %s only pushes its data, so there is no address to add it at: a lab declares it in its scenario instead", product))
 	}
 	products, err := gw.ListProducts(ctx)
 	if err != nil {

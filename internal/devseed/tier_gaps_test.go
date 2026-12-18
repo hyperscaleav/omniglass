@@ -35,12 +35,10 @@ func TestComponentTierGapsNameAProductTheFleetPlaces(t *testing.T) {
 	placed := map[string]bool{}
 	p := corporatePlan(t, 20)
 	for _, site := range p.Sites {
-		// A webhook sender or a polled service (the meeting platform's conduit) is a
+		// A webhook sender or a polled service (the meeting platform's observing component) is a
 		// component of its profile's product that fills no slot.
 		for _, pu := range site.Pushers {
-			if pu.IsComponent() {
-				placed[pu.Profile] = true
-			}
+			placed[pu.Profile] = true
 		}
 		for _, sys := range site.Systems {
 			for _, f := range sys.Slots {

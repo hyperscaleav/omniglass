@@ -49,12 +49,21 @@ type TableInstanceEnds struct {
 	Released int64
 }
 
+// What a poll of a stored driver spec reads, as jsonpath filters over the poll.
+// They name the spec's fields as text, so every query that asks uses these
+// two, and TestARowReadUnderARecordKeyStaysLive holds them to the spec
+// (driver.Poll.ReadsTable and driver.Poll.ReadsIdentifiedTable).
+const (
+	pollReadsTable           = `(exists(@.records) || exists(@.request.walk)) && !(exists(@.record_key))`
+	pollReadsIdentifiedTable = `exists(@.record_key) && exists(@.instance)`
+)
+
 // readsTableSQL is whether the driver row d (an alias) still reads the
 // table its poll fn (a SQL expression) names: a poll of that name reading
-// records with no identity, or walking (driver.Poll.ReadsTable, the same
+// records with no record key, or walking (driver.Poll.ReadsTable, the same
 // predicate driverEmitsSQL holds a row's liveness to).
 func readsTableSQL(d, fn string) string {
-	return fmt.Sprintf(`jsonb_path_exists(%[1]s.spec, '$.polls[*] ? (@.name == $f && (exists(@.records) || exists(@.request.walk)) && !(exists(@.identity)))',
+	return fmt.Sprintf(`jsonb_path_exists(%[1]s.spec, '$.polls[*] ? (@.name == $f && `+pollReadsTable+`)',
 		jsonb_build_object('f', %[2]s))`, d, fn)
 }
 

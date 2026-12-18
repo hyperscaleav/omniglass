@@ -20,7 +20,7 @@ import (
 // time (the sample time for observed, the effect time for intended), and
 // Instance and Source the series it was read from (ADR-2877: which value of
 // the key it is, and for an observed row who observed it, a fanned row's
-// conduit by its current name).
+// observing component by its current name).
 type CurrentValue struct {
 	Value      json.RawMessage
 	TS         time.Time
@@ -31,6 +31,10 @@ type CurrentValue struct {
 	// changed or not; nil on a read that does not carry it, and on a series
 	// no batch has stamped.
 	ObservedAt *time.Time
+	// observedBy is the component a fanned value came through (its
+	// observed_by_id), read on the observed reads only: empty for one the
+	// owner's own endpoint or a push wrote.
+	observedBy string
 }
 
 // PropertyReconciliation is one property's want/told/is pivot for an owner, the
@@ -60,7 +64,7 @@ type PropertyReconciliation struct {
 	// is their worst case, and the list is what each one saw.
 	Observers []ObserverSample
 	// IsOrigin is where the observed value (is) came from (#2864): the
-	// driver poll or listener and the conduit that read it; the zero Origin
+	// driver poll or listener and the observing component that read it; the zero Origin
 	// when nothing observes the key.
 	IsOrigin valueorigin.Origin
 }

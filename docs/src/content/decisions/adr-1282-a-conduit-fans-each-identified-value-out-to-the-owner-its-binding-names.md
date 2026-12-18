@@ -88,3 +88,9 @@ refs: [1282, 456, 1024, 510, 422, 161]
   way it was a door around scope, since whoever could write an owner's identity could pull another
   conduit's values onto it. The binding with two ends closes both sides, reuses the membership
   precedent, and fits #1367's passive gear, whose match key is a feeder plus a channel.
+- **Amended (#3624, built in #3633):** observation relationships replace the bindings. The migration turns
+  each `identity_binding` row into an `observation_relationship` and drops the table, so an observation
+  relationship is the one thing that lets a service's value land on a system or component. It costs the
+  same two ends. `unbound_identity` is now `unmatched_record`, the `source_conduit_id` column is now
+  `observed_by_id`, and a driver function says `record_key` where it said `identity`. The text above keeps
+  the names it was decided with ([ADR-3624](/developer/architecture/decisions/adr-3624/)).

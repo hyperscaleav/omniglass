@@ -918,3 +918,33 @@ func TestADR3224KeepsTheRetiredAuditResources(t *testing.T) {
 		t.Error("the bare table name passed")
 	}
 }
+
+// TestADR3624ConduitFires pins the retired word: the component a value came
+// through is called observed by, in the docs, the API and the console.
+func TestADR3624ConduitFires(t *testing.T) {
+	for _, line := range []string{
+		"the conduit component reports the room",
+		"each conduit has an inbox",
+		"a fanned value names its conduit_id",
+		"the `source_conduit_id` column",
+		"Conduits report many rooms.",
+	} {
+		var hit bool
+		for _, b := range Banned {
+			if b.Origin == "ADR-3624" && b.Pattern.MatchString(line) {
+				hit = true
+			}
+		}
+		if !hit {
+			t.Errorf("no ADR-3624 entry matched: %q", line)
+		}
+	}
+	// Words that only look alike stay clear.
+	for _, line := range []string{"the observed_by_id column", "an observer reports the room"} {
+		for _, b := range Banned {
+			if b.Origin == "ADR-3624" && b.Pattern.MatchString(line) && strings.Contains(b.Replacement, "observed by") {
+				t.Errorf("the conduit entry matched %q", line)
+			}
+		}
+	}
+}

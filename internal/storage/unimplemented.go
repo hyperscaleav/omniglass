@@ -426,6 +426,9 @@ func (UnimplementedGateway) UpdateCommandType(context.Context, string, string, C
 func (UnimplementedGateway) DeleteCommandType(context.Context, string, string) error {
 	return nil
 }
+func (UnimplementedGateway) IssueComponentCommand(context.Context, string, string, string, string, json.RawMessage, json.RawMessage, CommandRouteScopes) (*Command, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) IssueCommand(context.Context, string, string, string, string, string, json.RawMessage, json.RawMessage) (*Command, error) {
 	return nil, nil
 }
@@ -614,6 +617,9 @@ func (UnimplementedGateway) ComponentPlaces(context.Context, []string, scope.Set
 	return nil, nil
 }
 func (UnimplementedGateway) WorklistChanges(context.Context) (<-chan string, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) PusherSimImpairments(context.Context, []string) (map[string]impair.Impairment, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) OutpostSimWebhooks(context.Context, string) (map[string]SimWebhook, error) {
@@ -953,6 +959,15 @@ func (UnimplementedGateway) SeedPlatformVariable(context.Context, string, string
 	return nil
 }
 
+func (UnimplementedGateway) ComponentIsService(context.Context, string) (bool, error) {
+	return false, nil
+}
+func (UnimplementedGateway) RecordHeardAges(context.Context) (int, error) {
+	return 0, nil
+}
+func (UnimplementedGateway) RecordPresencePass(context.Context) (int, error) {
+	return 0, nil
+}
 func (UnimplementedGateway) OutpostCheckins(context.Context) ([]OutpostCheckin, error) {
 	return nil, nil
 }
@@ -1058,15 +1073,6 @@ func (UnimplementedGateway) RemoveMember(context.Context, string, string, string
 	return nil
 }
 func (UnimplementedGateway) SetPrimaryMember(context.Context, string, string, string, scope.Set, scope.Set, scope.Set, scope.Set) error {
-	return nil
-}
-func (UnimplementedGateway) ListIdentityBindings(context.Context, string, scope.Set, scope.Set) (*IdentityBindingList, error) {
-	return &IdentityBindingList{}, nil
-}
-func (UnimplementedGateway) PutIdentityBinding(context.Context, string, string, string, string, IdentityBindingOwner, IdentityBindingScopes) (*IdentityBinding, error) {
-	return &IdentityBinding{}, nil
-}
-func (UnimplementedGateway) DeleteIdentityBinding(context.Context, string, string, string, string, IdentityBindingScopes) error {
 	return nil
 }
 func (UnimplementedGateway) CreateComponentDependency(context.Context, string, string, ComponentDependencySpec, scope.Set, scope.Set) (*ComponentDependency, error) {
@@ -1419,10 +1425,10 @@ func (UnimplementedGateway) RecordUnclaimedSources(context.Context, []UnclaimedS
 func (UnimplementedGateway) ListUnclaimedSources(context.Context) ([]UnclaimedSource, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) ResolveIdentityBindings(context.Context, map[string][]IdentityKey) (map[string]*IdentityResolution, error) {
+func (UnimplementedGateway) ResolveRecordOwners(context.Context, map[string][]IdentityKey) (map[string]*IdentityResolution, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) ListUnboundIdentities(context.Context, string, scope.Set) ([]UnboundIdentity, error) {
+func (UnimplementedGateway) ListUnmatchedRecords(context.Context, string, scope.Set) ([]UnmatchedRecord, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) ClaimUnclaimedSource(context.Context, string, string, string) (bool, error) {
@@ -1744,6 +1750,9 @@ func (UnimplementedGateway) ListRelationships(context.Context, RelationshipFilte
 	return nil, nil
 }
 func (UnimplementedGateway) ListSystemRelationships(context.Context, string, RelationshipScopes) (*RelationshipList, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) ListComponentRelationships(context.Context, string, string, RelationshipScopes) (*RelationshipList, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) EndRelationship(context.Context, string, string, RelationshipScopes) error {

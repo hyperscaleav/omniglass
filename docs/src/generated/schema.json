@@ -967,81 +967,6 @@
      }
     ]
    },
-   "identity_binding": {
-    "columns": [
-     {
-      "name": "id",
-      "type": "uuid",
-      "nullable": false,
-      "default": "uuidv7()",
-      "pk": true
-     },
-     {
-      "name": "conduit_id",
-      "type": "uuid",
-      "nullable": false,
-      "fk": true,
-      "fk_target": "component.id"
-     },
-     {
-      "name": "property_type_id",
-      "type": "uuid",
-      "nullable": false,
-      "fk": true,
-      "fk_target": "property_type.id"
-     },
-     {
-      "name": "value",
-      "type": "text",
-      "nullable": false
-     },
-     {
-      "name": "owner_kind",
-      "type": "text",
-      "nullable": false
-     },
-     {
-      "name": "component_id",
-      "type": "uuid",
-      "nullable": true,
-      "fk": true,
-      "fk_target": "component.id"
-     },
-     {
-      "name": "system_id",
-      "type": "uuid",
-      "nullable": true,
-      "fk": true,
-      "fk_target": "system.id"
-     },
-     {
-      "name": "created_at",
-      "type": "timestamp with time zone",
-      "nullable": false,
-      "default": "now()"
-     }
-    ],
-    "checks": [
-     {
-      "name": "identity_binding_owner_arc",
-      "expr": "CHECK ((((owner_kind = 'component'::text) AND (component_id IS NOT NULL) AND (system_id IS NULL)) OR ((owner_kind = 'system'::text) AND (system_id IS NOT NULL) AND (component_id IS NULL))))"
-     },
-     {
-      "name": "identity_binding_owner_kind_check",
-      "expr": "CHECK ((owner_kind = ANY (ARRAY['component'::text, 'system'::text])))"
-     },
-     {
-      "name": "identity_binding_value_check",
-      "expr": "CHECK (((char_length(value) \u003e= 1) AND (char_length(value) \u003c= 256)))"
-     }
-    ],
-    "uniques": [
-     {
-      "name": "identity_binding_identity_key",
-      "definition": "CREATE UNIQUE INDEX identity_binding_identity_key ON public.identity_binding USING btree (conduit_id, property_type_id, value)"
-     }
-    ]
-   },
    "lease": {
     "columns": [
      {
@@ -1076,6 +1001,101 @@
       "name": "next_at",
       "type": "timestamp with time zone",
       "nullable": true
+     }
+    ]
+   },
+   "management_relationship": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "default": "uuidv7()",
+      "pk": true
+     },
+     {
+      "name": "upstream_component_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "upstream_instance",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "downstream_component_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "downstream_instance",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "key_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "property_type.id"
+     },
+     {
+      "name": "value",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "by",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "ended_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     }
+    ],
+    "checks": [
+     {
+      "name": "management_relationship_by_check",
+      "expr": "CHECK ((by = ANY (ARRAY['hand'::text, 'proposal'::text, 'match'::text, 'derived'::text, 'seed'::text])))"
+     },
+     {
+      "name": "management_relationship_downstream_instance_check",
+      "expr": "CHECK ((downstream_instance IS NULL))"
+     },
+     {
+      "name": "management_relationship_ended_check",
+      "expr": "CHECK (((ended_at IS NULL) OR (ended_at \u003e= created_at)))"
+     },
+     {
+      "name": "management_relationship_not_itself_check",
+      "expr": "CHECK ((downstream_component_id \u003c\u003e upstream_component_id))"
+     },
+     {
+      "name": "management_relationship_record_check",
+      "expr": "CHECK ((((key_id IS NULL) AND (value IS NULL)) OR ((key_id IS NOT NULL) AND (value IS NOT NULL) AND (upstream_instance = value))))"
+     },
+     {
+      "name": "management_relationship_upstream_instance_check",
+      "expr": "CHECK (((char_length(upstream_instance) \u003e= 1) AND (char_length(upstream_instance) \u003c= 256)))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "management_relationship_live_instance_key",
+      "definition": "CREATE UNIQUE INDEX management_relationship_live_instance_key ON public.management_relationship USING btree (upstream_component_id, key_id, upstream_instance) NULLS NOT DISTINCT WHERE (ended_at IS NULL)"
      }
     ]
    },
@@ -1203,6 +1223,16 @@
       "name": "last_reported_at",
       "type": "timestamp with time zone",
       "nullable": false
+     },
+     {
+      "name": "missing_since",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "presence_written",
+      "type": "text",
+      "nullable": true
      }
     ]
    },
@@ -1545,6 +1575,91 @@
      {
       "name": "property_observed_owner_arc_check",
       "expr": "CHECK ((num_nonnulls(component_id, system_id, location_id, outpost_id) = 1))"
+     }
+    ]
+   },
+   "record_presence_pass": {
+    "columns": [
+     {
+      "name": "only_row",
+      "type": "boolean",
+      "nullable": false,
+      "default": "true",
+      "pk": true
+     },
+     {
+      "name": "checked_at",
+      "type": "timestamp with time zone",
+      "nullable": false
+     }
+    ],
+    "checks": [
+     {
+      "name": "record_presence_pass_only_row_check",
+      "expr": "CHECK (only_row)"
+     }
+    ]
+   },
+   "record_presence_state": {
+    "columns": [
+     {
+      "name": "service_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "owner_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "owner_kind",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "instance",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "presence",
+      "type": "text",
+      "nullable": false
+     }
+    ],
+    "checks": [
+     {
+      "name": "record_presence_state_owner_kind_check",
+      "expr": "CHECK ((owner_kind = ANY (ARRAY['component'::text, 'system'::text])))"
+     },
+     {
+      "name": "record_presence_state_presence_check",
+      "expr": "CHECK ((presence = ANY (ARRAY['live'::text, 'missing'::text, 'ended'::text])))"
+     }
+    ]
+   },
+   "record_presence_watch": {
+    "columns": [
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "unheard_since",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "resumed_at",
+      "type": "timestamp with time zone",
+      "nullable": true
      }
     ]
    },
@@ -1982,53 +2097,6 @@
      }
     ]
    },
-   "unbound_identity": {
-    "columns": [
-     {
-      "name": "conduit_id",
-      "type": "uuid",
-      "nullable": false,
-      "pk": true,
-      "fk": true,
-      "fk_target": "component.id"
-     },
-     {
-      "name": "property_type_id",
-      "type": "uuid",
-      "nullable": false,
-      "pk": true,
-      "fk": true,
-      "fk_target": "property_type.id"
-     },
-     {
-      "name": "value",
-      "type": "text",
-      "nullable": false,
-      "pk": true
-     },
-     {
-      "name": "heard_count",
-      "type": "bigint",
-      "nullable": false
-     },
-     {
-      "name": "first_heard_at",
-      "type": "timestamp with time zone",
-      "nullable": false
-     },
-     {
-      "name": "last_heard_at",
-      "type": "timestamp with time zone",
-      "nullable": false
-     },
-     {
-      "name": "carried_type_ids",
-      "type": "ARRAY",
-      "nullable": false,
-      "default": "'{}'::uuid[]"
-     }
-    ]
-   },
    "unclaimed_source": {
     "columns": [
      {
@@ -2079,6 +2147,53 @@
      {
       "name": "unclaimed_source_host_transport_source_key",
       "definition": "CREATE UNIQUE INDEX unclaimed_source_host_transport_source_key ON public.unclaimed_source USING btree (host, transport, source)"
+     }
+    ]
+   },
+   "unmatched_record": {
+    "columns": [
+     {
+      "name": "observed_by_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "key_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "property_type.id"
+     },
+     {
+      "name": "value",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "heard_count",
+      "type": "bigint",
+      "nullable": false
+     },
+     {
+      "name": "first_heard_at",
+      "type": "timestamp with time zone",
+      "nullable": false
+     },
+     {
+      "name": "last_heard_at",
+      "type": "timestamp with time zone",
+      "nullable": false
+     },
+     {
+      "name": "carried_type_ids",
+      "type": "ARRAY",
+      "nullable": false,
+      "default": "'{}'::uuid[]"
      }
     ]
    },
@@ -3405,6 +3520,23 @@
      }
     ]
    },
+   "component_push_live": {
+    "columns": [
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "last_pushed_at",
+      "type": "timestamp with time zone",
+      "nullable": false
+     }
+    ]
+   },
    "dependency_proposal": {
     "columns": [
      {
@@ -3902,6 +4034,28 @@
      {
       "name": "location_type_property_location_type_id_property_type_id_key",
       "definition": "CREATE UNIQUE INDEX location_type_property_location_type_id_property_type_id_key ON public.location_type_property USING btree (location_type_id, property_type_id)"
+     }
+    ]
+   },
+   "pushed_component_watch": {
+    "columns": [
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "waiting_since",
+      "type": "timestamp with time zone",
+      "nullable": false
+     },
+     {
+      "name": "checked_at",
+      "type": "timestamp with time zone",
+      "nullable": false
      }
     ]
    },
@@ -5296,6 +5450,12 @@
       "type": "boolean",
       "nullable": false,
       "default": "false"
+     },
+     {
+      "name": "observed_by",
+      "type": "ARRAY",
+      "nullable": false,
+      "default": "'{}'::uuid[]"
      }
     ],
     "checks": [
@@ -5640,6 +5800,38 @@
       "name": "settle_through",
       "type": "jsonb",
       "nullable": true
+     },
+     {
+      "name": "relationship_type",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "relationship_id",
+      "type": "uuid",
+      "nullable": true
+     },
+     {
+      "name": "target_kind",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "target_id",
+      "type": "uuid",
+      "nullable": true
+     },
+     {
+      "name": "target_instance",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "via_component_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "component.id"
      }
     ],
     "checks": [
@@ -5652,6 +5844,10 @@
       "expr": "CHECK ((owner_kind = ANY (ARRAY['component'::text, 'system'::text, 'location'::text, 'outpost'::text])))"
      },
      {
+      "name": "command_route_check",
+      "expr": "CHECK ((((relationship_id IS NULL) AND (relationship_type IS NULL) AND (target_kind IS NULL) AND (target_id IS NULL) AND (target_instance IS NULL) AND (via_component_id IS NULL)) OR ((relationship_id IS NOT NULL) AND (relationship_type IS NOT NULL) AND (target_kind = ANY (ARRAY['component'::text, 'system'::text])) AND (target_id IS NOT NULL) AND (owner_kind = 'component'::text))))"
+     },
+     {
       "name": "command_settled_by_check",
       "expr": "CHECK (((settled_by IS NULL) OR (settled_by = ANY (ARRAY['issue'::text, 'reply'::text, 'observation'::text, 'window'::text]))))"
      },
@@ -5662,6 +5858,52 @@
      {
       "name": "command_status_check",
       "expr": "CHECK ((status = ANY (ARRAY['issued'::text, 'settled'::text, 'failed'::text, 'timed-out'::text])))"
+     }
+    ]
+   },
+   "command_hold": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "bigint",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "command_id",
+      "type": "bigint",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "command.id"
+     },
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "downstream_instance",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "started_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "ended_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     }
+    ],
+    "uniques": [
+     {
+      "name": "command_hold_key",
+      "definition": "CREATE UNIQUE INDEX command_hold_key ON public.command_hold USING btree (command_id, component_id, downstream_instance) NULLS NOT DISTINCT"
      }
     ]
    },
@@ -6818,6 +7060,12 @@
       "name": "since",
       "type": "timestamp with time zone",
       "nullable": false
+     },
+     {
+      "name": "observed_by",
+      "type": "ARRAY",
+      "nullable": false,
+      "default": "'{}'::uuid[]"
      }
     ]
    },
@@ -7074,7 +7322,7 @@
       "fk_target": "alarm.id"
      },
      {
-      "name": "source_conduit_id",
+      "name": "observed_by_id",
       "type": "uuid",
       "nullable": true
      }
@@ -7436,7 +7684,7 @@
      {
       "name": "command_id",
       "type": "bigint",
-      "nullable": false,
+      "nullable": true,
       "fk": true,
       "fk_target": "command.id"
      }
@@ -7518,7 +7766,7 @@
       "nullable": true
      },
      {
-      "name": "source_conduit_id",
+      "name": "observed_by_id",
       "type": "uuid",
       "nullable": true
      }
@@ -7540,7 +7788,7 @@
     "uniques": [
      {
       "name": "metric_series_key",
-      "definition": "CREATE UNIQUE INDEX metric_series_key ON public.metric_series USING btree (owner_id, metric_type_id, instance, provenance, source, collector_outpost_id, source_conduit_id) NULLS NOT DISTINCT"
+      "definition": "CREATE UNIQUE INDEX metric_series_key ON public.metric_series USING btree (owner_id, metric_type_id, instance, provenance, source, collector_outpost_id, observed_by_id) NULLS NOT DISTINCT"
      }
     ]
    },
@@ -8251,7 +8499,7 @@
       "nullable": true
      },
      {
-      "name": "source_conduit_id",
+      "name": "observed_by_id",
       "type": "uuid",
       "nullable": true
      },
@@ -8273,7 +8521,7 @@
      },
      {
       "name": "property_lineage_check",
-      "expr": "CHECK ((((provenance = 'observed'::text) AND (event_id IS NULL) AND (command_id IS NULL)) OR ((provenance = 'calculated'::text) AND (source_rule IS NOT NULL) AND (event_id IS NULL) AND (command_id IS NULL)) OR ((provenance = 'intended'::text) AND (command_id IS NOT NULL) AND (source_rule IS NULL)) OR ((provenance = 'declared'::text) AND (source_rule IS NULL) AND (event_id IS NULL) AND (command_id IS NULL))))"
+      "expr": "CHECK ((((provenance = 'observed'::text) AND (event_id IS NULL) AND (command_id IS NULL)) OR ((provenance = 'calculated'::text) AND (source_rule IS NOT NULL) AND (event_id IS NULL) AND (command_id IS NULL)) OR ((provenance = 'intended'::text) AND (source_rule IS NULL)) OR ((provenance = 'declared'::text) AND (source_rule IS NULL) AND (event_id IS NULL) AND (command_id IS NULL)))) NOT VALID"
      },
      {
       "name": "property_owner_arc_check",
@@ -9677,6 +9925,12 @@
       "type": "boolean",
       "nullable": false,
       "default": "false"
+     },
+     {
+      "name": "observed_by",
+      "type": "ARRAY",
+      "nullable": false,
+      "default": "'{}'::uuid[]"
      }
     ]
    },

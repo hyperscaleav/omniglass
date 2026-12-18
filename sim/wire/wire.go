@@ -24,8 +24,8 @@ type WebhookSubscribe struct {
 	Driver string
 	// Provision is the path of a POST route taking a JSON body of id that
 	// adds one room to the service's account, as its admin would. The
-	// simulator calls it for each identity bound on the service's webhook
-	// endpoint, so the service's reports name every bound room.
+	// simulator calls it for each record the service's relationships
+	// name, so the service's reports name every related room.
 	Provision string
 }
 

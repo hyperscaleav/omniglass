@@ -143,6 +143,10 @@ type newestSample struct {
 	value    any
 	prior    []newestSample
 	unparked bool
+	// observedBy is the observing component (its id) that reported the
+	// series' newest sample, "" for the owner's own; read from the database
+	// with the sample (#3633), never carried by a wake.
+	observedBy string
 }
 
 // all is the series' carried samples in timestamp order, the newest last.
@@ -214,7 +218,7 @@ func (e *batchEvaluator) newestOf(ctx context.Context, tx pgx.Tx, marks []series
 			if err != nil {
 				return nil, err
 			}
-			sql = `select distinct on (s.owner_id, t.name, s.instance, s.source) s.owner_id::text, t.name, s.instance, s.source, n.ts, n.value::text
+			sql = `select distinct on (s.owner_id, t.name, s.instance, s.source) s.owner_id::text, t.name, s.instance, s.source, n.ts, n.value::text, coalesce(s.observed_by_id::text, '')
 				from unnest($1::uuid[], $2::text[], $3::text[], $4::text[]) as k(c, key, inst, src)
 				join metric_type_in_effect() t on t.name = k.key
 				join metric_series s on s.owner_id = k.c and s.owner_kind = 'component' and s.metric_type_id = t.id and s.instance = k.inst and s.source = k.src
@@ -222,7 +226,7 @@ func (e *batchEvaluator) newestOf(ctx context.Context, tx pgx.Tx, marks []series
 				cross join lateral (` + metricNewestSQL("s.id", days) + `) n
 				order by s.owner_id, t.name, s.instance, s.source, n.ts desc`
 		} else {
-			sql = `select distinct on (s.component_id, t.name, s.instance, s.source) s.component_id::text, t.name, s.instance, s.source, s.ts, s.value #>> '{}'
+			sql = `select distinct on (s.component_id, t.name, s.instance, s.source) s.component_id::text, t.name, s.instance, s.source, s.ts, s.value #>> '{}', coalesce(s.observed_by_id::text, '')
 				from unnest($1::uuid[], $2::text[], $3::text[], $4::text[]) as k(c, key, inst, src)
 				join property_type_in_effect() t on t.name = k.key
 				join property s on s.component_id = k.c and s.property_type_id = t.id and s.instance = k.inst and s.source = k.src
@@ -237,7 +241,7 @@ func (e *batchEvaluator) newestOf(ctx context.Context, tx pgx.Tx, marks []series
 			var m seriesMark
 			var n newestSample
 			var raw string
-			if err := rows.Scan(&m.component, &m.key, &m.instance, &m.source, &n.ts, &raw); err != nil {
+			if err := rows.Scan(&m.component, &m.key, &m.instance, &m.source, &n.ts, &raw, &n.observedBy); err != nil {
 				rows.Close()
 				return nil, err
 			}
@@ -357,8 +361,15 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 			return err
 		}
 		for _, m := range carriedTodo {
-			if g, ok := got[m]; ok && g.ts.After(newest[m].ts) {
-				newest[m], passed[m] = g, true
+			if g, ok := got[m]; ok {
+				if g.ts.After(newest[m].ts) {
+					newest[m], passed[m] = g, true
+				} else {
+					// The wake's sample stands; its observer is the series'.
+					c := newest[m]
+					c.observedBy = g.observedBy
+					newest[m] = c
+				}
 			}
 		}
 	}
@@ -409,7 +420,7 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 						})
 					}
 					writes.inputAt = smp.ts
-					evaluated, err := ev.judge(mctx, tx, m.lane, m.component, m.key, m.instance, m.source, smp.ts, smp.value)
+					evaluated, err := ev.judge(mctx, tx, m.lane, m.component, m.key, m.instance, m.source, n.observedBy, smp.ts, smp.value)
 					if err != nil {
 						return err
 					}
@@ -419,7 +430,7 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 					settled[m] = steps > 0 && !pending
 				}
 			}
-			if err := e.p.flushComponentTransitions(hctx, tx, tb.comp); err != nil {
+			if err := e.p.flushComponentTransitions(hctx, tx, tb); err != nil {
 				return err
 			}
 			if err := deferred.flush(ctx, e.p, tx); err != nil {
@@ -509,7 +520,7 @@ func (e *batchEvaluator) evaluateOne(ctx context.Context, m seriesMark, o evalua
 	ctx, done := beginEval(ctx, EvalComponentEvent)
 	defer done()
 	evalVisited(ctx, 1)
-	evaluated, err := ev.judge(ctx, tx, m.lane, m.component, m.key, m.instance, m.source, n.ts, n.value)
+	evaluated, err := ev.judge(ctx, tx, m.lane, m.component, m.key, m.instance, m.source, n.observedBy, n.ts, n.value)
 	if err != nil {
 		return err
 	}
@@ -1670,7 +1681,7 @@ type streakWrites struct {
 	order []streakWriteKey
 
 	scanned map[streakWriteKey]rules.Streak
-	firing  map[streakWriteKey]bool
+	firing  map[streakWriteKey]firingState
 	// dues is when each system streak read or held comes due (system_event_rule_state.due_at).
 	dues   map[streakWriteKey]time.Time
 	locked map[string]bool
@@ -1829,7 +1840,7 @@ func (w *streakWrites) flushStreaks(ctx context.Context, tx pgx.Tx) error {
 }
 
 // forgetFiring drops what the batch read of one series' firing.
-func (w *streakWrites) setFiring(rule, component, instance string, firing bool) {
+func (w *streakWrites) setFiring(rule, component, instance string, firing firingState) {
 	if w != nil && w.firing != nil {
 		w.firing[streakWriteKey{streakComponent, rule, component, instance}] = firing
 	}

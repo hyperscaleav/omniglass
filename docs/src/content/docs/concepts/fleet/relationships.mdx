@@ -1,6 +1,6 @@
 ---
 title: Relationships
-description: "How components and systems are tied together: a relationship has two ends and a type, and the first type is a service observing a system on one record it reports."
+description: "How components and systems are tied together: a relationship has two ends and a type, and the two types built so far are a service observing a system or a component, and a component managing another one."
 sidebar:
   order: 104
 ---
@@ -26,43 +26,194 @@ Every relationship has the same parts:
 The words are the same everywhere: a field in the API, a label in the console and a word in these
 pages name the same thing.
 
-## Observation: a service observes a system
+## Observation: a service observes a system or a component
 
-A service such as a UCC platform reports on many systems at once. It is
-[one component](/concepts/collection/#shared-api-collection-one-component-many-owners) whose driver
-names each record it reports by a **key** (a registered property type, such as `ucc-room-id`) and a
-**value** (the service's own id for the room, such as `R-415A`).
+A service such as a UCC platform reports on many systems and components at once. It is
+[one component](/concepts/collection/#shared-api-collection-one-component-many-owners) with its own list
+of what it reports on, and it knows each thing by an ID of its own. An
+**observation relationship** says which system or component one of those is: **Observed by UCC Platform**
+is all the console needs to say.
 
-An **observation relationship** ties one such record to the system it describes. The service
-component is the upstream, the system is the downstream, and the record is the upstream's instance.
-From then on, the service's values for that record land on the system, not on the service:
+A driver and the API call one entry in that list a **record**: what the service keeps about, say, one
+codec. The record is not the codec. The service can drop the record while the codec runs fine.
 
-- Each value is stored once, on the system, and its `source` names the service and the endpoint it
-  came through (`<service>/<endpoint>`).
-- The values show on the system's page and are read by the system's
+A record is named by a **key** (a registered property type, such as `ucc-room-id`) and a
+**value** (the service's own ID for it, such as `R-415A`).
+
+The relationship ties one such record to the system or component it describes. The
+service is the upstream, the system or component is the downstream, and the record is the upstream's
+instance. From then on, the service's values for that record land on the downstream, not on the
+service:
+
+- Each value is stored once, on the system or component, and its `source` names the service and how it
+  came in: the endpoint a poll read it through (`<service>/<endpoint>`), or for a push the sender's name
+  (`<service>/<sender>`), or `<service>/push` when the push names no sender.
+- The values show on its page and are read by its
   [calc rules](/concepts/rules/calculations/), the same as any of its own values.
 - The relationship keeps when the service last reported its record (`last_reported_at`). It is
   stamped by the server's clock each time a batch names the record.
 
-**One record has one subject.** A service can tie a record to one system only: a second live
-relationship on the same record is refused (409). A record can also reach its owner through an
-[identity binding](/concepts/collection/#identity-binding-a-conduits-identity-tied-to-its-owner), and
-one record is held by one of the two, never both: a relationship on a record a binding already
-routes is refused (409), and so is the reverse. Making the relationship takes the record off the
-service's list of records it has heard but not placed.
+The service can report its records in either of two ways. An outpost polls it, or the service sends
+them itself.
+
+**One record has one subject.** A service can tie a record to one system or component only: a second
+live relationship on the same record is refused (409). To move a record, end its relationship and
+make a new one. A service does not observe itself (422): its own values already land on it.
+
+**A record with no relationship is unmatched.** Its values land nowhere, and the service keeps it in
+its [unmatched records](/concepts/collection/#shared-api-collection-one-component-many-owners)
+(`GET /components/{name}/unmatched`). Making the relationship takes the record off that list, and
+ending it lets the record show up there again when it is next heard. Values that landed before you
+ended it stay where they are.
+
+## A service that sends its own records
+
+Some services are never polled. A booking service sends what it knows to Omniglass with
+`POST /telemetry:push`. It is one component, and it pushes as that component. What it knows about
+each system goes in `records`, each with its `record_key` (the key and the service's own id) and its
+values:
+
+```json
+{
+  "owner": { "kind": "component", "ref": "hq-booking-1" },
+  "records": [
+    {
+      "record_key": { "key": "booking-room-id", "value": "R-415A" },
+      "metrics": [{ "name": "booking-count", "value": 3 }]
+    }
+  ]
+}
+```
+
+**The relationship decides where a record lands, never the sender.** Each record lands on the system
+or component the service's live observation relationship names. A record that matches none lands nowhere
+and waits in the service's unmatched records. The answer is the same either way, so the sender
+learns nothing about the fleet. Someone who steals the service's token can send false values for what
+it observes, and for nothing else.
+
+- A push that names a system as its owner is refused (422). The reason says to send a record instead.
+- Only a component whose product is a service may send records. Any component may still push its own
+  values, with no records.
+- A push that carries records may not name one of the service's endpoints as its `source` (422). A
+  record is reported by the push, not by an endpoint, so name the sender in `source`, or leave it out.
+- The token needs `telemetry:push` on the one service component, and nothing else
+  ([identity and access](/concepts/access/identity-access/)).
+- A request sent again is a new push, and its values land again. Set `ts` on what you send, so a value
+  keeps the time it was read.
+
+## When a service goes quiet
+
+A service nobody polls has no endpoint to check, so silence is the only sign that it is down. Its
+driver says how often it should be heard (`expect_every`). Every 15 seconds the server writes a
+**heard age** on the service, `heard-age-ratio`: how long since it last pushed, as a multiple of
+`expect_every`. At 0.5 it is half way to being late, and above 1 it is late.
+
+The shipped **Not heard** rule raises one alarm on the service when the ratio passes 1, and clears it
+when the service is heard again. It is set up for built-in and lab products whose driver only receives
+pushes and declares `expect_every`. For your own product, bind it by hand:
+
+```bash
+omniglass event-rule binding create not-heard --product our-booking-service
+```
+
+- **A new service** gets one whole `expect_every` to push for the first time. If it never does, the
+  alarm raises then.
+- **After the server was away** for more than 30 seconds, the time it was away is not counted, since
+  nobody was listening. Each service's wait goes on from where it was, and one that was already late
+  keeps its alarm.
+- **Leave room for one lost push**, such as one sent while the server was away. A service that pushes
+  every 30 seconds might declare `expect_every: 2m`.
+
+**A service that pushes only when something changes** can be quiet for hours and be well. Its driver
+leaves `expect_every` out and names a `health_check` instead: a poll an outpost runs. While that
+answers, silence means nothing has changed. When it stops answering, the service's own reachability
+alarm says so.
+
+## When a service stops listing something
+
+A service can stop knowing about a component or a system and say nothing. The record just stops
+coming. Omniglass notices in two ways, and each one marks the record **missing**.
+
+- **The service lists its records.** A poll that returns the whole list says so with
+  `lists_records: true`
+  ([the driver spec](/developer/integration/driver-spec/#a-poll-that-lists-every-record)). When one
+  read gets every page, with no error and no cap, each live record on that key that the read left
+  out is missing. An empty list that was read to the end counts: it says the service has none.
+- **The service says how often each record should come.** The driver's `record_every` is the
+  longest a record can go without being reported. Past it, the record is missing. This is how a
+  service that only pushes, and so has no list to read, is checked.
+
+A record reported again, by any poll, post or push, is live again. Being on the list of a read that
+got every page is a report too, even when no value came with the record. A record the service never
+reported is never reported, and stays that way: there is nothing yet to lose.
+
+**The server writes the presence on the component or system the record is about.** The property is
+`listed-by-service`, with the observing service as its instance. It reads `live`, `missing` or
+`ended`, and the server writes it only when it changes. No driver, rule or operator can write it.
+
+There is one value for each component and service, however many records the service has about that
+component. It reads `missing` if any live record is missing, else `live` if any is live, else `ended`.
+So a component with two records, one missing, reads missing until that one is reported again, and a
+record that ends while another stays live leaves the value live.
+
+- **A renamed service** keeps its old instance until the server notices, then writes `ended` there and
+  the current value under the new name. An alarm open under the old name clears. If a record is still
+  missing, the new name gets its own alarm.
+- **A deleted service** has its value ended, so its alarm clears. A component that is deleted takes its
+  value with it.
+
+The relationship's own `presence` says one more thing, `unknown`, and only when the service itself is
+not heard, since then Omniglass cannot say whether the record is still listed.
+
+The shipped **Not listed by its service** rule (`not-listed-by-service`, warning) raises one alarm on that
+component when the presence is `missing`, and clears it when the record is live or ended.
+It is below outage, so the component stays up. It causes nothing and nothing causes it: its alarm is
+never put under another alarm, even when something above the component is down, and it never roots
+another. It leaves the service's own health as it was. It comes bound to every built-in and lab product. A command sent
+through the relationship still goes while the record is missing.
+
+- **While the service is not heard**, no record goes missing by time. The service's own
+  [Not heard](#when-a-service-goes-quiet) alarm or its reachability alarm already says what is wrong.
+  When it is heard again, each record gets a whole `record_every` before it can go missing.
+- **After the server was away** for more than 30 seconds, the time it was away is not counted, as for
+  a quiet service.
+- **The relationship API** lists `presence` and `missing_since` on each relationship, on the fleet,
+  system and component lists.
+
+## Management: one component sends another's commands
+
+Some devices can be controlled through something else. A UCC platform can reboot a codec it lists,
+even when nothing else can reach that codec. A control processor can switch a display wired to one
+of its ports.
+
+A **management relationship** writes that down. The component that can send is the upstream (it
+**manages**), and the component it sends for is the downstream (it is **managed by**). The instance
+is where the upstream knows it: a **record**, named by a key and a value (`ucc-device-id` and
+`dev-42`), or a **port**, which has no key.
+
+- **Commands can go through it.** Ask the codec to reboot, and the platform sends it when the codec
+  cannot take the command itself. The command stays on the codec: its history, its timeline and its
+  outcome are all there ([commands](/concepts/telemetry/commands/#sent-through-another-component)).
+- **Values can go through it.** A volume set on the codec can be sent by the platform. It is
+  confirmed when a later reading of the codec's volume agrees.
+
+Both ends must be components. A system as the downstream is refused (422): a command needs one component
+to act on. A record or a port manages one component at a time, so a second live relationship on it is
+refused (409). A chain that comes back to where it started is refused too.
 
 ## Making and ending a relationship
 
 A relationship writes onto both of its ends, so making one **costs a write on both**: update on the
-downstream (`system:update` for a system) and the type's permission on the upstream (`component:update`
-on the service, for an observation). An end you cannot read is answered as if it does not exist (404);
+downstream (`system:update` for a system, `component:update` for a component) and the type's permission
+on the upstream (`component:update` for both types so far). An end you cannot read is answered as if it
+does not exist (404);
 an end you can read but not update is refused (403), naming that end's kind.
 
 | What | Route | What it does |
 |---|---|---|
 | Make one | `POST /relationships` | Makes the relationship and writes one audit row naming you and it. |
 | End one | `DELETE /relationships/{id}` | Sets when it ended. It stops routing values, and it stays in history. |
-| Remove one | `POST /relationships/{id}:purge` | Only for one already ended. Removes it and its history, and writes an audit row naming who removed it. |
+| Remove one | `POST /relationships/{id}:purge` | Only for one already ended. Removes it and its history, and writes an audit row naming who removed it. Refused (409) while a command sent through it has no outcome yet; the refusal names that command. |
 
 A relationship the seed makes writes no audit row. Deleting either end removes the relationship, and
 its history records that it went.
@@ -73,21 +224,67 @@ history keeps the names even after an end is gone.
 
 ## Reading relationships
 
-`GET /systems/{name}/relationships` (`system:read`) lists a system's live relationships, and
-`GET /relationships` lists them across the fleet, filtered by type or by either end. You see a
+`GET /systems/{name}/relationships` (`system:read`) lists a system's live relationships.
+`GET /components/{name}/relationships` (`component:read`) lists a component's, at either end: what it
+observes or manages, and what observes or manages it (`?type=observation` narrows it to one type, and the panel asks for both). `GET /relationships` lists them across the fleet, filtered by type or by either end. You see a
 relationship only when you can read both of its ends. One whose other end is outside your read is
-never named: it is counted in `hidden` instead.
+never named: it is counted in `hidden` instead. A component's list counts each end on its own:
+`hidden_downstreams` for the ones it is the upstream of, such as the components it observes, and
+`hidden_upstreams` for the ones it is the downstream of, such as a service that observes it.
 
 ## The Relationships panel
 
-A system's page lists its live relationships in a **Relationships** panel, under its components.
-Each is one line that reads from the system's side, in the type's own words:
-**Observed by Meeting Platform as R-415A**. The service reads by its label (its name when it has
-none) and is a link to its page, the value is the record
-it reports under, and the line ends with when the service **last reported** it, or **not reported
-yet**. A relationship whose other end you cannot read is counted ("and 2 more you cannot see"),
-never named. A system with no relationships shows no panel. The panel only reads: you make and end
-relationships through the API or the CLI.
+A component's or a system's page lists its live observation and management relationships in one
+**Relationships** panel. Each is a line that reads from that page's side, in the type's own words, and
+names the other end:
+
+- On a codec: **Observed by UCC Platform** and **Managed by UCC Platform**.
+- On the platform: **Observes Codec** and **Manages Codec**.
+- On a system: **Observed by Meeting Platform**.
+
+The other end reads by its label (its name when it has none) and links to its page. On a service's page a
+system also reads with its location and a component with the system it is in, so five components called
+Conferencing Bar can be told apart. Two lines that would still read the same also show the name, or the
+ID when one component is linked twice. A component driven through a control processor's port reads **on
+port 3**. When a service both observes and manages one component, there are two lines, one for each fact,
+so each has its own **End**. A relationship whose other end you cannot read is counted ("and 2 more you
+cannot see"), never named. A page with none shows no panel.
+
+A line says nothing about time while all is well. Point at a name, or move to it with the keyboard, to
+see when the service last reported it and the ID the service uses for it. A line says more only when
+something is off:
+
+- **missing 5m** (in the warning tone): the service stopped listing it five minutes ago.
+- **not reported yet**: the service has never reported it.
+- A clock and an age, such as **2m** (in the warning tone): the service itself has gone quiet, so nobody
+  can tell. The service's own page says this once, at the top of the panel, and not on every line.
+
+A service's page lists what it observes and manages under two headings, **Systems** and **Components**, each
+with how many there are. A component it both observes and manages counts once. A heading with nothing under
+it does not show. What the page itself relies on, such as **Observed by UCC Platform**, comes first with no
+heading, since that is always a component. Under them comes **Unmatched**: everything it reports on that is
+not linked yet, with the ID the service uses, how many times it was heard, when it was last heard and which
+values it sent. The ID shows here because it is all Omniglass knows about the thing. A service can report on
+hundreds of things, so Systems and Components each start with 10 lines and Unmatched with 25, and each has
+its own **Show more** button. Once there are more than a dozen rows, one filter for all of them appears. It
+looks in each ID, name and label, and in the location or system beside the name.
+
+You can make and end relationships from a service's page, with the same two update permissions the API
+asks for (update on this page and on the other end):
+
+- **Relate** on an unmatched row opens a picker in place. Choose the system or component it is
+  and confirm. The row moves up to an **Observes** line.
+- **Manage** on an observed component's line makes a management relationship too, so
+  commands for that component can go through the service. A system takes no command, so its line has no
+  such button.
+- The X on any line ends that one fact after a confirm. Values already landed stay. An ended observation
+  puts it back under Unmatched.
+
+When the server says no, the panel says why in plain words: **Not allowed** (a permission you lack on one
+end), **Not found** (it is gone, or outside what you can see) or **Not a valid relationship** (the rules
+refuse it). The API and the CLI (`omniglass relationship create` and `delete`) do the same. A management
+relationship on a port, or one made from the managed component's own page, is made with the CLI or the
+API: the panel makes one only from the service's list.
 
 ## Relationships in a driver
 
@@ -95,7 +292,31 @@ A driver says what relationships its components take part in. Under `provides`, 
 component running it can be the upstream of: for a service, the records it observes, each by its key.
 Under `uses`, it lists what a component running it relies on. Both are checked against the type list
 when the driver loads, so a driver naming a type, a key or an instance kind that does not exist does
-not load.
+not load. The [driver spec](/developer/integration/driver-spec/#a-driver-that-only-receives-pushes) has
+the fields.
+
+A `management` entry also says what can be sent through it, and how:
+
+```json
+{
+  "type": "management",
+  "instances": "records",
+  "record_key": { "key": "ucc-device-id", "unique": true },
+  "operations": {
+    "reboot": { "command": "device-reboot", "record": "$instance" }
+  },
+  "declared_value_writes": {
+    "volume": { "command": "set-device-volume", "record": "$instance" }
+  }
+}
+```
+
+- **`operations`** lists commands by the name the managed component is asked for. Here, a `reboot` of
+  the codec is sent as the platform's own `device-reboot`.
+- **`declared_value_writes`** lists the values it can set, by the property or metric each one sets.
+- **`command`** must be a command in the same driver. Every other field is an argument sent with it.
+- **`$instance`** becomes the record or the port of the relationship. Each entry needs it, or the
+  platform would not know which device is meant.
 
 ## Alarms
 
@@ -109,6 +330,31 @@ rooted outside reads `impacted`; any root inside makes it `own`
 ([health](/concepts/health-and-alarms/health/#health-carries-its-cause)). Today these facts come from
 slot assignments and system membership, not from relationships.
 
+### Which services observed the values behind an alarm
+
+A rule can read a value that a service reported. When it does, the firing keeps a list of those
+services in `observed_by`, and the alarm carries a copy of it, so you can see who told the platform
+what the rule acted on.
+
+- **A component rule** lists each service whose own newest value fires the rule. A value the component
+  reported itself adds nothing, so a firing held only by its own values has an empty list. A value
+  that sits inside the range where the rule holds, without firing it, is not listed.
+- **A system rule** lists every service behind any value its evaluation read: the system's own values
+  that a service reported, and the values of the components in its slots.
+- **The list changes only when it differs.** A new service joins at the next evaluation that reads its
+  value. A service leaves when its value stops counting, or when its observation relationship ends. The
+  sweep checks relationships on each tick, so an ended relationship drops off within one sweep
+  interval. A firing that keeps the same list writes nothing.
+- **The alarm keeps the last list.** It stays on a cleared alarm as the record of who observed it.
+- **A deleted service drops out.** Reads name services by their current name, so a deleted one is not
+  listed.
+
+The alarm reads (`GET /alarms`, `GET /components/{name}/alarms`, `GET /systems/{name}/alarms` and the
+alarm bodies the acknowledge and snooze routes return) show it as `observed_by`, a list of names and
+labels with ids. A service the reader may not read (`component:read`) is still listed, by its name and
+label alone, with no id: a reader of the alarm sees who observed it, and cannot open the service from
+there ([ADR-3633](/developer/architecture/decisions/adr-3633/)).
+
 ## The tables
 
 <SchemaTable
@@ -117,9 +363,22 @@ slot assignments and system membership, not from relationships.
     upstream_component_id: 'The service component that reports the record',
     upstream_instance: 'The record, named by its value',
     downstream_system_id: 'The system the record describes',
-    downstream_component_id: 'A component the record describes; refused for now (see Limits today)',
+    downstream_component_id: 'The component the record describes',
     key_id: 'The record key, a registered property type',
     value: "The service's own id for the record, 1 to 256 characters",
+    by: 'How the relationship was made: hand, proposal, match, derived or seed',
+    ended_at: 'When it was ended; empty while it is live',
+  }}
+/>
+
+<SchemaTable
+  table="management_relationship"
+  notes={{
+    upstream_component_id: 'The component that sends, such as a UCC platform',
+    upstream_instance: 'The record (named by its value) or the port it knows the other component by',
+    downstream_component_id: 'The component it sends for',
+    key_id: 'The record key, a registered property type; empty on a port',
+    value: "The upstream's own id for the record; empty on a port",
     by: 'How the relationship was made: hand, proposal, match, derived or seed',
     ended_at: 'When it was ended; empty while it is live',
   }}
@@ -136,11 +395,21 @@ slot assignments and system membership, not from relationships.
 
 ## Limits today
 
-- **Observation is the only type.** Power, connection, host, signal, management, containment and
-  assignment relationships, and moving identity bindings and dependencies into relationships, come in
-  later phases of [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
-- **An observation points to a system only.** One to a component is refused (422) until a component
-  page lists its relationships ([#3633](https://github.com/hyperscaleav/omniglass/issues/3633)).
-- **Rules do not read observed values yet.** A system's event rules read its values through its slots,
-  and a slot filled through an observation relationship arrives with the health model work
+- **Observation and management are the only types.** Power, connection, host, signal, containment and
+  assignment relationships, and moving dependencies into relationships, come in later phases of
+  [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
+- **Moving a record takes two steps.** You end its relationship, then make the new one. Values that
+  arrive in between do not land, and they are not kept to land later. A single step that moves a
+  record comes with [#3639](https://github.com/hyperscaleav/omniglass/issues/3639).
+- **The list of observing services is not shown in the console yet.** Alarms carry `observed_by` in the
+  API ([#3739](https://github.com/hyperscaleav/omniglass/issues/3739)).
+- **A system's own values show one service for each key.** When two services report the same key on a
+  system, the newest value is the one a system rule reads, so only that service is listed.
+- **A service leaves a list at the next evaluation unless its relationship ended.** If its endpoint is
+  deleted or its driver stops sending the key, it stays on the list until the rule next evaluates.
+- **A system's missing record raises no alarm of its own.** The server writes `listed-by-service` on the
+  system, but the shipped rule watches components only
+  ([#3748](https://github.com/hyperscaleav/omniglass/issues/3748)).
+- **A service does not fill a slot yet.** A system's rules can read what a service reports about the
+  system, but a slot filled through a relationship to a service comes with the health model work
   ([#3636](https://github.com/hyperscaleav/omniglass/issues/3636)).

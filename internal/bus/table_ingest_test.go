@@ -19,7 +19,7 @@ import (
 
 // A table read through the real consumer (#2886, ADR-2877 points 3 and 4):
 // the simulated meeting platform's room list read by a records poll with no
-// identity is a table on the conduit itself, each room one instance of
+// identity is a table on the observing component itself, each room one instance of
 // participant-count named by its id, observed by the endpoint. A row is live
 // while the latest complete read saw it, and the identified fan-out of the
 // same list (#1386) is unchanged beside it (TestOnePollFansEveryPageOut).
@@ -69,7 +69,7 @@ func TestATableReadLandsOneInstancePerRowThroughTheConsumer(t *testing.T) {
 	}
 	f := newFanIngest(t)
 	fn, session := tableRoomsFunction(t)
-	// The conduit's endpoint runs a driver reading the room list as a
+	// The observing component's endpoint runs a driver reading the room list as a
 	// table, and t-rooms is that poll's task.
 	spec, _ := json.Marshal(map[string]any{"version": 1, "transport": "http",
 		"polls": []any{map[string]any{"name": "rooms", "schedule": map[string]string{"every": "30s"}, "request": map[string]string{"path": "/api/metrics/rooms"},
@@ -87,7 +87,7 @@ func TestATableReadLandsOneInstancePerRowThroughTheConsumer(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	c := newPagedConduit(t)
+	c := newPagedObserver(t)
 	task := collection.DriverPollTask{Fn: fn, Transport: "http", Target: strings.TrimPrefix(c.srv.URL, "http://"), Timeout: 5 * time.Second,
 		Auth: session, Secrets: map[string]map[string]string{"token": {"key": "ucc-lab-token"}}}
 	samples, faults := (&collection.Runner{HTTPFetch: collection.NewHTTPFetcher()}).CollectDriverPoll(context.Background(), task)
@@ -102,11 +102,11 @@ func TestATableReadLandsOneInstancePerRowThroughTheConsumer(t *testing.T) {
 	}
 	f.tick(t, g)
 
-	// One series per room on the conduit itself, each at its room's
+	// One series per room on the observing component itself, each at its room's
 	// instance, observed by the endpoint; nothing fans out.
 	var got []string
 	rows, err := f.conn.Query(f.ctx, `select s.instance || '@' || s.source from metric_series s
-		join metric_type t on t.id = s.metric_type_id where s.owner_id = $1::uuid and t.name = 'participant-count'`, f.conduit)
+		join metric_type t on t.id = s.metric_type_id where s.owner_id = $1::uuid and t.name = 'participant-count'`, f.observedBy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestATableReadLandsOneInstancePerRowThroughTheConsumer(t *testing.T) {
 	}
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
-		t.Fatalf("the conduit's participant-count series %v, want one per room %v", got, want)
+		t.Fatalf("the observing component's participant-count series %v, want one per room %v", got, want)
 	}
 	if rows := f.landed(t); len(rows) != 0 {
 		t.Errorf("a table read fanned out %v", rows)

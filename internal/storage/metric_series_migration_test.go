@@ -28,6 +28,9 @@ const metricWideDropVersion = "20261029132031"
 
 const metricBackfillFile = "migrations/20261029132028_metric_series_backfill.sql"
 
+// These tests read the schema as it was before the observed-by rename
+// (#3633), so the column is still source_conduit_id in their SQL.
+
 // wideMetricCols is the wide table's every column, in the order the snapshot
 // reads them.
 const wideMetricCols = `id, ts, owner_kind, component_id, system_id, location_id, node_id, metric_type_id,

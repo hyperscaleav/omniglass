@@ -28,8 +28,8 @@ func senderSites(p *scenario.Plan) (senders map[string]string, systems map[strin
 // fleet's one meeting platform (#1747, #2790): the profile's named driver, the
 // driver's session credential as the input that takes the secret, a secret of
 // that input's type and of the platform's own name. The platform is also a
-// polled service, so its ids (rooms and devices) are bound by the service seed
-// and the sender binds none.
+// polled service, so its records (rooms and devices) are observed by the service
+// seed and the sender observes none.
 func TestThePlanProvisionsOneWebhookAndSecretForTheMeetingPlatform(t *testing.T) {
 	t.Parallel()
 	p := corporatePlan(t, 20)
@@ -55,6 +55,6 @@ func TestThePlanProvisionsOneWebhookAndSecretForTheMeetingPlatform(t *testing.T)
 		t.Errorf("%s signs with secret %q, want %q", s.Component, s.Secret, want)
 	}
 	if s.Key != "" || len(s.Systems) != 0 {
-		t.Errorf("%s binds %d systems on %q itself, want none (the polled service seeds its ids)", s.Component, len(s.Systems), s.Key)
+		t.Errorf("%s observes %d systems on %q itself, want none (the polled service seeds its ids)", s.Component, len(s.Systems), s.Key)
 	}
 }

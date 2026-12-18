@@ -55,7 +55,7 @@ func (r *originRig) starOriginRooms(t *testing.T, stars ...string) {
 
 // At a glance is one view read per owner (#3069): the values whose producing
 // driver stars their key, worked out from each value's provenance. A
-// conduit's star lands on the system it fanned the value out to, a member's
+// observing component's star lands on the system it fanned the value out to, a member's
 // own driver's on the member, and a reader needs no driver:read to see them.
 func TestGlanceViewReadsStarsFromProvenance(t *testing.T) {
 	t.Parallel()
@@ -93,7 +93,7 @@ func TestGlanceViewReadsStarsFromProvenance(t *testing.T) {
 
 	sys := r.glance(t, r.owner, "/views/systems/boardroom/glance")
 	if want := []glanceKey{{"call-state", "property", 30}, {"participant-count", "metric", 30}}; !reflect.DeepEqual(sys.Keys, want) {
-		t.Fatalf("system keys = %+v, want the conduit's stars %+v", sys.Keys, want)
+		t.Fatalf("system keys = %+v, want the observing component's stars %+v", sys.Keys, want)
 	}
 	if len(sys.Properties) != 1 || sys.Properties[0].Name != "call-state" {
 		t.Fatalf("system rows = %+v", sys.Properties)

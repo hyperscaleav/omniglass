@@ -1,0 +1,25 @@
+# The lab's own property types, written as local rows before the drivers that
+# name them (#3633): the ids its fictional services give what they report on,
+# and the values no shipped type covers.
+property_types:
+  - id: booking-room-id
+    label: Booking room id
+    data_type: string
+    description: >-
+      The id a booking service gives a place it books. Each record it pushes
+      carries one, and an observation relationship on that service ties the id
+      to the system the place belongs to.
+  - id: support-space-id
+    label: Support space id
+    data_type: string
+    description: >-
+      The id a support desk gives a place people open tickets about. Each
+      record it pushes carries one, and an observation relationship on that
+      service ties the id to the system the place belongs to.
+  - id: support-ticket-state
+    label: Support Ticket
+    data_type: string
+    validation: { enum: [none, open] }
+    description: >-
+      Whether a support ticket is open on the system, as the support desk
+      reports it.

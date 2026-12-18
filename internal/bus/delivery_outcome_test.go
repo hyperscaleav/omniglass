@@ -101,11 +101,11 @@ func TestDeriveTalliesEachRefusal(t *testing.T) {
 	}
 }
 
-// TestFanOutTalliesUnboundAndUnidentified: an identified sample the fan-out
-// cannot place counts unidentified (no conduit, nothing resolved, or no valid
-// identity) or unbound (an identity no binding places), and a bound sample
-// its lane refuses counts that refusal (#1641).
-func TestFanOutTalliesUnboundAndUnidentified(t *testing.T) {
+// TestFanOutTalliesUnmatchedAndUnidentified: an identified sample the fan-out
+// cannot place counts unidentified (no service, nothing resolved, or no valid record)
+// or unmatched (a record with no relationship), and a matched sample its lane
+// refuses counts that refusal (#1641).
+func TestFanOutTalliesUnmatchedAndUnidentified(t *testing.T) {
 	reg := outcomeCatalog()
 	fanned := func() *ogv1.TelemetryBatch {
 		return &ogv1.TelemetryBatch{
@@ -115,7 +115,7 @@ func TestFanOutTalliesUnboundAndUnidentified(t *testing.T) {
 		}
 	}
 	s := &Server{}
-	bound := ingestBinding{Conduit: "conduit-1", ConduitEndpoint: "webhook"}
+	bound := ingestBinding{ObservedBy: "observer-1", ObservedByEndpoint: "webhook"}
 	everyKind := func(t *testing.T, tally delivery.Tally, o delivery.Outcome) {
 		t.Helper()
 		for _, k := range []delivery.Kind{delivery.Metric, delivery.Property, delivery.Event} {
@@ -125,10 +125,10 @@ func TestFanOutTalliesUnboundAndUnidentified(t *testing.T) {
 		}
 	}
 
-	t.Run("no conduit", func(t *testing.T) {
+	t.Run("no observing component", func(t *testing.T) {
 		var tally delivery.Tally
-		if rows, unbound := s.fanOut(fanned(), ingestBinding{}, reg, nil, &tally); rows != nil || unbound != nil {
-			t.Fatalf("rows %+v, unbound %+v, want nothing", rows, unbound)
+		if rows, unmatched := s.fanOut(fanned(), ingestBinding{}, reg, nil, &tally); rows != nil || unmatched != nil {
+			t.Fatalf("rows %+v, unmatched %+v, want nothing", rows, unmatched)
 		}
 		everyKind(t, tally, delivery.Unidentified)
 	})
@@ -149,18 +149,18 @@ func TestFanOutTalliesUnboundAndUnidentified(t *testing.T) {
 		for _, e := range bad.Events {
 			e.Identity = &ogv1.Identity{Key: "ucc-room-id", Value: "bad\x00id"}
 		}
-		s.fanOut(bad, bound, reg, &storage.IdentityResolution{ConduitName: "c"}, &tally)
+		s.fanOut(bad, bound, reg, &storage.IdentityResolution{ObservedByName: "c"}, &tally)
 		everyKind(t, tally, delivery.Unidentified)
 	})
-	t.Run("unbound", func(t *testing.T) {
+	t.Run("unmatched", func(t *testing.T) {
 		var tally delivery.Tally
-		s.fanOut(fanned(), bound, reg, &storage.IdentityResolution{ConduitName: "c"}, &tally)
-		everyKind(t, tally, delivery.Unbound)
+		s.fanOut(fanned(), bound, reg, &storage.IdentityResolution{ObservedByName: "c"}, &tally)
+		everyKind(t, tally, delivery.Unmatched)
 	})
 	t.Run("bound, refused by its lane", func(t *testing.T) {
 		var tally delivery.Tally
 		ev := &ogv1.TelemetryBatch{Metrics: []*ogv1.MetricSample{{Name: "no-such-key", Value: 1, Identity: room("zr-a")}}}
-		res := &storage.IdentityResolution{ConduitName: "c", Owners: map[storage.IdentityKey]storage.IdentityOwner{
+		res := &storage.IdentityResolution{ObservedByName: "c", Owners: map[storage.IdentityKey]storage.IdentityOwner{
 			{Key: "ucc-room-id", Value: "zr-a"}: {Kind: "system", ID: "sys-a"}}}
 		if rows, _ := s.fanOut(ev, bound, reg, res, &tally); rows != nil {
 			t.Fatalf("rows = %+v, want none", rows)

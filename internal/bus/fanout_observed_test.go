@@ -7,11 +7,11 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/scope"
 )
 
-// TestAFannedValueIsObservedOnlyWhenDelivered (#3091): a conduit's room list
+// TestAFannedValueIsObservedOnlyWhenDelivered (#3091): an observing component's room list
 // stamps each bound owner's value observed when the list carries it, so a
 // room that drops out of the list keeps its last time while a room still in
 // it advances, though neither value changed and no sample row lands. The
-// outpost poll and the conduit's webhook push stamp alike.
+// outpost poll and the observing component's webhook push stamp alike.
 func TestAFannedValueIsObservedOnlyWhenDelivered(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")

@@ -31,10 +31,10 @@ func shippedSpec(t *testing.T, id string) *driver.Spec {
 }
 
 // bake carries a function whole with each emit's lane, as attach does.
-func bake(fn string, records string, id *driver.IdentitySpec, emits []driver.Emit) *driver.BakedFunction {
+func bake(fn string, records string, id *driver.RecordKeySpec, emits []driver.Emit) *driver.BakedFunction {
 	lanes := map[string]string{"participant-count": driver.LaneMetric, "call-started": driver.LaneEvent, "call-ended": driver.LaneEvent, "room-issue": driver.LaneEvent,
 		"participant-joined": driver.LaneEvent, "participant-left": driver.LaneEvent}
-	b := &driver.BakedFunction{Driver: "test", Function: fn, Records: records, Identity: id}
+	b := &driver.BakedFunction{Driver: "test", Function: fn, Records: records, RecordKey: id}
 	for _, e := range emits {
 		name, instance, _ := driver.SplitEmitName(e.Name)
 		lane := lanes[name]
@@ -116,7 +116,7 @@ func TestTheShippedUCCDriversReadThePlatform(t *testing.T) {
 	}
 
 	poll := shippedSpec(t, "ucc-rooms").Polls[0]
-	check("ucc-rooms", bake(poll.Name, poll.Records, poll.Identity, poll.Emits), driver.HTTPPayload(body, &poll.Request))
+	check("ucc-rooms", bake(poll.Name, poll.Records, poll.RecordKey, poll.Emits), driver.HTTPPayload(body, &poll.Request))
 
 	var rooms struct {
 		Rooms []struct {
@@ -142,7 +142,7 @@ func TestTheShippedUCCDriversReadThePlatform(t *testing.T) {
 	post, _ := json.Marshal(report)
 	for _, l := range shippedSpec(t, "ucc-webhook").Listeners {
 		if l.Name == "rooms-state" {
-			check("ucc-webhook rooms-state", bake(l.Name, l.Records, l.Identity, l.Emits), driver.HTTPPayload(post, nil))
+			check("ucc-webhook rooms-state", bake(l.Name, l.Records, l.RecordKey, l.Emits), driver.HTTPPayload(post, nil))
 			return
 		}
 	}
@@ -201,14 +201,14 @@ func TestTheShippedRoomListDeclaresTokenPaging(t *testing.T) {
 // its paging rule names the platform's own cursor.
 func TestTheShippedDriverReadsThePlatformsDevices(t *testing.T) {
 	sp := shippedSpec(t, "ucc-rooms")
-	if len(sp.Polls) != 4 || sp.Polls[0].Name != "rooms" || sp.Polls[1].Name != "dashboard" || sp.Polls[2].Name != "peripherals" || sp.Polls[3].Name != "devices" {
-		t.Fatalf("ucc-rooms polls = %d, want its rooms, its dashboard, its peripherals and its devices", len(sp.Polls))
+	if len(sp.Polls) != 5 || sp.Polls[0].Name != "rooms" || sp.Polls[1].Name != "dashboard" || sp.Polls[2].Name != "peripherals" || sp.Polls[3].Name != "devices" || sp.Polls[4].Name != "volumes" {
+		t.Fatalf("ucc-rooms polls = %d, want its rooms, its dashboard, its peripherals, its devices and its volumes", len(sp.Polls))
 	}
 	poll := pollNamed(t, "ucc-rooms", "devices")
 	if pg := poll.Request.Paginate; pg == nil || pg.Style != driver.PageCursor || pg.CursorFrom != "next_page_token" || pg.CursorParam != "next_page_token" || pg.SizeParam != "page_size" {
 		t.Fatalf("the devices poll paginate = %+v", pg)
 	}
-	fn := bake(poll.Name, poll.Records, poll.Identity, poll.Emits)
+	fn := bake(poll.Name, poll.Records, poll.RecordKey, poll.Emits)
 	got, faults := fn.Interpret(driver.HTTPPayload(platformGet(t, "/api/devices"), &poll.Request), time.Now())
 	if len(faults) > 0 {
 		t.Fatalf("the devices poll faulted: %v", faults)
@@ -236,6 +236,32 @@ func TestTheShippedDriverReadsThePlatformsDevices(t *testing.T) {
 	}
 }
 
+// TestTheShippedDriverReadsThePlatformsVolumes pins ucc-rooms's volumes poll to
+// the platform's /api/devices/volumes (#3633): keyed by the platform's device id
+// like the devices poll, paged by the platform's own cursor, and a platform that
+// lists no component it can set a volume on answers an empty list, which is no
+// fault. The volume it lands is a ratio from a percent.
+func TestTheShippedDriverReadsThePlatformsVolumes(t *testing.T) {
+	poll := pollNamed(t, "ucc-rooms", "volumes")
+	if pg := poll.Request.Paginate; pg == nil || pg.CursorFrom != "next_page_token" || pg.SizeParam != "page_size" || poll.Records != "volumes" {
+		t.Fatalf("the volumes poll = %+v", poll)
+	}
+	if poll.RecordKey == nil || poll.RecordKey.Key != "ucc-device-id" {
+		t.Fatalf("the volumes poll identity = %+v, want ucc-device-id", poll.RecordKey)
+	}
+	fn := bake(poll.Name, poll.Records, poll.RecordKey, poll.Emits)
+	got, faults := fn.Interpret(driver.HTTPPayload(platformGet(t, "/api/devices/volumes"), &poll.Request), time.Now())
+	if len(faults) > 0 || len(got) != 0 {
+		t.Errorf("a platform with nothing to read a volume of: %d samples, faults %v", len(got), faults)
+	}
+	fn = bake(poll.Name, poll.Records, poll.RecordKey, poll.Emits)
+	body := []byte(`{"next_page_token": "", "page_size": 1, "volumes": [{"device_id": "dev-a", "volume": 65}]}`)
+	got, faults = fn.Interpret(driver.HTTPPayload(body, &poll.Request), time.Now())
+	if len(faults) > 0 || len(got) != 1 || got[0].Name != "volume" || got[0].Identity.Value != "dev-a" || got[0].Text != "0.65" {
+		t.Errorf("a record of 65 percent: %+v, faults %v", got, faults)
+	}
+}
+
 // TestTheShippedDriverReadsThePlatformsDashboard pins ucc-rooms's dashboard poll
 // (#2865): every room carries a health, its first issue and the meeting it
 // holds, each fanned out by its room id.
@@ -244,7 +270,7 @@ func TestTheShippedDriverReadsThePlatformsDashboard(t *testing.T) {
 	if pg := poll.Request.Paginate; pg == nil || pg.CursorFrom != "next_page_token" || poll.Records != "rooms" {
 		t.Fatalf("the dashboard poll = %+v", poll)
 	}
-	fn := bake(poll.Name, poll.Records, poll.Identity, poll.Emits)
+	fn := bake(poll.Name, poll.Records, poll.RecordKey, poll.Emits)
 	got, faults := fn.Interpret(driver.HTTPPayload(platformGet(t, "/api/metrics/rooms?page_size=300"), &poll.Request), time.Now())
 	if len(faults) > 0 {
 		t.Fatalf("the dashboard poll faulted: %v", faults)
@@ -283,7 +309,7 @@ func TestTheShippedDriverReadsThePlatformsDashboard(t *testing.T) {
 // first issue reads as the room's issue, and a room with none reads empty.
 func TestTheShippedDashboardReadsIssuesAndDisconnections(t *testing.T) {
 	poll := pollNamed(t, "ucc-rooms", "dashboard")
-	fn := bake(poll.Name, poll.Records, poll.Identity, poll.Emits)
+	fn := bake(poll.Name, poll.Records, poll.RecordKey, poll.Emits)
 	body := []byte(`{"rooms":[{"id":"r","health":"warning","issues":["Room Controller disconnected","Selected camera has disconnected"],` +
 		`"live_meeting":{"participants":0,"topic":"","host":""}},{"id":"q","health":"healthy","issues":[],"live_meeting":{"participants":0,"topic":"","host":""}}],"next_page_token":""}`)
 	got, faults := fn.Interpret(driver.HTTPPayload(body, &poll.Request), time.Now())
@@ -305,10 +331,10 @@ func TestTheShippedDashboardReadsIssuesAndDisconnections(t *testing.T) {
 // each with its name, kind and whether it is connected.
 func TestTheShippedDriverReadsEachRoomsPeripherals(t *testing.T) {
 	poll := pollNamed(t, "ucc-rooms", "peripherals")
-	if poll.Identity == nil || poll.Instance == nil || poll.Row != "peripheral" || poll.Records != "peripherals" {
+	if poll.RecordKey == nil || poll.Instance == nil || poll.Row != "peripheral" || poll.Records != "peripherals" {
 		t.Fatalf("the peripherals poll = %+v", poll)
 	}
-	fn := bake(poll.Name, poll.Records, poll.Identity, poll.Emits)
+	fn := bake(poll.Name, poll.Records, poll.RecordKey, poll.Emits)
 	fn.Instance = poll.Instance
 	body := []byte(`{"rooms":[],"peripherals":[` +
 		`{"room_id":"r","id":"cam-1","name":"Front camera","kind":"camera","status":"Online"},` +
@@ -361,7 +387,7 @@ func TestTheShippedWebhookReadsTheReferenceMeetingPosts(t *testing.T) {
 	listener := func(name string) *driver.BakedFunction {
 		for _, l := range shippedSpec(t, "ucc-webhook").Listeners {
 			if l.Name == name {
-				return bake(l.Name, l.Records, l.Identity, l.Emits)
+				return bake(l.Name, l.Records, l.RecordKey, l.Emits)
 			}
 		}
 		t.Fatalf("ucc-webhook has no listener %s", name)
@@ -431,7 +457,7 @@ func TestTheShippedWebhookReadsARoomIssue(t *testing.T) {
 		if l.Name != "room-issue" {
 			continue
 		}
-		got, faults := bake(l.Name, l.Records, l.Identity, l.Emits).Interpret(driver.HTTPPayload(post, nil), time.Now())
+		got, faults := bake(l.Name, l.Records, l.RecordKey, l.Emits).Interpret(driver.HTTPPayload(post, nil), time.Now())
 		if len(faults) > 0 || len(got) != 1 {
 			t.Fatalf("room-issue read %+v, faults %v", got, faults)
 		}

@@ -40,6 +40,9 @@ type SystemAlarmSpec struct {
 	// now: it opens then, never before its root nor the system's last
 	// alarm change (systemAlarmOpensSQL).
 	OpensAt *time.Time
+	// ObservedBy are the observing components behind the values its rule read
+	// (#3633); the alarm keeps a copy of its firing's.
+	ObservedBy []string
 }
 
 // Clear reasons a system alarm carries in its audit image (#3207): resolved
@@ -66,11 +69,11 @@ func (p *PG) raiseSystemAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, 
 	}
 	var id string
 	err := tx.QueryRow(ctx, `
-		insert into alarm (owner_kind, system_id, severity, message, dedup_key, system_event_rule_id, root_alarm_id, raised_at)
-		select 'system', t.s, $2, $3, $4, $5::uuid, nullif(t.root, '')::uuid, `+systemAlarmOpensSQL+`
+		insert into alarm (owner_kind, system_id, severity, message, dedup_key, system_event_rule_id, root_alarm_id, raised_at, observed_by)
+		select 'system', t.s, $2, $3, $4, $5::uuid, nullif(t.root, '')::uuid, `+systemAlarmOpensSQL+`, $8::uuid[]
 		from (select $1::uuid as s, $6::text as root, $7::timestamptz as at) t
 		on conflict (system_id, dedup_key) where cleared_at is null and system_id is not null do nothing
-		returning id`, sys.ID, spec.Severity, spec.Message, spec.DedupKey, spec.StandardRuleID, spec.RootAlarmID, spec.OpensAt).Scan(&id)
+		returning id`, sys.ID, spec.Severity, spec.Message, spec.DedupKey, spec.StandardRuleID, spec.RootAlarmID, spec.OpensAt, observerArray(spec.ObservedBy)).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		existing, gerr := scanAlarm(tx.QueryRow(ctx, `select `+alarmCols+` from alarm a
 			where a.system_id = $1::uuid and a.dedup_key = $2 and a.cleared_at is null`, sys.ID, spec.DedupKey))

@@ -14,7 +14,7 @@ import { withBase } from "../lib/base";
 // (internal/valueorigin); this renders it and derives nothing: the compact
 // label is the line, the summary is the one sentence of what collection did,
 // shown in the house Tooltip on hover or focus. A calc rule's or event rule's
-// output links its rule by id (so a rename leaves the link working); a conduit
+// output links its rule by id (so a rename leaves the link working); an observing component
 // the caller cannot read is named and nothing more.
 //
 // Quiet by default on the surfaces that carry a value among others (a vital, a

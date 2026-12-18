@@ -120,8 +120,8 @@ function world(over: { actions?: string[]; health?: unknown; slots?: unknown[]; 
     "/components/{name}/alarms": { alarms: [] },
     "/components/{name}/alarms/{id}:timeline": { entries: [{ at: "2026-08-15T14:00:00Z", kind: "event", what: "icmp-unreachable", alarm: "al-1" }] },
     "/components/{name}/dependencies": { upstream: [], downstream: [] },
-    "/components/{name}/identity-bindings": { bindings: [] },
-    "/components/{name}/unbound-identities": { identities: [] },
+    "/components/{name}/relationships": { relationships: [], hidden_upstreams: 0, hidden_downstreams: 0 },
+    "/components/{name}/unmatched": { records: [] },
     "/components/{name}/instances": { keys: [] },
     "/components/{name}/memberships": { memberships: [] },
     "/components/{name}/metrics": { metrics: [] },
@@ -863,7 +863,7 @@ describe("a system's At a glance", () => {
     expect(within(outer).getByText("At a glance")).toBeTruthy();
   });
 
-  // A conduit's driver stars a value it fans out to the room (a meeting
+  // An observing component's driver stars a value it fans out to the room (a meeting
   // platform's call state): the system's own card, first.
   it("leads with the system's own starred values", async () => {
     await mountPage(`/web/systems/${SID}`, glancing({ own: true, member: true }));
@@ -950,8 +950,9 @@ describe("a system's Relationships panel (#3632)", () => {
 
   it("reads the system's relationships as sentences on its page", async () => {
     await mountPage(`/web/systems/${SID}`, world({ relationships: observed }));
-    const panel = await screen.findByTestId("system-relationships");
-    expect(panel.textContent).toContain("Observed by ucc-platform as R-415A");
+    const panel = await screen.findByTestId("relationships");
+    expect(panel.textContent).toContain("Observed by ucc-platform");
+    expect(panel.textContent).not.toContain("R-415A");
     expect(panel.textContent).toContain("not reported yet");
     expect(panel.textContent).toContain("and 1 more you cannot see");
   });
@@ -959,7 +960,7 @@ describe("a system's Relationships panel (#3632)", () => {
   it("takes no space on a system with none", async () => {
     await mountPage();
     await screen.findByTestId("at-a-glance").catch(() => undefined);
-    expect(screen.queryByTestId("system-relationships")).toBeNull();
+    expect(screen.queryByTestId("relationships")).toBeNull();
   });
 });
 

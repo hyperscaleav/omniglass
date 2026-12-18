@@ -3,8 +3,8 @@ package rules
 import "testing"
 
 // A criterion binds the sample's source, its observer (ADR-2877): the
-// endpoint whose task collected it, a push sender's name, a conduit's
-// `<conduit>/<endpoint>`. With a plain value at the empty instance (#2885),
+// endpoint whose task collected it, a push sender's name, an observing component's
+// `<component>/<endpoint>`. With a plain value at the empty instance (#2885),
 // a rule naming the endpoint it watches names it as the source, on every
 // lane and data type.
 func TestCriteriaBindTheSource(t *testing.T) {

@@ -21,9 +21,9 @@ import (
 // changed sends nothing, and a restarted component, whose state began again
 // from its profile's defaults, is subscribed afresh.
 //
-// A platform account (#1747) also learns the rooms bound on its endpoint:
+// A platform account (#1747) also learns the rooms it observes:
 // the simulator adds each identity the list hands it through the profile's
-// provision route, once per instance, so a newly bound room is added on the
+// provision route, once per instance, so a newly related room is added on the
 // next pull and a restarted component has every room added again.
 type subscriber struct {
 	server  string
@@ -110,7 +110,7 @@ func (s *subscriber) subscribe(d *sim.Component, route string, hook collection.S
 	return nil
 }
 
-// provision adds each bound identity the component has not been given yet
+// provision adds each observed record the component has not been given yet
 // through its profile's provision route. A failed one is retried on the
 // next pull.
 func (s *subscriber) provision(d *sim.Component, route string, ids []string) []error {
@@ -118,7 +118,7 @@ func (s *subscriber) provision(d *sim.Component, route string, ids []string) []e
 		return nil
 	}
 	if route == "" {
-		return []error{fmt.Errorf("%s has %d bound identities, but its profile %q declares no provision route", d.Hostname, len(ids), d.ProfileName)}
+		return []error{fmt.Errorf("%s observes %d records, but its profile %q declares no provision route", d.Hostname, len(ids), d.ProfileName)}
 	}
 	added := s.rooms[d]
 	if added == nil {

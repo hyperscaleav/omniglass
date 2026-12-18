@@ -87,7 +87,7 @@ name or the instance is empty (`[intake]`, `fan-speed[]`), a bracket does not cl
 `fan-speed]x[`), the brackets nest or repeat (`fan[a][b]`), the instance carries surrounding space,
 a control character or more than 256 bytes, or it names a transport
 (`fan-speed[snmp]`: an endpoint is a value's observer, its `source`, never one of its instances). It is
-one grammar on every lane of every poll and listener. A function with an `identity` refuses a
+one grammar on every lane of every poll and listener. A function with a `record_key` refuses a
 suffix, since its records fan out to each owner's own value. A static instance is live while the
 driver's spec still emits it: drop `fan-speed[exhaust]` from the spec and exhaust leaves every
 owner-level read, the fan's history kept.
@@ -101,10 +101,10 @@ polls:
       - { name: "fan-speed[intake]", extract: { regex: "INTAKE (\\d+)" } }
       - { name: "fan-speed[exhaust]", extract: { regex: "EXHAUST (\\d+)" } }
 ```
-A poll that reads `records` with no `identity` reads a **table** on its own component: each element
+A poll that reads `records` with no `record_key` reads a **table** on its own component: each element
 of the array is a row, and each row is an instance of every emit's type, the endpoint that read it in
-`source` ([records and identity](/admin-guide/catalog/drivers/#records-and-identity-one-answer-about-many-owners) is the
-fan-out an `identity` makes instead). `instance: { jsonpath: <field> }` names each row by a field of
+`source` ([records and record keys](/admin-guide/catalog/drivers/#records-and-record-keys-one-answer-about-many-owners) is the
+fan-out a `record_key` makes instead). `instance: { jsonpath: <field> }` names each row by a field of
 its own record; with no `instance`, a row is named by its index in the read (`0`, `1`, ...).
 
 ```yaml
@@ -127,16 +127,16 @@ read land as `<name>#<index>` (`lag#0`, `lag#2`) with a fault naming the duplica
 counts as complete. The save refuses an `instance` with no `records`, an `instance` read by anything
 but one `jsonpath`, and a table emit with a `name[instance]` suffix (the row is its instance).
 
-A poll declaring both an `identity` and an `instance` reads an **identified table**
+A poll declaring both a `record_key` and an `instance` reads an **identified table**
 ([ADR-2865](/developer/architecture/decisions/adr-2865/),
-amending ADR-2877 point 11): each record is fanned out to the owner its identity's binding names, and
+amending ADR-2877 point 11): each record goes to the owner its observation relationship names, and
 lands there at the instance its `instance` field names, so one poll lands a room's two cameras as two
 instances on that room. Rows are named within their owner (two rooms may each hold a row of one name);
 a name shared within one owner lands as `<name>#<index>`, the index its position among that owner's rows,
 with a fault. No complete read is accounted for an identified table, so its rows are not tracked
 missing or ended and it takes no `expiry`: a row a read stops listing holds its last value, live to the
-owner's reads, until the poll stops emitting the key or the identity's binding goes. The lab's `ucc-rooms` driver reads each
-room's peripherals this way (`records: peripherals`, `identity` the room, `instance: { jsonpath: id }`).
+owner's reads, until the poll stops emitting the key or the relationship ends. The lab's `ucc-rooms` driver reads each
+room's peripherals this way (`records: peripherals`, `record_key` the room, `instance: { jsonpath: id }`).
 
 A row instance is **live** while the latest complete read of its table saw it: a read that no longer
 lists `exhaust` takes exhaust out of every owner-level read, its history kept, and a later read that
@@ -146,12 +146,12 @@ which rows are live. A spec that stops reading the table, or stops emitting the 
 rows live. A row the latest complete read lacks is **missing** from that read, and **ends** once the
 table's `expiry` has passed since it was last observed: a duration on the poll, a minute to a year
 (`expiry: 168h`), 7 days when absent, declared only on a poll that reads a table (records with no
-`identity`, or a walk). A row seen again, missing or ended, is live on the series it had
+`record_key`, or a walk). A row seen again, missing or ended, is live on the series it had
 ([the lifecycle](/concepts/telemetry/properties/#the-instance-dimension-many-values-of-one-name-on-one-owner)).
 A component holds at most 4,096 instances of a key from its tables; a read's new rows past that are
 refused with a fault naming `max_instances`.
 
-A poll that reads a table (a walk, or records with no `identity`) must declare `row`, the noun one
+A poll that reads a table (a walk, or records with no `record_key`) must declare `row`, the noun one
 row is (`row: port`, `row: outlet`), and the save refuses it with a message naming the poll when it
 is missing. A poll that names rows another way (static instances, or an identified table) may declare
 one; a poll that names none may omit it. The console names the table's first column, its counts, its remove confirm and the alarm rule's
@@ -526,6 +526,79 @@ edit in place on the endpoint's blade or with `omniglass endpoint update <compon
 against the spec's declared inputs; no re-attach. Clearing an optional input restores its default;
 a required one cannot be cleared.
 
+## A driver that only receives pushes
+
+A service that sends its own data needs no endpoint, since nothing connects to it. Its driver names no
+`transport`, and no polls, listeners or commands. It says only what the service reports, under
+`provides`. The lab's booking service is one:
+
+```yaml
+version: 1
+provides:
+  - type: observation
+    serves: booking
+    instances: records
+    for: system
+    record_key: { key: booking-room-id, unique: true }
+    values: [booking-state, booking-count]
+    expect_every: 2m
+    record_every: 2m
+```
+
+| Field | What it says |
+|---|---|
+| `serves` | What the records are about. One of three: `meeting`, `booking` or `recording` |
+| `record_key` | The key the service names its records by: a registered property type |
+| `values` | The catalog names a record carries |
+| `expect_every` | The longest the service should go without pushing, `30s` or more. Past it, the [Not heard](/concepts/fleet/relationships/#when-a-service-goes-quiet) alarm raises |
+| `record_every` | The longest a record can go without being reported. Past it, the record is [missing](/concepts/fleet/relationships/#when-a-service-stops-listing-something) |
+
+The shortest `expect_every` counts when a driver declares more than one. Both times are durations, such as
+`90s` or `2m`. An `expect_every` under `30s` is refused: the server checks every 15 seconds, so it cannot
+time a shorter quiet. A driver with no transport may not declare inputs, a session, a ladder, a
+collector, stars or a `health_check`: each of those needs an endpoint, and the save says which to drop.
+
+**A service that pushes only on change** leaves `expect_every` out and names a health check instead, at
+the top of the spec. It is one of the driver's own polls, and `every` repeats that poll's schedule, so
+the driver does have a transport:
+
+```yaml
+version: 1
+transport: https
+health_check: { poll: health, every: 30s }
+polls:
+  - name: health
+    schedule: { every: 30s }
+    request: { path: /api/health }
+    emits:
+      - { name: service-state, extract: { jsonpath: status } }
+```
+
+What the services push is on [relationships](/concepts/fleet/relationships/#a-service-that-sends-its-own-records).
+
+## A poll that lists every record
+
+A poll that reads `records` and a `record_key` can say it returns the service's whole list, with
+`lists_records: true`:
+
+```yaml
+polls:
+  - name: devices
+    schedule: { every: 30s }
+    request: { path: /api/devices }
+    records: devices
+    record_key: { key: ucc-device-id, extract: { jsonpath: id } }
+    lists_records: true
+```
+
+When one run reads every page with no error and no cap, each live record on that key that the
+list left out is [missing](/concepts/fleet/relationships/#when-a-service-stops-listing-something). An
+empty list read to the end counts. A run that stopped early, was capped, or had an element with no
+record key says nothing about what is missing. A save refuses `lists_records` on a poll with no
+`records` or no `record_key`, and a second poll on the same key in one driver.
+
+## A driver that receives webhooks
+
 A cloud service or a component that posts to omniglass declares `transport: webhook`
 ([push ingress](/concepts/collection/transports/#push-ingress-webhooks-on-the-server)). Nothing is dialed,
 so the spec declares listeners alone (no poll, no command, no ladder), and the server hosts them.
@@ -623,9 +696,9 @@ derives them from the spec on every read, so a star whose key has since left the
 out. Stars change nothing about collection: they decide only what a page shows first.
 
 A value is starred when the driver that produced it stars its key, read off the value's own
-source: the endpoint that observed it, or the conduit's endpoint for a value a conduit fanned out.
-So a conduit's stars show on the systems and components its records land on (a room's call state
-from a meeting platform), never on the conduit component itself unless it holds the value too. The
+source: the endpoint that observed it, or the service's endpoint for a value a service reported.
+So a service's stars show on the systems and components its records land on (a room's call state
+from a meeting platform), never on the service itself unless it holds the value too. The
 view reads `omniglass component glance <name>` (`GET /views/components/{name}/glance`) and
 `omniglass system glance <name>` (`GET /views/systems/{name}/glance`) answer an owner's starred
 keys, each with its lane and the producing driver's fastest poll that emits it, and the rows that

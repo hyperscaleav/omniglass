@@ -69,7 +69,7 @@ type Event struct {
 	OwnerID string
 	// ValueOrigin is where the occurrence came from (#2864): the rule that
 	// derived it, the command that caused it, or the driver poll or listener
-	// and conduit that caught it. Origin above is how it arrived.
+	// and observing component that caught it. Origin above is how it arrived.
 	ValueOrigin valueorigin.Origin
 }
 
@@ -181,7 +181,7 @@ func (p *PG) writeEventSets(ctx context.Context, tx pgx.Tx, sets []eventSet) err
 		), a as (
 			select u.ord, nextval(pg_get_serial_sequence('event', 'id')) as id from u
 		), ins as (
-			insert into event (id, ts, owner_kind, component_id, system_id, location_id, outpost_id, event_type_id, instance, origin, message, attributes, provenance, source, source_conduit_id)
+			insert into event (id, ts, owner_kind, component_id, system_id, location_id, outpost_id, event_type_id, instance, origin, message, attributes, provenance, source, observed_by_id)
 			overriding system value
 			select a.id, u.ts, u.kind,
 				case when u.kind = 'component' then u.owner::uuid end,
@@ -196,7 +196,7 @@ func (p *PG) writeEventSets(ctx context.Context, tx pgx.Tx, sets []eventSet) err
 			returning id
 		)
 		select a.id from a join ins on ins.id = a.id order by a.ord`,
-		ts, kinds, arcs, keys, instances, origins, messages, attrs, sources, w.sourceConduit(), namespaces)
+		ts, kinds, arcs, keys, instances, origins, messages, attrs, sources, w.observedBy(), namespaces)
 	var ids []int64
 	if err == nil {
 		ids, err = pgx.CollectRows(rows, pgx.RowTo[int64])

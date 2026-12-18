@@ -351,6 +351,10 @@ func TestSimulationFleetAPI(t *testing.T) {
 	if got := countComponents(); got != before {
 		t.Fatalf("the plan changed the component count from %d to %d, want it to create nothing", before, got)
 	}
+	// A service that only pushes answers at no address, so there is nowhere to add it.
+	if out := string(c.do(viewer, http.MethodGet, "/outposts/site-a/simulation/components:plan?product=booking-service", nil, http.StatusUnprocessableEntity)); !strings.Contains(out, "only pushes its data") {
+		t.Errorf("planning a service that only pushes = %s, want a reason that says so", out)
+	}
 	planOut := c.do(viewer, http.MethodGet, "/outposts/site-a/simulation/components:plan?product="+storagetest.MintProduct(t, ctx, gw, "").Name, nil, http.StatusUnprocessableEntity)
 	if !strings.Contains(string(planOut), "simulat") {
 		t.Fatalf("an unsimulated product's plan was refused with %s, want it to say why", planOut)

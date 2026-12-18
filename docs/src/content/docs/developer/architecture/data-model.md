@@ -148,6 +148,10 @@ fleet: {
     component_id: uuid {constraint: foreign_key}
     upstream_id: uuid {constraint: foreign_key}
   }
+  component_push_live: {
+    shape: sql_table
+    component_id: uuid {constraint: primary_key}
+  }
   dependency_proposal: {
     shape: sql_table
     id: uuid {constraint: primary_key}
@@ -186,6 +190,10 @@ fleet: {
     id: uuid {constraint: primary_key}
     location_type_id: uuid {constraint: foreign_key}
     property_type_id: uuid {constraint: foreign_key}
+  }
+  pushed_component_watch: {
+    shape: sql_table
+    component_id: uuid {constraint: primary_key}
   }
   system: {
     shape: sql_table
@@ -327,6 +335,13 @@ telemetry: {
     outpost_id: uuid {constraint: foreign_key}
     settled_event_id: bigint {constraint: foreign_key}
     system_id: uuid {constraint: foreign_key}
+    via_component_id: uuid {constraint: foreign_key}
+  }
+  command_hold: {
+    shape: sql_table
+    id: bigint {constraint: primary_key}
+    command_id: bigint {constraint: foreign_key}
+    component_id: uuid {constraint: foreign_key}
   }
   command_type: {
     shape: sql_table
@@ -687,17 +702,16 @@ collection: {
     instance: text {constraint: primary_key}
     source: text {constraint: primary_key}
   }
-  identity_binding: {
-    shape: sql_table
-    id: uuid {constraint: primary_key}
-    component_id: uuid {constraint: foreign_key}
-    conduit_id: uuid {constraint: foreign_key}
-    property_type_id: uuid {constraint: foreign_key}
-    system_id: uuid {constraint: foreign_key}
-  }
   lease: {
     shape: sql_table
     name: text {constraint: primary_key}
+  }
+  management_relationship: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    downstream_component_id: uuid {constraint: foreign_key}
+    key_id: uuid {constraint: foreign_key}
+    upstream_component_id: uuid {constraint: foreign_key}
   }
   observation_relationship: {
     shape: sql_table
@@ -746,6 +760,19 @@ collection: {
     outpost_id: uuid {constraint: foreign_key}
     system_id: uuid {constraint: foreign_key}
   }
+  record_presence_pass: {
+    shape: sql_table
+    only_row: boolean {constraint: primary_key}
+  }
+  record_presence_state: {
+    shape: sql_table
+    owner_id: uuid {constraint: primary_key}
+    service_id: uuid {constraint: primary_key}
+  }
+  record_presence_watch: {
+    shape: sql_table
+    component_id: uuid {constraint: primary_key}
+  }
   relationship_history: {
     shape: sql_table
     id: bigint {constraint: primary_key}
@@ -774,15 +801,15 @@ collection: {
     id: text {constraint: primary_key}
     endpoint_id: uuid {constraint: foreign_key}
   }
-  unbound_identity: {
-    shape: sql_table
-    conduit_id: uuid {constraint: primary_key}
-    property_type_id: uuid {constraint: primary_key}
-    value: text {constraint: primary_key}
-  }
   unclaimed_source: {
     shape: sql_table
     id: uuid {constraint: primary_key}
+  }
+  unmatched_record: {
+    shape: sql_table
+    key_id: uuid {constraint: primary_key}
+    observed_by_id: uuid {constraint: primary_key}
+    value: text {constraint: primary_key}
   }
   webhook_token: {
     shape: sql_table
@@ -919,10 +946,9 @@ catalog.standard_property.property_type_id -> telemetry.property_type.id
 catalog.standard_property.standard_id -> catalog.standard.id
 catalog.system_type.parent_id -> catalog.system_type.id
 collection.deleted_endpoint_instance.component_id -> fleet.component.id
-collection.identity_binding.component_id -> fleet.component.id
-collection.identity_binding.conduit_id -> fleet.component.id
-collection.identity_binding.property_type_id -> telemetry.property_type.id
-collection.identity_binding.system_id -> fleet.system.id
+collection.management_relationship.downstream_component_id -> fleet.component.id
+collection.management_relationship.key_id -> telemetry.property_type.id
+collection.management_relationship.upstream_component_id -> fleet.component.id
 collection.observation_relationship.downstream_component_id -> fleet.component.id
 collection.observation_relationship.downstream_system_id -> fleet.system.id
 collection.observation_relationship.key_id -> telemetry.property_type.id
@@ -941,13 +967,14 @@ collection.property_observed.location_id -> fleet.location.id
 collection.property_observed.outpost_id -> collection.outpost.user_id
 collection.property_observed.property_type_id -> telemetry.property_type.id
 collection.property_observed.system_id -> fleet.system.id
+collection.record_presence_watch.component_id -> fleet.component.id
 collection.sim_impairment.component_id -> fleet.component.id
 collection.table_instance.endpoint_id -> collection.table_read.endpoint_id
 collection.table_instance.function_name -> collection.table_read.function_name
 collection.table_read.endpoint_id -> fleet.endpoint.id
 collection.task.endpoint_id -> fleet.endpoint.id
-collection.unbound_identity.conduit_id -> fleet.component.id
-collection.unbound_identity.property_type_id -> telemetry.property_type.id
+collection.unmatched_record.key_id -> telemetry.property_type.id
+collection.unmatched_record.observed_by_id -> fleet.component.id
 collection.webhook_token.endpoint_id -> fleet.endpoint.id
 collection.webhook_token.secret_id -> config.secret.id
 config.assistant_conversation.user_id -> identity.users.id
@@ -978,6 +1005,7 @@ fleet.component.parent_id -> fleet.component.id
 fleet.component.product_id -> catalog.product.id
 fleet.component_dependency.component_id -> fleet.component.id
 fleet.component_dependency.upstream_id -> fleet.component.id
+fleet.component_push_live.component_id -> fleet.component.id
 fleet.dependency_proposal.component_id -> fleet.component.id
 fleet.dependency_proposal.upstream_id -> fleet.component.id
 fleet.endpoint.component -> fleet.component.id
@@ -990,6 +1018,7 @@ fleet.location_type_metric.location_type_id -> fleet.location_type.id
 fleet.location_type_metric.metric_type_id -> telemetry.metric_type.id
 fleet.location_type_property.location_type_id -> fleet.location_type.id
 fleet.location_type_property.property_type_id -> telemetry.property_type.id
+fleet.pushed_component_watch.component_id -> fleet.component.id
 fleet.system.location_id -> fleet.location.id
 fleet.system.parent_id -> fleet.system.id
 fleet.system.standard_id -> catalog.standard.id
@@ -1056,6 +1085,9 @@ telemetry.command.location_id -> fleet.location.id
 telemetry.command.outpost_id -> collection.outpost.user_id
 telemetry.command.settled_event_id -> telemetry.event.id
 telemetry.command.system_id -> fleet.system.id
+telemetry.command.via_component_id -> fleet.component.id
+telemetry.command_hold.command_id -> telemetry.command.id
+telemetry.command_hold.component_id -> fleet.component.id
 telemetry.command_type.target_metric_type_id -> telemetry.metric_type.id
 telemetry.command_type.target_property_type_id -> telemetry.property_type.id
 telemetry.component_calc_rule.output_metric_type_id -> telemetry.metric_type.id
@@ -1190,7 +1222,8 @@ telemetry.system_event_rule_variable_read.rule_id -> telemetry.system_event_rule
   [events](/concepts/telemetry/events/), [commands](/concepts/telemetry/commands/), log lines), their catalogs,
   the rules and alarms raised off them, and the notification lane.
 - **collection**: where telemetry is gathered: outposts, their tasks and self-logs, webhook tokens,
-  identity bindings and the inboxes of unclaimed sources.
+  [relationships](/concepts/fleet/relationships/) and their history, unmatched records, and the inboxes of
+  unclaimed sources.
 - **config**: what parameterizes everything above: settings, [variables and
   secrets](/concepts/values/variables/), label rules, credentials and OAuth clients.
 - **content**: blobs, [files](/concepts/values/files/) and [tag](/concepts/values/tags/) bindings.

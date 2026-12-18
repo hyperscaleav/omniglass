@@ -97,6 +97,17 @@ func spellSeries(t *testing.T, conn *pgx.Conn, from, to string) {
 					regexp_replace(c, '(^|_)`+from+`(_|$)', '\1`+to+`\2', 'g'));
 			end loop;
 		end $$`)
+	// The component a value came through was source_conduit_id below the
+	// observed-by rename (#3633); the readers spell it observed_by_id.
+	oldName, newName := "source_conduit_id", "observed_by_id"
+	if to == "node" {
+		oldName, newName = newName, oldName
+	}
+	mustExec(t, conn, `do $$ begin
+		if exists (select 1 from information_schema.columns where table_name = 'metric_series' and column_name = '`+oldName+`') then
+			alter table metric_series rename column `+oldName+` to `+newName+`;
+		end if;
+	end $$`)
 }
 
 // spellSettings respells the settings table and its user column. Below #2075

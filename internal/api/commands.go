@@ -81,6 +81,7 @@ type commandBody struct {
 	IssuerID            string              `json:"issuer_id,omitempty" doc:"The issuer's uuid, the actor on the command's audit row"`
 	CausedEventID       *int64              `json:"caused_event_id,omitempty" doc:"The command-issued event it put on the component's timeline"`
 	SettledEventID      *int64              `json:"settled_event_id,omitempty" doc:"The event its terminal status put there: command-settled, command-failed or command-timed-out"`
+	Via                 *commandVia         `json:"via,omitempty" doc:"The component that sends it and the relationship it goes through, for a command sent by a component that manages this one; absent for the component's own command"`
 	Settlement          string              `json:"settlement,omitempty" enum:"none,pending,settled,failed" doc:"On an issue's answer only: the computed settlement at that moment (none/pending/settled/failed)"`
 }
 
@@ -88,6 +89,15 @@ type commandBody struct {
 type commandObservation struct {
 	Value json.RawMessage `json:"value" doc:"The observed value"`
 	At    time.Time       `json:"at" doc:"When it was observed"`
+}
+
+// commandVia is the managing component a command is sent through.
+type commandVia struct {
+	RelationshipType string `json:"relationship_type" enum:"management" doc:"The relationship type it goes through"`
+	RelationshipID   string `json:"relationship_id,omitempty" doc:"The relationship's uuid"`
+	Component        string `json:"component,omitempty" doc:"The component that sends it, by name; absent once that component is deleted"`
+	ComponentID      string `json:"component_id,omitempty" doc:"The sending component's uuid"`
+	Hidden           bool   `json:"hidden,omitempty" doc:"True when the sending component is outside your component:read: its name, the endpoint, outpost and driver that carry the command, and its answer are left out"`
 }
 
 // toCommandBody renders a record.
@@ -100,6 +110,9 @@ func toCommandBody(r *storage.CommandRecord) commandBody {
 		IssuedAt: r.IssuedAt, DeliveredAt: r.DeliveredAt, FirstDeliveredAt: r.FirstDeliveredAt, DeliveryCount: r.DeliveryCount, ExecutedAt: r.ExecutedAt, SettledAt: r.SettledAt,
 		Endpoint: r.Endpoint, EndpointID: r.EndpointID, Outpost: r.Outpost, Driver: r.Driver,
 		Issuer: r.Issuer, IssuerID: r.IssuerID, CausedEventID: r.CausedEventID, SettledEventID: r.SettledEventID,
+	}
+	if r.RelationshipType != "" {
+		b.Via = &commandVia{RelationshipType: r.RelationshipType, RelationshipID: r.RelationshipID, Component: r.Via, ComponentID: r.ViaID, Hidden: r.ViaHidden}
 	}
 	if r.ObservedAt != nil && len(r.ObservedValue) > 0 {
 		b.Observed = &commandObservation{Value: r.ObservedValue, At: *r.ObservedAt}
@@ -191,7 +204,7 @@ func registerCommandRoutes(api huma.API, a *authenticator, gw storage.Gateway, w
 		Method:      http.MethodPost,
 		Path:        "/components/{name}/commands:issue",
 		Summary:     "Issue a command to a component",
-		Description: "Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403.",
+		Description: "Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer), which needs command:issue on that component too (else a 403). A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component.",
 	}, "command", "issue"), func(ctx context.Context, in *issueCommandInput) (*commandOutput, error) {
 		// The ACTION scope comes from command:issue, so only the grants whose
 		// role actually carries the actuation contribute their scope. The READ
@@ -222,8 +235,8 @@ func registerCommandRoutes(api huma.API, a *authenticator, gw storage.Gateway, w
 			}
 			defer waits.release(user)
 		}
-		cmd, err := gw.IssueCommand(ctx, actorID(ctx), "component", compID, in.Body.CommandType, in.Body.Instance,
-			in.Body.Value, in.Body.Params)
+		cmd, err := gw.IssueComponentCommand(ctx, actorID(ctx), compID, in.Body.CommandType, in.Body.Instance,
+			in.Body.Value, in.Body.Params, storage.CommandRouteScopes{ComponentRead: a.scopeFor(ctx, "component", "read"), CommandIssue: a.scopeFor(ctx, "command", "issue")})
 		if err != nil {
 			return nil, mapCommandErr(err)
 		}
@@ -241,6 +254,9 @@ func registerCommandRoutes(api huma.API, a *authenticator, gw storage.Gateway, w
 			if rec, verdict, err = waitForOutcome(ctx, gw, compID, rec, verdict, time.Duration(in.WaitTimeout)*time.Second); err != nil {
 				return nil, mapCommandErr(err)
 			}
+		}
+		if err := hideUnreadableVia(ctx, a, gw, rec); err != nil {
+			return nil, err
 		}
 		out := &commandOutput{Body: toCommandBody(rec)}
 		out.Body.Settlement = string(verdict)
@@ -262,6 +278,9 @@ func registerCommandRoutes(api huma.API, a *authenticator, gw storage.Gateway, w
 		rec, err := gw.GetComponentCommand(ctx, compID, in.ID)
 		if err != nil {
 			return nil, mapCommandErr(err)
+		}
+		if err := hideUnreadableVia(ctx, a, gw, rec); err != nil {
+			return nil, err
 		}
 		return &commandOutput{Body: toCommandBody(rec)}, nil
 	})
@@ -290,6 +309,13 @@ func registerCommandRoutes(api huma.API, a *authenticator, gw storage.Gateway, w
 		if err != nil {
 			return nil, mapCommandErr(err)
 		}
+		each := make([]*storage.CommandRecord, len(recs))
+		for i := range recs {
+			each[i] = &recs[i]
+		}
+		if err := hideUnreadableVia(ctx, a, gw, each...); err != nil {
+			return nil, err
+		}
 		comp, err := gw.GetComponent(ctx, compID, a.scopeFor(ctx, "component", "read"))
 		if err != nil {
 			return nil, mapComponentErr(err)
@@ -315,6 +341,33 @@ func resolveCommandReader(ctx context.Context, a *authenticator, gw storage.Gate
 		return "", mapComponentErr(err)
 	}
 	return id, nil
+}
+
+// hideUnreadableVia leaves the sending component out of every command sent
+// through one the caller may not read, deciding a whole page in one read.
+func hideUnreadableVia(ctx context.Context, a *authenticator, gw storage.Gateway, recs ...*storage.CommandRecord) error {
+	read := a.scopeFor(ctx, "component", "read")
+	if read.All {
+		return nil
+	}
+	var ids []string
+	for _, r := range recs {
+		if r.ViaID != "" {
+			ids = append(ids, r.ViaID)
+		}
+	}
+	readable, err := gw.InScopeIDs(ctx, "component", ids, read)
+	if err != nil {
+		return mapComponentErr(err)
+	}
+	for _, r := range recs {
+		// A sending component deleted since is hidden too: nothing says now
+		// that the caller could read it.
+		if r.RelationshipType != "" && !readable[r.ViaID] {
+			r.HideVia()
+		}
+	}
+	return nil
 }
 
 // parseCommandTime reads an optional RFC3339 bound, refusing a malformed one
@@ -370,15 +423,22 @@ func waitForOutcome(ctx context.Context, gw storage.Gateway, compID string, rec 
 // mapCommandErr maps the command sentinels: a request that names a command_type that
 // does not exist (or an invalid one) is a 422, as is a non-numeric intended value for
 // a metric target or a params payload that violates the type's params_schema; a
-// command not on the component it was read under is a 404; an out-of-scope
+// command not on the component it was read under is a 404; a managing component
+// the caller may not command is a 403, and one that cannot pass the command on
+// now a 409, each with its reason; an out-of-scope
 // component falls through to the component mapping (a non-disclosing 404).
 func mapCommandErr(err error) error {
 	if refused, ok := mapKeyWriterErr(err); ok {
 		return refused
 	}
+	var route *storage.CommandRouteRefusal
 	switch {
 	case err == nil:
 		return nil
+	case errors.As(err, &route) && route.Forbidden:
+		return huma.Error403Forbidden(route.Reason)
+	case errors.As(err, &route):
+		return huma.Error409Conflict(route.Reason)
 	case errors.Is(err, storage.ErrCommandTypeNotFound), errors.Is(err, storage.ErrCommandTypeInvalid):
 		return huma.Error422UnprocessableEntity("unknown or invalid command_type")
 	case errors.Is(err, storage.ErrCommandValueNotNumeric):

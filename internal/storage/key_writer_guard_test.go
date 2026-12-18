@@ -68,6 +68,7 @@ var dynamicTableWriters = map[string]string{
 	"UpdateCalcRuleBinding":   "a calc tier's binding table (component_calc_rule_binding, system_calc_rule_binding, #3256), never a sample table",
 	"markCalcVariableReaders": "a calc tier's pending table (component_calc_rule_pending, system_calc_rule_pending, #3256), never a sample table",
 	"writeCalcInputs":         "a calc tier's input table (component_calc_rule_input, system_calc_rule_input, #3256), never a sample table",
+	"EndRelationship":         "a relationship type's own table (observation_relationship, management_relationship, #3633), never a sample table",
 }
 
 // sampleWriters reads this package's non-test source and returns every

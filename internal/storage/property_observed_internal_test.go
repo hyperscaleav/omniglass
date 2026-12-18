@@ -6,18 +6,18 @@ import (
 )
 
 // A series stamp names its observer as the transition guard compares it: the
-// source, or for a fanned row the conduit and the source's endpoint, so a
-// renamed conduit keeps one stamp (#3091).
+// source, or for a fanned row the observing component and the source's endpoint, so a
+// renamed observing component keeps one stamp (#3091).
 func TestSeriesObserver(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct{ source, conduit, want string }{
+	for _, c := range []struct{ source, observedBy, want string }{
 		{"http", "", "http"},
 		{"hub-1/api", "c0ffee", "c0ffee/api"},
 		{"hub-renamed/api", "c0ffee", "c0ffee/api"},
 		{"api", "c0ffee", "c0ffee/api"},
 	} {
-		if got := seriesObserver(c.source, c.conduit); got != c.want {
-			t.Errorf("seriesObserver(%q, %q) = %q, want %q", c.source, c.conduit, got, c.want)
+		if got := seriesObserver(c.source, c.observedBy); got != c.want {
+			t.Errorf("seriesObserver(%q, %q) = %q, want %q", c.source, c.observedBy, got, c.want)
 		}
 	}
 }

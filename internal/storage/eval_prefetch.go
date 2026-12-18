@@ -130,25 +130,29 @@ func (e *ruleEvaluator) prepare(ctx context.Context, tx pgx.Tx, marks []seriesMa
 	}
 	// A rule series' firing is its firing row, or an alarm the rule holds open
 	// on it (firingInForce says why both count).
-	rows, err := tx.Query(ctx, `select t.r::text, t.c::text, t.i from unnest($1::uuid[], $2::uuid[], $3::text[]) as t(r, c, i)
-		where exists (select 1 from component_event_rule_firing f where f.rule_id = t.r and f.component_id = t.c and f.instance = t.i)
+	// The row's observers come with it (#3633), in the same statement.
+	rows, err := tx.Query(ctx, `select t.r::text, t.c::text, t.i, f.rule_id is not null, coalesce(f.observed_by::text[], '{}')
+		from unnest($1::uuid[], $2::uuid[], $3::text[]) as t(r, c, i)
+		left join component_event_rule_firing f on f.rule_id = t.r and f.component_id = t.c and f.instance = t.i
+		where f.rule_id is not null
 		or exists (select 1 from alarm a where a.component_id = t.c and a.cleared_at is null
 			and `+ruleAlarmOn("t.r", "t.i")+`)`, rs, cs, is)
 	if err != nil {
 		return fmt.Errorf("storage: rule firings: %w", err)
 	}
-	w.firing = make(map[streakWriteKey]bool, len(series))
+	w.firing = make(map[streakWriteKey]firingState, len(series))
 	for _, k := range series {
-		w.firing[k] = false
+		w.firing[k] = firingState{}
 	}
 	for rows.Next() {
 		var k streakWriteKey
 		k.table = streakComponent
-		if err := rows.Scan(&k.rule, &k.owner, &k.key); err != nil {
+		st := firingState{inForce: true}
+		if err := rows.Scan(&k.rule, &k.owner, &k.key, &st.row, &st.observers); err != nil {
 			rows.Close()
 			return err
 		}
-		w.firing[k] = true
+		w.firing[k] = st
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {

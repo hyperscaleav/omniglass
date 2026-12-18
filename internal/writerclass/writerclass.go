@@ -62,10 +62,10 @@ const (
 	Outpost Writer = "outpost"
 	// Push is the telemetry push lane, observed.
 	Push Writer = "push"
-	// Fanout is a conduit's value fanned out to the owner an identity
-	// binding names (#1282, ADR-1282), on the outpost lane or the webhook lane,
-	// observed. It speaks only for a collected key, held to an owner the
-	// conduit's bindings name.
+	// Fanout is a service's value landed on the system or component an
+	// observation relationship names (#1282, #3633), on the outpost lane or the
+	// webhook lane, observed. It speaks only for a collected key, held to what
+	// the service observes.
 	Fanout Writer = "fan-out"
 	// CalcRule is a calc rule's tick writing its own output, calculated.
 	CalcRule Writer = "calc-rule"
@@ -112,6 +112,8 @@ const (
 const (
 	CheckinAge            = "checkin-age"
 	ReleaseSkew           = "release-skew"
+	HeardAgeRatio         = "heard-age-ratio"
+	ListedByService       = "listed-by-service"
 	RuleSweepAge          = "rule-sweep-age"
 	WorklistTaskCount     = "worklist-task-count"
 	WorklistPullLossRatio = "worklist-pull-loss-ratio"
@@ -367,6 +369,17 @@ const outpostSelfWriter = "an outpost, of itself (its outpost-self report)"
 // outpost-self keys too; the server lands them on its own component.
 const processSelfWriter = "a process, of itself (an outpost on its outpost-self report, the server on its own component)"
 
+// heardAgeWriter is what writes heard-age-ratio (#3633): the pass that says how
+// long each service that only pushes has been quiet. It lands on the service's
+// own component, not on a platform one.
+const heardAgeWriter = "the server's heard-age timer"
+
+// recordPresenceWriter is what writes listed-by-service (#3633): the server, on
+// the component or system a service's record is about, when the record's
+// presence changes. It lands on the observed subject, not on a platform
+// component.
+const recordPresenceWriter = "the server's check on what each service lists"
+
 // platform maps each platform key to the part of the process that writes it.
 // A key only the Omniglass process writes about itself joins here with its
 // writer.
@@ -376,6 +389,8 @@ var platform = map[string]string{
 	WebhookRefusalCount:   "the webhook receiver",
 	CheckinAge:            "the server's check-in timer",
 	ReleaseSkew:           "the server's check-in timer",
+	HeardAgeRatio:         heardAgeWriter,
+	ListedByService:       recordPresenceWriter,
 	RuleSweepAge:          "the server's sweep age timer (a server's own, and each peer's)",
 	WorklistTaskCount:     outpostSelfWriter,
 	WorklistPullLossRatio: outpostSelfWriter,
@@ -552,7 +567,7 @@ func ServerComponentKeys() []string {
 		switch by {
 		case processSelfWriter, deliveryWriter:
 			return true
-		case "the health rollup", "the webhook receiver":
+		case "the health rollup", "the webhook receiver", heardAgeWriter, recordPresenceWriter:
 			return false
 		}
 		return !onOutpost(by)
@@ -643,7 +658,7 @@ func Pinnable(key string) bool { return pinnable[key] != "" }
 //   - calc: the rule that outputs it, and an operator's declared value, which
 //     resolves ahead of the calculated one by design (properties page).
 //   - collected: every observer (the outpost lane carrying a driver's emits, a
-//     push, a conduit's value fanned out to its bound owner, a command's
+//     push, a service's value about another system or component, a command's
 //     reply), a command's intended value, an operator's
 //     declared value, an event rule's event. A calc rule never: its output is a
 //     key it owns, so a collected key is never one.
@@ -770,7 +785,7 @@ var classDoc = map[Class]string{
 var writerDoc = map[Writer]string{
 	Outpost:      "the outpost lane, under the endpoint whose task the outpost ran",
 	Push:         "the telemetry push lane",
-	Fanout:       "a conduit's value fanned out to the owner its identity binding names (ADR-1282)",
+	Fanout:       "a value a service reports, landed on the system or component its observation relationship names (ADR-1282)",
 	CalcRule:     "the calc rule's tick",
 	Process:      "the Omniglass process: the health rollup, the webhook receiver, and the platform's self-monitoring, an outpost's self-report landed on its platform component",
 	Command:      "a command's intended value and caused event",

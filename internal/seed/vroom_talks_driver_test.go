@@ -14,6 +14,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/hyperscaleav/omniglass/internal/driver"
+	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 	"github.com/hyperscaleav/omniglass/sim"
 	"github.com/hyperscaleav/omniglass/sim/simtest/shipped"
@@ -27,14 +28,14 @@ type shippedCatalog struct {
 	enums    map[string][]string
 	patterns map[string]string
 	commands map[string]bool
-	targets  map[string]bool
+	targets  map[string]string
 	secrets  map[string]bool
 }
 
 func (c shippedCatalog) LaneOf(name string) (string, bool) { l, ok := c.lanes[name]; return l, ok }
 func (c shippedCatalog) EventPayloadSchema(string) []byte  { return nil }
 func (c shippedCatalog) CommandTypeExists(n string) bool   { return c.commands[n] }
-func (c shippedCatalog) CommandHasTarget(n string) bool    { return c.targets[n] }
+func (c shippedCatalog) CommandTarget(n string) string     { return c.targets[n] }
 func (c shippedCatalog) SecretTypeExists(n string) bool    { return c.secrets[n] }
 func (c shippedCatalog) WriterClass(n string) writerclass.Class {
 	return writerclass.Of(n, false)
@@ -43,7 +44,7 @@ func (c shippedCatalog) WriterClass(n string) writerclass.Class {
 func loadShippedCatalog(t *testing.T) shippedCatalog {
 	t.Helper()
 	c := shippedCatalog{lanes: map[string]string{}, enums: map[string][]string{}, patterns: map[string]string{},
-		commands: map[string]bool{}, targets: map[string]bool{}, secrets: map[string]bool{}}
+		commands: map[string]bool{}, targets: map[string]string{}, secrets: map[string]bool{}}
 	var props propertyTypesDoc
 	var metrics metricTypesDoc
 	var events struct {
@@ -75,6 +76,9 @@ func loadShippedCatalog(t *testing.T) shippedCatalog {
 			c.patterns[p.Name] = pat
 		}
 	}
+	for _, p := range labcatalog.PropertyTypes() { // the lab's own (#3633), which its drivers name
+		c.lanes[p.Name] = driver.LaneProperty
+	}
 	for _, m := range metrics.MetricTypes {
 		c.lanes[m.Name] = driver.LaneMetric
 	}
@@ -83,7 +87,7 @@ func loadShippedCatalog(t *testing.T) shippedCatalog {
 	}
 	for _, ct := range commands.CommandTypes {
 		c.commands[ct.Name] = true
-		c.targets[ct.Name] = ct.Prop != "" || ct.Metric != ""
+		c.targets[ct.Name] = ct.Prop + ct.Metric
 	}
 	for _, s := range secrets.SecretTypes {
 		c.secrets[s.ID] = true
