@@ -53,3 +53,25 @@ export function distinctTexts<T extends { name: string; text: string }>(choices:
   for (const c of choices) seen.set(c.text, (seen.get(c.text) ?? 0) + 1);
   return choices.map((c) => (seen.get(c.text)! > 1 ? { ...c, text: `${c.text} (${c.name})` } : c));
 }
+
+// wherePath is where a thing is, root first, the way the page's breadcrumb
+// reads: the locations from the top down to the one it is at, then, for a
+// component, the system it is in as the last step. A component in no system
+// the reader sees uses its own location. A step that only repeats the thing's
+// own label is left out, and so is one that repeats the step before it.
+// Pure: the lists come as maps by id.
+type Step = Labelled & { id: string; location_id?: string; parent_id?: string; system_id?: string };
+export function wherePath(
+  subject: Step,
+  kind: "system" | "component",
+  systems: ReadonlyMap<string, Step>,
+  locations: ReadonlyMap<string, Step>,
+): string[] {
+  const system = kind === "component" && subject.system_id ? systems.get(subject.system_id) : undefined;
+  const up: string[] = [];
+  if (system) up.push(entityLabel(system));
+  let at = locations.get((system ?? subject).location_id ?? "");
+  for (let n = 0; at && n < 12; n++, at = at.parent_id ? locations.get(at.parent_id) : undefined) up.push(entityLabel(at));
+  const own = entityLabel(subject);
+  return up.reverse().filter((t, i, all) => t !== own && t !== all[i - 1]);
+}

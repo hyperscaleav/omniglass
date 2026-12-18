@@ -30,11 +30,12 @@ type unmatchedRecordBody struct {
 }
 
 type recordValueBody struct {
-	Key   string `json:"key" doc:"The metric or property type's name"`
-	Label string `json:"label" doc:"The type's label"`
-	Kind  string `json:"kind" enum:"metric,property" doc:"Whether it is a metric or a property"`
-	Value string `json:"value" doc:"The latest value it sent, as text"`
-	Unit  string `json:"unit,omitempty" doc:"A metric's unit, when its type has one"`
+	Key            string    `json:"key" doc:"The metric or property type's name"`
+	Label          string    `json:"label" doc:"The type's label"`
+	Kind           string    `json:"kind" enum:"metric,property" doc:"Whether it is a metric or a property"`
+	Value          string    `json:"value" doc:"The latest value it sent, as text"`
+	Unit           string    `json:"unit,omitempty" doc:"A metric's unit, when its type has one"`
+	LastObservedAt time.Time `json:"last_observed_at" doc:"When it was last heard, to within a minute"`
 }
 
 type unmatchedRecordsOutput struct {
@@ -84,7 +85,7 @@ func registerUnmatchedRecordRoutes(api huma.API, a *authenticator, gw storage.Ga
 func toRecordValueBodies(vs []storage.RecordReading) []recordValueBody {
 	out := make([]recordValueBody, 0, len(vs))
 	for _, v := range vs {
-		out = append(out, recordValueBody{Key: v.Key, Label: v.Label, Kind: v.Kind, Value: v.Value, Unit: v.Unit})
+		out = append(out, recordValueBody{Key: v.Key, Label: v.Label, Kind: v.Kind, Value: v.Value, Unit: v.Unit, LastObservedAt: v.LastObservedAt})
 	}
 	return out
 }

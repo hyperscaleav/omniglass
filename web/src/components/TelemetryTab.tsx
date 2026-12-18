@@ -460,10 +460,10 @@ function entryLabel(e: TelemetryEntry): string {
   return "";
 }
 
-const entryItem = (e: TelemetryEntry): TelemetryItem | undefined => (e.kind === "item" ? e.item : e.kind === "key" ? (e.row.own ?? e.row.instances[0]) : undefined);
+export const entryItem = (e: TelemetryEntry): TelemetryItem | undefined => (e.kind === "item" ? e.item : e.kind === "key" ? (e.row.own ?? e.row.instances[0]) : undefined);
 
 // A key row's Last observed is its newest value's.
-function observedItem(e: TelemetryEntry): TelemetryItem | undefined {
+export function observedItem(e: TelemetryEntry): TelemetryItem | undefined {
   if (e.kind !== "key") return entryItem(e);
   const all = [...(e.row.own ? [e.row.own] : []), ...e.row.instances];
   return [...all].sort((a, b) => (b.observed.at ?? "").localeCompare(a.observed.at ?? ""))[0];
@@ -495,7 +495,7 @@ function NameLabel(p: { label: string; unit?: string; keyName: string }): JSX.El
   );
 }
 
-function NameCell(p: { entry: () => TelemetryEntry; group: GroupBy; open: (key: string) => boolean; onToggle: (key: string) => void }): JSX.Element {
+export function NameCell(p: { entry: () => TelemetryEntry; group: GroupBy; open: (key: string) => boolean; onToggle: (key: string) => void }): JSX.Element {
   // An entry's id names its kind and variant, so a kept row's branch never
   // changes; its figures follow the newest entry.
   const keyRow = () => {
@@ -595,7 +595,7 @@ const CHIP = "inline-flex flex-none items-baseline gap-1 rounded-field border px
 // Enter opens a portalled panel of every instance as a real chip, the arrow
 // keys move between them, and choosing one makes it the row's active
 // instance, the one its ⋯ menu acts on. Escape returns to the strip.
-function ChipStrip(p: { row: KeyRow; now: number; active?: TelemetryItem; onActive: (x: TelemetryItem) => void }): JSX.Element {
+export function ChipStrip(p: { row: KeyRow; now: number; active?: TelemetryItem; onActive: (x: TelemetryItem) => void }): JSX.Element {
   const [open, setOpen] = createSignal(false);
   const [overflow, setOverflow] = createSignal(false);
   // Opened by pointing, the focus stays put (the panel takes it, quietly):

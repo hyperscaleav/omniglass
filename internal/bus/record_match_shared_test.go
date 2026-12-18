@@ -108,7 +108,7 @@ func TestAnUnmatchedRecordKeepsWhatItLastSaid(t *testing.T) {
 	for _, v := range us[0].Values {
 		got = append(got, v.Kind+" "+v.Key+"="+v.Value+" "+v.Unit)
 	}
-	want := []string{"metric icmp-rtt-avg=13 ms", "property software-version=1.1 "}
+	want := []string{"metric icmp-rtt-avg=13 ms", "property serial-number=SN-9 ", "property software-version=1.1 "}
 	if !slices.Equal(got, want) {
 		t.Errorf("values = %q, want %q", got, want)
 	}

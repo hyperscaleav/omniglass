@@ -1,5 +1,5 @@
 import { api } from "../api/client";
-import type { CreateRelationshipInputBody, RecordMatchBody, UnmatchedRecordBody, UnmatchedRecordsOutputBody } from "../api/api.gen";
+import type { CreateRelationshipInputBody, RecordMatchBody, RecordValueBody, UnmatchedRecordBody, UnmatchedRecordsOutputBody } from "../api/api.gen";
 import { can, type Me } from "./auth";
 import { entityLabel } from "./entities";
 import type { Component } from "./components";
@@ -20,6 +20,7 @@ import { query } from "@solidjs/router";
 
 export type { Relationship };
 export type UnmatchedRecord = UnmatchedRecordBody;
+export type RecordValue = RecordValueBody;
 export type UnmatchedRecords = UnmatchedRecordsOutputBody;
 export type RecordMatch = RecordMatchBody;
 export type DownstreamKind = CreateRelationshipInputBody["downstream_kind"];

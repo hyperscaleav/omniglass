@@ -71,6 +71,8 @@ type RecordReading struct {
 	Kind  string
 	Value string
 	Unit  string
+	// LastObservedAt is when it was last heard, to within a minute.
+	LastObservedAt time.Time
 }
 
 // writeUnmatchedRecords adds a batch's unmatched records (one statement for
@@ -207,11 +209,11 @@ func (p *PG) ListUnmatchedRecords(ctx context.Context, observerRef string, read,
 				where coalesce(mt.name, pt.name, et.name) is not null
 				order by 1),
 			array(select array[coalesce(mt.name, pt.name), coalesce(mt.label, pt.label), case when mt.id is null then 'property' else 'metric' end,
-					f.said_value, coalesce(mt.unit, '')]
+					f.said_value, coalesce(mt.unit, ''), to_char(f.said_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')]
 				from service_record_field f
 				left join metric_type mt on mt.id = f.metric_type_id
 				left join property_type pt on pt.id = f.property_type_id
-				where f.service_id = u.observed_by_id and f.key_id = u.key_id and f.value = u.value and not f.compared
+				where f.service_id = u.observed_by_id and f.key_id = u.key_id and f.value = u.value
 				order by coalesce(mt.name, pt.name), mt.id is null)
 		from unmatched_record u join property_type t on t.id = u.key_id
 		where u.observed_by_id = $1 and u.last_heard_at >= now() - $2::interval
@@ -226,7 +228,11 @@ func (p *PG) ListUnmatchedRecords(ctx context.Context, observerRef string, read,
 		var values [][]string
 		err := r.Scan(&u.Key, &u.Value, &u.Count, &u.FirstHeardAt, &u.LastHeardAt, &u.Keys, &values)
 		for _, v := range values {
-			u.Values = append(u.Values, RecordReading{Key: v[0], Label: v[1], Kind: v[2], Value: v[3], Unit: v[4]})
+			at, perr := time.Parse(time.RFC3339Nano, v[5])
+			if perr != nil {
+				return u, fmt.Errorf("storage: read when a value was heard: %w", perr)
+			}
+			u.Values = append(u.Values, RecordReading{Key: v[0], Label: v[1], Kind: v[2], Value: v[3], Unit: v[4], LastObservedAt: at})
 		}
 		return u, err
 	})

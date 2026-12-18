@@ -107,6 +107,10 @@ func writeServiceRecords(ctx context.Context, tx pgx.Tx, recs []ServiceRecordWri
 			left join service_record_field have on have.service_id = i.service and have.key_id = i.key_id and have.value = i.value
 				and have.field_key_id = i.field_key_id
 			where have.said_value is distinct from i.says or (i.compared and not coalesce(have.compared, false))
+				-- A value of a record on the unmatched list, heard again, says so at
+				-- most once a minute.
+				or (have.said_at < now() - interval '1 minute'
+					and exists (select 1 from readable x where x.service = i.service and x.key_id = i.key_id and x.value = i.value))
 		), held as materialized (
 			-- The records already kept that this landing writes, locked in one
 			-- pass in the order the matching pass locks them: one last heard
@@ -132,7 +136,7 @@ func writeServiceRecords(ctx context.Context, tx pgx.Tx, recs []ServiceRecordWri
 		insert into service_record_field (service_id, key_id, value, property_type_id, metric_type_id, compared, said_value)
 		select service, key_id, value, property_type_id, metric_type_id, compared, says from changed
 		order by service, key_id, value, coalesce(property_type_id, metric_type_id)
-		on conflict (service_id, key_id, value, field_key_id) do update set said_value = excluded.said_value, compared = service_record_field.compared or excluded.compared`,
+		on conflict (service_id, key_id, value, field_key_id) do update set said_value = excluded.said_value, said_at = now(), compared = service_record_field.compared or excluded.compared`,
 		services, keys, values, fields, kinds, says); err != nil {
 		return fmt.Errorf("storage: keep what the batch's records say: %w", err)
 	}

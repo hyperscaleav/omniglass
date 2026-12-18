@@ -821,6 +821,7 @@ func groupFor(taskID string, dps []collection.Sample) *ogv1.TaskGroup {
 				Source:     strings.ToValidUTF8(d.Source, "\uFFFD"),
 				Attributes: d.Attributes,
 				Ts:         ts,
+				Identity:   collection.WireIdentity(d.Identity),
 			})
 			continue
 		}

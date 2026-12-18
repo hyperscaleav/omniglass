@@ -1,3 +1,4 @@
+import { entityLabel } from "../lib/entities";
 import { Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
@@ -7,6 +8,7 @@ import { ruleHref } from "./RuleLink";
 import { Info } from "./icons";
 import Tooltip from "./ui/Tooltip";
 import { withBase } from "../lib/base";
+import { endHref } from "../lib/relationships";
 
 // ValueOrigin (#2864): the one mark that says where a value the console shows
 // came from, on every property row, vital, metric card, instance row and event
@@ -31,6 +33,25 @@ import { withBase } from "../lib/base";
 export type ValueOriginData = ValueOriginBody;
 
 const lineClass = "inline-block max-w-full cursor-help truncate align-baseline text-[11px] text-faint hover:text-muted focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/60";
+
+// nameLinked draws a sentence the server wrote with the service's name in it
+// as a link to that service, when the caller may view it (the origin carries its
+// id then). The server owns the words; this only turns the name into a place to
+// go, by mouse and by keyboard. With no id, or a name the sentence does not
+// hold, the text is drawn as it came.
+export function nameLinked(text: string, o: ValueOriginData): JSX.Element {
+  const ref = o.observed_by;
+  const shown = ref ? entityLabel({ label: ref.label, name: ref.name }) : "";
+  const at = ref?.id ? text.indexOf(shown) : -1;
+  if (!ref?.id || at < 0) return text;
+  return (
+    <>
+      {text.slice(0, at)}
+      <a href={withBase(endHref("component", ref.id))} data-testid="value-origin-observer" class="underline decoration-base-content/40 underline-offset-2 hover:decoration-current focus-visible:ring-1 focus-visible:ring-primary/60">{shown}</a>
+      {text.slice(at + shown.length)}
+    </>
+  );
+}
 
 // ruleLine is a rule's output: "by calc rule room-occupancy", linked.
 function ruleLine(o: ValueOriginData): JSX.Element {
@@ -83,7 +104,7 @@ export default function ValueOrigin(props: { origin?: ValueOriginData | null; cl
           class={`${lineClass} ${props.class ?? ""}`}
           content={o().summary}
         >
-          <Show when={(o().kind === "calculated" || o().kind === "derived") && o().rule} fallback={o().label}>
+          <Show when={(o().kind === "calculated" || o().kind === "derived") && o().rule} fallback={nameLinked(o().label, o())}>
             {ruleLine(o())}
           </Show>
         </Tooltip>
@@ -101,7 +122,7 @@ export function ValueOriginLine(props: { origin?: ValueOriginData | null }): JSX
       {(o) => (
         <p data-testid="value-origin-line" data-origin-kind={o().kind} class="flex flex-wrap items-baseline gap-x-2 text-[12px]">
           <span class="text-[10.5px] font-semibold uppercase tracking-wide text-faint">Origin</span>
-          <span class="text-base-content/85">{o().summary}</span>
+          <span class="text-base-content/85">{nameLinked(o().summary, o())}</span>
         </p>
       )}
     </Show>

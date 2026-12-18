@@ -2237,6 +2237,12 @@
       "name": "said_value",
       "type": "text",
       "nullable": false
+     },
+     {
+      "name": "said_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
      }
     ],
     "checks": [
@@ -7877,6 +7883,11 @@
       "type": "timestamp with time zone",
       "nullable": true,
       "default": "now()"
+     },
+     {
+      "name": "observed_by_id",
+      "type": "uuid",
+      "nullable": true
      }
     ]
    },

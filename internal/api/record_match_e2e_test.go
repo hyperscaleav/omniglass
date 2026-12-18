@@ -58,9 +58,12 @@ func TestARecordsMatchOverTheAPI(t *testing.T) {
 	}
 	var r struct {
 		Records []struct {
-			Says   []struct{ Key, Label, Value string }             `json:"says"`
-			Values []struct{ Key, Label, Kind, Value, Unit string } `json:"values"`
-			Match  *matchView                                       `json:"match"`
+			Says   []struct{ Key, Label, Value string } `json:"says"`
+			Values []struct {
+				Key, Label, Kind, Value, Unit string
+				LastObservedAt                time.Time `json:"last_observed_at"`
+			} `json:"values"`
+			Match *matchView `json:"match"`
 		} `json:"records"`
 	}
 	mustJSON(t, f.c.do(f.owner, http.MethodGet, "/components/cloud/unmatched", nil, http.StatusOK), &r)
@@ -73,8 +76,19 @@ func TestARecordsMatchOverTheAPI(t *testing.T) {
 	if s := r.Records[0].Says; len(s) != 2 || s[0].Value != "Acme" || s[1].Label != "Serial number" {
 		t.Errorf("it says %+v", s)
 	}
-	if v := r.Records[0].Values; len(v) != 2 || v[0].Key != "icmp-rtt-avg" || v[0].Kind != "metric" || v[0].Value != "12.5" || v[0].Unit != "ms" ||
-		v[0].Label == "" || v[1].Key != "software-version" || v[1].Kind != "property" || v[1].Value != "1.0" {
+	for _, v := range r.Records[0].Values {
+		if age := time.Since(v.LastObservedAt); age < 0 || age > time.Minute {
+			t.Errorf("%s last observed %v ago, want just now", v.Key, age)
+		}
+	}
+	// What it sent and what its driver compares, in order of name.
+	var keys []string
+	for _, v := range r.Records[0].Values {
+		keys = append(keys, v.Key)
+	}
+	if v := r.Records[0].Values; !slices.Equal(keys, []string{"icmp-rtt-avg", "manufacturer", "serial-number", "software-version"}) ||
+		v[0].Kind != "metric" || v[0].Value != "12.5" || v[0].Unit != "ms" || v[0].Label == "" ||
+		v[1].Kind != "property" || v[1].Value != "Acme" || v[3].Kind != "property" || v[3].Value != "1.0" {
 		t.Errorf("its values read %+v", v)
 	}
 	viewer := f.user("cloud-viewer", grant{role: "viewer", scopeKind: "component", scopeID: f.ids["cloud"]}, grant{role: "viewer", scopeKind: "component", scopeID: f.ids["panel-1"]})

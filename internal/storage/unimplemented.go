@@ -250,6 +250,13 @@ func (UnimplementedGateway) DeleteLocationType(context.Context, string, string) 
 func (UnimplementedGateway) InScopeIDs(context.Context, string, []string, scope.Set) (map[string]bool, error) {
 	return nil, nil
 }
+
+func (UnimplementedGateway) ComponentNames(context.Context, []string) (map[string]string, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) EntityLabels(context.Context, []string) (map[string]string, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) ResolveActionTarget(context.Context, string, string, scope.Set, scope.Set) (string, error) {
 	return "", nil
 }
@@ -530,6 +537,15 @@ func (UnimplementedGateway) ListComponentLogSources(context.Context, string, His
 }
 func (UnimplementedGateway) ListComponentLogs(context.Context, string, HistoryRange, int, LogFilter) ([]LogLine, error) {
 	return nil, nil
+}
+func (UnimplementedGateway) ReportedValues(context.Context, string, int, scope.Set, scope.Set, ...ReportedOwner) (ReportedValues, error) {
+	return ReportedValues{}, nil
+}
+func (UnimplementedGateway) ReportedEvents(context.Context, string, HistoryRange, int, scope.Set, scope.Set, ...ReportedOwner) (ReportedEvents, error) {
+	return ReportedEvents{}, nil
+}
+func (UnimplementedGateway) ReportedLogs(context.Context, string, HistoryRange, int, LogFilter, scope.Set, ...ReportedOwner) (ReportedLogs, error) {
+	return ReportedLogs{}, nil
 }
 func (UnimplementedGateway) ListOutpostLogs(context.Context, string, HistoryRange, int) ([]LogLine, error) {
 	return nil, nil

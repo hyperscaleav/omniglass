@@ -79,9 +79,12 @@ type Origin struct {
 	Endpoint     string   // the endpoint that observed it
 	ObservedBy   string   // the observing component it was fanned out through
 	ObservedByID string   // its uuid; internal, for the caller's scope check
-	Sender       string   // a push's own name for itself
-	Rule         string   // the calc rule or event rule
-	RuleID       string
+	// ObservedByLabel is its label, what the sentences and the console read
+	// in place of the name when it has one (#3739). Set by the API layer.
+	ObservedByLabel string
+	Sender          string // a push's own name for itself
+	Rule            string // the calc rule or event rule
+	RuleID          string
 	// Restricted marks an origin whose observing component the caller cannot read: the
 	// observing component is named and nothing of its driver or endpoint is.
 	Restricted bool
@@ -225,8 +228,8 @@ func (l Lookup) Observed(key, source, instance string, class writerclass.Class) 
 		}
 		if _, isEndpoint := c.Endpoints[epName]; !isEndpoint && !slices.Contains(l.Transports, epName) {
 			// No endpoint read it: the component pushed it, as a record about
-			// this owner (#3633).
-			return Origin{Kind: KindPushed, Sender: name}
+			// this owner (#3633). It is still the component it came through.
+			return Origin{Kind: KindPushed, Sender: name, ObservedBy: name, ObservedByID: c.ID}
 		}
 		return c.endpointOrigin(key, epName)
 	}
@@ -281,7 +284,26 @@ func (o Origin) Restrict() Origin {
 	}
 	// The star stays (it only selects a value the caller may read); the
 	// cadence goes with the driver it would describe.
-	return Origin{Kind: o.Kind, ObservedBy: o.ObservedBy, Restricted: true, Star: o.Star}
+	return Origin{Kind: o.Kind, ObservedBy: o.ObservedBy, ObservedByLabel: o.ObservedByLabel, Sender: o.Sender, Restricted: true, Star: o.Star}
+}
+
+// observer is how a sentence names the observing component: its label when it
+// has one, else its name.
+func (o Origin) observer() string {
+	if o.ObservedByLabel != "" {
+		return o.ObservedByLabel
+	}
+	return o.ObservedBy
+}
+
+// pusher is how a pushed value's sentences name who sent it: the service it
+// came through by its label when it has one (the console links that), else the
+// sender's own name.
+func (o Origin) pusher() string {
+	if o.ObservedBy != "" {
+		return o.observer()
+	}
+	return o.Sender
 }
 
 // poss is a name's possessive: an apostrophe after an s, else 's.
@@ -348,7 +370,7 @@ func (o Origin) Label() string {
 		return "outpost"
 	case KindPushed:
 		if o.Sender != "" {
-			return "pushed by " + o.Sender
+			return "pushed by " + o.pusher()
 		}
 		return "pushed"
 	}
@@ -366,7 +388,7 @@ func (o Origin) Label() string {
 		parts = append(parts, o.Endpoint)
 	}
 	if o.ObservedBy != "" {
-		parts = append(parts, "observed by "+o.ObservedBy)
+		parts = append(parts, "observed by "+o.observer())
 	}
 	return strings.Join(parts, ", ")
 }
@@ -398,12 +420,12 @@ func (o Origin) Summary() string {
 		return "Reported by an outpost itself, not by a driver's function."
 	case KindPushed:
 		if o.Sender != "" {
-			return "Pushed to the API by " + o.Sender + "."
+			return "Pushed to the API by " + o.pusher() + "."
 		}
 		return "Pushed to the API."
 	}
 	if o.Restricted {
-		return "Observed by " + o.ObservedBy + ", a component outside your scope."
+		return "Observed by " + o.observer() + ", a component outside your scope."
 	}
 	var how string
 	switch {
@@ -414,12 +436,12 @@ func (o Origin) Summary() string {
 	default:
 		how = "Collected by " + o.Endpoint
 		if o.ObservedBy != "" {
-			return how + ", observed by " + o.ObservedBy + "."
+			return how + ", observed by " + o.observer() + "."
 		}
 		return how + "."
 	}
 	if o.ObservedBy != "" {
-		return how + ", observed by " + o.ObservedBy + ", which reports on this as one of its records."
+		return how + ", observed by " + o.observer() + "."
 	}
 	return how + " over " + o.Endpoint + "."
 }

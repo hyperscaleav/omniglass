@@ -36,7 +36,7 @@ func (r *matchRig) keptValues() int {
 }
 
 // An unmatched record keeps only the latest value of each metric and property
-// it sent, read with its label and unit. Once it links, the values go: the
+// it sent, and the fields its driver compares, read with their labels and units. Once it links, the values go: the
 // component it links to holds them from then on.
 func TestAnUnmatchedRecordKeepsItsLatestValues(t *testing.T) {
 	t.Parallel()
@@ -49,7 +49,14 @@ func TestAnUnmatchedRecordKeepsItsLatestValues(t *testing.T) {
 	got := r.unmatched("cloud", "d1", all, all).Values
 	want := []storage.RecordReading{
 		{Key: "icmp-rtt-avg", Label: readingLabel(got, "icmp-rtt-avg"), Kind: "metric", Value: "13", Unit: "ms"},
+		{Key: "serial-number", Label: readingLabel(got, "serial-number"), Kind: "property", Value: "SN1"},
 		{Key: "software-version", Label: readingLabel(got, "software-version"), Kind: "property", Value: "1.1"},
+	}
+	for i := range got {
+		if age := time.Since(got[i].LastObservedAt); age < 0 || age > time.Minute {
+			t.Errorf("%s last observed %v ago, want just now", got[i].Key, age)
+		}
+		got[i].LastObservedAt = time.Time{}
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("values = %+v, want %+v", got, want)
@@ -72,6 +79,44 @@ func TestAnUnmatchedRecordKeepsItsLatestValues(t *testing.T) {
 	r.landValues("14", "1.2")
 	if n := r.keptValues(); n != 0 {
 		t.Errorf("%d values kept for a linked record, want 0", n)
+	}
+}
+
+// Each kept value says when it was last observed. Hearing the same value again
+// does not write it, until its time is a minute old: then it is refreshed,
+// so a value a service keeps sending reads as current, and one it stopped
+// sending reads as old.
+func TestAnUnmatchedRecordsValueSaysWhenItWasLastObserved(t *testing.T) {
+	t.Parallel()
+	r := &matchRig{heardRig: newHeardRig(t)}
+	r.product("platform", managingSpec)
+	r.at("cloud", "platform", "")
+	r.landValues("12.5", "1.0")
+	observed := func() map[string]time.Time {
+		m := map[string]time.Time{}
+		for _, v := range r.unmatched("cloud", "d1", all, all).Values {
+			m[v.Key] = v.LastObservedAt
+		}
+		return m
+	}
+	back := func(d string) {
+		_, err := r.conn.Exec(r.ctx, `update service_record_field set said_at = now() - $1::interval where not compared`, d)
+		r.must(err)
+	}
+
+	back("20 seconds")
+	before := observed()
+	r.landValues("12.5", "1.0")
+	if got := observed(); !got["icmp-rtt-avg"].Equal(before["icmp-rtt-avg"]) {
+		t.Errorf("a value heard again within a minute was rewritten: %v -> %v", before["icmp-rtt-avg"], got["icmp-rtt-avg"])
+	}
+
+	back("2 minutes")
+	r.landValues("12.5", "1.0")
+	for k, at := range observed() {
+		if time.Since(at) > time.Minute {
+			t.Errorf("%s still last observed %v ago after it was heard again", k, time.Since(at))
+		}
 	}
 }
 
