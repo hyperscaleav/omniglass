@@ -102,8 +102,9 @@ service is the upstream, the system or component is the downstream, and the reco
 instance. From then on, the service's values for that record land on the downstream, not on the
 service:
 
-- Each value is stored once, on the system or component, and its `source` names the service and the endpoint it
-  came through (`<service>/<endpoint>`).
+- Each value is stored once, on the system or component, and its `source` names the service and how it
+  came in: the endpoint a poll read it through (`<service>/<endpoint>`), or for a push the sender's name
+  (`<service>/<sender>`), or `<service>/push` when the push names no sender.
 - The values show on its page and are read by its
   [calc rules](/concepts/rules/calculations/), the same as any of its own values.
 - The relationship keeps when the service last reported its record (`last_reported_at`). It is
@@ -150,6 +151,8 @@ it observes, and for nothing else.
 - A push that names a system as its owner is refused (422). The reason says to send a record instead.
 - Only a component whose product is a service may send records. Any component may still push its own
   values, with no records.
+- A push that carries records may not name one of the service's endpoints as its `source` (422). A
+  record is reported by the push, not by an endpoint, so name the sender in `source`, or leave it out.
 - The token needs `telemetry:push` on the one service component, and nothing else
   ([identity and access](/concepts/access/identity-access/)).
 - A request sent again is a new push, and its values land again. Set `ts` on what you send, so a value
@@ -506,9 +509,11 @@ what the rule acted on.
   listed.
 
 The alarm reads (`GET /alarms`, `GET /components/{name}/alarms`, `GET /systems/{name}/alarms` and the
-alarm bodies the acknowledge and snooze routes return) show it as `observed_by`, a list of names with
-labels and ids. A reader who may not read a service (`component:read`) sees its name and not its id, as a value's
-`observed_by` goes.
+alarm bodies the acknowledge and snooze routes return) show it as `observed_by`, a list of names and
+labels with ids, the same shape a value's `observed_by` has. A service the reader may not read
+(`component:read`) is still listed, by its name and label alone, with no id: a reader of the alarm sees
+who observed it, and cannot open the service from there
+([ADR-3633](/developer/architecture/decisions/adr-3633/)).
 
 ## Data that came through a service, seen from both sides
 
@@ -518,7 +523,7 @@ about. The service's own page shows it too, so you can read it from either end.
 - **Where it landed.** Every value, event and log line read says which service it came through, as
   `observed_by`: a name, a label and an id. The console reads it the same way everywhere: "observed by
   UCC Platform", the label (the name when it has none) as a link to that service, on a value's origin,
-  an alarm, and an event or a log line in the Timeline. A reader who may not view the service (`component:read`)
+  an alarm, and an event or a log line in the Timeline. A reader who may not read the service (`component:read`)
   sees the name and label and no id, so there is no link.
 - **What a service reported on others.** The service's page lists the newest value of each thing it
   reported, and its events and log lines, each named and linked to the component or system it

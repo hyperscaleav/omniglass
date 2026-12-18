@@ -379,3 +379,7 @@ the Consequences' instance read and console instance table (#2889).
   an empty actor, so only an operator's `:end` is audited, as the operator. The end's reason (`expired`,
   `operator`, `table_gone`) rides the clear event and the alarm's `cleared_reason`
   ([ADR-3357](/developer/architecture/decisions/adr-3357/)). Old rows stay.
+- **Amended (#3633):** the conduit's binding in point 6 is now an observation relationship. A value a
+  service reported through one of its endpoints is live while that endpoint exists, its driver still
+  emits the key, and the service has a live observation relationship to the owner. A record the service
+  pushed names no endpoint, so it is live while that relationship is.

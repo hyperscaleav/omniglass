@@ -208,9 +208,11 @@ unchanged: a cause never moves a value, so an outage is an outage whoever caused
 - **A change of cause is a transition.** The row is written when the value, the cause or the root
   changes, so the series says when an outage stopped being the switch's and became the room's own.
 
-The reads carry it: `cause` and `root_alarm` on the health explanation and on each transition, the root
-named only when the reader's `component:read` admits its component. The console reads **Outage ·
-impacted by switch-1**, linked.
+The reads carry it: `cause` and `root_alarm` on the health explanation and on each transition. A reader
+whose `component:read` admits the root's component gets it in full; any other reader gets the
+component's name and label alone, with no id
+([ADR-3633](/developer/architecture/decisions/adr-3633/)). The console reads **Outage · impacted by
+switch-1**, linked when the reader can open switch-1 and plain text when not.
 
 The stored shape is what service levels read ([#2607](#where-health-goes-next)), with no second
 record: **experienced availability** is the share of a window an owner read `healthy`; **attributable
@@ -346,7 +348,10 @@ assigned, so they are the same for everyone who may read the system. A reader wh
 component at fault sees the slot short with no name in `down`, and its `hidden` count says how many of those assigned the
 reader may not open: a number, never a name or an id, so the console draws those occupants as "N not
 visible to you" rather than as empty (#3021, #3033; the rule a
-location's explanation follows for the systems beneath it).
+location's explanation follows for the systems beneath it). The one exception is the root that caused
+the system's health: `root_alarm` names that component by name and label alone, with no id, so the
+reader sees what is hurting the system
+([ADR-3633](/developer/architecture/decisions/adr-3633/)).
 
 **A location's explanation** is its health plus every system beneath it with its own health: a map, not
 a duplicated explanation. The map follows the caller's system read scope, so it names exactly the

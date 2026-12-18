@@ -122,3 +122,4 @@ refs: [2895, 3099, 3100, 3101, 3102, 3108, 2607, 1648, 1652, 2875, 1318, 2927]
   the rows of this component that its live connections name. `relationship_instances` has one list for each of the
   four types, so a rule about port 3 never matches outlet 3. A migration rewrote every stored rule
   that named the old one, and the rule is also evaluated again when a connection is ended.
+- **Amended (2026-12-18, #3633):** point 5 no longer holds as written. A root whose component the reader may not read is named by that component's name and label alone, with no id, message or times, and the console shows it as plain text ([ADR-3633](/developer/architecture/decisions/adr-3633/)).

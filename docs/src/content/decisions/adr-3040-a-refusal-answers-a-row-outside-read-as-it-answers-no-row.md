@@ -47,3 +47,6 @@ refs: [3040, 510, 1964, 3032]
   move with a 403, where a free identity binds. It cannot answer as a free identity does without
   binding a value the unique key already holds, and the conduit's own reads (its bindings, its
   unbound identities) already tell its reader that the value is taken.
+- **Amended (#3633):** bindings are now observation relationships. A record that already has a live
+  observation relationship on the service is a 409, and the service's own reads (its relationships, its
+  unmatched records) tell its reader the record is taken.

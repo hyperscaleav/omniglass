@@ -482,12 +482,16 @@ func TestAMovedRecordTakesTheTimeOfTheNewestValueItsServiceLanded(t *testing.T) 
 			select (select id from metric_type limit 1), 'system', d.id, 'observed', 'svc/ep', c.id
 			from system d, component c where d.name = 'room-2' and c.name = 'svc-1' returning id)
 		insert into metric (series_id, ts, value) select id, ts, 1 from s, (values (date_trunc('minute', now()) - interval '1 hour'), (date_trunc('minute', now()) - interval '2 hours')) v(ts)`)
+	// Read the newest metric's time from the row itself, before the move: a
+	// minute that turns while the migrations run must not move the want.
+	var newestAt time.Time
+	if err := o.conn.QueryRow(context.Background(), `select max(m.ts) from metric m join metric_series s on s.id = m.series_id
+		join component c on c.id = s.observed_by_id where c.name = 'svc-1'`).Scan(&newestAt); err != nil {
+		t.Fatal(err)
+	}
+	newestMetric := newestAt.UTC().Format("2006-01-02 15:04")
 	if err := migrate.Run(o.dsn); err != nil {
 		t.Fatalf("migrate forward: %v", err)
-	}
-	var newestMetric string
-	if err := o.conn.QueryRow(context.Background(), `select to_char(date_trunc('minute', now()) - interval '1 hour', 'YYYY-MM-DD HH24:MI')`).Scan(&newestMetric); err != nil {
-		t.Fatal(err)
 	}
 	reported := func(service, key, value string) string {
 		t.Helper()

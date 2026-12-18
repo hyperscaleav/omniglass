@@ -115,10 +115,11 @@ type HealthReport struct {
 	// outage, "own" otherwise, "" when healthy. RootAlarmID is the earliest
 	// root it sits under, impacted or mixed, its component beside it; the
 	// API names it only within the reader's component read.
-	Cause             string
-	RootAlarmID       string
-	RootComponentID   string
-	RootComponentName string
+	Cause              string
+	RootAlarmID        string
+	RootComponentID    string
+	RootComponentName  string
+	RootComponentLabel string
 	// Alarms (system reports) are the system's own open alarms (#3204,
 	// ADR-3200): a standard rule's evaluations over its slots together, each
 	// naming the slots and the members behind it within the reader's
@@ -201,10 +202,11 @@ type HealthTransition struct {
 	Value string
 	// The cause recorded with it (#3102): own or impacted, "" for healthy
 	// or a row recorded before causes were; and the root it names.
-	Cause             string
-	RootAlarmID       string
-	RootComponentID   string
-	RootComponentName string
+	Cause              string
+	RootAlarmID        string
+	RootComponentID    string
+	RootComponentName  string
+	RootComponentLabel string
 }
 
 // resolvedSlot is a system's slot with everything both the verdict and the report
@@ -877,19 +879,24 @@ func (p *PG) locationHealthCause(ctx context.Context, q txQuerier, locationID st
 	return health.RollUp(values), health.RollUpCause(children), nil
 }
 
-// rootComponentOf names a root alarm's component (#3102), "" for none.
-func rootComponentOf(ctx context.Context, q querier, rootID string) (id, name string, err error) {
+// rootComponent is a root alarm's component (#3102): its id, name and label.
+type rootComponent struct{ id, name, label string }
+
+// rootComponentOf names a root alarm's component (#3102), all "" for none.
+func rootComponentOf(ctx context.Context, q querier, rootID string) (rootComponent, error) {
+	var rc rootComponent
 	if rootID == "" {
-		return "", "", nil
+		return rc, nil
 	}
-	err = q.QueryRow(ctx, `select c.id::text, c.name from alarm a join component c on c.id = a.component_id where a.id = $1::uuid`, rootID).Scan(&id, &name)
+	err := q.QueryRow(ctx, `select c.id::text, c.name, coalesce(c.label, '') from alarm a join component c on c.id = a.component_id where a.id = $1::uuid`,
+		rootID).Scan(&rc.id, &rc.name, &rc.label)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", "", nil
+		return rootComponent{}, nil
 	}
 	if err != nil {
-		return "", "", fmt.Errorf("storage: root alarm %s: %w", rootID, err)
+		return rootComponent{}, fmt.Errorf("storage: root alarm %s: %w", rootID, err)
 	}
-	return id, name, nil
+	return rc, nil
 }
 
 // setCause fills a report's live cause (#3102): "" when healthy.
@@ -898,8 +905,8 @@ func (rep *HealthReport) setCause(ctx context.Context, q querier, v string, c he
 		return nil
 	}
 	rep.Cause, rep.RootAlarmID = c.Word(), c.Root
-	var err error
-	rep.RootComponentID, rep.RootComponentName, err = rootComponentOf(ctx, q, c.Root)
+	rc, err := rootComponentOf(ctx, q, c.Root)
+	rep.RootComponentID, rep.RootComponentName, rep.RootComponentLabel = rc.id, rc.name, rc.label
 	return err
 }
 
@@ -927,7 +934,8 @@ func (rep *HealthReport) setRecorded(ctx context.Context, q txQuerier, ownerKind
 		return nil
 	}
 	rep.Cause, rep.RootAlarmID = cause, root
-	rep.RootComponentID, rep.RootComponentName, err = rootComponentOf(ctx, q, root)
+	rc, err := rootComponentOf(ctx, q, root)
+	rep.RootComponentID, rep.RootComponentName, rep.RootComponentLabel = rc.id, rc.name, rc.label
 	return err
 }
 
@@ -1828,7 +1836,7 @@ func healthTransitions(ctx context.Context, q txQuerier, ownerKind, ownerID stri
 	}
 	rows.Close()
 	// Each named root's component, once per root (#3102).
-	names := map[string][2]string{}
+	names := map[string]rootComponent{}
 	for i := range out {
 		r := out[i].RootAlarmID
 		if r == "" {
@@ -1836,14 +1844,13 @@ func healthTransitions(ctx context.Context, q txQuerier, ownerKind, ownerID stri
 		}
 		n, ok := names[r]
 		if !ok {
-			id, name, err := rootComponentOf(ctx, q, r)
-			if err != nil {
+			var err error
+			if n, err = rootComponentOf(ctx, q, r); err != nil {
 				return nil, "", err
 			}
-			n = [2]string{id, name}
 			names[r] = n
 		}
-		out[i].RootComponentID, out[i].RootComponentName = n[0], n[1]
+		out[i].RootComponentID, out[i].RootComponentName, out[i].RootComponentLabel = n.id, n.name, n.label
 	}
 	return out, carried, nil
 }

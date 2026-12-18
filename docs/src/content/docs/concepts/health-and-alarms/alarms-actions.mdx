@@ -858,11 +858,13 @@ rule says what it is about.
   and an alarm that never had a root is never promoted by this.
 - **The root is named at read time, never stored on the row.** A notification row is read under its
   own alarm's component scope, so its reason is neutral ("caused by an upstream outage") and
-  its `root_alarm` is resolved through the alarm when it is read, named only to a reader who may open
-  the root's component.
+  its `root_alarm` is resolved through the alarm when it is read, named in full only to a reader who may
+  open the root's component.
 - **Alarm reads carry it.** Every alarm read (a component's, a system's, the fleet queue, the API, the
-  CLI) carries `caused` and `root_alarm` (its id, component, message and times). A reader who
-  cannot open the root's component sees `caused` and no root, never the component that caused it.
+  CLI) carries `caused` and `root_alarm` (its id, component and label, message and times). A reader who
+  cannot open the root's component sees that component's name and label (`component`,
+  `component_label`) and nothing else of it: no id, no message, no times. The console shows it as plain
+  text with no link ([ADR-3633](/developer/architecture/decisions/adr-3633/)).
   The API, the docs and the console all say "caused" ([ADR-3730](/developer/architecture/decisions/adr-3730/)).
   The console folds what an alarm caused under it
   ([one outage, not a storm](/user-guide/daily-work/alarms/#one-outage-not-a-storm);

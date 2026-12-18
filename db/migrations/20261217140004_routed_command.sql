@@ -49,24 +49,31 @@ CREATE INDEX IF NOT EXISTS command_hold_live_idx ON public.command_hold (command
 -- A command's intended values keep their history when the command's own row
 -- goes (its component was deleted and the value is on another owner): the link
 -- is cleared, not the value.
+--
+-- The key and the CHECK are re-added NOT VALID, so neither reads the value
+-- history under its lock. Every row already there was proven by the older,
+-- stricter key and CHECK just dropped, so it holds the new ones too, and every
+-- new row is checked on write. The index is built in the transaction, not
+-- concurrently, for the reasons 20260813100000_property_system_owner_index.sql
+-- gives.
 DO $$
 BEGIN
     IF to_regclass('public.metric_declared') IS NOT NULL THEN
         ALTER TABLE public.metric_declared ALTER COLUMN command_id DROP NOT NULL;
         ALTER TABLE public.metric_declared DROP CONSTRAINT IF EXISTS metric_declared_command_id_fkey;
         ALTER TABLE public.metric_declared ADD CONSTRAINT metric_declared_command_id_fkey
-            FOREIGN KEY (command_id) REFERENCES public.command(id) ON DELETE SET NULL;
+            FOREIGN KEY (command_id) REFERENCES public.command(id) ON DELETE SET NULL NOT VALID;
     END IF;
 END $$;
 ALTER TABLE public.property DROP CONSTRAINT IF EXISTS property_command_id_fkey;
 ALTER TABLE public.property ADD CONSTRAINT property_command_id_fkey
-    FOREIGN KEY (command_id) REFERENCES public.command(id) ON DELETE SET NULL;
+    FOREIGN KEY (command_id) REFERENCES public.command(id) ON DELETE SET NULL NOT VALID;
 ALTER TABLE public.property DROP CONSTRAINT IF EXISTS property_lineage_check;
 ALTER TABLE public.property ADD CONSTRAINT property_lineage_check CHECK (
     (provenance = 'observed' AND event_id IS NULL AND command_id IS NULL)
     OR (provenance = 'calculated' AND source_rule IS NOT NULL AND event_id IS NULL AND command_id IS NULL)
     OR (provenance = 'intended' AND source_rule IS NULL)
-    OR (provenance = 'declared' AND source_rule IS NULL AND event_id IS NULL AND command_id IS NULL));
+    OR (provenance = 'declared' AND source_rule IS NULL AND event_id IS NULL AND command_id IS NULL)) NOT VALID;
 -- A command's intended value is read by its command, and a command's delete
 -- searches the values that name it.
 CREATE INDEX IF NOT EXISTS property_command_idx ON public.property (command_id) WHERE command_id IS NOT NULL;
