@@ -101,6 +101,9 @@ func (p *PG) nextMarks(ctx context.Context) ([]int64, error) {
 		}
 		return ids, nil
 	}
+	if err := p.splitBroadMarks(ctx); err != nil {
+		return nil, err
+	}
 	ids, err := read(`select id from match_due where tries = 0 order by id limit $1`, matchMarksAtOnce)
 	if err != nil || len(ids) > 0 {
 		return ids, err
@@ -120,6 +123,33 @@ func (p *PG) nextMarks(ctx context.Context) ([]int64, error) {
 		return nil, err
 	}
 	return nil, nil
+}
+
+// splitBroadMarks splits each mark that names every service (a location
+// moved), or every record of one service (it moved, or its driver changed),
+// into a mark for each record it covers. Such a mark is one mark however many
+// records it covers, so a round that could not finish it could never be split
+// smaller, and would be set aside again and again. What else a mark names, a
+// component, a system or a value, is kept as a mark of its own.
+func (p *PG) splitBroadMarks(ctx context.Context) error {
+	if _, err := p.pool.Exec(ctx, `
+		with broad as materialized (
+			delete from match_due where key_id is null and (service_id is not null
+				or (component_id is null and system_id is null and field_key_id is null))
+			returning service_id, component_id, system_id, field_key_id, said_value
+		), rest as (
+			insert into match_due (component_id, system_id, field_key_id, said_value)
+			select component_id, system_id, field_key_id, said_value from broad
+			where component_id is not null or system_id is not null or field_key_id is not null
+		)
+		insert into match_due (service_id, key_id, value)
+		select s.service_id, s.key_id, s.value from service_record s
+		where s.service_id in (select service_id from broad where service_id is not null)
+			or exists (select 1 from broad where service_id is null and component_id is null and system_id is null and field_key_id is null)
+		order by 1, 2, 3`); err != nil {
+		return fmt.Errorf("storage: split what is due a match by record: %w", err)
+	}
+	return nil
 }
 
 // matchMarks runs one round over marks. A round that fails is split in two

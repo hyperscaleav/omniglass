@@ -96,29 +96,34 @@ func writeServiceRecords(ctx context.Context, tx pgx.Tx, recs []ServiceRecordWri
 			where exists (select 1 from unmatched_record m where m.observed_by_id = r.service and m.key_id = r.key_id and m.value = r.value)
 			  and not exists (select 1 from observation_relationship o where o.upstream_component_id = r.service and o.key_id = r.key_id
 				and o.value = r.value and o.ended_at is null)
-		), touched as (
-			-- When each record was last heard, to the day, so one not heard for
-			-- the unmatched list's age can go. A record heard today writes
-			-- nothing; the rest are locked in the order the pass locks them.
-			update service_record s set heard_at = now()
-			where (s.service_id, s.key_id, s.value) in (
-				select o.service_id, o.key_id, o.value from service_record o
-				join (select distinct u.service, k.id as key_id, u.value from u join keyt k on k.name = u.key) h
-					on o.service_id = h.service and o.key_id = h.key_id and o.value = h.value
-				where o.heard_at < now() - interval '1 day'
-				order by 1, 2, 3
-				for update of o)
 		), input as (
 			select u.service, k.id as key_id, u.value, ft.id as field_key_id, case when u.kind <> 'm' then ft.id end as property_type_id,
 				case when u.kind = 'm' then ft.id end as metric_type_id, u.kind = 'c' as compared, u.says
 			from u join keyt k on k.name = u.key join ft on ft.field = u.field and ft.kind = u.kind
 			where ft.id is not null
 			  and (u.kind = 'c' or exists (select 1 from readable x where x.service = u.service and x.key_id = k.id and x.value = u.value))
-		), changed as (
+		), changed as materialized (
 			select i.*, have.service_id is null as fresh from input i
 			left join service_record_field have on have.service_id = i.service and have.key_id = i.key_id and have.value = i.value
 				and have.field_key_id = i.field_key_id
 			where have.said_value is distinct from i.says or (i.compared and not coalesce(have.compared, false))
+		), held as materialized (
+			-- The records already kept that this landing writes, locked in one
+			-- pass in the order the matching pass locks them: one last heard
+			-- more than a day ago, which is marked heard (so one not heard for
+			-- the unmatched list's age can go), and one that gains a field,
+			-- whose new row would otherwise lock it later, out of that order.
+			-- A record heard today that gains nothing is not locked at all.
+			select o.service_id, o.key_id, o.value, o.heard_at < now() - interval '1 day' as stale from service_record o
+			join (select distinct u.service, k.id as key_id, u.value from u join keyt k on k.name = u.key) h
+				on o.service_id = h.service and o.key_id = h.key_id and o.value = h.value
+			where o.heard_at < now() - interval '1 day'
+				or exists (select 1 from changed c where c.fresh and c.service = o.service_id and c.key_id = o.key_id and c.value = o.value)
+			order by 1, 2, 3
+			for no key update of o
+		), touched as (
+			update service_record s set heard_at = now() from held h
+			where h.stale and s.service_id = h.service_id and s.key_id = h.key_id and s.value = h.value
 		), rec as (
 			insert into service_record (service_id, key_id, value)
 			select distinct service, key_id, value from changed where fresh order by 1, 2, 3

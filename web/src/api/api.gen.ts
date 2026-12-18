@@ -6779,7 +6779,7 @@ export type MatchedThingBody = {
 };
 
 /**
- * What the driver's match found: matched is one, none is nothing, several is more than one, which never links, disagrees is one that says two different values of itself, no_field is that the service said nothing the driver compares, unlinked is one that a person ended the link to, no_location is that the service has no location to match in
+ * What the driver's match found: matched is one, none is nothing, several is more than one, which never links, shared is one that another record of the same service also matches or is linked to, so neither links, disagrees is one that says two different values of itself, no_field is that the service said nothing the driver compares, unlinked is one that a person ended the link to, no_location is that the service has no location to match in
  */
 export type RecordMatchBodyOutcome = typeof RecordMatchBodyOutcome[keyof typeof RecordMatchBodyOutcome];
 
@@ -6788,6 +6788,7 @@ export const RecordMatchBodyOutcome = {
   matched: 'matched',
   none: 'none',
   several: 'several',
+  shared: 'shared',
   disagrees: 'disagrees',
   no_field: 'no_field',
   unlinked: 'unlinked',
@@ -6808,7 +6809,7 @@ export type RecordMatchBody = {
   found: number;
   /** The driver's match line that decided, or the first one tried; on a relationship a match made, the line that made it */
   line?: string;
-  /** What the driver's match found: matched is one, none is nothing, several is more than one, which never links, disagrees is one that says two different values of itself, no_field is that the service said nothing the driver compares, unlinked is one that a person ended the link to, no_location is that the service has no location to match in */
+  /** What the driver's match found: matched is one, none is nothing, several is more than one, which never links, shared is one that another record of the same service also matches or is linked to, so neither links, disagrees is one that says two different values of itself, no_field is that the service said nothing the driver compares, unlinked is one that a person ended the link to, no_location is that the service has no location to match in */
   outcome: RecordMatchBodyOutcome;
   /** What it found, in a sentence; absent when the relationship and the match agree */
   reason?: string;

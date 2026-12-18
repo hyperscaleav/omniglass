@@ -316,3 +316,22 @@ func servicesOverSystem(ctx context.Context, tx pgx.Tx, system string) (map[stri
 	}
 	return servicesOver(ctx, tx, place)
 }
+
+// servicesOverComponent is servicesOver at where a component is.
+func servicesOverComponent(ctx context.Context, tx pgx.Tx, component string) (map[string]bool, error) {
+	var place *string
+	if err := tx.QueryRow(ctx, `select component_place($1)::text`, component).Scan(&place); err != nil {
+		return nil, fmt.Errorf("storage: read where the component is: %w", err)
+	}
+	return servicesOver(ctx, tx, place)
+}
+
+// componentBrings is what moves with a component: it, and the components
+// inside it that have no location of their own, all the way down.
+func componentBrings(ctx context.Context, tx pgx.Tx, component string) ([]string, error) {
+	return queryIDs(ctx, tx, `with recursive sub(id) as (
+			select $1::uuid
+			union
+			select c.id from component c join sub on c.parent_id = sub.id where c.location_id is null
+		) select id::text from sub`, component)
+}

@@ -1115,6 +1115,11 @@ func (p *PG) moveComponentOnce(ctx context.Context, actorID, name string, move C
 	if err != nil {
 		return nil, err
 	}
+	// And which services can match it and what moves with it.
+	matchedBefore, err := servicesOverComponent(ctx, tx, before.ID)
+	if err != nil {
+		return nil, err
+	}
 	after, err := scanComponent(tx.QueryRow(ctx, `
 		update component set
 			name        = coalesce($4, name),
@@ -1140,6 +1145,16 @@ func (p *PG) moveComponentOnce(ctx context.Context, actorID, name string, move C
 		return nil, mapComponentWriteErr(err)
 	}
 	if err := guardMatchScope(ctx, tx, after.ID, reachedBefore, move.Match); err != nil {
+		return nil, err
+	}
+	matchedAfter, err := servicesOverComponent(ctx, tx, after.ID)
+	if err != nil {
+		return nil, err
+	}
+	if err := guardMatchedMove(ctx, tx, matchedBefore, matchedAfter, func() ([]string, []string, error) {
+		components, err := componentBrings(ctx, tx, after.ID)
+		return components, nil, err
+	}, move.Match); err != nil {
 		return nil, err
 	}
 	// A move re-mints the ordinal, which a rule reads, so a platform-owned

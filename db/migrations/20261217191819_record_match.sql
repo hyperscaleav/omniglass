@@ -266,6 +266,25 @@ DROP TRIGGER IF EXISTS match_due_field_changed ON public.service_record_field;
 CREATE TRIGGER match_due_field_changed AFTER UPDATE ON public.service_record_field
   REFERENCING OLD TABLE AS was FOR EACH STATEMENT EXECUTE FUNCTION public.match_due_field_changed();
 
+-- A record went: it aged out, or its service or key went. Another record of
+-- the same service that matched the same thing was shared with it, and
+-- neither linked, so that one is looked at again and may link now. One
+-- statement for each delete, read by the index of what records matched.
+CREATE OR REPLACE FUNCTION public.match_due_record_gone() RETURNS trigger
+LANGUAGE plpgsql AS $f$
+BEGIN
+  INSERT INTO public.match_due (service_id, key_id, value)
+  SELECT DISTINCT s.service_id, s.key_id, s.value
+  FROM gone g JOIN public.service_record s ON s.service_id = g.service_id AND s.candidate_ids[1] = g.candidate_ids[1]
+    AND s.outcome IN ('matched', 'shared')
+  WHERE g.outcome IN ('matched', 'shared');
+  RETURN NULL;
+END
+$f$;
+DROP TRIGGER IF EXISTS match_due_record_gone ON public.service_record;
+CREATE TRIGGER match_due_record_gone AFTER DELETE ON public.service_record
+  REFERENCING OLD TABLE AS gone FOR EACH STATEMENT EXECUTE FUNCTION public.match_due_record_gone();
+
 -- A link made, ended or removed: its record is looked at, and so is what it
 -- is linked to, which gained or lost the values the link carries.
 CREATE OR REPLACE FUNCTION public.match_due_relationship() RETURNS trigger
@@ -400,6 +419,7 @@ DROP TRIGGER IF EXISTS match_due_system ON public.system;
 DROP TRIGGER IF EXISTS match_due_component ON public.component;
 DROP TRIGGER IF EXISTS match_due_member ON public.system_member;
 DROP TRIGGER IF EXISTS match_due_relationship ON public.observation_relationship;
+DROP TRIGGER IF EXISTS match_due_record_gone ON public.service_record;
 DROP TRIGGER IF EXISTS match_value_keep ON public.property;
 DROP TABLE IF EXISTS public.match_ended;
 DROP TABLE IF EXISTS public.observation_match;
@@ -415,6 +435,7 @@ DROP FUNCTION IF EXISTS public.match_due_system();
 DROP FUNCTION IF EXISTS public.match_due_component();
 DROP FUNCTION IF EXISTS public.match_due_member();
 DROP FUNCTION IF EXISTS public.match_due_relationship();
+DROP FUNCTION IF EXISTS public.match_due_record_gone();
 DROP FUNCTION IF EXISTS public.match_due_field_changed();
 DROP FUNCTION IF EXISTS public.match_due_field_added();
 DROP FUNCTION IF EXISTS public.match_due_value();

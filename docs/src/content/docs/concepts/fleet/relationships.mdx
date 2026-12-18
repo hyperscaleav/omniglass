@@ -91,7 +91,7 @@ The lab's UCC platform has two lines for a codec or a panel, and one for a meeti
   the service says, what a component says, who is in a system, or where the service is.
 - **Two of the service's records cannot share one thing.** If two records say the serial number of one
   codec, neither is linked, and both wait in Unmatched saying why. Linking both would make the codec's
-  values flip between the two on every report.
+  values flip between the two on every report. When one of them goes, the other is tried again and links.
 - **A value many things share costs no more.** When hundreds of records and components all say `N/A`, the
   match looks the value up once, stops counting at two, and moves on.
 - **Either side can be typed.** A component's own value counts whether the component reported it or a person
@@ -140,8 +140,9 @@ Admin and Owner hold update over the whole fleet, so for them these checks ask n
 
 Omniglass keeps the compared values of each record beside it, with its make and model so a person can tell
 what the thing is. It keeps them for every record the service reports, however many. A record the service
-has not reported for seven days goes, unless it is linked. A poll that says the same values again writes none
-of them again.
+has not reported for seven days goes, unless it is linked. This is checked when the service next reports a
+record that is not linked, a thousand old records at a time. A poll that says the same values again writes
+none of them again.
 
 Until a record is linked, Omniglass also keeps the latest value of each metric and property it sent, so a
 person who can see the service can tell what the thing is doing. Only the latest is kept: no history, and no
@@ -528,6 +529,8 @@ ids. A reader who may not read a service (`component:read`) sees its name and no
   that name.
 - **Both sides must write a value the same way.** The match does not turn `01-23-45` into `01:23:45`. The MAC
   address property only takes lowercase pairs with colons.
+- **An old record goes only when its service reports something not linked.** A service that stops sending,
+  or that sends only records that are linked, keeps the records it no longer reports.
 - **Unmatched shows a service's 1,024 most recently heard records.** Every record is still matched, but
   only those keep their latest values to read.
 - **The console does not show an unmatched record's values yet.** The API returns them

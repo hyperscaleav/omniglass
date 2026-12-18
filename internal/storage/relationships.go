@@ -587,6 +587,12 @@ func insertObservation(ctx context.Context, tx pgx.Tx, upID, downID string, spec
 		upID, keyID, spec.Value); err != nil {
 		return "", fmt.Errorf("storage: let go of the unmatched record: %w", err)
 	}
+	// Its values land on what it is linked to now, so those kept for a person
+	// to read go, as they do when the match links it.
+	if _, err := tx.Exec(ctx, `delete from service_record_field where service_id = $1 and key_id = $2 and value = $3 and not compared`,
+		upID, keyID, spec.Value); err != nil {
+		return "", fmt.Errorf("storage: let go of the values kept to read: %w", err)
+	}
 	return id, nil
 }
 
