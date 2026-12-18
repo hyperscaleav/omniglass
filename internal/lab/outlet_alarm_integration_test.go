@@ -62,6 +62,8 @@ func TestIntegrationCorporateOutletOffAlarmsOnThePDU(t *testing.T) {
 	}
 	// Switching an outlet off by hand holds its alarm for the command type's
 	// hold, five minutes as shipped: shortened here so the test does not wait it out.
+	// set-outlet is official and so read-only over the API, and no setting holds it,
+	// so the test writes the row.
 	psql(`update command_type set hold_seconds = 20 where name = 'set-outlet'`)
 	post("/components/"+url.PathEscape(pdu)+"/commands:issue", `{"command_type": "set-outlet", "params": {"outlet": 1, "state": "off"}}`)
 
