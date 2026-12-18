@@ -45,8 +45,9 @@ service is the upstream, the system or component is the downstream, and the reco
 instance. From then on, the service's values for that record land on the downstream, not on the
 service:
 
-- Each value is stored once, on the system or component, and its `source` names the service and the endpoint it
-  came through (`<service>/<endpoint>`).
+- Each value is stored once, on the system or component, and its `source` names the service and how it
+  came in: the endpoint a poll read it through (`<service>/<endpoint>`), or for a push the sender's name
+  (`<service>/<sender>`), or `<service>/push` when the push names no sender.
 - The values show on its page and are read by its
   [calc rules](/concepts/rules/calculations/), the same as any of its own values.
 - The relationship keeps when the service last reported its record (`last_reported_at`). It is

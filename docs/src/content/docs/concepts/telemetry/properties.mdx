@@ -65,11 +65,12 @@ discriminates. Each provenance has exactly one stamper:
   and its reads on it as the metric lane keys its series rows, so two endpoints reporting one value
   are two perspectives and neither overwrites the other. A push names its observer in the batch's
   `source`: an endpoint of the owner, or the sender's own name (a cloud service), and a source naming
-  a transport the owner has no endpoint of is a 422 that lists the owner's endpoints. Its
+  a transport the owner has no endpoint of is a 422 that lists the owner's endpoints. A push that
+  carries records may not name an endpoint at all (422): name the sender, or leave `source` out. Its
   `instance` names which value of the key it is, or none for the owner's own; one naming a
   transport names an endpoint, an observer, so it is a 422 that points the endpoint at `source`.
   A value a service reports about another system or component lands owner-level there, its observer named in `source` as
-  `<component>/<endpoint>`.
+  `<component>/<endpoint>` when polled, or `<component>/<sender>` (`<component>/push` with no sender) when pushed.
 - **declared**: owner-level, the empty instance, on every shipped route.
 - **intended**: the command's instance, empty for an owner-level command.
 - **calculated** and **health**: always the empty instance. An entity has one health.
