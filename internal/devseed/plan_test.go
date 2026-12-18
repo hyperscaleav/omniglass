@@ -762,8 +762,8 @@ func TestThePlatformsRecordsMatchWhatTheSeedPlaced(t *testing.T) {
 		t.Errorf("unmatched records say %v, want two of them, one the device nobody added", why)
 	}
 	for v, reason := range why {
-		if v != "zd-spare-bar" && !strings.HasPrefix(reason, "Two components have serial number ") {
-			t.Errorf("%s says %q, want that two components have its serial number", v, reason)
+		if v != "zd-spare-bar" && !strings.HasPrefix(reason, "More than one component has serial number ") {
+			t.Errorf("%s says %q, want that more than one component has its serial number", v, reason)
 		}
 	}
 	// The platform manages each component it was linked to, by the same match.

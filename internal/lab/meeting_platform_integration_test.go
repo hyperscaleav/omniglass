@@ -276,7 +276,7 @@ func TestIntegrationCorporateMeetingPlatformFansOut(t *testing.T) {
 				switch {
 				case u.Value == "zd-spare-bar" && strings.HasPrefix(u.Match.Reason, "No component has serial number"):
 					spare = true
-				case strings.HasPrefix(u.Match.Reason, "Two components have serial number"):
+				case strings.HasPrefix(u.Match.Reason, "More than one component has serial number"):
 					twice++
 				default:
 					others++
