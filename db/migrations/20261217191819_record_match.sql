@@ -42,7 +42,9 @@ CREATE INDEX IF NOT EXISTS match_value_key_idx ON public.match_value (key_id);
 -- bound is what a person reads, not what the pass looks at. outcome is null until the pass has looked.
 -- line is the match line that decided (or the first one tried), field_key_id
 -- and said_value the record's field it looked up, found how many components
--- or systems it found, and candidate_ids the first of them.
+-- or systems it found, and candidate_ids the first of them. heard_at is when
+-- the service last reported it, to the day: a record not heard for the
+-- unmatched list's age goes, unless a live link names it.
 CREATE TABLE IF NOT EXISTS public.service_record (
     service_id uuid NOT NULL REFERENCES public.component(id) ON DELETE CASCADE,
     key_id uuid NOT NULL REFERENCES public.property_type(id) ON DELETE CASCADE,
@@ -55,11 +57,13 @@ CREATE TABLE IF NOT EXISTS public.service_record (
     found integer NOT NULL DEFAULT 0,
     candidate_ids uuid[] NOT NULL DEFAULT '{}',
     decided_at timestamp with time zone,
+    heard_at timestamp with time zone NOT NULL DEFAULT now(),
     PRIMARY KEY (service_id, key_id, value),
     CONSTRAINT service_record_outcome_check CHECK (outcome IN ('matched', 'no_field', 'none', 'several', 'shared', 'disagrees', 'unlinked', 'no_location')),
     CONSTRAINT service_record_target_kind_check CHECK (target_kind IN ('component', 'system'))
 );
 CREATE INDEX IF NOT EXISTS service_record_key_idx ON public.service_record (key_id);
+CREATE INDEX IF NOT EXISTS service_record_heard_idx ON public.service_record (service_id, heard_at);
 CREATE INDEX IF NOT EXISTS service_record_field_key_idx ON public.service_record (field_key_id) WHERE field_key_id IS NOT NULL;
 -- What a service's records were found to match, so two of them on one thing
 -- are seen.

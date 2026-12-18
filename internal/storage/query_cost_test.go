@@ -177,6 +177,13 @@ func landRecordsPath(name string, matched, compared bool) querycost.Path {
 			}
 			db.Exec(t, `update observation_relationship_live set last_reported_at = now() - interval '1 minute'`)
 			db.Exec(t, `delete from match_due`)
+			// As many records again as the batch names, not heard for longer
+			// than the unmatched list keeps one: the landing lets them go.
+			if compared && !matched {
+				db.Exec(t, `insert into service_record (service_id, key_id, value, heard_at)
+					select $1::uuid, (select id from property_type where name = $2), 'old-' || n, now() - $4::interval - interval '1 hour'
+					from generate_series(1, $3::int) n`, id, key, items, storage.UnmatchedMaxAge.String())
+			}
 			return func() error { return land("second", 2) }
 		},
 		Verify: func(t testing.TB, db *querycost.DB, items int) {
@@ -197,10 +204,18 @@ func landRecordsPath(name string, matched, compared bool) querycost.Path {
 				if err := db.Conn.QueryRow(ctx, `select (select count(*) from service_record_field), (select count(*) from match_due)`).Scan(&kept, &due); err != nil {
 					t.Fatal(err)
 				}
-				// Past the bound on unmatched records, what they say goes with them.
-				want := 2 * max(wantLanded, wantUnmatched)
-				if kept != want || due != 0 {
-					t.Errorf("%d fields kept and %d records due a match again, want %d and none", kept, due, want)
+				// Every record keeps what it says, past the unmatched list's
+				// bound too, and the aged ones went, a batch at a time.
+				var aged int
+				if err := db.Conn.QueryRow(ctx, `select count(*) from service_record where value like 'old-%'`).Scan(&aged); err != nil {
+					t.Fatal(err)
+				}
+				wantAged := 0
+				if !matched {
+					wantAged = max(0, items-storage.ServiceRecordAgeBatch)
+				}
+				if kept != 2*items || due != 0 || aged != wantAged {
+					t.Errorf("%d fields kept, %d records due a match again and %d aged ones left, want %d, none and %d", kept, due, aged, 2*items, wantAged)
 				}
 			}
 			if landed != wantLanded || unmatched != wantUnmatched {

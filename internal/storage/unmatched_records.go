@@ -19,9 +19,12 @@ import (
 // (ADR-1024 decision 10).
 
 // UnmatchedBound and UnmatchedMaxAge bound the unmatched records per service.
+// ServiceRecordAgeBatch is the most aged records one landing lets go of, so
+// it never holds a long lock; the next landing takes the rest.
 const (
-	UnmatchedBound  = 1024
-	UnmatchedMaxAge = 7 * 24 * time.Hour
+	UnmatchedBound        = 1024
+	UnmatchedMaxAge       = 7 * 24 * time.Hour
+	ServiceRecordAgeBatch = 1000
 )
 
 // UnmatchedRecordWrite is what one batch heard of one record no relationship
