@@ -1,3 +1,4 @@
+import { entityLabel } from "../lib/entities";
 import { For, Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import Button from "./Button";
@@ -45,7 +46,7 @@ export default function IssueCommand(props: { target: CommandTarget; reach: Retu
       <Show when={props.reach.canIssue() && (props.reach.bound().length > 0 || props.reach.derived().length > 0)}>
         <Button size="xs" intent="action" icon={Zap} onClick={() => setIssuing(true)}>Issue a command</Button>
       </Show>
-      <Drawer open={issuing()} onClose={() => setIssuing(false)} title={`Issue a command to ${props.target.label || props.target.name}`}>
+      <Drawer open={issuing()} onClose={() => setIssuing(false)} title={`Issue a command to ${entityLabel(props.target)}`}>
         <IssueCommandForm component={props.target.component} name={props.target.name} componentId={props.target.componentId} types={props.reach.bound()} derived={props.reach.derived()} close={() => setIssuing(false)} />
       </Drawer>
     </>
