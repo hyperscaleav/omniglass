@@ -24,13 +24,31 @@ import (
 // component on the outpost lane, the webhook token's component on the push
 // lane).
 
-// splitIdentified takes a batch's identified samples out for the fan-out:
-// own is the batch with only the observing component's own samples (its log lines kept),
-// and fanned holds every identified metric, property and event, nil when
-// the batch names no identity, so a batch that names none costs nothing
-// more than before.
-func splitIdentified(ev *ogv1.TelemetryBatch) (own, fanned *ogv1.TelemetryBatch) {
+// identifiedLogs is how many log lines of a batch name a record (#3739).
+func identifiedLogs(ev *ogv1.TelemetryBatch) int {
 	n := 0
+	for _, l := range ev.GetLogs() {
+		if l.GetIdentity() != nil {
+			n++
+		}
+	}
+	for _, l := range ev.GetTaskLogs() {
+		if l.GetIdentity() != nil {
+			n++
+		}
+	}
+	return n
+}
+
+// splitIdentified takes a batch's identified samples out for the fan-out:
+// own is the batch with only the observing component's own samples, and
+// fanned holds every identified metric, property, event and log line, nil
+// when the batch names no identity, so a batch that names none costs nothing
+// more than before. A log line that names a record rides in fanned too; the
+// log writes skip it (a line the fan-out cannot place comes back as its
+// service's own, #3739).
+func splitIdentified(ev *ogv1.TelemetryBatch) (own, fanned *ogv1.TelemetryBatch) {
+	n := identifiedLogs(ev)
 	for _, m := range ev.GetMetrics() {
 		if m.GetIdentity() != nil {
 			n++
@@ -51,7 +69,17 @@ func splitIdentified(ev *ogv1.TelemetryBatch) (own, fanned *ogv1.TelemetryBatch)
 	}
 	own = &ogv1.TelemetryBatch{TaskId: ev.GetTaskId(), OutpostId: ev.GetOutpostId(), Ts: ev.GetTs(), Labels: ev.GetLabels(),
 		Owner: ev.GetOwner(), Source: ev.GetSource(), Logs: ev.GetLogs(), TaskLogs: ev.GetTaskLogs()}
-	fanned = &ogv1.TelemetryBatch{Ts: ev.GetTs()}
+	fanned = &ogv1.TelemetryBatch{Ts: ev.GetTs(), Source: ev.GetSource()}
+	for _, l := range ev.GetLogs() {
+		if l.GetIdentity() != nil {
+			fanned.Logs = append(fanned.Logs, l)
+		}
+	}
+	for _, l := range ev.GetTaskLogs() {
+		if l.GetIdentity() != nil {
+			fanned.TaskLogs = append(fanned.TaskLogs, l)
+		}
+	}
 	for _, m := range ev.GetMetrics() {
 		if m.GetIdentity() != nil {
 			fanned.Metrics = append(fanned.Metrics, m)
@@ -97,6 +125,31 @@ func identityKeys(fanned *ogv1.TelemetryBatch) []storage.IdentityKey {
 	for _, e := range fanned.GetEvents() {
 		add(e.GetIdentity())
 	}
+	for _, l := range fanned.GetLogs() {
+		add(l.GetIdentity())
+	}
+	for _, l := range fanned.GetTaskLogs() {
+		add(l.GetIdentity())
+	}
+	return out
+}
+
+// fanStray is a log line that named a record and stays on its service: task
+// says it rode the task lane (a collected line), else the push lane.
+type fanStray struct {
+	line *ogv1.LogLine
+	task bool
+}
+
+// fanStrays is every log line of a fanned batch, as strays.
+func fanStrays(fanned *ogv1.TelemetryBatch) []fanStray {
+	var out []fanStray
+	for _, l := range fanned.GetLogs() {
+		out = append(out, fanStray{line: l})
+	}
+	for _, l := range fanned.GetTaskLogs() {
+		out = append(out, fanStray{line: l, task: true})
+	}
 	return out
 }
 
@@ -124,6 +177,9 @@ type fanPlan struct {
 	rows      storage.FannedRows
 	unmatched []storage.UnmatchedRecordWrite
 	invalid   int
+	// strays are the log lines that named a record no relationship places on a
+	// component: they stay on the service (#3739).
+	strays []fanStray
 }
 
 // pushedRecordSource names the observer of a record pushed with no source of
@@ -233,6 +289,45 @@ func planFanOut(fanned *ogv1.TelemetryBatch, observedByID, observedByName, endpo
 		p.rows.Metrics = append(p.rows.Metrics, deriveMetrics(b, o, none, reg, w, t)...)
 		p.rows.Properties = append(p.rows.Properties, deriveProperties(b, o, none, reg, w, t)...)
 		p.rows.Events = append(p.rows.Events, deriveEvents(b, o, none, reg, w, t)...)
+	}
+	// A log line names a record as a value does (#3739). One placed on a
+	// component lands there once, naming the service in observed_by_id; a line
+	// about a system, an unmatched or an invalid record stays on the service
+	// (a system keeps no log of its own). Its record is heard when no
+	// relationship places it, so it shows among the unmatched records.
+	placeLine := func(l *ogv1.LogLine, task bool) {
+		k, ok := identityKey(l.GetIdentity())
+		if ok {
+			o, found := owners[k]
+			if !found {
+				hear(k, "", false)
+			} else if o.Kind == "component" {
+				if !used[o.RelationshipID] {
+					used[o.RelationshipID] = true
+					p.rows.Relationships = append(p.rows.Relationships, o.RelationshipID)
+				}
+				w := storage.LogLineWrite{OwnerKind: "component", OwnerID: o.ID, ObservedByID: observedByID,
+					Severity: l.GetSeverity(), Facility: l.GetFacility(), Message: l.GetMessage(),
+					Attributes: l.GetAttributes(), Labels: l.GetLabels(), CorrelationID: l.GetCorrelationId(), TS: lineTime(fanned, l)}
+				// The service's endpoint is no endpoint of the component the line
+				// is about, so the line names none as its instance (ADR-1282
+				// point 6).
+				if task {
+					w.Source = cmp.Or(l.GetSource(), endpoint)
+				} else {
+					w.Source = lineSource(fanned, l)
+				}
+				p.rows.LogLines = append(p.rows.LogLines, w)
+				return
+			}
+		}
+		p.strays = append(p.strays, fanStray{line: l, task: task})
+	}
+	for _, l := range fanned.GetLogs() {
+		placeLine(l, false)
+	}
+	for _, l := range fanned.GetTaskLogs() {
+		placeLine(l, true)
 	}
 	for _, k := range order {
 		h := unmatched[k]

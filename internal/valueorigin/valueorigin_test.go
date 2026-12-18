@@ -286,3 +286,52 @@ func TestTheProducingDriversStarRidesTheOrigin(t *testing.T) {
 		t.Errorf("a restricted origin keeps its star, which only selects, and drops its driver's cadence: %+v", o)
 	}
 }
+
+// A value the service pushed as a record about its owner (no endpoint read
+// it) is still a value that came through the service: it names the service by
+// name and id, keeps the sender's name when restricted, and says pushed (#3739).
+func TestAPushedRecordNamesTheServiceItCameThrough(t *testing.T) {
+	o := lookup(t).Observed("call-state", "Meeting Platform/push", "", writerclass.Collected)
+	if o.Kind != valueorigin.KindPushed || o.Sender != "Meeting Platform" || o.ObservedBy != "Meeting Platform" || o.ObservedByID != "c-1" {
+		t.Fatalf("pushed record: %+v", o)
+	}
+	r := o.Restrict()
+	if r.ObservedByID != "" || r.ObservedBy != "Meeting Platform" || r.Label() != "pushed by Meeting Platform" {
+		t.Errorf("restricted pushed record: %+v (label %q)", r, r.Label())
+	}
+}
+
+// A pushed value names the service by its label in both sentences, so the
+// console can find the label in the words and link it (#3739).
+func TestAPushedValueNamesTheServiceByLabelInBothSentences(t *testing.T) {
+	o := lookup(t).Observed("call-state", "Meeting Platform/push", "", writerclass.Collected)
+	o.ObservedByLabel = "UCC Platform"
+	if got, want := o.Summary(), "Pushed to the API by UCC Platform."; got != want {
+		t.Errorf("summary = %q, want %q", got, want)
+	}
+	if got, want := o.Label(), "pushed by UCC Platform"; got != want {
+		t.Errorf("label = %q, want %q", got, want)
+	}
+	if got, want := o.Restrict().Summary(), "Pushed to the API by UCC Platform."; got != want {
+		t.Errorf("restricted summary = %q, want %q", got, want)
+	}
+}
+
+// The sentence and the label name the observing component by its label when it
+// has one, and by its name when it has none (#3739).
+func TestOriginNamesTheObservingComponentByLabel(t *testing.T) {
+	o := valueorigin.Origin{Kind: valueorigin.KindPolled, Driver: "ucc-rooms", Polls: []string{"rooms"}, Endpoint: "https", ObservedBy: "hq-meeting-1"}
+	if got := o.Summary(); got != "Read by ucc-rooms' rooms poll, observed by hq-meeting-1." {
+		t.Errorf("without a label: %q", got)
+	}
+	o.ObservedByLabel = "UCC Platform"
+	if got := o.Summary(); got != "Read by ucc-rooms' rooms poll, observed by UCC Platform." {
+		t.Errorf("with a label: %q", got)
+	}
+	if got := o.Label(); !strings.HasSuffix(got, "observed by UCC Platform") {
+		t.Errorf("label = %q, want it to end with observed by UCC Platform", got)
+	}
+	if got := o.Restrict().Summary(); got != "Observed by UCC Platform, a component outside your scope." {
+		t.Errorf("restricted: %q", got)
+	}
+}

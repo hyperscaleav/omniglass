@@ -71,8 +71,13 @@ func TestARecordWhoseIdentityMissesLandsNothing(t *testing.T) {
 	for _, e := range emitted {
 		if e.Lane == driver.LaneLog {
 			logs++
-			if e.Identity != nil {
-				t.Fatalf("a log line carries an identity: %+v", e)
+			// A line of a record whose identity resolved names it (#3739); the
+			// unresolved record's line names none and stays on the service.
+			if e.Record == 1 && e.Identity == nil {
+				t.Fatalf("log line %+v of the resolved record carries no identity", e)
+			}
+			if e.Record == 0 && e.Identity != nil {
+				t.Fatalf("log line %+v of the unresolved record carries an identity", e)
 			}
 			continue
 		}
@@ -84,13 +89,13 @@ func TestARecordWhoseIdentityMissesLandsNothing(t *testing.T) {
 	if samples != 2 {
 		t.Fatalf("samples %d, want r2's property and event only", samples)
 	}
-	// Log emits never fan out, so the unidentified record's line still lands.
+	// A log line is raw arrival, so the unidentified record's line still lands.
 	if logs != 2 {
 		t.Fatalf("log lines %d, want one per record, the unidentified one's too", logs)
 	}
 }
 
-func TestALogEmitInAnIdentifiedFunctionCarriesNoIdentity(t *testing.T) {
+func TestALogEmitInAnIdentifiedFunctionCarriesItsRecordsIdentity(t *testing.T) {
 	fn := roomsFunction()
 	fn.Records = ""
 	fn.Emits = []driver.BakedEmit{
@@ -102,15 +107,8 @@ func TestALogEmitInAnIdentifiedFunctionCarriesNoIdentity(t *testing.T) {
 		t.Fatalf("emitted %+v faults %v", emitted, faults)
 	}
 	for _, e := range emitted {
-		switch e.Lane {
-		case driver.LaneLog:
-			if e.Identity != nil {
-				t.Fatalf("log line %+v carries an identity", e)
-			}
-		default:
-			if e.Identity == nil || *e.Identity != (driver.Identity{Key: "ucc-room-id", Value: "r9"}) {
-				t.Fatalf("property %+v, want identity ucc-room-id=r9 (read once per payload with no records)", e)
-			}
+		if e.Identity == nil || *e.Identity != (driver.Identity{Key: "ucc-room-id", Value: "r9"}) {
+			t.Fatalf("%s %+v, want identity ucc-room-id=r9 (read once per payload with no records)", e.Lane, e)
 		}
 	}
 }

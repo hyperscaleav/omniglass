@@ -1313,7 +1313,14 @@ type LogLine struct {
 	// instance is the endpoint a pushed line arrived through, on the API lane
 	// (a webhook's post, #1024): a task's collected line takes its task's
 	// endpoint server-side, and a self-log has none.
-	Instance      string `protobuf:"bytes,9,opt,name=instance,proto3" json:"instance,omitempty"`
+	Instance string `protobuf:"bytes,9,opt,name=instance,proto3" json:"instance,omitempty"`
+	// identity names the record the line is about (#3739), as a sample's does
+	// (MetricSample.identity): the observing component's record, which the
+	// server places against that component's live observation relationships.
+	// A placed line lands once, on the component its record is about, naming the
+	// component it came through. A line with no identity, or one no relationship
+	// places, stays on the component that reported it.
+	Identity      *Identity `protobuf:"bytes,10,opt,name=identity,proto3" json:"identity,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1409,6 +1416,13 @@ func (x *LogLine) GetInstance() string {
 		return x.Instance
 	}
 	return ""
+}
+
+func (x *LogLine) GetIdentity() *Identity {
+	if x != nil {
+		return x.Identity
+	}
+	return nil
 }
 
 var File_proto_og_v1_telemetry_proto protoreflect.FileDescriptor
@@ -1518,7 +1532,7 @@ const file_proto_og_v1_telemetry_proto_rawDesc = "" +
 	"\tnamespace\x18\a \x01(\tR\tnamespace\"2\n" +
 	"\bIdentity\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value\"\x9a\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\"\xc7\x02\n" +
 	"\aLogLine\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\tR\amessage\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\x12\x1a\n" +
@@ -1530,7 +1544,9 @@ const file_proto_og_v1_telemetry_proto_rawDesc = "" +
 	"\x06labels\x18\x06 \x01(\fR\x06labels\x12%\n" +
 	"\x0ecorrelation_id\x18\a \x01(\tR\rcorrelationId\x12*\n" +
 	"\x02ts\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\x02ts\x12\x1a\n" +
-	"\binstance\x18\t \x01(\tR\binstanceB4Z2github.com/hyperscaleav/omniglass/proto/og/v1;ogv1b\x06proto3"
+	"\binstance\x18\t \x01(\tR\binstance\x12+\n" +
+	"\bidentity\x18\n" +
+	" \x01(\v2\x0f.og.v1.IdentityR\bidentityB4Z2github.com/hyperscaleav/omniglass/proto/og/v1;ogv1b\x06proto3"
 
 var (
 	file_proto_og_v1_telemetry_proto_rawDescOnce sync.Once
@@ -1600,11 +1616,12 @@ var file_proto_og_v1_telemetry_proto_depIdxs = []int32{
 	18, // 30: og.v1.EventSample.ts:type_name -> google.protobuf.Timestamp
 	13, // 31: og.v1.EventSample.identity:type_name -> og.v1.Identity
 	18, // 32: og.v1.LogLine.ts:type_name -> google.protobuf.Timestamp
-	33, // [33:33] is the sub-list for method output_type
-	33, // [33:33] is the sub-list for method input_type
-	33, // [33:33] is the sub-list for extension type_name
-	33, // [33:33] is the sub-list for extension extendee
-	0,  // [0:33] is the sub-list for field type_name
+	13, // 33: og.v1.LogLine.identity:type_name -> og.v1.Identity
+	34, // [34:34] is the sub-list for method output_type
+	34, // [34:34] is the sub-list for method input_type
+	34, // [34:34] is the sub-list for extension type_name
+	34, // [34:34] is the sub-list for extension extendee
+	0,  // [0:34] is the sub-list for field type_name
 }
 
 func init() { file_proto_og_v1_telemetry_proto_init() }

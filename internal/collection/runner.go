@@ -66,7 +66,8 @@ type Sample struct {
 	Emit int
 	// Record and Identity are the driver record the sample came from
 	// (#1386): its index in the function's records and the identity it
-	// read, which the batch carries on the wire. A log line carries none.
+	// read, which the batch carries on the wire. A log line carries it too
+	// (#3739), none when its record's identity did not resolve.
 	Record   int
 	Identity *driver.Identity
 	// Rows is a complete table read's (Lane driver.LaneTable, #2886): the

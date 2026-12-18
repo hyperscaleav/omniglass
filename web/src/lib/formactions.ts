@@ -23,6 +23,8 @@ export type FormAside = {
   icon?: Component<{ size?: number }>;
   onClick: () => void;
   disabled?: boolean;
+  // The accessible name, when the label alone does not say which one it is.
+  ariaLabel?: string;
 };
 
 export type FormBinding = {
@@ -45,6 +47,9 @@ export type FormBinding = {
   destructive?: () => FormAside | undefined;
   // A quiet action drawn just before submit.
   secondary?: () => FormAside | undefined;
+  // For a panel that holds several: each drawn like the one above (#3739).
+  destructives?: () => FormAside[];
+  secondaries?: () => FormAside[];
   // The one rule for a form that cannot be submitted (#2440): the submit stays
   // enabled, and an attempt while `problems` is non-empty does not submit. The
   // bar lists each failing field beside the actions ("To <verb>, fill in A and

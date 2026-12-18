@@ -112,7 +112,7 @@ func (b IngestBatch) groups() []landGroup {
 
 // carries reports whether the group has any row to land.
 func (g IngestGroup) carries() bool {
-	f := g.Fanned != nil && (len(g.Fanned.Metrics)+len(g.Fanned.Properties)+len(g.Fanned.Events) > 0)
+	f := g.Fanned != nil && (len(g.Fanned.Metrics)+len(g.Fanned.Properties)+len(g.Fanned.Events)+len(g.Fanned.LogLines) > 0)
 	return f || len(g.Metrics)+len(g.Properties)+len(g.Events)+len(g.LogLines)+len(g.Unmatched) > 0
 }
 
@@ -293,6 +293,11 @@ func fanGroups(ctx context.Context, bt *batchTx, groups []landGroup) error {
 				return fmt.Errorf("%w: %s/%s", ErrFanoutStale, r.ownerKind, r.owner)
 			}
 		}
+		for _, l := range f.LogLines {
+			if l.ObservedByID != f.Writer.Component || !owners[fanEvalKey("component", l.OwnerID)] {
+				return fmt.Errorf("%w: log line on component/%s", ErrFanoutStale, l.OwnerID)
+			}
+		}
 		for k := range owners {
 			bt.arcs[k] = k[strings.IndexByte(k, 0)+1:]
 		}
@@ -399,7 +404,11 @@ func (p *PG) admitGroup(ctx context.Context, tx pgx.Tx, g landGroup) error {
 			return err
 		}
 	}
-	for _, ln := range g.LogLines {
+	var fannedLines []LogLineWrite
+	if g.Fanned != nil {
+		fannedLines = g.Fanned.LogLines
+	}
+	for _, ln := range slices.Concat(g.LogLines, fannedLines) {
 		if ln.OwnerKind != "component" {
 			return fmt.Errorf("storage: log line %s: log_line is component-owned (#589), refusing owner_kind %q (an outpost's self-logs land in outpost_log)", ln.OwnerID, ln.OwnerKind)
 		}
