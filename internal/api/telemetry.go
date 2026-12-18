@@ -105,7 +105,7 @@ type pushInput struct {
 			Kind string `json:"kind" minLength:"1" doc:"What owns the batch: component, the only kind there is. A system is refused: send what a service knows about a system as one of the service's records"`
 			Ref  string `json:"ref" minLength:"1" doc:"The owning component, by name or id"`
 		} `json:"owner" doc:"The component that sent the batch. Its own values and log lines land on it, and its records on what it observes"`
-		Source     string         `json:"source,omitempty" doc:"Who observed this batch, recorded as the source on every row: an endpoint of the owner by name (an endpoint is named by its transport), or the sender's own name (a cloud service). A source naming a transport the owner has no endpoint of refuses the batch with a 422"`
+		Source     string         `json:"source,omitempty" doc:"Who observed this batch, recorded as the source on every row: an endpoint of the owner by name (an endpoint is named by its transport), or the sender's own name (a cloud service). A source naming a transport the owner has no endpoint of refuses the batch with a 422, and so does one naming any endpoint when the batch carries records"`
 		TS         time.Time      `json:"ts,omitempty" doc:"Batch timestamp; a per-item timestamp overrides it"`
 		Metrics    []pushMetric   `json:"metrics,omitempty" doc:"Numeric observations, validated against metric_type"`
 		Properties []pushProperty `json:"properties,omitempty" doc:"Categorical observations, validated against property_type and each type's validation schema"`
@@ -167,7 +167,7 @@ func registerTelemetryRoutes(api huma.API, a *authenticator, gw storage.Gateway,
 			"relationship matches lands nowhere and waits in the service's unmatched records, and the sender never " +
 			"chooses where a record goes. Only a component whose product is a service may send records. The batch's source is its observer: a source naming a transport claims " +
 			"one of the owner's endpoints, so one naming no endpoint on the owner refuses the batch with a 422 naming it " +
-			"and listing the owner's endpoints, while a sender's own name or no source lands. An " +
+			"and listing the owner's endpoints, while a sender's own name or no source lands. A batch that carries records may not name an endpoint as its source at all (a 422): a record is observed by the push, not by an endpoint. An " +
 			"observation's instance names which value of the key it is (a port, an outlet), or none for the owner's own " +
 			"value; one naming a transport is read as that endpoint's, so it too must name an endpoint of the owner. " +
 			"Gated by telemetry:push, whose scope must " +
@@ -561,7 +561,10 @@ const maxListedEndpoints = 10
 // and only when the source names a transport, so the cost is per batch,
 // never per sample. The refusal names the first
 // offender and lists the owner's endpoints, bounded: the caller already
-// resolved the owner within its own scope.
+// resolved the owner within its own scope. A batch that carries records may
+// not name an endpoint at all (#3633): a pushed record's row is live while its
+// relationship is only when its source names no endpoint, and the endpoint's
+// driver does not emit a key only the push carries.
 func checkObservers(ctx context.Context, gw storage.Gateway, ownerID string, b *ogv1.TelemetryBatch) error {
 	named := map[string]*ogv1.Identity{} // each instance, and the record that first names it
 	note := func(key, inst string, of *ogv1.Identity) {
@@ -588,6 +591,11 @@ func checkObservers(ctx context.Context, gw storage.Gateway, ownerID string, b *
 	if _, ok := transport.ByName(b.GetSource()); !ok {
 		return nil
 	}
+	if carriesRecord(b) {
+		return huma.Error422UnprocessableEntity(fmt.Sprintf(
+			"source %q names an endpoint, and a record names no endpoint: a record a service pushes is observed by the push, not by an endpoint's driver; name the sender in source, or omit it (#3633)",
+			b.GetSource()))
+	}
 	names, err := gw.ComponentEndpointNames(ctx, ownerID)
 	if err != nil {
 		return huma.Error500InternalServerError("read the owner's endpoints")
@@ -598,6 +606,26 @@ func checkObservers(ctx context.Context, gw storage.Gateway, ownerID string, b *
 			b.GetSource(), endpointListing(names)))
 	}
 	return nil
+}
+
+// carriesRecord is whether a batch holds a sample of a record (#3633).
+func carriesRecord(b *ogv1.TelemetryBatch) bool {
+	for _, m := range b.Metrics {
+		if m.GetIdentity() != nil {
+			return true
+		}
+	}
+	for _, p := range b.Properties {
+		if p.GetIdentity() != nil {
+			return true
+		}
+	}
+	for _, e := range b.Events {
+		if e.GetIdentity() != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // endpointListing is the refusal's list of an owner's endpoint names, sorted

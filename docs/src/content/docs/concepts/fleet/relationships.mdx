@@ -93,6 +93,8 @@ it observes, and for nothing else.
 - A push that names a system as its owner is refused (422). The reason says to send a record instead.
 - Only a component whose product is a service may send records. Any component may still push its own
   values, with no records.
+- A push that carries records may not name one of the service's endpoints as its `source` (422). A
+  record is reported by the push, not by an endpoint, so name the sender in `source`, or leave it out.
 - The token needs `telemetry:push` on the one service component, and nothing else
   ([identity and access](/concepts/access/identity-access/)).
 - A request sent again is a new push, and its values land again. Set `ts` on what you send, so a value

@@ -374,6 +374,18 @@ func TestARecordIsHeldToItsShape(t *testing.T) {
 	bad = record("R-7", 1)
 	bad["properties"] = []map[string]any{{"name": "booking-state", "value": "no-such-state"}}
 	refuse("which record holds the bad property", "bookings", []map[string]any{good, bad}, which+`: property \"booking-state\"`)
+	// A record a service pushes is observed by the push, never by one of the
+	// service's endpoints: an endpoint's rows are live only while its driver
+	// emits the key, which a pushed record's key never is, so the value would
+	// land and every owner-level read would drop it.
+	f.c.do(f.owner, http.MethodPost, "/endpoints", map[string]any{"transport": "https", "component": "bookings",
+		"params": map[string]any{"target": "127.0.0.1:1"}}, http.StatusCreated)
+	resp := string(f.c.do(f.owner, http.MethodPost, "/telemetry:push", map[string]any{
+		"owner": map[string]any{"kind": "component", "ref": "bookings"}, "source": "https", "records": []map[string]any{good}},
+		http.StatusUnprocessableEntity))
+	if !strings.Contains(resp, "a record names no endpoint") {
+		t.Errorf("records with an endpoint as the source: refusal %s does not say a record names no endpoint", resp)
+	}
 	many := make([]map[string]any, 1001)
 	for i := range many {
 		many[i] = record(fmt.Sprintf("R-%d", i), 1)
