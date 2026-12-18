@@ -242,3 +242,37 @@ const WORST: Record<FreshnessState, number> = { fresh: 0, never: 1, late: 2, mis
 // worstFreshness is the one state a row wears for the relationships it holds.
 export const worstFreshness = (states: FreshnessState[]): FreshnessState =>
   states.reduce<FreshnessState>((a, b) => (WORST[b] > WORST[a] ? b : a), "fresh");
+
+// A thing as the Place column sees it: its label, its own name (the last way to
+// tell two apart), and the places it is in, nearest first ("Huddle 1", then the
+// site that holds it, then the campus).
+export type PlaceThing = { key: string; label: string; name: string; chain: string[] };
+
+// placeWords is the Place column, for each thing, by key. It says the nearest
+// place. Things that share a label and a nearest place say one more place up,
+// and one more again, only until they differ: "Huddle 1, Regional 01". Where the
+// whole chain is the same, the name is the last word, since a person must still
+// tell two rows apart. A thing in no place is blank.
+export function placeWords(things: PlaceThing[]): Map<string, string> {
+  const at = (t: PlaceThing, depth: number) => t.chain.slice(0, depth).join(", ");
+  const out = new Map<string, string>(things.map((t) => [t.key, at(t, 1)]));
+  const alike = new Map<string, PlaceThing[]>();
+  for (const t of things) {
+    const k = t.label.toLowerCase();
+    alike.set(k, [...(alike.get(k) ?? []), t]);
+  }
+  for (const group of alike.values()) {
+    if (group.length < 2) continue;
+    const longest = Math.max(...group.map((t) => t.chain.length), 1);
+    let depth = 1;
+    const distinct = (d: number) => new Set(group.map((t) => at(t, d))).size === group.length;
+    while (depth < longest && !distinct(depth)) depth++;
+    const counts = new Map<string, number>();
+    for (const t of group) counts.set(at(t, depth), (counts.get(at(t, depth)) ?? 0) + 1);
+    for (const t of group) {
+      const text = at(t, depth);
+      out.set(t.key, counts.get(text)! > 1 ? (text ? `${text} (${t.name})` : t.name) : text);
+    }
+  }
+  return out;
+}

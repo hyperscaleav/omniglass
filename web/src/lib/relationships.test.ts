@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dataEnd, endCarriesData, endDetails, endKey, endSentence, groupByEnd, instanceTip, joinVerbs, matches, panelRow, panelRows, sentence, worstFreshness, type PanelRow, type Relationship } from "./relationships";
+import { dataEnd, endCarriesData, endDetails, endKey, endSentence, groupByEnd, instanceTip, joinVerbs, matches, placeWords, panelRow, panelRows, sentence, worstFreshness, type PanelRow, type Relationship } from "./relationships";
 import { uuidFor } from "./testids";
 
 const PLATFORM = uuidFor("ucc-platform");
@@ -214,5 +214,33 @@ describe("worstFreshness", () => {
     expect(worstFreshness(["never", "late"])).toBe("late");
     expect(worstFreshness(["late", "missing", "fresh"])).toBe("missing");
     expect(worstFreshness([])).toBe("fresh");
+  });
+});
+
+describe("placeWords", () => {
+  const thing = (key: string, label: string, chain: string[], name = key) => ({ key, label, name, chain });
+
+  it("says the nearest place, and only that, where every label is its own", () => {
+    const out = placeWords([thing("a", "Codec", ["Boardroom A", "Hq Tower"]), thing("b", "Display", ["Annex", "Hq Tower"])]);
+    expect(out.get("a")).toBe("Boardroom A");
+    expect(out.get("b")).toBe("Annex");
+  });
+
+  it("adds the next place up, and no more, to the things that share a label and a first place", () => {
+    const out = placeWords([
+      thing("a", "Conferencing Bar", ["Huddle 1", "Hq", "Campus"]),
+      thing("b", "Conferencing Bar", ["Huddle 1", "Regional 01", "Campus"]),
+      thing("c", "Display", ["Huddle 1", "Hq", "Campus"]),
+    ]);
+    expect(out.get("a")).toBe("Huddle 1, Hq");
+    expect(out.get("b")).toBe("Huddle 1, Regional 01");
+    expect(out.get("c")).toBe("Huddle 1");
+  });
+
+  it("is blank for a thing with no place, and falls back to the name only when the places are all the same", () => {
+    const out = placeWords([thing("a", "Bar", [], "bar-a"), thing("b", "Bar", [], "bar-b"), thing("c", "Lone", [], "lone")]);
+    expect(out.get("a")).toBe("bar-a");
+    expect(out.get("b")).toBe("bar-b");
+    expect(out.get("c")).toBe("");
   });
 });
