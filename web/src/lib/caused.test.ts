@@ -73,8 +73,8 @@ describe("healthRoot", () => {
 
   it("names a root the reader may not open as plain words: its component, with no link", () => {
     const hidden = { component: "switch-1", component_label: "Core Switch" };
-    expect(healthRoot(sys({ cause: "impacted", root_alarm: hidden }))).toEqual({ lead: "impacted by", kind: "words", name: "switch-1" });
-    expect(healthRoot(sys({ cause: "own", root_alarm: hidden }))).toEqual({ lead: "caused by", kind: "words", name: "switch-1" });
+    expect(healthRoot(sys({ cause: "impacted", root_alarm: hidden }))).toEqual({ lead: "impacted by", kind: "words", name: "Core Switch" });
+    expect(healthRoot(sys({ cause: "own", root_alarm: hidden }))).toEqual({ lead: "caused by", kind: "words", name: "Core Switch" });
   });
 
   it("names no cause on a component's own report: its root is its own alarm", () => {

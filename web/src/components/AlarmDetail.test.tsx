@@ -102,7 +102,7 @@ describe("an alarm in the side panel", () => {
 
   it("names a cause the reader may not open as plain text, with no link", async () => {
     await mount({ ...onComponent, caused: true, root_alarm: { component: "pdu-1", component_label: "Main PDU" } } as Alarm);
-    expect(screen.getByTestId("alarm-root").textContent).toBe("an alarm on pdu-1 (Main PDU)");
+    expect(screen.getByTestId("alarm-root").textContent).toBe("an alarm on Main PDU");
     expect(screen.queryByRole("link", { name: /pdu-1/ })).toBeNull();
   });
 

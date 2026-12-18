@@ -72,8 +72,8 @@ export function healthRoot(h: RootReport | null | undefined): HealthRoot | null 
   const lead = impacted ? "impacted by" : "caused by";
   const root = h.root_alarm;
   if (!root) return impacted ? { lead, kind: "words", name: "an upstream outage" } : null;
-  if (!root.id) return root.component ? { lead, kind: "words", name: root.component } : null;
-  if (root.component_id) return { lead, kind: "component", id: root.component_id, name: root.component };
+  if (!root.id) return root.component ? { lead, kind: "words", name: root.component_label || root.component } : null;
+  if (root.component_id) return { lead, kind: "component", id: root.component_id, name: root.component_label || root.component };
   // An alarm on a child system names no component: the member it is open on is
   // the system to open.
   const child = (h.members ?? []).find((m) => m.kind === "system" && (m.alarms ?? []).some((a) => a.id === root.id));
