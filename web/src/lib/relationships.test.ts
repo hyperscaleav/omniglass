@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dataEnd, endCarriesData, endDetails, endKey, endSentence, groupByEnd, instanceTip, joinVerbs, matches, placeWords, panelRow, panelRows, sentence, worstFreshness, type PanelRow, type Relationship } from "./relationships";
+import { dataEnd, endCarriesData, endDetails, endKey, endSentence, groupByEnd, instanceTip, joinVerbs, matches, wherePaths, panelRow, panelRows, sentence, worstFreshness, type PanelRow, type Relationship } from "./relationships";
 import { uuidFor } from "./testids";
 
 const PLATFORM = uuidFor("ucc-platform");
@@ -217,30 +217,34 @@ describe("worstFreshness", () => {
   });
 });
 
-describe("placeWords", () => {
-  const thing = (key: string, label: string, chain: string[], name = key) => ({ key, label, name, chain });
+describe("wherePaths", () => {
+  // A thing's path is its steps root first, so it reads like the page's breadcrumb.
+  const thing = (key: string, label: string, path: string[], name = key) => ({ key, label, name, path });
 
-  it("says the nearest place, and only that, where every label is its own", () => {
-    const out = placeWords([thing("a", "Codec", ["Boardroom A", "Hq Tower"]), thing("b", "Display", ["Annex", "Hq Tower"])]);
-    expect(out.get("a")).toBe("Boardroom A");
+  it("says the whole path, root first, joined with a slash", () => {
+    const out = wherePaths([thing("a", "Codec", ["Headquarters", "Tower", "Floor 12", "Auditorium"]), thing("b", "Display", ["Annex"])]);
+    expect(out.get("a")).toBe("Headquarters / Tower / Floor 12 / Auditorium");
     expect(out.get("b")).toBe("Annex");
   });
 
-  it("adds the next place up, and no more, to the things that share a label and a first place", () => {
-    const out = placeWords([
-      thing("a", "Conferencing Bar", ["Huddle 1", "Hq", "Campus"]),
-      thing("b", "Conferencing Bar", ["Huddle 1", "Regional 01", "Campus"]),
-      thing("c", "Display", ["Huddle 1", "Hq", "Campus"]),
-    ]);
-    expect(out.get("a")).toBe("Huddle 1, Hq");
-    expect(out.get("b")).toBe("Huddle 1, Regional 01");
-    expect(out.get("c")).toBe("Huddle 1");
+  it("gives two things with one label in different places different paths, and adds nothing", () => {
+    const out = wherePaths([thing("a", "Bar", ["Hq", "Huddle 1"]), thing("b", "Bar", ["Regional 01", "Huddle 1"])]);
+    expect(out.get("a")).toBe("Hq / Huddle 1");
+    expect(out.get("b")).toBe("Regional 01 / Huddle 1");
   });
 
-  it("is blank for a thing with no place, and falls back to the name only when the places are all the same", () => {
-    const out = placeWords([thing("a", "Bar", [], "bar-a"), thing("b", "Bar", [], "bar-b"), thing("c", "Lone", [], "lone")]);
+  it("is blank for a thing in no place, and adds the name only to things with one label and one path", () => {
+    const out = wherePaths([
+      thing("a", "Bar", [], "bar-a"),
+      thing("b", "Bar", [], "bar-b"),
+      thing("c", "Lone", [], "lone"),
+      thing("d", "Cam", ["Hq"], "cam-d"),
+      thing("e", "Cam", ["Hq"], "cam-e"),
+    ]);
     expect(out.get("a")).toBe("bar-a");
     expect(out.get("b")).toBe("bar-b");
     expect(out.get("c")).toBe("");
+    expect(out.get("d")).toBe("Hq (cam-d)");
+    expect(out.get("e")).toBe("Hq (cam-e)");
   });
 });
