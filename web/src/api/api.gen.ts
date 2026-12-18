@@ -698,7 +698,7 @@ export type AlarmObserverBody = {
 };
 
 export type AlarmRootBody = {
-  /** When the root alarm cleared; absent while it is open */
+  /** When the root alarm cleared; absent while it is open, and when the caller may not read the root's component (ADR-3633), so a root with neither time may be hidden, not open */
   cleared_at?: string;
   /** The root alarm's component, by name; empty when the root is a system's own alarm (a system event rule's that explains this one, #3209) */
   component: string;
@@ -710,7 +710,7 @@ export type AlarmRootBody = {
   id?: string;
   /** The root alarm's message; absent when the caller may not read the root's component */
   message?: string;
-  /** When the root alarm was raised: the outage's start */
+  /** When the root alarm was raised: the outage's start. Absent when the caller may not read the root's component (ADR-3633) */
   raised_at?: string;
 };
 

@@ -16,8 +16,9 @@ refs: [3633, 3764, 3040, 3100]
      routes return, the health reads and their transitions, and the notification reads.
   2. **A hidden observer is named.** An entry of an alarm's `observed_by` for a service the reader may not read
      carries `name` and `label`, with no `id`, as a value's `observed_by` already names its service.
-  3. **Plain text in the console.** A root with no id reads as "an alarm on pdu-1 (Main PDU)" and links nowhere;
-     a health header reads "impacted by pdu-1" with no link.
+  3. **Plain text in the console.** The console names the thing by its label, or its name when it has no
+     label, as it names a value's origin. A root with no id reads as "an alarm on Main PDU" and links
+     nowhere; a health header reads "impacted by Main PDU" with no link.
   4. **What stays hidden.** The reader cannot open the outside thing or read any of its other data. Lists of
      rows about things the reader cannot read stay counted, not named, as before: a slot's `hidden`, the
      members a health read leaves out, the relationships a list counts.

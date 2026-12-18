@@ -943,7 +943,7 @@
         "additionalProperties": false,
         "properties": {
           "cleared_at": {
-            "description": "When the root alarm cleared; absent while it is open",
+            "description": "When the root alarm cleared; absent while it is open, and when the caller may not read the root's component (ADR-3633), so a root with neither time may be hidden, not open",
             "format": "date-time",
             "type": "string"
           },
@@ -968,7 +968,7 @@
             "type": "string"
           },
           "raised_at": {
-            "description": "When the root alarm was raised: the outage's start",
+            "description": "When the root alarm was raised: the outage's start. Absent when the caller may not read the root's component (ADR-3633)",
             "format": "date-time",
             "type": "string"
           }

@@ -158,8 +158,8 @@ type alarmRootBody struct {
 	ComponentLabel string     `json:"component_label,omitempty" doc:"That component's current label; absent when it has none"`
 	ComponentID    string     `json:"component_id,omitempty" doc:"That component's uuid; absent for a system's own alarm, and when the caller may not read the component (component:read), which is then named by component and component_label alone (ADR-3633)"`
 	Message        string     `json:"message,omitempty" doc:"The root alarm's message; absent when the caller may not read the root's component"`
-	RaisedAt       *time.Time `json:"raised_at,omitempty" doc:"When the root alarm was raised: the outage's start"`
-	ClearedAt      *time.Time `json:"cleared_at,omitempty" doc:"When the root alarm cleared; absent while it is open"`
+	RaisedAt       *time.Time `json:"raised_at,omitempty" doc:"When the root alarm was raised: the outage's start. Absent when the caller may not read the root's component (ADR-3633)"`
+	ClearedAt      *time.Time `json:"cleared_at,omitempty" doc:"When the root alarm cleared; absent while it is open, and when the caller may not read the root's component (ADR-3633), so a root with neither time may be hidden, not open"`
 }
 
 func toAlarmBody(a *storage.Alarm) alarmBody {
