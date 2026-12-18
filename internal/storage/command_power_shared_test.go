@@ -44,8 +44,8 @@ func TestACycleIsRefusedWhenAnotherComponentSharesTheOutletOrPort(t *testing.T) 
 			t.Errorf("%s with no readable sharer = %+v, want only that something else is there", k.asked, none)
 		}
 		for _, f := range []*storage.CommandRouteRefusal{both, part, none} {
-			if !strings.Contains(f.Reason, k.sent) || !strings.Contains(f.Reason, "out of date") {
-				t.Errorf("%s: the refusal %q does not say the way forward (the %s of its own, or ending an old relationship)", k.asked, f.Reason, k.sent)
+			if !strings.Contains(f.Reason, "page") || !strings.Contains(f.Reason, "out of date") {
+				t.Errorf("%s: the refusal %q does not say the way forward (switch it from the feeding component's page, or end an old relationship)", k.asked, f.Reason)
 			}
 		}
 		if n := r.count(t, `select count(*) from command where target_id = $1`, r.down); n != 0 {

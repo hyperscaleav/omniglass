@@ -1,0 +1,32 @@
+# Add and end a relationship from a component's page (#2428, #3634): the
+# headquarters conference room's power device (hq-divisible-conference-1-power-1,
+# the world's power feeds) powers its video bar, displays, DSP, amplifier, codec
+# and control processor, so its Relationships panel lists those under
+# Components and relies on nothing. The network switch is a real upstream,
+# added and ended again. The picker lists the whole fleet, so it is filtered to
+# the room's system by name first. (The server's refusal of a loop is the unit
+# and API tests' to prove: it would not fit the recording's 60 seconds.)
+title: Add and end a relationship
+description: Read what a power device feeds, add the network switch as a real upstream, then end it again.
+steps:
+  - goto: /components/hq-divisible-conference-1-power-1
+    caption: The headquarters conference room's power device. It feeds the video bar, the displays and the rest of the rack.
+  - click: { role: button, name: Add upstream }
+    caption: Relationships lists what it relies on and what relies on it. Add an upstream.
+  - type: { target: 'input[aria-label="Filter components"]', text: conference-1 }
+    caption: The picker holds the whole fleet; filter it to the conference system.
+  - select: { target: 'select[aria-label="Upstream component"]', value: 'Network Switch' }
+    caption: The room's network switch.
+  - select: { target: 'select[aria-label="Relationship type"]', value: connection }
+    caption: Connected through it.
+  - click: { role: button, name: Add relationship }
+    caption: Add it.
+  - wait: { selector: '[data-testid=relationships-upstream]:has-text("Network Switch")' }
+    caption: It is recorded, and the switch joins what this component relies on, with its health.
+  - click: { role: button, name: 'End: Connected through Network Switch' }
+    caption: End it again. A confirm says what changes first.
+  - click: '[role=alertdialog] button:has-text("End")'
+    caption: Confirm.
+  - wait: { selector: '[data-testid=relationships]:not(:has([data-testid=relationships-upstream]))' }
+    caption: The relationship is ended and stays in the history; the power device still feeds everything below it.
+    poster: true

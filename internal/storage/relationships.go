@@ -135,6 +135,13 @@ type Relationship struct {
 	// missing, ended, never_reported, or unknown while the upstream is not
 	// heard (#3633). Empty for a live relationship on no instance.
 	Presence string
+	// UpstreamState is the last word the upstream reported for the row the
+	// relationship is on, in its own words (up, down, on, off, disabled): the
+	// link of a port, the state of an outlet or a PoE port. Empty when the
+	// upstream has reported none, and on a record or no row. UpstreamOff is
+	// whether that word says the row is off (a link down, an outlet off).
+	UpstreamState string
+	UpstreamOff   bool
 }
 
 // RelationshipList is relationships as the caller may see them: those whose
@@ -290,7 +297,7 @@ func componentRelationshipRead(name, carries, quorum string) relationshipSQL {
 // presence of each, and the word for the row it is on. Each reads the whole
 // list at once, never one relationship at a time.
 func readRelationshipState(ctx context.Context, q querier, rels []*Relationship) error {
-	for _, read := range []func(context.Context, querier, []*Relationship) error{readManagedPresence, readRelationshipRows, readUnheardPresence} {
+	for _, read := range []func(context.Context, querier, []*Relationship) error{readManagedPresence, readRelationshipRows, readUnheardPresence, readRelationshipStates} {
 		if err := read(ctx, q, rels); err != nil {
 			return err
 		}

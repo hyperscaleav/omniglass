@@ -11,7 +11,7 @@ import { describeError, fmtTime, rel } from "../lib/format";
 import { useRead } from "../lib/read";
 import { entityLabel } from "../lib/entities";
 import LocationSelect from "../components/LocationSelect";
-import { evidenceWords } from "../lib/dependencies";
+import { evidenceWords } from "../lib/relationship_proposals";
 import {
   APPROVALS_PAGE,
   KIND_OPTIONS,

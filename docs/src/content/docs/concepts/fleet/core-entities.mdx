@@ -309,7 +309,7 @@ Nesting is same-kind: a chassis over its line cards, a hall over its rooms. It f
 the system tree ([health](/concepts/health-and-alarms/health/)). Containment implies nothing about power or
 reach: a parent's reboot holds none of its children for being its children.
 
-### Dependency edges: what a component needs, apart from where it sits
+### What a component relies on, apart from where it sits
 
 What a component **needs** is a separate fact from where it sits. Four
 [relationship](/concepts/fleet/relationships/) types write it down, each from the **upstream** (what is
@@ -327,7 +327,7 @@ its stream runs over. Only live relationships count. An ended one stays in the h
 and gates nothing.
 [What is refused](/concepts/fleet/relationships/#power-connection-host-and-signal-what-a-component-relies-on)
 is on the Relationships page. They feed a disruptive command's
-[hold set](/concepts/telemetry/commands/#the-hold-set-follows-dependency-edges).
+[hold set](/concepts/telemetry/commands/#the-hold-set-follows-power-and-host-relationships).
 
 ```bash
 omniglass relationship create --type power --upstream pdu-1 --upstream-instance 3 --downstream-kind component --downstream codec-1
@@ -346,18 +346,18 @@ connection's hold still follows the switch's own gate.
 Every type also says which alarm caused which. When a component stops answering, what it powers,
 hosts or connects stops answering because of it, and what it sends a signal to has no signal
 because of it. Any other alarm on the downstream stands alone
-([the causes Omniglass knows](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)).
+([the causes Omniglass knows](/concepts/health-and-alarms/alarms-actions/#an-upstreams-outage-explains-its-downstreams-alarms)).
 A `signal` relationship exists for that alone: what it carries says what flows, and all three behave the same.
 
-### Proposed dependencies: discovery proposes, an operator decides
+### Proposed relationships: discovery proposes, an operator decides
 
 A switch already knows what is plugged into each of its ports, so Omniglass reads that and proposes
-the edges rather than asking an operator to type them ([ADR-2875](/developer/architecture/decisions/adr-2875/)).
+the relationships rather than asking an operator to type them ([ADR-2875](/developer/architecture/decisions/adr-2875/)).
 The switch's driver reads two tables as instance tables: LLDP-MIB's `lldpRemTable` (each port's
 neighbor in its own words: its system name and its chassis ID, usually its MAC address) and
 Q-BRIDGE-MIB's `dot1qTpFdbTable` (each MAC address the switch learned, and the port it learned it on).
 Once a minute the server pairs their live rows with the components they name, by a component's name,
-the `hostname` it reports or the `mac-address` it reports, and proposes "this component depends on
+the `hostname` it reports or the `mac-address` it reports, and proposes "this component is connected through
 this switch, at this port" with the entries that say so as its evidence.
 
 The two tables prove different things. An LLDP row is the neighbor itself, one hop away. A learned

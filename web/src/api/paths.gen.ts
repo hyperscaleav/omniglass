@@ -826,6 +826,16 @@ export interface paths {
       error: og.getComponentCommandResponseError["data"];
     };
   };
+  "/components/{name}/commands:derived": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listComponentDerivedCommandsResponseSuccess["data"];
+      error: og.listComponentDerivedCommandsResponseError["data"];
+    };
+  };
   "/components/{name}/commands:issue": {
     post: {
       path: { "name": string };

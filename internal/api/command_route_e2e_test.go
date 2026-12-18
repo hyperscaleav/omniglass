@@ -27,6 +27,7 @@ type routedWire struct {
 	Reason      string          `json:"reason"`
 	Intended    json.RawMessage `json:"intended"`
 	Via         *struct {
+		Label            string `json:"label"`
 		RelationshipType string `json:"relationship_type"`
 		RelationshipID   string `json:"relationship_id"`
 		Component        string `json:"component"`
@@ -84,8 +85,8 @@ func TestRoutedCommandOverHTTP(t *testing.T) {
 		t.Errorf("commanding the platform alone = %d %s, want the 404 an unknown component gets (%s)", st, raw, none)
 	}
 	readsAll := f.user("panel-commander-reads-all", on("operator", "panel-1"), grant{role: "viewer", scopeKind: "all"})
-	if st, raw := f.c.send(readsAll, http.MethodPost, issue, reboot); st != http.StatusForbidden || !strings.Contains(string(raw), "ucc-cloud") {
-		t.Errorf("reading the platform without commanding it = %d %s, want a 403 naming it", st, raw)
+	if st, raw := f.c.send(readsAll, http.MethodPost, issue, reboot); st != http.StatusForbidden || !strings.Contains(string(raw), "You may not send commands to") {
+		t.Errorf("reading the platform without commanding it = %d %s, want a 403 saying it may not command what the command goes through", st, raw)
 	}
 
 	// Both ends: it is sent, and says through what.

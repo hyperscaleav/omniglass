@@ -25,6 +25,7 @@ async function mount(alarm: Alarm, records: { component?: object[]; system?: obj
     "/systems/{name}/alarms": () => ({ alarms: held.system }),
     "/components/{name}/alarms/{id}:timeline": { entries: [] },
     "/drivers": { drivers: [] },
+    "/components/{name}/commands:derived": { commands: [] },
     "/endpoints": { endpoints: [] },
     "POST /components/{name}/alarms/{id}:acknowledge": () => {
       held.component = held.component.map((a) => ({ ...a, acknowledged: true, acknowledged_by: "alice", acknowledged_at: "2026-08-15T15:00:00Z" }));

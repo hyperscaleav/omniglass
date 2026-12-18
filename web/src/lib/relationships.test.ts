@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { matches, panelRow, rowDetails, panelRows, sentence, type Relationship } from "./relationships";
+import { catalogOf, formTypes, instanceInput, matches, panelRow, rowDetails, panelRows, relies, rowMark, sentence, singular, wantsCarries, type Relationship } from "./relationships";
+import { CATALOG } from "./relationships.testkit";
 import { uuidFor } from "./testids";
 
 const PLATFORM = uuidFor("ucc-platform");
@@ -43,9 +44,9 @@ describe("panelRow", () => {
     expect(sentence(panelRow(rel({ upstream_label: "UCC Platform" }), "component", CODEC))).toBe("Observed by UCC Platform");
   });
 
-  it("uses port for a management relationship on a port, which has no key", () => {
+  it("says port for a management relationship on a port, which has no key, from the catalog", () => {
     const m = rel({ type: "management", key: undefined, value: undefined, upstream_instance: "3", upstream_verb: "manages", downstream_verb: "managed by" });
-    expect(sentence(panelRow(m, "component", CODEC))).toBe("Managed by ucc-platform on port 3");
+    expect(sentence(panelRow(m, "component", CODEC, CATALOG))).toBe("Managed by ucc-platform on port 3");
   });
 
   it("is always the downstream on a system, whatever id the page was opened by", () => {
@@ -116,5 +117,101 @@ describe("lines that would read the same", () => {
   it("leaves the address to tell two apart where it can", () => {
     const rows = [on("1", "hq-huddle-1", "a"), on("2", "regional-huddle-1", "b")];
     expect(rowDetails(rows, (r) => `Floor ${r.other.name}`).size).toBe(0);
+  });
+});
+
+// The words for a row come from the driver (upstream_row) or, failing that,
+// from the catalog: never from a table of the console's own (#3634).
+describe("the row a relationship is on", () => {
+  const power = (over: Partial<Relationship> = {}) =>
+    rel({ id: uuidFor("p"), type: "power", key: undefined, value: undefined, upstream: "pdu-1", upstream_id: uuidFor("pdu"), upstream_instance: "3", upstream_verb: "powers", downstream_verb: "powered by", ...over });
+
+  it("names the row with the driver's word", () => {
+    expect(sentence(panelRow(power({ upstream_row: "outlet" }), "component", CODEC, CATALOG))).toBe("Powered by pdu-1 on outlet 3");
+    expect(sentence(panelRow(power({ upstream_row: "outlet" }), "component", uuidFor("pdu"), CATALOG))).toBe("Powers codec on outlet 3");
+  });
+
+  it("falls back to the catalog's word when the type names one kind of row", () => {
+    const c = rel({ type: "connection", key: undefined, upstream_instance: "ge2", downstream_verb: "connected through" });
+    expect(sentence(panelRow(c, "component", CODEC, CATALOG))).toBe("Connected through ucc-platform on port ge2");
+  });
+
+  it("says only the row where the catalog has several kinds and the driver says none", () => {
+    expect(sentence(panelRow(power(), "component", CODEC, CATALOG))).toBe("Powered by pdu-1 on 3");
+  });
+
+  it("says nothing of a row for a relationship on none", () => {
+    expect(sentence(panelRow(power({ upstream_instance: undefined }), "component", CODEC, CATALOG))).toBe("Powered by pdu-1");
+  });
+
+  it("names the row of the downstream too", () => {
+    const r = power({ upstream_row: "outlet", downstream_instance: "2", downstream_row: "supply" });
+    expect(sentence(panelRow(r, "component", CODEC, CATALOG))).toBe("Powered by pdu-1 on outlet 3, supply 2");
+  });
+});
+
+describe("singular", () => {
+  it("reads a catalog noun as one row", () => {
+    expect(singular("outlets")).toBe("outlet");
+    expect(singular("supplies")).toBe("supply");
+    expect(singular("card-slots")).toBe("card slot");
+  });
+});
+
+describe("relies", () => {
+  it("is true for a type whose upstream's state explains its downstream", () => {
+    expect(["power", "connection", "host", "signal"].map((n) => relies(CATALOG.get(n)))).toEqual([true, true, true, true]);
+    expect(relies(CATALOG.get("observation"))).toBe(false);
+    expect(relies(CATALOG.get("management"))).toBe(false);
+    expect(relies(undefined)).toBe(false);
+  });
+});
+
+describe("rowMark", () => {
+  const on = (over: Partial<Relationship>) =>
+    panelRow(rel({ type: "connection", key: undefined, upstream: "switch-1", upstream_instance: "ge2", upstream_row: "port", downstream_verb: "connected through", ...over }), "component", CODEC, CATALOG);
+
+  it("says a row its upstream reports off, in the upstream's own word", () => {
+    expect(rowMark(on({ upstream_state: "down", upstream_off: true }))?.text).toBe("port ge2 down");
+    expect(rowMark(on({ type: "power", upstream_row: "outlet", upstream_instance: "3", upstream_state: "off", upstream_off: true }))?.text).toBe("outlet 3 off");
+  });
+  it("says nothing of a row that is on", () => {
+    expect(rowMark(on({ upstream_state: "up", upstream_off: false }))).toBeUndefined();
+    expect(rowMark(on({}))).toBeUndefined();
+  });
+});
+
+describe("panelRows of the types that rely on their upstream", () => {
+  const pdu = uuidFor("pdu");
+  const out = (n: string, down: string) =>
+    rel({ id: uuidFor(`o${n}`), type: "power", key: undefined, value: undefined, upstream: "pdu-1", upstream_id: pdu, upstream_instance: n, downstream: down, downstream_id: uuidFor(down), upstream_verb: "powers", downstream_verb: "powered by" });
+
+  it("lists a PDU's outlets in outlet order, whatever the names of what they feed", () => {
+    const rows = panelRows([out("10", "alpha"), out("2", "zulu"), out("1", "mike")], "component", pdu, CATALOG);
+    expect(rows.map((r) => r.instance)).toEqual(["1", "2", "10"]);
+  });
+
+  it("lists what a component relies on first, the infrastructure before the services", () => {
+    const sw = rel({ id: uuidFor("c"), type: "connection", key: undefined, upstream: "switch-1", upstream_id: uuidFor("sw"), upstream_instance: "ge1", downstream_verb: "connected through" });
+    const rows = panelRows([rel(), out("4", "codec"), sw], "component", CODEC, CATALOG);
+    expect(rows.map((r) => r.rel.type)).toEqual(["connection", "power", "observation"]);
+  });
+});
+
+describe("the form's types", () => {
+  it("offers the types made between two components with no record: what relies on what", () => {
+    expect(formTypes(CATALOG).map((t) => t.name)).toEqual(["connection", "host", "power", "signal"]);
+  });
+  it("labels the input by the type's rows, and says when it must be named", () => {
+    expect(instanceInput(CATALOG.get("power")!)).toEqual({ label: "Outlet, port or output", required: true });
+    expect(instanceInput(CATALOG.get("connection")!)).toEqual({ label: "Port", required: false });
+    expect(instanceInput(CATALOG.get("host")!)).toEqual({ label: "Card slot", required: false });
+  });
+  it("asks what a type carries only where it has the column", () => {
+    expect([...CATALOG.values()].filter(wantsCarries).map((t) => t.name)).toEqual(["signal"]);
+  });
+  it("is made of a list", () => {
+    expect(catalogOf([...CATALOG.values()]).get("power")?.upstream_verb).toBe("powers");
+    expect(catalogOf(undefined).size).toBe(0);
   });
 });

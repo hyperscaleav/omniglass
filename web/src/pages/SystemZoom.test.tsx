@@ -151,6 +151,7 @@ function world(r: Reads = {}): Table {
     "/component-types": { component_types: [] },
     "/endpoints": { endpoints: [] },
     "/drivers": { drivers: [] },
+    "/components/{name}/commands:derived": { commands: [] },
     "/auth/status": { setup_complete: true },
     "/auth/me/notifications": { notifications: [], unread: 0 },
     "/property-types": { properties: [] },

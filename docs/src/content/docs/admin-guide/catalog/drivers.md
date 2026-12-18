@@ -266,7 +266,7 @@ LLDP-MIB's `lldpRemTable` (`row: neighbor`; `lldp-neighbor-name`, `lldp-neighbor
 walks Q-BRIDGE-MIB's `dot1qTpFdbTable` (`row: address`; `fdb-port` at rows like `1.2.0.0.0.0.1`, the
 filtering database then the address's six octets). Its `ports` poll reads each port's ifIndex as
 `port-index`, the number the simulated switch's two tables name a port by. The server reads these
-keys to [propose which component depends on which port](/concepts/fleet/core-entities/#proposed-dependencies-discovery-proposes-an-operator-decides).
+keys to [propose which component depends on which port](/concepts/fleet/core-entities/#proposed-relationships-discovery-proposes-an-operator-decides).
 It reads LLDP's local port and the forwarding table's port as that ifIndex, which holds for the Gantry
 line and many switches but not all: one whose bridge port numbers or LLDP port numbers differ from
 its ifIndex needs dot1dBasePortIfIndex and lldpLocPortTable read too, which no shipped driver does

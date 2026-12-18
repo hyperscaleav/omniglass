@@ -125,7 +125,7 @@ var rowNouns = map[string]string{
 	"inputs":     "input",
 	"supplies":   "supply",
 	"records":    "record",
-	"card-slots": "slot",
+	"card-slots": "card slot",
 }
 
 // RowNoun is the word for one of instances ("outlet" for outlets), empty for

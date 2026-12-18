@@ -43,6 +43,8 @@ type relationshipBody struct {
 	LastReportedAt     *time.Time `json:"last_reported_at,omitempty" doc:"For an observation, when the service last reported the record; absent until it has"`
 	Presence           string     `json:"presence,omitempty" enum:"live,missing,ended,never_reported,unknown" doc:"What the upstream says of the row the relationship is on: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the upstream has reported it, unknown while the upstream is not heard. Absent for a live relationship on no row"`
 	MissingSince       *time.Time `json:"missing_since,omitempty" doc:"Since when the row has been missing; absent while it is not"`
+	UpstreamState      string     `json:"upstream_state,omitempty" doc:"The last word the upstream reported for the row the relationship is on, in its own words (up or down for a port's link, on, off or disabled for an outlet or a PoE port). Only a power or connection relationship on a row has one; absent until the upstream has reported the row (see presence)"`
+	UpstreamOff        bool       `json:"upstream_off,omitempty" doc:"Whether upstream_state says the row is off: a link that is down, an outlet or a PoE port that is off. Such a row explains the downstream being dark"`
 }
 
 func toRelationshipBody(r storage.Relationship) relationshipBody {
@@ -53,6 +55,7 @@ func toRelationshipBody(r storage.Relationship) relationshipBody {
 		Downstream: r.DownstreamName, DownstreamLabel: r.DownstreamLabel, DownstreamKind: r.DownstreamKind, DownstreamID: r.DownstreamID, DownstreamInstance: r.DownstreamInstance, DownstreamRow: r.DownstreamRow,
 		Carries: r.Carries, QuorumGroup: r.QuorumGroup,
 		Key: r.Key, Value: r.Value, By: r.By, CreatedAt: r.CreatedAt, EndedAt: r.EndedAt, LastReportedAt: r.LastReportedAt, Presence: r.Presence, MissingSince: r.MissingSince,
+		UpstreamState: r.UpstreamState, UpstreamOff: r.UpstreamOff,
 	}
 }
 

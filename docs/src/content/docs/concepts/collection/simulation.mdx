@@ -540,12 +540,12 @@ an arbitrary state path outside the faults its family declares.
 ### An outlet powers what it feeds
 
 A simulated PDU's outlet powers the components plugged into it (#2915). Which outlet feeds which
-component is the platform's own fact, a `power` [dependency](/concepts/telemetry/commands/#the-hold-set-follows-dependency-edges) on the fed
+component is the platform's own fact, a `power` [relationship](/concepts/telemetry/commands/#the-hold-set-follows-power-and-host-relationships) on the fed
 component naming the PDU and the outlet: the server's component list hands each simulated component
-the outlets its power dependencies name, so the simulator never holds a second copy of the wiring. In
-the lab a standard's `feeds` declare it once and the seed records the dependencies
+the outlets its power relationships name, so the simulator never holds a second copy of the wiring. In
+the lab a standard's `feeds` declare it once and the seed records the relationships
 ([the manifest format](/developer/contributing/lab/manifest/#the-manifest-format)); an operator who adds or removes a power
-dependency in the console rewires the simulation on the next pull.
+relationship in the console rewires the simulation on the next pull.
 
 - **Dark from the cut.** While every outlet feeding a component is off, the component is unplugged,
   dated from the cut. A PDU's `reboot` is a cut: the outlet is off for the PDU's declared reboot delay
@@ -567,7 +567,7 @@ under the source `power`, derived rather than held (`Arbiter.DeriveWants`). Dark
 unplugged, applied by the impairer like an operator's, so it needs `--impairments` and `NET_ADMIN`;
 without them the simulator logs once that what an outlet feeds keeps answering. While the outlet is
 off, the platform's power command holds what it feeds (a power command holds every endpoint of a
-component on that outlet, [commands](/concepts/telemetry/commands/#the-hold-set-follows-dependency-edges)), and each endpoint reopens on its own
+component on that outlet, [commands](/concepts/telemetry/commands/#the-hold-set-follows-power-and-host-relationships)), and each endpoint reopens on its own
 first up reading, after the boot. The hold keeps the polls off, not the probe: past the command's quiet a
 component still booting reads down, so one dark for longer than the quiet and the reachability rule's
 sustain raises a short alarm before it answers.

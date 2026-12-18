@@ -9,7 +9,7 @@ sidebar:
 
 What a client may assume of each tool, and its agent class, are explained on the [MCP tools overview](/reference/mcp/).
 
-29 tools.
+30 tools.
 
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
@@ -25,6 +25,7 @@ What a client may assume of each tool, and its agent class, are explained on the
 | [`list-component-calc-rules`](#list-component-calc-rules) | List the calc rules bound to a component | `component:read` | read-only, idempotent |
 | [`list-component-commands`](#list-component-commands) | List a component's commands | `command:read` | read-only, idempotent |
 | [`get-component-command`](#get-component-command) | Read a command | `command:read` | read-only, idempotent |
+| [`list-component-derived-commands`](#list-component-derived-commands) | List the commands a component has through what feeds it | `command:issue` | read-only, idempotent |
 | [`issue-component-command`](#issue-component-command) | Issue a command to a component | `command:issue` | destructive, open-world |
 | [`effective-tags`](#effective-tags) | Effective tags for a component | `component:read` | read-only, idempotent |
 | [`list-component-event-rules`](#list-component-event-rules) | List the event rules bound to a component | `component:read` | read-only, idempotent |
@@ -247,6 +248,21 @@ One command, whole: what it was told and the value it set, its recorded status w
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `id` | integer | yes | The command's id, as its issue answered it |
+| `name` | string | yes | The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
+
+## `list-component-derived-commands`
+
+List the commands a component has through what feeds it
+
+The commands the component can be given through what powers it, which its own driver does not bind: a power cycle through the PDU outlet, or a PoE cycle through the switch port, that a live power relationship names, one for each relationship, each worded for the person who picks it. Issue one with the issue call by its command_type. A feeding component outside your component:read is left out, and one you may not send commands to is listed with allowed false and the reason, since issuing through it is a 403. Whether the cycle can go now (an outlet that feeds other components, one never reported, a supply that is down) is answered when it is issued, as a 409 with the reason. Gated by command:issue, resolved on the component tier like the issue it lists; a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403.
+
+- Route: `GET /api/v1/components/{name}/commands:derived`
+- Gate: `command:issue`
+- Assume: read-only, idempotent
+- Agent class: read
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
 | `name` | string | yes | The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
 
 ## `issue-component-command`

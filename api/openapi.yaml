@@ -3259,6 +3259,9 @@ components:
         hidden:
           description: "True when the sending component is outside your component:read: its name, the endpoint, outpost and driver that carry the command, and its answer are left out"
           type: boolean
+        label:
+          description: "The component that sends it, as a person reads it: its label, or its name where it has none"
+          type: string
         relationship_id:
           description: The relationship's uuid
           type: string
@@ -5756,6 +5759,79 @@ components:
             - https://example.com/errors/example
           format: uri
           type: string
+      type: object
+    DerivedCommandBody:
+      additionalProperties: false
+      properties:
+        allowed:
+          description: "False when you may not send commands to the component that feeds this one: issuing it is refused with a 403"
+          type: boolean
+        command_type:
+          description: The command type to issue (power-cycle, poe-cycle)
+          type: string
+        instance:
+          description: Which outlet or port it is
+          type: string
+        label:
+          description: The choice in plain words, such as Power cycle through Power Conditioner, outlet 3
+          type: string
+        noun:
+          description: What the feed is called there (outlet, port)
+          type: string
+        reason:
+          description: Why it is not allowed, in words
+          type: string
+        relationship_id:
+          description: The power relationship it goes through
+          type: string
+        via:
+          $ref: "#/components/schemas/DerivedVia"
+          description: The component that feeds this one and sends the command
+      required:
+        - command_type
+        - label
+        - relationship_id
+        - via
+        - noun
+        - instance
+        - allowed
+      type: object
+    DerivedCommandsOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/DerivedCommandsOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        commands:
+          description: The commands it has through what feeds it, one for each live power relationship
+          items:
+            $ref: "#/components/schemas/DerivedCommandBody"
+          type:
+            - array
+            - "null"
+        component:
+          description: The component, by name
+          type: string
+      required:
+        - component
+        - commands
+      type: object
+    DerivedVia:
+      additionalProperties: false
+      properties:
+        component:
+          description: The feeding component, by name
+          type: string
+        component_id:
+          description: The feeding component's uuid
+          type: string
+      required:
+        - component
+        - component_id
       type: object
     DisruptiveWhenBody:
       additionalProperties: false
@@ -13955,8 +14031,14 @@ components:
         upstream_label:
           description: What an operator reads for the upstream; absent when it has no label, and the name stands in
           type: string
+        upstream_off:
+          description: "Whether upstream_state says the row is off: a link that is down, an outlet or a PoE port that is off. Such a row explains the downstream being dark"
+          type: boolean
         upstream_row:
           description: What the upstream's driver calls that row, such as outlet or port; absent when no driver of the upstream reads it
+          type: string
+        upstream_state:
+          description: The last word the upstream reported for the row the relationship is on, in its own words (up or down for a port's link, on, off or disabled for an outlet or a PoE port). Only a power or connection relationship on a row has one; absent until the upstream has reported the row (see presence)
           type: string
         upstream_verb:
           description: How the type reads from the upstream end, such as observes
@@ -23584,6 +23666,36 @@ paths:
       summary: Read a command
       x-omniglass-mcp: {}
       x-omniglass-permission: command:read
+  /components/{name}/commands:derived:
+    get:
+      description: "The commands the component can be given through what powers it, which its own driver does not bind: a power cycle through the PDU outlet, or a PoE cycle through the switch port, that a live power relationship names, one for each relationship, each worded for the person who picks it. Issue one with the issue call by its command_type. A feeding component outside your component:read is left out, and one you may not send commands to is listed with allowed false and the reason, since issuing through it is a 403. Whether the cycle can go now (an outlet that feeds other components, one never reported, a supply that is down) is answered when it is issued, as a 409 with the reason. Gated by command:issue, resolved on the component tier like the issue it lists; a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403."
+      operationId: list-component-derived-commands
+      parameters:
+        - description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+            examples:
+              - hq.west.level-2.boardroom-a.$comp.videobar-1
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DerivedCommandsOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List the commands a component has through what feeds it
+      x-omniglass-mcp: {}
+      x-omniglass-permission: command:issue
   /components/{name}/commands:issue:
     post:
       description: "Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer), which needs command:issue on that component too (else a 403). A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component. A power cycle (power-cycle, poe-cycle) goes through the PDU outlet or switch port that feeds the component, and needs command:issue on that PDU or switch too (else a 403); a 409 says nothing is known to power it, or it is fed by more than one supply, or that its outlet or port is not one the PDU or switch has reported, or that it is down."

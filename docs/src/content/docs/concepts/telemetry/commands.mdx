@@ -70,12 +70,12 @@ omniglass component command issue power-1 --command-type set-outlet --params '{"
 A command intends its value in the canonical unit (`set-volume` intends a ratio, `0.41`), and the
 driver's command binding scales it to the device's own range on the way out.
 
-### The hold set follows dependency edges
+### The hold set follows power and host relationships
 
 A disruptive delivery carries a **hold set**: the endpoints the command takes down. The outpost
 closes each one's [gate](/concepts/collection/outposts/#implicit-reachability) with reason `disrupted`
 before it sends. The server computes the set with one pure function over the live
-[power and host relationships](/concepts/fleet/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits):
+[power and host relationships](/concepts/fleet/core-entities/#what-a-component-relies-on-apart-from-where-it-sits):
 
 - **A reboot** holds the target's in-band endpoints and those of every component it **hosts**,
   transitively. An **out-of-band** endpoint (a BMC, a management port) answers through a reboot, so
@@ -157,6 +157,13 @@ The command stays on the codec. Its row, its events, its outcome and the value i
 codec's. The read adds `via`, which names the relationship and the component that sends it. A reader
 who may not see that component gets `hidden` and no name. In the console, the opened command says
 **Sent via** and links to that component.
+
+**The console offers it.** A component's **Issue a command** picker lists **Power cycle through Power Conditioner, outlet 3**
+for each live power relationship whose PDU or switch can send the cycle, read from `GET /components/{name}/commands:derived`. It
+lists a cycle through a PDU you may read but not command greyed out with the reason, and leaves out one whose PDU you may not read.
+It also greys out a cycle that would be refused now (an outlet that feeds other components, one never reported, or a component with more
+than one power relationship), with the same reason issuing it would give, worded with component labels. A refusal can still come
+back at issue time (409) if things changed since the list was read.
 
 **It takes permission on both ends.** You need `command:issue` on the codec and on the component that
 sends. Without the second, the answer is a 403. It names the sending component only if you may read
@@ -459,8 +466,8 @@ neither reply nor error.
 
 ## Limits today
 
-- **Only a power cycle, or a reboot of a switch whose driver says it drops the power it feeds, holds what loses power.** Any other reboot holds the component it is for and what runs on it, but not what its loss of power takes down. Tracked in [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
-- **A power cycle needs its power relationship made first.** Make it with `POST /relationships` or `omniglass relationship create`. Nothing proposes one yet, and the console has no button to cycle a component's power. The button comes in a later phase of [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
+- **Only a power cycle holds what loses power with the component.** A reboot sent through a managing component holds the component it is for, and what runs on it, but not what its loss of power takes down, except where its driver says a reboot drops the power it feeds. Tracked in [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
+- **A power cycle needs its power relationship made first.** Make it in the console's Relationships panel, or with `POST /relationships` or `omniglass relationship create`. Nothing proposes one yet.
 - **No cross-outpost gates.** A hold set closes the gates of endpoints served by the delivering outpost only. A command sent through another component holds the alarm on every outpost, but a second outpost still polls the component while it is down. Tracked in [#1655](https://github.com/hyperscaleav/omniglass/issues/1655).
 - **Operator and agent issue only.** A rule cannot issue a command as a step in an action rule's flow, and a command cannot run on a schedule. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344) and [#419](https://github.com/hyperscaleav/omniglass/issues/419).
 - **Heartbeat-paced delivery.** An outpost pulls its command queue once a heartbeat, so a settle window shorter than the heartbeat can time a command out before any outpost takes it. Tracked in [#1635](https://github.com/hyperscaleav/omniglass/issues/1635).

@@ -25,7 +25,7 @@ Wait
 Type `d=hq-divisible-conference-1; p=$d-power-1; a=$d-amplifier-1`
 Enter
 Wait
-Type `omniglass component dependency list "$p" | jq -c '.dependents[] | {component, kind, outlet}'`
+Type `omniglass component relationship list "$p" | jq -c --arg p "$p" '.relationships[] | select(.upstream == $p) | {downstream, type, outlet: .upstream_instance, state: (.upstream_state // "not reported yet")}'`
 Enter
 Wait
 

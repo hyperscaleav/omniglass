@@ -26,6 +26,7 @@ function api(who: Me, drivers: Driver[], properties: unknown[]) {
     "/auth/me": who,
     "/endpoints": { endpoints },
     "/drivers": { drivers },
+    "/components/{name}/commands:derived": { commands: [] },
     "/command-types": { command_types: commandTypes },
     "/property-types": { properties },
     "/metric-types": { metric_types: [] },

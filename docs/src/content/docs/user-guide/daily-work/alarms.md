@@ -194,20 +194,20 @@ Deal with the cause first. When the switch's alarm clears, a caused alarm whose 
 closes quietly. One still failing once its rule's own sustain has run since the switch came back is
 **promoted**: it becomes an alarm of its own, notifies then, and its timeline shows the notification it sends. A switch port works
 the same way: pull the cable under a codec and the switch raises one **Port link down** alarm about that
-port (a shipped rule, only for ports a dependency names), and that alarm caused the codec's.
+port (a shipped rule, only for ports a connection names), and that alarm caused the codec's.
 The console, the API and the docs all call such an alarm a **caused alarm**.
 
 **What counts as a cause.** Omniglass says one alarm caused another only when it knows how. There are
-three ways, and each follows the [dependencies](/user-guide/basics/fleet/) recorded on the components:
+three ways, and each follows the [relationships](/user-guide/basics/fleet/) recorded on the components:
 
-- A component stops answering, so what depends on it for its network, its power or its host stops answering.
+- A component stops answering, so what relies on it for its network, its power or its host stops answering.
 - A switch port goes dark, so what is plugged into that port stops answering.
 - A component stops answering, so what it feeds has no signal.
 
 Every other alarm keeps its own line and is sent as usual. A worn lamp on a display behind a dead switch is
 still a worn lamp, and you are told. So is an alarm that opened more than five minutes before the outage: it was
 already wrong. The full list, with the values each cause reads, is in
-[alarms and actions](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms).
+[alarms and actions](/concepts/health-and-alarms/alarms-actions/#an-upstreams-outage-explains-its-downstreams-alarms).
 
 ### A system's own alarm
 
@@ -338,7 +338,7 @@ Once, in order, on a real system:
 
 An alarm storm behind one dead switch already pages once: the alarms of everything that stopped answering
 with the switch are alarms it caused, grouped under it and written suppressed
-([a parent's outage explains its dependents' alarms](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)).
+([an upstream's outage explains its downstream's alarms](/concepts/health-and-alarms/alarms-actions/#an-upstreams-outage-explains-its-downstreams-alarms)).
 
 ## Limits today
 

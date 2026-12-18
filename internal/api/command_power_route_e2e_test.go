@@ -39,6 +39,7 @@ func TestPowerCycleOverHTTP(t *testing.T) {
 		f.component(c, f.display)
 		f.ids[c] = entityID(t, f.c, f.owner, "/components", c)
 	}
+	exec(`update component set label = name`)
 	all := scope.Set{All: true}
 	if _, err := gw.CreateOutpost(f.ctx, "", storage.OutpostSpec{Name: "edge-pdu"}, all, all); err != nil {
 		t.Fatal(err)
@@ -84,19 +85,70 @@ func TestPowerCycleOverHTTP(t *testing.T) {
 	}
 	both := f.user("both-commander", on("operator", "display-1"), on("operator", "pdu-1"))
 
+	// The console asks which cycles the display has before it offers one
+	// (#3753): the same permissions, and a caller who may not command the PDU
+	// reads why instead of an offer.
+	exec(`update component set label = 'Power Conditioner' where id = $1::uuid`, f.ids["pdu-1"])
+	const derived = "/components/display-1/commands:derived"
+	type derivedWire struct {
+		Component string `json:"component"`
+		Commands  []struct {
+			CommandType    string `json:"command_type"`
+			Label          string `json:"label"`
+			RelationshipID string `json:"relationship_id"`
+			Via            struct {
+				Component   string `json:"component"`
+				ComponentID string `json:"component_id"`
+			} `json:"via"`
+			Noun     string `json:"noun"`
+			Instance string `json:"instance"`
+			Allowed  bool   `json:"allowed"`
+			Reason   string `json:"reason"`
+		} `json:"commands"`
+	}
+	var offered derivedWire
+	mustJSON(t, f.c.do(both, http.MethodGet, derived, nil, http.StatusOK), &offered)
+	if len(offered.Commands) != 1 || offered.Component != "display-1" {
+		t.Fatalf("the cycles of a display with both grants = %+v", offered)
+	}
+	if c := offered.Commands[0]; c.CommandType != "power-cycle" || c.Label != "Power cycle through Power Conditioner, outlet 3" || c.Via.Component != "pdu-1" ||
+		c.Via.ComponentID != f.ids["pdu-1"] || c.Noun != "outlet" || c.Instance != "3" || c.Allowed || !strings.Contains(c.Reason, "never reported") || c.RelationshipID == "" {
+		t.Errorf("the offered cycle before the PDU lists its outlets = %+v, want it said no, with why", c)
+	}
+	offered = derivedWire{}
+	mustJSON(t, f.c.do(readsAll, http.MethodGet, derived, nil, http.StatusOK), &offered)
+	if len(offered.Commands) != 1 || offered.Commands[0].Allowed || !strings.Contains(offered.Commands[0].Reason, "Power Conditioner") {
+		t.Errorf("the cycles for a caller who reads the PDU but may not command it = %+v, want one with a reason", offered)
+	}
+	if raw := f.c.do(displayOnly, http.MethodGet, derived, nil, http.StatusOK); strings.Contains(string(raw), "pdu-1") || strings.Contains(string(raw), f.ids["pdu-1"]) {
+		t.Errorf("the cycles for a caller who may not read the PDU name it: %s", raw)
+	}
+	viewer := f.user("display-viewer", grant{role: "viewer", scopeKind: "all"})
+	if st, raw := f.c.send(viewer, http.MethodGet, derived, nil); st != http.StatusForbidden {
+		t.Errorf("the cycles for a caller who may command nothing = %d %s, want a 403", st, raw)
+	}
+	if st, raw := f.c.send(pduOnly, http.MethodGet, derived, nil); st != http.StatusNotFound {
+		t.Errorf("the cycles of a display the caller cannot read = %d %s, want a 404", st, raw)
+	}
+
 	// An outlet the PDU never listed is not one it can cycle.
 	if st, raw := f.c.send(both, http.MethodPost, issue, cycle); st != http.StatusConflict || !strings.Contains(string(raw), "never reported") {
 		t.Errorf("before the PDU lists its outlets = %d %s, want a 409 saying it never reported it", st, raw)
 	}
 	exec(`insert into table_read (endpoint_id, function_name, read_at) select e.id, 'outlets', now() from endpoint e where e.component = $1::uuid and e.transport = 'http'`, f.ids["pdu-1"])
 	exec(`insert into table_instance (endpoint_id, function_name, instance, last_observed_at) select e.id, 'outlets', '3', now() from endpoint e where e.component = $1::uuid and e.transport = 'http'`, f.ids["pdu-1"])
+	offered = derivedWire{}
+	mustJSON(t, f.c.do(both, http.MethodGet, derived, nil, http.StatusOK), &offered)
+	if len(offered.Commands) != 1 || !offered.Commands[0].Allowed || offered.Commands[0].Reason != "" {
+		t.Errorf("the cycle once the PDU has listed the outlet = %+v, want it allowed", offered)
+	}
 
 	// Both ends: it is sent, and says through what.
 	var sent routedWire
 	mustJSON(t, f.c.do(both, http.MethodPost, issue, cycle, http.StatusOK), &sent)
 	if sent.CommandType != "power-cycle" || sent.Component != "display-1" || sent.Status != "issued" || sent.Outpost != "edge-pdu" || sent.Driver != "pdu-api" ||
 		string(sent.Intended) != `"on"` || sent.Settlement != "pending" ||
-		sent.Via == nil || sent.Via.Component != "pdu-1" || sent.Via.ComponentID != f.ids["pdu-1"] || sent.Via.RelationshipType != "power" || sent.Via.Hidden {
+		sent.Via == nil || sent.Via.Component != "pdu-1" || sent.Via.Label != "Power Conditioner" || sent.Via.ComponentID != f.ids["pdu-1"] || sent.Via.RelationshipType != "power" || sent.Via.Hidden {
 		t.Errorf("the cycle = %+v via %+v", sent, sent.Via)
 	}
 	// A reader of the display alone sees the command and nothing of the PDU.
@@ -118,7 +170,7 @@ func TestPowerCycleOverHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	if st, raw := f.c.send(both, http.MethodPost, issue, cycle); st != http.StatusConflict || !strings.Contains(string(raw), "something else you cannot see") ||
-		!strings.Contains(string(raw), "set-outlet") || !strings.Contains(string(raw), "out of date") || strings.Contains(string(raw), "codec-9") {
+		!strings.Contains(string(raw), "page") || !strings.Contains(string(raw), "out of date") || strings.Contains(string(raw), "codec-9") {
 		t.Errorf("a cycle of an outlet that also feeds a component the caller cannot read = %d %s, want a 409 that hides it and says the way forward", st, raw)
 	}
 	exec(`update power_relationship set ended_at = now() where id = $1::uuid`, sharer)

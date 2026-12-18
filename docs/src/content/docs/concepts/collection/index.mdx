@@ -46,7 +46,7 @@ that outpost falls back to the next setting above it. A component that still own
 refusal (409) names how many, rather than stranding them.
 An endpoint marked **`out_of_band`** (a BMC, a management port) answers through a reboot of its own
 device, so a reboot command leaves its gate open
-([the hold set](/concepts/telemetry/commands/#the-hold-set-follows-dependency-edges)).
+([the hold set](/concepts/telemetry/commands/#the-hold-set-follows-power-and-host-relationships)).
 
 Reachability is the bottom of a ladder every endpoint climbs: reached, responsive, authenticated, then
 collecting. Only the first rungs need the transport alone; the ladder and the gate that guards it are
@@ -389,11 +389,11 @@ own release rule:
 |---|---|---|
 | `refused` | a terminal refusal, on its rung | the fingerprint moves |
 | `unreachable` | the reachability probe reads down twice running | its next up reading ([implicit reachability](/concepts/collection/outposts/#implicit-reachability)) |
-| `upstream` | an endpoint of a `path` upstream holds a closed gate | the upstream opens and the dependent's own probe reads up |
+| `upstream` | an endpoint of a `connection` upstream holds a closed gate | the upstream opens and the downstream component's own probe reads up |
 | `disrupted` | a disruptive command (a reboot) is in flight | the device comes back, or the type's `hold_seconds` backstop |
 
 `upstream` names the root of the closure, so a chain A to B to C reads `upstream A` all the way down,
-and it ranks first, so a dependent is named for the gateway that caused it. The gate is published as
+and it ranks first, so a downstream component is named for the gateway that caused it. The gate is published as
 `endpoint-rejection` beside `endpoint-rejection-reason` (the class and the component's own scrubbed
 text) and carried back on the worklist, so a restarted outpost makes no attempt against an unchanged
 fingerprint. It re-adopts `refused` and re-derives `upstream`, but never `unreachable`, which the probe

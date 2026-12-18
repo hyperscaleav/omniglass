@@ -1,0 +1,74 @@
+{
+  "id": "add-a-relationship",
+  "title": "Add and end a relationship",
+  "description": "Read what a power device feeds, add the network switch as a real upstream, then end it again.",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "The headquarters conference room's power device. It feeds the video bar, the displays and the rest of the rack.",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "click",
+      "caption": "Relationships lists what it relies on and what relies on it. Add an upstream.",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "type",
+      "caption": "The picker holds the whole fleet; filter it to the conference system.",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "select",
+      "caption": "The room's network switch.",
+      "still": "step-04.png"
+    },
+    {
+      "n": 5,
+      "kind": "select",
+      "caption": "Connected through it.",
+      "still": "step-05.png"
+    },
+    {
+      "n": 6,
+      "kind": "click",
+      "caption": "Add it.",
+      "still": "step-06.png"
+    },
+    {
+      "n": 7,
+      "kind": "wait",
+      "caption": "It is recorded, and the switch joins what this component relies on, with its health.",
+      "still": "step-07.png"
+    },
+    {
+      "n": 8,
+      "kind": "click",
+      "caption": "End it again. A confirm says what changes first.",
+      "still": "step-08.png"
+    },
+    {
+      "n": 9,
+      "kind": "click",
+      "caption": "Confirm.",
+      "still": "step-09.png"
+    },
+    {
+      "n": 10,
+      "kind": "wait",
+      "caption": "The relationship is ended and stays in the history; the power device still feeds everything below it.",
+      "still": "step-10.png"
+    }
+  ],
+  "poster": "step-10.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 59,
+    "bytes": 944223,
+    "previewBytes": 874690
+  }
+}
