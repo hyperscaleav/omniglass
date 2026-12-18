@@ -271,7 +271,8 @@ components up to them and says how many of how many.
 A rule that reads a value [through a relationship](/concepts/rules/expressions/#reading-through-a-relationship)
 (`upstream.power["outlet-current"]`) is evaluated at each reading of that value too, so the preview
 shows when a display's outlet stopped drawing even if the display said nothing new. It reads through the
-relationships as they are now, and leaves out a component whose upstream you may not read.
+relationships as they are now, and leaves out a component whose upstream you may not read. Saving such a
+rule, or a binding whose criteria read this way, takes `component:read` on an all-scope grant.
 
 Every rule kind previews the same way, in the same panel ([calc rules](/admin-guide/automation/calc-rules/)
 and [system event rules](/admin-guide/catalog/standards/#system-event-rules) too): each catalog's
@@ -615,4 +616,7 @@ or with its owner (409, naming the rules you may read); change the rule first.
 
 ## Limits today
 
+- **A preview reads through today's relationships.** A rule that reads `upstream` previews each component
+  through the relationships it has now, not the ones it had over the window. Tracked in
+  [#3770](https://github.com/hyperscaleav/omniglass/issues/3770).
 - **Trend rules are written outside the console.** The console drawer does not edit a sample window, so a trend rule is written from the CLI or the API. Tracked in [#2315](https://github.com/hyperscaleav/omniglass/issues/2315).

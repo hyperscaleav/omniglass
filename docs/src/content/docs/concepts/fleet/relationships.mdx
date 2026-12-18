@@ -529,10 +529,10 @@ ids. A reader who may not read a service (`component:read`) sees its name and no
   [#3634](https://github.com/hyperscaleav/omniglass/issues/3634).
 - **Only a connection is proposed.** Switch port discovery proposes one from a switch's neighbor and
   forwarding tables. Nothing proposes a power, host or signal relationship yet, so make those by hand
-  ([#3634](https://github.com/hyperscaleav/omniglass/issues/3634)).
+  ([#3639](https://github.com/hyperscaleav/omniglass/issues/3639)).
 - **A rule reads through exactly one upstream of a type.** A component with two power supplies has no
   one outlet to read, so a rule reading `upstream.power` never fires on it. Reading the group together
-  comes with [#3634](https://github.com/hyperscaleav/omniglass/issues/3634).
+  comes with [#3637](https://github.com/hyperscaleav/omniglass/issues/3637).
 - **Containment and assignment are not relationships yet.** They come in later phases of
   [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
 - **Moving a record takes two steps.** You end its relationship, then make the new one. Values that

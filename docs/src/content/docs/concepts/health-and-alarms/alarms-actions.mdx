@@ -870,7 +870,9 @@ rule says what it is about.
 
 A planned disruption (a reboot, a power cycle) raises no alarm while its hold stands, so it never roots
 one: correlation is for the outages nobody planned. The hold covers the `port-link-down` alarm of the
-switch port the component is plugged into, and the `outlet-power-off` alarm of the outlet the command cut.
+switch port the component is plugged into, the `outlet-power-off` alarm of the outlet the command cut,
+and the alarm of a rule on the component that reads that outlet
+([through its power relationship](/concepts/rules/expressions/#reading-through-a-relationship)).
 The outlet's hold is over as soon as the outlet reads `on` again. If it stays off past the command's hold,
 the alarm is raised.
 
