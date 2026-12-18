@@ -18,6 +18,11 @@ describe("groupByCause", () => {
     expect(shape(groupByCause([al("codec", "port"), al("fan"), al("mic", "")]))).toEqual([["codec", []], ["fan", []], ["mic", []]]);
   });
 
+  it("keeps an alarm whose cause the reader may not open as its own: that cause has no id", () => {
+    const hidden = { id: "codec", caused: true, root: { id: undefined as string | undefined, component: "pdu-1", component_label: "Main PDU" }, clearedAt: undefined };
+    expect(groupByCause([hidden, al("fan")]).map((x) => [x.alarm.id, x.caused.map((c) => c.id)])).toEqual([["codec", []], ["fan", []]]);
+  });
+
   it("puts those after the rest when asked", () => {
     expect(shape(groupByCause([al("codec", "port"), al("fan"), al("belt", "fan")], "last"))).toEqual([["fan", ["belt"]], ["codec", []]]);
   });
@@ -62,8 +67,14 @@ describe("healthRoot", () => {
     expect(healthRoot(sys({ health: "healthy", cause: "own", root_alarm: sw }))).toBeNull();
   });
 
-  it("says upstream when the reader may not open the root", () => {
+  it("says upstream when no root is named", () => {
     expect(healthRoot(sys({ cause: "impacted" }))).toEqual({ lead: "impacted by", kind: "words", name: "an upstream outage" });
+  });
+
+  it("names a root the reader may not open as plain words: its component, with no link", () => {
+    const hidden = { component: "switch-1", component_label: "Core Switch" };
+    expect(healthRoot(sys({ cause: "impacted", root_alarm: hidden }))).toEqual({ lead: "impacted by", kind: "words", name: "Core Switch" });
+    expect(healthRoot(sys({ cause: "own", root_alarm: hidden }))).toEqual({ lead: "caused by", kind: "words", name: "Core Switch" });
   });
 
   it("names no cause on a component's own report: its root is its own alarm", () => {

@@ -29,8 +29,9 @@ import (
 
 // AlarmObserver is one service named on an alarm (#3633).
 type AlarmObserver struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Label string `json:"label"`
 }
 
 // Alarm is one raised problem on a component. ClearedAt is nil while the alarm
@@ -85,13 +86,15 @@ type Alarm struct {
 	InstanceMissingSince *time.Time
 	// RootAlarmID names the root alarm this one is caused by (#3100,
 	// ADR-2895): an upstream's outage explains it. "" for a root. The root's
-	// component, message and times ride beside it, read through the root.
-	RootAlarmID       string
-	RootComponentID   string
-	RootComponentName string
-	RootMessage       string
-	RootRaisedAt      *time.Time
-	RootClearedAt     *time.Time
+	// component (name and label), message and times ride beside it, read
+	// through the root.
+	RootAlarmID        string
+	RootComponentID    string
+	RootComponentName  string
+	RootComponentLabel string
+	RootMessage        string
+	RootRaisedAt       *time.Time
+	RootClearedAt      *time.Time
 	// ObservedBy names the services whose values hold the alarm's rule firing
 	// (#3633), by current name, sorted by name. It is the last set the firing
 	// held while the alarm was open and stays on the row once it clears. Empty
@@ -293,18 +296,19 @@ var alarmCols = `a.id, coalesce(a.component_id::text, ''), coalesce((select c.na
 	` + snoozeOf("snoozed_until") + `, ` + userIdentCols(snoozeOf("snoozed_by")) + `,
 	` + alarmHeldSinceSQL() + `,
 	coalesce(a.root_alarm_id::text, ''), ` + rootCol("r.component_id::text") + `,
-	` + rootCol("(select c.name from component c where c.id = r.component_id)") + `, ` + rootCol("r.message") + `,
+	` + rootCol("(select c.name from component c where c.id = r.component_id)") + `,
+	` + rootCol("(select coalesce(c.label, '') from component c where c.id = r.component_id)") + `, ` + rootCol("r.message") + `,
 	(select r.raised_at from alarm r where r.id = a.root_alarm_id), (select r.cleared_at from alarm r where r.id = a.root_alarm_id),
 	a.promoted_at, a.owner_kind, coalesce(a.system_id::text, ''), coalesce((select s.name from system s where s.id = a.system_id), ''),
 	case when a.system_event_rule_id is not null then 'system_event_rule' when a.raised_by_rule_id is not null then 'component_event_rule' else '' end,
 	` + alarmObservedBySQL
 
 // alarmObservedBySQL reads the services named on the alarm (#3633) as a json
-// list of {id, name}, by their current names. An alarm that names none, the
+// list of {id, name, label}, by their current names. An alarm that names none, the
 // common case, reads no component. A scalar subquery, so it rides the UPDATE
 // ... RETURNING reads; an id whose component is gone has no row to read, so it
 // drops out of the list and never breaks a read.
-const alarmObservedBySQL = `case when a.observed_by = '{}' then '[]'::jsonb else coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name) order by c.name)
+const alarmObservedBySQL = `case when a.observed_by = '{}' then '[]'::jsonb else coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name, 'label', coalesce(c.label, '')) order by c.name)
 	from component c where c.id = any(a.observed_by)), '[]'::jsonb) end`
 
 // rootCol reads one text column of the alarm's root (#3100) as a scalar
@@ -335,7 +339,7 @@ func scanAlarmWith(row pgx.Row, extra ...any) (*Alarm, error) {
 	dest := append([]any{&a.ID, &a.ComponentID, &a.ComponentName, &a.Severity, &a.Message,
 		&a.DedupKey, &a.RaisedAt, &a.ClearedAt, &a.RaisedByRuleID, &a.RaisedByRule, &a.AcknowledgedAt, &ackUsername, &ackServiceName, &ackOutpostName,
 		&a.SnoozedUntil, &snzUsername, &snzServiceName, &snzOutpostName, &a.InstanceMissingSince,
-		&a.RootAlarmID, &a.RootComponentID, &a.RootComponentName, &a.RootMessage, &a.RootRaisedAt, &a.RootClearedAt, &a.PromotedAt,
+		&a.RootAlarmID, &a.RootComponentID, &a.RootComponentName, &a.RootComponentLabel, &a.RootMessage, &a.RootRaisedAt, &a.RootClearedAt, &a.PromotedAt,
 		&a.OwnerKind, &a.SystemID, &a.SystemName, &a.RaisedByRuleKind, &observedBy}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return nil, err

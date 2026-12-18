@@ -76,15 +76,20 @@ BEGIN
         -- values that changed, which is a time the service certainly reported
         -- at or after). A record the service landed nothing for stays never
         -- reported until it reports again.
+        -- Each newest time is worked out once for the whole set, in one pass
+        -- over the values, and then joined to the bindings: a read per
+        -- binding would read the whole history once for each.
         INSERT INTO public.observation_relationship_live (relationship_id, last_reported_at)
         SELECT m.id, l.at
         FROM moved_binding m
-        CROSS JOIN LATERAL (
-            SELECT max(p.ts) AS at FROM public.property p
-              WHERE p.observed_by_id = m.observed_by_id AND p.provenance = 'observed'
-                AND p.component_id IS NOT DISTINCT FROM m.component_id AND p.system_id IS NOT DISTINCT FROM m.system_id
-        ) l
-        WHERE l.at IS NOT NULL AND l.at <= now()
+        JOIN (
+            SELECT p.observed_by_id, coalesce(p.component_id, p.system_id) AS owner_id, max(p.ts) AS at
+            FROM public.property p
+            WHERE p.provenance = 'observed' AND p.observed_by_id IN (SELECT observed_by_id FROM moved_binding)
+                AND coalesce(p.component_id, p.system_id) IS NOT NULL
+            GROUP BY 1, 2
+        ) l ON l.observed_by_id = m.observed_by_id AND l.owner_id = coalesce(m.component_id, m.system_id)
+        WHERE l.at <= now()
         ON CONFLICT (relationship_id) DO NOTHING;
         -- The same for the newest sample of each metric series the service
         -- landed on the owner, taking the later of the two times. A database
@@ -94,13 +99,15 @@ BEGIN
                 INSERT INTO public.observation_relationship_live (relationship_id, last_reported_at)
                 SELECT m.id, l.at
                 FROM moved_binding m
-                CROSS JOIN LATERAL (
-                    SELECT max(x.ts) AS at FROM public.metric_series s
-                        CROSS JOIN LATERAL (SELECT ts FROM public.metric WHERE series_id = s.id ORDER BY ts DESC, id DESC LIMIT 1) x
-                      WHERE s.observed_by_id = m.observed_by_id AND s.provenance = 'observed'
-                        AND s.component_id IS NOT DISTINCT FROM m.component_id AND s.system_id IS NOT DISTINCT FROM m.system_id
-                ) l
-                WHERE l.at IS NOT NULL AND l.at <= now()
+                JOIN (
+                    SELECT s.observed_by_id, coalesce(s.component_id, s.system_id) AS owner_id, max(x.ts) AS at
+                    FROM public.metric_series s
+                    CROSS JOIN LATERAL (SELECT ts FROM public.metric WHERE series_id = s.id ORDER BY ts DESC, id DESC LIMIT 1) x
+                    WHERE s.provenance = 'observed' AND s.observed_by_id IN (SELECT observed_by_id FROM moved_binding)
+                        AND coalesce(s.component_id, s.system_id) IS NOT NULL
+                    GROUP BY 1, 2
+                ) l ON l.observed_by_id = m.observed_by_id AND l.owner_id = coalesce(m.component_id, m.system_id)
+                WHERE l.at <= now()
                 ON CONFLICT (relationship_id) DO UPDATE
                     SET last_reported_at = greatest(observation_relationship_live.last_reported_at, excluded.last_reported_at)
             $q$;
