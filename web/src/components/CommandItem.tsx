@@ -125,7 +125,7 @@ function SentVia(props: { via: NonNullable<Command["via"]> }): JSX.Element {
   return (
     <Show when={!props.via.hidden} fallback="a component you cannot see">
       <Show when={props.via.component && props.via.component_id} fallback="a deleted component">
-        <a href={withBase(endHref("component", props.via.component_id!))} class="link link-primary font-data">{props.via.component}</a>
+        <a href={withBase(endHref("component", props.via.component_id!))} class="link link-primary font-data">{props.via.label || props.via.component}</a>
       </Show>
     </Show>
   );

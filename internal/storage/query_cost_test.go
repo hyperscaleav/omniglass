@@ -787,3 +787,49 @@ func TestQueryCostOfListingTheCyclesAComponentHas(t *testing.T) {
 		},
 	})
 }
+
+// A component on an outlet that feeds many others is asked which cycles it
+// has: the answer says no, naming the others, in the same few statements
+// however many share the outlet (#3753).
+func TestQueryCostOfSayingNoToACycleOfASharedOutlet(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "list the cycles of a component on an outlet that feeds many",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into driver (name, label, version, spec) values ('a-pdu', 'a-pdu', '1.0.0',
+				'{"version": 1, "transport": "https", "commands": [{"command_type": "set-outlet", "request": {"method": "POST", "path": "/o", "body": {"outlet": "${arg.outlet}", "state": "${arg.state}"}}}],
+				 "provides": [{"type": "power", "instances": "outlets", "values": ["outlet-state"], "state": {"key": "outlet-state", "off": ["off"]},
+				 "operations": {"power-cycle": {"command": "set-outlet", "outlet": "$instance", "state": "reboot"}}}]}')`)
+			db.Exec(t, `insert into driver (name, label, version, spec) values ('a-pdu-reader', 'a-pdu-reader', '1.0.0',
+				'{"version": 1, "transport": "http", "polls": [{"name": "outlets", "schedule": {"every": "30s"}, "request": {"path": "/outlets"}, "records": "outlets", "row": "outlet", "instance": {"jsonpath": "id"}, "emits": [{"name": "outlet-state", "extract": {"jsonpath": "state"}}]}]}')`)
+			db.Exec(t, `insert into component (name, product_id) select 'pdu', (select id from product limit 1)`)
+			db.Exec(t, `insert into component (name, product_id) select 'display-' || n, (select id from product limit 1) from generate_series(0, $1::int) n`, items)
+			db.Exec(t, `insert into endpoint (component, name, transport, driver_id) select c.id, 'api', 'https', d.id from component c, driver d where c.name = 'pdu' and d.name = 'a-pdu'`)
+			db.Exec(t, `insert into endpoint (component, name, transport, driver_id) select c.id, 'read', 'http', d.id from component c, driver d where c.name = 'pdu' and d.name = 'a-pdu-reader'`)
+			db.Exec(t, `insert into table_read (endpoint_id, function_name, read_at) select id, 'outlets', now() from endpoint where name = 'read'`)
+			db.Exec(t, `insert into table_instance (endpoint_id, function_name, instance, last_observed_at) select id, 'outlets', '1', now() from endpoint where name = 'read'`)
+			db.Exec(t, `insert into power_relationship (upstream_component_id, upstream_instance, downstream_component_id, by)
+				select (select id from component where name = 'pdu'), '1', c.id, 'hand' from component c where c.name like 'display-%'`)
+			var display string
+			if err := db.Conn.QueryRow(ctx, `select id::text from component where name = 'display-0'`).Scan(&display); err != nil {
+				t.Fatal(err)
+			}
+			all := scope.Set{All: true}
+			return func() error {
+				got, err := gw.ListDerivedCommands(ctx, display, storage.CommandRouteScopes{ComponentRead: all, CommandIssue: all})
+				if err != nil {
+					return err
+				}
+				if len(got) != 1 || got[0].Allowed || !strings.Contains(got[0].Reason, "also powers") {
+					return fmt.Errorf("listed %+v, want one that says the outlet feeds others", got)
+				}
+				return nil
+			}
+		},
+	})
+}

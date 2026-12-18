@@ -2755,6 +2755,8 @@ export type CommandVia = {
   component_id?: string;
   /** True when the sending component is outside your component:read: its name, the endpoint, outpost and driver that carry the command, and its answer are left out */
   hidden?: boolean;
+  /** The component that sends it, as a person reads it: its label, or its name where it has none */
+  label?: string;
   /** The relationship's uuid */
   relationship_id?: string;
   /** The relationship type it goes through */

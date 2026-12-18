@@ -27,6 +27,7 @@ type routedWire struct {
 	Reason      string          `json:"reason"`
 	Intended    json.RawMessage `json:"intended"`
 	Via         *struct {
+		Label            string `json:"label"`
 		RelationshipType string `json:"relationship_type"`
 		RelationshipID   string `json:"relationship_id"`
 		Component        string `json:"component"`

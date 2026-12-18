@@ -138,6 +138,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
       ? {
           component: id(),
           name: component()?.name ?? id(),
+          label: component()?.label,
           componentId: component()?.id,
           productDriver: product()?.driver,
           onAddEndpoint: can(me.data, "endpoint", "create") ? () => blades.push({ kind: "endpoint-create", id: component()?.id ?? id() }) : undefined,

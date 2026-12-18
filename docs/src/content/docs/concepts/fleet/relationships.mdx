@@ -346,8 +346,9 @@ listed reads **not reported yet**, and one it stopped listing reads **missing 5m
 A component with a power relationship can be power cycled from its **Timeline**: **Issue a command** offers
 **Power cycle through Power Conditioner, outlet 3**, or **PoE cycle through Core Switch, port ge2** for a port, worded from the
 relationship. It is the same [power cycle](/concepts/telemetry/commands/#power-cycled-through-what-feeds-it) the API
-issues, so it needs `command:issue` on the PDU or switch as well, and a refusal reads in the form as one sentence.
-The picker is read from `GET /components/{name}/commands:derived`.
+issues, so it needs `command:issue` on the PDU or switch as well. A cycle that would be refused is listed anyway, greyed out,
+with the reason beside it (an outlet that also powers other components, an outlet its PDU never reported, a PDU you may not send
+commands to, or more than one power relationship). The reason names components by their labels. The picker is read from `GET /components/{name}/commands:derived`.
 
 A person who may update a component sees **Add upstream** on its page. It opens a form in place: choose the
 type, filter the fleet, pick the component, and name the row the type asks for (an outlet for power, a port

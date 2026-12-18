@@ -176,10 +176,12 @@ type commandManager struct {
 	// instance is called ("outlet", "port").
 	relType, noun            string
 	relationshipID, id, name string
-	instance, key, keyID     string
-	endpoint, reach          string
-	how                      driver.ManagedCommand
-	sends                    driver.CommandBinding
+	// label is what a person reads the managing component as: its label, else its name.
+	label                string
+	instance, key, keyID string
+	endpoint, reach      string
+	how                  driver.ManagedCommand
+	sends                driver.CommandBinding
 }
 
 // chooseManager is the managing component a command to componentID goes
@@ -203,12 +205,8 @@ func (p *PG) chooseManager(ctx context.Context, tx pgx.Tx, ct *CommandType, comp
 	if slices.ContainsFunc(managers, func(m commandManager) bool { return m.relType == relationship.TypePower }) {
 		// Which supply to cut is not ours to guess, and this says nothing of
 		// the ones it did not choose.
-		var live int
-		if err := tx.QueryRow(ctx, `select count(*) from power_relationship where downstream_component_id = $1::uuid and ended_at is null`, componentID).Scan(&live); err != nil {
-			return nil, fmt.Errorf("storage: how many supplies feed %s: %w", componentID, err)
-		}
-		if live > 1 {
-			return nil, &CommandRouteRefusal{Reason: "this component has more than one power supply, so it cannot be power cycled from here yet"}
+		if refusal, err := manySuppliesRefusal(ctx, tx, componentID); err != nil || refusal != nil {
+			return nil, errOrRefusal(refusal, err)
 		}
 	}
 	ids := make([]string, len(managers))
@@ -224,26 +222,50 @@ func (p *PG) chooseManager(ctx context.Context, tx pgx.Tx, ct *CommandType, comp
 		return nil, err
 	}
 	var forbidden, blocked *CommandRouteRefusal
+	// The power managers the caller may use are read out together, after the
+	// permission check and not before it, by the one function the list of a
+	// component's cycles uses too.
+	var allowed []commandManager
+	var allowedAt []int
+	for i := range managers {
+		if readable[managers[i].id] && issuable[managers[i].id] && managers[i].relType == relationship.TypePower {
+			allowed, allowedAt = append(allowed, managers[i]), append(allowedAt, i)
+		}
+	}
+	verdicts := map[int]powerVerdict{}
+	if len(allowed) > 0 {
+		vs, err := powerVerdicts(ctx, tx, ct, componentID, allowed, sc.ComponentRead)
+		if err != nil {
+			return nil, err
+		}
+		for j, i := range allowedAt {
+			verdicts[i] = vs[j]
+		}
+	}
 	for i := range managers {
 		m := &managers[i]
 		if !readable[m.id] || !issuable[m.id] {
 			if readable[m.id] {
-				forbidden = &CommandRouteRefusal{Forbidden: true, Reason: fmt.Sprintf("this command goes through %s, which you may not send commands to", m.name)}
+				forbidden = &CommandRouteRefusal{Forbidden: true, Reason: fmt.Sprintf("You may not send commands to %s, which this command goes through.", m.label)}
 			} else if forbidden == nil {
-				forbidden = &CommandRouteRefusal{Forbidden: true, Reason: "this command goes through another component, which you may not send commands to"}
+				forbidden = &CommandRouteRefusal{Forbidden: true, Reason: "This command goes through another component. You may not send commands to it."}
 			}
 			continue
 		}
-		why, err := managerBlocked(ctx, tx, ct, m)
-		if err != nil {
-			return nil, err
+		var why string
+		if m.relType == relationship.TypePower {
+			v := verdicts[i]
+			if v.shared {
+				return nil, &CommandRouteRefusal{Reason: v.why}
+			}
+			why = v.why
+		} else {
+			var err error
+			if why, err = managerBlocked(ctx, tx, ct, m); err != nil {
+				return nil, err
+			}
 		}
 		if why == "" {
-			if m.relType == relationship.TypePower {
-				if refusal, err := sharedFeedRefusal(ctx, tx, m, componentID, sc.ComponentRead); err != nil || refusal != nil {
-					return nil, errOrRefusal(refusal, err)
-				}
-			}
 			return m, nil
 		}
 		if blocked == nil {
@@ -265,59 +287,193 @@ func errOrRefusal(refusal *CommandRouteRefusal, err error) error {
 	return refusal
 }
 
-// sharedFeedRefusal is the refusal for a power cycle whose outlet or port
-// feeds something besides the component asked about: cutting it would cut them
-// too, with no hold and no word. It names the others the caller may read
-// (readable is the caller's component:read) and says that there is more for
-// the rest, then the way forward: command the outlet or port itself on the
-// upstream, or end a relationship that is out of date. Nil when the component
-// has the outlet or port to itself.
-func sharedFeedRefusal(ctx context.Context, q querier, m *commandManager, componentID string, readable scope.Set) (*CommandRouteRefusal, error) {
-	rows, err := q.Query(ctx, `select distinct r.downstream_component_id::text, c.name
-		from power_relationship r join component c on c.id = r.downstream_component_id
-		where r.upstream_component_id = $1::uuid and r.upstream_instance = $2 and r.downstream_component_id <> $3::uuid and r.ended_at is null
-		order by c.name`, m.id, m.instance, componentID)
-	if err != nil {
-		return nil, fmt.Errorf("storage: what else %s feeds on %s: %w", m.name, m.instance, err)
+// manySuppliesRefusal is the refusal for a component with more than one live
+// power relationship, nil otherwise. Which supply to cut is not for the server
+// to guess.
+func manySuppliesRefusal(ctx context.Context, q querier, componentID string) (*CommandRouteRefusal, error) {
+	var live int
+	if err := q.QueryRow(ctx, `select count(*) from power_relationship where downstream_component_id = $1::uuid and ended_at is null`, componentID).Scan(&live); err != nil {
+		return nil, fmt.Errorf("storage: how many supplies feed %s: %w", componentID, err)
 	}
-	defer rows.Close()
-	var ids, names []string
+	if live > 1 {
+		return &CommandRouteRefusal{Reason: "This component has more than one power supply, so it cannot be power cycled from here yet."}, nil
+	}
+	return nil, nil
+}
+
+// powerVerdict is whether a power cycle can go through one feeding component
+// now: why it cannot (empty when it can), and whether that is because the
+// outlet or port also feeds something else, which ends the choice for good.
+type powerVerdict struct {
+	why    string
+	shared bool
+}
+
+// powerVerdicts says, for each feeding component (a power manager the caller
+// may use), why the cycle cannot go through it now: it has an outage alarm, its
+// endpoint is down, the outlet or port was never reported or has ended, or it
+// also feeds other components. It is the one place those are decided, for an
+// issue (one manager) and for the list of a component's cycles (all of them),
+// and it takes a fixed few statements however many managers there are.
+// readable is the caller's component:read, which decides whom the shared-feed
+// sentence names.
+func powerVerdicts(ctx context.Context, q querier, ct *CommandType, componentID string, ms []commandManager, readable scope.Set) ([]powerVerdict, error) {
+	ups, insts := make([]string, len(ms)), make([]string, len(ms))
+	for i, m := range ms {
+		ups[i], insts[i] = m.id, m.instance
+	}
+	out := make([]powerVerdict, len(ms))
+
+	// Outage alarms, once for all of them.
+	down := map[string]bool{}
+	rows, err := q.Query(ctx, `select distinct a.component_id::text from alarm a join severity_level l on l.name = a.severity
+		where a.component_id = any($1::uuid[]) and a.cleared_at is null and l.health_effect = 'outage'`, ups)
+	if err != nil {
+		return nil, fmt.Errorf("storage: which feeding components are down: %w", err)
+	}
 	for rows.Next() {
-		var id, name string
-		if err := rows.Scan(&id, &name); err != nil {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
 			return nil, err
 		}
-		ids, names = append(ids, id), append(names, name)
+		down[id] = true
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if len(ids) == 0 {
-		return nil, nil
+
+	// What each says of its row. A cycle goes to a row the upstream has
+	// reported, even one it now leaves out; the first complete read is no
+	// reason to send one it has not.
+	presence := make([]string, len(ms))
+	prows, err := q.Query(ctx, `select a.n, case
+			when count(ti.instance) = 0 then '`+presenceUnknown+`'
+			when bool_or(ti.instance is not null and ti.ended_at is null and ti.missing_since is null) then '`+presenceLive+`'
+			when bool_or(ti.instance is not null and ti.ended_at is null) then '`+presenceMissing+`'
+			else '`+presenceEnded+`' end
+		from unnest($1::uuid[], $2::text[]) with ordinality as a(up, inst, n)
+		left join endpoint e on e.component = a.up
+		left join table_instance ti on ti.endpoint_id = e.id and ti.instance = a.inst and `+tableEmitsKeySQL("e", "ti", "$3")+`
+		group by a.n`, ups, insts, targetKey(ct))
+	if err != nil {
+		return nil, fmt.Errorf("storage: are the outlets listed: %w", err)
 	}
-	seen, err := inScopeIDs(ctx, q, componentTable, ids, readable)
+	for prows.Next() {
+		var n int
+		var p string
+		if err := prows.Scan(&n, &p); err != nil {
+			prows.Close()
+			return nil, err
+		}
+		presence[n-1] = p
+	}
+	prows.Close()
+	if err := prows.Err(); err != nil {
+		return nil, err
+	}
+
+	var ask []int
+	for i, m := range ms {
+		switch {
+		case down[m.id]:
+			out[i].why = fmt.Sprintf("%s powers this component and has an open outage alarm. It cannot cycle the power now.", capitalFirst(m.label))
+		case m.reach == "down":
+			out[i].why = fmt.Sprintf("%s powers this component and is not answering on %s. It cannot cycle the power now.", capitalFirst(m.label), m.endpoint)
+		case presence[i] == presenceEnded:
+			out[i].why = fmt.Sprintf("%s powers this component through %s %s, which has ended there. It cannot cycle the power.", capitalFirst(m.label), m.noun, m.instance)
+		case presence[i] != presenceLive && presence[i] != presenceMissing:
+			out[i].why = fmt.Sprintf("%s powers this component through %s %s, which it has never reported. It cannot cycle the power.", capitalFirst(m.label), m.noun, m.instance)
+		default:
+			ask = append(ask, i)
+		}
+	}
+	if len(ask) == 0 {
+		return out, nil
+	}
+
+	// What else each outlet or port feeds, once for all of them.
+	aups, ainsts := make([]string, len(ask)), make([]string, len(ask))
+	for j, i := range ask {
+		aups[j], ainsts[j] = ms[i].id, ms[i].instance
+	}
+	srows, err := q.Query(ctx, `select a.n, r.downstream_component_id::text, coalesce(nullif(c.label, ''), c.name)
+		from unnest($1::uuid[], $2::text[]) with ordinality as a(up, inst, n)
+		join power_relationship r on r.upstream_component_id = a.up and r.upstream_instance = a.inst
+			and r.downstream_component_id <> $3::uuid and r.ended_at is null
+		join component c on c.id = r.downstream_component_id
+		group by a.n, r.downstream_component_id, c.label, c.name
+		order by a.n, coalesce(nullif(c.label, ''), c.name)`, aups, ainsts, componentID)
+	if err != nil {
+		return nil, fmt.Errorf("storage: what else the outlets feed: %w", err)
+	}
+	type other struct{ id, name string }
+	others := map[int][]other{}
+	var all []string
+	for srows.Next() {
+		var n int
+		var o other
+		if err := srows.Scan(&n, &o.id, &o.name); err != nil {
+			srows.Close()
+			return nil, err
+		}
+		others[n-1] = append(others[n-1], o)
+		all = append(all, o.id)
+	}
+	srows.Close()
+	if err := srows.Err(); err != nil {
+		return nil, err
+	}
+	if len(all) == 0 {
+		return out, nil
+	}
+	seen, err := inScopeIDs(ctx, q, componentTable, all, readable)
 	if err != nil {
 		return nil, err
 	}
-	var named []string
-	hidden := false
-	for i, id := range ids {
-		if seen[id] {
-			named = append(named, names[i])
-		} else {
-			hidden = true
+	for j, i := range ask {
+		list := others[j]
+		if len(list) == 0 {
+			continue
 		}
+		m := ms[i]
+		var named []string
+		hidden := false
+		for _, o := range list {
+			if seen[o.id] {
+				named = append(named, o.name)
+			} else {
+				hidden = true
+			}
+		}
+		if hidden {
+			named = append(named, "something else you cannot see")
+		}
+		noun := m.noun
+		if noun == "" {
+			noun = "outlet or port"
+		}
+		out[i] = powerVerdict{shared: true, why: fmt.Sprintf("%s %s of %s also powers %s. Cycling it would turn %s off too. To turn them all off, switch the %s from %s's page. If a power relationship is out of date, end it.",
+			capitalFirst(noun), m.instance, m.label, joinWithAnd(named), themOrIt(len(list)), noun, m.label)}
 	}
-	if hidden {
-		named = append(named, "something else you cannot see")
+	return out, nil
+}
+
+// capitalFirst is s with its first letter a capital.
+func capitalFirst(s string) string {
+	if s == "" {
+		return s
 	}
-	noun := m.noun
-	if noun == "" {
-		noun = "outlet or port"
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+// themOrIt is the word for what a cycle would turn off too.
+func themOrIt(n int) string {
+	if n == 1 {
+		return "it"
 	}
-	return &CommandRouteRefusal{Reason: fmt.Sprintf("%s %s of %s also feeds %s, so cycling it would cut them too; command the %s itself on %s (%s) to cut them all, or end the power relationship that is out of date",
-		noun, m.instance, m.name, joinWithAnd(named), noun, m.name, m.sends.CommandType)}, nil
+	return "them"
 }
 
 // joinWithAnd is "a", "a and b", "a, b and c".
@@ -354,13 +510,13 @@ func noPowerRefusal(ctx context.Context, q querier, ct *CommandType, componentID
 		// camera on a PoE port asked for the outlet cycle, or the other way. It
 		// would be queued for no one and time out blaming the component's own
 		// driver. The upstream is not named: the caller may not read it.
-		return &CommandRouteRefusal{Reason: "what feeds this component cannot carry out " + ct.Name + ", so it cannot be power-cycled this way"}
+		return &CommandRouteRefusal{Reason: "What powers this component cannot do " + ct.Name + ", so it cannot be power cycled this way."}
 	}
-	what := "what powers this"
+	what := "what powers this component"
 	if instances == "ports" {
-		what = "which network port powers this"
+		what = "which network port powers this component"
 	}
-	return &CommandRouteRefusal{Reason: "nothing says " + what + ", so it cannot be power-cycled; add its power relationship first"}
+	return &CommandRouteRefusal{Reason: "Nothing says " + what + ". Add its power relationship first."}
 }
 
 // latestReachSQL is an endpoint's newest own up or down reading (component
@@ -413,13 +569,13 @@ const commandTargetSQL = `coalesce(tp.name, tm.name)`
 const commandTargetJoins = `left join property_type tp on tp.id = ct.target_property_type_id
 		left join metric_type tm on tm.id = ct.target_metric_type_id`
 
-// managersFor reads the live management relationships that could carry the
-// command to the component, oldest first, each with the one endpoint that
-// would (the first by name, the pull's pick). It share-locks each
-// relationship, so none ends between this read and the command's insert.
-func managersFor(ctx context.Context, tx pgx.Tx, ct *CommandType, componentID string) ([]commandManager, error) {
-	rows, err := tx.Query(ctx, `
-		select r.type, r.id::text, up.id::text, up.name, r.upstream_instance, coalesce(k.name, ''), coalesce(r.key_id::text, ''),
+// readManagers reads the live relationships that could carry the command to
+// the component, oldest first, each with the one endpoint that would (the
+// first by name, the pull's pick). It is a read: nothing is locked, so a list
+// of a component's cycles can use it too.
+func readManagers(ctx context.Context, q querier, ct *CommandType, componentID string) ([]commandManager, error) {
+	rows, err := q.Query(ctx, `
+		select r.type, r.id::text, up.id::text, up.name, coalesce(nullif(up.label, ''), up.name), r.upstream_instance, coalesce(k.name, ''), coalesce(r.key_id::text, ''),
 			e.name, e.spec, coalesce(`+latestReachSQL("up.id", "e.name")+`, '')
 		from `+routeRelationshipsSQL+` r
 		join component up on up.id = r.upstream_component_id
@@ -437,7 +593,7 @@ func managersFor(ctx context.Context, tx pgx.Tx, ct *CommandType, componentID st
 	for rows.Next() {
 		var m commandManager
 		var spec []byte
-		if err := rows.Scan(&m.relType, &m.relationshipID, &m.id, &m.name, &m.instance, &m.key, &m.keyID, &m.endpoint, &spec, &m.reach); err != nil {
+		if err := rows.Scan(&m.relType, &m.relationshipID, &m.id, &m.name, &m.label, &m.instance, &m.key, &m.keyID, &m.endpoint, &spec, &m.reach); err != nil {
 			return nil, fmt.Errorf("storage: scan what manages %s: %w", componentID, err)
 		}
 		sp, err := driver.Parse(spec)
@@ -458,8 +614,16 @@ func managersFor(ctx context.Context, tx pgx.Tx, ct *CommandType, componentID st
 		return nil, err
 	}
 	rows.Close()
-	// Each relationship is share-locked, so none ends between this read and
-	// the command's insert.
+	return out, nil
+}
+
+// managersFor is readManagers with each relationship share-locked, so none
+// ends between this read and the command's insert.
+func managersFor(ctx context.Context, tx pgx.Tx, ct *CommandType, componentID string) ([]commandManager, error) {
+	out, err := readManagers(ctx, tx, ct, componentID)
+	if err != nil {
+		return nil, err
+	}
 	for _, m := range out {
 		table := "management_relationship"
 		if m.relType == relationship.TypePower {
@@ -473,38 +637,19 @@ func managersFor(ctx context.Context, tx pgx.Tx, ct *CommandType, componentID st
 }
 
 // managerBlocked is why a managing component cannot pass a command on now, as
-// the caller reads it; empty when it can.
+// the caller reads it; empty when it can. A power cycle is judged by
+// powerVerdicts instead.
 func managerBlocked(ctx context.Context, q querier, ct *CommandType, m *commandManager) (string, error) {
-	power := m.relType == relationship.TypePower
 	var out bool
 	if err := q.QueryRow(ctx, `select exists (select 1 from alarm a join severity_level l on l.name = a.severity
 		where a.component_id = $1::uuid and a.cleared_at is null and l.health_effect = 'outage')`, m.id).Scan(&out); err != nil {
 		return "", fmt.Errorf("storage: is %s down: %w", m.name, err)
 	}
-	if power {
-		if out {
-			return fmt.Sprintf("%s feeds this component and has an open outage alarm, so it cannot cycle its power", m.name), nil
-		}
-		if m.reach == "down" {
-			return fmt.Sprintf("%s feeds this component and is not answering on %s, so it cannot cycle its power", m.name, m.endpoint), nil
-		}
-		presence, err := listedInstancePresence(ctx, q, m.id, targetKey(ct), m.instance)
-		if err != nil {
-			return "", err
-		}
-		switch presence {
-		case presenceLive, presenceMissing:
-			return "", nil
-		case presenceEnded:
-			return fmt.Sprintf("%s feeds this component through %s %s, which has ended there, so it cannot cycle its power", m.name, m.noun, m.instance), nil
-		}
-		return fmt.Sprintf("%s feeds this component through %s %s, which it has never reported, so it cannot cycle its power", m.name, m.noun, m.instance), nil
-	}
 	if out {
-		return fmt.Sprintf("%s manages this component and has an open outage alarm, so it cannot pass the command on", m.name), nil
+		return fmt.Sprintf("%s manages this component and has an open outage alarm. It cannot pass the command on.", capitalFirst(m.label)), nil
 	}
 	if m.reach == "down" {
-		return fmt.Sprintf("%s manages this component and is not answering on %s, so it cannot pass the command on", m.name, m.endpoint), nil
+		return fmt.Sprintf("%s manages this component and is not answering on %s. It cannot pass the command on.", capitalFirst(m.label), m.endpoint), nil
 	}
 	presence, err := managedInstancePresence(ctx, q, m.id, m.keyID, m.instance)
 	if err != nil {
@@ -512,31 +657,11 @@ func managerBlocked(ctx context.Context, q querier, ct *CommandType, m *commandM
 	}
 	switch presence {
 	case presenceNeverReported:
-		return fmt.Sprintf("%s manages this component as %s, which it has never reported, so it cannot pass the command on", m.name, m.instance), nil
+		return fmt.Sprintf("%s manages this component as %s, which it has never reported. It cannot pass the command on.", capitalFirst(m.label), m.instance), nil
 	case presenceEnded:
-		return fmt.Sprintf("%s manages this component as %s, which has ended there, so it cannot pass the command on", m.name, m.instance), nil
+		return fmt.Sprintf("%s manages this component as %s, which has ended there. It cannot pass the command on.", capitalFirst(m.label), m.instance), nil
 	}
 	return "", nil
-}
-
-// listedInstancePresence is what the upstream's table of key says of one row:
-// live while its latest complete read saw it, missing once one left it out,
-// ended when it ended, and unknown for a row it never listed. A power cycle
-// goes to a row the upstream has reported, even one it now leaves out; and
-// the first complete read is no reason to send one it has not.
-func listedInstancePresence(ctx context.Context, q querier, upstreamID, key, instance string) (string, error) {
-	var presence string
-	err := q.QueryRow(ctx, `select case
-			when count(*) = 0 then '`+presenceUnknown+`'
-			when bool_or(ti.ended_at is null and ti.missing_since is null) then '`+presenceLive+`'
-			when bool_or(ti.ended_at is null) then '`+presenceMissing+`'
-			else '`+presenceEnded+`' end
-		from endpoint e join table_instance ti on ti.endpoint_id = e.id and ti.instance = $3
-		where e.component = $1::uuid and `+tableEmitsKeySQL("e", "ti", "$2"), upstreamID, key, instance).Scan(&presence)
-	if err != nil {
-		return "", fmt.Errorf("storage: is %s listed: %w", instance, err)
-	}
-	return presence, nil
 }
 
 // What an upstream says about an instance it lists.

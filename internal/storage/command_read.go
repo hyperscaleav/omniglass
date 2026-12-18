@@ -132,6 +132,8 @@ type CommandRecord struct {
 	RelationshipID   string
 	ViaID            string
 	Via              string
+	// ViaLabel is the sending component's label, its name where it has none.
+	ViaLabel string
 	// SeriesID and SeriesInstance are whose series it settles on when that is
 	// not the component's own: the outlet or port a power cycle goes through.
 	SeriesID, SeriesInstance string
@@ -144,7 +146,7 @@ type CommandRecord struct {
 // a reader who may not read that component: its name, the endpoint, outpost
 // and driver that carry the command, and its answer.
 func (r *CommandRecord) HideVia() {
-	r.ViaHidden, r.ViaID, r.Via, r.RelationshipID = true, "", "", ""
+	r.ViaHidden, r.ViaID, r.Via, r.ViaLabel, r.RelationshipID = true, "", "", "", ""
 	r.Endpoint, r.EndpointID, r.Outpost, r.Driver, r.Reply = "", "", "", "", nil
 	if r.ExecError != "" {
 		r.ExecError = "it could not be sent"
@@ -245,7 +247,7 @@ var commandReadCols = `c.id, c.ts, c.component_id::text, comp.name, ct.name, c.i
 	coalesce(ride.id::text, ''), coalesce(ride.name, ''),
 	coalesce(` + collectorNameSQL("ride.outpost_id", "ride.transport") + `, ''),
 	coalesce(drv.name, ''), drv.spec,
-	coalesce(c.relationship_type, ''), coalesce(c.relationship_id::text, ''), coalesce(via.id::text, ''), coalesce(via.name, ''),
+	coalesce(c.relationship_type, ''), coalesce(c.relationship_id::text, ''), coalesce(via.id::text, ''), coalesce(via.name, ''), coalesce(nullif(via.label, ''), via.name, ''),
 	coalesce(route_key.name, ''), coalesce(c.target_instance, '')`
 
 // commandReadFrom joins what the read shape needs.
@@ -294,7 +296,7 @@ func scanCommandRecord(row pgx.Row, specs specCache) (*CommandRecord, error) {
 		&r.IssuerID, &username, &service, &outpostName,
 		&r.SettleWindowSeconds, &propTarget, &metricTarget, &intendedProp, &intendedMetric,
 		&r.EndpointID, &r.Endpoint, &r.Outpost, &r.Driver, &spec,
-		&r.RelationshipType, &r.RelationshipID, &r.ViaID, &r.Via, &routeKey, &targetInstance); err != nil {
+		&r.RelationshipType, &r.RelationshipID, &r.ViaID, &r.Via, &r.ViaLabel, &routeKey, &targetInstance); err != nil {
 		return nil, err
 	}
 	r.Issuer = userIdent(username, service, outpostName)

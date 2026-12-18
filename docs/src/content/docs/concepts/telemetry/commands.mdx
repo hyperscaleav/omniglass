@@ -157,7 +157,9 @@ who may not see that component gets `hidden` and no name. In the console, the op
 **The console offers it.** A component's **Issue a command** picker lists **Power cycle through Power Conditioner, outlet 3**
 for each live power relationship whose PDU or switch can send the cycle, read from `GET /components/{name}/commands:derived`. It
 lists a cycle through a PDU you may read but not command greyed out with the reason, and leaves out one whose PDU you may not read.
-It says nothing of what would refuse the cycle later (a shared outlet, one never reported): that comes back when it is issued.
+It also greys out a cycle that would be refused now (an outlet that feeds other components, one never reported, or a component with more
+than one power relationship), with the same reason issuing it would give, worded with component labels. A refusal can still come
+back at issue time (409) if things changed since the list was read.
 
 **It takes permission on both ends.** You need `command:issue` on the codec and on the component that
 sends. Without the second, the answer is a 403. It names the sending component only if you may read

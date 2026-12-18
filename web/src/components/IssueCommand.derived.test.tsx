@@ -54,6 +54,29 @@ describe("the cycles a component has through what feeds it", () => {
     expect(screen.getByTestId("unreachable").textContent).toBe("reachable");
   });
 
+  it("titles the drawer with the component's label, not its name", async () => {
+    target.label = "Amplifier";
+    try {
+      const server = mount(["command:issue"], [cycle()]);
+      fireEvent.click(await screen.findByRole("button", { name: "Issue a command" }));
+      await server.settle();
+      expect(await screen.findByText("Issue a command to Amplifier")).toBeInTheDocument();
+    } finally {
+      delete target.label;
+    }
+  });
+
+  it("shows a cycle the server refused as disabled with its reason", async () => {
+    const reason = "Outlet 1 of Power Conditioner also powers Codec. Cycling it would turn them off too.";
+    const server = mount(["command:issue"], [cycle({ allowed: false, reason })]);
+    fireEvent.click(await screen.findByRole("button", { name: "Issue a command" }));
+    await server.settle();
+    const pick = (await screen.findByLabelText("Command")) as HTMLSelectElement;
+    const opt = [...pick.options].find((o) => o.textContent?.includes("Power cycle through"))!;
+    expect(opt.disabled).toBe(true);
+    expect(opt.textContent).toContain(reason);
+  });
+
   it("issues the cycle by its type and shows the server's reason when it is refused", async () => {
     let body: unknown;
     const server = mount(["command:issue"], [cycle()], {

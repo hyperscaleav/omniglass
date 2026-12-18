@@ -327,7 +327,7 @@ func TestACycleIsRefusedWhenItCannotGoThrough(t *testing.T) {
 
 	// An upstream that is down cannot send.
 	r.exec(t, `insert into alarm (component_id, severity, message, dedup_key) values ($1, (select name from severity_level where health_effect = 'outage' order by rank limit 1), 'off', 'test')`, r.up)
-	if f := r.refused(t, allRoute()); f.Forbidden || !strings.Contains(f.Reason, "pdu-1") {
+	if f := r.refused(t, allRoute()); f.Forbidden || !strings.Contains(strings.ToLower(f.Reason), "pdu-1") {
 		t.Errorf("a PDU with an outage alarm = %+v, want a refusal naming it", f)
 	}
 	r.exec(t, `update alarm set cleared_at = now() where component_id = $1`, r.up)
@@ -453,11 +453,11 @@ func TestACycleWithNoPowerRelationshipIsRefused(t *testing.T) {
 		r := newPowerRig(t, k)
 		r.exec(t, `update power_relationship set ended_at = now() where id = $1::uuid`, r.rel)
 		f := r.refused(t, allRoute())
-		want := "what powers this"
+		want := "what powers this component"
 		if k.asked == "poe-cycle" {
 			want = "which network port powers this"
 		}
-		if f.Forbidden || !strings.Contains(f.Reason, want) || !strings.Contains(f.Reason, "add its power relationship first") {
+		if f.Forbidden || !strings.Contains(f.Reason, want) || !strings.Contains(f.Reason, "Add its power relationship first") {
 			t.Errorf("%s with no relationship = %+v, want a conflict saying %q", k.asked, f, want)
 		}
 	}

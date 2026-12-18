@@ -17,6 +17,8 @@ export type CommandTarget = {
   // operator reads.
   component: string;
   name: string;
+  // What a person reads it as: its label, else its name (the drawer's title).
+  label?: string;
   componentId?: string;
   // The driver its product names, and the add-endpoint action (a caller who may
   // create one): the empty lane names the fix with them (#2466).
@@ -43,7 +45,7 @@ export default function IssueCommand(props: { target: CommandTarget; reach: Retu
       <Show when={props.reach.canIssue() && (props.reach.bound().length > 0 || props.reach.derived().length > 0)}>
         <Button size="xs" intent="action" icon={Zap} onClick={() => setIssuing(true)}>Issue a command</Button>
       </Show>
-      <Drawer open={issuing()} onClose={() => setIssuing(false)} title={`Issue a command to ${props.target.name}`}>
+      <Drawer open={issuing()} onClose={() => setIssuing(false)} title={`Issue a command to ${props.target.label || props.target.name}`}>
         <IssueCommandForm component={props.target.component} name={props.target.name} componentId={props.target.componentId} types={props.reach.bound()} derived={props.reach.derived()} close={() => setIssuing(false)} />
       </Drawer>
     </>

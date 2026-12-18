@@ -96,6 +96,7 @@ type commandVia struct {
 	RelationshipType string `json:"relationship_type" enum:"management,power" doc:"The relationship type it goes through"`
 	RelationshipID   string `json:"relationship_id,omitempty" doc:"The relationship's uuid"`
 	Component        string `json:"component,omitempty" doc:"The component that sends it, by name; absent once that component is deleted"`
+	Label            string `json:"label,omitempty" doc:"The component that sends it, as a person reads it: its label, or its name where it has none"`
 	ComponentID      string `json:"component_id,omitempty" doc:"The sending component's uuid"`
 	Hidden           bool   `json:"hidden,omitempty" doc:"True when the sending component is outside your component:read: its name, the endpoint, outpost and driver that carry the command, and its answer are left out"`
 }
@@ -112,7 +113,7 @@ func toCommandBody(r *storage.CommandRecord) commandBody {
 		Issuer: r.Issuer, IssuerID: r.IssuerID, CausedEventID: r.CausedEventID, SettledEventID: r.SettledEventID,
 	}
 	if r.RelationshipType != "" {
-		b.Via = &commandVia{RelationshipType: r.RelationshipType, RelationshipID: r.RelationshipID, Component: r.Via, ComponentID: r.ViaID, Hidden: r.ViaHidden}
+		b.Via = &commandVia{RelationshipType: r.RelationshipType, RelationshipID: r.RelationshipID, Component: r.Via, Label: r.ViaLabel, ComponentID: r.ViaID, Hidden: r.ViaHidden}
 	}
 	if r.ObservedAt != nil && len(r.ObservedValue) > 0 {
 		b.Observed = &commandObservation{Value: r.ObservedValue, At: *r.ObservedAt}
