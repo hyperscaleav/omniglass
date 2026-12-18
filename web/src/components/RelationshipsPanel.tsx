@@ -131,9 +131,9 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   const placeOf = (s: System) => (s.location_id ? locationById().get(s.location_id) : undefined);
   // Where a thing is, nearest first: the system a component is in, then the
   // location of that system (or the component's own), then each location above
-  // it. A place that only repeats the thing's own label is left out. The Place
+  // it. A step that only repeats the thing's own label is left out. The Where
   // column says as much of it as it takes to tell two alike apart.
-  const placeChain = (row: PanelRow): string[] => {
+  const whereChain = (row: PanelRow): string[] => {
     const own = otherLabel(row);
     const out: string[] = [];
     let at: Location | undefined;
@@ -148,7 +148,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
     for (let n = 0; at && n < 6; n++, at = at.parent_id ? locationById().get(at.parent_id) : undefined) out.push(entityLabel(at));
     return out.filter((t, i) => t !== own && t !== out[i - 1]);
   };
-  const addressOf = (row: PanelRow) => placeChain(row).join(" ") || undefined;
+  const addressOf = (row: PanelRow) => whereChain(row).join(" ") || undefined;
 
   // The search and how many rows of each tab show.
   const [filter, setFilter] = createSignal("");
@@ -157,7 +157,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   const [tab, setTab] = createSignal("");
   const filterShown = () => rows().length + unmatched().length > FILTER_FROM;
   const text = () => filter().trim().toLowerCase();
-  // The rows again, in the order of the places the lists above gave.
+  // The rows again, in the order of the locations the lists above gave.
   const ordered = createMemo(() => panelRows(relsQ.data?.relationships, props.kind, props.id, (r) => addressOf(r)));
   // One row of a table is one thing, holding every relationship with it; the
   // search keeps a thing when any of them matches.
@@ -165,12 +165,12 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   // What tells two rows that read the same apart, for each thing; never an ID.
   const details = createMemo(() => endDetails(allEnds(), (r) => addressOf(r)));
   const endByKey = createMemo(() => new Map(allEnds().map((e) => [e.key, e])));
-  const places = createMemo(() =>
-    placeWords(allEnds().map((e) => ({ key: e.key, label: otherLabel(e.rows[0]!), name: e.other.name, chain: placeChain(e.rows[0]!) }))),
+  const wheres = createMemo(() =>
+    placeWords(allEnds().map((e) => ({ key: e.key, label: otherLabel(e.rows[0]!), name: e.other.name, chain: whereChain(e.rows[0]!) }))),
   );
-  type Thing = { end: PanelEnd; label: string; place: string; port: string };
+  type Thing = { end: PanelEnd; label: string; where: string; port: string };
   const things = createMemo<Thing[]>(() =>
-    allEnds().map((end) => ({ end, label: otherLabel(end.rows[0]!), place: places().get(end.key) ?? "", port: endPorts(end).join(", ") })),
+    allEnds().map((end) => ({ end, label: otherLabel(end.rows[0]!), where: wheres().get(end.key) ?? "", port: endPorts(end).join(", ") })),
   );
   const kept = (kind: "system" | "component") =>
     things().filter((t) => t.end.other.kind === kind && t.end.rows.some((r) => matches(r, filter(), addressOf(r))));
@@ -364,7 +364,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   const endName = (end: PanelEnd) => `${endSentence(end)}: what it reports`;
   // The name of a row: a button that opens its panel, with the one mark a row
   // wears when something is not fine. A fresh row wears nothing, so a quiet
-  // state takes no space. The mark's place is here, beside the name, so later
+  // state takes no space. The mark goes here, beside the name, so later
   // marks (an outlet that is off) drop in next to it.
   const nameCell = (t: Thing): JSX.Element => (
     <span class="flex min-w-0 items-baseline gap-2">
@@ -397,9 +397,9 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
       </For>
     </span>
   );
-  const columnsFor = (kind: "system" | "component"): FlatColumn<Thing>[] => [
+  const tableColumns = (kind: "system" | "component"): FlatColumn<Thing>[] => [
     { key: "name", label: "Name", sortVal: (t) => t.label.toLowerCase(), cell: nameCell },
-    { key: "place", label: "Place", sortVal: (t) => t.place.toLowerCase(), cell: (t) => <span class="text-muted">{t.place}</span> },
+    { key: "where", label: "Where", sortVal: (t) => t.where.toLowerCase(), cell: (t) => <span class="text-muted">{t.where}</span> },
     ...(things().some((t) => t.end.other.kind === kind && t.port)
       ? [{ key: "port", label: "Port", sortVal: (t: Thing) => t.port, width: "110px", cell: (t: Thing) => <span class="font-data text-xs">{t.port}</span> }]
       : []),
@@ -429,7 +429,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
     </Show>
   );
   const thingsTable = (kind: "system" | "component", label: string): JSX.Element => {
-    const cols = createMemo(() => columnsFor(kind));
+    const cols = createMemo(() => tableColumns(kind));
     const list = createMemo(() => sorted(kept(kind), cols()));
     return (
       <Show when={list().length > 0} fallback={<p class="mt-2 text-xs text-muted">No relationship matches.</p>}>
@@ -599,7 +599,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                   type="search"
                   class="w-full bg-transparent px-0.5 py-1 text-sm outline-none placeholder:text-faint"
                   aria-label="Search relationships"
-                  placeholder="name, place or ID"
+                  placeholder="name, location or ID"
                   value={filter()}
                   onInput={(e) => typing(e.currentTarget.value)}
                 />

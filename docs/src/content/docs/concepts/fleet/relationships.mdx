@@ -229,31 +229,40 @@ never named: it is counted in `hidden` instead. A component's list counts each e
 `hidden_downstreams` for the ones it is the upstream of, such as the components it observes, and
 `hidden_upstreams` for the ones it is the downstream of, such as a service that observes it.
 
-## The Relationships panel
+## The Relationships card
 
 A component's or a system's page lists its live observation and management relationships in one
-**Relationships** panel. Each is a line that reads from that page's side, in the type's own words, and
-names the other end:
+**Relationships** card. A page with none shows no card.
 
-- On a codec: **Observed by UCC Platform** and **Managed by UCC Platform**.
-- On the platform: **Observes Codec** and **Manages Codec**.
-- On a system: **Observed by Meeting Platform**.
+The card has a table for each kind of thing, in tabs: **Systems (n)**, **Components (n)** and
+**Unmatched (n)**. A tab shows only when it has rows, so most pages have no **Unmatched** tab. A page
+with one kind shows its table with no tab bar. The number on a tab is how many things it holds, and a
+thing that is both observed and managed counts once.
 
-A page shows **one row for each thing**. The other end reads by its label (its name when it has none).
-On a service's page a system also reads with its location and a component with the system it is in, so
-five components called Conferencing Bar can be told apart. When a service both observes and manages one
-component, that is one row, and the line joins the words: **Observes and manages Codec**, or **Observed
-and managed by UCC Platform** on the codec. A component driven through a control processor's port reads
-**on port 3**. A relationship whose other end you cannot read is counted ("and 2 more you cannot see"),
-never named. A page with none shows no panel.
+Each row is **one thing**:
 
-A row says nothing about time while all is well. It says more only when something is off, and it shows
-the worst state among its relationships:
+- **Name**: the thing's label (its name when it has none).
+- **Where**: where it is. A component shows the system it is in, and a system shows its location. When two
+  things share a name, the **Where** column says one more step up, only as far as it takes to tell them apart, such
+  as **Huddle 1, Regional 01**. Only if the whole chain is the same too does the row show the name.
+- **Port**: the port a control processor drives it on. The column is there only when a row in the tab has
+  one, and it sorts.
+- On the right, **one badge for each way the thing is joined**, in the type's own words from this page's
+  side. On a codec: **observed by** and **managed by**. On the platform: **observes** and **manages**.
+  A row never starts with a verb. A codec that is both observed and managed is one row with two badges.
+
+A relationship whose other end you cannot read is counted ("and 2 more you cannot see"), never named.
+Once there are more than a dozen rows, a search box appears. It looks in each name, label, location and ID,
+and in the unmatched IDs, and the count on each tab is what the search keeps. A table starts with 25
+rows, and **Show more** adds more.
+
+A row says nothing about time while all is well. It shows a mark beside its name only when something is
+off, and it shows the worst state among its relationships:
 
 - **missing 5m** (in the warning tone): the service stopped listing it five minutes ago.
 - **not reported yet**: the service has never reported it.
 - A clock and an age, such as **2m** (in the warning tone): the service itself has gone quiet, so nobody
-  can tell. The service's own page says this once, at the top of the panel, and not on every row.
+  can tell. The service's own page says this once, above the tables, and not on every row.
 
 ### The side panel
 
@@ -271,35 +280,34 @@ The panel has, in this order:
    with its rows folded (open it to see each). A key reported through two endpoints shows as two lines
    that say which endpoint.
 3. **Events and logs**, over the time range the page shows.
-4. **IDs and relationships**: each ID the service uses for the thing, with its own **End**, and **Manage**
-   when the thing can be managed. Ending a relationship and making a management one happen here, not on
-   the row. A thing known by two kinds of ID shows both.
+4. **IDs and relationships**: each ID the service uses for the thing, and the relationships that join
+   them. A thing known by two kinds of ID shows both.
+
+At the foot of the panel are **End** (one for each relationship you may end) and **Manage** (when the
+thing can be managed). Ending a relationship and making a management one happen here, not on the row.
+A reader who may do neither sees no foot.
 
 A part with nothing in it takes no space. When the service has reported nothing yet, the panel says so in
 one line. A reader who may not view what the service reports sees that said in plain words. A read that fails for any other reason shows an error with **Retry**, never "Nothing reported yet". An unmatched
 row opens the same panel with its ID, how many times it was heard, when it was first and last heard and
 the names of the values it sent, and **Relate** in place of the others.
 
-A service's page lists what it observes and manages under two headings, **Systems** and **Components**, each
-with how many there are. A component it both observes and manages counts once. A heading with nothing under
-it does not show. What the page itself relies on, such as **Observed by UCC Platform**, comes first with no
-heading, since that is always a component. Under them comes **Unmatched**: everything it reports on that is
-not linked yet, with the ID the service uses, how many times it was heard, when it was last heard and which
-values it sent. The ID shows here because it is all Omniglass knows about the thing. A service can report on
-hundreds of things, so Systems and Components each start with 10 lines and Unmatched with 25, and each has
-its own **Show more** button. Once there are more than a dozen rows, one filter for all of them appears. It
-looks in each ID, name and label, and in the location or system beside the name.
+The **Unmatched** tab lists everything the service reports on that is not linked yet, with the ID the
+service uses, the kind of ID, how many times it was heard, when it was last heard and which values it
+sent. The ID shows here because it is all Omniglass knows about the thing. Kept for seven days after last
+heard. A service can report on hundreds of things, so each table starts with 25 rows and has its own
+**Show more** button.
 
 You can make and end relationships from a service's page, with the same two update permissions the API
 asks for (update on this page and on the other end):
 
 - **Relate** on an unmatched row, in the row or in its panel, opens a picker. Choose the system or component it is
-  and confirm. The row moves up to an **Observes** line.
+  and confirm. The row moves up to its Systems or Components table, with an **observes** badge.
 - **Manage** in a row's panel makes a management relationship too, so
   commands for that component can go through the service. A system takes no command, so its line has no
   such button.
 - **End** in a row's panel ends that one fact after a confirm. Values already landed stay. An ended observation
-  puts it back under Unmatched.
+  puts it back in the Unmatched tab.
 
 When the server says no, the panel says why in plain words: **Not allowed** (a permission you lack on one
 end), **Not found** (it is gone, or outside what you can see) or **Not a valid relationship** (the rules
@@ -387,9 +395,9 @@ about. The service's own page shows it too, so you can read it from either end.
   sees the name and label and no id, so there is no link.
 - **What a service reported on others.** The service's page lists the newest value of each thing it
   reported, and its events and log lines, each named and linked to the component or system it
-  landed on, by its label with its address beside it, as the Relationships panel names an end (the
+  landed on, by its label with its address beside it, as the Relationships card names an end (the
   API sends `owner` and `owner_label`). The Telemetry tab holds the values, systems and components
-  apart as the Relationships panel keeps them, the rows of one thing together under it, in the table
+  apart as the Relationships card keeps them, the rows of one thing together under it, in the table
   the Telemetry tab uses (a value read per row is one folded line), each with **Last observed**
   (`observed_at`, the same field the owner's own read carries; a property is stored only when it
   changes, so `ts` is when it last changed). The Timeline holds the events and lines, over the

@@ -210,7 +210,7 @@ Cause before arithmetic:
 - **Relationships** follow the components when the system has any: one line for each service that
   observes it, such as **Observed by Meeting Platform**, and a count of any you cannot see. The service reads by its label, or its name when it has none, and
   links to its page. The section is absent when there are none. See
-  [relationships](/concepts/fleet/relationships/#the-relationships-panel).
+  [relationships](/concepts/fleet/relationships/#the-relationships-card).
 - **Event rules** and **Calc rules** follow the components: the rules evaluated on the system, each
   reaching it through its standard or bound to the system itself, read and overridden field by field
   on this system alone with update on it, the same editor a
@@ -507,34 +507,37 @@ reporting every system it runs or a controller in front of many components. An
 [observation relationship](/concepts/fleet/relationships/) says which system or component the service is
 reporting on, and the values land there, not on the service
 ([shared-API collection](/concepts/collection/#shared-api-collection-one-component-many-owners)). A
-component nothing observes or manages shows no panel.
+component nothing observes or manages shows no card.
 
-Each line is a sentence from this page's side: **Observed by UCC Platform** on a codec, **Observes
-Codec** on the platform. Point at the name to see when the service last reported it and the ID the
-service uses for it, for when you have to find it in the service's own console. A line shows a time only
-when something is off: **missing 5m** when the service stopped listing it, or a clock and an age when the
-service itself has gone quiet. On a service, **Systems** and **Components** are listed apart, each with how
-many there are.
-A relationship whose other end you cannot read is counted (**and 2 more you cannot see**), never named.
-**Unmatched**, on a service, lists what it reports on that is not linked to a system or component yet:
-the ID the service uses, how many times it was heard, when it was last heard and which values it sent.
+The card is a table for each kind, in tabs: **Systems**, **Components** and, when there is anything to
+show, **Unmatched**, each with how many there are. A tab with no rows does not show, and a page with one
+kind shows its table with no tab bar. Each row is one thing, with where it is beside its name, and a badge
+on the right for each way it is joined, in this page's words: **observed by** on a codec, **observes** on
+the platform. Click a row to see when the service last reported it and the ID the service uses for it, for
+when you have to find it in the service's own console. A row shows a time only when something is off:
+**missing 5m** when the service stopped listing it, or a clock and an age when the service itself has
+gone quiet. A relationship whose other end you cannot read is counted (**and 2 more you cannot see**),
+never named.
+
+The **Unmatched** tab, on a service, lists what it reports on that is not linked to a system or component
+yet: the ID the service uses, how many times it was heard, when it was last heard and which values it sent.
 Those values land nowhere until you relate it (the raw log line of a webhook post is still kept on the
 service). A row leaves the list seven days after it was last heard. A service that reports on hundreds of
-things shows the first few of each list and a **Show more** button, and a filter appears to find one by
-its name or ID.
+things shows the first 25 of each table and a **Show more** button, and a search box finds one by its name,
+location or ID.
 
 **Relate** on an unmatched row opens a picker in place. Choose the system or component it is
-and confirm. The row moves up to the observed lines, and the next value lands
-there, with the service named as its source. **Manage** on an observed component's line makes a
+and confirm. The row moves up to its Systems or Components table, and the next value lands
+there, with the service named as its source. **Manage**, at the foot of a row's side panel, makes a
 management relationship too, so commands for that component go through the service. A
 relationship writes onto both of its ends, so it needs update on both: the buttons show only when you may
 update the service, and the picker offers only what you may update. When the server says no, the panel
 says why in plain words: **Not allowed** (a permission you lack on one end, named), **Not found** (it is
 gone, or outside what you can see) or **Not a valid relationship** (the rules refuse it).
 
-The X on a line ends that relationship after a confirm. Values already landed stay, and an ended
-observation puts it back under Unmatched when it is next heard. A management relationship on a
-port is made with the CLI or the API, not from this panel. The CLI does the same with
+**End**, at the foot of a row's side panel, ends that relationship after a confirm. Values already landed stay, and an ended
+observation puts it back in the Unmatched tab when it is next heard. A management relationship on a
+port is made with the CLI or the API, not from this card. The CLI does the same with
 `omniglass component relationship list`, `omniglass relationship create` and `delete`, and
 `omniglass component unmatched list`.
 
