@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/jackc/pgx/v5"
 )
 
 // What the matching pass does under load (#3760): a value many things share,
@@ -146,7 +147,11 @@ func TestEveryRecordIsMatchedPastTheUnmatchedBound(t *testing.T) {
 }
 
 // Landings and the pass run side by side and never deadlock: each takes the
-// rows both write in one order.
+// rows both write in one order. This is a load test, not a proof: it never
+// failed on the code before the pass took its locks in order, since the two
+// rarely meet in the wrong order by chance. A lock order one of them breaks
+// is proved by TestALandingLocksItsRecordsInOneOrder, which forces the
+// meeting; this one shows the two run together at volume without a failure.
 func TestTheMatchAndLandingsNeverDeadlock(t *testing.T) {
 	t.Parallel()
 	r := newMatchRig(t)
@@ -197,5 +202,119 @@ func TestTheMatchAndLandingsNeverDeadlock(t *testing.T) {
 	}
 	if n := r.count(`select count(*) from observation_relationship where ended_at is null`); n != 4000 {
 		t.Errorf("linked %d of 4000", n)
+	}
+}
+
+// A mark that names every service (a location moved), or every record of one
+// service (it moved), is split into one mark a record before a round reads
+// it, so a round too big to finish in time is split in two until it does:
+// every record is matched, and nothing is set aside for good. Not parallel:
+// it makes rounds fail, and another test that does so would undo it.
+func TestABroadMarkIsSplitSoATooBigRoundCanBe(t *testing.T) {
+	const records, most = 600, 100
+	for _, mark := range []string{"every service", "one service"} {
+		r := newMatchRig(t)
+		r.location("north", "")
+		r.at("cloud", "platform", "north")
+		r.fleet("n-", records, "north", "SN-%")
+		r.must(r.hearsMany("cloud", numbered("a", 1, records), func(v string) string { return "SN-" + v[1:] }))
+		_, err := r.conn.Exec(r.ctx, `delete from match_due`)
+		r.must(err)
+		if mark == "every service" {
+			_, err = r.conn.Exec(r.ctx, `insert into match_due default values`)
+		} else {
+			_, err = r.conn.Exec(r.ctx, `insert into match_due (service_id) values ($1)`, r.ids["cloud"])
+		}
+		r.must(err)
+		cloud := r.ids["cloud"]
+		// A round that reads more than most of cloud's records takes too long.
+		restore := storage.FailMatchRoundsOf(func(services []string) error {
+			n := 0
+			for _, s := range services {
+				if s == cloud {
+					n++
+				}
+			}
+			if n > most {
+				return errors.New("canceling statement due to statement timeout")
+			}
+			return nil
+		})
+		res := r.match()
+		restore()
+		if res.SetAside != 0 {
+			t.Errorf("%s: %d marks set aside", mark, res.SetAside)
+		}
+		if n := r.count(`select count(*) from observation_relationship where ended_at is null`); n != records {
+			t.Errorf("%s: linked %d of %d", mark, n, records)
+		}
+	}
+}
+
+// A landing takes the locks on the records it writes in one sorted pass, as
+// the matching pass does, so neither waits on the other while holding a row
+// the other wants. Here another transaction holds d1 and then takes d2, as
+// the pass takes them in order; the landing marks d2 heard and gives d1 a
+// field it never said before. The landing is run again when it loses a
+// deadlock, so the test counts the deadlocks.
+func TestALandingLocksItsRecordsInOneOrder(t *testing.T) {
+	t.Parallel()
+	r := newMatchRig(t)
+	r.at("cloud", "platform", "")
+	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
+	r.hears("cloud", "ucc-device-id", "d2", "serial-number=SN2")
+	_, err := r.conn.Exec(r.ctx, `update service_record set heard_at = now() - interval '2 days' where value = 'd2'`)
+	r.must(err)
+	holder, err := pgx.Connect(r.ctx, r.dsn)
+	r.must(err)
+	defer func() { _ = holder.Close(r.ctx) }()
+	tx, err := holder.Begin(r.ctx)
+	r.must(err)
+	defer func() { _ = tx.Rollback(r.ctx) }()
+	take := func(value string) error {
+		_, err := tx.Exec(r.ctx, `select 1 from service_record where service_id = $1 and value = $2 for update`, r.ids["cloud"], value)
+		return err
+	}
+	// A landing that loses a deadlock is run again and lands, so what is
+	// counted is the deadlock itself.
+	deadlocks := func() int {
+		return r.count(`select deadlocks::int from pg_stat_database where datname = current_database()`)
+	}
+	before := deadlocks()
+	r.must(take("d1"))
+	landed := make(chan error, 1)
+	go func() {
+		now := time.Now()
+		b := storage.IngestBatch{BatchID: r.next(), Writer: storage.PushWriter()}
+		for _, v := range []string{"d1", "d2"} {
+			f := map[string]string{"serial-number": "SN" + v[1:]}
+			if v == "d1" {
+				f["mac-address"] = "M1"
+			}
+			b.Records = append(b.Records, storage.ServiceRecordWrite{ServiceID: r.ids["cloud"], Key: "ucc-device-id", Value: v, Fields: f})
+			b.Unmatched = append(b.Unmatched, storage.UnmatchedRecordWrite{ObservedByID: r.ids["cloud"], Key: "ucc-device-id", Value: v, Count: 1, FirstAt: now, LastAt: now})
+		}
+		_, err := r.gw.LandBatch(r.ctx, b)
+		landed <- err
+	}()
+	// Wait until the landing waits on d1.
+	for deadline := time.Now().Add(20 * time.Second); ; {
+		if r.count(`select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`) > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the landing never waited on d1")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := take("d2"); err != nil {
+		t.Fatalf("taking d2 after d1 while a landing waits: %v", err)
+	}
+	r.must(tx.Commit(r.ctx))
+	if err := <-landed; err != nil {
+		t.Fatalf("the landing: %v", err)
+	}
+	if n := deadlocks() - before; n != 0 {
+		t.Errorf("%d deadlocks between the landing and a transaction that takes d1 then d2", n)
 	}
 }

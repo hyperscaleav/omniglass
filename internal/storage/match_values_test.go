@@ -1,6 +1,7 @@
 package storage_test
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -161,5 +162,64 @@ func TestAgedRecordsGoInBatches(t *testing.T) {
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
 	if n := r.count(`select count(*) from service_record where value like 'old-%'`); n != 0 {
 		t.Errorf("after two passes %d aged records are left, want none", n)
+	}
+}
+
+// Two records that match one component are shared, and neither links. When
+// one of them ages out, the other is looked at again and links: whether the
+// one that went was on the unmatched list or past it.
+func TestARecordLeftSharedLinksOnceTheOtherAgesOut(t *testing.T) {
+	t.Parallel()
+	for _, onList := range []bool{true, false} {
+		r := &matchRig{heardRig: newHeardRig(t)}
+		r.product("platform", managingSpec)
+		r.at("cloud", "platform", "")
+		r.at("codec", "", "")
+		r.says("codec", "serial-number", "SN1")
+		r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
+		r.hears("cloud", "ucc-device-id", "d2", "serial-number=SN1")
+		r.match()
+		r.wantFound("both on one component", "cloud", "d1", storage.MatchShared, 1)
+		// d2 is not heard again for longer than the list keeps a record.
+		_, err := r.conn.Exec(r.ctx, `update service_record set heard_at = now() - $1::interval - interval '1 hour' where value = 'd2'`, storage.UnmatchedMaxAge.String())
+		r.must(err)
+		if onList {
+			_, err = r.conn.Exec(r.ctx, `update unmatched_record set last_heard_at = now() - $1::interval - interval '1 hour' where value = 'd2'`, storage.UnmatchedMaxAge.String())
+		} else {
+			_, err = r.conn.Exec(r.ctx, `delete from unmatched_record where value = 'd2'`)
+		}
+		r.must(err)
+		// d1 is heard again, saying what it said, and its batch lets d2 go.
+		r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
+		if n := r.count(`select count(*) from service_record where value = 'd2'`); n != 0 {
+			t.Fatalf("on the list %v: d2 was kept", onList)
+		}
+		r.match()
+		r.wantLink(fmt.Sprintf("on the list %v: once d2 is gone", onList), "cloud", "d1", "codec by match")
+	}
+}
+
+// A record a person links by hand lets go of the values kept for a person to
+// read, as one the match links does: the component holds them now, and a
+// linked record is never aged out, so they would stay and read as latest if
+// the link ended.
+func TestALinkByHandLetsGoOfTheValuesKeptToRead(t *testing.T) {
+	t.Parallel()
+	r := &matchRig{heardRig: newHeardRig(t)}
+	r.product("platform", managingSpec)
+	r.at("cloud", "platform", "")
+	r.at("codec", "", "")
+	r.landValues("12.5", "1.0")
+	if n := r.keptValues(); n != 2 {
+		t.Fatalf("%d values kept before the link, want 2", n)
+	}
+	_, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "observation", Upstream: "cloud", DownstreamKind: "component",
+		Downstream: "codec", Key: "ucc-device-id", Value: "d1"}, allRelScopes())
+	r.must(err)
+	if n := r.keptValues(); n != 0 {
+		t.Errorf("%d values kept once linked by hand, want 0", n)
+	}
+	if n := r.count(`select count(*) from service_record_field where compared`); n == 0 {
+		t.Error("the compared fields went too")
 	}
 }

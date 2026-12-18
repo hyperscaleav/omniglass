@@ -3,6 +3,8 @@ package api_test
 import (
 	"encoding/json"
 	"net/http"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,15 +30,7 @@ func TestARecordsMatchOverTheAPI(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	line := `record["serial-number"] == component["serial-number"]`
-	f.c.do(f.owner, http.MethodPost, "/drivers", map[string]any{"name": "platform", "label": "Platform", "spec": map[string]any{
-		"version": 1, "transport": "https", "inputs": []map[string]any{{"name": "host", "kind": "string", "required": true}},
-		"polls": []map[string]any{{"name": "devices", "schedule": map[string]any{"every": "30s"}, "records": "devices", "request": map[string]any{"path": "/devices"},
-			"record_key": map[string]any{"key": "ucc-device-id", "extract": map[string]any{"jsonpath": "id"}},
-			"emits":      []map[string]any{{"name": "serial-number", "extract": map[string]any{"jsonpath": "sn"}}}}},
-		"provides": []map[string]any{{"type": "observation", "instances": "records", "for": "component",
-			"record_key": map[string]any{"key": "ucc-device-id"}, "match": []string{line}}}}}, http.StatusCreated)
-	f.c.do(f.owner, http.MethodPost, "/products", map[string]any{"name": "platform", "label": "Platform", "kind": "service", "component_type": "generic-device", "driver_id": "platform"}, http.StatusCreated)
+	line := matchingPlatform(f)
 	f.component("cloud", "platform")
 	f.ids["cloud"] = entityID(t, f.c, f.owner, "/components", "cloud")
 	f.component("panel-2", f.display)
@@ -116,4 +110,87 @@ func TestARecordsMatchOverTheAPI(t *testing.T) {
 		t.Errorf("the refusal does not say what is missing: %s", got)
 	}
 	f.c.do(f.owner, http.MethodPost, "/components/cloud:move", map[string]any{"location": ""}, http.StatusOK)
+
+	// A second record on panel-1, which d1 is linked to, is shared: the
+	// outcome the API sends is one its schema says it can send.
+	_, err = f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: "m2", Writer: storage.PushWriter(),
+		Records:   []storage.ServiceRecordWrite{{ServiceID: f.ids["cloud"], Key: "ucc-device-id", Value: "d2", Fields: map[string]string{"serial-number": "SN1"}}},
+		Unmatched: []storage.UnmatchedRecordWrite{{ObservedByID: f.ids["cloud"], Key: "ucc-device-id", Value: "d2", Count: 1, FirstAt: now, LastAt: now}}})
+	must(err)
+	_, err = f.gw.MatchRecords(f.ctx)
+	must(err)
+	mustJSON(t, f.c.do(f.owner, http.MethodGet, "/components/cloud/unmatched", nil, http.StatusOK), &r)
+	if len(r.Records) != 1 || r.Records[0].Match == nil || r.Records[0].Match.Outcome != "shared" ||
+		r.Records[0].Match.Reason != "Something else this service reports has serial number SN1 too, so neither links by itself" {
+		t.Fatalf("the second record reads %+v", r.Records)
+	}
+	if outcomes := specOutcomes(t); !slices.Contains(outcomes, "shared") {
+		t.Errorf("the API sends shared, and its schema says an outcome is one of %v", outcomes)
+	}
+}
+
+// specOutcomes is what the generated API schema says a match's outcome can be.
+func specOutcomes(t *testing.T) []string {
+	t.Helper()
+	raw, err := os.ReadFile("../../api/openapi.json")
+	if err != nil {
+		t.Fatalf("read openapi.json (run make gen): %v", err)
+	}
+	var doc struct {
+		Components struct {
+			Schemas map[string]struct {
+				Properties map[string]struct {
+					Enum []string `json:"enum"`
+				} `json:"properties"`
+			} `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("parse openapi.json: %v", err)
+	}
+	return doc.Components.Schemas["RecordMatchBody"].Properties["outcome"].Enum
+}
+
+// matchingPlatform makes the platform product, a service whose driver links
+// a device record to the component with its serial number, and returns that
+// match line.
+func matchingPlatform(f *relationshipE2E) string {
+	line := `record["serial-number"] == component["serial-number"]`
+	f.c.do(f.owner, http.MethodPost, "/drivers", map[string]any{"name": "platform", "label": "Platform", "spec": map[string]any{
+		"version": 1, "transport": "https", "inputs": []map[string]any{{"name": "host", "kind": "string", "required": true}},
+		"polls": []map[string]any{{"name": "devices", "schedule": map[string]any{"every": "30s"}, "records": "devices", "request": map[string]any{"path": "/devices"},
+			"record_key": map[string]any{"key": "ucc-device-id", "extract": map[string]any{"jsonpath": "id"}},
+			"emits":      []map[string]any{{"name": "serial-number", "extract": map[string]any{"jsonpath": "sn"}}}}},
+		"provides": []map[string]any{{"type": "observation", "instances": "records", "for": "component",
+			"record_key": map[string]any{"key": "ucc-device-id"}, "match": []string{line}}}}}, http.StatusCreated)
+	f.c.do(f.owner, http.MethodPost, "/products", map[string]any{"name": "platform", "label": "Platform", "kind": "service", "component_type": "generic-device", "driver_id": "platform"}, http.StatusCreated)
+	return line
+}
+
+// Moving a component under a service that matches lets the service place
+// data on it, so it takes component:update on what moves, not only
+// component:move. A move out from under it takes nothing more.
+func TestMovingAComponentUnderAMatchingServiceTakesUpdate(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newRelationshipE2E(t)
+	matchingPlatform(f)
+	f.c.do(f.owner, http.MethodPost, "/locations", map[string]any{"name": "north", "location_type": "campus"}, http.StatusCreated)
+	f.c.do(f.owner, http.MethodPost, "/locations", map[string]any{"name": "south", "location_type": "campus"}, http.StatusCreated)
+	f.component("cloud", "platform")
+	f.c.do(f.owner, http.MethodPost, "/components/cloud:move", map[string]any{"location": "north"}, http.StatusOK)
+	f.c.do(f.owner, http.MethodPost, "/components/panel-1:move", map[string]any{"location": "south"}, http.StatusOK)
+	mover := f.user("mover", grant{role: "component-mover", scopeKind: "all"}, grant{role: "viewer", scopeKind: "all"})
+	if got := string(f.c.do(mover, http.MethodPost, "/components/panel-1:move", map[string]any{"location": "north"}, http.StatusForbidden)); !strings.Contains(got, "component:update") {
+		t.Errorf("the refusal does not say what is missing: %s", got)
+	}
+	// Somewhere no service matches, the same mover may move it.
+	f.c.do(f.owner, http.MethodPost, "/locations", map[string]any{"name": "east", "location_type": "campus"}, http.StatusCreated)
+	f.c.do(mover, http.MethodPost, "/components/panel-1:move", map[string]any{"location": "east"}, http.StatusOK)
+	// The owner may move it under the service.
+	f.c.do(f.owner, http.MethodPost, "/components/panel-1:move", map[string]any{"location": "north"}, http.StatusOK)
+	// And the mover may move it out again.
+	f.c.do(mover, http.MethodPost, "/components/panel-1:move", map[string]any{"location": "east"}, http.StatusOK)
 }
