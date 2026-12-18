@@ -530,7 +530,8 @@ ids. A reader who may not read a service (`component:read`) sees its name and no
 - **Both sides must write a value the same way.** The match does not turn `01-23-45` into `01:23:45`. The MAC
   address property only takes lowercase pairs with colons.
 - **An old record goes only when its service reports something not linked.** A service that stops sending,
-  or that sends only records that are linked, keeps the records it no longer reports.
+  or that sends only records that are linked, keeps the records it no longer reports
+  ([#3773](https://github.com/hyperscaleav/omniglass/issues/3773)).
 - **Unmatched shows a service's 1,024 most recently heard records.** Every record is still matched, but
   only those keep their latest values to read.
 - **The console does not show an unmatched record's values yet.** The API returns them
