@@ -403,6 +403,16 @@
        "name": "age",
        "type": "float64",
        "doc": "How long the series has run, in seconds: since the process last started for a process's own key (process-uptime), else since the series' oldest sample still kept; gate a trend on it so a fill from empty or a refill after a restart is not growth"
+      },
+      {
+       "name": "upstream.connection",
+       "type": "record",
+       "doc": "The newest values of the component this one is connected through, read by key: upstream.connection[\"link-state\"]. The value is read at the instance the relationship names (the outlet, the port) and typed by its key. The rule is not evaluated while that key has no value there. It never fires on a component with no such relationship, or with more than one"
+      },
+      {
+       "name": "upstream.power",
+       "type": "record",
+       "doc": "The newest values of the component this one is powered by, read by key: upstream.power[\"outlet-current\"]. The value is read at the instance the relationship names (the outlet, the port) and typed by its key. The rule is not evaluated while that key has no value there. It never fires on a component with no such relationship, or with more than one"
       }
      ]
     },
@@ -464,6 +474,16 @@
        "name": "var",
        "type": "map[string]float64",
        "doc": "The owner's number variables (int and float), resolved down its cascade (platform, location, system, component), read by name: var[\"max-temperature\"]. A variable that resolves to nothing for the owner holds the rule there"
+      },
+      {
+       "name": "upstream.connection",
+       "type": "record",
+       "doc": "The newest values of the component this one is connected through, read by key: upstream.connection[\"link-state\"]. The value is read at the instance the relationship names (the outlet, the port) and typed by its key. The rule is not evaluated while that key has no value there. It never fires on a component with no such relationship, or with more than one"
+      },
+      {
+       "name": "upstream.power",
+       "type": "record",
+       "doc": "The newest values of the component this one is powered by, read by key: upstream.power[\"outlet-current\"]. The value is read at the instance the relationship names (the outlet, the port) and typed by its key. The rule is not evaluated while that key has no value there. It never fires on a component with no such relationship, or with more than one"
       }
      ]
     },
@@ -525,6 +545,16 @@
        "name": "var",
        "type": "map[string]float64",
        "doc": "The owner's number variables (int and float), resolved down its cascade (platform, location, system, component), read by name: var[\"max-temperature\"]. A variable that resolves to nothing for the owner holds the rule there"
+      },
+      {
+       "name": "upstream.connection",
+       "type": "record",
+       "doc": "The newest values of the component this one is connected through, read by key: upstream.connection[\"link-state\"]. The value is read at the instance the relationship names (the outlet, the port) and typed by its key. The rule is not evaluated while that key has no value there. It never fires on a component with no such relationship, or with more than one"
+      },
+      {
+       "name": "upstream.power",
+       "type": "record",
+       "doc": "The newest values of the component this one is powered by, read by key: upstream.power[\"outlet-current\"]. The value is read at the instance the relationship names (the outlet, the port) and typed by its key. The rule is not evaluated while that key has no value there. It never fires on a component with no such relationship, or with more than one"
       }
      ]
     }

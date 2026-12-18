@@ -585,7 +585,7 @@ A PDU or a switch that can cut the power of a component it feeds says so under `
 provides:
   - type: power
     instances: outlets
-    values: [outlet-state]
+    values: [outlet-state, outlet-current]
     state: { key: outlet-state, off: ["off"] }
     operations:
       power-cycle: { command: set-outlet, outlet: "$instance", state: reboot }
@@ -594,7 +594,7 @@ provides:
 | Field | What it says |
 |---|---|
 | `instances` | What the feed is called on the PDU or switch: `outlets`, `ports` or `outputs` |
-| `values` | The keys it reports for each outlet or port |
+| `values` | The keys it reports for each outlet or port. A rule on a component it feeds reads them as `upstream.power["outlet-current"]` ([reading through a relationship](/concepts/rules/expressions/#reading-through-a-relationship)) |
 | `state.key` | The key that says if an outlet or port is on. It is the key its own table poll emits |
 | `state.off` | The values of that key that mean it is off |
 | `operations` | Each command a component fed by it may be asked for (`power-cycle` or `poe-cycle`), and its own command that does it |

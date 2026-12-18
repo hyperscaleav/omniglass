@@ -138,6 +138,9 @@ type Sample struct {
 	// Variables are the owner's number variables, resolved down its
 	// cascade, by name: what var reads (#3255).
 	Variables map[string]float64
+	// Upstream are the values read through the owner's relationships
+	// (#3634), for a rule that reads any.
+	Upstream UpstreamValues
 }
 
 // CriteriaError is a criterion refused at compile time, naming which
@@ -164,6 +167,8 @@ type Judge struct {
 	clearProg   *expression.Program // nil: the negation of fire
 	// vars are the variables the criteria read, sorted (#3255).
 	vars []string
+	// upstream is what the criteria read through relationships (#3634).
+	upstream *upstreamEnv
 }
 
 var compiles atomic.Int64
@@ -173,12 +178,27 @@ var compiles atomic.Int64
 func CompileCount() int64 { return compiles.Load() }
 
 // Compile lowers and compiles a rule's criteria. A nil clear clears on the
-// negation of fire, !(fire).
+// negation of fire, !(fire). Criteria that read through a relationship need
+// their keys' types: CompileReading.
 func Compile(lane Lane, dataType string, fire Criteria, clear *Criteria) (*Judge, error) {
+	return CompileReading(lane, dataType, fire, clear, nil)
+}
+
+// CompileReading is Compile for criteria that may read values through
+// relationships (#3634): keyTypes is each such key's value type
+// (ValueTypeFor), by name. A key it does not hold is refused as unknown.
+func CompileReading(lane Lane, dataType string, fire Criteria, clear *Criteria, keyTypes map[string]string) (*Judge, error) {
 	compiles.Add(1)
-	env := CriteriaEnv(lane, dataType)
-	j := &Judge{lane: lane, dataType: dataType}
-	var err error
+	reads, err := CriteriaUpstreamReads(fire, clear)
+	if err != nil {
+		return nil, err
+	}
+	up, err := newUpstreamEnv(lane, dataType, reads, keyTypes)
+	if err != nil {
+		return nil, err
+	}
+	env := up.env
+	j := &Judge{lane: lane, dataType: dataType, upstream: up}
 	var fireVars, clearVars []variableUse
 	if j.fire, j.fireProg, fireVars, err = compileOne(fire, lane, dataType, env, "fire_criteria"); err != nil {
 		return nil, err
@@ -223,6 +243,14 @@ func (j *Judge) ReadsVariable(name string) bool {
 	_, ok := slices.BinarySearch(j.vars, name)
 	return ok
 }
+
+// UpstreamReads are the values the criteria read through relationships, by
+// type then key, each once (#3634), so a store reads relationships only for a
+// rule that asks for them.
+func (j *Judge) UpstreamReads() []UpstreamKey { return slices.Clone(j.upstream.keys) }
+
+// ReadsUpstream reports whether the criteria read any.
+func (j *Judge) ReadsUpstream() bool { return len(j.upstream.keys) > 0 }
 
 // FieldDiagnostic is a diagnostic on one of a rule's expressions, naming
 // which (fire_criteria, clear_criteria, reduce.expr).
@@ -293,12 +321,20 @@ func (j *Judge) Clear() *Criteria {
 // criteria, else Clear when it meets the clear criteria (absent: the
 // negation of fire), else Hold. An error (a value its lane cannot read, a
 // number that is no number, a run over its budget) is the caller's to hold
-// on. Pure; sustains are the caller's concern.
+// on. Criteria that read through a relationship the component does not have,
+// or has more than one of, are met by nothing there, so what the rule holds
+// clears. Pure; sustains are the caller's concern.
 func (j *Judge) Decide(s Sample) (Action, error) {
+	if j.upstream.unrelated(s.Upstream) {
+		return Clear, nil
+	}
 	if n := missingVariable(j.vars, s.Variables); n != "" {
 		return Hold, fmt.Errorf("variable %q does not resolve to a number here", n)
 	}
 	in, err := j.input(s)
+	if err == nil {
+		in, err = j.upstream.with(in, s.Upstream)
+	}
 	if err != nil {
 		return Hold, err
 	}

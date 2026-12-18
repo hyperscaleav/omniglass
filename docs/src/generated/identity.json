@@ -185,6 +185,12 @@
       "labelled": false
     },
     {
+      "table": "component_event_rule_upstream_read",
+      "shape": "id only",
+      "reason": "a value a component event rule or an overriding binding reads through a relationship (#3634), derived from criteria at save; what a new value on the upstream evaluates again, never named",
+      "labelled": false
+    },
+    {
       "table": "component_event_rule_variable_read",
       "shape": "id only",
       "reason": "a variable a component event rule or an overriding binding reads (#3255), derived from criteria at save; what a variable write evaluates again, never named",

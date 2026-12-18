@@ -8,6 +8,8 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
 	"github.com/hyperscaleav/omniglass/internal/collection/rejection"
+	"github.com/hyperscaleav/omniglass/internal/relationship"
+	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -47,11 +49,24 @@ func plannedDisruption(published string) (int64, bool) {
 
 // heldByPlannedDisruption reports whether a fire of r on the component's
 // instance is held back at now: r reads endpoint-reachable and the endpoint
-// the instance names is held by a planned disruption (endpointHeld), or r reads a switch port's link and every dependent
-// on the port is so held (portHeld), and now is inside that command's hold, its last
-// delivery plus its type's hold_seconds by the server's clock. It reads; it
-// takes no lock.
-func heldByPlannedDisruption(ctx context.Context, q querier, r EventRule, componentID, instance string, now time.Time) (bool, error) {
+// the instance names is held by a planned disruption (endpointHeld), or r
+// reads a switch port's link and everything connected on the port is so held
+// (portHeld), or r reads an outlet's state and a command cut that outlet
+// (outletHeld), or r reads through the component's power relationship and a
+// command cut the outlet it is on (powerUpstreamHeld), and now is inside that
+// command's hold, its last delivery plus its type's hold_seconds by the
+// server's clock. It reads; it takes no lock. outletCut, when not nil, is
+// whether the outlet the component is on is so cut, already read.
+func heldByPlannedDisruption(ctx context.Context, q querier, r EventRule, componentID, instance string, now time.Time, outletCut *bool) (bool, error) {
+	if readsThroughPower(r) {
+		if outletCut != nil {
+			if *outletCut {
+				return true, nil
+			}
+		} else if held, err := powerUpstreamHeld(ctx, q, r, componentID, now); err != nil || held {
+			return held, err
+		}
+	}
 	if instance == "" {
 		return false, nil
 	}
@@ -60,8 +75,85 @@ func heldByPlannedDisruption(ctx context.Context, q querier, r EventRule, compon
 		return endpointHeld(ctx, q, r, endpointRef{componentID, instance}, now)
 	case PortLinkKey:
 		return portHeld(ctx, q, r, componentID, instance, now)
+	case OutletStateKey:
+		return outletHeld(ctx, q, r, componentID, instance, now)
 	}
 	return false, nil
+}
+
+// readsThroughPower reports whether r's criteria read a value through a power
+// relationship (upstream.power).
+func readsThroughPower(r EventRule) bool {
+	reads, err := rules.CriteriaUpstreamReads(r.FireCriteria, r.ClearCriteria)
+	if err != nil {
+		return false
+	}
+	for _, u := range reads {
+		if u.Type == relationship.TypePower {
+			return true
+		}
+	}
+	return false
+}
+
+// powerUpstreamHeld reports whether a fire of a rule that reads through a
+// component's power relationship is held back (#3634): the outlet it reads is
+// cut by a planned command (outletHeld). A display drawing nothing while its
+// outlet is power cycled is what the cycle does. It asks only of the one
+// outlet the component is on, the one the rule reads; a component on two has
+// none, and nothing is held.
+func powerUpstreamHeld(ctx context.Context, q querier, r EventRule, componentID string, now time.Time) (bool, error) {
+	var up, outlet string
+	err := q.QueryRow(ctx, `select l.upstream::text, l.instance from (`+onlyUpstreamSQL()+`) l where l.type = $2`,
+		[]string{componentID}, relationship.TypePower).Scan(&up, &outlet)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("storage: rule %s: the outlet it reads: %w", r.Name, err)
+	}
+	return outletHeld(ctx, q, r, up, outlet, now)
+}
+
+// outletHeld reports whether a fire on a PDU's outlet is held back (#3634): a
+// command cut that outlet, sent to the PDU itself or on behalf of what the
+// outlet powers, and its hold is still running. It asks the command, not what
+// the outlet powers as portHeld does: a display being rebooted says nothing of
+// its outlet, and a fault that turns the outlet off under it must still alarm.
+// The hold is over once the outlet reads on after the command ran, so an
+// outlet that goes off again by itself alarms.
+func outletHeld(ctx context.Context, q querier, r EventRule, pduID, outlet string, now time.Time) (bool, error) {
+	var held bool
+	if err := q.QueryRow(ctx, outletHoldSQL, pduID, outlet, now).Scan(&held); err != nil {
+		return false, fmt.Errorf("storage: rule %s: what holds outlet %s: %w", r.Name, outlet, err)
+	}
+	return held, nil
+}
+
+// outletHoldSQL is whether a command's cut of outlet $2 of component $1 still
+// holds at $3 (outletHoldExpr).
+var outletHoldSQL = `select ` + outletHoldExpr("$1::uuid", "$2", "$3::timestamptz")
+
+// outletHoldExpr is whether a command's cut of an outlet still holds at a time,
+// the PDU, the outlet and the time SQL expressions. A command acts on the
+// outlet when it intends a value there (a power cycle asked of what the outlet
+// powers does, on the PDU), or when its type names the param that holds the
+// outlet. One that gives power (set-outlet on) is not disruptive and holds
+// nothing.
+func outletHoldExpr(pdu, outlet, now string) string {
+	return `(with key as (select id from property_type_in_effect() property_type where name = '` + OutletStateKey + `'),
+	cut(id) as (
+		select p.command_id from property p where p.owner_kind = 'component' and p.component_id = ` + pdu + ` and p.instance = ` + outlet + `
+			and p.provenance = 'intended' and p.command_id is not null and p.property_type_id = (select id from key)
+		union
+		select c.id from command c join command_type ct on ct.id = c.command_type_id
+		where c.owner_kind = 'component' and c.component_id = ` + pdu + ` and c.params ->> ct.power_outlet_param = ` + outlet + `)
+	select exists (select 1 from cut join command c on c.id = cut.id join command_type ct on ct.id = c.command_type_id
+		where ct.disruptive and (ct.disruptive_when is null or ct.disruptive_when -> 'in' @> (c.params -> (ct.disruptive_when ->> 'param')))
+		  and ` + holdRunningSQL(now) + `
+		  and not exists (select 1 from property p where p.owner_kind = 'component' and p.component_id = ` + pdu + ` and p.instance = ` + outlet + `
+			and p.provenance = 'observed' and p.property_type_id = (select id from key)
+			and p.value #>> '{}' = 'on' and p.ts > coalesce(c.executed_at, c.dispatched_at))))`
 }
 
 // portLagBudget bounds how long a connected component reading up explains its port

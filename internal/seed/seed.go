@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"io"
 	"time"
 
@@ -456,7 +457,7 @@ func seedEventRules(ctx context.Context, gw storage.Gateway) error {
 	for _, r := range doc.Rules {
 		spec := storage.EventRuleSpec{Name: r.Name, Label: r.Label, Description: r.Description, SampleKey: r.SampleKey,
 			Fire: rules.Criteria{Expr: r.FireCriteria.Expr}, Severity: r.Severity, Message: r.Message,
-			FireEventType: r.FireEventType, ClearEventType: r.ClearEventType, Enabled: r.Enabled}
+			FireEventType: r.FireEventType, ClearEventType: r.ClearEventType, Enabled: r.Enabled, ComponentRead: scope.Set{All: true}}
 		if r.ClearCriteria != nil {
 			spec.Clear = &rules.Criteria{Expr: r.ClearCriteria.Expr}
 		}

@@ -448,6 +448,8 @@ func mapEventRuleBindingErr(err error) error {
 		return huma.Error403Forbidden("a product or transport binding reaches the whole fleet, so it takes an all-scope grant")
 	case errors.Is(err, storage.ErrComponentForbidden):
 		return huma.Error403Forbidden("binding an event rule to this component takes component:update over it")
+	case errors.Is(err, storage.ErrCriteriaUpstreamForbidden):
+		return huma.Error403Forbidden("criteria that read a value through a relationship (upstream) take component:read on an all-scope grant: the upstream they read can be any component, and changes whenever the relationship does")
 	case errors.Is(err, storage.ErrCriteriaVariableForbidden):
 		return huma.Error403Forbidden("criteria that read a variable take variable:read over every component or system they evaluate on: all-scope for a rule or a product, transport or standard binding")
 	case errors.Is(err, storage.ErrEventRuleBindingExists):

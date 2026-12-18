@@ -48,7 +48,7 @@ These rules ship with Omniglass, rendered here from the seed itself:
 
 All of them are **official**: they update with Omniglass, so they are read-only, and the blade footer shows one
 "Official, read-only" note in place of Edit and Delete. `reachability-lost` and `port-link-down` watch the fleet's
-reachability, and two watch a projector's own wear (#3175): `light-source-worn` opens a warning on a
+reachability, `outlet-power-off` watches the power outlets that other components rely on (#3634), and two watch a projector's own wear (#3175): `light-source-worn` opens a warning on a
 projector with less than a tenth of its rated light-source life left, and `filter-due` a warning on one
 whose air filter is past its clean interval. Five more watch the rest of a teaching space's gear fail
 inside itself (#3220): `battery-low` a warning on a component whose battery has less than a tenth of its
@@ -267,6 +267,12 @@ several rows would say it, one line under the totals says it once for all of the
 sample before the window, so their first reading set their state.*). On a
 fleet past the preview's caps (200 components, and a bound on the samples it reads) it evaluates whole
 components up to them and says how many of how many.
+
+A rule that reads a value [through a relationship](/concepts/rules/expressions/#reading-through-a-relationship)
+(`upstream.power["outlet-current"]`) is evaluated at each reading of that value too, so the preview
+shows when a display's outlet stopped drawing even if the display said nothing new. It reads through the
+relationships as they are now, and leaves out a component whose upstream you may not read. Saving such a
+rule, or a binding whose criteria read this way, takes `component:read` on an all-scope grant.
 
 Every rule kind previews the same way, in the same panel ([calc rules](/admin-guide/automation/calc-rules/)
 and [system event rules](/admin-guide/catalog/standards/#system-event-rules) too): each catalog's
@@ -610,4 +616,7 @@ or with its owner (409, naming the rules you may read); change the rule first.
 
 ## Limits today
 
+- **A preview reads through today's relationships.** A rule that reads `upstream` previews each component
+  through the relationships it has now, not the ones it had over the window. Tracked in
+  [#3770](https://github.com/hyperscaleav/omniglass/issues/3770).
 - **Trend rules are written outside the console.** The console drawer does not edit a sample window, so a trend rule is written from the CLI or the API. Tracked in [#2315](https://github.com/hyperscaleav/omniglass/issues/2315).

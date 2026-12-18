@@ -37,17 +37,17 @@ import (
 func causeRowsSQL() string {
 	rows := make([]string, len(correlate.Causes))
 	for i, c := range correlate.Causes {
-		rows[i] = fmt.Sprintf("('%s', array['%s'], %t, '%s')", c.Key, strings.Join(c.Along, "', '"), c.OnPort, c.Causes)
+		rows[i] = fmt.Sprintf("('%s', array['%s'], %t, '%s')", c.Key, strings.Join(c.Along, "', '"), c.OnInstance, c.Causes)
 	}
 	return strings.Join(rows, ", ")
 }
 
-// linkInstanceSQL is, over an alarm a and the value k.key its rule reads, the
-// port a port's link alarm is about (a rule on link-state, whose instance is
-// the port), "" for any other alarm: any other alarm's instance explains
-// nothing, so a warning on a port's error counter never roots the device
-// plugged into it.
-var linkInstanceSQL = `(case when k.key = '` + PortLinkKey + `' and a.dedup_key like 'rule:%' then ` + ruleKeyInstanceSQL("a.dedup_key") + ` else '' end)`
+// causeInstanceSQL is, over an alarm a and the value k.key its rule reads, the
+// port or outlet the alarm is about, when a defined cause on that value holds
+// on one instance (Cause.OnInstance: a port's link, an outlet's state), "" for
+// any other alarm: any other alarm's instance explains nothing, so a warning
+// on a port's error counter never roots the component plugged into it.
+var causeInstanceSQL = `(case when k.key in (select key from cause where on_instance) and a.dedup_key like 'rule:%' then ` + ruleKeyInstanceSQL("a.dedup_key") + ` else '' end)`
 
 // roundInputsSQL reads, in one statement, what the root chooser reads for a
 // round's raised component alarms $1. cause is the defined causes, and
@@ -56,8 +56,8 @@ var linkInstanceSQL = `(case when k.key = '` + PortLinkKey + `' and a.dedup_key 
 // alarm of any other rule, or raised by hand, causes nothing and nothing causes
 // it. It walks as the chooser does, along the defined causes, each component
 // passed with the value it would show there. With $2, each raised alarm that can cause others (its level takes its
-// component out, or it is a port's link alarm, which reaches only what hangs
-// off that port) walks down, and the open, unpromoted alarms below it that it
+// component out, or it is about a port or an outlet, and reaches only what is
+// on it) walks down, and the open, unpromoted alarms below it that it
 // can cause, and that name no root, or name one on a component at or below it,
 // are the round's to adopt: each locked, and one another transaction holds is
 // skipped, never waited on (adoption runs inside an ingest that may hold
@@ -68,31 +68,31 @@ var linkInstanceSQL = `(case when k.key = '` + PortLinkKey + `' and a.dedup_key 
 // Then the live relationships above the raised and adoptable alarms' components (the union
 // keeps a cycle finite), and the open alarms a cause names on a component
 // there: the value its rule reads, whether its level takes its component out,
-// its port when it is a port's link alarm, and its own root while that root is
+// its port or outlet when it is about one, and its own root while that root is
 // still open and it is unpromoted (a root cleared or gone passes nothing on,
 // so the alarm stands as a root), and the root it names as stored, open or
 // not, with that root's component and when it opened (adoption reads them).
 // The raised alarms are always among them. An edge row's first column is
 // false, an alarm row's true.
 var roundInputsSQL = `
-	with recursive cause(key, along, on_port, causes) as (values ` + causeRowsSQL() + `
+	with recursive cause(key, along, on_instance, causes) as (values ` + causeRowsSQL() + `
 	), named_rule(id, key) as materialized (
 		select r.id, r.sample_key from component_event_rule r
 		where r.sample_lane = 'property' and r.sample_key in (select t.name from property_type_in_effect() t
 			where t.namespace = 'builtin' and t.name in (select key from cause union select causes from cause))
 	), mine as (
-		select a.id, a.component_id, coalesce(k.key, '') as key, l.health_effect = 'outage' as outage, ` + linkInstanceSQL + ` as port
+		select a.id, a.component_id, coalesce(k.key, '') as key, l.health_effect = 'outage' as outage, ` + causeInstanceSQL + ` as port
 		from alarm a join severity_level l on l.name = a.severity left join named_rule k on k.id = a.raised_by_rule_id
 		where a.id = any($1::uuid[]) and a.component_id is not null
 	), expl as (
 		select distinct m.component_id as src, m.key, m.port from mine m
-		where $2 and exists (select 1 from cause c where c.key = m.key and case when c.on_port then m.port <> '' else m.outage end)
+		where $2 and exists (select 1 from cause c where c.key = m.key and case when c.on_instance then m.port <> '' else m.outage end)
 	), down(src, src_key, port, id, key, depth) as (
 		select src, key, port, src, key, 0 from expl
 		union
 		select down.src, down.src_key, down.port, r.downstream, c.causes, down.depth + 1
 		from down join cause c on c.key = down.key
-		` + joinReliedOnSQL(`r.upstream = down.id and r.type = any(c.along) and (not c.on_port or r.upstream_instance = down.port)`) + `
+		` + joinReliedOnSQL(`r.upstream = down.id and r.type = any(c.along) and (not c.on_instance or r.upstream_instance = down.port)`) + `
 		where down.depth < 64
 	), above(id, key) as (
 		select src, key from expl
@@ -120,7 +120,7 @@ var roundInputsSQL = `
 	select distinct false, r.downstream::text, r.upstream::text, r.type, r.upstream_instance, null::timestamptz, false, '', false, '', '', null::timestamptz, ''
 	from up join cause c on c.causes = up.key ` + joinReliedOnSQL(`r.downstream = up.id and r.type = any(c.along)`) + `
 	union all
-	select true, a.id::text, a.component_id::text, ` + linkInstanceSQL + `, '', a.raised_at, l.health_effect = 'outage',
+	select true, a.id::text, a.component_id::text, ` + causeInstanceSQL + `, '', a.raised_at, l.health_effect = 'outage',
 		case when r.cleared_at is null and a.promoted_at is null then coalesce(r.id::text, '') else '' end,
 		a.id in (select id from adopt), coalesce(r.id::text, ''), coalesce(r.component_id::text, ''), r.raised_at, coalesce(k.key, '')
 	from alarm a join severity_level l on l.name = a.severity

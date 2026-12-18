@@ -80,14 +80,14 @@ func (a Alarm) rootSince() time.Time {
 
 // explains reports whether a, open on e's upstream, is cause c at work along
 // e: its rule reads the value c names, and e is of a type c travels along. A
-// cause on a port holds on the relationship on that port alone, whatever the alarm's
-// level (a port alarm at an outage level says nothing of another port); any
-// other holds on every such edge, when the alarm takes the upstream out.
+// cause about one port or outlet holds on the relationships on it alone,
+// whatever the alarm's level (a port alarm at an outage level says nothing of
+// another port); any other holds on every such edge, when the alarm takes the upstream out.
 func explains(a Alarm, c Cause, e Edge) bool {
 	if a.Component != e.Upstream || a.Key != c.Key || !slices.Contains(c.Along, e.Type) {
 		return false
 	}
-	if c.OnPort {
+	if c.OnInstance {
 		return a.Instance != "" && a.Instance == e.UpstreamInstance
 	}
 	return a.Outage
@@ -261,7 +261,7 @@ func (g *graph) reachesOwn(a Alarm, own map[string]bool) bool {
 
 // below is every state x can cause, at its least depth (x's own at 0), to 64
 // levels, and the components it passes: along the defined causes, its first
-// step along x's port alone when x is about a port, and no step at all when x
+// step along x's port or outlet alone when x is about one, and no step at all when x
 // causes nothing (its level does not take its component out).
 func (g *graph) below(x Alarm) (map[state]int, map[string]bool) {
 	start := state{x.Component, x.Key}

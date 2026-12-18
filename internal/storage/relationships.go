@@ -540,6 +540,9 @@ func (p *PG) CreateRelationship(ctx context.Context, actorID string, spec Relati
 	if err != nil {
 		return nil, err
 	}
+	if err := p.relationshipsMoving(ctx, tx, after); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit create relationship: %w", err)
 	}
@@ -721,6 +724,9 @@ func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc Relatio
 	if err != nil {
 		return err
 	}
+	if err := p.relationshipsMoving(ctx, tx, ended); err != nil {
+		return err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("storage: commit end relationship: %w", err)
 	}
@@ -730,7 +736,8 @@ func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc Relatio
 
 // endRelationship ends a live relationship in tx, its row locked, with the
 // audit row of the person who ended it, and tells the outposts whose worklist
-// carried it. Its caller calls relationshipsMoved once it commits.
+// carried it. Its caller calls relationshipsMoving before it commits, and
+// relationshipsMoved once it has.
 func endRelationship(ctx context.Context, tx pgx.Tx, actorID string, before *Relationship) (*Relationship, error) {
 	if _, err := tx.Exec(ctx, `update `+relationshipTable(before.Type)+` set ended_at = greatest(now(), created_at) where id = $1`, before.ID); err != nil {
 		return nil, fmt.Errorf("storage: end relationship: %w", err)

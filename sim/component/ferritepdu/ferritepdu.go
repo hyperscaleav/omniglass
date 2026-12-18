@@ -300,6 +300,18 @@ func switchRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	if fmt.Sprint(d.Read(path)) != next {
 		changes = append(changes, surface.Change{Path: field(next + "_at"), Value: now.Unix()})
 	}
+	// An outlet that is off draws nothing from the moment it is cut, and the
+	// total is what the others draw. One switched on draws from the next load
+	// tick.
+	if next == "off" {
+		var rest int64
+		for i := range outletsOf(d) {
+			if fmt.Sprint(i) != index {
+				rest += spec.Int64(d, outletPath(i, "current_ma"))
+			}
+		}
+		changes = append(changes, surface.Change{Path: field("current_ma"), Value: int64(0)}, surface.Change{Path: pathTotal, Value: rest})
+	}
 	if err := d.WriteMany(changes...); err != nil {
 		return spec.Failure(500, err.Error())
 	}

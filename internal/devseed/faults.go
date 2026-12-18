@@ -105,7 +105,8 @@ func seedEventRules(ctx context.Context, gw storage.Gateway, actorID string, doc
 	var products []string
 	for _, r := range doc.EventRules {
 		spec := storage.EventRuleSpec{Name: r.Name, Label: r.Label, Description: r.Description, SampleKey: r.SampleKey,
-			Fire: rules.Criteria{Expr: r.FireCriteria.Expr}, Severity: r.Severity, FireEventType: r.FireEventType, ClearEventType: r.ClearEventType}
+			Fire: rules.Criteria{Expr: r.FireCriteria.Expr}, Severity: r.Severity, FireEventType: r.FireEventType, ClearEventType: r.ClearEventType,
+			ComponentRead: scope.Set{All: true}}
 		if r.ClearCriteria != nil {
 			spec.Clear = &rules.Criteria{Expr: r.ClearCriteria.Expr}
 		}

@@ -26,12 +26,24 @@ const (
 	ValueBool = "bool"
 )
 
+// SiteCriteria is the name of the event rules' site.
+const SiteCriteria = "criteria"
+
 // SiteVariant is one environment a site compiles against: which value type
 // it is for and when that applies.
 type SiteVariant struct {
 	ValueType string
 	When      string
 	Env       expression.Env
+	// Reads are the names an expression may also use that stand for values
+	// the environment holds only once it reads them (criteria's
+	// upstream.<type>, UpstreamBindings).
+	Reads []expression.Binding
+}
+
+// Bindings are every name an expression of the variant may use.
+func (v SiteVariant) Bindings() []expression.Binding {
+	return append(v.Env.Bindings(), v.Reads...)
 }
 
 // Site is one place expressions are written.
@@ -96,14 +108,14 @@ var sites = []Site{{
 		{ValueType: ValueBool, When: "every action rule", Env: actionEnv},
 	},
 }, {
-	Name: "criteria",
+	Name: SiteCriteria,
 	Summary: "An event rule's fire_criteria and clear_criteria: true or false for one arriving sample. " +
 		"The sample key's lane and data type type the value, so a key is required.",
 	KeyRequired: true,
 	Variants: []SiteVariant{
-		{ValueType: ValueNumber, When: "a metric", Env: metricEnv},
-		{ValueType: ValueText, When: "a string or json property", Env: textEnv},
-		{ValueType: ValueBool, When: "a bool property", Env: boolEnv},
+		{ValueType: ValueNumber, When: "a metric", Env: metricEnv, Reads: UpstreamBindings()},
+		{ValueType: ValueText, When: "a string or json property", Env: textEnv, Reads: UpstreamBindings()},
+		{ValueType: ValueBool, When: "a bool property", Env: boolEnv, Reads: UpstreamBindings()},
 	},
 }}
 
@@ -188,7 +200,7 @@ type BudgetFacts struct {
 func (s Site) Facts() SiteFacts {
 	f := SiteFacts{Name: s.Name, Summary: s.Summary, KeyRequired: s.KeyRequired, Bindings: s.Bindings, ReservedNames: s.ReservedNames}
 	for _, v := range s.Variants {
-		b := v.Env.Bindings()
+		b := v.Bindings()
 		if b == nil {
 			b = []expression.Binding{}
 		}

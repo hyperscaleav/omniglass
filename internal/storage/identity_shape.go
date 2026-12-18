@@ -286,6 +286,7 @@ var IdentityShapes = map[string]TableIdentity{
 	"system_event_rule_firing":           {Shape: ShapeIDOnly, Reason: "one place a system event rule is firing, keyed by rule, system and fill (#3253); nothing addresses it by name"},
 	"system_event_rule_variable_read":    {Shape: ShapeIDOnly, Reason: "a variable a system event rule or an overriding binding reads (#3255), derived from criteria at save; what a variable write evaluates again, never named"},
 	"component_event_rule_variable_read": {Shape: ShapeIDOnly, Reason: "a variable a component event rule or an overriding binding reads (#3255), derived from criteria at save; what a variable write evaluates again, never named"},
+	"component_event_rule_upstream_read": {Shape: ShapeIDOnly, Reason: "a value a component event rule or an overriding binding reads through a relationship (#3634), derived from criteria at save; what a new value on the upstream evaluates again, never named"},
 	"tag_binding":                        {Shape: ShapeIDOnly},
 	// catalog_shadow holds an operator's version of a shipped catalog row
 	// (#655, ADR-0095). Nobody names it: it is addressed by the row it shadows,

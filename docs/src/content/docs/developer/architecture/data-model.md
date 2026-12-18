@@ -422,6 +422,11 @@ telemetry: {
     instance: text {constraint: primary_key}
     rule_id: uuid {constraint: primary_key}
   }
+  component_event_rule_upstream_read: {
+    shape: sql_table
+    binding_id: uuid {constraint: foreign_key}
+    rule_id: uuid {constraint: foreign_key}
+  }
   component_event_rule_variable_read: {
     shape: sql_table
     binding_id: uuid {constraint: foreign_key}
@@ -1151,6 +1156,8 @@ telemetry.component_event_rule_firing.rule_id -> telemetry.component_event_rule.
 telemetry.component_event_rule_live.rule_id -> telemetry.component_event_rule.id
 telemetry.component_event_rule_state.component_id -> fleet.component.id
 telemetry.component_event_rule_state.rule_id -> telemetry.component_event_rule.id
+telemetry.component_event_rule_upstream_read.binding_id -> telemetry.component_event_rule_binding.id
+telemetry.component_event_rule_upstream_read.rule_id -> telemetry.component_event_rule.id
 telemetry.component_event_rule_variable_read.binding_id -> telemetry.component_event_rule_binding.id
 telemetry.component_event_rule_variable_read.rule_id -> telemetry.component_event_rule.id
 telemetry.event.alarm_id -> telemetry.alarm.id

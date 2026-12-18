@@ -2,6 +2,7 @@ package ferritepdu
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -236,6 +237,27 @@ func TestARebootCutsAnOutletAndRestoresItAfterTheDelay(t *testing.T) {
 	run(120 * time.Second)
 	if got := f.Read("status.outlets.1.state"); got != "off" {
 		t.Errorf("an outlet switched off after its reboot = %v, want it to stay off", got)
+	}
+}
+
+// An outlet that is off draws nothing (#3634): its current reads 0 the moment
+// it is switched off or a reboot cuts it, and the total is what the others
+// draw, with no wait for the next load tick.
+func TestAnOutletSwitchedOffDrawsNothingAtOnce(t *testing.T) {
+	for _, state := range []string{"off", "reboot"} {
+		f := spectest.NewFake(Spec(), Name)
+		call(t, f, `{"outlet": 3, "state": "`+state+`"}`)
+		if got := fmt.Sprint(f.Read("status.outlets.2.current_ma")); got != "0" {
+			t.Errorf("outlet 3 after %s draws %s mA, want 0", state, got)
+		}
+		if got := fmt.Sprint(f.Read(pathTotal)); got != "490" {
+			t.Errorf("the total after outlet 3 went %s = %s mA, want the 490 outlets 1 and 2 draw", state, got)
+		}
+	}
+	f := spectest.NewFake(Spec(), Name)
+	call(t, f, `{"outlet": 1, "state": "on"}`)
+	if got := fmt.Sprint(f.Read("status.outlets.0.current_ma")); got != "310" {
+		t.Errorf("outlet 1 asked on while on draws %s mA, want the 310 it drew", got)
 	}
 }
 

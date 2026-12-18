@@ -47,6 +47,26 @@ rules:
     severity: average
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
+  # A power outlet that is off while something relies on it (#3634), built as
+  # the port rule is: the outlet reads off for the sustain while a power
+  # relationship is on it, and the PDU gets one alarm about that outlet, the
+  # root of the alarms on what the outlet powers. An outlet that powers nothing
+  # raises nothing: a spare outlet is often left off. A planned power cycle
+  # raises nothing either: the rule waits while the command runs. Average, for
+  # the port rule's reason: one outlet off is a fault on the PDU, which still
+  # works, so the PDU reads degraded, not out; the component that lost its power
+  # has its own alarm at its own level. It clears when the outlet reads on, or
+  # once nothing is powered from it.
+  - name: outlet-power-off
+    label: Outlet off
+    description: A power outlet that another component gets its power from is off.
+    sample_key: outlet-state
+    fire_criteria: { expr: 'value == "off" && instance in component.relationship_instances.power' }
+    fire_sustain: 15s
+    clear_criteria: { expr: 'value == "on" || !(instance in component.relationship_instances.power)' }
+    severity: average
+    fire_event_type: rule-fired
+    clear_event_type: rule-cleared
   # A projector's light source near the end of its rated life (#3175,
   # ADR-3175): less than a tenth of it left, as the projector reports it, so
   # the picture is dimming and a replacement is due. It clears on a new

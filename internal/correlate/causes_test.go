@@ -16,20 +16,21 @@ func minutes(m int) int { return m * 60 }
 // root, and every other pair leaves the alarm alone.
 func TestOnlyADefinedCauseNamesARoot(t *testing.T) {
 	t.Parallel()
-	const reach, link, signal, lamp, hand = correlate.ReachableKey, correlate.LinkKey, correlate.SignalKey, "lamp-state", ""
+	const reach, link, outlet, signal, lamp, hand = correlate.ReachableKey, correlate.LinkKey, correlate.OutletKey, correlate.SignalKey, "lamp-state", ""
 	causes := map[string]bool{}
 	for _, c := range []string{"connection", "power", "host"} {
 		causes[reach+" "+c+" "+reach] = true
 	}
 	causes[link+" connection "+reach] = true
+	causes[outlet+" power "+reach] = true
 	causes[reach+" signal "+signal] = true
-	keys := []string{reach, link, signal, lamp, hand}
+	keys := []string{reach, link, outlet, signal, lamp, hand}
 	for _, up := range keys {
 		for _, kind := range []string{"connection", "power", "host", "signal"} {
 			for _, down := range keys {
 				e := correlate.Edge{Downstream: "display", Upstream: "switch", Type: kind, UpstreamInstance: "ge2"}
 				cause := correlate.Alarm{ID: "cause", Component: "switch", Key: up, Since: at(0), Outage: true}
-				if up == link {
+				if up == link || up == outlet {
 					cause.Instance = "ge2"
 				}
 				child := correlate.Alarm{ID: "child", Component: "display", Key: down, Since: at(1), Outage: true}
