@@ -350,9 +350,10 @@ what the rule acted on.
   listed.
 
 The alarm reads (`GET /alarms`, `GET /components/{name}/alarms`, `GET /systems/{name}/alarms` and the
-alarm bodies the acknowledge and snooze routes return) show it as `observed_by`, a list of names with
-ids. A service the reader may not read (`component:read`) is left out of the list, as an alarm's root
-outside that read is, so an alarm never names a component its reader cannot open.
+alarm bodies the acknowledge and snooze routes return) show it as `observed_by`, a list of names and
+labels with ids. A service the reader may not read (`component:read`) is still listed, by its name and
+label alone, with no id: a reader of the alarm sees who observed it, and cannot open the service from
+there ([ADR-3633](/developer/architecture/decisions/adr-3633/)).
 
 ## The tables
 
