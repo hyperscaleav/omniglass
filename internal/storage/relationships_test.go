@@ -741,7 +741,7 @@ func TestDeletingAServiceFindsItsRelationshipsThroughAnIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, why := plan.MustReach("observation_relationship", "observation_relationship_upstream_component_idx"); !ok {
+	if ok, why := plan.MustReach("observation_relationship", "observation_relationship_upstream_record_idx"); !ok {
 		t.Errorf("the foreign key's cascade cannot reach an index: %s", why)
 	}
 }

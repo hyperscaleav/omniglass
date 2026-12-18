@@ -11,6 +11,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // What the matching pass does under load (#3760): a value many things share,
@@ -317,5 +318,67 @@ func TestALandingLocksItsRecordsInOneOrder(t *testing.T) {
 	}
 	if n := deadlocks() - before; n != 0 {
 		t.Errorf("%d deadlocks between the landing and a transaction that takes d1 then d2", n)
+	}
+}
+
+// The pass holds the rows a landing also writes in the landing's order: the
+// unmatched records of the records it links, then the records, each sorted.
+// Here another transaction holds the unmatched d2. The pass, which takes d1
+// before d2, waits on it holding the unmatched d1 and no record yet; once d2
+// is let go it links both.
+func TestThePassLocksItsRecordsInOneOrder(t *testing.T) {
+	t.Parallel()
+	r := newMatchRig(t)
+	r.location("north", "")
+	r.at("cloud", "platform", "north")
+	r.fleet("n-", 2, "north", "SN-%")
+	r.match()
+	r.must(r.hearsMany("cloud", []string{"d2", "d1"}, func(v string) string { return "SN-" + v[1:] }))
+	holder, err := pgx.Connect(r.ctx, r.dsn)
+	r.must(err)
+	defer func() { _ = holder.Close(r.ctx) }()
+	tx, err := holder.Begin(r.ctx)
+	r.must(err)
+	defer func() { _ = tx.Rollback(r.ctx) }()
+	_, err = tx.Exec(r.ctx, `select 1 from unmatched_record where observed_by_id = $1 and value = 'd2' for update`, r.ids["cloud"])
+	r.must(err)
+	matched := make(chan error, 1)
+	go func() {
+		_, err := r.gw.MatchRecords(r.ctx)
+		matched <- err
+	}()
+	for deadline := time.Now().Add(20 * time.Second); ; {
+		if r.count(`select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`) > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the pass never waited on the unmatched d2")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	// What the pass holds, asked without waiting: a row it holds is refused.
+	held := func(table, column, value string) bool {
+		_, err := r.conn.Exec(r.ctx, `select 1 from `+table+` where `+column+` = $1 and value = $2 for update nowait`, r.ids["cloud"], value)
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "55P03" {
+			return true
+		}
+		r.must(err)
+		return false
+	}
+	if !held("unmatched_record", "observed_by_id", "d1") {
+		t.Error("the pass waits on the unmatched d2 without holding d1, which comes first")
+	}
+	for _, v := range []string{"d1", "d2"} {
+		if held("service_record", "service_id", v) {
+			t.Errorf("the pass holds the record %s before every unmatched record it needs", v)
+		}
+	}
+	r.must(tx.Commit(r.ctx))
+	if err := <-matched; err != nil {
+		t.Fatalf("the pass: %v", err)
+	}
+	if n := r.count(`select count(*) from observation_relationship where ended_at is null`); n != 2 {
+		t.Errorf("linked %d of 2 records", n)
 	}
 }
