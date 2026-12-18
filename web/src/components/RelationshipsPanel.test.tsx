@@ -269,6 +269,26 @@ describe("RelationshipsPanel", () => {
       expect(panel.textContent).not.toMatch(/record/i);
     });
 
+    it("shows an ID the relationships share once, without the verbs the top line already says", async () => {
+      const q = await mount({ id: CODEC, rels: { relationships: [observed, manages] } });
+      const panel = await openPanel(q, observed);
+      const section = within(panel).getByTestId("related-relationships");
+      expect(section.textContent!.match(/dev-42/g)).toHaveLength(1);
+      expect(flat(section)).toContain("ID in UCC Platform: dev-42");
+      expect(section.textContent).not.toMatch(/Observed by|Managed by/);
+      expect(within(panel).getByTestId("related-line").textContent).toBe("Observed and managed by UCC Platform");
+    });
+
+    it("keeps separate lines, each with its verbs, when the IDs differ", async () => {
+      const byRoom = rel("zr-9", { key: "ucc-room-id", upstream_instance: "zr-9" });
+      const q = await mount({ id: CODEC, rels: { relationships: [observed, manages, byRoom] } });
+      const section = within(await openPanel(q, observed)).getByTestId("related-relationships");
+      const lines = [...section.querySelectorAll("li")].map(flat);
+      expect(lines).toHaveLength(2);
+      expect(lines.find((l) => l.includes("dev-42"))).toMatch(/observed and managed by/i);
+      expect(lines.find((l) => l.includes("zr-9"))).toMatch(/observed by/i);
+    });
+
     it("says nothing about time on a row that is fresh, nor in its panel", async () => {
       const live = rel("dev-42", { last_reported_at: ago(7), presence: "live" });
       const q = await mount({ id: CODEC, rels: { relationships: [live] } });
@@ -389,9 +409,8 @@ describe("RelationshipsPanel", () => {
       await waitFor(() => expect(del).toBe(`/relationships/${manages.id}`));
       expect(asked.mock.calls[0]![0]).toContain('End "Managed by UCC Platform"?');
       expect(asked.mock.calls[0]![0]).toContain("Commands can no longer be sent through it");
-      await waitFor(() => expect(screen.queryByTestId(`related-rel-${manages.id}`)).toBeNull());
+      await waitFor(() => expect(badges(row(q, observed))).toEqual(["observed by"]));
       expect(screen.getByTestId(`related-rel-${observed.id}`)).toBeTruthy();
-      expect(badges(row(q, observed))).toEqual(["observed by"]);
     });
 
     it("offers no Manage button on a codec's own page", async () => {

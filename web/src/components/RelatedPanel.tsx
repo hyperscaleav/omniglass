@@ -16,7 +16,7 @@ import { rel } from "../lib/format";
 import { revalidated, useRead } from "../lib/read";
 import { describeError } from "../lib/format";
 import { reportedEventsQuery, reportedLogsQuery, reportedValuesQuery } from "../lib/reported";
-import { endHref, instanceTip, joinVerbs, otherLabel, sentence, type PanelEnd, type PanelRow, type SubjectKind } from "../lib/relationships";
+import { endHref, instanceTip, joinVerbs, otherLabel, sentence, worstFreshness, type PanelEnd, type PanelRow, type SubjectKind } from "../lib/relationships";
 import type { TimeRange } from "../lib/time_range";
 import type { UnmatchedRecord } from "../lib/service_records";
 
@@ -142,25 +142,40 @@ export function EndPanel(props: {
         <section class="flex flex-col gap-1.5" data-testid="related-relationships">
           <Eyebrow label="IDs and relationships" hint="The ID the service knows this by, and each relationship that joins them. Ending one stops values landing here; what already landed stays." />
           <ul class="flex flex-col gap-2">
-            <For each={props.end.rows}>
-              {(row) => (
-                <li data-testid={`related-rel-${row.rel.id}`} class="flex items-start gap-x-2">
-                  <span class="min-w-0 flex-1">
-                    {sentence(row, props.actions.detail(row))}
-                    <Show when={instanceTip(row)}>
-                      {(tip) => <span class="ml-2 text-xs text-muted">{tip().label} <span class="break-all font-data">{tip().id}</span></span>}
-                    </Show>
-                    <Freshness
-                      class="ml-2"
-                      state={props.actions.freshness(row)}
-                      at={row.rel.last_reported_at}
-                      since={row.rel.missing_since}
-                      why={props.actions.freshness(row) === "late" ? `${otherLabel(row)} has gone quiet, so this may be out of date.` : undefined}
-                      now={props.now}
-                    />
-                  </span>
-                </li>
-              )}
+            <For each={idLines(props.end.rows)}>
+              {(line) => {
+                const first = () => line.rows[0]!;
+                const state = () => worstFreshness(line.rows.map(props.actions.freshness));
+                const worst = () => line.rows.find((r) => props.actions.freshness(r) === state()) ?? first();
+                return (
+                  <li data-testid={`related-rel-${first().rel.id}`} class="flex items-start gap-x-2">
+                    <span class="min-w-0 flex-1">
+                      <Show
+                        when={instanceTip(first())}
+                        fallback={sentence(first(), props.actions.detail(first()))}
+                      >
+                        {(tip) => (
+                          <>
+                            {/* The top line says how the service is joined. A line says it only to tell lines apart. */}
+                            <Show when={idLines(props.end.rows).length > 1}>
+                              <span class="mr-2">{capital(joinVerbs(line.rows.map((r) => r.verb)))}</span>
+                            </Show>
+                            <span class="text-xs text-muted">{tip().label} <span class="break-all font-data">{tip().id}</span></span>
+                          </>
+                        )}
+                      </Show>
+                      <Freshness
+                        class="ml-2"
+                        state={state()}
+                        at={worst().rel.last_reported_at}
+                        since={worst().rel.missing_since}
+                        why={state() === "late" ? `${otherLabel(first())} has gone quiet, so this may be out of date.` : undefined}
+                        now={props.now}
+                      />
+                    </span>
+                  </li>
+                );
+              }}
             </For>
           </ul>
           <Show when={props.actions.refusal}>
@@ -170,6 +185,20 @@ export function EndPanel(props: {
       </div>
     </Drawer>
   );
+}
+
+// The relationships of one thing, one line for each ID the service knows it by:
+// relationships that share an ID (observed and managed under one) share a line.
+// A relationship on a port, with no ID, keeps a line of its own.
+function idLines(rows: PanelRow[]): { rows: PanelRow[] }[] {
+  const out = new Map<string, { rows: PanelRow[] }>();
+  for (const r of rows) {
+    const key = r.port !== undefined ? `port\u0000${r.rel.id}` : `id\u0000${r.instance}`;
+    const at = out.get(key);
+    if (at) at.rows.push(r);
+    else out.set(key, { rows: [r] });
+  }
+  return [...out.values()];
 }
 
 // The panel's rail, at its foot where the house keeps its actions: End for each
