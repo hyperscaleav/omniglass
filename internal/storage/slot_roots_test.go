@@ -25,10 +25,7 @@ func (f *sysAlarmFixture) component(t *testing.T, name string) string {
 // powers declares that pdu powers comp, on an outlet.
 func (f *sysAlarmFixture) powers(t *testing.T, pdu, comp string, outlet int) {
 	t.Helper()
-	if _, err := f.gw.CreateComponentDependency(f.ctx, "", comp, storage.ComponentDependencySpec{Upstream: pdu,
-		Kind: storage.DependencyPower, Outlet: fmt.Sprint(outlet)}, f.all, f.all); err != nil {
-		t.Fatal(err)
-	}
+	relate(t, f.gw, "power", comp, pdu, fmt.Sprint(outlet))
 }
 
 // pager pages every system alarm raised and cleared.

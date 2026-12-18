@@ -94,7 +94,7 @@ owners there are and however deep the locations are nested. The locks are taken 
 sets, and so is a system fire of a rule another rule explains, so the notifications they suppress are written
 suppressed. The evaluator's own transitions write no audit row. On the bench's transition-heavy batches the
 statements that write transitions stay at about five a tier however many there are, and a batch with
-dependency edges, an explained rule, notifying action rules and a room for every system costs the same number
+relationships, an explained rule, notifying action rules and a room for every system costs the same number
 of statements for 12 rooms as for 3. The one exception is the tick that clears them: the evaluator
 re-reads each series it clears (three statements a component), so that tick still grows with the batch.
 

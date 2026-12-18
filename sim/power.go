@@ -9,7 +9,7 @@ import (
 
 // Power (#2915): a simulated power source's outlet powers what it feeds. A
 // component's snapshot names the outlets that feed it (PoweredBy), which the
-// simulator is handed from the platform's own power dependencies (#1648), so
+// simulator is handed from the platform's own power relationships (#1648), so
 // the simulator and the platform read one fact. While every outlet feeding a
 // component is off, the component is dark from the cut; once one comes back on
 // it stays dark for the component's boot delay (spec.Identity.BootDelay, data

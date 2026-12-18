@@ -5,8 +5,8 @@ import (
 	"time"
 )
 
-// Path propagation (#1652). A component reached through another (a path
-// dependency: a peripheral behind a codec, a device behind a gateway) is
+// Upstream propagation (#1652). A component reached through another (a live
+// connection: a peripheral behind a codec, a device behind a gateway) is
 // held while its upstream's gate is closed, for any reason: each of its
 // in-band endpoints gains the upstream reason, its polls are held and its
 // probes are not run, so a gateway going down raises one root cause on the
@@ -21,9 +21,9 @@ import (
 // endpoint's reason set moves, so a dependent closes in the same pass as its
 // upstream.
 
-// pathUpstream is one path upstream of an endpoint's component: the
+// connectionUpstream is one connection upstream of an endpoint's component: the
 // upstream component, its name, and its in-band endpoints on this outpost.
-type pathUpstream struct {
+type connectionUpstream struct {
 	component string
 	name      string
 	endpoints []string
@@ -50,7 +50,7 @@ type upstreamHold struct {
 // and the time a new hold is since.
 type upstreamState struct {
 	componentOf map[string]string
-	edges       map[string][]pathUpstream
+	edges       map[string][]connectionUpstream
 	ownClosed   map[string]bool
 	unreachable map[string]bool
 	probed      map[string]bool
@@ -70,7 +70,7 @@ type upstreamClosure struct {
 }
 
 // deriveUpstream is every endpoint's upstream reason. An endpoint is held
-// when an endpoint of one of its path upstreams has a closed gate; it names
+// when an endpoint of one of its connection upstreams has a closed gate; it names
 // the root: an upstream closed only by an upstream reason in its held phase
 // passes on that reason's component, any other closure names the upstream
 // itself. No hold descends from a closure rooted in the endpoint's own
@@ -170,7 +170,7 @@ func copyHolds(m map[string]upstreamHold) map[string]upstreamHold {
 
 // closureOf is why upstream endpoint u, reached over pu, is closed; false
 // when its gate is open.
-func closureOf(s upstreamState, held, waiting map[string]upstreamHold, u string, pu pathUpstream) (upstreamClosure, bool) {
+func closureOf(s upstreamState, held, waiting map[string]upstreamHold, u string, pu connectionUpstream) (upstreamClosure, bool) {
 	if s.ownClosed[u] {
 		return upstreamClosure{root: pu.component, component: pu.component, name: pu.name}, true
 	}
@@ -208,7 +208,7 @@ func holdFrom(candidates []upstreamClosure, prior upstreamHold, now time.Time) u
 	return upstreamHold{root: pick.root, component: pick.component, name: pick.name, since: since}
 }
 
-// componentGraph is each component's path upstream components.
+// componentGraph is each component's connection upstream components.
 func componentGraph(s upstreamState) map[string]map[string]bool {
 	g := map[string]map[string]bool{}
 	for ep, ups := range s.edges {
@@ -227,7 +227,7 @@ func componentGraph(s upstreamState) map[string]map[string]bool {
 }
 
 // reaches is whether component from depends on component to, by way of any
-// number of path edges.
+// number of connections.
 func reaches(g map[string]map[string]bool, from, to string) bool {
 	seen := map[string]bool{from: true}
 	stack := []string{from}

@@ -235,6 +235,25 @@ omniglass component checkName --name name
 
 Commands for the command resource
 
+#### `omniglass component command derived`
+
+List the commands a component has through what feeds it
+
+```
+omniglass component command derived <name>
+```
+
+The commands the component can be given through what powers it, which its own driver does not bind: a power cycle through the PDU outlet, or a PoE cycle through the switch port, that a live power relationship names, one for each relationship, each worded for the person who picks it. Issue one with the issue call by its command_type. A feeding component outside your component:read is left out, and one you may not send commands to is listed with allowed false and the reason, since issuing through it is a 403. Whether the cycle can go now (an outlet that feeds other components, one never reported, a supply that is down) is answered when it is issued, as a 409 with the reason. Gated by command:issue, resolved on the component tier like the issue it lists; a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403.
+
+Arguments:
+  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass component command derived 'hq.west.level-2.boardroom-a.$comp.videobar-1'
+```
+
 #### `omniglass component command get`
 
 Read a command
@@ -262,7 +281,7 @@ Issue a command to a component
 omniglass component command issue <name> [flags]
 ```
 
-Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer), which needs command:issue on that component too (else a 403). A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component.
+Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer), which needs command:issue on that component too (else a 403). A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component. A power cycle (power-cycle, poe-cycle) goes through the PDU outlet or switch port that feeds the component, and needs command:issue on that PDU or switch too (else a 403); a 409 says nothing is known to power it, or it is fed by more than one supply, or that its outlet or port is not one the PDU or switch has reported, or that it is down.
 
 Arguments:
   <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -351,76 +370,6 @@ Example:
 
 ```sh
 omniglass component delete <name>
-```
-
-### `omniglass component dependency`
-
-Commands for the dependency resource
-
-#### `omniglass component dependency create`
-
-Record that a component depends on another
-
-```
-omniglass component dependency create <name> [flags]
-```
-
-Records that this component depends on the upstream: power (fed from the named outlet of the upstream; the outlet is required on this kind and refused on the others), host (hosted by the upstream, so a reboot of the upstream holds this component's endpoints too) or path (reached through the upstream, so while the upstream's gate is closed on this component's outpost its in-band endpoints are held with an upstream reason naming it; a path edge may name the upstream's port it is plugged into, refused on any other kind) or signal (its function depends on the upstream, a decoder on a video server; it holds nothing, and names its role, media, audio or control, required on this kind and refused on the others). A component never depends on itself, one edge of a kind joins a pair once (a 409 for the second), and an edge whose upstream already depends on this component through edges of the same kind would close a cycle and is a 422. The edge is a fact about the dependent: gated by component:update on it (a dependent the caller reads but cannot write is a 403), with the upstream resolved in the caller's component:read (outside it, a non-disclosing 404).
-
-Arguments:
-  <name>  Name of the dependent component, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
-
-| Flag | Type | Default | Description |
-|---|---|---|---|
-| `--kind` | string | (none) | How it depends: power, host, path or signal |
-| `--outlet` | string | (none) | The upstream's outlet that feeds this component: required on a power edge, refused on any other |
-| `--port` | string | (none) | The upstream's port this component is plugged into, as the upstream's port table names it (ge3): optional on a path edge, refused on any other. A port the upstream reports down explains this component |
-| `--role` | string | (none) | What flows from the upstream on a signal edge: media, audio or control. Required on a signal edge, refused on any other |
-| `--upstream` | string | (none) | Name or uuid of the component this one depends on, or a dotted address |
-
-Example:
-
-```sh
-omniglass component dependency create codec-1 --kind kind --upstream upstream
-```
-
-#### `omniglass component dependency delete`
-
-Remove a component's dependency on another
-
-```
-omniglass component dependency delete <name> <kind> <upstream>
-```
-
-Removes this component's edge of the kind to the upstream. Gated by component:update on the dependent (read but not writable, a 403). An upstream outside the caller's component:read is a 404, as an edge that does not exist is: the list does not name it either. Hard delete: the row is removed.
-
-Arguments:
-  <name>  Name of the dependent component, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
-  <upstream>  Name or uuid of the upstream component, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
-
-Example:
-
-```sh
-omniglass component dependency delete codec-1 power pdu-1
-```
-
-#### `omniglass component dependency list`
-
-List what a component depends on and what depends on it
-
-```
-omniglass component dependency list <name>
-```
-
-This component's dependency edges both ways: its upstreams (what it depends on) and its dependents (what depends on it), each of kind power (fed from an outlet of the upstream), host (hosted by it), path (reached through it, at a port of it when the edge names one, with the port's link as the upstream last reported it) or signal (its function depends on it, with the role of what flows: media, audio or control). A disruptive command follows host edges down from its target and a power command follows the power edges from its outlet, so these edges are what a reboot or an outlet cycle holds; a path edge holds the dependent's in-band endpoints while its upstream's gate is closed; a signal edge holds nothing. Containment (a component's parent) is a different fact and never appears here. An edge whose other end is outside the caller's component:read is counted in hidden, never named. Gated by component:read; a component outside it is a non-disclosing 404.
-
-Arguments:
-  <name>  Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
-
-Example:
-
-```sh
-omniglass component dependency list codec-1
 ```
 
 ### `omniglass component effective-placement`
@@ -1121,7 +1070,7 @@ List a component's relationships
 omniglass component relationship list <name> [flags]
 ```
 
-This component's live relationships at either end: the records it reports about other systems and components when it is a service, and the services that observe it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted, never named: in hidden_downstreams when this component is its upstream, in hidden_upstreams when it is its downstream. Gated by component:read; a component outside it is a non-disclosing 404.
+This component's live relationships of every type, at either end: what it powers, connects, hosts, sends a signal to, observes and manages, and what does so to it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted, never named: in hidden_downstreams when this component is its upstream, in hidden_upstreams when it is its downstream. Gated by component:read; a component outside it is a non-disclosing 404.
 
 Arguments:
   <name>  Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.

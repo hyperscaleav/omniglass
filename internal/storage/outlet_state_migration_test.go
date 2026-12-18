@@ -68,14 +68,15 @@ func newOutletStateDB(t *testing.T) *outletStateDB {
 }
 
 // rollBack takes the database below the backfill, and drops outlet-state and
-// set-outlet, which the old boot seed never shipped.
+// set-outlet and power-cycle, which the old boot seed never shipped.
 func (d *outletStateDB) rollBack(t *testing.T) {
 	t.Helper()
 	if err := migrate.RollbackBelow(d.dsn, outletStateVersion); err != nil {
 		t.Fatalf("roll back below the backfill: %v", err)
 	}
 	// set-outlet (#2891) came with outlet-state and targets it, so it goes too.
-	mustExec(t, d.conn, `delete from command_type where namespace = 'og' and name = 'set-outlet'`)
+	// So does the power cycle (#3634), which targets it the same way.
+	mustExec(t, d.conn, `delete from command_type where namespace = 'og' and name in ('set-outlet', 'power-cycle')`)
 	mustExec(t, d.conn, `delete from property_type where namespace = 'og' and name = 'outlet-state'`)
 }
 

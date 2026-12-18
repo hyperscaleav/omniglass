@@ -1,0 +1,80 @@
+{
+  "id": "add-a-relationship",
+  "title": "Add and end a relationship",
+  "description": "Read what a power device feeds, add the network switch as a real upstream, then end it again.",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "The conference room's power device.",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "click",
+      "caption": "One row per thing it powers, with its outlet. Add an upstream.",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "type",
+      "caption": "Filter the picker to the conference system.",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "select",
+      "caption": "The room's network switch.",
+      "still": "step-04.png"
+    },
+    {
+      "n": 5,
+      "kind": "select",
+      "caption": "Connected through it.",
+      "still": "step-05.png"
+    },
+    {
+      "n": 6,
+      "kind": "click",
+      "caption": "Add it.",
+      "still": "step-06.png"
+    },
+    {
+      "n": 7,
+      "kind": "wait",
+      "caption": "It is recorded, connected through the switch.",
+      "still": "step-07.png"
+    },
+    {
+      "n": 8,
+      "kind": "click",
+      "caption": "Open its row in the side panel.",
+      "still": "step-08.png"
+    },
+    {
+      "n": 9,
+      "kind": "click",
+      "caption": "End it there. A confirm says what changes first.",
+      "still": "step-09.png"
+    },
+    {
+      "n": 10,
+      "kind": "click",
+      "caption": "Confirm.",
+      "still": "step-10.png"
+    },
+    {
+      "n": 11,
+      "kind": "wait",
+      "caption": "Ended. It stays in the history, and the outlets still feed everything.",
+      "still": "step-11.png"
+    }
+  ],
+  "poster": "step-11.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 51.7,
+    "bytes": 845332,
+    "previewBytes": 746864
+  }
+}

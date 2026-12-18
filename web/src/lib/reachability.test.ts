@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { uuidFor } from "./testids";
 import {
   reachWord,
   endpointWord,
@@ -9,6 +10,9 @@ import {
   layerWord,
   requestRung,
   pendingNotice,
+  upstreamHolds,
+  distantHolders,
+  type Reachability,
   STALENESS_WINDOW_MS,
   type ReachEndpoint,
 } from "./reachability";
@@ -259,5 +263,36 @@ describe("pendingNotice", () => {
   it("says nothing of a row with a state or no reason", () => {
     expect(pendingNotice(ep({}))).toBeNull();
     expect(pendingNotice(ep({ reachability: { value: "up", ts: ago(1000) } }))).toBeNull();
+  });
+});
+
+describe("upstreamHolds", () => {
+  it("collects the sources of upstream gate reasons only", () => {
+    const reach = {
+      component: "x",
+      endpoints: [
+        { gate_reasons: [{ kind: "unreachable", source: "t", since: "" }, { kind: "upstream", source: "u1", since: "", component: "switch-1" }] },
+        { gate_reasons: null },
+      ],
+    } as unknown as Reachability;
+    expect([...upstreamHolds(reach)]).toEqual([["u1", "switch-1"]]);
+    expect(upstreamHolds(undefined).size).toBe(0);
+  });
+
+  it("keeps a hold whose holder the reader may not open, unnamed (#3040)", () => {
+    const reach = { component: "x", endpoints: [{ gate_reasons: [{ kind: "upstream", source: "", since: "" }] }] } as unknown as Reachability;
+    expect([...upstreamHolds(reach)]).toEqual([["", ""]]);
+    const held = distantHolders(upstreamHolds(reach), [{ upstream_id: uuidFor("sw") }]);
+    expect(held.map((h) => [h.id, h.name])).toEqual([["", ""]]);
+  });
+});
+
+describe("distantHolders", () => {
+  it("names a holder that is not a direct upstream (the root of a chain)", () => {
+    const core = uuidFor("core");
+    const sw = uuidFor("sw");
+    const holds = new Map([[core, "core-switch"], [sw, "switch-1"]]);
+    expect(distantHolders(holds, [{ upstream_id: sw }])).toEqual([{ id: core, name: "core-switch" }]);
+    expect(distantHolders(new Map(), [])).toEqual([]);
   });
 });

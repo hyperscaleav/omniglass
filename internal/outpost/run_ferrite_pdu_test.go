@@ -65,6 +65,24 @@ func TestOutpostFerritePDUReadsOutletsCurrentAndVoltage(t *testing.T) {
 	metric("voltage", func(v float64) bool { return v >= 226 && v <= 234 })
 	metric("current", func(v float64) bool { return v > 0.1 && v < 5 })
 	metric("uptime", func(v float64) bool { return v >= 0 })
+	// What each outlet draws, in amperes, under the outlet's own number; the
+	// spare is off and draws nothing (#3634).
+	for n, ok := range map[int]func(float64) bool{
+		1: func(v float64) bool { return v > 0.05 && v < 2 },
+		4: func(v float64) bool { return v == 0 },
+	} {
+		deadline := time.Now().Add(patience(20 * time.Second))
+		for {
+			v, err := s.gw.LatestMetricInstance(s.ctx, "power-1", "outlet-current", fmt.Sprint(n))
+			if err == nil && v != nil && ok(v.Value) {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("outlet-current[%d] = %+v (%v)", n, v, err)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
 }
 
 // latestInstance is the newest live reading of one instance of a key on comp.

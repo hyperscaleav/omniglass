@@ -11,6 +11,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
 	"github.com/hyperscaleav/omniglass/internal/labcatalog"
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
@@ -212,16 +213,17 @@ type planRows struct {
 	Pushers []pusherRow
 	// Services are the polled services (#2765): components with no slot and no webhook.
 	Services []serviceRow
-	// Dependencies are the power dependencies the plan's feeds declare
-	// (#2915), each end an index into Components.
-	Dependencies []dependencyRow
+	// Power is the power relationships the plan's feeds declare (#2915), each
+	// end an index into Components.
+	Power []powerRow
 }
 
-// dependencyRow is one power dependency of a plan: the component at Comp is
-// fed by Outlet of the one at Upstream, both indexes into planRows.Components.
-type dependencyRow struct {
-	Comp, Upstream int
-	Outlet         string
+// powerRow is one power relationship of a plan: Outlet of the component at
+// Upstream powers the one at Downstream, both indexes into
+// planRows.Components.
+type powerRow struct {
+	Upstream, Downstream int
+	Outlet               string
 }
 
 // pusherComponents is how many components are a sender or a service rather
@@ -313,7 +315,7 @@ func planRowsOf(p *scenario.Plan, sending bool) planRows {
 						continue
 					}
 					for n := 0; n < fill.Count; n++ {
-						r.Dependencies = append(r.Dependencies, dependencyRow{Comp: first[fill.Slot] + n, Upstream: up, Outlet: feed.Outlet})
+						r.Power = append(r.Power, powerRow{Upstream: up, Downstream: first[fill.Slot] + n, Outlet: feed.Outlet})
 					}
 				}
 			}
@@ -665,13 +667,21 @@ func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows plan
 		}
 	}
 	run.done("slots")
-	for _, d := range rows.Dependencies {
-		spec := storage.ComponentDependencySpec{Upstream: compIDs[d.Upstream], Kind: "power", Outlet: d.Outlet}
-		if _, err := gw.CreateComponentDependency(ctx, actorID, compIDs[d.Comp], spec, all, all); err != nil && !errors.Is(err, storage.ErrDependencyExists) {
-			return nil, nil, nil, nil, fmt.Errorf("devseed: power %s from outlet %s of %s: %w", rows.Components[d.Comp].Key, d.Outlet, rows.Components[d.Upstream].Key, err)
+	sc := storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all}
+	for _, f := range rows.Power {
+		_, err := gw.CreateRelationship(ctx, actorID, storage.RelationshipSpec{
+			Type:         relationship.TypePower,
+			UpstreamKind: relationship.KindComponent, Upstream: compIDs[f.Upstream], UpstreamInstance: f.Outlet,
+			DownstreamKind: relationship.KindComponent, Downstream: compIDs[f.Downstream],
+			By: relationship.BySeed,
+		}, sc)
+		// The plan runs again over a database that has it.
+		var refused *storage.RelationshipRefusal
+		if err != nil && !(errors.As(err, &refused) && refused.Conflict) {
+			return nil, nil, nil, nil, fmt.Errorf("devseed: power %s from outlet %s of %s: %w", rows.Components[f.Downstream].Key, f.Outlet, rows.Components[f.Upstream].Key, err)
 		}
 	}
-	run.done("dependencies")
+	run.done("relationships")
 	if err := seedRoomRules(ctx, gw, actorID); err != nil {
 		return nil, nil, nil, nil, err
 	}

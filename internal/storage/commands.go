@@ -41,6 +41,10 @@ type Command struct {
 	CausedEventID int64
 	Status        string
 	SettledAt     *time.Time
+	// SeriesID and SeriesInstance are whose series the command settles on when
+	// that is not its owner's: the outlet or port a power cycle goes through.
+	// Empty when it settles on its owner's own.
+	SeriesID, SeriesInstance string
 }
 
 // IssueCommand records a command invocation and, in one transaction, composes the
@@ -140,6 +144,26 @@ type commandIssue struct {
 	// route is the relationship it is sent through, nil for the component's
 	// own command.
 	route *commandRoute
+	// series is the upstream outlet or port a power cycle is judged on, nil
+	// for a command judged on its own component.
+	series *seriesRef
+}
+
+// seriesRef is a component and the instance of it a command's value is on.
+type seriesRef struct{ id, instance string }
+
+// powerIntent gives a power cycle the want of the command that sends it
+// (sent, with the params it carries), on the upstream's outlet or port.
+func (in *commandIssue) powerIntent(sent *CommandType, params json.RawMessage, m *commandManager) error {
+	value, gate, err := intendedFor(sent, nil, params)
+	if err != nil {
+		return err
+	}
+	in.value, in.gate = value, gate
+	in.opensIntended = in.ct.TargetPropertyType != "" && len(value) > 0
+	in.series = &seriesRef{id: m.id, instance: m.instance}
+	in.route.targetInstance = m.instance
+	return nil
 }
 
 // newCommandIssue reads an invocation's instance and intended value off its
@@ -197,6 +221,12 @@ func (p *PG) recordIssue(ctx context.Context, tx pgx.Tx, actorID, ownerKind, own
 	if err != nil {
 		return nil, err
 	}
+	// Where the want is written and judged: the owner's, or for a power cycle
+	// the upstream's outlet or port.
+	sKind, sArc, sInstance, sCol := ownerKind, arc, instance, col
+	if in.series != nil {
+		sKind, sArc, sInstance, sCol = "component", in.series.id, in.series.instance, "component_id"
+	}
 	// An instance param names a row of its target's table (the architect's
 	// ruling of 2026-11-30 on #2910), not a number in a fixed range.
 	if ct.InstanceParam != "" {
@@ -218,7 +248,7 @@ func (p *PG) recordIssue(ctx context.Context, tx pgx.Tx, actorID, ownerKind, own
 		if ct.TargetMetricType != "" {
 			lane, target = writeMetric, ct.TargetMetricType
 		}
-		if err := admitWrites(ctx, tx, lane, gatewayWriter(writerclass.Command), []keyedWrite{{key: target, instance: instance}}); err != nil {
+		if err := admitWrites(ctx, tx, lane, gatewayWriter(writerclass.Command), []keyedWrite{{key: target, instance: sInstance}}); err != nil {
 			return nil, err
 		}
 	}
@@ -273,14 +303,14 @@ func (p *PG) recordIssue(ctx context.Context, tx pgx.Tx, actorID, ownerKind, own
 					returning id)
 				insert into metric_declared (series_id, value, event_id, command_id)
 				select id, $5, $6, $7 from series`, col)
-			if _, err := tx.Exec(ctx, metricSQL, ownerKind, arc, ct.TargetMetricType, instance, in.metricValue, causedID, cmd.ID); err != nil {
+			if _, err := tx.Exec(ctx, metricSQL, sKind, sArc, ct.TargetMetricType, sInstance, in.metricValue, causedID, cmd.ID); err != nil {
 				return nil, fmt.Errorf("storage: open intended metric for %q: %w", commandType, err)
 			}
 		} else {
 			propSQL := fmt.Sprintf(`insert into property (owner_kind, %s, property_type_id, instance, provenance, value, source, event_id, command_id)
 				values ($1, $2, (select id from property_type_in_effect() property_type where name = $3), $4, 'intended',
-				        $5::jsonb, 'command', $6, $7)`, col)
-			if _, err := tx.Exec(ctx, propSQL, ownerKind, arc, ct.TargetPropertyType, instance, []byte(in.value), causedID, cmd.ID); err != nil {
+				        $5::jsonb, 'command', $6, $7)`, sCol)
+			if _, err := tx.Exec(ctx, propSQL, sKind, sArc, ct.TargetPropertyType, sInstance, []byte(in.value), causedID, cmd.ID); err != nil {
 				return nil, fmt.Errorf("storage: open intended value for %q: %w", commandType, err)
 			}
 		}
@@ -294,7 +324,7 @@ func (p *PG) recordIssue(ctx context.Context, tx pgx.Tx, actorID, ownerKind, own
 		if err != nil {
 			return nil, err
 		}
-		if err := p.settleCheck(ctx, tx, ct, ownerKind, arc, instance, now); err != nil {
+		if err := p.settleCheck(ctx, tx, ct, sKind, sArc, sInstance, now); err != nil {
 			return nil, err
 		}
 	}
@@ -313,6 +343,9 @@ func (p *PG) recordIssue(ctx context.Context, tx pgx.Tx, actorID, ownerKind, own
 	cmd.OwnerKind, cmd.OwnerID, cmd.CommandType, cmd.Instance = ownerKind, ownerID, commandType, instance
 	cmd.Params = copyRaw(params)
 	cmd.CausedEventID = causedID
+	if in.series != nil {
+		cmd.SeriesID, cmd.SeriesInstance = in.series.id, in.series.instance
+	}
 	return &cmd, nil
 }
 

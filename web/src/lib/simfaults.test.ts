@@ -22,10 +22,10 @@ const healthy = { impairment: HEALTHY, faults: [] };
 const labels = (a: FaultAction[]) => a.map((x) => x.label);
 
 describe("faultActions", () => {
-  it("offers a device the actions its profile can do, grouped power, connection, then quick sets", () => {
+  it("offers a device the actions its profile can do, grouped power, network, then quick sets", () => {
     const a = faultActions(display, healthy);
     expect(labels(a)).toEqual(["Power off", "Standby", "Unplug", "Input: hdmi2"]);
-    expect(a.map((x) => x.group)).toEqual(["power", "power", "connection", "set"]);
+    expect(a.map((x) => x.group)).toEqual(["power", "power", "network", "set"]);
   });
 
   it("leaves out the value a path already holds, and offers the way back instead", () => {

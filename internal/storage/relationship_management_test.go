@@ -33,6 +33,11 @@ func managedFixture(t *testing.T, names ...string) relFixture {
 		}
 		f.rooms[n] = c.ID
 	}
+	// A refusal names a component by its label, so a test that looks for a
+	// name gives each the label it is called by.
+	if _, err := f.conn.Exec(f.ctx, `update component set label = name`); err != nil {
+		t.Fatal(err)
+	}
 	return f
 }
 

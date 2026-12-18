@@ -48,9 +48,13 @@ type Provide struct {
 	// manages, by the command type asked of that component (reboot), and
 	// DeclaredValueWrites the ones that set a value on it, by the property or
 	// metric they set (volume). Each names one of this driver's own commands.
-	// Management only.
+	// Management and power: a power operation is the command that cycles the
+	// component an outlet or port feeds (power-cycle).
 	Operations          map[string]ManagedCommand `json:"operations,omitempty"`
 	DeclaredValueWrites map[string]ManagedCommand `json:"declared_value_writes,omitempty"`
+	// RebootDropsPower says that when this component reboots, what it powers
+	// (a switch's PoE ports) loses power too. Power only.
+	RebootDropsPower bool `json:"reboot_drops_power,omitempty"`
 }
 
 // InstancePlaceholder is the argument value that becomes the relationship's
@@ -118,12 +122,19 @@ func argText(raw json.RawMessage) (string, bool) {
 // target, its declared value write of that key. Both nil when the driver has
 // neither.
 func (s *Spec) Managed(recordKey, commandType, target string) (*ManagedCommand, *CommandBinding) {
+	return s.Routed(relationship.TypeManagement, recordKey, commandType, target)
+}
+
+// Routed is how this driver sends a command type through a relationship of
+// one type (management, or power for an outlet or port that feeds the
+// component): see Managed. recordKey is empty for a type with no records.
+func (s *Spec) Routed(relType, recordKey, commandType, target string) (*ManagedCommand, *CommandBinding) {
 	for _, p := range s.Provides {
 		key := ""
 		if p.RecordKey != nil {
 			key = p.RecordKey.Key
 		}
-		if p.Type != relationship.TypeManagement || key != recordKey {
+		if p.Type != relType || key != recordKey {
 			continue
 		}
 		m, ok := p.Operations[commandType]
@@ -140,6 +151,34 @@ func (s *Spec) Managed(recordKey, commandType, target string) (*ManagedCommand, 
 		}
 	}
 	return nil, nil
+}
+
+// RoutedProvide is the provides entry of one relationship type and record
+// key, nil when the driver has none: what the upstream reports to say its
+// instance is off, and the row noun it uses.
+func (s *Spec) RoutedProvide(relType, recordKey string) *Provide {
+	for i := range s.Provides {
+		p := &s.Provides[i]
+		key := ""
+		if p.RecordKey != nil {
+			key = p.RecordKey.Key
+		}
+		if p.Type == relType && key == recordKey {
+			return p
+		}
+	}
+	return nil
+}
+
+// RebootDropsPower is whether a reboot of this component takes the power of
+// what it feeds, as a PoE switch's does.
+func (s *Spec) RebootDropsPower() bool {
+	for _, p := range s.Provides {
+		if p.Type == relationship.TypePower && p.RebootDropsPower {
+			return true
+		}
+	}
+	return false
 }
 
 // ProvideState is the one value of a provided relationship that says the
@@ -307,6 +346,9 @@ func (s *Spec) validateRelationships(cat Catalog) error {
 // validateManaged holds a provides entry's operations and declared value
 // writes to its type, to the driver's own commands and to the catalogs.
 func (s *Spec) validateManaged(where string, t relationship.Type, p Provide, cat Catalog) error {
+	if p.RebootDropsPower && p.Type != relationship.TypePower {
+		return fmt.Errorf("driver: %s names reboot_drops_power, which only a power relationship has", where)
+	}
 	if len(p.Operations) > 0 && !t.Has(relationship.BehaviorRoutesCommands) {
 		return fmt.Errorf("driver: %s names operations, but a %s relationship passes no commands on", where, t.Name)
 	}

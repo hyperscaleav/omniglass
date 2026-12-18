@@ -16,7 +16,7 @@ import (
 )
 
 // The transitions that still cost a handful each (#3366), measured together:
-// a fire on a component with a dependency edge, a system fire of a rule
+// a fire on a component with a relationship, a system fire of a rule
 // another rule explains, an alarm an action rule notifies for, and the health
 // recompute of the owners they move. The batch of N owners and the batch of M
 // owners must cost the same number of statements, whatever N and M are. These
@@ -122,9 +122,7 @@ func newCountedComponentRig(t *testing.T, rooms int) *countedComponentRig {
 		if err := f.gw.AssignSlot(ctx, "", sys, "table-mic", comp, all, all, all, all); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.gw.CreateComponentDependency(ctx, "", comp, storage.ComponentDependencySpec{Upstream: "up-core", Kind: "path"}, all, all); err != nil {
-			t.Fatal(err)
-		}
+		relate(t, f.gw, "connection", comp, "up-core", "")
 	}
 	for _, c := range names {
 		if err := storage.ExportBindRule(ctx, f.gw, "reachability-lost", storage.EventRuleBindingSpec{Component: c,

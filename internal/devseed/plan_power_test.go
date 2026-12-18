@@ -12,8 +12,8 @@ import (
 )
 
 // #2915, the one declaration: a scenario's feeds are the room's wiring, and
-// the platform's power dependencies and the simulator's outlets both come
-// from it. Seeding the corporate plan records each feed as a power dependency
+// the platform's power relationships and the simulator's outlets both come
+// from it. Seeding the corporate plan records each feed as a power relationship
 // of the fed component, and each site's simulator is handed, for every
 // component it serves, exactly the outlets the manifest's feeds name: the
 // first PDU of its room by name and the outlet. A component no feed names is

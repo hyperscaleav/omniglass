@@ -22,9 +22,7 @@ func TestTheShippedPortRuleRootsWhatIsPluggedIntoTheDownPort(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { conn.Close(f.ctx) })
-	if _, err := f.gw.CreateComponentDependency(f.ctx, "", "speaker-1", storage.ComponentDependencySpec{Upstream: "switch-1", Kind: "path", Port: "ge2"}, f.all, f.all); err != nil {
-		t.Fatal(err)
-	}
+	relate(t, f.gw, "connection", "speaker-1", "switch-1", "ge2")
 	// Every alarm pages here, the port's Average one included.
 	if _, err := f.gw.CreateActionRule(f.ctx, "", storage.ActionRuleSpec{Name: "page-all", On: []string{"raised"}, When: "true", Targets: []string{"ops-chat"}}, f.all); err != nil {
 		t.Fatal(err)
@@ -124,9 +122,7 @@ func TestAPortRuleIsJudgedAgainWhenAnEdgeOnItsPortIsWritten(t *testing.T) {
 		}
 		return n
 	}
-	if _, err := f.gw.CreateComponentDependency(f.ctx, "", "speaker-1", storage.ComponentDependencySpec{Upstream: "switch-1", Kind: "path", Port: "ge2"}, f.all, f.all); err != nil {
-		t.Fatal(err)
-	}
+	relate(t, f.gw, "connection", "speaker-1", "switch-1", "ge2")
 	if _, err := conn.Exec(f.ctx, `update component_event_rule_state set since = since - interval '20 seconds'`); err != nil {
 		t.Fatal(err)
 	}
@@ -136,9 +132,7 @@ func TestAPortRuleIsJudgedAgainWhenAnEdgeOnItsPortIsWritten(t *testing.T) {
 	if n := open(); n != 1 {
 		t.Fatalf("ge2, dark before speaker-1 was declared on it, holds %d port alarms after the sustain, want 1", n)
 	}
-	if err := f.gw.DeleteComponentDependency(f.ctx, "", "speaker-1", "path", "switch-1", f.all, f.all); err != nil {
-		t.Fatal(err)
-	}
+	unrelate(t, f.gw, "connection", "speaker-1", "switch-1")
 	if n := open(); n != 0 {
 		t.Errorf("with nothing declared on ge2 any more, %d port alarms stay open", n)
 	}

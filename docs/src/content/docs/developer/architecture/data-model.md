@@ -142,21 +142,9 @@ fleet: {
     parent_id: uuid {constraint: foreign_key}
     product_id: uuid {constraint: foreign_key}
   }
-  component_dependency: {
-    shape: sql_table
-    id: uuid {constraint: primary_key}
-    component_id: uuid {constraint: foreign_key}
-    upstream_id: uuid {constraint: foreign_key}
-  }
   component_push_live: {
     shape: sql_table
     component_id: uuid {constraint: primary_key}
-  }
-  dependency_proposal: {
-    shape: sql_table
-    id: uuid {constraint: primary_key}
-    component_id: uuid {constraint: foreign_key}
-    upstream_id: uuid {constraint: foreign_key}
   }
   endpoint: {
     shape: sql_table
@@ -434,6 +422,11 @@ telemetry: {
     instance: text {constraint: primary_key}
     rule_id: uuid {constraint: primary_key}
   }
+  component_event_rule_upstream_read: {
+    shape: sql_table
+    binding_id: uuid {constraint: foreign_key}
+    rule_id: uuid {constraint: foreign_key}
+  }
   component_event_rule_variable_read: {
     shape: sql_table
     binding_id: uuid {constraint: foreign_key}
@@ -696,11 +689,23 @@ telemetry: {
 }
 
 collection: {
+  connection_relationship: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    downstream_component_id: uuid {constraint: foreign_key}
+    upstream_component_id: uuid {constraint: foreign_key}
+  }
   deleted_endpoint_instance: {
     shape: sql_table
     component_id: uuid {constraint: primary_key}
     instance: text {constraint: primary_key}
     source: text {constraint: primary_key}
+  }
+  host_relationship: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    downstream_component_id: uuid {constraint: foreign_key}
+    upstream_component_id: uuid {constraint: foreign_key}
   }
   lease: {
     shape: sql_table
@@ -748,6 +753,12 @@ collection: {
     name: text {constraint: primary_key}
     platform_component_id: uuid {constraint: foreign_key}
   }
+  power_relationship: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    downstream_component_id: uuid {constraint: foreign_key}
+    upstream_component_id: uuid {constraint: foreign_key}
+  }
   property_observed: {
     shape: sql_table
     instance: text {constraint: primary_key}
@@ -777,9 +788,23 @@ collection: {
     shape: sql_table
     id: bigint {constraint: primary_key}
   }
+  relationship_proposal: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    downstream_component_id: uuid {constraint: foreign_key}
+    downstream_system_id: uuid {constraint: foreign_key}
+    key_id: uuid {constraint: foreign_key}
+    upstream_component_id: uuid {constraint: foreign_key}
+  }
   relationship_type: {
     shape: sql_table
     name: text {constraint: primary_key}
+  }
+  signal_relationship: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    downstream_component_id: uuid {constraint: foreign_key}
+    upstream_component_id: uuid {constraint: foreign_key}
   }
   sim_impairment: {
     shape: sql_table
@@ -945,7 +970,11 @@ catalog.standard_metric.standard_id -> catalog.standard.id
 catalog.standard_property.property_type_id -> telemetry.property_type.id
 catalog.standard_property.standard_id -> catalog.standard.id
 catalog.system_type.parent_id -> catalog.system_type.id
+collection.connection_relationship.downstream_component_id -> fleet.component.id
+collection.connection_relationship.upstream_component_id -> fleet.component.id
 collection.deleted_endpoint_instance.component_id -> fleet.component.id
+collection.host_relationship.downstream_component_id -> fleet.component.id
+collection.host_relationship.upstream_component_id -> fleet.component.id
 collection.management_relationship.downstream_component_id -> fleet.component.id
 collection.management_relationship.key_id -> telemetry.property_type.id
 collection.management_relationship.upstream_component_id -> fleet.component.id
@@ -962,12 +991,20 @@ collection.outpost_binding.location_id -> fleet.location.id
 collection.outpost_binding.outpost_id -> collection.outpost.user_id
 collection.outpost_log.outpost_id -> collection.outpost.user_id
 collection.platform_server.platform_component_id -> fleet.component.id
+collection.power_relationship.downstream_component_id -> fleet.component.id
+collection.power_relationship.upstream_component_id -> fleet.component.id
 collection.property_observed.component_id -> fleet.component.id
 collection.property_observed.location_id -> fleet.location.id
 collection.property_observed.outpost_id -> collection.outpost.user_id
 collection.property_observed.property_type_id -> telemetry.property_type.id
 collection.property_observed.system_id -> fleet.system.id
 collection.record_presence_watch.component_id -> fleet.component.id
+collection.relationship_proposal.downstream_component_id -> fleet.component.id
+collection.relationship_proposal.downstream_system_id -> fleet.system.id
+collection.relationship_proposal.key_id -> telemetry.property_type.id
+collection.relationship_proposal.upstream_component_id -> fleet.component.id
+collection.signal_relationship.downstream_component_id -> fleet.component.id
+collection.signal_relationship.upstream_component_id -> fleet.component.id
 collection.sim_impairment.component_id -> fleet.component.id
 collection.table_instance.endpoint_id -> collection.table_read.endpoint_id
 collection.table_instance.function_name -> collection.table_read.function_name
@@ -1003,11 +1040,7 @@ content.tag_binding.tag_id -> content.tag.id
 fleet.component.location_id -> fleet.location.id
 fleet.component.parent_id -> fleet.component.id
 fleet.component.product_id -> catalog.product.id
-fleet.component_dependency.component_id -> fleet.component.id
-fleet.component_dependency.upstream_id -> fleet.component.id
 fleet.component_push_live.component_id -> fleet.component.id
-fleet.dependency_proposal.component_id -> fleet.component.id
-fleet.dependency_proposal.upstream_id -> fleet.component.id
 fleet.endpoint.component -> fleet.component.id
 fleet.endpoint.driver_id -> catalog.driver.id
 fleet.endpoint.outpost_id -> collection.outpost.user_id
@@ -1123,6 +1156,8 @@ telemetry.component_event_rule_firing.rule_id -> telemetry.component_event_rule.
 telemetry.component_event_rule_live.rule_id -> telemetry.component_event_rule.id
 telemetry.component_event_rule_state.component_id -> fleet.component.id
 telemetry.component_event_rule_state.rule_id -> telemetry.component_event_rule.id
+telemetry.component_event_rule_upstream_read.binding_id -> telemetry.component_event_rule_binding.id
+telemetry.component_event_rule_upstream_read.rule_id -> telemetry.component_event_rule.id
 telemetry.component_event_rule_variable_read.binding_id -> telemetry.component_event_rule_binding.id
 telemetry.component_event_rule_variable_read.rule_id -> telemetry.component_event_rule.id
 telemetry.event.alarm_id -> telemetry.alarm.id
@@ -1215,7 +1250,7 @@ telemetry.system_event_rule_variable_read.rule_id -> telemetry.system_event_rule
   roles and the impersonation trail. System slots, their typed guards and a standard's choices render
   here too.
 - **fleet**: what is monitored: locations and their types' contracts, systems and membership,
-  components and their dependency edges, and the endpoints a component is reached through.
+  components and the relationships between them, and the endpoints a component is reached through.
 - **catalog**: what the fleet is typed by: vendors, products, drivers, component types, system types
   and standards, their contracts, and the shadow rows an admin's fork of a shipped row lives in.
 - **telemetry**: the five lanes ([metrics and properties](/concepts/telemetry/properties/),

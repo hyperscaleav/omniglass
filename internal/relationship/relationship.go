@@ -32,6 +32,10 @@ const (
 const (
 	TypeObservation = "observation"
 	TypeManagement  = "management"
+	TypePower       = "power"
+	TypeConnection  = "connection"
+	TypeHost        = "host"
+	TypeSignal      = "signal"
 )
 
 // The ways a relationship is made, its by column.
@@ -76,23 +80,27 @@ type OnDelete struct {
 
 // Type is one relationship type: one row of the catalog.
 type Type struct {
-	Name                string     `yaml:"name" json:"name"`
-	UpstreamVerb        string     `yaml:"upstream_verb" json:"upstream_verb"`
-	DownstreamVerb      string     `yaml:"downstream_verb" json:"downstream_verb"`
-	UpstreamKinds       []string   `yaml:"upstream_kinds" json:"upstream_kinds"`
-	DownstreamKinds     []string   `yaml:"downstream_kinds" json:"downstream_kinds"`
-	UpstreamInstances   []string   `yaml:"upstream_instances" json:"upstream_instances"`
-	DownstreamInstances []string   `yaml:"downstream_instances" json:"downstream_instances"`
-	PerUpstreamInstance *int       `yaml:"per_upstream_instance" json:"per_upstream_instance"`
-	PerDownstream       *int       `yaml:"per_downstream" json:"per_downstream"`
-	ExtraColumns        []string   `yaml:"extra_columns" json:"extra_columns"`
-	UpstreamPermission  string     `yaml:"upstream_permission" json:"upstream_permission"`
-	OnDelete            OnDelete   `yaml:"on_delete" json:"on_delete"`
-	QuorumAllowed       bool       `yaml:"quorum_allowed" json:"quorum_allowed"`
-	FillsSlots          bool       `yaml:"fills_slots" json:"fills_slots"`
-	Proposals           bool       `yaml:"proposals" json:"proposals"`
-	Freshness           string     `yaml:"freshness" json:"freshness"`
-	Behaviors           []Behavior `yaml:"behaviors" json:"behaviors"`
+	Name              string   `yaml:"name" json:"name"`
+	UpstreamVerb      string   `yaml:"upstream_verb" json:"upstream_verb"`
+	DownstreamVerb    string   `yaml:"downstream_verb" json:"downstream_verb"`
+	UpstreamKinds     []string `yaml:"upstream_kinds" json:"upstream_kinds"`
+	DownstreamKinds   []string `yaml:"downstream_kinds" json:"downstream_kinds"`
+	UpstreamInstances []string `yaml:"upstream_instances" json:"upstream_instances"`
+	// UpstreamInstanceRequired is whether every relationship of the type must
+	// name an upstream instance: power always comes from an outlet, a port or
+	// an output, while a gateway connects a component through no port at all.
+	UpstreamInstanceRequired bool       `yaml:"upstream_instance_required" json:"upstream_instance_required"`
+	DownstreamInstances      []string   `yaml:"downstream_instances" json:"downstream_instances"`
+	PerUpstreamInstance      *int       `yaml:"per_upstream_instance" json:"per_upstream_instance"`
+	PerDownstream            *int       `yaml:"per_downstream" json:"per_downstream"`
+	ExtraColumns             []string   `yaml:"extra_columns" json:"extra_columns"`
+	UpstreamPermission       string     `yaml:"upstream_permission" json:"upstream_permission"`
+	OnDelete                 OnDelete   `yaml:"on_delete" json:"on_delete"`
+	QuorumAllowed            bool       `yaml:"quorum_allowed" json:"quorum_allowed"`
+	FillsSlots               bool       `yaml:"fills_slots" json:"fills_slots"`
+	Proposals                bool       `yaml:"proposals" json:"proposals"`
+	Freshness                string     `yaml:"freshness" json:"freshness"`
+	Behaviors                []Behavior `yaml:"behaviors" json:"behaviors"`
 }
 
 // Table is the type's own table.
@@ -102,6 +110,35 @@ func (t Type) Table() string { return t.Name + "_relationship" }
 // upstream may carry.
 func (t Type) HasUpstreamInstance(instances string) bool {
 	return slices.Contains(t.UpstreamInstances, instances)
+}
+
+// HasExtraColumn reports whether the type's table has the extra column.
+func (t Type) HasExtraColumn(name string) bool { return slices.Contains(t.ExtraColumns, name) }
+
+// rowNouns is the one word for a single row of each instance the catalog may
+// name. A driver's poll names its rows by the same word (driver.Poll.Row), so
+// it also says which of a component's tables hold a relationship's rows.
+var rowNouns = map[string]string{
+	"outlets":    "outlet",
+	"ports":      "port",
+	"outputs":    "output",
+	"inputs":     "input",
+	"supplies":   "supply",
+	"records":    "record",
+	"card-slots": "card slot",
+}
+
+// RowNoun is the word for one of instances ("outlet" for outlets), empty for
+// instances the catalog does not know.
+func RowNoun(instances string) string { return rowNouns[instances] }
+
+// RowNouns is the word for one of each of instances, in their order.
+func RowNouns(instances []string) []string {
+	out := make([]string, 0, len(instances))
+	for _, i := range instances {
+		out = append(out, RowNoun(i))
+	}
+	return out
 }
 
 // AllowsEnd reports whether kind may be the named end ("upstream" or
@@ -126,6 +163,8 @@ type Column struct {
 var ExtraColumns = map[string]Column{
 	"key":   {Name: "key_id", Type: "uuid"},
 	"value": {Name: "value", Type: "text"},
+	// What a signal carries: media, audio or control.
+	"carries": {Name: "carries", Type: "text"},
 }
 
 var (
@@ -218,6 +257,14 @@ func (t Type) Validate() error {
 				return fmt.Errorf("relationship: type %q %s kind %q; want component or system", t.Name, end, k)
 			}
 		}
+	}
+	for _, i := range append(slices.Clone(t.UpstreamInstances), t.DownstreamInstances...) {
+		if RowNoun(i) == "" {
+			return fmt.Errorf("relationship: type %q names instances %q, which have no row noun", t.Name, i)
+		}
+	}
+	if t.UpstreamInstanceRequired && len(t.UpstreamInstances) == 0 {
+		return fmt.Errorf("relationship: type %q requires an upstream instance and names no upstream instances", t.Name)
 	}
 	for _, n := range []*int{t.PerUpstreamInstance, t.PerDownstream} {
 		if n != nil && *n < 1 {

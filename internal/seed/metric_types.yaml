@@ -736,6 +736,14 @@ metric_types:
     precision: 2
     label: Current
     description: The total current a component reports drawing, in amperes.
+  # One instance per outlet, under the outlet's own name (#3634): outlet 3's
+  # draw is outlet-current[3], beside its outlet-state[3].
+  - name: outlet-current
+    data_type: float
+    unit: A
+    precision: 2
+    label: Outlet Current
+    description: The current one power outlet reports delivering, in amperes, one instance per outlet; 0 when the outlet is off or nothing draws from it.
   # A switch's ports, one instance per port named by its ifName (#2892,
   # ADR-2877 point 3): port ge3's PoE draw is port-poe-power[ge3].
   - name: link-speed

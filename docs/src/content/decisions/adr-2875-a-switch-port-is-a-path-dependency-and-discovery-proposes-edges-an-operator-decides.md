@@ -68,3 +68,8 @@ refs: [2875, 1648, 2877, 2895, 2861]
   existed to reuse, so this one is shaped by the edge rather than by switch ports. The simulated
   switch serves both tables from the lab world, and its port's link follows its peer, so the lab
   exercises discovery and a down port end to end.
+- **Amended (2026-12-17, #3634):** point 1's `port` column is the `upstream_instance` of a `connection` relationship
+  ([ADR-3624](/developer/architecture/decisions/adr-3624/)), which is the one instance field that point named as the cleaner model. Point 2's `port_state`, the
+  link state beside each named port, went with the dependency routes. The console's *port down* and *no
+  link reported* marks went with it. The switch's `port-link-down` alarm still says a port is down and is still
+  named as the cause.

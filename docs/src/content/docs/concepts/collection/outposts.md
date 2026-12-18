@@ -106,7 +106,7 @@ that changes an outpost's worklist **nudges** that outpost, and it pulls at once
   touched, which Postgres delivers only on commit, once per outpost. The writers are an endpoint's
   create, edit, `:retry` or delete (an edit that moves an endpoint names both outposts); a driver
   change to its spec; a secret's create, delete or field edit (the outposts of every endpoint whose
-  inputs name it and whose component it covers); a path dependency added or removed; a component
+  inputs name it and whose component it covers); a connection or other relationship added or removed; a component
   rename or move; a location moved to a new parent; and a change to `collection.report_seconds`, which
   every worklist carries. A label-only edit nudges nothing.
 - **The server forwards it.** The bus holds one listening database connection, outside the pool, and
@@ -511,18 +511,18 @@ set is empty
   lost sample. Held sessions and listeners are not gated by it; their own reconnect handles a gone
   device.
 - **Disrupted.** A [disruptive command](/concepts/telemetry/commands/#the-command_type-catalog) arrives with
-  its [hold set](/concepts/telemetry/commands/#the-hold-set-follows-dependency-edges), and the outpost closes
+  its [hold set](/concepts/telemetry/commands/#the-hold-set-follows-power-and-host-relationships), and the outpost closes
   each of those gates before it sends. For the type's quiet period nothing runs against them; then each
   reopens on its own first up reading, and the type's `hold_seconds` backstop reopens the rest, counted
   as `hold-expiry-count`, so a device that never came back is seen
   ([ADR-1651](/developer/architecture/decisions/adr-1651/)).
   The server reads the published reason too: while it stands, the endpoint's reachability rule does
   not fire on the downs its boot reads.
-- **Upstream.** A component reached through another (a `path`
-  [dependency edge](/concepts/fleet/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits))
+- **Upstream.** A component reached through another (a `connection`
+  [relationship](/concepts/fleet/core-entities/#what-a-component-relies-on-apart-from-where-it-sits))
   is held while any endpoint of its upstream has a closed gate, so a gateway going down raises one
   root cause, not a storm behind it. The reason names the root of the closure, derived by one pure
-  function whenever any reason set moves, and a path cycle never holds itself up. An out-of-band
+  function whenever any reason set moves, and a loop of connections never holds itself up. An out-of-band
   endpoint is never held.
 
 The gate is published as `endpoint-rejection` and carried back on the worklist, so a restarted outpost
@@ -530,7 +530,7 @@ adopts a refusal and an upstream hold rather than retrying against an unchanged 
 not adopt `unreachable` or `disrupted`, which the probe re-earns.
 
 An upstream, a hold set or a preview on another outpost is not followed, and a held
-session's own redial does not wait out its path upstream's hold.
+session's own redial does not wait out its upstream's hold.
 
 The shared ping reports `icmp-reachable` and an averaged `icmp-rtt-avg`, and no loss.
 

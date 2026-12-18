@@ -337,6 +337,112 @@ func generatedCommands() []*cobra.Command {
 	}())
 	roots = append(roots, func() *cobra.Command {
 		parent := &cobra.Command{
+			Use:   "approval",
+			Short: "Commands for the approval resource",
+		}
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				var fIds string
+				cmd := &cobra.Command{
+					Use:     "approve",
+					Short:   "Approve items, making what they propose",
+					Long:    "Approves each item in ids (1 to 100), making what it proposes as a person's own create would, held to the same rules and refused for the same reasons, with an audit row for each. For a proposed relationship that is the relationship; a component found on another port of the switch it is connected to has moved, so its one connection there ends and is returned in ended. Each item is decided in its own transaction, so one that is refused does not stop the rest: the answer lists every id as approved or refused, with a plain reason for each refusal. An item the caller may read but lacks the approving permission for is refused with what it needs and where, and one outside the caller's read reads exactly as one that does not exist. A decided item is refused. Gated by component:update or system:update; each item then asks what making its relationship would ask.",
+					Example: "  omniglass approval approve --ids <json>",
+					Args:    pathArgs(0),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/approvals:approve")
+						body := map[string]any{}
+						if cmd.Flags().Changed("ids") {
+							body["ids"] = jsonOrString(fIds)
+						}
+						return runAPICommand(cmd, "POST", path, body)
+					},
+				}
+				cmd.Flags().StringVar(&fIds, "ids", "", "The items to decide, each by its uuid (1 to 100). Each is decided on its own: one that is refused does not stop the rest")
+				_ = cmd.MarkFlagRequired("ids")
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				var qState string
+				var qKind string
+				var qLocation string
+				var qComponent string
+				var qLimit int
+				var qOffset int
+				cmd := &cobra.Command{
+					Use:     "list",
+					Short:   "List what waits for approval",
+					Long:    "Every change that waits for a person to decide, of every kind: today a relationship that discovery found evidence for, such as a component plugged into a switch's port, with the table entries that say so. Nothing is applied on its own: :approve makes what an item proposes, :reject turns it down. Each item says what approving it would do (summary), what it is about (subjects), the permission that approves it, and whether this caller may (can_approve). Filter by state, kind, component and location (a location and everything below it); page with limit and offset. An item is listed when the caller can read everything it is about; one whose subject the caller can read and whose other end it cannot is counted in hidden, never named. A component or location outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.",
+					Example: "  omniglass approval list",
+					Args:    pathArgs(0),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/approvals")
+						q := url.Values{}
+						if cmd.Flags().Changed("state") {
+							q.Set("state", fmt.Sprintf("%v", qState))
+						}
+						if cmd.Flags().Changed("kind") {
+							q.Set("kind", fmt.Sprintf("%v", qKind))
+						}
+						if cmd.Flags().Changed("location") {
+							q.Set("location", fmt.Sprintf("%v", qLocation))
+						}
+						if cmd.Flags().Changed("component") {
+							q.Set("component", fmt.Sprintf("%v", qComponent))
+						}
+						if cmd.Flags().Changed("limit") {
+							q.Set("limit", fmt.Sprintf("%v", qLimit))
+						}
+						if cmd.Flags().Changed("offset") {
+							q.Set("offset", fmt.Sprintf("%v", qOffset))
+						}
+						if enc := q.Encode(); enc != "" {
+							path += "?" + enc
+						}
+						return runAPICommand(cmd, "GET", path, nil)
+					},
+				}
+				cmd.Flags().StringVar(&qState, "state", "", "Only items in this state; absent, every state (waiting first)")
+				cmd.Flags().StringVar(&qKind, "kind", "", "Only items of this kind")
+				cmd.Flags().StringVar(&qLocation, "location", "", "Only items in this location or anywhere below it, by name, uuid or dotted address")
+				cmd.Flags().StringVar(&qComponent, "component", "", "Only items about this component, as either end of them, by name, uuid or dotted address; hidden then counts only these")
+				cmd.Flags().IntVar(&qLimit, "limit", 0, "How many items to return")
+				cmd.Flags().IntVar(&qOffset, "offset", 0, "How many items to skip, in the order the list gives them")
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				var fIds string
+				cmd := &cobra.Command{
+					Use:     "reject",
+					Short:   "Reject items",
+					Long:    "Rejects each item in ids (1 to 100): nothing is made, each stays listed as rejected, and that exact relationship is not proposed again. The same component found on another port is a new proposal. Audited. Each item is decided in its own transaction, so one that is refused does not stop the rest; the answer lists every id as rejected or refused, with a plain reason for each refusal. The same holds as for :approve: deciding an item takes what approving it takes, and an item outside the caller's read reads as not found. Gated by component:update or system:update.",
+					Example: "  omniglass approval reject --ids <json>",
+					Args:    pathArgs(0),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/approvals:reject")
+						body := map[string]any{}
+						if cmd.Flags().Changed("ids") {
+							body["ids"] = jsonOrString(fIds)
+						}
+						return runAPICommand(cmd, "POST", path, body)
+					},
+				}
+				cmd.Flags().StringVar(&fIds, "ids", "", "The items to decide, each by its uuid (1 to 100). Each is decided on its own: one that is refused does not stop the rest")
+				_ = cmd.MarkFlagRequired("ids")
+				return cmd
+			}()
+			return cmd
+		}())
+		return parent
+	}())
+	roots = append(roots, func() *cobra.Command {
+		parent := &cobra.Command{
 			Use:   "assistant",
 			Short: "Commands for the assistant resource",
 		}
@@ -2341,6 +2447,23 @@ func generatedCommands() []*cobra.Command {
 			parent.AddCommand(func() *cobra.Command {
 				cmd := func() *cobra.Command {
 					cmd := &cobra.Command{
+						Use:     "derived <name>",
+						Short:   "List the commands a component has through what feeds it",
+						Long:    "The commands the component can be given through what powers it, which its own driver does not bind: a power cycle through the PDU outlet, or a PoE cycle through the switch port, that a live power relationship names, one for each relationship, each worded for the person who picks it. Issue one with the issue call by its command_type. A feeding component outside your component:read is left out, and one you may not send commands to is listed with allowed false and the reason, since issuing through it is a 403. Whether the cycle can go now (an outlet that feeds other components, one never reported, a supply that is down) is answered when it is issued, as a 409 with the reason. Gated by command:issue, resolved on the component tier like the issue it lists; a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass component command derived 'hq.west.level-2.boardroom-a.$comp.videobar-1'",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/components/%s/commands:derived", pathSegment(args[0]))
+							return runAPICommand(cmd, "GET", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
 						Use:     "get <name> <id>",
 						Short:   "Read a command",
 						Long:    "One command, whole: what it was told and the value it set, its recorded status with a time for each transition (issued, delivered, executed, settled), where it sits now while in flight (queued, delivered, awaiting the reply, awaiting the observation), how its binding settles it, the evidence that decided it (the reply, masked of credentials, or the observed sample) and why, the endpoint, outpost and driver that carry it, and who issued it. Gated by command:read, resolved on the component tier; a component outside the caller's component:read, or a command not on that component, is a non-disclosing 404, and a component it can read but whose commands it may not is a 403.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
@@ -2366,7 +2489,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "issue <name>",
 						Short:   "Issue a command to a component",
-						Long:    "Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer), which needs command:issue on that component too (else a 403). A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Long:    "Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer), which needs command:issue on that component too (else a 403). A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component. A power cycle (power-cycle, poe-cycle) goes through the PDU outlet or switch port that feeds the component, and needs command:issue on that PDU or switch too (else a 403); a 409 says nothing is known to power it, or it is fed by more than one supply, or that its outlet or port is not one the PDU or switch has reported, or that it is down.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 						Example: "  omniglass component command issue <name> --command-type command_type",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -2520,92 +2643,6 @@ func generatedCommands() []*cobra.Command {
 				return cmd
 			}()
 			return cmd
-		}())
-		parent.AddCommand(func() *cobra.Command {
-			parent := &cobra.Command{
-				Use:   "dependency",
-				Short: "Commands for the dependency resource",
-			}
-			parent.AddCommand(func() *cobra.Command {
-				cmd := func() *cobra.Command {
-					var fKind string
-					var fOutlet string
-					var fPort string
-					var fRole string
-					var fUpstream string
-					cmd := &cobra.Command{
-						Use:     "create <name>",
-						Short:   "Record that a component depends on another",
-						Long:    "Records that this component depends on the upstream: power (fed from the named outlet of the upstream; the outlet is required on this kind and refused on the others), host (hosted by the upstream, so a reboot of the upstream holds this component's endpoints too) or path (reached through the upstream, so while the upstream's gate is closed on this component's outpost its in-band endpoints are held with an upstream reason naming it; a path edge may name the upstream's port it is plugged into, refused on any other kind) or signal (its function depends on the upstream, a decoder on a video server; it holds nothing, and names its role, media, audio or control, required on this kind and refused on the others). A component never depends on itself, one edge of a kind joins a pair once (a 409 for the second), and an edge whose upstream already depends on this component through edges of the same kind would close a cycle and is a 422. The edge is a fact about the dependent: gated by component:update on it (a dependent the caller reads but cannot write is a 403), with the upstream resolved in the caller's component:read (outside it, a non-disclosing 404).\n\nArguments:\n  <name>  Name of the dependent component, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
-						Example: "  omniglass component dependency create codec-1 --kind kind --upstream upstream",
-						Args:    pathArgs(1),
-						RunE: func(cmd *cobra.Command, args []string) error {
-							path := fmt.Sprintf("/api/v1/components/%s/dependencies", pathSegment(args[0]))
-							body := map[string]any{}
-							if cmd.Flags().Changed("kind") {
-								body["kind"] = fKind
-							}
-							if cmd.Flags().Changed("outlet") {
-								body["outlet"] = fOutlet
-							}
-							if cmd.Flags().Changed("port") {
-								body["port"] = fPort
-							}
-							if cmd.Flags().Changed("role") {
-								body["role"] = fRole
-							}
-							if cmd.Flags().Changed("upstream") {
-								body["upstream"] = fUpstream
-							}
-							return runAPICommand(cmd, "POST", path, body)
-						},
-					}
-					cmd.Flags().StringVar(&fKind, "kind", "", "How it depends: power, host, path or signal")
-					_ = cmd.MarkFlagRequired("kind")
-					cmd.Flags().StringVar(&fOutlet, "outlet", "", "The upstream's outlet that feeds this component: required on a power edge, refused on any other")
-					cmd.Flags().StringVar(&fPort, "port", "", "The upstream's port this component is plugged into, as the upstream's port table names it (ge3): optional on a path edge, refused on any other. A port the upstream reports down explains this component")
-					cmd.Flags().StringVar(&fRole, "role", "", "What flows from the upstream on a signal edge: media, audio or control. Required on a signal edge, refused on any other")
-					cmd.Flags().StringVar(&fUpstream, "upstream", "", "Name or uuid of the component this one depends on, or a dotted address")
-					_ = cmd.MarkFlagRequired("upstream")
-					return cmd
-				}()
-				return cmd
-			}())
-			parent.AddCommand(func() *cobra.Command {
-				cmd := func() *cobra.Command {
-					cmd := &cobra.Command{
-						Use:     "delete <name> <kind> <upstream>",
-						Short:   "Remove a component's dependency on another",
-						Long:    "Removes this component's edge of the kind to the upstream. Gated by component:update on the dependent (read but not writable, a 403). An upstream outside the caller's component:read is a 404, as an edge that does not exist is: the list does not name it either. Hard delete: the row is removed.\n\nArguments:\n  <name>  Name of the dependent component, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.\n  <upstream>  Name or uuid of the upstream component, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
-						Example: "  omniglass component dependency delete codec-1 power pdu-1",
-						Args:    pathArgs(3),
-						RunE: func(cmd *cobra.Command, args []string) error {
-							path := fmt.Sprintf("/api/v1/components/%s/dependencies/%s/%s", pathSegment(args[0]), pathSegment(args[1]), pathSegment(args[2]))
-							return runAPICommand(cmd, "DELETE", path, nil)
-						},
-					}
-					return cmd
-				}()
-				return cmd
-			}())
-			parent.AddCommand(func() *cobra.Command {
-				cmd := func() *cobra.Command {
-					cmd := &cobra.Command{
-						Use:     "list <name>",
-						Short:   "List what a component depends on and what depends on it",
-						Long:    "This component's dependency edges both ways: its upstreams (what it depends on) and its dependents (what depends on it), each of kind power (fed from an outlet of the upstream), host (hosted by it), path (reached through it, at a port of it when the edge names one, with the port's link as the upstream last reported it) or signal (its function depends on it, with the role of what flows: media, audio or control). A disruptive command follows host edges down from its target and a power command follows the power edges from its outlet, so these edges are what a reboot or an outlet cycle holds; a path edge holds the dependent's in-band endpoints while its upstream's gate is closed; a signal edge holds nothing. Containment (a component's parent) is a different fact and never appears here. An edge whose other end is outside the caller's component:read is counted in hidden, never named. Gated by component:read; a component outside it is a non-disclosing 404.\n\nArguments:\n  <name>  Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
-						Example: "  omniglass component dependency list codec-1",
-						Args:    pathArgs(1),
-						RunE: func(cmd *cobra.Command, args []string) error {
-							path := fmt.Sprintf("/api/v1/components/%s/dependencies", pathSegment(args[0]))
-							return runAPICommand(cmd, "GET", path, nil)
-						},
-					}
-					return cmd
-				}()
-				return cmd
-			}())
-			return parent
 		}())
 		parent.AddCommand(func() *cobra.Command {
 			parent := &cobra.Command{
@@ -3486,7 +3523,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "list <name>",
 						Short:   "List a component's relationships",
-						Long:    "This component's live relationships at either end: the records it reports about other systems and components when it is a service, and the services that observe it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted, never named: in hidden_downstreams when this component is its upstream, in hidden_upstreams when it is its downstream. Gated by component:read; a component outside it is a non-disclosing 404.\n\nArguments:\n  <name>  Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Long:    "This component's live relationships of every type, at either end: what it powers, connects, hosts, sends a signal to, observes and manages, and what does so to it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted, never named: in hidden_downstreams when this component is its upstream, in hidden_upstreams when it is its downstream. Gated by component:read; a component outside it is a non-disclosing 404.\n\nArguments:\n  <name>  Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 						Example: "  omniglass component relationship list ucc-platform",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -4133,78 +4170,6 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fLabel, "label", "", "A new operator-facing label")
 				cmd.Flags().StringVar(&fLabelRule, "label-rule", "", "A new label rule; an empty string clears it, so instances fall back to the nearest ancestor's rule and then the global component rule. Refused with 422 if it does not parse.")
 				cmd.Flags().StringVar(&fStem, "stem", "", "A new name prefix (lowercase letters, digits, and hyphens); an empty string CLEARS it, so this type inherits the nearest ancestor's again. A root type has no ancestor to inherit from and is refused (422).")
-				return cmd
-			}()
-			return cmd
-		}())
-		return parent
-	}())
-	roots = append(roots, func() *cobra.Command {
-		parent := &cobra.Command{
-			Use:   "dependency-proposal",
-			Short: "Commands for the dependency-proposal resource",
-		}
-		parent.AddCommand(func() *cobra.Command {
-			cmd := func() *cobra.Command {
-				cmd := &cobra.Command{
-					Use:     "accept <id>",
-					Short:   "Accept a proposed dependency, making it the declared edge",
-					Long:    "Records the proposal's edge as a create of the dependency would (the same cycle check), or, when the two components already have an edge of the kind, moves that edge to the proposed port or outlet; the proposal is marked accepted. Both are audited. A decided proposal is a 409. Gated by component:update on the dependent (read but not writable, a 403); a proposal with either end outside the caller's component:read is a non-disclosing 404.",
-					Example: "  omniglass dependency-proposal accept 01936b52-8c1e-7a4b-9f3d-2a6c8e0b4d17",
-					Args:    pathArgs(1),
-					RunE: func(cmd *cobra.Command, args []string) error {
-						path := fmt.Sprintf("/api/v1/dependency-proposals/%s:accept", pathSegment(args[0]))
-						return runAPICommand(cmd, "POST", path, nil)
-					},
-				}
-				return cmd
-			}()
-			return cmd
-		}())
-		parent.AddCommand(func() *cobra.Command {
-			cmd := func() *cobra.Command {
-				cmd := &cobra.Command{
-					Use:     "dismiss <id>",
-					Short:   "Dismiss a proposed dependency",
-					Long:    "Turns the proposal down: no edge is written, the proposal stays listed as dismissed, and its source does not propose the same edge again (the component found on another port is a new proposal). Audited. A decided proposal is a 409. Gated by component:update on the dependent (read but not writable, a 403); a proposal with either end outside the caller's component:read is a non-disclosing 404.",
-					Example: "  omniglass dependency-proposal dismiss 01936b52-8c1e-7a4b-9f3d-2a6c8e0b4d17",
-					Args:    pathArgs(1),
-					RunE: func(cmd *cobra.Command, args []string) error {
-						path := fmt.Sprintf("/api/v1/dependency-proposals/%s:dismiss", pathSegment(args[0]))
-						return runAPICommand(cmd, "POST", path, nil)
-					},
-				}
-				return cmd
-			}()
-			return cmd
-		}())
-		parent.AddCommand(func() *cobra.Command {
-			cmd := func() *cobra.Command {
-				var qState string
-				var qComponent string
-				cmd := &cobra.Command{
-					Use:     "list",
-					Short:   "List the dependency edges discovery proposes",
-					Long:    "The edges a discovery source found evidence for, waiting for an operator or already decided: today, a component plugged into a network switch's port, proposed as a path dependency on the switch at that port from the switch's LLDP neighbor table and forwarding table, with the table entries that say so. A proposal is never applied on its own: :accept records its edge, :dismiss turns it down. Gated by component:read; a proposal is listed only when the caller reads both its dependent and its upstream.",
-					Example: "  omniglass dependency-proposal list",
-					Args:    pathArgs(0),
-					RunE: func(cmd *cobra.Command, args []string) error {
-						path := fmt.Sprintf("/api/v1/dependency-proposals")
-						q := url.Values{}
-						if cmd.Flags().Changed("state") {
-							q.Set("state", fmt.Sprintf("%v", qState))
-						}
-						if cmd.Flags().Changed("component") {
-							q.Set("component", fmt.Sprintf("%v", qComponent))
-						}
-						if enc := q.Encode(); enc != "" {
-							path += "?" + enc
-						}
-						return runAPICommand(cmd, "GET", path, nil)
-					},
-				}
-				cmd.Flags().StringVar(&qState, "state", "", "Only proposals in this state; absent, every state (open first)")
-				cmd.Flags().StringVar(&qComponent, "component", "", "Only proposals with this component at either end (the dependent or the upstream), by name, uuid or dotted address")
 				return cmd
 			}()
 			return cmd
@@ -4908,7 +4873,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create an event rule",
-					Long:    "Authors a rule that fires on each component it is bound to (POST /event-rules/{namespace}/{name}/bindings; a new rule is bound nowhere) when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. A product, component or transport in the body binds the new rule there in the same write, as every rule kind's create may: it takes what the bind takes (rule:read and the point's write permission, a product or transport binding an all-scope grant), and a point the rule does not fit refuses the create with the bind's status and leaves no rule. Audited. Gated by rule:create, with an all-scope grant.",
+					Long:    "Authors a rule that fires on each component it is bound to (POST /event-rules/{namespace}/{name}/bindings; a new rule is bound nowhere) when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, source, component.name, component.type, component.relationship_instances) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. A product, component or transport in the body binds the new rule there in the same write, as every rule kind's create may: it takes what the bind takes (rule:read and the point's write permission, a product or transport binding an all-scope grant), and a point the rule does not fit refuses the create with the bind's status and leaves no rule. Audited. Gated by rule:create, with an all-scope grant.",
 					Example: "  omniglass event-rule create --fire-criteria <json> --fire-event-type fire_event_type --name name --sample-key sample_key",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -5069,7 +5034,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "preview",
 					Short:   "Preview an event rule",
-					Long:    "Evaluates a rule without writing anything, as the ingest would have with no sustains (each sample alone): a saved rule (name), any field the body gives standing in for its own, or a new one (sample_key and fire_criteria). It is evaluated at the point given (product, component, or transport: the series of the endpoints on it, as a binding there reaches them), else on the components the saved rule's bindings reach, else on every component, within the caller's component read. A saved rule is evaluated on each series by the criteria its bindings there put in force (each override field by field over the rule's own), the body's criteria standing in for those it gives; a series its bindings switch the rule off on is not evaluated, nor one whose criteria in force read window or age. Over each series of the key on those components, from the state its newest deciding sample in the 7 days before the window set (state_unknown when there is none), through every sample in the last 24 hours that the ingest would have evaluated (a late sample older than one before it decides nothing), it answers per component the transitions it would have written and the series it would hold in force now. At most owner_cap components are evaluated, in id order, and a bound on the samples read stops it early a whole series at a time (owners_judged of owners_total, truncated past either). A point naming a component the caller cannot read is the same 422 as one that does not exist. Criteria take {expr} or {op, value}; one that does not compile is a 422 naming the criteria, line and column, and criteria that read window or age (a trend rule's) are a 422, since each sample is evaluated alone. Gated by rule:read.",
+					Long:    "Evaluates a rule without writing anything, as the ingest would have with no sustains (each sample alone): a saved rule (name), any field the body gives standing in for its own, or a new one (sample_key and fire_criteria). It is evaluated at the point given (product, component, or transport: the series of the endpoints on it, as a binding there reaches them), else on the components the saved rule's bindings reach, else on every component, within the caller's component read. A saved rule is evaluated on each series by the criteria its bindings there put in force (each override field by field over the rule's own), the body's criteria standing in for those it gives; a series its bindings switch the rule off on is not evaluated, nor one whose criteria in force read window or age. Over each series of the key on those components, from the state its newest deciding sample in the 7 days before the window set (state_unknown when there is none), through every sample in the last 24 hours that the ingest would have evaluated (a late sample older than one before it decides nothing), it answers per component the transitions it would have written and the series it would hold in force now. Criteria that read a value through a relationship (upstream.<type>[\"<key>\"]) are evaluated at each sample of that value too, through the relationships live now, and a component whose upstream the caller cannot read is left out, since the answer would tell what that upstream reported. At most owner_cap components are evaluated, in id order, and a bound on the samples read stops it early a whole series at a time (owners_judged of owners_total, truncated past either). A point naming a component the caller cannot read is the same 422 as one that does not exist. Criteria take {expr} or {op, value}; one that does not compile is a 422 naming the criteria, line and column, and criteria that read window or age (a trend rule's) are a 422, since each sample is evaluated alone. Gated by rule:read.",
 					Example: "  omniglass event-rule preview",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -5432,7 +5397,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "validate",
 					Short:   "Validate an expression",
-					Long:    "Compiles an expression against a registered site's environment and answers whether it compiles, with positioned diagnostics, and the site's bindings, admitted builtins and run budget, all generated from the site's declaration. For criteria a sample key is required, and types the value (a metric is a number; a property is text, or a bool for a bool property). For calc the key is the rule's output key, typing the result, and the rule's inputs (and its tier, component by default) give the bindings, each input's alias bound to the list of its key's type (a system also binds members, one record per member); an input that is unknown, or an alias that is not an identifier, is reserved or repeats, is a 422; a name the expression uses that no alias binds is a diagnostic carrying that name (unbound); the answer's value_type so reveals a key's lane and data type to a rule:read holder, as the rule list already does. Compiles without the engine's program cache and stores and runs nothing. An unknown site, a missing or unknown key is a 422. Gated by rule:read.",
+					Long:    "Compiles an expression against a registered site's environment and answers whether it compiles, with positioned diagnostics, and the site's bindings, admitted builtins and run budget, all generated from the site's declaration. For criteria a sample key is required, and types the value (a metric is a number; a property is text, or a bool for a bool property); a value read through a relationship (upstream.power[\"outlet-current\"]) is typed by its own key, and a relationship type or key that cannot be read is a diagnostic. For calc the key is the rule's output key, typing the result, and the rule's inputs (and its tier, component by default) give the bindings, each input's alias bound to the list of its key's type (a system also binds members, one record per member); an input that is unknown, or an alias that is not an identifier, is reserved or repeats, is a 422; a name the expression uses that no alias binds is a diagnostic carrying that name (unbound); the answer's value_type so reveals a key's lane and data type to a rule:read holder, as the rule list already does. Compiles without the engine's program cache and stores and runs nothing. An unknown site, a missing or unknown key is a 422. Gated by rule:read.",
 					Example: "  omniglass expression validate --site site --source source",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -8566,9 +8531,12 @@ func generatedCommands() []*cobra.Command {
 		}
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
+				var fCarries string
 				var fDownstream string
+				var fDownstreamInstance string
 				var fDownstreamKind string
 				var fKey string
+				var fQuorumGroup string
 				var fType string
 				var fUpstream string
 				var fUpstreamInstance string
@@ -8577,20 +8545,29 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Make a relationship",
-					Long:    "Makes one relationship. An observation: a service component (such as a UCC platform) observes a system or another component on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on that system or component. A service does not observe itself (422): its own values already land on it. A management relationship: a component manages another on one record it lists, or on one of its ports (upstream_instance alone), so the managed component's commands can be sent through it. One record has one subject per type: a record or port that already has a live relationship of the type on this upstream is a 409. A management relationship to a system is a 422, since a system takes no command, and one that would close a loop of managers is a 409. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system, component:update for a component) and on the upstream (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new observation takes its record off the service's unmatched records.",
+					Long:    "Makes one relationship. Power, connection, host and signal join two components: a PDU powers a display on one of its outlets, a switch connects a codec on a port, a frame hosts a card in a slot, a source sends its signal to a display. An observation: a service component (such as a UCC platform) observes a system or another component on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on that system or component. A management relationship: a component manages another on one record it lists, or on one of its ports (upstream_instance alone), so the managed component's commands can be sent through it. The type's row in GET /relationship-types decides what is allowed, and each refusal says which part to change. A part the type does not take, or one it needs and did not get, is a 422. What a live relationship already holds is a 409: the same two ends on the same rows, a second host for one component, a second card in one slot, a record or port that already has its one subject. One that would close a loop of its own type is a 409; a loop across two types is allowed. Gated by component:update or system:update; it also needs update on the downstream, and on the upstream what its type says (upstream_permission): update for power, connection, observation and management, read for host and signal. An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new observation takes its record off the service's unmatched records, and a new relationship takes its own waiting proposal off GET /approvals.",
 					Example: "  omniglass relationship create --downstream downstream --downstream-kind downstream_kind --type type --upstream upstream",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
 						path := fmt.Sprintf("/api/v1/relationships")
 						body := map[string]any{}
+						if cmd.Flags().Changed("carries") {
+							body["carries"] = fCarries
+						}
 						if cmd.Flags().Changed("downstream") {
 							body["downstream"] = fDownstream
+						}
+						if cmd.Flags().Changed("downstream-instance") {
+							body["downstream_instance"] = fDownstreamInstance
 						}
 						if cmd.Flags().Changed("downstream-kind") {
 							body["downstream_kind"] = fDownstreamKind
 						}
 						if cmd.Flags().Changed("key") {
 							body["key"] = fKey
+						}
+						if cmd.Flags().Changed("quorum-group") {
+							body["quorum_group"] = fQuorumGroup
 						}
 						if cmd.Flags().Changed("type") {
 							body["type"] = fType
@@ -8610,18 +8587,21 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fDownstream, "downstream", "", "Name, uuid or dotted address of the downstream: the system or component the record describes, or the component managed")
+				cmd.Flags().StringVar(&fCarries, "carries", "", "What a signal relationship carries: media, audio or control. A signal must say, and no other type does")
+				cmd.Flags().StringVar(&fDownstream, "downstream", "", "Name, uuid or dotted address of the downstream: the component that is powered, connected, hosted, sent a signal or managed, or the system or component the record describes")
 				_ = cmd.MarkFlagRequired("downstream")
-				cmd.Flags().StringVar(&fDownstreamKind, "downstream-kind", "", "What kind of thing the downstream is: a system or a component for an observation, a component for a management relationship")
+				cmd.Flags().StringVar(&fDownstreamInstance, "downstream-instance", "", "The row of the downstream it is on: the power supply an outlet feeds, or the input a signal goes to. Only power and signal have one")
+				cmd.Flags().StringVar(&fDownstreamKind, "downstream-kind", "", "What kind of thing the downstream is: a component, or for an observation a system or a component")
 				_ = cmd.MarkFlagRequired("downstream-kind")
-				cmd.Flags().StringVar(&fKey, "key", "", "The record's key: a registered property type naming what kind of id the value is")
-				cmd.Flags().StringVar(&fType, "type", "", "The relationship type: observation (a service reports on a system) or management (a component sends another its commands)")
+				cmd.Flags().StringVar(&fKey, "key", "", "The record's key, for an observation or a management relationship: a registered property type naming what kind of id the value is, such as ucc-room-id")
+				cmd.Flags().StringVar(&fQuorumGroup, "quorum-group", "", "A name for upstreams that cover for each other: the downstream needs one of the group working. Power, connection and signal only, 1 to 64 characters")
+				cmd.Flags().StringVar(&fType, "type", "", "The relationship type: power, connection, host, signal, observation or management (GET /relationship-types says what each allows)")
 				_ = cmd.MarkFlagRequired("type")
-				cmd.Flags().StringVar(&fUpstream, "upstream", "", "Name, uuid or dotted address of the upstream: the service component that reports the record, or the component that manages")
+				cmd.Flags().StringVar(&fUpstream, "upstream", "", "Name, uuid or dotted address of the upstream: the PDU, switch, frame or source, the service that reports the record, or the component that manages")
 				_ = cmd.MarkFlagRequired("upstream")
-				cmd.Flags().StringVar(&fUpstreamInstance, "upstream-instance", "", "The row of the upstream it is on: a record is its value (the default when omitted); for a management relationship on a port, the port, sent without key and value")
+				cmd.Flags().StringVar(&fUpstreamInstance, "upstream-instance", "", "The row of the upstream it is on: an outlet, port, output or card slot. A power relationship must name one. On a record it is the value (the default when omitted); for a management relationship on a port it is the port, sent without key and value")
 				cmd.Flags().StringVar(&fUpstreamKind, "upstream-kind", "", "What kind of thing the upstream is; component when omitted")
-				cmd.Flags().StringVar(&fValue, "value", "", "The record's value: the service's own id for the system or component, 1 to 256 characters")
+				cmd.Flags().StringVar(&fValue, "value", "", "The record's value, for an observation or a management relationship: the service's own id for the system or component, 1 to 256 characters")
 				return cmd
 			}()
 			return cmd
@@ -8631,7 +8611,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <id>",
 					Short:   "End a relationship",
-					Long:    "Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended observation lands no more of its record's values, and no command goes through an ended management relationship). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs update on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409. Soft delete: the row is kept, marked removed, so its history stays readable.",
+					Long:    "Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended observation lands no more of its record's values, and no command goes through an ended management relationship). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs the same on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409. Soft delete: the row is kept, marked removed, so its history stays readable.",
 					Example: "  omniglass relationship delete <id>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -8653,7 +8633,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "list",
 					Short:   "List relationships",
-					Long:    "The fleet's live relationships, such as a UCC platform that observes a system, narrowed by type and by either end (name the end and its kind). A row is kept only when the caller can read its downstream; one whose upstream the caller cannot read is counted in hidden, never named. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.",
+					Long:    "The fleet's live relationships, such as a PDU that powers a display or a UCC platform that observes a system, narrowed by type and by either end (name the end and its kind). A row is kept only when the caller can read its downstream; one whose upstream the caller cannot read is counted in hidden, never named. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.",
 					Example: "  omniglass relationship list",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -8718,7 +8698,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "list",
 					Short:   "List relationship types",
-					Long:    "Lists every relationship type: its verbs, which kinds its ends may be, its instances, its own fields, what making one needs on the upstream, what deleting an end does, and what it passes on. Fleet-wide reference data, shipped with Omniglass and not editable. Gated by relationship_type:read.",
+					Long:    "Lists every relationship type: its verbs, which kinds its ends may be, the rows it can be on and whether it must name one, its own fields, what making one needs on the upstream, what deleting an end does, and what it passes on. Fleet-wide reference data, shipped with Omniglass and not editable. Gated by relationship_type:read.",
 					Example: "  omniglass relationship-type list",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {

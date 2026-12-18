@@ -19,7 +19,7 @@ var Subsystems = []Cluster{
 	{Name: "fleet", Tables: []string{
 		"location", "location_type", "location_type_property", "location_type_metric",
 		"system", "system_member",
-		"component", "component_dependency", "dependency_proposal",
+		"component",
 		"endpoint", "endpoint_live",
 		// A component that only pushes its values (#3633): when it last
 		// pushed, and since when the server has waited to hear from it.
@@ -42,7 +42,7 @@ var Subsystems = []Cluster{
 		// The switch to health from alarms alone (#3656): one row, kept only on
 		// an install upgraded from health worked out from slots.
 		"system_health_switch",
-		"component_event_rule_firing", "component_event_rule_binding", "component_event_rule_variable_read", "rule_reconcile_mark", "calc_fold_dirty",
+		"component_event_rule_firing", "component_event_rule_binding", "component_event_rule_variable_read", "component_event_rule_upstream_read", "rule_reconcile_mark", "calc_fold_dirty",
 		// Calc rules by tier (#3256): each catalog with its inputs, pending
 		// marks, state, kept fold hours, bindings and variable reads.
 		"component_calc_rule", "component_calc_rule_input", "component_calc_rule_pending", "component_calc_rule_state", "component_calc_rule_fold_hour",
@@ -86,6 +86,10 @@ var Subsystems = []Cluster{
 		// management_relationship is a component managing another on a record
 		// or a port, which a command can be sent through (#3633).
 		"relationship_type", "observation_relationship", "observation_relationship_live", "unmatched_record", "relationship_history", "management_relationship",
+		// What a component relies on (#3634): what powers it, what it is
+		// reached through, what it runs on and what sends it signal, and the
+		// relationships discovery proposes.
+		"power_relationship", "connection_relationship", "host_relationship", "signal_relationship", "relationship_proposal",
 		// Whether each record a service has named is still in its list (#3633):
 		// what was last written for each owner and service, the services whose
 		// records can go missing with time, and when that pass last ran.

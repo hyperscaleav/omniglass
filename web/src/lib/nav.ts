@@ -86,6 +86,9 @@ export const navItems: NavItem[] = [
   // the projection scopes each tier on its own read underneath.
   { label: "Explore", path: "/explore", icon: Icons.Compass, live: true, anyResource: ["location", "system", "component"], hint: "Every location in the fleet, the systems that sit there, and what is in them." },
   { label: "Alarms", path: "/alarms", icon: Icons.Bell, live: true, anyResource: ["component"], hint: "What is firing now across the fleet: acknowledge, snooze, or hand one to omnibot." },
+  // Approvals (#3754): what waits for a person to decide, such as a connection
+  // found on a switch. The sidebar draws the waiting count beside it.
+  { label: "Approvals", path: "/approvals", icon: Icons.Check, live: true, anyResource: ["component", "system"], hint: "What Omniglass found and is waiting on you to approve or reject, such as a connection on a switch port." },
   // The fleet has ONE door (#798, the reconciliation ruled on the #795 review):
   // the old fleet group dissolved into the entry above, whose outline lists
   // every location, system and component, and the old index URLs redirect

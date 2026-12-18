@@ -26,7 +26,8 @@ the builtins it admits, and its run budget. The table below is generated from th
 
 - **criteria**: an [event rule's](/concepts/health-and-alarms/alarms-actions/#the-component_event_rule) fire and clear criteria,
   over one sample (`value`, `key`, `instance`, `component`), the component's variables (`var`, see
-  [below](#reading-a-variable)) and, for a trend rule, its `window` and `age`.
+  [below](#reading-a-variable)), the values of what it relies on (`upstream`, see
+  [below](#reading-through-a-relationship)) and, for a trend rule, its `window` and `age`.
 - **calc**: a [calc rule's](/concepts/rules/calculations/) reduce, which reads the owner's variables through `var` too. Its bindings are authored with each
   rule: every input by its alias as the list of its values, from a struct type built when the rule is
   written, so the table describes them rather than listing them.
@@ -103,6 +104,57 @@ and a room that runs warm sets `max-temperature` at its own location and changes
   they evaluate on: all-scope for a rule, or for a binding to a product, transport or standard, and over
   the component or system for a binding to one. A preview of such criteria evaluates only what you may read
   the variables of.
+
+## Reading through a relationship
+
+An event rule's criteria can read a value of the component that powers or connects this one:
+`upstream.power["outlet-current"]` is the current the display's own outlet draws, though the PDU is what
+reports it, and `upstream.connection["link-state"]` is the link of the switch port the display is on.
+So one rule can say a display is broken when it says it is on and its outlet draws almost nothing:
+
+```
+value == "on" && upstream.power["outlet-current"] < 0.2
+```
+
+- **The newest value, at the relationship's row.** The value is the upstream's newest reading of the
+  key at the outlet or port the [relationship](/concepts/fleet/relationships/) names, typed by its key: a
+  metric is a number. A value an operator declared or a command intended is not a reading, so it is not
+  read.
+- **Only `power` and `connection`.** These are the types whose row on the upstream reports values for
+  what it feeds. `GET /relationship-types` lists `reads_through` among their `behaviors`.
+- **Checked at save.** The type and the key are constants, so a type rules cannot read through, a key the
+  catalog does not hold, or `health` refuses the save with the criteria, line and column. The rule then
+  lists what it reads this way, and so does each binding whose own criteria do. A metric or property a
+  rule reads this way cannot be deleted from the catalog (409, naming the rules); change the rules first.
+- **Joined by `&&` alone.** A read through a relationship must be one of the terms joined by `&&` at the
+  top of the criteria. Under `||`, `!`, `??`, `? :` or a list function, the save is refused with the
+  criteria, line and column. A component with no one upstream of the type reads nothing there, so the
+  criteria cannot hold, and that is right only when nothing else in them could make them hold.
+- **Saved by someone who can read every component.** Criteria that read through a relationship, on a rule
+  or on a binding, take `component:read` on an all-scope grant to save (403 otherwise). The alarm says the
+  criteria held, so a person who can watch the alarm on a display learns that much about what its PDU
+  reported. The check does not ask which upstream the component has today, since a relationship made
+  later would pass it by.
+- **Waits for a value.** While the upstream has no reading of the key at that row yet, the rule is not
+  evaluated, as with any input that is not there. An alarm it holds stays open until it can be.
+- **Exactly one upstream of the type.** On a component with no live relationship of the type, or with
+  two (two power supplies), there is no one outlet to read, so the rule never fires there, and an alarm
+  it held clears. It never picks one of the two.
+- **Evaluated again when the upstream's value changes.** A new reading of the key on the upstream
+  evaluates the rule again on each component it feeds at that row, though that component reported
+  nothing new. So does making or ending the relationship, and deleting the upstream. A landing whose
+  keys no rule reads this way runs no statement more. The landing leaves a mark for each component to
+  evaluate; if a mark is lost, the reconcile pass, once a minute, finds the reading among the values it
+  checks and evaluates those components again.
+- **Held through a planned power cycle.** While a planned command has the outlet a component is on cut
+  (a power cycle of the display, or `set-outlet` on the PDU), a rule reading `upstream.power` does not
+  fire there, as the PDU's own outlet alarm does not. The hold ends when the outlet reads on again, or
+  when the command's hold time runs out.
+- **What the alarm tells.** A rule reads as the platform does. Its events carry the component's own key
+  and value, not the value read through, but the alarm itself says the criteria held, which is the
+  reason saving them needs an all-scope read. A [preview](/admin-guide/automation/rules/) follows the
+  upstream's readings over its window too, and leaves out a component whose upstream you may not read,
+  since the answer would tell what that upstream reported.
 
 ## Compiling once
 
@@ -217,6 +269,15 @@ the caller's own secret scope. So an operator's value is always data the interpr
 it runs.
 
 ## Limits today
+
+- **Only event rules on a component read through a relationship.** A calc rule's inputs and a system
+  rule cannot read `upstream` yet. Tracked in [#3768](https://github.com/hyperscaleav/omniglass/issues/3768).
+- **Two upstreams that cover for each other are not read together.** A component on two outlets in one
+  `quorum_group` has no one outlet to read, so a rule reading `upstream.power` never fires on it.
+  Tracked in [#3637](https://github.com/hyperscaleav/omniglass/issues/3637).
+- **A preview reads through today's relationships.** It follows the upstream's readings over its window
+  through the relationships live now, so a display moved to another outlet last week previews as though
+  it had always been on the new one. Tracked in [#3770](https://github.com/hyperscaleav/omniglass/issues/3770).
 
 - **A variable reads as a number only.** `var` binds `int` and `float` variables; a `string`, `bool` or `json` variable cannot be read by criteria or by a calc reduce. Tracked in [#3294](https://github.com/hyperscaleav/omniglass/issues/3294).
 - **No expressions in drivers.** A driver emit transforms with `cast`, `scale` and enum `map` only, and a driver function has no guard, so a driver cannot compute a value (`raw / 100.0`) or skip a step on a condition. Binary and raw-TCP protocols have no frame `encode` or `decode` helpers. Tracked in [#1331](https://github.com/hyperscaleav/omniglass/issues/1331).

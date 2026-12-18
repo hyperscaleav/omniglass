@@ -107,12 +107,6 @@ terms:
     schema: ComponentBody
     permission: component
     nav: /components
-  - word: dependency proposal
-    plural: dependency proposals
-    definition: A dependency between two components that discovery found evidence for, such as a component plugged into a switch port, waiting for an operator to accept or dismiss it.
-    audience: operator
-    collection: dependency-proposals
-    schema: DependencyProposalBody
   - word: relationship
     plural: relationships
     definition: How two things in the fleet are joined, such as a UCC platform that observes a system.
@@ -126,6 +120,13 @@ terms:
     collection: relationship-types
     schema: RelationshipTypeBody
     permission: relationship_type
+  - word: approval
+    plural: approvals
+    definition: A change Omniglass is waiting on a person to decide, such as a connection found on a switch, that is waiting, approved or rejected.
+    audience: operator
+    collection: approvals
+    schema: ApprovalBody
+    nav: /approvals
   - word: upstream
     plural: upstreams
     definition: The thing a relationship starts from, such as the UCC platform that observes a system.
@@ -493,7 +494,7 @@ terms:
         allow: '(?i)\b(?:error|critical),? alert,? (?:and|or) emergency\b|\bpop-up \*alert\*'
   - word: alarm correlation
     plural: alarm correlations
-    definition: Using the dependencies and a short list of defined causes to tell which alarms another alarm caused, so one root alarm stands for an alarm storm.
+    definition: Using the relationships between components and a short list of defined causes to tell which alarms another alarm caused, so one root alarm stands for an alarm storm.
     audience: operator
   - word: root alarm
     plural: root alarms

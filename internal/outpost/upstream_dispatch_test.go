@@ -9,7 +9,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
 )
 
-// The dispatcher under a path dependency (#1652): while the upstream's gate
+// The dispatcher under a connection relationship (#1652): while the upstream's gate
 // is closed, the dependent's polls and probes are held, counted, and nothing
 // is sent; a command answers with the upstream at once. When the upstream
 // opens, the dependent's probe runs and its own up verdict releases its
@@ -26,7 +26,7 @@ func gatewayProbe() collection.TaskSpec {
 // behindGateway marks a task of ep-1 as reached through the gateway.
 func behindGateway(t collection.TaskSpec) collection.TaskSpec {
 	t.ComponentID = "comp-dev"
-	t.PathUpstreams = []collection.PathUpstream{{ComponentID: "comp-gw", ComponentName: "gateway", EndpointIDs: []string{"gw-1"}}}
+	t.ConnectionUpstreams = []collection.ConnectionUpstream{{ComponentID: "comp-gw", ComponentName: "gateway", EndpointIDs: []string{"gw-1"}}}
 	return t
 }
 

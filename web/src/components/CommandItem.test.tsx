@@ -168,6 +168,13 @@ describe("CommandItem", () => {
     expect(within(ran).getByRole("link", { name: "hq-meeting-1" }).getAttribute("href")).toContain(`/components/${id}`);
   });
 
+  it("names the component a command was sent via by its label", async () => {
+    const id = uuidFor("item-platform-l");
+    await mount(command({ id: 10, via: { relationship_type: "power", relationship_id: uuidFor("item-rel-l"), component: "hq-power-1", label: "Power Conditioner", component_id: id } }), { open: true });
+    const ran = within(screen.getByTestId("command-detail")).getByRole("group", { name: "Where it ran" });
+    expect(within(ran).getByRole("link", { name: "Power Conditioner" }).getAttribute("href")).toContain(`/components/${id}`);
+  });
+
   it("says a command was sent via a component the reader cannot see, and names none", async () => {
     await mount(command({ id: 9, endpoint: undefined, endpoint_id: undefined, outpost: undefined, driver: undefined, via: { relationship_type: "management", hidden: true } }), { open: true });
     const ran = within(screen.getByTestId("command-detail")).getByRole("group", { name: "Where it ran" });

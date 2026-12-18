@@ -53,3 +53,6 @@ refs: [1652, 1650, 1648, 1651, 1655, 1624, 1703]
   reason on the server and shipping it on the next worklist (a pull is up to 30 s late, and the
   probe that closed the upstream is already on the node); naming the immediate upstream rather than
   the root (an operator would chase B while A is the cause).
+- **Amended (2026-12-17, #3634):** a `path` edge is a `connection` relationship ([ADR-3624](/developer/architecture/decisions/adr-3624/)), and the worklist field is
+  `connection_upstreams`. Only a live connection gates. Making or ending one tells the outpost at once. The gate
+  itself is as decided above.

@@ -21,7 +21,7 @@ standards:
 }
 
 // #2915: a standard's feeds are the room's wiring, the one declaration both
-// the platform's power dependencies and the simulator's outlets come from, so
+// the platform's power relationships and the simulator's outlets come from, so
 // a feed that could not be wired is refused with its line.
 func TestValidateChecksFeeds(t *testing.T) {
 	cat := fakeCatalog()

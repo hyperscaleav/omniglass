@@ -643,12 +643,8 @@ func TestARecordNotListedAlarmCausesNothingAndIsCausedByNothing(t *testing.T) {
 		select $1, 'high', 'down', 'rule:' || id || ':tcp', id from component_event_rule where name = 'reachability-lost'`, r.ids["switch-1"]); err != nil || tag.RowsAffected() != 1 {
 		t.Fatalf("raise the switch's outage: %v, %v", tag, err)
 	}
-	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "codec-1", storage.ComponentDependencySpec{Upstream: "switch-1", Kind: "path"}, all, all); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "codec-2", storage.ComponentDependencySpec{Upstream: "codec-1", Kind: "path"}, all, all); err != nil {
-		t.Fatal(err)
-	}
+	relate(t, r.gw, "connection", "codec-1", "switch-1", "")
+	relate(t, r.gw, "connection", "codec-2", "codec-1", "")
 	storagetest.StopClock(t, r.dsn, r.last)
 	r.report("D-1", "D-2")
 	r.sweep(r.last.Add(15 * time.Second))

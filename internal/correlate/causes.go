@@ -11,15 +11,16 @@ import (
 const (
 	ReachableKey = probekeys.EndpointReachable
 	LinkKey      = "link-state"
+	OutletKey    = "outlet-state"
 	SignalKey    = "signal-state"
 )
 
-// The kinds of relationship a cause travels along, as storage names them.
+// The types of relationship a cause travels along, by their catalog names.
 const (
-	alongPath   = "path"
-	alongPower  = "power"
-	alongHost   = "host"
-	alongSignal = "signal"
+	alongConnection = "connection"
+	alongPower      = "power"
+	alongHost       = "host"
+	alongSignal     = "signal"
 )
 
 // Cause is one way an open alarm on a component can cause an alarm on a
@@ -27,12 +28,12 @@ const (
 type Cause struct {
 	// Key is the value the cause's rule reads.
 	Key string `json:"key"`
-	// Along is the kinds of relationship it travels along.
+	// Along is the types of relationship it travels along.
 	Along []string `json:"along"`
-	// OnPort is whether it reaches only what is plugged into the port the
-	// alarm is about. Any other cause needs an alarm at a level that takes
-	// its component out.
-	OnPort bool `json:"on_port"`
+	// OnInstance is whether it reaches only what is on the instance the alarm
+	// is about: the port, or the outlet. Any other cause needs an alarm at a
+	// level that takes its component out.
+	OnInstance bool `json:"on_instance"`
 	// Causes is the value the caused alarm's rule reads.
 	Causes string `json:"causes"`
 	// Says and Then are the two ends in words, for the docs.
@@ -44,10 +45,12 @@ type Cause struct {
 // alone and people are told. Storage reads the same list (causeRowsSQL), and
 // the docs table is made from it (make gen).
 var Causes = []Cause{
-	{Key: ReachableKey, Along: []string{alongPath, alongPower, alongHost}, Causes: ReachableKey,
+	{Key: ReachableKey, Along: []string{alongConnection, alongPower, alongHost}, Causes: ReachableKey,
 		Says: "a component stops answering", Then: "a component that depends on it stops answering"},
-	{Key: LinkKey, Along: []string{alongPath}, OnPort: true, Causes: ReachableKey,
+	{Key: LinkKey, Along: []string{alongConnection}, OnInstance: true, Causes: ReachableKey,
 		Says: "a switch port goes dark", Then: "the component plugged into that port stops answering"},
+	{Key: OutletKey, Along: []string{alongPower}, OnInstance: true, Causes: ReachableKey,
+		Says: "a power outlet is off", Then: "the component that outlet powers stops answering"},
 	{Key: ReachableKey, Along: []string{alongSignal}, Causes: SignalKey,
 		Says: "a component stops answering", Then: "a component it feeds has no signal"},
 }

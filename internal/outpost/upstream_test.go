@@ -9,7 +9,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/driver"
 )
 
-// A path dependency (#1652): a component reached through another holds the
+// A connection relationship (#1652): a component reached through another holds the
 // upstream reason while any of its upstream's endpoints has a closed gate,
 // names the root of the closure, waits for its own probe once the upstream
 // opens, and never derives its reason from a closure rooted in itself.
@@ -19,7 +19,7 @@ import (
 func pathChain() upstreamState {
 	return upstreamState{
 		componentOf: map[string]string{"a-1": "comp-a", "b-1": "comp-b", "c-1": "comp-c"},
-		edges: map[string][]pathUpstream{
+		edges: map[string][]connectionUpstream{
 			"b-1": {{component: "comp-a", name: "A", endpoints: []string{"a-1"}}},
 			"c-1": {{component: "comp-b", name: "B", endpoints: []string{"b-1"}}},
 		},
@@ -90,7 +90,7 @@ func TestAPathCycleTerminatesAndNeverHoldsItsRootByWayOfItself(t *testing.T) {
 	t.Parallel()
 	s := upstreamState{
 		componentOf: map[string]string{"a-1": "comp-a", "b-1": "comp-b"},
-		edges: map[string][]pathUpstream{
+		edges: map[string][]connectionUpstream{
 			"a-1": {{component: "comp-b", name: "B", endpoints: []string{"b-1"}}},
 			"b-1": {{component: "comp-a", name: "A", endpoints: []string{"a-1"}}},
 		},
@@ -123,7 +123,7 @@ func TestAPathCycleTerminatesAndNeverHoldsItsRootByWayOfItself(t *testing.T) {
 func TestAnOutOfBandEndpointIsNeverHeld(t *testing.T) {
 	t.Parallel()
 	s := pathChain()
-	// The worklist carries no path upstreams for an out-of-band endpoint.
+	// The worklist carries no connection upstreams for an out-of-band endpoint.
 	s.componentOf["b-oob"] = "comp-b"
 	s.probed["b-oob"] = true
 	s.ownClosed["a-1"] = true

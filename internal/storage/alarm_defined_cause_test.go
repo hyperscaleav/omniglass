@@ -12,6 +12,7 @@ import (
 	"github.com/hyperscaleav/omniglass/db"
 	"github.com/hyperscaleav/omniglass/internal/correlate"
 	"github.com/hyperscaleav/omniglass/internal/migrate"
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -149,9 +150,7 @@ func TestAnAlarmThatOpenedLongBeforeTheOutageStandsAlone(t *testing.T) {
 		t.Errorf("the alarm a minute old is under %q, want switch-1", got)
 	}
 	// Judged again by a removed relationship, it is not grouped then either.
-	if err := r.gw.DeleteComponentDependency(r.ctx, "", "decoder-1", "path", "switch-1", r.all, r.all); err != nil {
-		t.Fatal(err)
-	}
+	unrelate(t, r.gw, "connection", "decoder-1", "switch-1")
 	r.sweep(t)
 	if a := r.alarm(t, "display-1", long.ID); a.RootAlarmID != "" || a.PromotedAt != nil {
 		t.Errorf("after a sweep the early alarm = %+v, want it as it was", a)
@@ -189,9 +188,7 @@ func TestADarkPortGroupsOnlyWhatIsPluggedIntoIt(t *testing.T) {
 	t.Parallel()
 	r := newCauseRig(t)
 	for comp, port := range map[string]string{"speaker-1": "ge2", "amp-1": "ge3"} {
-		if _, err := r.gw.CreateComponentDependency(r.ctx, "", comp, storage.ComponentDependencySpec{Upstream: "switch-1", Kind: "path", Port: port}, r.all, r.all); err != nil {
-			t.Fatal(err)
-		}
+		relate(t, r.gw, "connection", comp, "switch-1", port)
 	}
 	early, lamp := r.down(t, "speaker-1"), r.wornLamp(t, "speaker-1")
 	if err := insertProperties(r.ctx, r.gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: "switch-1",
@@ -228,14 +225,8 @@ func TestAChainNamesOneRootWhateverOrderItIsNoticedIn(t *testing.T) {
 		if _, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "wall-1"}, r.all, r.all, r.all, r.all, r.all); err != nil {
 			t.Fatal(err)
 		}
-		for dep, spec := range map[string]storage.ComponentDependencySpec{
-			"switch-1": {Upstream: "pdu-1", Kind: storage.DependencyPower, Outlet: "1"},
-			"wall-1":   {Upstream: "decoder-1", Kind: storage.DependencySignal, Role: "media"},
-		} {
-			if _, err := r.gw.CreateComponentDependency(r.ctx, "", dep, spec, r.all, r.all); err != nil {
-				t.Fatal(err)
-			}
-		}
+		relate(t, r.gw, "power", "switch-1", "pdu-1", "1")
+		relate(t, r.gw, "signal", "wall-1", "decoder-1", "")
 		alarms := map[string]*storage.Alarm{}
 		for _, who := range order {
 			if who == "display" {
@@ -264,9 +255,7 @@ func TestAChainNamesOneRootWhateverOrderItIsNoticedIn(t *testing.T) {
 func TestAnAlarmWhoseRootMovesUnderALaterOneStandsAlone(t *testing.T) {
 	t.Parallel()
 	r := newCauseRig(t)
-	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "switch-1", storage.ComponentDependencySpec{Upstream: "server-1", Kind: "host"}, r.all, r.all); err != nil {
-		t.Fatal(err)
-	}
+	relate(t, r.gw, "host", "switch-1", "server-1", "")
 	display := r.down(t, "display-1")
 	r.opened(t, display, 8*time.Minute)
 	sw := r.down(t, "switch-1")
@@ -343,9 +332,7 @@ func TestAnOperatorsKeyOfTheSameNameIsNoDefinedCause(t *testing.T) {
 func TestARoundTakesOnlyTheAlarmsItCouldMove(t *testing.T) {
 	t.Parallel()
 	r := newCauseRig(t)
-	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "switch-1", storage.ComponentDependencySpec{Upstream: "server-1", Kind: "host"}, r.all, r.all); err != nil {
-		t.Fatal(err)
-	}
+	relate(t, r.gw, "host", "switch-1", "server-1", "")
 	fresh, old, feed := r.down(t, "display-1"), r.down(t, "display-2"), r.noSignal(t, "decoder-1")
 	r.wornLamp(t, "display-1")
 	r.raise(t, "display-1", "high", "cracked panel")
@@ -465,6 +452,11 @@ func TestASystemFollowsAMemberAlarmThatIsNoLongerCaused(t *testing.T) {
 	if _, err := conn.Exec(f.ctx, `update alarm set root_alarm_id = $2::uuid where id = $1::uuid`, fault.ID, pdu.ID); err != nil {
 		t.Fatal(err)
 	}
+	// The power relationship was made a moment ago, which asks for a recheck
+	// that the old release did not make.
+	if _, err := conn.Exec(f.ctx, `delete from alarm_root_recheck_due`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := conn.Exec(f.ctx, `insert into health_recompute_due (component_id) values ($1::uuid)`, f.projector); err != nil {
 		t.Fatal(err)
 	}
@@ -498,7 +490,10 @@ func TestASystemFollowsAMemberAlarmThatIsNoLongerCaused(t *testing.T) {
 func TestEveryDefinedCauseNamesAShippedValueAndKind(t *testing.T) {
 	t.Parallel()
 	r := newCauseRig(t)
-	kinds := []string{storage.DependencyPath, storage.DependencyPower, storage.DependencyHost, storage.DependencySignal}
+	var kinds []string
+	for _, t := range relationship.Catalog() {
+		kinds = append(kinds, t.Name)
+	}
 	for _, c := range correlate.Causes {
 		for _, key := range []string{c.Key, c.Causes} {
 			var ships bool

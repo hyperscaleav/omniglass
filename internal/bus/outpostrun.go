@@ -123,24 +123,24 @@ func (s *Server) runOnOutpost(ctx context.Context, outpost string, req collectio
 // worklist reply and a run share.
 func taskSpecOf(t storage.WorklistTask) collection.TaskSpec {
 	return collection.TaskSpec{
-		ID:             t.ID,
-		Mode:           t.Mode,
-		EndpointID:     t.EndpointID,
-		EndpointName:   t.EndpointName,
-		Transport:      t.Transport,
-		EndpointParams: t.EndpointParams,
-		Spec:           t.Spec,
-		Secrets:        t.Secrets,
-		Mask:           t.Mask,
-		Session:        t.Session,
-		SessionRetry:   t.SessionRetry,
-		HostKey:        t.HostKey,
-		CertificatePin: t.CertificatePin,
-		Fingerprint:    t.Fingerprint,
-		Rejection:      t.Rejection,
-		Ladder:         t.Ladder,
-		ComponentID:    componentOnWire(t),
-		PathUpstreams:  pathUpstreamsOf(t.PathUpstreams),
+		ID:                  t.ID,
+		Mode:                t.Mode,
+		EndpointID:          t.EndpointID,
+		EndpointName:        t.EndpointName,
+		Transport:           t.Transport,
+		EndpointParams:      t.EndpointParams,
+		Spec:                t.Spec,
+		Secrets:             t.Secrets,
+		Mask:                t.Mask,
+		Session:             t.Session,
+		SessionRetry:        t.SessionRetry,
+		HostKey:             t.HostKey,
+		CertificatePin:      t.CertificatePin,
+		Fingerprint:         t.Fingerprint,
+		Rejection:           t.Rejection,
+		Ladder:              t.Ladder,
+		ComponentID:         componentOnWire(t),
+		ConnectionUpstreams: connectionUpstreamsOf(t.ConnectionUpstreams),
 	}
 }
 
@@ -149,20 +149,20 @@ func taskSpecOf(t storage.WorklistTask) collection.TaskSpec {
 // edge that names it, so the tasks reached through nothing, most of a large
 // worklist, pay no bytes for it.
 func componentOnWire(t storage.WorklistTask) string {
-	if len(t.PathUpstreams) == 0 {
+	if len(t.ConnectionUpstreams) == 0 {
 		return ""
 	}
 	return t.ComponentID
 }
 
-// pathUpstreamsOf maps a task's stored path upstreams onto the wire (#1652).
-func pathUpstreamsOf(ups []storage.PathUpstream) []collection.PathUpstream {
+// connectionUpstreamsOf maps a task's stored connection upstreams onto the wire (#1652).
+func connectionUpstreamsOf(ups []storage.ConnectionUpstream) []collection.ConnectionUpstream {
 	if len(ups) == 0 {
 		return nil
 	}
-	out := make([]collection.PathUpstream, len(ups))
+	out := make([]collection.ConnectionUpstream, len(ups))
 	for i, u := range ups {
-		out[i] = collection.PathUpstream{ComponentID: u.ComponentID, ComponentName: u.ComponentName, EndpointIDs: u.EndpointIDs}
+		out[i] = collection.ConnectionUpstream{ComponentID: u.ComponentID, ComponentName: u.ComponentName, EndpointIDs: u.EndpointIDs}
 	}
 	return out
 }

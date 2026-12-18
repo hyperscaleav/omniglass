@@ -342,7 +342,7 @@ type ManagedFace struct {
 }
 
 // Outlet is one switched outlet of a power source as it reads now (#2915):
-// its id as the source numbers it (the outlet a power dependency names),
+// its id as the source numbers it (the outlet a power relationship names),
 // whether it is on, and when it last switched on and off. A zero time is a
 // switch that has not happened since the component started: an outlet on
 // with no OnAt has been on all along.

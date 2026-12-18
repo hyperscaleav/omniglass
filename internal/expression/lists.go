@@ -630,6 +630,30 @@ func (p *Program) Reads(name string) bool {
 	return reads
 }
 
+// ReadsField reports whether the program may read one field of the named
+// binding (component.relationship_instances). Anything but a read of another
+// field by its name counts, so a caller that skips a read the program does not
+// make never skips one it does.
+func (p *Program) ReadsField(binding, field string) bool {
+	root := p.prog.Node()
+	reads := 0
+	ast.Walk(&root, visitFunc(func(node *ast.Node) {
+		switch n := (*node).(type) {
+		case *ast.IdentifierNode:
+			if n.Value == binding {
+				reads++
+			}
+		case *ast.MemberNode:
+			of, isBinding := n.Node.(*ast.IdentifierNode)
+			name, byName := n.Property.(*ast.StringNode)
+			if isBinding && of.Value == binding && byName && name.Value != field {
+				reads--
+			}
+		}
+	}))
+	return reads > 0
+}
+
 // WholeListsOnly reports whether the program reads each of the named
 // bindings only as a whole list folded into one value (the one argument of
 // max, min, avg, sum, majority, any, all, slope, growth, span, len or

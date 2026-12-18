@@ -156,7 +156,7 @@ type Standard struct {
 	// Feeds are what the room's power source powers (#2915): each outlet of
 	// the slot it names and the slots plugged into it. It is the one
 	// declaration of the room's wiring: the seed records each as the fed
-	// components' power dependency, and the simulator is handed those, so
+	// components' power relationship, and the simulator is handed those, so
 	// the platform and the simulator read one fact.
 	Feeds []Feed `yaml:"feeds"`
 	// Members are components a system of the standard holds in its room

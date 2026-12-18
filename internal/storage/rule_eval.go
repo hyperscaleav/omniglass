@@ -54,8 +54,18 @@ type ruleOwner struct {
 	// typeName is the component's type by name, "" when its product names
 	// none: the criteria's component.type (#957).
 	typeName string
-	// ports is the criteria's component.dependent_ports (#2895).
-	ports []string
+	// instances is the criteria's component.relationship_instances, read for
+	// the first rule that names it (relationshipInstances).
+	instances     rules.RelationshipInstances
+	instancesRead bool
+	// upstream are the values read through the component's relationships, and
+	// upstreamRead the keys read so far (upstreamValues).
+	upstream     rules.UpstreamValues
+	upstreamRead map[upstreamLane]bool
+	// outletCut is whether a planned command has the one outlet the component
+	// is on cut at the batch's time, read with its upstream values
+	// (prefetchUpstream); nil when not read, and a fire asks (powerUpstreamHeld).
+	outletCut *bool
 	// bindings is every event rule binding reaching the component: its own,
 	// its product's, and those of the transports its endpoints are on (#3252).
 	bindings []bindingRow
@@ -171,10 +181,9 @@ func (e *ruleEvaluator) ownerFacts(ctx context.Context, tx pgx.Tx, componentID s
 	}
 	o := &ruleOwner{comp: Component{ID: componentID}}
 	var bound []byte
-	if err := tx.QueryRow(ctx, `select c.name, coalesce(ct.name, ''), `+dependentPortsSQL("c.id")+`,
-			`+componentBindingsSQL("c.id", "")+` from component c
+	if err := tx.QueryRow(ctx, `select c.name, coalesce(ct.name, ''), `+componentBindingsSQL("c.id", "")+` from component c
 		left join product p on p.id = c.product_id left join component_type ct on ct.id = p.component_type_id
-		where c.id = $1::uuid`, componentID).Scan(&o.comp.Name, &o.typeName, &o.ports, &bound); err != nil {
+		where c.id = $1::uuid`, componentID).Scan(&o.comp.Name, &o.typeName, &bound); err != nil {
 		return nil, fmt.Errorf("storage: rule owner %s: %w", componentID, err)
 	}
 	var err error
@@ -510,6 +519,7 @@ func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, o
 			return a, holders, nil
 		}
 		s := sampled(value)
+		s.outletCut = o.outletCut
 		if ok {
 			// A sample the rule could not evaluate moves no one's place in
 			// the firing's observers.
@@ -577,7 +587,7 @@ func (p *PG) stepRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Compone
 	if effect == rules.Fire {
 		// A planned disruption holds a due fire back: the streak waits
 		// (heldByPlannedDisruption).
-		held, err := heldByPlannedDisruption(ctx, tx, r, comp.ID, instance, now)
+		held, err := heldByPlannedDisruption(ctx, tx, r, comp.ID, instance, now, s.outletCut)
 		if err != nil {
 			return err
 		}
@@ -1008,6 +1018,9 @@ type transitionSample struct {
 	holders   []string
 	full      bool
 	observers []string
+	// outletCut is the owner's (ruleOwner.outletCut), so a fire on a batch's
+	// sample asks nothing more of the outlet it reads.
+	outletCut *bool
 }
 
 func sampled(v any) transitionSample { return transitionSample{value: v, ok: true} }
@@ -1441,7 +1454,7 @@ func (p *PG) sweepStreakIn(ctx context.Context, tx pgx.Tx, d dueStreak) error {
 	if live && d.streak.Pending == rules.Fire {
 		// A fire a planned disruption holds back keeps its streak unclaimed
 		// for a later sweep (heldByPlannedDisruption).
-		held, err := heldByPlannedDisruption(ctx, tx, r, d.component, d.instance, d.now)
+		held, err := heldByPlannedDisruption(ctx, tx, r, d.component, d.instance, d.now, nil)
 		if err != nil || held {
 			return err
 		}
@@ -1854,9 +1867,10 @@ type ruleCandidate struct {
 	observers []observerValue
 	inForce   bool
 	pending   *string
-	// The component's name and type, which the criteria may read.
+	// The component's name and type, and the instances its relationships are
+	// on (readCandidateInstances), which the criteria may read.
 	componentName, componentType string
-	componentPorts               []string
+	instances                    rules.RelationshipInstances
 }
 
 // drifted reports whether the rule's state on the series disagrees with
@@ -1873,7 +1887,7 @@ func (p *PG) drifted(c ruleCandidate) bool {
 	action, rank := rules.Hold, -1
 	for _, ov := range c.observers {
 		a, err := p.decideSample(c.rule, rules.Sample{Value: ov.value, Key: c.rule.SampleKey, Instance: c.instance, Source: ov.source,
-			Component: rules.Component{Name: c.componentName, Type: c.componentType, DependentPorts: c.componentPorts}})
+			Component: rules.Component{Name: c.componentName, Type: c.componentType, RelationshipInstances: c.instances}})
 		if err != nil {
 			continue
 		}
@@ -1893,13 +1907,14 @@ func (p *PG) drifted(c ruleCandidate) bool {
 }
 
 // readsHistory reports whether a rule's criteria read its series' window
-// or age (#1985), or its owner's variables (#3255), which only a query
+// or age (#1985), its owner's variables (#3255) or a value through a
+// relationship (#3634), which only a query
 // reads: drifted cannot judge its series in memory, so a pass rejudges each
 // one it touched (rejudgeSeries reads the history and leaves an agreeing
 // series as it found it).
 func (p *PG) readsHistory(r EventRule) bool {
 	j, err := p.judges.judge(r)
-	return err == nil && ((r.SampleWindow > 0 && j.ReadsWindow()) || j.ReadsAge() || j.ReadsVariables())
+	return err == nil && ((r.SampleWindow > 0 && j.ReadsWindow()) || j.ReadsAge() || j.ReadsVariables() || j.ReadsUpstream())
 }
 
 // ruleWork is one series a reconcile pass works, and what the scan read of it.
@@ -2117,6 +2132,10 @@ func (p *PG) ReconcileEventRules(ctx context.Context, st *RuleReconcileState) er
 	if err != nil {
 		return err
 	}
+	readThrough, err := p.lanesReadThrough(ctx)
+	if err != nil {
+		return err
+	}
 	var drifted, rejudge []ruleCandidate
 	for _, lane := range []struct {
 		lane     rules.Lane
@@ -2125,8 +2144,16 @@ func (p *PG) ReconcileEventRules(ctx context.Context, st *RuleReconcileState) er
 		if lane.to <= lane.from {
 			continue
 		}
+		if readThrough[lane.lane] {
+			if err := p.reconcileReaders(ctx, lane.lane, lane.from, lane.to); err != nil {
+				return err
+			}
+		}
 		cands, err := ruleCandidates(ctx, p.pool, lane.lane, lane.from, lane.to, days)
 		if err != nil {
+			return err
+		}
+		if err := p.readCandidateInstances(ctx, cands); err != nil {
 			return err
 		}
 		for _, c := range cands {
@@ -2229,7 +2256,7 @@ func ruleCandidates(ctx context.Context, q querier, lane rules.Lane, from, to in
 	for rows.Next() {
 		var c ruleCandidate
 		var raw, bound []byte
-		rule, err := scanEventRuleTrailing(rows, &c.component, &c.instance, &raw, &c.inForce, &c.pending, &c.componentName, &c.componentType, &c.componentPorts, &bound)
+		rule, err := scanEventRuleTrailing(rows, &c.component, &c.instance, &raw, &c.inForce, &c.pending, &c.componentName, &c.componentType, &bound)
 		if err != nil {
 			return nil, err
 		}
@@ -2283,7 +2310,7 @@ func ruleCandidatesSQL(lane rules.Lane, days string) string {
 				and c.instance = tc.instance)
 			or exists (select 1 from alarm a where a.component_id = tc.component_id and a.cleared_at is null
 				and %[5]s)),
-			st.pending, comp.name, coalesce(ct.name, ''), `+dependentPortsSQL("comp.id")+`, `+componentBindingsSQL("tc.component_id", "r.id")+`
+			st.pending, comp.name, coalesce(ct.name, ''), `+componentBindingsSQL("tc.component_id", "r.id")+`
 		from touched tc
 		join component comp on comp.id = tc.component_id
 		left join product pr on pr.id = comp.product_id

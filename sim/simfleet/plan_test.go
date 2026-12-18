@@ -267,3 +267,29 @@ func TestPlanGivesAControlledPDUItsSwitchingEndpoint(t *testing.T) {
 		t.Fatalf("uncontrolled PDU endpoints = %+v, want the SNMP agent alone", e)
 	}
 }
+
+// A switch asked for its second face gets its PoE control API beside its SNMP
+// agent (#3634): gantry-poe-api on its port 80, lifted as the simulator lifts
+// it, behind the switch's simulated login, so a console can cycle a port.
+func TestPlanGivesAControlledSwitchItsPoEEndpoint(t *testing.T) {
+	prof := []wire.Interface{{Protocol: "snmp", Port: 161}, {Protocol: "http", Port: 80}}
+	cat := Catalog{
+		ProfileFor: func(string) (spec.Definition, bool) { return defOf(t, prof...), true },
+		DriverOf:   func(string) string { return "gantry-poe-snmp" },
+		PortOffset: 10000,
+	}
+	got, err := Plan([]Component{{ID: "c1", Product: "switch", Control: true}, {ID: "c2", Product: "switch"}}, nil, cat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := got[0].Endpoints
+	if len(e) != 2 || e[0].Driver != "gantry-poe-snmp" || e[1].Driver != "gantry-poe-api" {
+		t.Fatalf("controlled switch endpoints = %+v, want gantry-poe-snmp then gantry-poe-api", e)
+	}
+	if in := e[1].Inputs; in["host"] != got[0].Address || in["port"] != "10080" || in["login"] != GantryLoginSecret {
+		t.Errorf("control inputs = %v, want the switch's address, its lifted 80 and the switch's login", in)
+	}
+	if e := got[1].Endpoints; len(e) != 1 || e[0].Driver != "gantry-poe-snmp" {
+		t.Fatalf("uncontrolled switch endpoints = %+v, want the SNMP agent alone", e)
+	}
+}

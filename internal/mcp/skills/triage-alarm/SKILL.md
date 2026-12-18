@@ -44,9 +44,9 @@ Read what led up to the alarm, in the window before it was raised:
 
 ## 4. Check the blast radius
 
-Read what depends on the component with `tool:list-component-dependencies`. An
-alarm on a component other things depend on is the root; alarms on its
-dependents are symptoms. Say which you are looking at.
+Read what relies on the component with `tool:list-component-relationships`: the
+relationships it is the upstream of. An alarm on a component others rely on is
+the root; alarms on its downstreams are symptoms. Say which you are looking at.
 
 ## 5. Recommend, then wait
 

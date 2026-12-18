@@ -247,6 +247,9 @@ var componentConfig = scopedConfig[Component]{
 		if err := refuseOwnedEndpoints(ctx, tx, before.ID); err != nil {
 			return err
 		}
+		if err := p.upstreamGoing(ctx, tx, before.ID); err != nil {
+			return err
+		}
 		rows, err := tx.Query(ctx, `select system_id::text from system_member where component_id = $1::uuid order by 1`, before.ID)
 		if err != nil {
 			return fmt.Errorf("storage: systems of component %s: %w", before.ID, err)
@@ -354,6 +357,9 @@ func (p *PG) DeleteComponent(ctx context.Context, actorID, name string, read, ac
 	_, err := retryDeadlock(ctx, func() (struct{}, error) {
 		return struct{}{}, scopedDelete(ctx, p, componentConfig, actorID, name, read, action)
 	})
+	if err == nil {
+		p.readersMarked(ctx)
+	}
 	return err
 }
 
@@ -855,7 +861,7 @@ func (p *PG) updateComponentOnce(ctx context.Context, actorID, name string, patc
 		return nil, err
 	}
 	if namePatch != nil {
-		if err := announceOutpostsOf(ctx, tx, pathDependentOutpostsSQL, after.ID); err != nil {
+		if err := announceOutpostsOf(ctx, tx, connectedThroughOutpostsSQL, after.ID); err != nil {
 			return nil, err
 		}
 	}
@@ -1121,7 +1127,7 @@ func (p *PG) moveComponentOnce(ctx context.Context, actorID, name string, move C
 	// A reparent changes the ancestor chain the whole subtree resolves its
 	// component secrets along; a relocation changes only this component's
 	// location chain, since a child does not inherit its parent's location.
-	// A re-minted name reaches its path dependents.
+	// A re-minted name reaches what is connected through it.
 	switch {
 	case !sameOptional(before.ParentID, after.ParentID):
 		if err := announceOutpostsOf(ctx, tx, subtreeComponentOutpostsSQL, after.ID); err != nil {
@@ -1133,7 +1139,7 @@ func (p *PG) moveComponentOnce(ctx context.Context, actorID, name string, move C
 		}
 	}
 	if namePatch != nil {
-		if err := announceOutpostsOf(ctx, tx, pathDependentOutpostsSQL, after.ID); err != nil {
+		if err := announceOutpostsOf(ctx, tx, connectedThroughOutpostsSQL, after.ID); err != nil {
 			return nil, err
 		}
 	}
@@ -1211,8 +1217,8 @@ func (p *PG) RenameComponent(ctx context.Context, actorID, name, newName string,
 	if after, err = p.stampComponentLabel(ctx, tx, after); err != nil {
 		return nil, err
 	}
-	// A path dependent's task carries this component's name as its upstream.
-	if err := announceOutpostsOf(ctx, tx, pathDependentOutpostsSQL, after.ID); err != nil {
+	// The task of a component connected through this one carries this component's name as its upstream.
+	if err := announceOutpostsOf(ctx, tx, connectedThroughOutpostsSQL, after.ID); err != nil {
 		return nil, err
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "rename", "component", after.ID, before, after); err != nil {
@@ -1278,8 +1284,8 @@ func (p *PG) ResetComponentName(ctx context.Context, actorID, name string, read,
 	if after, err = p.stampComponentLabel(ctx, tx, after); err != nil {
 		return nil, err
 	}
-	// A path dependent's task carries this component's name as its upstream.
-	if err := announceOutpostsOf(ctx, tx, pathDependentOutpostsSQL, after.ID); err != nil {
+	// The task of a component connected through this one carries this component's name as its upstream.
+	if err := announceOutpostsOf(ctx, tx, connectedThroughOutpostsSQL, after.ID); err != nil {
 		return nil, err
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "reset", "component", after.ID, before, after); err != nil {

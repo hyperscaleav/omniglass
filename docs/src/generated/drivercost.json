@@ -536,6 +536,12 @@
       "reason": "its polls changed since the sweep; not yet measured at its polls"
     },
     {
+      "driver": "gantry-poe-api",
+      "kind": "http",
+      "measured": false,
+      "reason": "no shipped product defaults to this driver, so only an endpoint that picks it runs it; #1943 costs it by its kind of work"
+    },
+    {
       "driver": "gantry-poe-snmp",
       "kind": "snmp",
       "product": "gantry-poe-8",

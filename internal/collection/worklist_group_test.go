@@ -14,7 +14,7 @@ import (
 // driver, each with a reachability probe (no session, only its rung's
 // credential) and driver tasks (the session block, every credential), the
 // driver's specs shared across endpoints, and one endpoint reached through a
-// path upstream. Its tasks are in id order, the order the server builds them in.
+// connection upstream. Its tasks are in id order, the order the server builds them in.
 func groupedWorklist() WorklistReply {
 	session := &driver.SessionSpec{Credential: "login"}
 	ladder := &driver.EffectiveLadder{Ping: true, Transport: "handshake", Session: true}
@@ -29,7 +29,7 @@ func groupedWorklist() WorklistReply {
 		if e == 2 {
 			base.Rejection = "credential-rejected"
 			base.ComponentID = "c-2"
-			base.PathUpstreams = []PathUpstream{{ComponentID: "c-switch", ComponentName: "switch", EndpointIDs: []string{"e-switch"}}}
+			base.ConnectionUpstreams = []ConnectionUpstream{{ComponentID: "c-switch", ComponentName: "switch", EndpointIDs: []string{"e-switch"}}}
 		}
 		probe := base
 		probe.ID, probe.Mode, probe.Spec = fmt.Sprintf("%d-probe", e), "probe", json.RawMessage(`{}`)
@@ -115,7 +115,7 @@ func TestEveryTaskFieldRoundTripsThroughTheGroupedWire(t *testing.T) {
 		Secrets: map[string]map[string]string{"login": {"user": "admin"}}, Mask: []string{"pw"}, Session: &driver.SessionSpec{Credential: "login"},
 		SessionRetry: 2, HostKey: "ssh-ed25519 AAAA", CertificatePin: "SHA256:pin", Fingerprint: "fp",
 		Rejection: "credential-rejected", Ladder: &driver.EffectiveLadder{Ping: true}, ComponentID: "c",
-		PathUpstreams: []PathUpstream{{ComponentID: "u", ComponentName: "switch", EndpointIDs: []string{"e-u"}}}}
+		ConnectionUpstreams: []ConnectionUpstream{{ComponentID: "u", ComponentName: "switch", EndpointIDs: []string{"e-u"}}}}
 	v := reflect.ValueOf(task)
 	for i := range v.NumField() {
 		if v.Field(i).IsZero() {
@@ -152,7 +152,7 @@ func TestAFlatReplyDoesNotDecode(t *testing.T) {
 func TestEmptyAndAbsentEndpointListsShareAGroup(t *testing.T) {
 	a := TaskSpec{ID: "a", Mode: "poll", EndpointID: "e", EndpointName: "tcp", Transport: "tcp"}
 	b := a
-	b.ID, b.EndpointParams, b.PathUpstreams = "b", json.RawMessage{}, []PathUpstream{}
+	b.ID, b.EndpointParams, b.ConnectionUpstreams = "b", json.RawMessage{}, []ConnectionUpstream{}
 	g, err := groupWorklist(WorklistReply{Tasks: []TaskSpec{a, b}})
 	if err != nil {
 		t.Fatal(err)

@@ -20,9 +20,7 @@ func TestHealthRecordsWhetherItIsImpactedByAnUpstreamOutage(t *testing.T) {
 	if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "sw-1"}, f.all, f.all, f.all, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.CreateComponentDependency(ctx, "", "bar-1", storage.ComponentDependencySpec{Upstream: "sw-1", Kind: "path"}, f.all, f.all); err != nil {
-		t.Fatal(err)
-	}
+	relate(t, f.gw, "connection", "bar-1", "sw-1", "")
 	root := stopAnswering(t, ctx, f.gw, "sw-1")
 	stopAnswering(t, ctx, f.gw, "bar-1")
 	impacted := func(rep *storage.HealthReport, who string) {
@@ -100,9 +98,7 @@ func TestAnOutageRecordsItsDependentsImpactedTheMomentItOpens(t *testing.T) {
 	if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "sw-1"}, f.all, f.all, f.all, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.CreateComponentDependency(ctx, "", "bar-1", storage.ComponentDependencySpec{Upstream: "sw-1", Kind: "path"}, f.all, f.all); err != nil {
-		t.Fatal(err)
-	}
+	relate(t, f.gw, "connection", "bar-1", "sw-1", "")
 	stopAnswering(t, ctx, f.gw, "bar-1")
 	root := stopAnswering(t, ctx, f.gw, "sw-1")
 	// The raise marks bar-1 rather than wait on its health locks while it
@@ -132,9 +128,7 @@ func TestAnOutagesRaiseDoesNotWaitOnADependentsHealthLock(t *testing.T) {
 	if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "sw-1"}, f.all, f.all, f.all, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.CreateComponentDependency(ctx, "", "bar-1", storage.ComponentDependencySpec{Upstream: "sw-1", Kind: "path"}, f.all, f.all); err != nil {
-		t.Fatal(err)
-	}
+	relate(t, f.gw, "connection", "bar-1", "sw-1", "")
 	stopAnswering(t, ctx, f.gw, "bar-1")
 	var barID string
 	if err := f.conn.QueryRow(ctx, `select id::text from component where name = 'bar-1'`).Scan(&barID); err != nil {

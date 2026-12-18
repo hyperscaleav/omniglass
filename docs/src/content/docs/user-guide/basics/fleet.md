@@ -501,30 +501,47 @@ udp or snmp endpoint has nothing to send, so it needs a driver). A stale sample 
 healthy outpost points at the component or the network path, not at collection. An offline outpost
 says nothing about the component. This card is the one place an outpost appears on these pages.
 
-**Relationships** lists what observes or manages this component, and, on a **service**, the systems and
-components it reports on. A service is a component that reports on other things, such as a cloud platform
-reporting every system it runs or a controller in front of many components. An
-[observation relationship](/concepts/fleet/relationships/) says which system or component the service is
-reporting on, and the values land there, not on the service
+**Relationships** lists what this component relies on and what relies on it, in one card: what powers it,
+what it is connected through, what hosts it, what sends it a signal and the services that observe it, then
+what it powers, connects, hosts, feeds a signal to, observes or manages. A service is a component that
+reports on other things, such as a cloud platform reporting every system it runs or a controller in front
+of many components. An [observation relationship](/concepts/fleet/relationships/) says which system or
+component the service is reporting on, and the values land there, not on the service
 ([shared-API collection](/concepts/collection/#shared-api-collection-one-component-many-owners)). A
-component nothing observes or manages shows no card.
+component with no relationships shows no card, unless you may update it: then the card stays, to add one.
 
 The card is a table for each kind, in tabs: **Systems**, **Components** and, when there is anything to
 show, **Unmatched**, each with how many there are. A tab with no rows does not show, and a page with one
-kind shows its table with no tab bar. Each row is one thing, with its whole location path beside its name, and a badge
-on the right for each way it is joined, in this page's words: **observed by** on a codec, **observes** on
-the platform. Click a row to see when the service last reported it and the ID the service uses for it, for
-when you have to find it in the service's own console. A row shows a time only when something is off:
-**missing 5m** when the service stopped listing it, or a clock and an age when the service itself has
-gone quiet. A relationship whose other end you cannot read is counted (**and 2 more you cannot see**),
-never named.
+kind shows its table with no tab bar. Each row is one thing, with its whole location path beside its name,
+the outlet or port it is on, and a badge on the right for each way it is joined, in this page's words:
+**powered by** and **connected through** on a display, **powers** on the PDU, **observed by** on a codec,
+**observes** on the platform. The outlet or port is one column, named for what the table holds:
+**Outlet** on a PDU, **Port** on a switch, and **Outlet or port** on a display that has both, where each
+cell says which (**outlet 3**, **port ge2**). What this component relies on comes first.
+
+A row says nothing while all is well, and shows a mark beside its name only when something is off. **outlet
+3 off** or **port ge2 down** is what the upstream last reported for the outlet or port, when that explains
+a dark component; the PDU's own page marks the same row. A row for something this component relies on
+shows that component's health when it is not healthy, and **holding this** when that upstream's gate is
+closed on this component's endpoints right now, so they are held until it opens. When the holder is further
+up a chain (a core switch behind the switch this one is connected through), it is named under the tables as
+**Held through**, or, when it is a component you cannot open, the hold is stated without naming it. A row
+its upstream has never listed reads **not reported yet**, and one it stopped listing reads **missing 5m**
+in amber. When a service itself has gone quiet, a clock and an age say so. A relationship whose other end
+you cannot read is counted (**and 2 more you cannot see**), never named. "The switch is down, which holds
+these six devices" reads off the switch's page, under Components.
+
+Click a row to open its side panel. For a power, connection, host or signal row it says the relationship in
+words, such as **Powered by Power Conditioner on outlet 3**, with a link to the other end's page. For a
+service, it shows what the service reports on that thing and the ID the service uses for it, for when you
+have to find it in the service's own console.
 
 The **Unmatched** tab, on a service, lists what it reports on that is not linked to a system or component
 yet: the ID the service uses, how many times it was heard, when it was last heard and which values it sent.
 Those values land nowhere until you relate it (the raw log line of a webhook post is still kept on the
-service). A row leaves the list seven days after it was last heard. A service that reports on hundreds of
-things shows the first 25 of each table and a **Show more** button, and a search box finds one by its name,
-location or ID.
+service). A row leaves the list seven days after it was last heard. A page with many rows (a service with
+hundreds of things, a PDU with dozens of outlets) shows the first 25 of each table and a **Show more**
+button, and a search box finds one by its name, location, ID, outlet or port.
 
 **Relate** on an unmatched row opens a picker in place. Choose the system or component it is
 and confirm. The row moves up to its Systems or Components table, and the next value lands
@@ -535,43 +552,39 @@ update the service, and the picker offers only what you may update. When the ser
 says why in plain words: **Not allowed** (a permission you lack on one end, named), **Not found** (it is
 gone, or outside what you can see) or **Not a valid relationship** (the rules refuse it).
 
-**End**, at the foot of a row's side panel, ends that relationship after a confirm. Values already landed stay, and an ended
-observation puts it back in the Unmatched tab when it is next heard. A management relationship on a
-port is made with the CLI or the API, not from this card. The CLI does the same with
+**End**, at the foot of a row's side panel, ends that relationship after a confirm, and its history stays.
+Values already landed stay, and an ended observation puts it back in the Unmatched tab when it is next
+heard. A row for what relies on this component is the other component's own fact, but you may end it here
+with update on both ends; a host or a signal asks only read on its upstream. A management relationship on
+a port is made with the CLI or the API, not from this card. The CLI does the same with
 `omniglass component relationship list`, `omniglass relationship create` and `delete`, and
 `omniglass component unmatched list`.
 
-**Dependencies** says what this component needs and what needs it, apart from where it sits. A
-dependency edge is one of four kinds: **power** (fed from an outlet of the upstream, a PDU),
-**host** (hosted by the upstream, a codec and the peripheral it reboots), **path** (reached
-through the upstream, a gateway or a switch) or **signal** (its function depends on the upstream, a
-decoder on a video server, a speaker on an amplifier, read with its role: media, audio or control).
-A signal edge holds nothing; it says which component going down leaves this one with no signal. **Upstream** lists what this component depends on,
-each linked, with its kind (and the outlet, on a power edge, the port, on a path edge to a switch, or the role, on a signal edge), its health, **port ge2 down** when
-the switch reports that port down (no link and no PoE through it, which explains this component being
-dark), **ge2: no link reported** when the switch reports no link on that port (not read yet, or not
-a port it has: check the spelling), and **holding this** when
-that upstream's gate is closed on this component's endpoints right now, so they are held until it
-opens; when the holder is further up a chain (a core switch behind the switch this one depends on), it is named under the list as **Held through**, or, when it is a component you cannot open, the hold is stated without naming it. **Downstream** lists what depends on this component, one row for each (with its port, and the
-same **port down** or **no link reported** mark, on a switch's card), with every kind it
-depends by: when this one goes down it holds them, so "the switch is down, which holds these six
-devices" reads off the switch's page. A component outside your read is counted (**and 2 more you
-cannot see**), never named. A component with no edges says so in one line.
+**To power cycle a component**, open its **Timeline**, choose **Issue a command** and pick **Power cycle
+through Power Conditioner, outlet 3** (or **PoE cycle through Core Switch, port ge2** for a camera). The
+choice is there when the component has a power relationship and the PDU or switch can send the cycle, even if the
+component's own driver binds no command. You need permission to send commands to the PDU or switch as well as to the
+component: without it the choice is greyed out and says so. **Issue** asks for nothing else. If the cycle cannot go, the
+form says why in one sentence and sends nothing: the component has more than one power supply, the outlet also feeds
+another component, the PDU has never reported that outlet, or the PDU is down. The cycle shows on the
+component's Timeline as its own command, and settles when the PDU or switch reads the outlet or port off and then on again.
 
-::screenshot{#fleet-component-dependencies}
+::screenshot{#fleet-component-relationships}
 
-**Add upstream** (with update on this component) opens a form in place: filter the fleet by label,
-name or product, pick the component it depends on (never the component itself), choose the kind,
-and for a power edge name the outlet that feeds it, for a path edge to a switch, optionally, the
-port it is plugged into, as the switch names it (`ge2`), or for a signal edge its role. The server stays the authority and says why in
-the form when it refuses: an edge that would close a cycle (the upstream already depends on this
-component through edges of the same kind), a repeat of an edge already recorded, or a power edge
-with no outlet. The X on an upstream row removes that edge after a confirm. A downstream row is the
-other component's own fact, so it is edited from that component's page; without update on this
-component, the card is read-only. The CLI does the same with `omniglass component dependency`
-(`list`, `create`, `delete`).
+**Add upstream**, in the card's heading (with update on this component), opens a form in place: choose the
+type (powered by, connected through, hosted by or gets signal from), filter the fleet by label, name or
+product, pick the component (never this one), and name the row the type asks for: the outlet that feeds it
+for power, the port it is plugged into as the switch names it (`ge2`) for a connection, optionally, or what
+a signal carries. The server stays the authority and says why in the form when it refuses: a relationship
+that would close a loop (the upstream already relies on this component through relationships of the same
+type), a repeat of one already recorded, or a power relationship with no outlet. It also refuses when you
+cannot update the upstream and the type needs it, as power and connection do. Without update on this
+component, the card is read-only. **Proposed**, under the tables, lists what discovery found evidence for,
+such as a component plugged into a switch port, with the table entries behind it, to approve or reject; the
+same items wait on the [Approvals](/user-guide/daily-work/approvals/) page. The CLI does the same with
+`omniglass component relationship list` and `omniglass relationship` (`create`, `delete`).
 
-::walkthrough{#add-a-dependency}
+::walkthrough{#add-a-relationship}
 
 **Event rules** and **Calc rules** list every rule that applies to this component, each with how it
 reaches it (**bound here**, **through its product**, or through a transport; said once under the
@@ -585,18 +598,19 @@ the rule off here, and **Bind a rule** binds a catalog rule to this component; t
 product's components keep the rule as it is. Without update, the same rows read only.
 [Rules](/admin-guide/automation/rules/#bindings-and-overrides-in-the-console) walks the editor.
 
-**Proposed** lists, under the card's lists, the edges discovery found evidence for and nobody has
+**Proposed** lists, under the card's lists, the connections discovery found evidence for and nobody has
 decided yet: today, a component plugged into a network switch's port, read from the switch's LLDP
 neighbor table (the neighbor's own name and MAC address) and its forwarding table (the MAC addresses
 it learned on each port). Each proposal names the component, the switch and the port, and lists its
 evidence in words (*LLDP neighbor: the neighbor on ge1 names itself boi-17c-300-bar*, *Forwarding
 table: learned this component's MAC address on ge1*); when the tables put it on different ports, the
-row says so. **Accept** records the edge (or moves the existing one to the proposed port), and the
-row moves into Upstream on the component's page and Downstream on the switch's. **Dismiss** turns it
-down, and the same edge is not proposed again. Adding an upstream by hand that a proposal already
-names takes that proposal off the list at once. Nothing is recorded until someone accepts it. A switch's
-page lists every proposal on its ports; a component's page lists its own. The CLI does the same with
-`omniglass dependency-proposal` (`list`, `accept`, `dismiss`).
+row says so. **Approve** records the connection (or moves the existing one to the proposed port), and the
+row moves into Upstream on the component's page and Downstream on the switch's. **Reject** turns it
+down, and the same connection is not proposed again. Making a connection by hand that a proposal already
+names takes that proposal off the list at once. Nothing is recorded until someone approves it. A switch's
+page lists every proposal on its ports; a component's page lists its own. The same proposals, with every
+other thing that waits, are on the [Approvals](/user-guide/daily-work/approvals/) page, where you can decide
+many at once.
 
 The component's view refreshes on its own while it is open: its Collection, its values, and its alarms
 with the health they make every 5 seconds, the outpost behind Collection every 10, so an endpoint you

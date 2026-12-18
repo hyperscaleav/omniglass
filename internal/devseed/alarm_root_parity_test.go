@@ -48,9 +48,9 @@ func TestTheLabFleetsAlarmsKeepTheirRoots(t *testing.T) {
 	// The rack's switch reaches the room's network devices, port by port, and
 	// is itself powered from the PDU's fourth outlet.
 	for port, dep := range map[string]string{"ge1": c("display-endpoint"), "ge2": c("touch-control"), "ge3": c("scheduling-panel"), "ge4": c("people-counter"), "ge5": c("camera")} {
-		r.depend(t, dep, storage.ComponentDependencySpec{Upstream: sw, Kind: "path", Port: port})
+		r.relate(t, "connection", sw, port, dep)
 	}
-	r.depend(t, sw, storage.ComponentDependencySpec{Upstream: pdu, Kind: "power", Outlet: "4"})
+	r.relate(t, "power", pdu, "4", sw)
 
 	got := map[string]map[string]string{}
 
@@ -83,6 +83,16 @@ func TestTheLabFleetsAlarmsKeepTheirRoots(t *testing.T) {
 	got["a dark port"] = r.roots(t, from)
 	r.link(t, sw, "ge2", "up")
 	r.reach(t, "up", c("touch-control"), c("people-counter"))
+
+	// A PDU's outlet going off by itself under what it powers: the outlet's
+	// alarm roots it, and nothing on another outlet (#3634).
+	from = r.now(t)
+	r.outlet(t, pdu, "3", "off")
+	r.reach(t, "down", c("amplifier"), sw)
+	r.sweep(t)
+	got["a dark outlet"] = r.roots(t, from)
+	r.outlet(t, pdu, "3", "on")
+	r.reach(t, "up", c("amplifier"), sw)
 
 	// A PDU, the switch it powers and what the switch reaches, all down in
 	// one round: the chain names one root.
@@ -131,6 +141,11 @@ func TestTheLabFleetsAlarmsKeepTheirRoots(t *testing.T) {
 			c("people-counter") + " reachability-lost": "",
 			c("touch-control") + " reachability-lost":  sw + " port-link-down",
 			sw + " port-link-down":                     "",
+		},
+		"a dark outlet": {
+			c("amplifier") + " reachability-lost": pdu + " " + storage.OutletRule,
+			sw + " reachability-lost":             "",
+			pdu + " " + storage.OutletRule:        "",
 		},
 		"a chain in one round": {
 			c("amplifier") + " reachability-lost":        pdu + " reachability-lost",
@@ -224,10 +239,12 @@ func (r *rootRig) now(t *testing.T) time.Time {
 	return now
 }
 
-func (r *rootRig) depend(t *testing.T, comp string, spec storage.ComponentDependencySpec) {
+// relate makes a relationship on an instance of the upstream.
+func (r *rootRig) relate(t *testing.T, relType, upstream, instance, downstream string) {
 	t.Helper()
-	if _, err := r.gw.CreateComponentDependency(r.ctx, "", comp, spec, r.all, r.all); err != nil {
-		t.Fatalf("%s depends on %s: %v", comp, spec.Upstream, err)
+	if _, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: relType, Upstream: upstream, UpstreamInstance: instance,
+		DownstreamKind: "component", Downstream: downstream, By: "seed"}, storage.RelationshipScopes{ComponentRead: r.all, ComponentUpdate: r.all}); err != nil {
+		t.Fatalf("make a %s relationship from %s %s to %s: %v", relType, upstream, instance, downstream, err)
 	}
 }
 
@@ -277,10 +294,22 @@ func (r *rootRig) outage(t *testing.T, comps ...string) {
 // link lands a switch port's link state through the push lane.
 func (r *rootRig) link(t *testing.T, sw, port, value string) {
 	t.Helper()
+	r.state(t, sw, storage.PortLinkKey, port, value)
+}
+
+// outlet lands a PDU outlet's state through the push lane.
+func (r *rootRig) outlet(t *testing.T, pdu, outlet, value string) {
+	t.Helper()
+	r.state(t, pdu, storage.OutletStateKey, outlet, value)
+}
+
+// state lands one instance of a property of a component through the push lane.
+func (r *rootRig) state(t *testing.T, comp, key, instance, value string) {
+	t.Helper()
 	r.clock = later(r.clock)
-	if err := r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.ids[sw],
-		Key: storage.PortLinkKey, Instance: port, Value: value, TS: r.clock}}); err != nil {
-		t.Fatalf("link %s %s %s: %v", sw, port, value, err)
+	if err := r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.ids[comp],
+		Key: key, Instance: instance, Value: value, TS: r.clock}}); err != nil {
+		t.Fatalf("%s %s %s %s: %v", comp, key, instance, value, err)
 	}
 }
 

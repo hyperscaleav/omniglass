@@ -32,7 +32,7 @@ func TestARoomReaderSeesWhatTouchedItsComponentByNameOverHTTP(t *testing.T) {
 	// grant (#714), so the one who acknowledges and snoozes holds codec-a.
 	operator := userWithGrants(t, f.ctx, f.dsn, "codec-a-operator", []grant{{role: "operator", scopeKind: "component", scopeID: f.ids["codec-a"]}})
 
-	f.c.do(f.owner, http.MethodPost, "/components/codec-a/dependencies", depBody("pdu-1", "path", ""), http.StatusCreated)
+	f.relate(f.owner, "connection", "pdu-1", "", "codec-a", http.StatusCreated)
 	rootID := f.stopAnswering("pdu-1", "secret pdu message")
 	child := f.stopAnswering("codec-a", "codec unreachable")
 	conn, err := pgx.Connect(f.ctx, f.dsn)

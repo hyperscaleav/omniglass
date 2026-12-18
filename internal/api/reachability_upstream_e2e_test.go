@@ -17,7 +17,7 @@ import (
 )
 
 // TestReachabilityNamesTheUpstreamAGateIsHeldBy drives the read of an
-// endpoint held by a path upstream (#1652): the outpost publishes the upstream
+// endpoint held by a connection upstream (#1652): the outpost publishes the upstream
 // component's id as the reason's source, and the read serves it beside the
 // component's name, so an operator reads which upstream is down without a
 // second lookup. A source that names no component the caller can read

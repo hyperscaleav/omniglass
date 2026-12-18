@@ -553,7 +553,7 @@ func TestThePoESwitchCollectsEveryPortOfEveryModelAsAnInstance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantKeys := []string{"link-state", "link-speed", "port-poe-power", "port-error-count", "port-index"}
+	wantKeys := []string{"link-state", "link-speed", "port-poe-power", "poe-state", "port-error-count", "port-index"}
 	var gotKeys []string
 	for _, em := range fn.Emits {
 		gotKeys = append(gotKeys, em.Name)

@@ -16,9 +16,25 @@ import (
 type Component struct {
 	Name string `expr:"name" doc:"The component's name"`
 	Type string `expr:"type" doc:"The component's type, by name; empty when its product names none"`
-	// DependentPorts is what a switch's port rule reads (#2895): the ports
-	// a dependent is declared on, so a port nothing uses raises nothing.
-	DependentPorts []string `expr:"dependent_ports" doc:"The component's ports that a declared path dependency names (a switch port a codec is plugged into), sorted; empty when none. instance in component.dependent_ports judges only the ports something depends on"`
+	// RelationshipInstances is what a rule on one of the component's own
+	// instances reads (#2895, #3634): a switch port nothing is plugged into
+	// raises nothing.
+	RelationshipInstances RelationshipInstances `expr:"relationship_instances"`
+}
+
+// RelationshipInstancesField is the name criteria read those instances by:
+// component.relationship_instances.
+const RelationshipInstancesField = "relationship_instances"
+
+// RelationshipInstances are the instances of a component (its ports, outlets
+// and outputs) that a live relationship has something else on, by the type of
+// the relationship, each list sorted. They are kept apart because port 3 is
+// not outlet 3.
+type RelationshipInstances struct {
+	Connection []string `expr:"connection" doc:"The component's ports that another component is connected through (the switch port a codec is plugged into), sorted; empty when none. instance in component.relationship_instances.connection evaluates only the ports something is connected through"`
+	Host       []string `expr:"host" doc:"The component's card slots that another component sits in, sorted; empty when none"`
+	Power      []string `expr:"power" doc:"The component's outlets, ports or outputs that power another component, sorted; empty when none"`
+	Signal     []string `expr:"signal" doc:"The component's outputs that send another component signal, sorted; empty when none"`
 }
 
 // MetricInput is the criteria site's prepared input on the metric lane.
@@ -122,6 +138,9 @@ type Sample struct {
 	// Variables are the owner's number variables, resolved down its
 	// cascade, by name: what var reads (#3255).
 	Variables map[string]float64
+	// Upstream are the values read through the owner's relationships
+	// (#3634), for a rule that reads any.
+	Upstream UpstreamValues
 }
 
 // CriteriaError is a criterion refused at compile time, naming which
@@ -148,6 +167,8 @@ type Judge struct {
 	clearProg   *expression.Program // nil: the negation of fire
 	// vars are the variables the criteria read, sorted (#3255).
 	vars []string
+	// upstream is what the criteria read through relationships (#3634).
+	upstream *upstreamEnv
 }
 
 var compiles atomic.Int64
@@ -157,12 +178,27 @@ var compiles atomic.Int64
 func CompileCount() int64 { return compiles.Load() }
 
 // Compile lowers and compiles a rule's criteria. A nil clear clears on the
-// negation of fire, !(fire).
+// negation of fire, !(fire). Criteria that read through a relationship need
+// their keys' types: CompileReading.
 func Compile(lane Lane, dataType string, fire Criteria, clear *Criteria) (*Judge, error) {
+	return CompileReading(lane, dataType, fire, clear, nil)
+}
+
+// CompileReading is Compile for criteria that may read values through
+// relationships (#3634): keyTypes is each such key's value type
+// (ValueTypeFor), by name. A key it does not hold is refused as unknown.
+func CompileReading(lane Lane, dataType string, fire Criteria, clear *Criteria, keyTypes map[string]string) (*Judge, error) {
 	compiles.Add(1)
-	env := CriteriaEnv(lane, dataType)
-	j := &Judge{lane: lane, dataType: dataType}
-	var err error
+	reads, err := CriteriaUpstreamReads(fire, clear)
+	if err != nil {
+		return nil, err
+	}
+	up, err := newUpstreamEnv(lane, dataType, reads, keyTypes)
+	if err != nil {
+		return nil, err
+	}
+	env := up.env
+	j := &Judge{lane: lane, dataType: dataType, upstream: up}
 	var fireVars, clearVars []variableUse
 	if j.fire, j.fireProg, fireVars, err = compileOne(fire, lane, dataType, env, "fire_criteria"); err != nil {
 		return nil, err
@@ -208,6 +244,14 @@ func (j *Judge) ReadsVariable(name string) bool {
 	return ok
 }
 
+// UpstreamReads are the values the criteria read through relationships, by
+// type then key, each once (#3634), so a store reads relationships only for a
+// rule that asks for them.
+func (j *Judge) UpstreamReads() []UpstreamKey { return slices.Clone(j.upstream.keys) }
+
+// ReadsUpstream reports whether the criteria read any.
+func (j *Judge) ReadsUpstream() bool { return len(j.upstream.keys) > 0 }
+
 // FieldDiagnostic is a diagnostic on one of a rule's expressions, naming
 // which (fire_criteria, clear_criteria, reduce.expr).
 type FieldDiagnostic struct {
@@ -250,6 +294,13 @@ func (j *Judge) ReadsWindow() bool { return j.reads(windowBinding) }
 // store reads one only for a rule that asks for it.
 func (j *Judge) ReadsAge() bool { return j.reads(ageBinding) }
 
+// ReadsRelationshipInstances reports whether either criterion reads the
+// instances of the component that relationships are on, so a store reads
+// relationships only for a rule that asks for them.
+func (j *Judge) ReadsRelationshipInstances() bool {
+	return j.fireProg.ReadsField("component", RelationshipInstancesField) || (j.clearProg != nil && j.clearProg.ReadsField("component", RelationshipInstancesField))
+}
+
 func (j *Judge) reads(binding string) bool {
 	return j.fireProg.Reads(binding) || (j.clearProg != nil && j.clearProg.Reads(binding))
 }
@@ -270,12 +321,20 @@ func (j *Judge) Clear() *Criteria {
 // criteria, else Clear when it meets the clear criteria (absent: the
 // negation of fire), else Hold. An error (a value its lane cannot read, a
 // number that is no number, a run over its budget) is the caller's to hold
-// on. Pure; sustains are the caller's concern.
+// on. Criteria that read through a relationship the component does not have,
+// or has more than one of, are met by nothing there, so what the rule holds
+// clears. Pure; sustains are the caller's concern.
 func (j *Judge) Decide(s Sample) (Action, error) {
+	if j.upstream.unrelated(s.Upstream) {
+		return Clear, nil
+	}
 	if n := missingVariable(j.vars, s.Variables); n != "" {
 		return Hold, fmt.Errorf("variable %q does not resolve to a number here", n)
 	}
 	in, err := j.input(s)
+	if err == nil {
+		in, err = j.upstream.with(in, s.Upstream)
+	}
 	if err != nil {
 		return Hold, err
 	}

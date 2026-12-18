@@ -64,16 +64,14 @@ func newCorrFixture(t *testing.T) *corrFixture {
 		t.Fatal(err)
 	}
 	bindEverywhere(t, gw, "no-signal")
-	for _, e := range []struct{ dep, up, kind, role string }{
-		{"display-1", "switch-1", "path", ""},
-		{"display-2", "switch-1", "path", ""},
-		{"decoder-1", "switch-1", "path", ""},
-		{"decoder-1", "server-1", "signal", "media"},
-		{"speaker-1", "amp-1", "signal", "audio"},
+	for _, r := range []struct{ relType, down, up string }{
+		{"connection", "display-1", "switch-1"},
+		{"connection", "display-2", "switch-1"},
+		{"connection", "decoder-1", "switch-1"},
+		{"signal", "decoder-1", "server-1"},
+		{"signal", "speaker-1", "amp-1"},
 	} {
-		if _, err := gw.CreateComponentDependency(ctx, "", e.dep, storage.ComponentDependencySpec{Upstream: e.up, Kind: e.kind, Role: e.role}, f.all, f.all); err != nil {
-			t.Fatal(err)
-		}
+		relate(t, gw, r.relType, r.down, r.up, "")
 	}
 	if _, err := gw.CreateNotificationTarget(ctx, "", storage.NotificationTargetSpec{Name: "ops-chat", Kind: storage.ChannelWebhook,
 		URL: "https://hooks.example.com/ops"}, f.all, storage.SecretUse{}, storage.PeopleUse{}); err != nil {
@@ -256,12 +254,8 @@ func TestACycleAcrossKindsKeepsTheOlderOutageTheRoot(t *testing.T) {
 	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "pdu-1"}, f.all, f.all, f.all, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.CreateComponentDependency(f.ctx, "", "switch-1", storage.ComponentDependencySpec{Upstream: "pdu-1", Kind: storage.DependencyPower, Outlet: "1"}, f.all, f.all); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.gw.CreateComponentDependency(f.ctx, "", "pdu-1", storage.ComponentDependencySpec{Upstream: "switch-1", Kind: "path"}, f.all, f.all); err != nil {
-		t.Fatal(err)
-	}
+	relate(t, f.gw, "power", "switch-1", "pdu-1", "1")
+	relate(t, f.gw, "connection", "pdu-1", "switch-1", "")
 	pdu := f.down(t, "pdu-1")
 	sw := f.down(t, "switch-1")
 	if a := f.alarm(t, "switch-1", sw.ID); a.RootAlarmID != pdu.ID {
@@ -385,9 +379,7 @@ func TestAChainOfOutagesNamesOneRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = core
-	if _, err := f.gw.CreateComponentDependency(f.ctx, "", "switch-1", storage.ComponentDependencySpec{Upstream: "core-1", Kind: "path"}, f.all, f.all); err != nil {
-		t.Fatal(err)
-	}
+	relate(t, f.gw, "connection", "switch-1", "core-1", "")
 	edge := f.down(t, "switch-1")
 	disp := f.down(t, "display-1")
 	if a := f.alarm(t, "display-1", disp.ID); a.RootAlarmID != edge.ID {
@@ -407,9 +399,7 @@ func TestAChainOfOutagesNamesOneRoot(t *testing.T) {
 func TestOnlyAPortsLinkAlarmRootsWhatIsPluggedIntoIt(t *testing.T) {
 	t.Parallel()
 	f := newCorrFixture(t)
-	if _, err := f.gw.CreateComponentDependency(f.ctx, "", "speaker-1", storage.ComponentDependencySpec{Upstream: "switch-1", Kind: "path", Port: "ge2"}, f.all, f.all); err != nil {
-		t.Fatal(err)
-	}
+	relate(t, f.gw, "connection", "speaker-1", "switch-1", "ge2")
 	// A hand-raised alarm keyed like a rule's port alarm is no rule on the
 	// port's link, so it explains nothing.
 	if _, err := f.gw.RaiseAlarm(f.ctx, "", "switch-1", storage.AlarmSpec{Severity: "warning", Message: "ge2 errors", DedupKey: "ge2"}); err != nil {
@@ -588,18 +578,14 @@ func TestAFleetWideOutageAdoptsInSets(t *testing.T) {
 		if i%2 == 1 {
 			sw = "edge-sw"
 		}
-		if _, err := gw.CreateComponentDependency(ctx, "", name, storage.ComponentDependencySpec{Upstream: sw, Kind: "path"}, all, all); err != nil {
-			t.Fatal(err)
-		}
+		relate(t, gw, "connection", name, sw, "")
 		a := stopAnswering(t, ctx, gw, name)
 		if a.RootAlarmID != "" {
 			t.Fatalf("%s's alarm opened rooted under %s with nothing above it down", name, a.RootAlarmID)
 		}
 		displays = append(displays, a)
 	}
-	if _, err := gw.CreateComponentDependency(ctx, "", "edge-sw", storage.ComponentDependencySpec{Upstream: "core-sw", Kind: "path"}, all, all); err != nil {
-		t.Fatal(err)
-	}
+	relate(t, gw, "connection", "edge-sw", "core-sw", "")
 	counter.reset()
 	root := stopAnswering(t, ctx, gw, "core-sw")
 	if reads, writes := counter.count("named_rule(id, key) as"), counter.count("update alarm a set root_alarm_id"); reads != 1 || writes != 1 {

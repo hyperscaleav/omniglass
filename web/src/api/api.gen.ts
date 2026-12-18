@@ -48,153 +48,6 @@ type NonReadonly<T> = T extends string | number | boolean | bigint | symbol | nu
     : T[P];
 } : DistributeReadOnlyOverUnions<T> : T;
 
-/**
- * How it depends: power (fed from an outlet of the upstream, a PDU), host (hosted by the upstream, a codec and the peripheral it reboots, a chassis and its line card), path (reached through the upstream, a gateway or the network switch it is plugged into) or signal (its function depends on the upstream, a decoder on a video server, a speaker on an amplifier, a touch panel on a control processor; holds nothing)
- */
-export type ComponentDependencyBodyKind = typeof ComponentDependencyBodyKind[keyof typeof ComponentDependencyBodyKind];
-
-
-export const ComponentDependencyBodyKind = {
-  power: 'power',
-  host: 'host',
-  path: 'path',
-  signal: 'signal',
-} as const;
-
-/**
- * The port's link as the upstream last reported it (its link-state of that port): down explains the component being dark, the way an outlet switched off does; unknown while the upstream reports none. Present when port is
- */
-export type ComponentDependencyBodyPortState = typeof ComponentDependencyBodyPortState[keyof typeof ComponentDependencyBodyPortState];
-
-
-export const ComponentDependencyBodyPortState = {
-  up: 'up',
-  down: 'down',
-  unknown: 'unknown',
-} as const;
-
-/**
- * What flows from the upstream on a signal edge (media, audio or control), which says in words what stops when the upstream does; set on a signal edge only
- */
-export type ComponentDependencyBodyRole = typeof ComponentDependencyBodyRole[keyof typeof ComponentDependencyBodyRole];
-
-
-export const ComponentDependencyBodyRole = {
-  media: 'media',
-  audio: 'audio',
-  control: 'control',
-} as const;
-
-export type ComponentDependencyBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /** Name of the dependent component, the one that goes down with the upstream */
-  component: string;
-  /** The dependent component's uuid */
-  component_id: string;
-  /** When the edge was recorded */
-  created_at: string;
-  /** How it depends: power (fed from an outlet of the upstream, a PDU), host (hosted by the upstream, a codec and the peripheral it reboots, a chassis and its line card), path (reached through the upstream, a gateway or the network switch it is plugged into) or signal (its function depends on the upstream, a decoder on a video server, a speaker on an amplifier, a touch panel on a control processor; holds nothing) */
-  kind: ComponentDependencyBodyKind;
-  /** The upstream's outlet that feeds the component; set on a power edge only */
-  outlet?: string;
-  /** The upstream's port the component is plugged into, as the upstream's port table names it (ge3); set on a path edge that names one, absent otherwise */
-  port?: string;
-  /** The port's link as the upstream last reported it (its link-state of that port): down explains the component being dark, the way an outlet switched off does; unknown while the upstream reports none. Present when port is */
-  port_state?: ComponentDependencyBodyPortState;
-  /** What flows from the upstream on a signal edge (media, audio or control), which says in words what stops when the upstream does; set on a signal edge only */
-  role?: ComponentDependencyBodyRole;
-  /** Name of the component it depends on */
-  upstream: string;
-  /** The upstream component's uuid */
-  upstream_id: string;
-};
-
-export type ProposalEvidenceBody = {
-  /** The field that matched the component: lldpRemSysName (its name or hostname), lldpRemChassisId or dot1qTpFdbAddress (its MAC address) */
-  field: string;
-  /** The port this entry puts the component on. An entry whose port differs from the proposal's disagrees with it: LLDP, the neighbor's own word, names the proposed port */
-  port?: string;
-  /** The entry's row, its index in the table (0.3.1, the LLDP neighbor on local port 3; 1.2.0.0.0.0.1, the address 02:00:00:00:00:01 in filtering database 1) */
-  row: string;
-  /** The table the entry was read from, in its MIB's name: lldpRemTable (the switch's LLDP neighbors) or dot1qTpFdbTable (the MAC addresses it learned) */
-  table: string;
-  /** The field's value as the table carries it */
-  value: string;
-};
-
-/**
- * The kind of edge proposed: path, for a switch port
- */
-export type DependencyProposalBodyKind = typeof DependencyProposalBodyKind[keyof typeof DependencyProposalBodyKind];
-
-
-export const DependencyProposalBodyKind = {
-  power: 'power',
-  host: 'host',
-  path: 'path',
-} as const;
-
-/**
- * open (waiting for an operator; its source withdraws it once it no longer finds it), accepted (made the declared edge) or dismissed (turned down: the same edge is not proposed again)
- */
-export type DependencyProposalBodyState = typeof DependencyProposalBodyState[keyof typeof DependencyProposalBodyState];
-
-
-export const DependencyProposalBodyState = {
-  open: 'open',
-  accepted: 'accepted',
-  dismissed: 'dismissed',
-} as const;
-
-/**
- * A dependency between two components that discovery found evidence for, such as a component plugged into a switch port, waiting for an operator to accept or dismiss it.
- */
-export type DependencyProposalBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /** Name of the component that would depend on the upstream */
-  component: string;
-  /** The dependent component's uuid */
-  component_id: string;
-  /** When an operator accepted or dismissed it; absent while open */
-  decided_at?: string;
-  /**
-     * The table entries behind the proposal, each with the port it puts the component on
-     * @nullable
-     */
-  evidence: ProposalEvidenceBody[] | null;
-  /** The proposal's uuid, the address its :accept and :dismiss take */
-  id: string;
-  /** The kind of edge proposed: path, for a switch port */
-  kind: DependencyProposalBodyKind;
-  /** When the source last found it in the tables */
-  observed_at: string;
-  /** The outlet the proposed edge names, on a power edge */
-  outlet?: string;
-  /** The upstream's port the proposed edge names, on a path edge */
-  port?: string;
-  /** When the source first proposed it */
-  proposed_at: string;
-  /** What proposed it: switch-tables, the upstream's LLDP neighbor and forwarding tables */
-  source: string;
-  /** open (waiting for an operator; its source withdraws it once it no longer finds it), accepted (made the declared edge) or dismissed (turned down: the same edge is not proposed again) */
-  state: DependencyProposalBodyState;
-  /** Name of the component it would depend on (the switch) */
-  upstream: string;
-  /** The upstream component's uuid */
-  upstream_id: string;
-};
-
-export type AcceptDependencyProposalOutputBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /** The edge as now declared: recorded, or the existing edge of the kind between the two components moved to the proposed port or outlet */
-  dependency: ComponentDependencyBody;
-  /** The proposal, now accepted */
-  proposal: DependencyProposalBody;
-};
-
 export type AcceptedStruct = {
   events: number;
   logs: number;
@@ -927,6 +780,332 @@ export type AppendAssistantConversationInputBody = {
   pending?: unknown;
   /** The tokens this turn spent, added to the total */
   usage?: AssistantUsage;
+};
+
+/**
+ * waiting (for a person), approved (what it proposed was made) or rejected (turned down: it is not proposed again)
+ */
+export type ApprovalBodyState = typeof ApprovalBodyState[keyof typeof ApprovalBodyState];
+
+
+export const ApprovalBodyState = {
+  waiting: 'waiting',
+  approved: 'approved',
+  rejected: 'rejected',
+} as const;
+
+/**
+ * What a proposed signal carries; absent for every other type
+ */
+export type RelationshipProposalDetailsBodyCarries = typeof RelationshipProposalDetailsBodyCarries[keyof typeof RelationshipProposalDetailsBodyCarries];
+
+
+export const RelationshipProposalDetailsBodyCarries = {
+  media: 'media',
+  audio: 'audio',
+  control: 'control',
+} as const;
+
+/**
+ * What kind of thing the downstream is
+ */
+export type RelationshipProposalDetailsBodyDownstreamKind = typeof RelationshipProposalDetailsBodyDownstreamKind[keyof typeof RelationshipProposalDetailsBodyDownstreamKind];
+
+
+export const RelationshipProposalDetailsBodyDownstreamKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+export type RelationshipProposalDetailsBody = {
+  /** What a proposed signal carries; absent for every other type */
+  carries?: RelationshipProposalDetailsBodyCarries;
+  /** Name of the component or system the relationship would point to */
+  downstream: string;
+  /** The downstream's uuid, the address to navigate by */
+  downstream_id: string;
+  /** The row of the downstream it would be on, such as a power supply; absent when it names none */
+  downstream_instance?: string;
+  /** What kind of thing the downstream is */
+  downstream_kind: RelationshipProposalDetailsBodyDownstreamKind;
+  /** What an operator reads for the downstream; absent when it has no label, and the name stands in */
+  downstream_label?: string;
+  /** What the downstream's driver calls that row, such as supply; absent when no driver of the downstream reads it */
+  downstream_row?: string;
+  /** The record's key, when the relationship would be on a record; absent otherwise */
+  key?: string;
+  /** When the source last found it */
+  observed_at: string;
+  /** What proposed it, such as switch-tables: the upstream's LLDP neighbor and forwarding tables */
+  source: string;
+  /** The type of the relationship proposed, such as connection (GET /relationship-types lists them) */
+  type: string;
+  /** Name of the component the relationship would start from, such as the switch */
+  upstream: string;
+  /** The upstream's uuid, the address to navigate by */
+  upstream_id: string;
+  /** The row of the upstream it would be on, such as the switch's port; absent when it names none */
+  upstream_instance?: string;
+  /** What an operator reads for the upstream; absent when it has no label, and the name stands in */
+  upstream_label?: string;
+  /** What the upstream's driver calls that row, such as port; absent when no driver of the upstream reads it */
+  upstream_row?: string;
+  /** The record's value, when the relationship would be on a record; absent otherwise */
+  value?: string;
+};
+
+export type ApprovalDetailsBody = {
+  /** The relationship a proposed-relationship item would make; absent on every other kind */
+  relationship?: RelationshipProposalDetailsBody;
+};
+
+export type ProposalEvidenceBody = {
+  /** The field that matched the component: lldpRemSysName (its name or hostname), lldpRemChassisId or dot1qTpFdbAddress (its MAC address) */
+  field: string;
+  /** The port this entry puts the component on. An entry whose port differs from the proposal's disagrees with it: LLDP, the neighbor's own word, names the proposed port */
+  port?: string;
+  /** The entry's row, its index in the table (0.3.1, the LLDP neighbor on local port 3; 1.2.0.0.0.0.1, the address 02:00:00:00:00:01 in filtering database 1) */
+  row: string;
+  /** The table the entry was read from, in its MIB's name: lldpRemTable (the switch's LLDP neighbors) or dot1qTpFdbTable (the MAC addresses it learned) */
+  table: string;
+  /** The field's value as the table carries it */
+  value: string;
+};
+
+export type ApprovalLocationBody = {
+  /** The location's uuid */
+  id: string;
+  /** What an operator reads for it; absent when it has no label */
+  label?: string;
+  /** The location's name */
+  name: string;
+};
+
+/**
+ * What kind of thing it is
+ */
+export type ApprovalSubjectBodyKind = typeof ApprovalSubjectBodyKind[keyof typeof ApprovalSubjectBodyKind];
+
+
+export const ApprovalSubjectBodyKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+export type ApprovalSubjectBody = {
+  /** Its uuid, the address to navigate by */
+  id: string;
+  /** What kind of thing it is */
+  kind: ApprovalSubjectBodyKind;
+  /** What an operator reads for it; absent when it has no label, and the name stands in */
+  label?: string;
+  /** Its name */
+  name: string;
+  /** What the item calls this end, such as upstream or downstream for a proposed relationship */
+  role: string;
+};
+
+export type ApprovalRequirementBody = {
+  /** Whether the caller holds it there */
+  held: boolean;
+  /** A permission the item asks of whoever decides it, such as component:update */
+  permission: string;
+  /** The component or system the permission is needed on */
+  subject: ApprovalSubjectBody;
+};
+
+/**
+ * A change Omniglass is waiting on a person to decide, such as a connection found on a switch, that is waiting, approved or rejected.
+ */
+export type ApprovalBody = {
+  /** Whether this caller may approve or reject it now: it is waiting and the caller holds every permission it asks for */
+  can_approve: boolean;
+  /** When a person approved or rejected it; absent while waiting */
+  decided_at?: string;
+  /** The kind's own part of the item */
+  details: ApprovalDetailsBody;
+  /**
+     * What the item rests on: for a proposed relationship, the table entries behind it
+     * @nullable
+     */
+  evidence: ProposalEvidenceBody[] | null;
+  /** The item's uuid, the address :approve and :reject take */
+  id: string;
+  /** What kind of item it is, such as relationship_proposal */
+  kind: string;
+  /** Where it is: the location of what it is about. Absent when that has none, or the caller cannot read it */
+  location?: ApprovalLocationBody;
+  /** The permission on what the item is about that approves it */
+  permission: string;
+  /** When it was first proposed */
+  proposed_at: string;
+  /**
+     * Every permission it asks of whoever decides it, each on its own component or system, and whether the caller holds it
+     * @nullable
+     */
+  requires: ApprovalRequirementBody[] | null;
+  /** waiting (for a person), approved (what it proposed was made) or rejected (turned down: it is not proposed again) */
+  state: ApprovalBodyState;
+  /**
+     * The components and systems it is about
+     * @nullable
+     */
+  subjects: ApprovalSubjectBody[] | null;
+  /** What approving it would do, in one plain sentence */
+  summary: string;
+};
+
+/**
+ * What happened to it. refused: nothing changed, and reason says why
+ */
+export type ApprovalResultBodyResult = typeof ApprovalResultBodyResult[keyof typeof ApprovalResultBodyResult];
+
+
+export const ApprovalResultBodyResult = {
+  approved: 'approved',
+  rejected: 'rejected',
+  refused: 'refused',
+} as const;
+
+/**
+ * How the relationship was made: by hand (a person or a token), an accepted proposal, a match, derived from another, or the lab seed
+ */
+export type RelationshipBodyBy = typeof RelationshipBodyBy[keyof typeof RelationshipBodyBy];
+
+
+export const RelationshipBodyBy = {
+  hand: 'hand',
+  proposal: 'proposal',
+  match: 'match',
+  derived: 'derived',
+  seed: 'seed',
+} as const;
+
+/**
+ * What a signal relationship carries; absent for every other type
+ */
+export type RelationshipBodyCarries = typeof RelationshipBodyCarries[keyof typeof RelationshipBodyCarries];
+
+
+export const RelationshipBodyCarries = {
+  media: 'media',
+  audio: 'audio',
+  control: 'control',
+} as const;
+
+/**
+ * What kind of thing the downstream is
+ */
+export type RelationshipBodyDownstreamKind = typeof RelationshipBodyDownstreamKind[keyof typeof RelationshipBodyDownstreamKind];
+
+
+export const RelationshipBodyDownstreamKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+/**
+ * What the upstream says of the row the relationship is on: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the upstream has reported it, unknown while the upstream is not heard. Absent for a live relationship on no row
+ */
+export type RelationshipBodyPresence = typeof RelationshipBodyPresence[keyof typeof RelationshipBodyPresence];
+
+
+export const RelationshipBodyPresence = {
+  live: 'live',
+  missing: 'missing',
+  ended: 'ended',
+  never_reported: 'never_reported',
+  unknown: 'unknown',
+} as const;
+
+/**
+ * What kind of thing the upstream is
+ */
+export type RelationshipBodyUpstreamKind = typeof RelationshipBodyUpstreamKind[keyof typeof RelationshipBodyUpstreamKind];
+
+
+export const RelationshipBodyUpstreamKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+/**
+ * How two things in the fleet are joined, such as a UCC platform that observes a system.
+ */
+export type RelationshipBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** How the relationship was made: by hand (a person or a token), an accepted proposal, a match, derived from another, or the lab seed */
+  by: RelationshipBodyBy;
+  /** What a signal relationship carries; absent for every other type */
+  carries?: RelationshipBodyCarries;
+  /** When the relationship was made */
+  created_at: string;
+  /** Name of the downstream end, the thing the relationship points to: the system or component observed, or the component that is powered, connected, hosted, sent a signal or managed */
+  downstream: string;
+  /** The downstream's uuid, the address to navigate by */
+  downstream_id: string;
+  /** The row of the downstream the relationship is on, such as the power supply an outlet feeds; absent when it names none */
+  downstream_instance?: string;
+  /** What kind of thing the downstream is */
+  downstream_kind: RelationshipBodyDownstreamKind;
+  /** What an operator reads for the downstream; absent when it has no label, and the name stands in */
+  downstream_label?: string;
+  /** What the downstream's driver calls that row, such as supply or input; absent when no driver of the downstream reads it */
+  downstream_row?: string;
+  /** How the type reads from the downstream end, such as observed by */
+  downstream_verb: string;
+  /** When the relationship was ended; absent while it is live */
+  ended_at?: string;
+  /** The relationship's uuid, its address: a relationship has no name */
+  id: string;
+  /** The record's key: a registered property type naming what kind of id the value is (e.g. ucc-room-id); absent when the relationship is not on a record */
+  key?: string;
+  /** For an observation, when the service last reported the record; absent until it has */
+  last_reported_at?: string;
+  /** Since when the row has been missing; absent while it is not */
+  missing_since?: string;
+  /** What the upstream says of the row the relationship is on: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the upstream has reported it, unknown while the upstream is not heard. Absent for a live relationship on no row */
+  presence?: RelationshipBodyPresence;
+  /** The group of upstreams this one is in. The downstream needs one of a group working, so two power supplies in one group cover for each other. Absent when it is in none */
+  quorum_group?: string;
+  /** The relationship type, such as observation (GET /relationship-types lists them) */
+  type: string;
+  /** Name of the upstream end, the thing the relationship starts from: the service that observes, or the component that powers, connects, hosts, sends a signal to or manages the other */
+  upstream: string;
+  /** The upstream's uuid, the address to navigate by */
+  upstream_id: string;
+  /** The row of the upstream the relationship is on: a record, named by its value, or an outlet, port, output or card slot; absent when it names none */
+  upstream_instance?: string;
+  /** What kind of thing the upstream is */
+  upstream_kind: RelationshipBodyUpstreamKind;
+  /** What an operator reads for the upstream; absent when it has no label, and the name stands in */
+  upstream_label?: string;
+  /** Whether upstream_state says the row is off: a link that is down, an outlet or a PoE port that is off. Such a row explains the downstream being dark */
+  upstream_off?: boolean;
+  /** What the upstream's driver calls that row, such as outlet or port; absent when no driver of the upstream reads it */
+  upstream_row?: string;
+  /** The last word the upstream reported for the row the relationship is on, in its own words (up or down for a port's link, on, off or disabled for an outlet or a PoE port). Only a power or connection relationship on a row has one; absent until the upstream has reported the row (see presence) */
+  upstream_state?: string;
+  /** How the type reads from the upstream end, such as observes */
+  upstream_verb: string;
+  /** The record's value: the service's own id for what it observes or manages; absent when the relationship is not on a record */
+  value?: string;
+};
+
+export type ApprovalResultBody = {
+  /** The relationship that ended because the component moved: its one connection or host on another row of the same upstream. Absent when none did */
+  ended?: RelationshipBody;
+  /** The id as given */
+  id: string;
+  /** The item's kind; absent when the item was not found */
+  kind?: string;
+  /** Why it was refused, in plain words; absent otherwise. An item outside the caller's read reads exactly as one that does not exist */
+  reason?: string;
+  /** The relationship an approved proposal made */
+  relationship?: RelationshipBody;
+  /** What happened to it. refused: nothing changed, and reason says why */
+  result: ApprovalResultBodyResult;
 };
 
 export type AssistantConversation = {
@@ -2572,6 +2751,7 @@ export type CommandViaRelationshipType = typeof CommandViaRelationshipType[keyof
 
 export const CommandViaRelationshipType = {
   management: 'management',
+  power: 'power',
 } as const;
 
 export type CommandVia = {
@@ -2581,6 +2761,8 @@ export type CommandVia = {
   component_id?: string;
   /** True when the sending component is outside your component:read: its name, the endpoint, outpost and driver that carry the command, and its answer are left out */
   hidden?: boolean;
+  /** The component that sends it, as a person reads it: its label, or its name where it has none */
+  label?: string;
   /** The relationship's uuid */
   relationship_id?: string;
   /** The relationship type it goes through */
@@ -2672,7 +2854,7 @@ export type CommandTypeBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   description?: string;
-  /** The command takes its device down (reboot): its delivery closes the gates of the hold set on the delivering outpost until each reads up again. The hold set is the target and what it hosts (host dependencies, followed down), less any out-of-band endpoint of the target */
+  /** The command takes its device down (reboot): its delivery closes the gates of the hold set on the delivering outpost until each reads up again. The hold set is the target and what it hosts (its host relationships, followed down), less any out-of-band endpoint of the target */
   disruptive: boolean;
   /** Makes a disruptive type hold only for some issues: when the issue's param (a param params_schema declares and requires) is one of the values in, each one that param allows (set-outlet holds on off and reboot, never on). Only on a disruptive type; absent, a disruptive type holds on every issue */
   disruptive_when?: unknown;
@@ -2691,7 +2873,7 @@ export type CommandTypeBody = {
   official: boolean;
   /** A JSON Schema fragment for the invocation params */
   params_schema?: unknown;
-  /** Marks a power command: the name of the param that carries the outlet. Its hold set is the components that outlet feeds (their power dependencies) and what they host, not the target itself. Only on a disruptive type */
+  /** Marks a power command: the name of the param that carries the outlet. Its hold set is the components that outlet feeds (its power relationships) and what they host, not the target itself. Only on a disruptive type */
   power_outlet_param?: string;
   /** A disruptive type's quiet period: how long the outpost runs no poll, probe or session dial against the held endpoints after delivery. 0 on a type that is not disruptive */
   quiet_seconds: number;
@@ -3621,43 +3803,6 @@ export type CreateCommandTypeInputBody = {
   value_param?: string;
 };
 
-/**
- * How it depends: power, host, path or signal
- */
-export type CreateComponentDependencyInputBodyKind = typeof CreateComponentDependencyInputBodyKind[keyof typeof CreateComponentDependencyInputBodyKind];
-
-
-export const CreateComponentDependencyInputBodyKind = {
-  power: 'power',
-  host: 'host',
-  path: 'path',
-  signal: 'signal',
-} as const;
-
-export type CreateComponentDependencyInputBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /** How it depends: power, host, path or signal */
-  kind: CreateComponentDependencyInputBodyKind;
-  /**
-     * The upstream's outlet that feeds this component: required on a power edge, refused on any other
-     * @maxLength 64
-     */
-  outlet?: string;
-  /**
-     * The upstream's port this component is plugged into, as the upstream's port table names it (ge3): optional on a path edge, refused on any other. A port the upstream reports down explains this component
-     * @maxLength 64
-     */
-  port?: string;
-  /** What flows from the upstream on a signal edge: media, audio or control. Required on a signal edge, refused on any other */
-  role?: string;
-  /**
-     * Name or uuid of the component this one depends on, or a dotted address
-     * @minLength 1
-     */
-  upstream: string;
-};
-
 export type CreateComponentTypeInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -3773,7 +3918,7 @@ export const CriteriaInputOp = {
 } as const;
 
 export type CriteriaInput = {
-  /** The criterion as an expression over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports), yielding true or false; give this or op and value */
+  /** The criterion as an expression over the sample (value, key, instance, source, component.name, component.type, component.relationship_instances), yielding true or false; give this or op and value */
   expr?: string;
   /** The short form's comparison: a property compares text with eq or ne; a metric compares numbers with any of them */
   op?: CriteriaInputOp;
@@ -4392,7 +4537,7 @@ export type CreatePropertyInputBody = {
 };
 
 /**
- * What kind of thing the downstream is: a system or a component for an observation, a component for a management relationship
+ * What kind of thing the downstream is: a component, or for an observation a system or a component
  */
 export type CreateRelationshipInputBodyDownstreamKind = typeof CreateRelationshipInputBodyDownstreamKind[keyof typeof CreateRelationshipInputBodyDownstreamKind];
 
@@ -4416,31 +4561,37 @@ export const CreateRelationshipInputBodyUpstreamKind = {
 export type CreateRelationshipInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /** What a signal relationship carries: media, audio or control. A signal must say, and no other type does */
+  carries?: string;
   /**
-     * Name, uuid or dotted address of the downstream: the system or component the record describes, or the component managed
+     * Name, uuid or dotted address of the downstream: the component that is powered, connected, hosted, sent a signal or managed, or the system or component the record describes
      * @minLength 1
      */
   downstream: string;
-  /** What kind of thing the downstream is: a system or a component for an observation, a component for a management relationship */
+  /** The row of the downstream it is on: the power supply an outlet feeds, or the input a signal goes to. Only power and signal have one */
+  downstream_instance?: string;
+  /** What kind of thing the downstream is: a component, or for an observation a system or a component */
   downstream_kind: CreateRelationshipInputBodyDownstreamKind;
-  /** The record's key: a registered property type naming what kind of id the value is */
+  /** The record's key, for an observation or a management relationship: a registered property type naming what kind of id the value is, such as ucc-room-id */
   key?: string;
+  /** A name for upstreams that cover for each other: the downstream needs one of the group working. Power, connection and signal only, 1 to 64 characters */
+  quorum_group?: string;
   /**
-     * The relationship type: observation (a service reports on a system) or management (a component sends another its commands)
+     * The relationship type: power, connection, host, signal, observation or management (GET /relationship-types says what each allows)
      * @minLength 1
      */
   type: string;
   /**
-     * Name, uuid or dotted address of the upstream: the service component that reports the record, or the component that manages
+     * Name, uuid or dotted address of the upstream: the PDU, switch, frame or source, the service that reports the record, or the component that manages
      * @minLength 1
      */
   upstream: string;
-  /** The row of the upstream it is on: a record is its value (the default when omitted); for a management relationship on a port, the port, sent without key and value */
+  /** The row of the upstream it is on: an outlet, port, output or card slot. A power relationship must name one. On a record it is the value (the default when omitted); for a management relationship on a port it is the port, sent without key and value */
   upstream_instance?: string;
   /** What kind of thing the upstream is; component when omitted */
   upstream_kind?: CreateRelationshipInputBodyUpstreamKind;
   /**
-     * The record's value: the service's own id for the system or component, 1 to 256 characters
+     * The record's value, for an observation or a management relationship: the service's own id for the system or component, 1 to 256 characters
      * @maxLength 256
      */
   value?: string;
@@ -4874,7 +5025,7 @@ export type CreateVendorInputBody = {
 };
 
 export type CriteriaBody = {
-  /** The criterion, an expression over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports) that yields true or false, e.g. value > 80 && instance != "aux" */
+  /** The criterion, an expression over the sample (value, key, instance, source, component.name, component.type, component.relationship_instances) that yields true or false, e.g. value > 80 && instance != "aux" */
   expr: string;
 };
 
@@ -4908,6 +5059,36 @@ export type DatabaseSettings = {
      * @maximum 600000
      */
   slow_query_ms: number;
+};
+
+export type DecideApprovalsInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * The items to decide, each by its uuid (1 to 100). Each is decided on its own: one that is refused does not stop the rest
+     * @minItems 1
+     * @maxItems 100
+     * @nullable
+     */
+  ids: string[] | null;
+};
+
+export type DecideApprovalsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** How many were approved */
+  approved: number;
+  /** How many were approved or rejected */
+  decided: number;
+  /** How many were refused */
+  refused: number;
+  /** How many were rejected */
+  rejected: number;
+  /**
+     * One result for every id given, in the order given
+     * @nullable
+     */
+  results: ApprovalResultBody[] | null;
 };
 
 /**
@@ -4968,6 +5149,44 @@ export type DeleteRefusal = {
   title?: string;
   /** A URI reference to human-readable documentation for the error. */
   type?: string;
+};
+
+export type DerivedVia = {
+  /** The feeding component, by name */
+  component: string;
+  /** The feeding component's uuid */
+  component_id: string;
+};
+
+export type DerivedCommandBody = {
+  /** False when you may not send commands to the component that feeds this one: issuing it is refused with a 403 */
+  allowed: boolean;
+  /** The command type to issue (power-cycle, poe-cycle) */
+  command_type: string;
+  /** Which outlet or port it is */
+  instance: string;
+  /** The choice in plain words, such as Power cycle through Power Conditioner, outlet 3 */
+  label: string;
+  /** What the feed is called there (outlet, port) */
+  noun: string;
+  /** Why it is not allowed, in words */
+  reason?: string;
+  /** The power relationship it goes through */
+  relationship_id: string;
+  /** The component that feeds this one and sends the command */
+  via: DerivedVia;
+};
+
+export type DerivedCommandsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * The commands it has through what feeds it, one for each live power relationship
+     * @nullable
+     */
+  commands: DerivedCommandBody[] | null;
+  /** The component, by name */
+  component: string;
 };
 
 export type DownloadFileOutputBody = {
@@ -6648,6 +6867,24 @@ export type ListAlarmsOutputBody = {
   health: string;
 };
 
+export type ListApprovalsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** How many of the waiting items the caller may approve or reject now, whatever the filter: it reads every end of the item and holds the update each end asks for. A reader who can decide nothing sees 0. The console's menu badge shows this */
+  approvable: number;
+  /** How many more items match whose other end is outside the caller's read: counted, never named */
+  hidden: number;
+  /**
+     * The items the caller can read: waiting first, then oldest proposed first
+     * @nullable
+     */
+  items: ApprovalBody[] | null;
+  /** Whether a later page has items */
+  more: boolean;
+  /** How many items wait in all, whatever the filter, among those the caller can read */
+  waiting: number;
+};
+
 export type ListAssistantConversationsOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -6693,25 +6930,6 @@ export type ListCommandsOutputBody = {
   component: string;
 };
 
-export type ListComponentDependenciesOutputBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /** The component, as addressed */
-  component: string;
-  /**
-     * What depends on this component, ordered by kind then dependent name
-     * @nullable
-     */
-  dependents: ComponentDependencyBody[] | null;
-  /** How many more edges this component has whose other end is outside the caller's component:read: counted, never named */
-  hidden: number;
-  /**
-     * What this component depends on, ordered by kind then upstream name
-     * @nullable
-     */
-  upstreams: ComponentDependencyBody[] | null;
-};
-
 export type SystemMemberBody = {
   /** Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1) */
   component: string;
@@ -6737,116 +6955,14 @@ export type ListComponentMembershipsOutputBody = {
   memberships: SystemMemberBody[] | null;
 };
 
-/**
- * How the relationship was made: by hand (a person or a token), an accepted proposal, a match, derived from another, or the lab seed
- */
-export type RelationshipBodyBy = typeof RelationshipBodyBy[keyof typeof RelationshipBodyBy];
-
-
-export const RelationshipBodyBy = {
-  hand: 'hand',
-  proposal: 'proposal',
-  match: 'match',
-  derived: 'derived',
-  seed: 'seed',
-} as const;
-
-/**
- * What kind of thing the downstream is
- */
-export type RelationshipBodyDownstreamKind = typeof RelationshipBodyDownstreamKind[keyof typeof RelationshipBodyDownstreamKind];
-
-
-export const RelationshipBodyDownstreamKind = {
-  component: 'component',
-  system: 'system',
-} as const;
-
-/**
- * What the service says of the record: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the service has reported it, unknown while the service is not heard
- */
-export type RelationshipBodyPresence = typeof RelationshipBodyPresence[keyof typeof RelationshipBodyPresence];
-
-
-export const RelationshipBodyPresence = {
-  live: 'live',
-  missing: 'missing',
-  ended: 'ended',
-  never_reported: 'never_reported',
-  unknown: 'unknown',
-} as const;
-
-/**
- * What kind of thing the upstream is
- */
-export type RelationshipBodyUpstreamKind = typeof RelationshipBodyUpstreamKind[keyof typeof RelationshipBodyUpstreamKind];
-
-
-export const RelationshipBodyUpstreamKind = {
-  component: 'component',
-  system: 'system',
-} as const;
-
-/**
- * How two things in the fleet are joined, such as a UCC platform that observes a system.
- */
-export type RelationshipBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /** How the relationship was made: by hand (a person or a token), an accepted proposal, a match, derived from another, or the lab seed */
-  by: RelationshipBodyBy;
-  /** When the relationship was made */
-  created_at: string;
-  /** Name of the downstream end, the thing the relationship points to: the system or component observed, or the component managed */
-  downstream: string;
-  /** The downstream's uuid, the address to navigate by */
-  downstream_id: string;
-  /** The row of the downstream the relationship is on, when its type names one */
-  downstream_instance?: string;
-  /** What kind of thing the downstream is */
-  downstream_kind: RelationshipBodyDownstreamKind;
-  /** What an operator reads for the downstream; absent when it has no label, and the name stands in */
-  downstream_label?: string;
-  /** How the type reads from the downstream end, such as observed by */
-  downstream_verb: string;
-  /** When the relationship was ended; absent while it is live */
-  ended_at?: string;
-  /** The relationship's uuid, its address: a relationship has no name */
-  id: string;
-  /** The record's key: a registered property type naming what kind of id the value is (e.g. ucc-room-id); absent for a management relationship on a port */
-  key?: string;
-  /** For an observation, when the service last reported the record; absent until it has */
-  last_reported_at?: string;
-  /** For an observation, since when the record has been missing; absent while it is not */
-  missing_since?: string;
-  /** What the service says of the record: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the service has reported it, unknown while the service is not heard */
-  presence: RelationshipBodyPresence;
-  /** The relationship type, such as observation (GET /relationship-types lists them) */
-  type: string;
-  /** Name of the upstream end, the thing the relationship starts from: the service that observes, or the component that manages */
-  upstream: string;
-  /** The upstream's uuid, the address to navigate by */
-  upstream_id: string;
-  /** The row of the upstream the relationship is on: a record, named by its value, or for a management relationship a port */
-  upstream_instance: string;
-  /** What kind of thing the upstream is */
-  upstream_kind: RelationshipBodyUpstreamKind;
-  /** What an operator reads for the upstream; absent when it has no label, and the name stands in */
-  upstream_label?: string;
-  /** How the type reads from the upstream end, such as observes */
-  upstream_verb: string;
-  /** The record's value: the service's own id for what it observes or manages; absent for a management relationship on a port */
-  value?: string;
-};
-
 export type ListComponentRelationshipsOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /** The component, as addressed */
   component: string;
-  /** How many more live relationships this component is the upstream of, such as the records it observes, whose downstream is outside the caller's read: counted, never named */
+  /** How many more live relationships this component is the upstream of, such as what it powers or the records it observes, whose downstream is outside the caller's read: counted, never named */
   hidden_downstreams: number;
-  /** How many more live relationships this component is the downstream of, such as a service that observes it, whose upstream is outside the caller's read: counted, never named */
+  /** How many more live relationships this component is the downstream of, such as the switch it is connected to or a service that observes it, whose upstream is outside the caller's read: counted, never named */
   hidden_upstreams: number;
   /**
      * The component's live relationships, at either end, whose other end the caller can read
@@ -6871,16 +6987,6 @@ export type ListComponentsOutputBody = {
   next_page_token?: string;
   /** How many components matched the filters, before limit capped the page. With no filter, how many the caller may read. */
   total: number;
-};
-
-export type ListDependencyProposalsOutputBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /**
-     * The proposals whose both ends the caller may read: open first, then by upstream, port and dependent
-     * @nullable
-     */
-  proposals: DependencyProposalBody[] | null;
 };
 
 export type ListDriversOutputBody = {
@@ -7835,7 +7941,7 @@ export type RelationshipTypeBody = {
   /** How the downstream reads, such as observed by */
   downstream_verb: string;
   /**
-     * The type's own fields beyond every relationship's, such as key and value
+     * The type's own fields beyond every relationship's, such as carries on a signal, or key and value on a record
      * @nullable
      */
   extra_columns: string[] | null;
@@ -7855,8 +7961,10 @@ export type RelationshipTypeBody = {
   proposals: boolean;
   /** Whether a relationship of this type may join a quorum group */
   quorum_allowed: boolean;
+  /** Whether a relationship of this type must name the row of the upstream it is on */
+  upstream_instance_required: boolean;
   /**
-     * The kinds of row an upstream instance names, such as records
+     * The kinds of row an upstream instance names, such as outlets, ports or records
      * @nullable
      */
   upstream_instances: string[] | null;
@@ -10232,7 +10340,7 @@ export type ReachReadingBody = {
 export type ReachGateReasonBody = {
   /** An upstream reason only: the name of the component source names, when the caller may read it; absent otherwise, and for every other kind */
   component?: string;
-  /** The reason's kind: disrupted, a disruptive command (a reboot) delivered to the endpoint's component, which lifts on the endpoint's first up reading after the command type's quiet period or at its hold backstop; unreachable, two consecutive down readings from the endpoint's reachability probe, which lifts on its next up reading; upstream, a component the endpoint's component is reached through (a path dependency, #1652) has a closed gate on this outpost, which holds the endpoint's probes as well as its polls until the upstream opens, then lifts on the endpoint's own next up reading (at once when it has no probe) */
+  /** The reason's kind: disrupted, a disruptive command (a reboot) delivered to the endpoint's component, which lifts on the endpoint's first up reading after the command type's quiet period or at its hold backstop; unreachable, two consecutive down readings from the endpoint's reachability probe, which lifts on its next up reading; upstream, a component the endpoint's component is reached through (a connection relationship, #1652) has a closed gate on this outpost, which holds the endpoint's probes as well as its polls until the upstream opens, then lifts on the endpoint's own next up reading (at once when it has no probe) */
   kind: string;
   /** When the reason began: for disrupted, the command's delivery; for unreachable, the first of the down readings that closed the gate; for upstream, when the upstream's gate closed this endpoint's */
   since: string;
@@ -13155,6 +13263,37 @@ export const ListAlarmsSnoozed = {
   false: 'false',
 } as const;
 
+export type ListApprovalsParams = {
+  /** Only items in this state; absent, every state (waiting first) */
+  state?: ListApprovalsState;
+  /** Only items of this kind */
+  kind?: string;
+  /** Only items in this location or anywhere below it, by name, uuid or dotted address */
+  location?: string;
+  /** Only items about this component, as either end of them, by name, uuid or dotted address; hidden then counts only these */
+  component?: string;
+  /**
+   * How many items to return
+   * @minimum 1
+   * @maximum 200
+   */
+  limit?: number;
+  /**
+   * How many items to skip, in the order the list gives them
+   * @minimum 0
+   */
+  offset?: number;
+};
+
+export type ListApprovalsState = typeof ListApprovalsState[keyof typeof ListApprovalsState];
+
+
+export const ListApprovalsState = {
+  waiting: 'waiting',
+  approved: 'approved',
+  rejected: 'rejected',
+} as const;
+
 export type ListAuditLogParams = {
   /** Max rows to return, newest first (default 100, capped at 500) */
   limit?: number;
@@ -13479,22 +13618,6 @@ export type ListComponentReportedValuesOwnerKind = typeof ListComponentReportedV
 export const ListComponentReportedValuesOwnerKind = {
   component: 'component',
   system: 'system',
-} as const;
-
-export type ListDependencyProposalsParams = {
-  /** Only proposals in this state; absent, every state (open first) */
-  state?: ListDependencyProposalsState;
-  /** Only proposals with this component at either end (the dependent or the upstream), by name, uuid or dotted address */
-  component?: string;
-};
-
-export type ListDependencyProposalsState = typeof ListDependencyProposalsState[keyof typeof ListDependencyProposalsState];
-
-
-export const ListDependencyProposalsState = {
-  open: 'open',
-  accepted: 'accepted',
-  dismissed: 'dismissed',
 } as const;
 
 export type RunEndpointPollParams = {
@@ -14729,6 +14852,141 @@ export const listAlarms = async (params?: ListAlarmsParams, options?: Parameters
     method: 'GET'
 
 
+  }
+);}
+
+
+
+export type listApprovalsResponse200 = {
+  data: ListApprovalsOutputBody
+  status: 200
+}
+
+export type listApprovalsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listApprovalsResponseSuccess = (listApprovalsResponse200) & {
+  headers: Headers;
+};
+export type listApprovalsResponseError = (listApprovalsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listApprovalsResponse = (listApprovalsResponseSuccess | listApprovalsResponseError)
+
+export const getListApprovalsUrl = (params?: ListApprovalsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/approvals?${stringifiedParams}` : `/approvals`
+}
+
+/**
+ * Every change that waits for a person to decide, of every kind: today a relationship that discovery found evidence for, such as a component plugged into a switch's port, with the table entries that say so. Nothing is applied on its own: :approve makes what an item proposes, :reject turns it down. Each item says what approving it would do (summary), what it is about (subjects), the permission that approves it, and whether this caller may (can_approve). Filter by state, kind, component and location (a location and everything below it); page with limit and offset. An item is listed when the caller can read everything it is about; one whose subject the caller can read and whose other end it cannot is counted in hidden, never named. A component or location outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.
+ * @summary List what waits for approval
+ */
+export const listApprovals = async (params?: ListApprovalsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listApprovalsResponse> => {
+
+  return ogFetch<listApprovalsResponse>(getListApprovalsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type approveApprovalsResponse200 = {
+  data: DecideApprovalsOutputBody
+  status: 200
+}
+
+export type approveApprovalsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type approveApprovalsResponseSuccess = (approveApprovalsResponse200) & {
+  headers: Headers;
+};
+export type approveApprovalsResponseError = (approveApprovalsResponseDefault) & {
+  headers: Headers;
+};
+
+export type approveApprovalsResponse = (approveApprovalsResponseSuccess | approveApprovalsResponseError)
+
+export const getApproveApprovalsUrl = () => {
+
+
+
+
+  return `/approvals:approve`
+}
+
+/**
+ * Approves each item in ids (1 to 100), making what it proposes as a person's own create would, held to the same rules and refused for the same reasons, with an audit row for each. For a proposed relationship that is the relationship; a component found on another port of the switch it is connected to has moved, so its one connection there ends and is returned in ended. Each item is decided in its own transaction, so one that is refused does not stop the rest: the answer lists every id as approved or refused, with a plain reason for each refusal. An item the caller may read but lacks the approving permission for is refused with what it needs and where, and one outside the caller's read reads exactly as one that does not exist. A decided item is refused. Gated by component:update or system:update; each item then asks what making its relationship would ask.
+ * @summary Approve items, making what they propose
+ */
+export const approveApprovals = async (decideApprovalsInputBody: NonReadonly<DecideApprovalsInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<approveApprovalsResponse> => {
+
+  return ogFetch<approveApprovalsResponse>(getApproveApprovalsUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', decideApprovalsInputBody, options?.headers)
+  }
+);}
+
+
+
+export type rejectApprovalsResponse200 = {
+  data: DecideApprovalsOutputBody
+  status: 200
+}
+
+export type rejectApprovalsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type rejectApprovalsResponseSuccess = (rejectApprovalsResponse200) & {
+  headers: Headers;
+};
+export type rejectApprovalsResponseError = (rejectApprovalsResponseDefault) & {
+  headers: Headers;
+};
+
+export type rejectApprovalsResponse = (rejectApprovalsResponseSuccess | rejectApprovalsResponseError)
+
+export const getRejectApprovalsUrl = () => {
+
+
+
+
+  return `/approvals:reject`
+}
+
+/**
+ * Rejects each item in ids (1 to 100): nothing is made, each stays listed as rejected, and that exact relationship is not proposed again. The same component found on another port is a new proposal. Audited. Each item is decided in its own transaction, so one that is refused does not stop the rest; the answer lists every id as rejected or refused, with a plain reason for each refusal. The same holds as for :approve: deciding an item takes what approving it takes, and an item outside the caller's read reads as not found. Gated by component:update or system:update.
+ * @summary Reject items
+ */
+export const rejectApprovals = async (decideApprovalsInputBody: NonReadonly<DecideApprovalsInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<rejectApprovalsResponse> => {
+
+  return ogFetch<rejectApprovalsResponse>(getRejectApprovalsUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', decideApprovalsInputBody, options?.headers)
   }
 );}
 
@@ -18240,6 +18498,50 @@ export const getComponentCommand = async (name: string,
 
 
 
+export type listComponentDerivedCommandsResponse200 = {
+  data: DerivedCommandsOutputBody
+  status: 200
+}
+
+export type listComponentDerivedCommandsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listComponentDerivedCommandsResponseSuccess = (listComponentDerivedCommandsResponse200) & {
+  headers: Headers;
+};
+export type listComponentDerivedCommandsResponseError = (listComponentDerivedCommandsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listComponentDerivedCommandsResponse = (listComponentDerivedCommandsResponseSuccess | listComponentDerivedCommandsResponseError)
+
+export const getListComponentDerivedCommandsUrl = (name: string,) => {
+
+
+
+
+  return `/components/${name}/commands:derived`
+}
+
+/**
+ * The commands the component can be given through what powers it, which its own driver does not bind: a power cycle through the PDU outlet, or a PoE cycle through the switch port, that a live power relationship names, one for each relationship, each worded for the person who picks it. Issue one with the issue call by its command_type. A feeding component outside your component:read is left out, and one you may not send commands to is listed with allowed false and the reason, since issuing through it is a 403. Whether the cycle can go now (an outlet that feeds other components, one never reported, a supply that is down) is answered when it is issued, as a 409 with the reason. Gated by command:issue, resolved on the component tier like the issue it lists; a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403.
+ * @summary List the commands a component has through what feeds it
+ */
+export const listComponentDerivedCommands = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentDerivedCommandsResponse> => {
+
+  return ogFetch<listComponentDerivedCommandsResponse>(getListComponentDerivedCommandsUrl(name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
 export type issueComponentCommandResponse200 = {
   data: CommandBody
   status: 200
@@ -18276,7 +18578,7 @@ export const getIssueComponentCommandUrl = (name: string,
 }
 
 /**
- * Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer), which needs command:issue on that component too (else a 403). A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component.
+ * Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer), which needs command:issue on that component too (else a 403). A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component. A power cycle (power-cycle, poe-cycle) goes through the PDU outlet or switch port that feeds the component, and needs command:issue on that PDU or switch too (else a 403); a 409 says nothing is known to power it, or it is fed by more than one supply, or that its outlet or port is not one the PDU or switch has reported, or that it is down.
  * @summary Issue a command to a component
  */
 export const issueComponentCommand = async (name: string,
@@ -18287,141 +18589,6 @@ export const issueComponentCommand = async (name: string,
   {
     ...options,
     ...jsonRequestOptions('POST', issueCommandInputBody, options?.headers)
-  }
-);}
-
-
-
-export type listComponentDependenciesResponse200 = {
-  data: ListComponentDependenciesOutputBody
-  status: 200
-}
-
-export type listComponentDependenciesResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 200>
-}
-
-export type listComponentDependenciesResponseSuccess = (listComponentDependenciesResponse200) & {
-  headers: Headers;
-};
-export type listComponentDependenciesResponseError = (listComponentDependenciesResponseDefault) & {
-  headers: Headers;
-};
-
-export type listComponentDependenciesResponse = (listComponentDependenciesResponseSuccess | listComponentDependenciesResponseError)
-
-export const getListComponentDependenciesUrl = (name: string,) => {
-
-
-
-
-  return `/components/${name}/dependencies`
-}
-
-/**
- * This component's dependency edges both ways: its upstreams (what it depends on) and its dependents (what depends on it), each of kind power (fed from an outlet of the upstream), host (hosted by it), path (reached through it, at a port of it when the edge names one, with the port's link as the upstream last reported it) or signal (its function depends on it, with the role of what flows: media, audio or control). A disruptive command follows host edges down from its target and a power command follows the power edges from its outlet, so these edges are what a reboot or an outlet cycle holds; a path edge holds the dependent's in-band endpoints while its upstream's gate is closed; a signal edge holds nothing. Containment (a component's parent) is a different fact and never appears here. An edge whose other end is outside the caller's component:read is counted in hidden, never named. Gated by component:read; a component outside it is a non-disclosing 404.
- * @summary List what a component depends on and what depends on it
- */
-export const listComponentDependencies = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentDependenciesResponse> => {
-
-  return ogFetch<listComponentDependenciesResponse>(getListComponentDependenciesUrl(name),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-);}
-
-
-
-export type createComponentDependencyResponse201 = {
-  data: ComponentDependencyBody
-  status: 201
-}
-
-export type createComponentDependencyResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 201>
-}
-
-export type createComponentDependencyResponseSuccess = (createComponentDependencyResponse201) & {
-  headers: Headers;
-};
-export type createComponentDependencyResponseError = (createComponentDependencyResponseDefault) & {
-  headers: Headers;
-};
-
-export type createComponentDependencyResponse = (createComponentDependencyResponseSuccess | createComponentDependencyResponseError)
-
-export const getCreateComponentDependencyUrl = (name: string,) => {
-
-
-
-
-  return `/components/${name}/dependencies`
-}
-
-/**
- * Records that this component depends on the upstream: power (fed from the named outlet of the upstream; the outlet is required on this kind and refused on the others), host (hosted by the upstream, so a reboot of the upstream holds this component's endpoints too) or path (reached through the upstream, so while the upstream's gate is closed on this component's outpost its in-band endpoints are held with an upstream reason naming it; a path edge may name the upstream's port it is plugged into, refused on any other kind) or signal (its function depends on the upstream, a decoder on a video server; it holds nothing, and names its role, media, audio or control, required on this kind and refused on the others). A component never depends on itself, one edge of a kind joins a pair once (a 409 for the second), and an edge whose upstream already depends on this component through edges of the same kind would close a cycle and is a 422. The edge is a fact about the dependent: gated by component:update on it (a dependent the caller reads but cannot write is a 403), with the upstream resolved in the caller's component:read (outside it, a non-disclosing 404).
- * @summary Record that a component depends on another
- */
-export const createComponentDependency = async (name: string,
-    createComponentDependencyInputBody: NonReadonly<CreateComponentDependencyInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createComponentDependencyResponse> => {
-
-  return ogFetch<createComponentDependencyResponse>(getCreateComponentDependencyUrl(name),
-  {
-    ...options,
-    ...jsonRequestOptions('POST', createComponentDependencyInputBody, options?.headers)
-  }
-);}
-
-
-
-export type deleteComponentDependencyResponse204 = {
-  data: void
-  status: 204
-}
-
-export type deleteComponentDependencyResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 204>
-}
-
-export type deleteComponentDependencyResponseSuccess = (deleteComponentDependencyResponse204) & {
-  headers: Headers;
-};
-export type deleteComponentDependencyResponseError = (deleteComponentDependencyResponseDefault) & {
-  headers: Headers;
-};
-
-export type deleteComponentDependencyResponse = (deleteComponentDependencyResponseSuccess | deleteComponentDependencyResponseError)
-
-export const getDeleteComponentDependencyUrl = (name: string,
-    kind: 'power' | 'host' | 'path' | 'signal',
-    upstream: string,) => {
-
-
-
-
-  return `/components/${name}/dependencies/${kind}/${upstream}`
-}
-
-/**
- * Removes this component's edge of the kind to the upstream. Gated by component:update on the dependent (read but not writable, a 403). An upstream outside the caller's component:read is a 404, as an edge that does not exist is: the list does not name it either. Hard delete: the row is removed.
- * @summary Remove a component's dependency on another
- */
-export const deleteComponentDependency = async (name: string,
-    kind: 'power' | 'host' | 'path' | 'signal',
-    upstream: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteComponentDependencyResponse> => {
-
-  return ogFetch<deleteComponentDependencyResponse>(getDeleteComponentDependencyUrl(name,kind,upstream),
-  {
-    ...options,
-    method: 'DELETE'
-
-
   }
 );}
 
@@ -19510,7 +19677,7 @@ export const getListComponentRelationshipsUrl = (name: string,
 }
 
 /**
- * This component's live relationships at either end: the records it reports about other systems and components when it is a service, and the services that observe it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted, never named: in hidden_downstreams when this component is its upstream, in hidden_upstreams when it is its downstream. Gated by component:read; a component outside it is a non-disclosing 404.
+ * This component's live relationships of every type, at either end: what it powers, connects, hosts, sends a signal to, observes and manages, and what does so to it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted, never named: in hidden_downstreams when this component is its upstream, in hidden_upstreams when it is its downstream. Gated by component:read; a component outside it is a non-disclosing 404.
  * @summary List a component's relationships
  */
 export const listComponentRelationships = async (name: string,
@@ -20291,145 +20458,6 @@ export const renderComponentLabel = async (renderComponentLabelInputBody: NonRea
   {
     ...options,
     ...jsonRequestOptions('POST', renderComponentLabelInputBody, options?.headers)
-  }
-);}
-
-
-
-export type listDependencyProposalsResponse200 = {
-  data: ListDependencyProposalsOutputBody
-  status: 200
-}
-
-export type listDependencyProposalsResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 200>
-}
-
-export type listDependencyProposalsResponseSuccess = (listDependencyProposalsResponse200) & {
-  headers: Headers;
-};
-export type listDependencyProposalsResponseError = (listDependencyProposalsResponseDefault) & {
-  headers: Headers;
-};
-
-export type listDependencyProposalsResponse = (listDependencyProposalsResponseSuccess | listDependencyProposalsResponseError)
-
-export const getListDependencyProposalsUrl = (params?: ListDependencyProposalsParams,) => {
-  const normalizedParams = new URLSearchParams();
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : String(value))
-    }
-  });
-
-  const stringifiedParams = normalizedParams.toString();
-
-  return stringifiedParams.length > 0 ? `/dependency-proposals?${stringifiedParams}` : `/dependency-proposals`
-}
-
-/**
- * The edges a discovery source found evidence for, waiting for an operator or already decided: today, a component plugged into a network switch's port, proposed as a path dependency on the switch at that port from the switch's LLDP neighbor table and forwarding table, with the table entries that say so. A proposal is never applied on its own: :accept records its edge, :dismiss turns it down. Gated by component:read; a proposal is listed only when the caller reads both its dependent and its upstream.
- * @summary List the dependency edges discovery proposes
- */
-export const listDependencyProposals = async (params?: ListDependencyProposalsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listDependencyProposalsResponse> => {
-
-  return ogFetch<listDependencyProposalsResponse>(getListDependencyProposalsUrl(params),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-);}
-
-
-
-export type acceptDependencyProposalResponse200 = {
-  data: AcceptDependencyProposalOutputBody
-  status: 200
-}
-
-export type acceptDependencyProposalResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 200>
-}
-
-export type acceptDependencyProposalResponseSuccess = (acceptDependencyProposalResponse200) & {
-  headers: Headers;
-};
-export type acceptDependencyProposalResponseError = (acceptDependencyProposalResponseDefault) & {
-  headers: Headers;
-};
-
-export type acceptDependencyProposalResponse = (acceptDependencyProposalResponseSuccess | acceptDependencyProposalResponseError)
-
-export const getAcceptDependencyProposalUrl = (id: string,) => {
-
-
-
-
-  return `/dependency-proposals/${id}:accept`
-}
-
-/**
- * Records the proposal's edge as a create of the dependency would (the same cycle check), or, when the two components already have an edge of the kind, moves that edge to the proposed port or outlet; the proposal is marked accepted. Both are audited. A decided proposal is a 409. Gated by component:update on the dependent (read but not writable, a 403); a proposal with either end outside the caller's component:read is a non-disclosing 404.
- * @summary Accept a proposed dependency, making it the declared edge
- */
-export const acceptDependencyProposal = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<acceptDependencyProposalResponse> => {
-
-  return ogFetch<acceptDependencyProposalResponse>(getAcceptDependencyProposalUrl(id),
-  {
-    ...options,
-    method: 'POST'
-
-
-  }
-);}
-
-
-
-export type dismissDependencyProposalResponse200 = {
-  data: DependencyProposalBody
-  status: 200
-}
-
-export type dismissDependencyProposalResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 200>
-}
-
-export type dismissDependencyProposalResponseSuccess = (dismissDependencyProposalResponse200) & {
-  headers: Headers;
-};
-export type dismissDependencyProposalResponseError = (dismissDependencyProposalResponseDefault) & {
-  headers: Headers;
-};
-
-export type dismissDependencyProposalResponse = (dismissDependencyProposalResponseSuccess | dismissDependencyProposalResponseError)
-
-export const getDismissDependencyProposalUrl = (id: string,) => {
-
-
-
-
-  return `/dependency-proposals/${id}:dismiss`
-}
-
-/**
- * Turns the proposal down: no edge is written, the proposal stays listed as dismissed, and its source does not propose the same edge again (the component found on another port is a new proposal). Audited. A decided proposal is a 409. Gated by component:update on the dependent (read but not writable, a 403); a proposal with either end outside the caller's component:read is a non-disclosing 404.
- * @summary Dismiss a proposed dependency
- */
-export const dismissDependencyProposal = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<dismissDependencyProposalResponse> => {
-
-  return ogFetch<dismissDependencyProposalResponse>(getDismissDependencyProposalUrl(id),
-  {
-    ...options,
-    method: 'POST'
-
-
   }
 );}
 
@@ -21223,7 +21251,7 @@ export const getCreateEventRuleUrl = () => {
 }
 
 /**
- * Authors a rule that fires on each component it is bound to (POST /event-rules/{namespace}/{name}/bindings; a new rule is bound nowhere) when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. A product, component or transport in the body binds the new rule there in the same write, as every rule kind's create may: it takes what the bind takes (rule:read and the point's write permission, a product or transport binding an all-scope grant), and a point the rule does not fit refuses the create with the bind's status and leaves no rule. Audited. Gated by rule:create, with an all-scope grant.
+ * Authors a rule that fires on each component it is bound to (POST /event-rules/{namespace}/{name}/bindings; a new rule is bound nowhere) when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, source, component.name, component.type, component.relationship_instances) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. A product, component or transport in the body binds the new rule there in the same write, as every rule kind's create may: it takes what the bind takes (rule:read and the point's write permission, a product or transport binding an all-scope grant), and a point the rule does not fit refuses the create with the bind's status and leaves no rule. Audited. Gated by rule:create, with an all-scope grant.
  * @summary Create an event rule
  */
 export const createEventRule = async (createEventRuleInputBody: NonReadonly<CreateEventRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createEventRuleResponse> => {
@@ -21679,7 +21707,7 @@ export const getPreviewEventRuleUrl = () => {
 }
 
 /**
- * Evaluates a rule without writing anything, as the ingest would have with no sustains (each sample alone): a saved rule (name), any field the body gives standing in for its own, or a new one (sample_key and fire_criteria). It is evaluated at the point given (product, component, or transport: the series of the endpoints on it, as a binding there reaches them), else on the components the saved rule's bindings reach, else on every component, within the caller's component read. A saved rule is evaluated on each series by the criteria its bindings there put in force (each override field by field over the rule's own), the body's criteria standing in for those it gives; a series its bindings switch the rule off on is not evaluated, nor one whose criteria in force read window or age. Over each series of the key on those components, from the state its newest deciding sample in the 7 days before the window set (state_unknown when there is none), through every sample in the last 24 hours that the ingest would have evaluated (a late sample older than one before it decides nothing), it answers per component the transitions it would have written and the series it would hold in force now. At most owner_cap components are evaluated, in id order, and a bound on the samples read stops it early a whole series at a time (owners_judged of owners_total, truncated past either). A point naming a component the caller cannot read is the same 422 as one that does not exist. Criteria take {expr} or {op, value}; one that does not compile is a 422 naming the criteria, line and column, and criteria that read window or age (a trend rule's) are a 422, since each sample is evaluated alone. Gated by rule:read.
+ * Evaluates a rule without writing anything, as the ingest would have with no sustains (each sample alone): a saved rule (name), any field the body gives standing in for its own, or a new one (sample_key and fire_criteria). It is evaluated at the point given (product, component, or transport: the series of the endpoints on it, as a binding there reaches them), else on the components the saved rule's bindings reach, else on every component, within the caller's component read. A saved rule is evaluated on each series by the criteria its bindings there put in force (each override field by field over the rule's own), the body's criteria standing in for those it gives; a series its bindings switch the rule off on is not evaluated, nor one whose criteria in force read window or age. Over each series of the key on those components, from the state its newest deciding sample in the 7 days before the window set (state_unknown when there is none), through every sample in the last 24 hours that the ingest would have evaluated (a late sample older than one before it decides nothing), it answers per component the transitions it would have written and the series it would hold in force now. Criteria that read a value through a relationship (upstream.<type>["<key>"]) are evaluated at each sample of that value too, through the relationships live now, and a component whose upstream the caller cannot read is left out, since the answer would tell what that upstream reported. At most owner_cap components are evaluated, in id order, and a bound on the samples read stops it early a whole series at a time (owners_judged of owners_total, truncated past either). A point naming a component the caller cannot read is the same 422 as one that does not exist. Criteria take {expr} or {op, value}; one that does not compile is a 422 naming the criteria, line and column, and criteria that read window or age (a trend rule's) are a 422, since each sample is evaluated alone. Gated by rule:read.
  * @summary Preview an event rule
  */
 export const previewEventRule = async (previewEventRuleInputBody: NonReadonly<PreviewEventRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<previewEventRuleResponse> => {
@@ -21944,7 +21972,7 @@ export const getValidateExpressionUrl = () => {
 }
 
 /**
- * Compiles an expression against a registered site's environment and answers whether it compiles, with positioned diagnostics, and the site's bindings, admitted builtins and run budget, all generated from the site's declaration. For criteria a sample key is required, and types the value (a metric is a number; a property is text, or a bool for a bool property). For calc the key is the rule's output key, typing the result, and the rule's inputs (and its tier, component by default) give the bindings, each input's alias bound to the list of its key's type (a system also binds members, one record per member); an input that is unknown, or an alias that is not an identifier, is reserved or repeats, is a 422; a name the expression uses that no alias binds is a diagnostic carrying that name (unbound); the answer's value_type so reveals a key's lane and data type to a rule:read holder, as the rule list already does. Compiles without the engine's program cache and stores and runs nothing. An unknown site, a missing or unknown key is a 422. Gated by rule:read.
+ * Compiles an expression against a registered site's environment and answers whether it compiles, with positioned diagnostics, and the site's bindings, admitted builtins and run budget, all generated from the site's declaration. For criteria a sample key is required, and types the value (a metric is a number; a property is text, or a bool for a bool property); a value read through a relationship (upstream.power["outlet-current"]) is typed by its own key, and a relationship type or key that cannot be read is a diagnostic. For calc the key is the rule's output key, typing the result, and the rule's inputs (and its tier, component by default) give the bindings, each input's alias bound to the list of its key's type (a system also binds members, one record per member); an input that is unknown, or an alias that is not an identifier, is reserved or repeats, is a 422; a name the expression uses that no alias binds is a diagnostic carrying that name (unbound); the answer's value_type so reveals a key's lane and data type to a rule:read holder, as the rule list already does. Compiles without the engine's program cache and stores and runs nothing. An unknown site, a missing or unknown key is a 422. Gated by rule:read.
  * @summary Validate an expression
  */
 export const validateExpression = async (validateExpressionInputBody: NonReadonly<ValidateExpressionInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<validateExpressionResponse> => {
@@ -26902,7 +26930,7 @@ export const getListRelationshipTypesUrl = () => {
 }
 
 /**
- * Lists every relationship type: its verbs, which kinds its ends may be, its instances, its own fields, what making one needs on the upstream, what deleting an end does, and what it passes on. Fleet-wide reference data, shipped with Omniglass and not editable. Gated by relationship_type:read.
+ * Lists every relationship type: its verbs, which kinds its ends may be, the rows it can be on and whether it must name one, its own fields, what making one needs on the upstream, what deleting an end does, and what it passes on. Fleet-wide reference data, shipped with Omniglass and not editable. Gated by relationship_type:read.
  * @summary List relationship types
  */
 export const listRelationshipTypes = async ( options?: Parameters<typeof ogFetch>[1]): Promise<listRelationshipTypesResponse> => {
@@ -26953,7 +26981,7 @@ export const getListRelationshipsUrl = (params?: ListRelationshipsParams,) => {
 }
 
 /**
- * The fleet's live relationships, such as a UCC platform that observes a system, narrowed by type and by either end (name the end and its kind). A row is kept only when the caller can read its downstream; one whose upstream the caller cannot read is counted in hidden, never named. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.
+ * The fleet's live relationships, such as a PDU that powers a display or a UCC platform that observes a system, narrowed by type and by either end (name the end and its kind). A row is kept only when the caller can read its downstream; one whose upstream the caller cannot read is counted in hidden, never named. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.
  * @summary List relationships
  */
 export const listRelationships = async (params?: ListRelationshipsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listRelationshipsResponse> => {
@@ -26997,7 +27025,7 @@ export const getCreateRelationshipUrl = () => {
 }
 
 /**
- * Makes one relationship. An observation: a service component (such as a UCC platform) observes a system or another component on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on that system or component. A service does not observe itself (422): its own values already land on it. A management relationship: a component manages another on one record it lists, or on one of its ports (upstream_instance alone), so the managed component's commands can be sent through it. One record has one subject per type: a record or port that already has a live relationship of the type on this upstream is a 409. A management relationship to a system is a 422, since a system takes no command, and one that would close a loop of managers is a 409. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system, component:update for a component) and on the upstream (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new observation takes its record off the service's unmatched records.
+ * Makes one relationship. Power, connection, host and signal join two components: a PDU powers a display on one of its outlets, a switch connects a codec on a port, a frame hosts a card in a slot, a source sends its signal to a display. An observation: a service component (such as a UCC platform) observes a system or another component on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on that system or component. A management relationship: a component manages another on one record it lists, or on one of its ports (upstream_instance alone), so the managed component's commands can be sent through it. The type's row in GET /relationship-types decides what is allowed, and each refusal says which part to change. A part the type does not take, or one it needs and did not get, is a 422. What a live relationship already holds is a 409: the same two ends on the same rows, a second host for one component, a second card in one slot, a record or port that already has its one subject. One that would close a loop of its own type is a 409; a loop across two types is allowed. Gated by component:update or system:update; it also needs update on the downstream, and on the upstream what its type says (upstream_permission): update for power, connection, observation and management, read for host and signal. An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new observation takes its record off the service's unmatched records, and a new relationship takes its own waiting proposal off GET /approvals.
  * @summary Make a relationship
  */
 export const createRelationship = async (createRelationshipInputBody: NonReadonly<CreateRelationshipInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createRelationshipResponse> => {
@@ -27039,7 +27067,7 @@ export const getDeleteRelationshipUrl = (id: string,) => {
 }
 
 /**
- * Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended observation lands no more of its record's values, and no command goes through an ended management relationship). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs update on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409. Soft delete: the row is kept, marked removed, so its history stays readable.
+ * Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended observation lands no more of its record's values, and no command goes through an ended management relationship). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs the same on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409. Soft delete: the row is kept, marked removed, so its history stays readable.
  * @summary End a relationship
  */
 export const deleteRelationship = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteRelationshipResponse> => {

@@ -234,6 +234,10 @@ func mapPropertyErr(err error) error {
 	if errors.As(err, &keyInUse) {
 		return huma.Error409Conflict(keyInUse.Error())
 	}
+	var readThrough *storage.UpstreamKeyInUseError
+	if errors.As(err, &readThrough) {
+		return huma.Error409Conflict(readThrough.Error())
+	}
 	var inUse *storage.CalcOutputInUseError
 	if errors.As(err, &inUse) {
 		return huma.Error409Conflict(inUse.Error())

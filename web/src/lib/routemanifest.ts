@@ -76,6 +76,8 @@ export const ROUTE_MANIFEST: RouteEntry[] = [
   { path: "/secrets", shell: "protected", page: "Secrets", smoke: "/secrets" },
   { path: "/variables", shell: "protected", page: "Variables", smoke: "/variables" },
   { path: "/alarms", shell: "protected", page: "Alarms", smoke: "/alarms" },
+  // What waits for a person to decide (#3754): proposed relationships today.
+  { path: "/approvals", shell: "protected", page: "Approvals", smoke: "/approvals" },
   { path: "/audit", shell: "protected", page: "Audit", smoke: "/audit" },
   { path: "/settings", shell: "protected", page: "Settings", smoke: "/settings" },
   // The not-found face is a route like any other; any unroutable address smokes it.

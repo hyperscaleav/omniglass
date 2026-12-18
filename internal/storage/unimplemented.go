@@ -436,6 +436,9 @@ func (UnimplementedGateway) DeleteCommandType(context.Context, string, string) e
 func (UnimplementedGateway) IssueComponentCommand(context.Context, string, string, string, string, json.RawMessage, json.RawMessage, CommandRouteScopes) (*Command, error) {
 	return nil, nil
 }
+func (UnimplementedGateway) ListDerivedCommands(context.Context, string, CommandRouteScopes) ([]DerivedCommand, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) IssueCommand(context.Context, string, string, string, string, string, json.RawMessage, json.RawMessage) (*Command, error) {
 	return nil, nil
 }
@@ -1091,26 +1094,8 @@ func (UnimplementedGateway) RemoveMember(context.Context, string, string, string
 func (UnimplementedGateway) SetPrimaryMember(context.Context, string, string, string, scope.Set, scope.Set, scope.Set, scope.Set) error {
 	return nil
 }
-func (UnimplementedGateway) CreateComponentDependency(context.Context, string, string, ComponentDependencySpec, scope.Set, scope.Set) (*ComponentDependency, error) {
-	return &ComponentDependency{}, nil
-}
-func (UnimplementedGateway) ListComponentDependencies(context.Context, string, scope.Set) (*ComponentDependencyList, error) {
-	return &ComponentDependencyList{}, nil
-}
-func (UnimplementedGateway) ListDependencyProposals(context.Context, DependencyProposalFilter, scope.Set) ([]DependencyProposal, error) {
-	return nil, nil
-}
-func (UnimplementedGateway) AcceptDependencyProposal(context.Context, string, string, scope.Set, scope.Set) (*DependencyProposal, *ComponentDependency, error) {
-	return &DependencyProposal{}, &ComponentDependency{}, nil
-}
-func (UnimplementedGateway) DismissDependencyProposal(context.Context, string, string, scope.Set, scope.Set) (*DependencyProposal, error) {
-	return &DependencyProposal{}, nil
-}
 func (UnimplementedGateway) DiscoverSwitchPorts(context.Context, time.Time) (DependencyDiscovery, error) {
 	return DependencyDiscovery{}, nil
-}
-func (UnimplementedGateway) DeleteComponentDependency(context.Context, string, string, string, string, scope.Set, scope.Set) error {
-	return nil
 }
 func (UnimplementedGateway) AssignSlot(context.Context, string, string, string, string, scope.Set, scope.Set, scope.Set, scope.Set) error {
 	return nil
@@ -1770,6 +1755,12 @@ func (UnimplementedGateway) ListSystemRelationships(context.Context, string, Rel
 }
 func (UnimplementedGateway) ListComponentRelationships(context.Context, string, string, RelationshipScopes) (*RelationshipList, error) {
 	return nil, nil
+}
+func (UnimplementedGateway) ListApprovals(context.Context, ApprovalFilter, ApprovalScopes) (*ApprovalList, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) DecideApprovals(context.Context, string, string, []string, ApprovalScopes) []ApprovalResult {
+	return nil
 }
 func (UnimplementedGateway) EndRelationship(context.Context, string, string, RelationshipScopes) error {
 	return nil

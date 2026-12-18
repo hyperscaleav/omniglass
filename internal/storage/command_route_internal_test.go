@@ -65,9 +65,32 @@ func TestManagedParams(t *testing.T) {
 		"a param passed on":      {`{"reason": "hung"}`, "", "", "", `{"mode":"soft","reason":"hung","record":"D-1"}`},
 		"the driver's arg holds": {`{"record": "D-2"}`, "", "", "", `{"mode":"soft","record":"D-1"}`},
 	} {
-		got, err := managedParams(how, "D-1", json.RawMessage(c.params), c.asked, c.sent, json.RawMessage(c.value))
+		got, err := managedParams(how, "D-1", json.RawMessage(c.params), c.asked, c.sent, json.RawMessage(c.value), nil)
 		if err != nil || string(got) != c.want {
 			t.Errorf("%s = %s, %v; want %s", name, got, err, c.want)
 		}
+	}
+}
+
+// The driver names the instance as text; a command that takes it as a whole
+// number (an outlet) is sent it as one, and text stays text where the command
+// takes text (a port).
+func TestManagedParamsSendAnInstanceAsTheNumberTheCommandTakes(t *testing.T) {
+	t.Parallel()
+	args := func(name string) driver.ManagedCommand {
+		return driver.ManagedCommand{Command: "set-x", Args: map[string]json.RawMessage{name: json.RawMessage(`"$instance"`), "state": json.RawMessage(`"reboot"`)}}
+	}
+	schema := json.RawMessage(`{"type":"object","properties":{"outlet":{"type":"integer"},"port":{"type":"string"}}}`)
+	got, err := managedParams(args("outlet"), "3", nil, "", "", nil, schema)
+	if err != nil || string(got) != `{"outlet":3,"state":"reboot"}` {
+		t.Errorf("an outlet = %s, %v; want the number 3", got, err)
+	}
+	got, err = managedParams(args("port"), "ge2", nil, "", "", nil, schema)
+	if err != nil || string(got) != `{"port":"ge2","state":"reboot"}` {
+		t.Errorf("a port = %s, %v; want the text ge2", got, err)
+	}
+	got, err = managedParams(args("outlet"), "x", nil, "", "", nil, schema)
+	if err != nil || string(got) != `{"outlet":"x","state":"reboot"}` {
+		t.Errorf("an outlet that is not a number = %s, %v; want it left for the schema to refuse", got, err)
 	}
 }

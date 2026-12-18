@@ -233,6 +233,20 @@ property_types:
       Whether one outlet of a power conditioner is switched on or off, as the
       component reports it. One instance per outlet, named by its number as the
       component numbers it (outlet 3 is instance 3).
+  # A PoE port's power state on a network switch (#3634), one instance per
+  # port named as the switch names it (ge3). On means the port delivers
+  # power. Off means it does not: a power cycle cut it, or nothing that takes
+  # power is plugged in. Disabled means an operator turned its power off in
+  # the switch's settings.
+  - name: poe-state
+    data_type: string
+    validation: { enum: ["on", "off", "disabled"] }
+    label: PoE State
+    description: >-
+      Whether one port of a PoE switch delivers power (on), delivers none
+      (off) or has its power turned off in the switch's settings (disabled),
+      as the switch reports it. One instance per port, named as the switch
+      names it.
   - name: mute
     data_type: string
     validation: { enum: ["true", "false"] }

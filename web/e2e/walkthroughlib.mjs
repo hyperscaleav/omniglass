@@ -85,7 +85,8 @@
 // moment of the wait is not the script's to know (#2708). Such a wait is rejected.
 //
 // Every step also takes `hold` (extra milliseconds to linger after it, for a
-// result worth reading) and `poster: true` (its still is the poster frame, at
+// result worth reading), `caption_at: left` (the caption sits at the bottom left, for a step whose
+// target is a control at the foot of the view, under the centred bar) and `poster: true` (its still is the poster frame, at
 // most one step; default the last). Unknown keys, unknown kinds, and a step with two kinds
 // fail, naming the file and the step.
 
@@ -105,6 +106,7 @@ import { PREVIEW } from './walkthroughcore.mjs';
  * @property {string} caption
  * @property {number} hold
  * @property {boolean} poster
+ * @property {boolean} captionLeft
  * @property {string} [path]
  * @property {string} [key]
  * @property {Target} [target]
@@ -193,7 +195,7 @@ export const DEFAULT_WAIT_MS = 10_000;
 const MAX_WAIT_MS = 60_000;
 const MAX_READY_MS = 180_000;
 const MAX_HOLD_MS = 10_000;
-const COMMON = ['caption', 'hold', 'poster'];
+const COMMON = ['caption', 'caption_at', 'hold', 'poster'];
 const MODIFIERS = ['Alt', 'Shift', 'Control', 'Meta'];
 const TOP = ['title', 'description', 'lab', 'setup', 'ready', 'steps'];
 // What a walkthrough's lab runs beyond the dev fleet (#2362), each a lab run
@@ -317,9 +319,10 @@ function validateStep(raw, n) {
     problems.push(`${where}: hold must be whole milliseconds, 0 to ${MAX_HOLD_MS}`);
   }
   if ('poster' in raw && raw.poster !== true) problems.push(`${where}: poster is true or absent`);
+  if ('caption_at' in raw && raw.caption_at !== 'left') problems.push(`${where}: caption_at is left or absent`);
   const v = raw[kind];
   /** @type {Step} */
-  const step = { n, kind, caption: raw.caption, hold: raw.hold ?? 0, poster: raw.poster === true };
+  const step = { n, kind, caption: raw.caption, hold: raw.hold ?? 0, poster: raw.poster === true, captionLeft: raw.caption_at === 'left' };
   switch (kind) {
     case 'goto':
       if (!isStr(v) || !v.startsWith('/')) problems.push(`${where} must be a console path starting with "/"`);

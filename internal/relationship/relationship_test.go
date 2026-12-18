@@ -1,6 +1,7 @@
 package relationship_test
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -14,8 +15,8 @@ import (
 func TestTheShippedCatalogHoldsObservation(t *testing.T) {
 	t.Parallel()
 	got := relationship.Names()
-	if strings.Join(got, ",") != "management,observation" {
-		t.Fatalf("catalog types = %v, want [management observation]", got)
+	if strings.Join(got, ",") != "connection,host,management,observation,power,signal" {
+		t.Fatalf("catalog types = %v, want [connection host management observation power signal]", got)
 	}
 	o, ok := relationship.ByName(relationship.TypeObservation)
 	if !ok {
@@ -101,6 +102,76 @@ func TestTheShippedCatalogHoldsManagement(t *testing.T) {
 	}
 }
 
+// Power, connection, host and signal as the design's rows say (#3634): each
+// one component to another, removed with either end and open to proposals.
+func TestTheShippedCatalogHoldsWhatComponentsRelyOn(t *testing.T) {
+	t.Parallel()
+	one := 1
+	for _, want := range []relationship.Type{
+		{Name: "power", UpstreamVerb: "powers", DownstreamVerb: "powered by", UpstreamInstanceRequired: true,
+			UpstreamInstances: []string{"outlets", "ports", "outputs"}, DownstreamInstances: []string{"supplies"}, ExtraColumns: []string{},
+			UpstreamPermission: "update", QuorumAllowed: true, Freshness: "next_poll", Behaviors: []relationship.Behavior{
+				{Name: "explains", Scopes: []string{"instance_state"}},
+				{Name: "takes_down", Mode: "whole", Triggers: []string{"command_on_instance", "upstream_reboot", "upstream_absent"}},
+				{Name: "reads_through"}, {Name: "routes_commands"}}},
+		{Name: "connection", UpstreamVerb: "connects", DownstreamVerb: "connected through",
+			UpstreamInstances: []string{"ports"}, DownstreamInstances: []string{}, ExtraColumns: []string{},
+			UpstreamPermission: "update", QuorumAllowed: true, Freshness: "next_poll", Behaviors: []relationship.Behavior{
+				{Name: "explains", Scopes: []string{"instance_state"}}, {Name: "gates"}, {Name: "reads_through"}}},
+		{Name: "host", UpstreamVerb: "hosts", DownstreamVerb: "runs on",
+			UpstreamInstances: []string{"card-slots"}, DownstreamInstances: []string{}, ExtraColumns: []string{},
+			PerUpstreamInstance: &one, PerDownstream: &one,
+			UpstreamPermission: "read", Freshness: "next_poll", Behaviors: []relationship.Behavior{
+				{Name: "explains", Scopes: []string{"instance_state"}},
+				{Name: "takes_down", Mode: "in_band", Triggers: []string{"upstream_reboot", "upstream_dark"}}}},
+		{Name: "signal", UpstreamVerb: "sends signal to", DownstreamVerb: "gets signal from",
+			UpstreamInstances: []string{"outputs"}, DownstreamInstances: []string{"inputs"}, ExtraColumns: []string{"carries"},
+			UpstreamPermission: "read", QuorumAllowed: true, Freshness: "signal_key", Behaviors: []relationship.Behavior{
+				{Name: "explains", Scopes: []string{"instance_state"}}}},
+	} {
+		want.UpstreamKinds, want.DownstreamKinds = []string{"component"}, []string{"component"}
+		want.OnDelete = relationship.OnDelete{Upstream: "removed", Downstream: "removed"}
+		want.Proposals = true
+		if got, _ := relationship.ByName(want.Name); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s\n got %+v\nwant %+v", want.Name, got, want)
+		}
+	}
+}
+
+// Power, observation and management always name what on the upstream they are
+// on. A connection through a gateway, a program on a server and a signal whose
+// output nobody wrote down name nothing.
+func TestWhichTypesMustNameWhatOnTheUpstreamTheyAreOn(t *testing.T) {
+	t.Parallel()
+	var must []string
+	for _, ty := range relationship.Catalog() {
+		if ty.UpstreamInstanceRequired {
+			must = append(must, ty.Name)
+		}
+	}
+	if strings.Join(must, ",") != "management,observation,power" {
+		t.Errorf("types that must name an upstream instance = %v, want management, observation and power", must)
+	}
+}
+
+// Every row the catalog says an end may be on has the one word a person (and
+// a driver's poll) counts it by.
+func TestEveryInstanceHasItsRowNoun(t *testing.T) {
+	t.Parallel()
+	for _, ty := range relationship.Catalog() {
+		for _, i := range append(ty.UpstreamInstances, ty.DownstreamInstances...) {
+			if relationship.RowNoun(i) == "" {
+				t.Errorf("%s names %q, which has no row noun", ty.Name, i)
+			}
+		}
+	}
+	for instances, want := range map[string]string{"outlets": "outlet", "supplies": "supply", "ports": "port", "card-slots": "card slot", "doors": ""} {
+		if got := relationship.RowNoun(instances); got != want {
+			t.Errorf("RowNoun(%q) = %q, want %q", instances, got, want)
+		}
+	}
+}
+
 // A row the code cannot honor is refused at parse, naming the fault.
 func TestACatalogRowTheCodeCannotHonorIsRefused(t *testing.T) {
 	t.Parallel()
@@ -118,16 +189,18 @@ func TestACatalogRowTheCodeCannotHonorIsRefused(t *testing.T) {
 		t.Fatalf("a well-formed row: %v", err)
 	}
 	for name, c := range map[string]struct{ from, to, want string }{
-		"an unknown behavior":      {"freshness: next_poll\n", "freshness: next_poll\n    behaviors: [{ name: teleports }]\n", "unknown behavior"},
-		"explains with no scope":   {"freshness: next_poll\n", "freshness: next_poll\n    behaviors: [{ name: explains }]\n", "explains takes scopes"},
-		"an unheld extra column":   {"freshness: next_poll\n", "freshness: next_poll\n    extra_columns: [colour]\n", "no table can hold"},
-		"a location end":           {"downstream_kinds: [system]", "downstream_kinds: [location]", "want component or system"},
-		"an unknown permission":    {"upstream_permission: update", "upstream_permission: admin", "want read or update"},
-		"an unknown on-delete":     {"upstream: removed", "upstream: shrugs", "want removed"},
-		"an unknown freshness":     {"freshness: next_poll", "freshness: eventually", "freshness"},
-		"an unknown field":         {"freshness: next_poll\n", "freshness: next_poll\n    colour: blue\n", "colour"},
-		"a limit below one":        {"freshness: next_poll\n", "freshness: next_poll\n    per_downstream: 0\n", "below one"},
-		"a type name of two words": {"name: observation", "name: observed-by", "one lower-case word"},
+		"an unknown behavior":              {"freshness: next_poll\n", "freshness: next_poll\n    behaviors: [{ name: teleports }]\n", "unknown behavior"},
+		"explains with no scope":           {"freshness: next_poll\n", "freshness: next_poll\n    behaviors: [{ name: explains }]\n", "explains takes scopes"},
+		"an unheld extra column":           {"freshness: next_poll\n", "freshness: next_poll\n    extra_columns: [colour]\n", "no table can hold"},
+		"a location end":                   {"downstream_kinds: [system]", "downstream_kinds: [location]", "want component or system"},
+		"an unknown permission":            {"upstream_permission: update", "upstream_permission: admin", "want read or update"},
+		"an unknown on-delete":             {"upstream: removed", "upstream: shrugs", "want removed"},
+		"an unknown freshness":             {"freshness: next_poll", "freshness: eventually", "freshness"},
+		"an unknown field":                 {"freshness: next_poll\n", "freshness: next_poll\n    colour: blue\n", "colour"},
+		"a required instance that is none": {"freshness: next_poll\n", "freshness: next_poll\n    upstream_instance_required: true\n", "names no upstream instances"},
+		"an instance with no noun":         {"freshness: next_poll\n", "freshness: next_poll\n    upstream_instances: [doors]\n", "no row noun"},
+		"a limit below one":                {"freshness: next_poll\n", "freshness: next_poll\n    per_downstream: 0\n", "below one"},
+		"a type name of two words":         {"name: observation", "name: observed-by", "one lower-case word"},
 	} {
 		_, err := relationship.Parse([]byte(strings.Replace(base, c.from, c.to, 1)))
 		if err == nil || !strings.Contains(err.Error(), c.want) {
@@ -151,6 +224,10 @@ func TestTheViewReadsEachTypesLiveRows(t *testing.T) {
 		"FROM public.observation_relationship r\n  WHERE r.ended_at IS NULL",
 		"'management'::text AS relationship_type",
 		"FROM public.management_relationship r\n  WHERE r.ended_at IS NULL",
+		"'signal'::text AS relationship_type",
+		"r.carries",
+		"NULL::text AS carries",
+		"NULL::uuid AS key_id",
 	} {
 		if !strings.Contains(sql, want) {
 			t.Errorf("view select lacks %q:\n%s", want, sql)

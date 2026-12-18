@@ -112,7 +112,7 @@ export default function AlarmActions(props: {
         <SnoozeControl componentId={props.componentId} owner={owner()} alarm={props.alarm} surface={props.surface ?? "alarm-actions"} allowed={snoozeAllowed()} />
       </Show>
       <Show when={commandable()}>
-        <SendCommandButton componentId={props.componentId} name={props.alarm.component} bound={sendCommand.bound()} words={props.words} />
+        <SendCommandButton componentId={props.componentId} name={props.alarm.component} bound={sendCommand.bound()} derived={sendCommand.derived()} words={props.words} />
       </Show>
       <Show when={troubleshootable()}>{(t) => <TroubleshootButton alarm={t()} words={props.words} />}</Show>
       <Show when={props.show.timeline}>{(tl) => tl().button(props.alarm.id, props.alarm.message ?? "")}</Show>

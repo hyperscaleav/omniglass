@@ -20,6 +20,12 @@ type ruleHistory struct {
 	// vars are the owner's number variables, for a rule whose criteria
 	// read any (#3255).
 	vars map[string]float64
+	// instances are the owner's instances that relationships are on, for a
+	// rule whose criteria read them (#3634).
+	instances rules.RelationshipInstances
+	// upstream are the values read through the owner's relationships, for a
+	// rule whose criteria read any (#3634).
+	upstream rules.UpstreamValues
 }
 
 // windowBucketSamples is the most samples one bucket of a window averages:
@@ -74,7 +80,9 @@ const processAgeSQL = `select coalesce((select greatest(extract(epoch from now()
 
 // ruleHistory reads what a rule's criteria read of one series beyond its
 // newest sample: its window over the rule's sample_window, oldest first, and
-// its age. Nothing, with no query, for a rule whose criteria read neither,
+// its age, its owner's variables, the instances its relationships are on and the values
+// read through them.
+// Nothing, with no query, for a rule whose criteria read none of them,
 // or one whose criteria do not compile (decide reports it).
 func (p *PG) ruleHistory(ctx context.Context, tx pgx.Tx, r EventRule, o *ruleOwner, instance string) (ruleHistory, error) {
 	var h ruleHistory
@@ -84,6 +92,16 @@ func (p *PG) ruleHistory(ctx context.Context, tx pgx.Tx, r EventRule, o *ruleOwn
 	}
 	if j.ReadsVariables() {
 		if h.vars, err = o.variables(ctx, tx); err != nil {
+			return h, err
+		}
+	}
+	if j.ReadsRelationshipInstances() {
+		if h.instances, err = o.relationshipInstances(ctx, tx); err != nil {
+			return h, err
+		}
+	}
+	if keys := p.upstreamLanes(r); len(keys) > 0 {
+		if h.upstream, err = o.upstreamValues(ctx, p, tx, keys); err != nil {
 			return h, err
 		}
 	}

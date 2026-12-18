@@ -147,3 +147,34 @@ func TestJudgeReadsAge(t *testing.T) {
 		t.Error("a property's criteria compiled reading age")
 	}
 }
+
+// A store reads a component's relationships only for a rule that asks for
+// them, so a rule that reads another part of the component does not, and one
+// that reads the component whole might.
+func TestReadsRelationshipInstances(t *testing.T) {
+	for src, want := range map[string]bool{
+		`instance in component.relationship_instances.connection`:                    true,
+		`instance in component?.relationship_instances?.power`:                       true,
+		`instance in component["relationship_instances"].power`:                      true,
+		`let c = component; instance in c.relationship_instances.power`:              true,
+		`component.name == "a" && instance in component.relationship_instances.host`: true,
+		`component.name == "a" && component.type == "b"`:                             false,
+		`value == "component.relationship_instances"`:                                false,
+		`value == "down"`: false,
+	} {
+		j, err := Compile(LaneProperty, "string", Criteria{Expr: src}, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", src, err)
+		}
+		if got := j.ReadsRelationshipInstances(); got != want {
+			t.Errorf("%s: ReadsRelationshipInstances = %v, want %v", src, got, want)
+		}
+		j, err = Compile(LaneProperty, "string", Criteria{Expr: "true"}, &Criteria{Expr: src})
+		if err != nil {
+			t.Fatalf("%s as a clear: %v", src, err)
+		}
+		if got := j.ReadsRelationshipInstances(); got != want {
+			t.Errorf("%s as a clear: ReadsRelationshipInstances = %v, want %v", src, got, want)
+		}
+	}
+}

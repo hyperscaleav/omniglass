@@ -1,0 +1,36 @@
+# Add and end a relationship from a component's page (#2428, #3634): the
+# headquarters conference room's power device (hq-divisible-conference-1-power-1,
+# the world's power feeds) powers its video bar, displays, DSP, amplifier, codec
+# and control processor, so its Relationships card lists those, one row each on
+# its outlet, and relies on nothing. The network switch is a real upstream,
+# added and ended again. The picker lists the whole fleet, so it is filtered to
+# the room's system by name first. (The server's refusal of a loop is the unit
+# and API tests' to prove: it would not fit the recording's 60 seconds.)
+title: Add and end a relationship
+description: Read what a power device feeds, add the network switch as a real upstream, then end it again.
+steps:
+  - goto: /components/hq-divisible-conference-1-power-1
+    caption: The conference room's power device.
+  - click: { role: button, name: Add upstream }
+    caption: One row per thing it powers, with its outlet. Add an upstream.
+  - type: { target: 'input[aria-label="Filter components"]', text: hq-divisible-conference-1 }
+    caption: Filter the picker to the conference system.
+  - select: { target: 'select[aria-label="Upstream component"]', value: 'Network Switch' }
+    caption: The room's network switch.
+  - select: { target: 'select[aria-label="Relationship type"]', value: connection }
+    caption: Connected through it.
+  - click: { role: button, name: Add relationship }
+    caption: Add it.
+  - wait: { selector: '[data-testid=relationships] tr:has-text("Network Switch"):has([data-testid=relationship-badge]:has-text("connected through"))' }
+    caption: It is recorded, connected through the switch.
+  - click: { role: button, name: 'Connected through Network Switch: details' }
+    caption: Open its row in the side panel.
+    caption_at: left
+  - click: { role: button, name: 'End: Connected through Network Switch' }
+    caption: End it there. A confirm says what changes first.
+    caption_at: left
+  - click: '[role=alertdialog] button:has-text("End")'
+    caption: Confirm.
+  - wait: { selector: '[data-testid=relationships]:not(:has([data-testid=relationship-badge]:has-text("connected through")))' }
+    caption: Ended. It stays in the history, and the outlets still feed everything.
+    poster: true

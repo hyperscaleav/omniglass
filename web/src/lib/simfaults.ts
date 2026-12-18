@@ -19,11 +19,11 @@ export type FaultStep =
   | { kind: "fire"; surface: string; method: string; path: string; body: string };
 
 // The menu's groups, in the order it lays them out. "pinned" is held for #909.
-export const FAULT_GROUPS = ["power", "connection", "set", "pinned", "restore"] as const;
+export const FAULT_GROUPS = ["power", "network", "set", "pinned", "restore"] as const;
 export type FaultGroup = (typeof FAULT_GROUPS)[number];
 export const FAULT_GROUP_LABEL: Record<FaultGroup, string> = {
   power: "Power",
-  connection: "Connection",
+  network: "Network",
   set: "Quick sets",
   pinned: "Pinned values",
   restore: "Restore",
@@ -117,8 +117,8 @@ export function faultActions(surfaces: readonly SimSurface[], state: FaultState)
   const unplugged = toImpairment(state.impairment).unplugged;
   out.push(
     unplugged
-      ? { id: "replug", group: "connection", label: "Replug", hint: "Plug it back in, keeping any latency, loss or rate limit set.", steps: [{ kind: "impair", impairment: { ...toImpairment(state.impairment), unplugged: false } }] }
-      : { id: "unplug", group: "connection", label: "Unplug", hint: "Dark on every protocol: connections time out and pings go unanswered.", steps: [{ kind: "impair", impairment: { ...toImpairment(state.impairment), unplugged: true } }] },
+      ? { id: "replug", group: "network", label: "Replug", hint: "Plug it back in, keeping any latency, loss or rate limit set.", steps: [{ kind: "impair", impairment: { ...toImpairment(state.impairment), unplugged: false } }] }
+      : { id: "unplug", group: "network", label: "Unplug", hint: "Dark on every protocol: connections time out and pings go unanswered.", steps: [{ kind: "impair", impairment: { ...toImpairment(state.impairment), unplugged: true } }] },
   );
   const restore = restoreSteps(surfaces, state);
   if (restore.length) out.push({ id: "restore", group: "restore", label: "Restore", hint: "Repair the impairment and set every held path back to its profile default.", steps: restore });

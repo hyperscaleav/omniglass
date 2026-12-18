@@ -36,18 +36,18 @@ type endpointWire struct {
 // endpointFields is what every task of an endpoint carries alike, each field
 // as TaskSpec documents it.
 type endpointFields struct {
-	ID             string                  `json:"id,omitempty"`
-	Name           string                  `json:"name"`
-	Transport      string                  `json:"transport"`
-	Params         json.RawMessage         `json:"params,omitempty"`
-	SessionRetry   int64                   `json:"session_retry,omitempty"`
-	HostKey        string                  `json:"host_key,omitempty"`
-	CertificatePin string                  `json:"certificate_pin,omitempty"`
-	Fingerprint    string                  `json:"fingerprint,omitempty"`
-	Rejection      string                  `json:"rejection,omitempty"`
-	Ladder         *driver.EffectiveLadder `json:"ladder,omitempty"`
-	ComponentID    string                  `json:"component_id,omitempty"`
-	PathUpstreams  []PathUpstream          `json:"path_upstreams,omitempty"`
+	ID                  string                  `json:"id,omitempty"`
+	Name                string                  `json:"name"`
+	Transport           string                  `json:"transport"`
+	Params              json.RawMessage         `json:"params,omitempty"`
+	SessionRetry        int64                   `json:"session_retry,omitempty"`
+	HostKey             string                  `json:"host_key,omitempty"`
+	CertificatePin      string                  `json:"certificate_pin,omitempty"`
+	Fingerprint         string                  `json:"fingerprint,omitempty"`
+	Rejection           string                  `json:"rejection,omitempty"`
+	Ladder              *driver.EffectiveLadder `json:"ladder,omitempty"`
+	ComponentID         string                  `json:"component_id,omitempty"`
+	ConnectionUpstreams []ConnectionUpstream    `json:"connection_upstreams,omitempty"`
 }
 
 // taskWire is one task of a group. Spec, Session, Secrets and Mask name an entry of
@@ -67,12 +67,12 @@ type taskWire struct {
 func endpointFieldsOf(t TaskSpec) endpointFields {
 	f := endpointFields{ID: t.EndpointID, Name: t.EndpointName, Transport: t.Transport, Params: t.EndpointParams,
 		SessionRetry: t.SessionRetry, HostKey: t.HostKey, CertificatePin: t.CertificatePin, Fingerprint: t.Fingerprint,
-		Rejection: t.Rejection, Ladder: t.Ladder, ComponentID: t.ComponentID, PathUpstreams: t.PathUpstreams}
+		Rejection: t.Rejection, Ladder: t.Ladder, ComponentID: t.ComponentID, ConnectionUpstreams: t.ConnectionUpstreams}
 	if len(f.Params) == 0 {
 		f.Params = nil
 	}
-	if len(f.PathUpstreams) == 0 {
-		f.PathUpstreams = nil
+	if len(f.ConnectionUpstreams) == 0 {
+		f.ConnectionUpstreams = nil
 	}
 	return f
 }
@@ -186,7 +186,7 @@ func ungroupWorklist(in worklistWire) (WorklistReply, error) {
 			t := TaskSpec{ID: tw.ID, Mode: tw.Mode, EndpointID: ep.ID, EndpointName: ep.Name, Transport: ep.Transport,
 				EndpointParams: ep.Params, SessionRetry: ep.SessionRetry, HostKey: ep.HostKey, CertificatePin: ep.CertificatePin,
 				Fingerprint: ep.Fingerprint, Rejection: ep.Rejection, Ladder: ep.Ladder, ComponentID: ep.ComponentID,
-				PathUpstreams: ep.PathUpstreams}
+				ConnectionUpstreams: ep.ConnectionUpstreams}
 			var err error
 			if t.Spec, err = entry(in.Specs, tw.Spec, "spec", tw.ID); err != nil {
 				return WorklistReply{}, err

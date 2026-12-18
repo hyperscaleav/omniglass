@@ -173,7 +173,7 @@ export default function EndpointDetail(props: {
 
             <section data-field="session" class="flex flex-col gap-2">
               <Eyebrow
-                label="Connection"
+                label="Session"
                 hint="The outpost checks an endpoint bottom up: a ping (informational only), the transport answering (the gate), then the login. A held session's state sits beside the ladder; a gate held for another reason (a reboot, an unreachable probe, an upstream gateway) is listed with when it began."
               />
               <Show when={held()} fallback={none("no session state yet")}>

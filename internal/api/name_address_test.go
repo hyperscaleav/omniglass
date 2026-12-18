@@ -57,7 +57,7 @@ var referenceFields = map[string]string{
 	// A rule binding's point (#3257): a product, component, standard or
 	// system, by name beside its uuid.
 	"point_id": "point_name",
-	// A dependency edge's upstream component (#1648), by name beside its uuid.
+	// A relationship's upstream (#1648), by name beside its uuid.
 	"upstream_id": "upstream",
 	// A relationship's downstream (#3632), by name beside its uuid.
 	"downstream_id": "downstream",

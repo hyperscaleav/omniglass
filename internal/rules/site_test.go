@@ -67,8 +67,8 @@ func TestSiteFactsAreTheEnvs(t *testing.T) {
 		t.Fatalf("%d variants, want %d", len(got.Variants), len(site.Variants))
 	}
 	for i, v := range site.Variants {
-		if got.Variants[i].ValueType != v.ValueType || !reflect.DeepEqual(got.Variants[i].Bindings, v.Env.Bindings()) {
-			t.Errorf("variant %s: %+v, want the env's bindings %+v", v.ValueType, got.Variants[i], v.Env.Bindings())
+		if got.Variants[i].ValueType != v.ValueType || !reflect.DeepEqual(got.Variants[i].Bindings, v.Bindings()) {
+			t.Errorf("variant %s: %+v, want the variant's bindings %+v", v.ValueType, got.Variants[i], v.Bindings())
 		}
 	}
 	env := site.Variants[0].Env

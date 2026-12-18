@@ -81,7 +81,7 @@ func TestValidateExpression(t *testing.T) {
 	}
 	site, _ := rules.LookupSite("criteria")
 	num, _ := site.Variant(rules.ValueNumber)
-	if !reflect.DeepEqual(ok.Bindings, num.Env.Bindings()) || !reflect.DeepEqual(ok.Builtins, num.Env.Builtins()) ||
+	if !reflect.DeepEqual(ok.Bindings, num.Bindings()) || !reflect.DeepEqual(ok.Builtins, num.Env.Builtins()) ||
 		ok.Budget.Iterations != num.Env.Budget().Iterations || ok.Budget.Deadline != num.Env.Budget().Deadline.String() {
 		t.Fatalf("bindings %+v builtins %v budget %+v, want the site's own", ok.Bindings, ok.Builtins, ok.Budget)
 	}
@@ -104,6 +104,25 @@ func TestValidateExpression(t *testing.T) {
 	}
 	// A rule always reads a key, so criteria need one.
 	validate(viewer, map[string]any{"site": "criteria", "source": `value == "down"`}, http.StatusUnprocessableEntity)
+
+	// Criteria that read through a relationship (#3634) are typed by the key
+	// they read there, and a mistyped type or key is a diagnostic where it is.
+	through := func(source string) validateOut {
+		t.Helper()
+		return validate(viewer, map[string]any{"site": "criteria", "source": source, "key": "power-state"}, http.StatusOK)
+	}
+	if b := through(`value == "on" && upstream.power["outlet-current"] < 0.1`); !b.OK || len(b.Diagnostics) != 0 || !reflect.DeepEqual(b.Bindings[len(b.Bindings)-2:], rules.UpstreamBindings()) {
+		t.Fatalf("a read through a power relationship: %+v", b)
+	}
+	for source, at := range map[string]int{
+		`upstream.powr["outlet-current"] < 0.1`:        10,
+		`upstream.power["outlet-curent"] < 0.1`:        16,
+		`upstream.power["outlet-current"] == "little"`: 34,
+	} {
+		if b := through(source); b.OK || len(b.Diagnostics) != 1 || b.Diagnostics[0].Phase != "type" || b.Diagnostics[0].Line != 1 || b.Diagnostics[0].Column != at || len(b.Bindings) == 0 {
+			t.Errorf("%s: %+v, want one type diagnostic at 1:%d", source, b, at)
+		}
+	}
 
 	// A diagnostic speaks in bindings, not Go types.
 	shape := validate(viewer, map[string]any{"site": "criteria", "source": "component > 1", "key": "room-temperature"}, http.StatusOK)

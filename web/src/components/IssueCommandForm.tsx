@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, untrack } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useNavigate } from "../lib/base";
 import { revalidated, setRead, useRead } from "../lib/read";
@@ -16,7 +16,9 @@ import {
   commandsPollMs,
   componentCommandsQuery,
   inFlight,
+  derivedValue,
   issueCommand,
+  type DerivedCommand,
   phaseBadge,
   type IssueCommand,
 } from "../lib/commands";
@@ -33,14 +35,20 @@ import { describeError } from "../lib/format";
 // drawer; a toast follows the command live (queued, delivered, awaiting its
 // reply or observation, then settled, failed or timed out) and opens its row in
 // the component's commands.
-export default function IssueCommandForm(props: { component: string; name: string; componentId?: string; types: string[]; close: () => void }): JSX.Element {
+export default function IssueCommandForm(props: { component: string; name: string; componentId?: string; types: string[]; derived?: DerivedCommand[]; close: () => void }): JSX.Element {
   const navigate = useNavigate();
   const catalog = useRead(commandTypesQuery);
   // The types a command targets describe its value (an enum, a range, a unit).
   // A caller who cannot read them gets the free-text value of old, not an error.
   const properties = useRead(propertiesQuery, undefined, { retry: false });
   const metrics = useRead(metricTypesQuery, undefined, { retry: false });
-  const [typeName, setTypeName] = createSignal(props.types.length === 1 ? props.types[0] : "");
+  // The picker's value is a command type, or via:<relationship> for a cycle
+  // through what feeds the component, which two supplies can both offer.
+  const derived = () => props.derived ?? [];
+  const only = () => (props.types.length + derived().length === 1 ? (props.types[0] ?? (derived()[0].allowed ? derivedValue(derived()[0]) : "")) : "");
+  const [choice, setChoice] = createSignal(untrack(only));
+  const through = () => derived().find((d) => derivedValue(d) === choice());
+  const typeName = () => through()?.command_type ?? choice();
   const [draft, setDraft] = createSignal<Draft>({});
   const [touched, setTouched] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
@@ -56,6 +64,9 @@ export default function IssueCommandForm(props: { component: string; name: strin
   const rows = createMemo(() => tableRowsOf((rowsQ.data ?? []).find((x) => x.key === target())));
   const controls = createMemo(() => {
     const ct = chosen();
+    // A cycle through what feeds the component asks for nothing: the server
+    // gives it the outlet's want (on again), and refuses a value sent with it.
+    if (through()) return [];
     return ct ? commandControls(ct, { properties: properties.data, metrics: metrics.data }, rows()) : [];
   }, { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
   const read = createMemo(() => readDraft(controls(), draft()));
@@ -122,12 +133,26 @@ export default function IssueCommandForm(props: { component: string; name: strin
       </Show>
       <FieldRow
         label="Command"
-        info="What to tell the component. Only the commands a driver attached to one of its endpoints binds are offered: those are the ones that reach it."
+        info="What to tell the component. The commands a driver attached to one of its endpoints binds are offered, and the power cycle through the outlet or port that feeds it. Those are the ones that reach it."
       >
-        <select class="select select-bordered w-full font-data" aria-required="true" value={typeName()} onChange={(e) => { setTypeName(e.currentTarget.value); setTouched(false); }} disabled={busy()}>
+        <select class="select select-bordered w-full font-data" aria-required="true" value={choice()} onChange={(e) => { setChoice(e.currentTarget.value); setTouched(false); }} disabled={busy()}>
           <option value="" disabled>Choose a command...</option>
           <For each={props.types}>{(t) => <option value={t}>{t}</option>}</For>
+          <For each={derived()}>
+            {(d) => (
+              <option value={derivedValue(d)} disabled={!d.allowed}>
+                {d.allowed ? d.label : `${d.label} (not available)`}
+              </option>
+            )}
+          </For>
         </select>
+        <For each={derived().filter((d) => !d.allowed)}>
+          {(d) => (
+            <p class="mt-1 text-xs text-base-content/70" data-testid="cycle-unavailable">
+              {d.label}: {d.reason ?? "You may not send it."}
+            </p>
+          )}
+        </For>
       </FieldRow>
       <For each={controls()}>
         {(c) => (

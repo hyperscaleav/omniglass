@@ -76,6 +76,36 @@ export interface paths {
       error: og.listAlarmsResponseError["data"];
     };
   };
+  "/approvals": {
+    get: {
+      path: never;
+      query: NonNullable<Parameters<typeof og.listApprovals>[0]>;
+      body: never;
+      bodyRequired: false;
+      data: og.listApprovalsResponseSuccess["data"];
+      error: og.listApprovalsResponseError["data"];
+    };
+  };
+  "/approvals:approve": {
+    post: {
+      path: never;
+      query: never;
+      body: NonNullable<Parameters<typeof og.approveApprovals>[0]>;
+      bodyRequired: true;
+      data: og.approveApprovalsResponseSuccess["data"];
+      error: og.approveApprovalsResponseError["data"];
+    };
+  };
+  "/approvals:reject": {
+    post: {
+      path: never;
+      query: never;
+      body: NonNullable<Parameters<typeof og.rejectApprovals>[0]>;
+      bodyRequired: true;
+      data: og.rejectApprovalsResponseSuccess["data"];
+      error: og.rejectApprovalsResponseError["data"];
+    };
+  };
   "/assistant/conversations": {
     get: {
       path: never;
@@ -796,6 +826,16 @@ export interface paths {
       error: og.getComponentCommandResponseError["data"];
     };
   };
+  "/components/{name}/commands:derived": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listComponentDerivedCommandsResponseSuccess["data"];
+      error: og.listComponentDerivedCommandsResponseError["data"];
+    };
+  };
   "/components/{name}/commands:issue": {
     post: {
       path: { "name": string };
@@ -804,34 +844,6 @@ export interface paths {
       bodyRequired: true;
       data: og.issueComponentCommandResponseSuccess["data"];
       error: og.issueComponentCommandResponseError["data"];
-    };
-  };
-  "/components/{name}/dependencies": {
-    get: {
-      path: { "name": string };
-      query: never;
-      body: never;
-      bodyRequired: false;
-      data: og.listComponentDependenciesResponseSuccess["data"];
-      error: og.listComponentDependenciesResponseError["data"];
-    };
-    post: {
-      path: { "name": string };
-      query: never;
-      body: NonNullable<Parameters<typeof og.createComponentDependency>[1]>;
-      bodyRequired: true;
-      data: og.createComponentDependencyResponseSuccess["data"];
-      error: og.createComponentDependencyResponseError["data"];
-    };
-  };
-  "/components/{name}/dependencies/{kind}/{upstream}": {
-    delete: {
-      path: { "name": string; "kind": string; "upstream": string };
-      query: never;
-      body: never;
-      bodyRequired: false;
-      data: og.deleteComponentDependencyResponseSuccess["data"];
-      error: og.deleteComponentDependencyResponseError["data"];
     };
   };
   "/components/{name}/effective-placement": {
@@ -1226,36 +1238,6 @@ export interface paths {
       bodyRequired: true;
       data: og.renderComponentLabelResponseSuccess["data"];
       error: og.renderComponentLabelResponseError["data"];
-    };
-  };
-  "/dependency-proposals": {
-    get: {
-      path: never;
-      query: NonNullable<Parameters<typeof og.listDependencyProposals>[0]>;
-      body: never;
-      bodyRequired: false;
-      data: og.listDependencyProposalsResponseSuccess["data"];
-      error: og.listDependencyProposalsResponseError["data"];
-    };
-  };
-  "/dependency-proposals/{id}:accept": {
-    post: {
-      path: { "id": string };
-      query: never;
-      body: never;
-      bodyRequired: false;
-      data: og.acceptDependencyProposalResponseSuccess["data"];
-      error: og.acceptDependencyProposalResponseError["data"];
-    };
-  };
-  "/dependency-proposals/{id}:dismiss": {
-    post: {
-      path: { "id": string };
-      query: never;
-      body: never;
-      bodyRequired: false;
-      data: og.dismissDependencyProposalResponseSuccess["data"];
-      error: og.dismissDependencyProposalResponseError["data"];
     };
   };
   "/drivers": {

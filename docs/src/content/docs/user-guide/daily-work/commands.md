@@ -42,8 +42,11 @@ after.
 ## Issuing a command
 
 **Issue a command** (with `command:issue`, which the **Operator** role carries) sits in the lane's
-header wherever a driver attached to one of the component's endpoints binds a command, and offers
-only those commands, since only those reach it. Pick the command, then fill in what it takes. The
+header wherever a driver attached to one of the component's endpoints binds a command, or something
+powers the component (a PDU outlet or a switch port), and offers the commands that reach it: the
+driver's own, and **Power cycle through Power Conditioner, outlet 3**, which needs
+`command:issue` on the PDU too and asks for nothing more. If it cannot go, the form says why
+([power cycle](/concepts/telemetry/commands/#power-cycled-through-what-feeds-it)). Pick the command, then fill in what it takes. The
 form is generated from the command's own schema, so it never asks you to know a value:
 
 - a command that sets a **state with named values** (set-power: on, off, standby; set-input: the

@@ -1,5 +1,5 @@
 import { api } from "../api/client";
-import type { CommandBody } from "../api/api.gen";
+import type { CommandBody, DerivedCommandBody } from "../api/api.gen";
 import type { Endpoint } from "./endpoints";
 import type { Driver } from "./drivers";
 import { LEAF_POLL_MS } from "./component_leaf";
@@ -45,6 +45,29 @@ export const commandQuery = query(getCommand, `${COMPONENT_COMMANDS_PREFIX}/one`
 // componentCommandsKeys is every read of one component's commands (the list
 // and each command), for revalidate.
 export const componentCommandsKeys = (name: string): string[] => [keyPrefix(componentCommandsQuery, name), keyPrefix(commandQuery, name)];
+
+// A command a component has through what feeds it (#3753): the power cycle
+// through its PDU outlet, the PoE cycle through its switch port. The server
+// words it ("Power cycle through Power Conditioner, outlet 3") and says when
+// the caller may not send it.
+export type DerivedCommand = DerivedCommandBody;
+
+export async function componentDerivedCommands(name: string): Promise<DerivedCommand[]> {
+  const { data, error } = await api.GET("/components/{name}/commands:derived", { params: { path: { name } } });
+  if (error) throw error;
+  return data?.commands ?? [];
+}
+
+export const derivedCommandsQuery = query(componentDerivedCommands, `${COMPONENT_COMMANDS_PREFIX}/derived`);
+
+// derivedChoices is the derived commands to offer next to a component's own:
+// a cycle its own driver binds is already in that list, so it is not offered
+// twice.
+export const derivedChoices = (derived: readonly DerivedCommand[], own: readonly string[]): DerivedCommand[] => derived.filter((d) => !own.includes(d.command_type));
+
+// derivedValue is the picker's value for a derived command: its relationship
+// too, since two supplies offer the same command type.
+export const derivedValue = (d: Pick<DerivedCommand, "relationship_id">) => `via:${d.relationship_id}`;
 
 export type IssueCommand = { command_type: string; value?: unknown; params?: Record<string, unknown> };
 

@@ -63,7 +63,7 @@ func TestProvidesAndUsesAreHeldToTheCatalog(t *testing.T) {
 		mut  func(*driver.Spec)
 		want string
 	}{
-		"a type not built":             {func(s *driver.Spec) { s.Provides[0].Type = "power" }, "does not build"},
+		"a type not built":             {func(s *driver.Spec) { s.Provides[0].Type = "assignment" }, "does not build"},
 		"no instances":                 {func(s *driver.Spec) { s.Provides[0].Instances = "" }, "names no instances"},
 		"an instance the type lacks":   {func(s *driver.Spec) { s.Provides[0].Instances = "outlets" }, `instances "outlets"`},
 		"no for":                       {func(s *driver.Spec) { s.Provides[0].For = "" }, "names no for"},
@@ -81,7 +81,7 @@ func TestProvidesAndUsesAreHeldToTheCatalog(t *testing.T) {
 		"an expect_every not a time":     {func(s *driver.Spec) { s.Provides[0].ExpectEvery = "soon" }, "expect_every"},
 		"a record_every of zero":         {func(s *driver.Spec) { s.Provides[0].RecordEvery = "0s" }, "record_every"},
 		"the same provides twice":        {func(s *driver.Spec) { s.Provides = append(s.Provides, s.Provides[0]) }, "declared twice"},
-		"a use of a type not built":      {func(s *driver.Spec) { s.Uses[0].Type = "signal" }, "does not build"},
+		"a use of a type not built":      {func(s *driver.Spec) { s.Uses[0].Type = "assignment" }, "does not build"},
 		"a quorum on observation":        {func(s *driver.Spec) { s.Uses[0].Quorum = &one }, "takes no quorum"},
 		"a redundancy rule, no quorum":   {func(s *driver.Spec) { s.Uses[0].RedundancyRule = "psu-lost" }, "no quorum"},
 		"a downstream instance it lacks": {func(s *driver.Spec) { s.Uses[0].DownstreamInstances = "supplies" }, "downstream_instances"},

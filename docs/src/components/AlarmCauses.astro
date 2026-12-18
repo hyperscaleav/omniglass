@@ -23,7 +23,7 @@ if (!facts.causes.length) {
     {facts.causes.map((c) => (
       <tr>
         <td>{c.says} (<code>{c.key}</code>)</td>
-        <td>{c.along.map((k, i) => (<>{i ? ', ' : ''}<code>{k}</code></>))}{c.on_port ? ', on that port only' : ''}</td>
+        <td>{c.along.map((k, i) => (<>{i ? ', ' : ''}<code>{k}</code></>))}{c.on_instance ? ', on that port or outlet only' : ''}</td>
         <td>{c.then} (<code>{c.causes}</code>)</td>
       </tr>
     ))}

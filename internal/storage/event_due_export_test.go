@@ -44,7 +44,7 @@ func ExportWriteDueMarks(ctx context.Context, p *PG, tx pgx.Tx, marks []ExportDu
 		ws[i] = wake{mark: seriesMark{rules.Lane(m.Lane), m.Component, m.Key, m.Instance, m.Source}, s: newestSample{ts: m.TS, value: value}}
 		safe[m.Key] = compare
 	}
-	out, err := p.writeDueMarksOnChange(ctx, tx, ws, safe)
+	out, err := p.writeDueMarksOnChange(ctx, tx, ws, safe, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +62,7 @@ func ExportLockDue(ctx context.Context, tx pgx.Tx, marks []ExportDueMark) error 
 	for _, m := range marks {
 		lock[seriesMark{rules.Lane(m.Lane), m.Component, m.Key, m.Instance, m.Source}] = m.TS
 	}
-	return lockDue(ctx, tx, lock)
+	return lockDue(ctx, tx, lock, func(seriesMark) bool { return true })
 }
 
 // ExportLockRuleSeries takes a rule's series lock on a component's instance in

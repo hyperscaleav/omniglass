@@ -4,6 +4,7 @@ import Drawer from "./Drawer";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
 import Freshness, { type FreshnessState } from "./Freshness";
+import Tooltip from "./ui/Tooltip";
 import SystemName from "./SystemName";
 import ReportedValues from "./ReportedValues";
 import { useOwnerAddress, useOwnerPath } from "../lib/owner_address";
@@ -16,17 +17,21 @@ import { rel } from "../lib/format";
 import { revalidated, useRead } from "../lib/read";
 import { describeError } from "../lib/format";
 import { reportedEventsQuery, reportedLogsQuery, reportedValuesQuery } from "../lib/reported";
-import { endHref, instanceTip, joinVerbs, otherLabel, sentence, worstFreshness, type PanelEnd, type PanelRow, type SubjectKind } from "../lib/relationships";
+import { dataEnd, endHref, instanceTip, joinVerbs, otherLabel, rowMark, sentence, worstFreshness, type PanelEnd, type PanelRow, type SubjectKind } from "../lib/relationships";
 import type { TimeRange } from "../lib/time_range";
 import type { UnmatchedRecord } from "../lib/service_records";
 
-// The side panel a row of the Relationships panel opens (#3739). It says what
-// one service reports on one thing: its values, its events and log lines, then
-// the IDs the service knows the thing by and the relationships that join them,
-// each with its own End. It opens the same from both ends, the thing's page and
-// the service's, since it is always "what this service reports on this thing".
-// A part with nothing in it takes no space; with nothing at all, it says so in
-// one plain line.
+// The side panel a row of the Relationships card opens (#3739, #3634). For a
+// service and a thing it reports on, it says what the service reports on that
+// one thing: its values, its events and log lines, then the IDs the service
+// knows the thing by and the relationships that join them. It opens the same
+// from both ends, the thing's page and the service's, since it is always "what
+// this service reports on this thing". For a row joined only in ways that carry
+// no data (power, connection, host, signal), it is the other end, and each
+// relationship in words: "Powered by pdu-1 on outlet 3", with the mark of an
+// outlet or a port that is off. End and Manage are at its foot. A part with
+// nothing in it takes no space; with nothing at all, it says so in one plain
+// line.
 
 const capital = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 
@@ -57,6 +62,8 @@ export type RelatedActions = {
   canManage: (row: PanelRow) => boolean;
   detail: (row: PanelRow) => string | undefined;
   freshness: (row: PanelRow) => FreshnessState;
+  // Whether the other end's gate holds this component right now.
+  holding?: (row: PanelRow) => boolean;
   onEnd: (row: PanelRow) => void;
   onManage: (row: PanelRow) => void;
   // The server's refusal of the last End or Manage, in plain words.
@@ -73,18 +80,27 @@ export function EndPanel(props: {
   closing?: boolean;
   onClose: () => void;
 }): JSX.Element {
-  const who = () => relatedParties(props.end, props.subject);
+  // The relationships that carry data frame the panel as what a service
+  // reports; a row with none is about the other end alone.
+  const data = () => dataEnd(props.end);
+  const who = () => {
+    const d = data();
+    if (d) return relatedParties(d, props.subject);
+    const other = props.end.rows[0]!;
+    return { service: undefined, thing: { kind: other.other.kind as SubjectKind, id: other.other.id, label: otherLabel(other) } };
+  };
   const owner = () => ({ kind: who().thing.kind, id: who().thing.id });
+  const service = () => who().service?.id;
   // The thing's place, its system or location, beside its name: read for the
   // thing itself, so the title is the same opened from either end.
   const address = useOwnerAddress(() => true);
   const path = useOwnerPath(() => true);
   // The same reads the sections below make: one answer each, so the panel can
   // say "nothing yet" only when all three came back empty.
-  const values = useRead(reportedValuesQuery, () => [who().service.id, owner()] as const, { retry: false });
-  const events = useRead(reportedEventsQuery, () => [who().service.id, props.range, owner()] as const, { retry: false });
-  const logs = useRead(reportedLogsQuery, () => [who().service.id, props.range, owner()] as const, { retry: false });
-  const settled = () => !values.isPending && !events.isPending && !logs.isPending;
+  const values = useRead(reportedValuesQuery, () => !!service() && ([service()!, owner()] as const), { retry: false });
+  const events = useRead(reportedEventsQuery, () => !!service() && ([service()!, props.range, owner()] as const), { retry: false });
+  const logs = useRead(reportedLogsQuery, () => !!service() && ([service()!, props.range, owner()] as const), { retry: false });
+  const settled = () => !!service() && !values.isPending && !events.isPending && !logs.isPending;
   const have = () => (values.data?.rows.length ?? 0) + (events.data?.rows.length ?? 0) + (logs.data?.rows.length ?? 0);
   const errors = () => [values.error, events.error, logs.error].filter((e) => e !== undefined && e !== null);
   // Only a refusal (403, or 404 for a thing the reader may not view) is a
@@ -95,8 +111,9 @@ export function EndPanel(props: {
   const nothing = () => settled() && errors().length === 0 && have() === 0;
   const unreadable = () => settled() && errors().length > 0 && !failure() && have() === 0;
   const retry = () => {
-    const service = who().service.id;
-    void revalidated([reportedValuesQuery.keyFor(service, owner()), reportedEventsQuery.keyFor(service, props.range, owner()), reportedLogsQuery.keyFor(service, props.range, owner())]);
+    const id = service();
+    if (!id) return;
+    void revalidated([reportedValuesQuery.keyFor(id, owner()), reportedEventsQuery.keyFor(id, props.range, owner()), reportedLogsQuery.keyFor(id, props.range, owner())]);
   };
   return (
     <Drawer
@@ -122,10 +139,14 @@ export function EndPanel(props: {
         <Show when={path(who().thing.kind, who().thing.id)}>
           {(p) => <p data-testid="related-where" class="-mt-2 text-xs text-muted">{p()}</p>}
         </Show>
-        <p data-testid="related-line" class="text-base-content/80">
-          {relatedVerbs(props.end)}{" "}
-          <a data-testid="related-service" class="font-medium underline decoration-base-content/40 underline-offset-2 hover:decoration-current" href={withBase(endHref("component", who().service.id))}>{who().service.label}</a>
-        </p>
+        <Show when={data() && who().service}>
+          {(svc) => (
+            <p data-testid="related-line" class="text-base-content/80">
+              {relatedVerbs(data()!)}{" "}
+              <a data-testid="related-service" class="font-medium underline decoration-base-content/40 underline-offset-2 hover:decoration-current" href={withBase(endHref("component", svc().id))}>{svc().label}</a>
+            </p>
+          )}
+        </Show>
         <Show when={failure()}>
           {(err) => (
             <div role="alert" data-testid="related-failed" class="flex items-center gap-2 rounded-box border border-error/40 bg-error/5 px-3 py-2 text-xs text-error">
@@ -137,15 +158,24 @@ export function EndPanel(props: {
         <Show when={unreadable()}>
           <p class="text-xs text-muted">You may not view what this service reports.</p>
         </Show>
-        <Show when={!unreadable()}>
-          <ReportedValues component={who().service.id} owner={owner()} />
-          <ReportedEvents component={who().service.id} range={props.range} owner={owner()} />
-          <Show when={nothing()}>
-            <p data-testid="related-nothing" class="text-xs text-muted">Nothing reported yet.</p>
-          </Show>
+        <Show when={!unreadable() && service()}>
+          {(id) => (
+            <>
+              <ReportedValues component={id()} owner={owner()} />
+              <ReportedEvents component={id()} range={props.range} owner={owner()} />
+              <Show when={nothing()}>
+                <p data-testid="related-nothing" class="text-xs text-muted">Nothing reported yet.</p>
+              </Show>
+            </>
+          )}
         </Show>
         <section class="flex flex-col gap-1.5" data-testid="related-relationships">
-          <Eyebrow label="IDs and relationships" hint="The ID the service knows this by, and each relationship that joins them. Ending one stops values landing here; what already landed stays." />
+          <Show
+            when={data()}
+            fallback={<Eyebrow label="Relationships" hint="Each relationship that joins the two, from this page's side, and the outlet or port it is on. Ending one keeps it in the history." />}
+          >
+            <Eyebrow label="IDs and relationships" hint="The ID the service knows this by, and each relationship that joins them. Ending one stops values landing here; what already landed stays." />
+          </Show>
           <ul class="flex flex-col gap-2">
             <For each={idLines(props.end.rows)}>
               {(line) => {
@@ -177,6 +207,16 @@ export function EndPanel(props: {
                         why={state() === "late" ? `${otherLabel(first())} has gone quiet, so this may be out of date.` : undefined}
                         now={props.now}
                       />
+                      <For each={line.rows.map(rowMark).filter((m): m is NonNullable<ReturnType<typeof rowMark>> => !!m)}>
+                        {(m) => (
+                          <Tooltip as="span" tabIndex={0} data-testid="relationship-mark" class="badge badge-error badge-sm badge-outline ml-2 whitespace-nowrap" content={m.tip}>
+                            {m.text}
+                          </Tooltip>
+                        )}
+                      </For>
+                      <Show when={line.rows.some((r) => props.actions.holding?.(r))}>
+                        <span data-testid="relationship-holding" class="badge badge-error badge-sm badge-outline ml-2 whitespace-nowrap">holding this</span>
+                      </Show>
                     </span>
                   </li>
                 );
@@ -194,11 +234,12 @@ export function EndPanel(props: {
 
 // The relationships of one thing, one line for each ID the service knows it by:
 // relationships that share an ID (observed and managed under one) share a line.
-// A relationship on a port, with no ID, keeps a line of its own.
+// A relationship with no ID (on a port, on an outlet, or on nothing) keeps a
+// line of its own.
 function idLines(rows: PanelRow[]): { rows: PanelRow[] }[] {
   const out = new Map<string, { rows: PanelRow[] }>();
   for (const r of rows) {
-    const key = r.port !== undefined ? `port\u0000${r.rel.id}` : `id\u0000${r.instance}`;
+    const key = instanceTip(r) ? `id\u0000${r.instance}` : `rel\u0000${r.rel.id}`;
     const at = out.get(key);
     if (at) at.rows.push(r);
     else out.set(key, { rows: [r] });

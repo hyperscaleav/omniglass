@@ -67,6 +67,13 @@ func vocabularyRetired() []BannedTerm {
 // that are not a product noun.
 var retiredIdentifiers = []BannedTerm{
 	{
+		// Dependencies became typed relationships (#3634): the table, the rule
+		// binding and the worklist field each took a name that says which type.
+		Pattern:     regexp.MustCompile(`\b(?:component_dependency|dependent_ports|path_upstreams)\b`),
+		Replacement: "the power, connection, host and signal relationships, component.relationship_instances.connection, connection_upstreams",
+		Origin:      "ADR-3624",
+	},
+	{
 		// The create form's precondition field, retired by ADR-0104's #702-review
 		// amendment: it binds the drafted NAME, because a name carries the stem
 		// and the suppression rule as well as the number and an ordinal claim was

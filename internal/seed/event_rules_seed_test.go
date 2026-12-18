@@ -153,6 +153,9 @@ func TestSeedBindsEveryOfficialRule(t *testing.T) {
 	if p := points("port-link-down"); len(p) == 0 {
 		t.Error("port-link-down is bound to no product whose driver emits link-state")
 	}
+	if p := points(storage.OutletRule); len(p) == 0 {
+		t.Error("the outlet rule is bound to no product whose driver reads outlet-state")
+	}
 	off := false
 	if _, err := gw.UpdateEventRuleBinding(ctx, "", "reachability-lost", "transport:tcp",
 		storage.EventRuleBindingPatch{Enabled: storage.PatchField[bool]{Set: true, Value: &off}}, all, all); err != nil {

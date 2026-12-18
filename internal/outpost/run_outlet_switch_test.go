@@ -17,7 +17,7 @@ import (
 // TestSwitchingAnOutletOffHoldsWhatItFeeds drives #1653 over the real wire:
 // a simulated Ferrite PDU read by ferrite-pdu-snmp and switched by
 // ferrite-pdu-api, and a sensor fed from its outlet 2 through a power
-// dependency, carried by two endpoints (its polled http API and a probed
+// relationship, carried by two endpoints (its polled http API and a probed
 // raw-tcp feed). set-outlet off on outlet 2 (#2891, which replaced
 // outlet-off), issued through the API, switches
 // the simulated outlet; its delivery closes both of the sensor's gates with
@@ -56,9 +56,9 @@ func TestSwitchingAnOutletOffHoldsWhatItFeeds(t *testing.T) {
 	web := s.attachHTTP("sensor-1", "sensor-fast", "edge-outlet", map[string]string{
 		"host": s.ips[sensorProfile], "port": fmt.Sprint(s.httpPort(sensorProfile)), "key": "census-key"})
 	feed := s.attachBareTCP("sensor-1", "edge-outlet", fmt.Sprintf("%s:%d", s.ips[sensorProfile], s.facePort(sensorProfile, "tcp")))
-	if code := s.api(owner, http.MethodPost, "/components/sensor-1/dependencies",
-		map[string]any{"upstream": "power-1", "kind": "power", "outlet": "2"}, nil); code >= 300 {
-		t.Fatalf("depend sensor-1 on power-1 outlet 2 = %d", code)
+	if code := s.api(owner, http.MethodPost, "/relationships",
+		map[string]any{"type": "power", "upstream": "power-1", "upstream_instance": "2", "downstream_kind": "component", "downstream": "sensor-1"}, nil); code >= 300 {
+		t.Fatalf("power sensor-1 from outlet 2 of power-1 = %d", code)
 	}
 	// The seeded set-outlet's quiet is 15s and its hold 300s. The simulated
 	// sensor draws no power from the outlet, so its probe reads it up past

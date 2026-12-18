@@ -187,7 +187,7 @@ night and was opened on Monday reads as breaking on Monday.
 Health is severity plus a structured **cause** (#3102,
 [ADR-2895](/developer/architecture/decisions/adr-2895/)).
 Each recorded transition gains `cause` and `root_alarm_id`: `impacted` when everything holding the owner at
-its health is [caused by an upstream outage](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms),
+its health is [caused by an upstream outage](/concepts/health-and-alarms/alarms-actions/#an-upstreams-outage-explains-its-downstreams-alarms),
 `own` otherwise, and the root alarm it sits under (its id, the component read through it). A healthy row carries neither. The worst-wins order is
 unchanged: a cause never moves a value, so an outage is an outage whoever caused it.
 
@@ -203,7 +203,7 @@ unchanged: a cause never moves a value, so an outage is an outage whoever caused
   beside it makes the system `own`, whichever failed first. The row names the root of the earliest-opened
   alarm holding the system, `own` or `impacted` alike; an alarm that is itself a root names itself.
 - **A location** is impacted when every child at its health is.
-- **A dependent rooted after its own alarm opened** (an outage adopting it, the delivery tick
+- **A downstream component rooted after its own alarm opened** (an outage adopting it, the delivery tick
   catching a race) is marked and recomputed by the rule sweep, so its transition lands a sweep later.
 - **A change of cause is a transition.** The row is written when the value, the cause or the root
   changes, so the series says when an outage stopped being the switch's and became the room's own.

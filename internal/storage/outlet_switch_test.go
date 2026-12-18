@@ -16,7 +16,7 @@ import (
 // the outlet an integer, which 2.0 and 2e0 both are, and the PDU switches
 // outlet 2 for each. The hold set must follow the outlet the PDU switches, so
 // every spelling of 2 holds the codec on outlet 2, not only the bare digits
-// the dependency names it by (#1653, carried to set-outlet by #2891). The
+// the relationship names it by (#1653, carried to set-outlet by #2891). The
 // rest of set-outlet's delivery is TestSetOutletHoldsWhatTheOutletFeedsOnlyWhenItCutsIt.
 func TestSetOutletOffHoldsHoweverTheOutletIsSpelled(t *testing.T) {
 	t.Parallel()
@@ -27,7 +27,7 @@ func TestSetOutletOffHoldsHoweverTheOutletIsSpelled(t *testing.T) {
 	}
 	attachFerritePDUAPI(t, f, "pdu-s")
 	codecAPI := f.endpoint(t, "codec-s", "http", false)
-	f.depend(t, "codec-s", "pdu-s", storage.DependencyPower, "2")
+	f.depend(t, "codec-s", "pdu-s", "power", "2")
 
 	for _, outlet := range []string{`2`, `2.0`, `2e0`, `20e-1`} {
 		cmd, err := f.gw.IssueCommand(ctx, f.actor, "component", "pdu-s", "set-outlet", "", nil,
