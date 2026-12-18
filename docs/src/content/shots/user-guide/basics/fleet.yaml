@@ -39,8 +39,8 @@ screenshots:
       - action: click
         selector: "aside[data-blade] button[aria-label=Expand]"
       - action: wait
-        selector: "[data-testid=relationships-components]"
-    alt: "A power conditioner's view with its Relationships panel: nothing it relies on, and under Components the seven it powers (the displays, the video bar and the codec on outlet 1, the DSP and the control processor on outlet 2, the amplifier on outlet 3), each with its health and, since the docs lab collects nothing from the conditioner, the words not reported yet."
+        selector: "[data-testid=relationships] tr:has-text('Amplifier')"
+    alt: "A power conditioner's Relationships card: one row for each of the seven components it powers, with where each one is, the outlet it is on (the displays, the video bar and the codec on 1, the DSP and the control processor on 2, the amplifier on 3) and the badge powers."
     # The docs lab collects nothing, so the conditioner has no since-line or
     # alarm age, and nothing on the page moves with the clock.
   - id: fleet-configure
