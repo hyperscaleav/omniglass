@@ -110,16 +110,20 @@ export default function AlarmDetail(props: {
           <KVStacked label="Acknowledged" value={<span class="text-xs">{[a().acknowledged_by && `by ${a().acknowledged_by}`, a().acknowledged_at && fmtTime(a().acknowledged_at!)].filter(Boolean).join(", ") || "yes"}</span>} />
         </Show>
         <Show when={a().snoozed_until}><KVStacked label="Snoozed" value={<SnoozedBadge alarm={a()} />} /></Show>
-        {/* What caused it, as far as the reader may see. */}
+        {/* What caused it. A cause the reader may not open has no id: its
+            component's name and label, as plain text (ADR-3633). */}
         <Show when={a().caused}>
           <KVStacked label="Caused by" value={
             <span data-testid="alarm-root" class="text-xs">
               <Show when={root()} fallback="an upstream outage">
                 {(r) => (
-                  <>
+                  <Show
+                    when={r().id}
+                    fallback={<>an alarm on {r().component}{r().component_label && r().component_label !== r().component ? ` (${r().component_label})` : ""}</>}
+                  >
                     {r().message || "the system's alarm"}
                     <Show when={r().component_id}>{" on "}<Name href={`/components/${r().component_id}`}>{r().component}</Name></Show>
-                  </>
+                  </Show>
                 )}
               </Show>
             </span>

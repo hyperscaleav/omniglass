@@ -590,7 +590,7 @@ components:
         message:
           type: string
         observed_by:
-          description: "The services whose values hold the alarm's rule firing (#3633), by current name: the observing components that reported a value the rule read. The last set the firing held, kept once the alarm clears. A service the caller may not read (component:read) is left out, as a root_alarm outside that read is. Absent for a hand-raised alarm and when the values were the component's own"
+          description: "The services whose values hold the alarm's rule firing (#3633), by current name: the observing components that reported a value the rule read. The last set the firing held, kept once the alarm clears. A service the caller may not read (component:read) is named by its name and label alone, as plain text with no id (ADR-3633). Absent for a hand-raised alarm and when the values were the component's own"
           items:
             $ref: "#/components/schemas/AlarmObserverBody"
           type:
@@ -623,7 +623,7 @@ components:
           type: string
         root_alarm:
           $ref: "#/components/schemas/AlarmRootBody"
-          description: "The root alarm this one is (or, once promoted, was) caused by: the nearest alarm that caused it, a chain naming one root. Absent for a root, and when the root's component is outside the caller's component:read (caused still says it is one)"
+          description: "The root alarm this one is (or, once promoted, was) caused by: the nearest alarm that caused it, a chain naming one root. When the root's component is outside the caller's component:read, it names that component by component and component_label alone, with no id, message or times (ADR-3633). Absent for a root"
         severity:
           description: The severity level the alarm was raised at, by name (see /severity-levels)
           type: string
@@ -689,14 +689,16 @@ components:
       additionalProperties: false
       properties:
         id:
-          description: The service's uuid, the stable form of name
+          description: The service's uuid, the stable form of name; absent when the caller may not read the service (component:read), which is then named by name and label alone (ADR-3633)
+          type: string
+        label:
+          description: The service's current label; absent when it has none
           type: string
         name:
           description: The service, by its current name
           type: string
       required:
         - name
-        - id
       type: object
     AlarmRootBody:
       additionalProperties: false
@@ -709,23 +711,23 @@ components:
           description: "The root alarm's component, by name; empty when the root is a system's own alarm (a system event rule's that explains this one, #3209)"
           type: string
         component_id:
-          description: That component's uuid; empty for a system's own alarm
+          description: That component's uuid; absent for a system's own alarm, and when the caller may not read the component (component:read), which is then named by component and component_label alone (ADR-3633)
+          type: string
+        component_label:
+          description: That component's current label; absent when it has none
           type: string
         id:
-          description: The root alarm's id
+          description: The root alarm's id; absent when the caller may not read the root's component
           type: string
         message:
-          description: The root alarm's message
+          description: The root alarm's message; absent when the caller may not read the root's component
           type: string
         raised_at:
           description: "When the root alarm was raised: the outage's start"
           format: date-time
           type: string
       required:
-        - id
         - component
-        - component_id
-        - message
       type: object
     AlarmSlotBody:
       additionalProperties: false
@@ -7454,7 +7456,7 @@ components:
           type: string
         root_alarm:
           $ref: "#/components/schemas/AlarmRootBody"
-          description: The root alarm behind the health. For a system, the root of the earliest-opened alarm holding it, own or impacted; an alarm that is a root names itself. Absent for none, and when its component is outside the caller's component:read (cause still says impacted)
+          description: The root alarm behind the health. For a system, the root of the earliest-opened alarm holding it, own or impacted; an alarm that is a root names itself. Absent for none. When its component is outside the caller's component:read it is named by component and component_label alone (ADR-3633)
         slots:
           description: "Every slot the system needs filled, as information: who fills it, how many are working and healthy, and whether it counts. It does not decide the health; the alarms do. Empty for a location"
           items:
@@ -7819,7 +7821,7 @@ components:
           type: string
         root_alarm:
           $ref: "#/components/schemas/AlarmRootBody"
-          description: The root alarm this one is caused by; absent for a root, and when the root's component is outside the caller's component:read
+          description: The root alarm this one is caused by; absent for a root. When the root's component is outside the caller's component:read it is named by component and component_label alone (ADR-3633)
         severity:
           type: string
         snoozed_by:
@@ -8022,7 +8024,7 @@ components:
           type: string
         root_alarm:
           $ref: "#/components/schemas/AlarmRootBody"
-          description: The earliest root alarm the owner sat under from this transition, impacted or mixed; absent for none, and when its component is outside the caller's component:read
+          description: The earliest root alarm the owner sat under from this transition, impacted or mixed; absent for none. When its component is outside the caller's component:read it is named by component and component_label alone (ADR-3633)
         ts:
           format: date-time
           type: string
@@ -10832,7 +10834,7 @@ components:
           type: boolean
         root_alarm:
           $ref: "#/components/schemas/AlarmRootBody"
-          description: "On a row suppressed because its alarm is caused by an upstream's outage: the root alarm that notifies for it. Absent when the caller's component:read does not admit the root's component (last_error still says it is a caused alarm)"
+          description: "On a row suppressed because its alarm is caused by an upstream's outage: the root alarm that notifies for it. When the caller's component:read does not admit the root's component, it is named by component and component_label alone (ADR-3633)"
         sent_at:
           format: date-time
           type: string

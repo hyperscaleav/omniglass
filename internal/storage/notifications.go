@@ -92,7 +92,7 @@ type Notification struct {
 	// The root of a row suppressed as a caused alarm (#3100): read through
 	// the alarm at read time, never stored on the row, so a reader's scope
 	// decides whether it is named (the API scrubs it). Empty otherwise.
-	RootAlarmID, RootComponentID, RootComponentName, RootMessage string
+	RootAlarmID, RootComponentID, RootComponentName, RootComponentLabel, RootMessage string
 }
 
 // Notification sentinels.
@@ -109,7 +109,8 @@ const notificationCols = `n.id::text, n.alarm_id::text, coalesce(n.component_id:
 	n.transition, n.rule_name, n.type_name, n.target_name, n.channel, n.recipient_name is not null, coalesce(n.recipient_name, ''),
 	coalesce(n.recipient_user_id::text, ''), n.read_at, n.subject, n.text, n.status, n.attempts,
 	case when n.status = 'queued' then n.next_attempt_at end, n.last_status, coalesce(n.last_error, ''), n.sent_at, n.created_at, n.updated_at,
-	coalesce(nr.id::text, ''), coalesce(nr.component_id::text, ''), coalesce((select c.name from component c where c.id = nr.component_id), ''), coalesce(nr.message, '')`
+	coalesce(nr.id::text, ''), coalesce(nr.component_id::text, ''), coalesce((select c.name from component c where c.id = nr.component_id), ''),
+	coalesce((select c.label from component c where c.id = nr.component_id), ''), coalesce(nr.message, '')`
 
 // notificationRootJoin joins a row suppressed as a caused alarm to its alarm's
 // root (#3100), aliased nr; every read of notificationCols carries it.
@@ -148,7 +149,7 @@ func scanNotification(row pgx.Row) (*Notification, error) {
 	if err := row.Scan(&n.ID, &n.AlarmID, &n.ComponentID, &n.ComponentName, &n.SystemID, &n.SystemName, &n.Transition, &n.Rule, &n.Type, &n.Target,
 		&n.Channel, &n.Personal, &n.Recipient, &n.RecipientID, &n.ReadAt,
 		&n.Subject, &n.Text, &n.Status, &n.Attempts, &n.NextAttemptAt, &n.LastStatus, &n.LastError, &n.SentAt, &n.CreatedAt, &n.UpdatedAt,
-		&n.RootAlarmID, &n.RootComponentID, &n.RootComponentName, &n.RootMessage); err != nil {
+		&n.RootAlarmID, &n.RootComponentID, &n.RootComponentName, &n.RootComponentLabel, &n.RootMessage); err != nil {
 		return nil, err
 	}
 	return &n, nil

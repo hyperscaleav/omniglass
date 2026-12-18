@@ -4,15 +4,16 @@ import type { AlarmRootBody, FleetHealthOutputBody } from "../api/api.gen";
 // server marks caused names the alarm that caused it, every list folds
 // what an alarm caused under it (#3671), and an owner pulled down only by
 // such alarms reads impacted by the cause. Pure words and grouping; the server
-// decides what caused what, and names a cause only where the reader may open
-// its component (one they may not arrives absent).
+// decides what caused what. A cause on a component the reader may not open
+// arrives by its component's name and label alone, with no id (ADR-3633), so
+// it reads as plain words and links nowhere.
 
 export type AlarmRoot = AlarmRootBody;
 
 // CauseGroup is one alarm and the alarms in the same list it caused.
 export type CauseGroup<A> = { alarm: A; caused: A[] };
 
-type Caused = { id: string; caused: boolean; root: Pick<AlarmRoot, "id"> | null; clearedAt?: string | null };
+type Caused = { id: string; caused: boolean; root: Partial<Pick<AlarmRoot, "id">> | null; clearedAt?: string | null };
 
 // groupByCause gathers a list into its causes, each with what it caused, all in
 // the list's own order. An alarm whose cause is not in the list (filtered out,
@@ -25,7 +26,7 @@ type Caused = { id: string; caused: boolean; root: Pick<AlarmRoot, "id"> | null;
 export function groupByCause<A extends Caused>(alarms: readonly A[], strays: "in place" | "last" = "in place"): CauseGroup<A>[] {
   const at = new Map(alarms.map((a, i) => [a.id, i] as const));
   const causeOf = (a: A): A | undefined => {
-    const i = a.caused && a.root && a.root.id !== a.id ? at.get(a.root.id) : undefined;
+    const i = a.caused && a.root?.id && a.root.id !== a.id ? at.get(a.root.id) : undefined;
     const cause = i === undefined ? undefined : alarms[i];
     return cause?.clearedAt && !a.clearedAt ? undefined : cause;
   };
@@ -55,7 +56,7 @@ export function groupByCause<A extends Caused>(alarms: readonly A[], strays: "in
 // HealthRoot is the far end of a system's health: the alarm the server names as
 // the root, read as a lead ("caused by", "impacted by") and what it is on. The
 // page of that component or child system is linked; "words" is a root with
-// nothing to open.
+// nothing to open: one the reader may not open reads as its component's name.
 export type HealthRoot = { lead: "caused by" | "impacted by"; name: string } & ({ kind: "component" | "system"; id: string } | { kind: "words" });
 
 type RootReport = Pick<FleetHealthOutputBody, "health"> & Partial<Pick<FleetHealthOutputBody, "owner_kind" | "cause" | "root_alarm" | "members" | "alarms">>;
@@ -71,6 +72,7 @@ export function healthRoot(h: RootReport | null | undefined): HealthRoot | null 
   const lead = impacted ? "impacted by" : "caused by";
   const root = h.root_alarm;
   if (!root) return impacted ? { lead, kind: "words", name: "an upstream outage" } : null;
+  if (!root.id) return root.component ? { lead, kind: "words", name: root.component } : null;
   if (root.component_id) return { lead, kind: "component", id: root.component_id, name: root.component };
   // An alarm on a child system names no component: the member it is open on is
   // the system to open.
