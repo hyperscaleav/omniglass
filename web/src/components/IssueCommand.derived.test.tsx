@@ -74,7 +74,11 @@ describe("the cycles a component has through what feeds it", () => {
     const pick = (await screen.findByLabelText("Command")) as HTMLSelectElement;
     const opt = [...pick.options].find((o) => o.textContent?.includes("Power cycle through"))!;
     expect(opt.disabled).toBe(true);
-    expect(opt.textContent).toContain(reason);
+    expect(opt.textContent).toBe("Power cycle through Power Conditioner, outlet 3 (not available)");
+    const line = screen.getByTestId("cycle-unavailable");
+    expect(line.textContent).toContain("Power cycle through Power Conditioner, outlet 3");
+    expect(line.textContent).toContain(reason);
+    expect(line.className).toContain("text-base-content/70");
   });
 
   it("issues the cycle by its type and shows the server's reason when it is refused", async () => {
@@ -104,7 +108,9 @@ describe("the cycles a component has through what feeds it", () => {
     const pick = (await screen.findByLabelText("Command")) as HTMLSelectElement;
     const denied = [...pick.options].find((o) => o.textContent?.startsWith("Power cycle through Power Conditioner"))!;
     expect(denied.disabled).toBe(true);
-    expect(denied.textContent).toContain("you may not send commands to Power Conditioner");
+    expect(denied.textContent).toContain("(not available)");
+    expect(screen.getAllByTestId("cycle-unavailable")).toHaveLength(1);
+    expect(screen.getByTestId("cycle-unavailable").textContent).toContain("you may not send commands to Power Conditioner");
     const ok = [...pick.options].find((o) => o.textContent?.startsWith("PoE cycle"))!;
     expect(ok.disabled).toBe(false);
   });

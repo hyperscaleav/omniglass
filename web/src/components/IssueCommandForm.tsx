@@ -141,11 +141,18 @@ export default function IssueCommandForm(props: { component: string; name: strin
           <For each={derived()}>
             {(d) => (
               <option value={derivedValue(d)} disabled={!d.allowed}>
-                {d.allowed ? d.label : `${d.label} (${d.reason ?? "you may not send it"})`}
+                {d.allowed ? d.label : `${d.label} (not available)`}
               </option>
             )}
           </For>
         </select>
+        <For each={derived().filter((d) => !d.allowed)}>
+          {(d) => (
+            <p class="mt-1 text-xs text-base-content/70" data-testid="cycle-unavailable">
+              {d.label}: {d.reason ?? "You may not send it."}
+            </p>
+          )}
+        </For>
       </FieldRow>
       <For each={controls()}>
         {(c) => (
