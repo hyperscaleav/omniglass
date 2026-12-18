@@ -10,7 +10,7 @@ description: Read what the switch's LLDP and forwarding tables say is plugged in
 # The switch's neighbor table is read every five minutes and discovery runs
 # every minute, so the scene waits off camera for the proposals to appear.
 ready:
-  goto: /components/hq-divisible-conference-1-network-switch-1
+  goto: /components/hq-divisible-conference-1-camera-1
   wait: { selector: '[data-testid=relationship-proposals]', timeout: 180000 }
 steps:
   - goto: /approvals

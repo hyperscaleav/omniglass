@@ -13,7 +13,7 @@ steps:
     caption: The headquarters conference room's power device. It feeds the video bar, the displays and the rest of the rack.
   - click: { role: button, name: Add upstream }
     caption: Relationships lists what it relies on and what relies on it. Add an upstream.
-  - type: { target: 'input[aria-label="Filter components"]', text: conference-1 }
+  - type: { target: 'input[aria-label="Filter components"]', text: hq-divisible-conference-1 }
     caption: The picker holds the whole fleet; filter it to the conference system.
   - select: { target: 'select[aria-label="Upstream component"]', value: 'Network Switch' }
     caption: The room's network switch.
