@@ -627,7 +627,6 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
             <EndPanel
               end={end()}
               subject={{ kind: props.kind, id: props.id }}
-              address={addressOf(end().rows[0]!)}
               range={props.range ?? DEFAULT_RANGE}
               now={now()}
               closing={closing()}

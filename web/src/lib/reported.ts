@@ -7,6 +7,8 @@ import { query } from "@solidjs/router";
 import { api } from "../api/client";
 import type { ReportedEventBody, ReportedLogBody, ReportedValueBody } from "../api/api.gen";
 import { rangeQuery, type TimeRange } from "./time_range";
+import { entityLabel } from "./entities";
+import type { TelemetryItem } from "./telemetry";
 
 export const REPORTED_PREFIX = "reported";
 
@@ -56,3 +58,39 @@ export const hiddenWords = (n: number, shown: number, capped = false): string =>
 // moreWords is the line for rows the reader may view that the page did not
 // draw, which a narrower range shows.
 export const moreWords = (what: string): string => `Only the newest ${what} are shown. Narrow the time range to see more.`;
+
+// reportedItems turns what a service reported into the items the Telemetry
+// list draws (#3739), so the same table shows a value read per row as one line
+// per key with its rows folded. Two rows for one key on one place are two
+// endpoints of the service, so each is its own line named by its endpoint.
+// owners says which thing each item landed on; ended holds the items whose
+// relationship has ended (history, not current).
+export type ReportedItems = { items: TelemetryItem[]; owners: Map<string, string>; ended: Set<string> };
+
+export function reportedItems(rows: readonly ReportedValueBody[]): ReportedItems {
+  const place = (r: ReportedValueBody) => `${r.owner_id}/${r.kind}/${r.key}/${r.instance ?? ""}`;
+  const count = new Map<string, number>();
+  for (const r of rows) count.set(place(r), (count.get(place(r)) ?? 0) + 1);
+  const owners = new Map<string, string>();
+  const ended = new Set<string>();
+  const items = rows.map((r): TelemetryItem => {
+    const twin = !!r.endpoint && (count.get(place(r)) ?? 0) > 1;
+    const label = entityLabel({ name: r.key, label: r.label });
+    const id = `${place(r)}/${r.endpoint ?? ""}`;
+    owners.set(id, r.owner_id);
+    if (r.relationship_ended) ended.add(id);
+    return {
+      id,
+      key: twin ? `${r.key} via ${r.endpoint}` : r.key,
+      label: twin ? `${label} via ${r.endpoint}` : label,
+      lane: r.kind,
+      instance: r.instance ?? "",
+      value: r.value,
+      unit: r.unit,
+      presence: "live",
+      observed: { at: r.observed_at, exact: true },
+      isDefault: false,
+    };
+  });
+  return { items, owners, ended };
+}

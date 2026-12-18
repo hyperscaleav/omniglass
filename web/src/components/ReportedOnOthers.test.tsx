@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render } from "../testing/render";
+import { render, within } from "../testing/render";
 import { serve } from "../testing/server";
 import { uuidFor } from "../lib/testids";
 import ReportedValues from "./ReportedValues";
@@ -26,16 +26,18 @@ const lists = {
 };
 
 describe("ReportedValues", () => {
-  it("lists each value with a link to where it landed, and counts what the reader cannot see", async () => {
+  it("lists each value under the thing it landed on, linked, and counts what the reader cannot see", async () => {
     const server = serve({ ...lists, "/components/{name}/reported/values": { component: "ucc", values: [value, sysValue], total: 2, hidden: 12 } });
     const q = render(() => <ReportedValues component="ucc" />);
     await server.settle();
-    const rows = q.getAllByTestId("reported-value-row");
+    const rows = q.getAllByTestId(/^key-row-/);
     expect(rows).toHaveLength(2);
     expect(rows[1].textContent).toContain("Participants");
-    expect(rows[1].textContent).toContain("7 people");
-    expect(rows[1].querySelector("a")!.getAttribute("href")).toMatch(new RegExp(`/components/${CODEC}$`));
-    expect(rows[0].querySelector("a")!.getAttribute("href")).toMatch(new RegExp(`/systems/${BOARDROOM}$`));
+    expect(rows[1].textContent).toMatch(/7\s*people/);
+    const comp = q.getByTestId("reported-group-components");
+    const sys = q.getByTestId("reported-group-systems");
+    expect(comp.querySelector("a")!.getAttribute("href")).toMatch(new RegExp(`/components/${CODEC}$`));
+    expect(sys.querySelector("a")!.getAttribute("href")).toMatch(new RegExp(`/systems/${BOARDROOM}$`));
     expect(q.getByTestId("reported-hidden").textContent).toBe("and 12 more you cannot see");
   });
 
@@ -43,13 +45,13 @@ describe("ReportedValues", () => {
     const server = serve({ ...lists, "/components/{name}/reported/values": { component: "ucc", values: [value, sysValue], total: 2, hidden: 0 } });
     const q = render(() => <ReportedValues component="ucc" />);
     await server.settle();
-    const rows = q.getAllByTestId("reported-value-row");
-    expect(rows[1].textContent).toContain("Codec One");
-    expect(rows[1].textContent).toContain("Boardroom A");
-    expect(rows[1].textContent).not.toContain("codec-1");
-    expect(rows[0].textContent).toContain("Boardroom A");
-    expect(rows[0].textContent).toContain("Headquarters");
-    expect(rows[0].textContent).not.toContain("boardroom-a");
+    const comp = q.getByTestId("reported-group-components");
+    const sys = q.getByTestId("reported-group-systems");
+    expect(comp.textContent).toContain("Codec One");
+    expect(sys.textContent).toContain("Boardroom A");
+    expect(comp.textContent).not.toContain("codec-1");
+    expect(sys.textContent).toContain("Headquarters");
+    expect(sys.textContent).not.toContain("boardroom-a");
   });
 
   it("groups systems and components as the Relationships panel does, each under its heading", async () => {
@@ -66,14 +68,29 @@ describe("ReportedValues", () => {
     expect(sys.compareDocumentPosition(comp) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("shows when the service last reported a value, not when it last changed (#3739)", async () => {
-    const stale = { ...sysValue, ts: "2020-01-01T00:00:00Z", observed_at: T };
-    const server = serve({ ...lists, "/components/{name}/reported/values": { component: "ucc", values: [stale], total: 1, hidden: 0 } });
+  it("says when the service last observed a value as the owner's Telemetry does: Last observed, an age, from observed_at (#3739)", async () => {
+    const at = new Date(Date.now() - 7_000).toISOString();
+    const quiet = { ...sysValue, ts: "2020-01-01T00:00:00Z", observed_at: at };
+    const server = serve({ ...lists, "/components/{name}/reported/values": { component: "ucc", values: [quiet], total: 1, hidden: 0 } });
     const q = render(() => <ReportedValues component="ucc" />);
     await server.settle();
-    const cell = q.getAllByTestId("reported-value-row")[0].querySelectorAll("td")[3].textContent!;
-    expect(cell).toContain("Dec 17");
-    expect(cell).not.toContain("Jan 1,");
+    expect(q.getByRole("columnheader", { name: "Last observed" })).toBeTruthy();
+    expect(q.queryByRole("columnheader", { name: "Last reported" })).toBeNull();
+    const row = q.getAllByTestId(/^key-row-/)[0];
+    expect(row.textContent).toMatch(/\d+s ago/);
+    expect(row.textContent).not.toContain("2020");
+  });
+
+  it("keeps the rows of one thing together under that thing, one line per key with its rows folded", async () => {
+    const per = (instance: string) => ({ ...sysValue, key: "peripheral-kind", label: "Peripheral Kind", instance, value: "camera" });
+    const server = serve({ ...lists, "/components/{name}/reported/values": { component: "ucc", values: [per("a"), per("b"), per("c"), value, sysValue], total: 5, hidden: 0 } });
+    const q = render(() => <ReportedValues component="ucc" />);
+    await server.settle();
+    const sys = q.getByTestId("reported-group-systems");
+    expect(sys.querySelectorAll("[data-testid^=key-row-]")).toHaveLength(2);
+    expect(within(sys).getByTestId("instance-tag").textContent).toBe("3 instances");
+    expect(sys.textContent).not.toContain("(a)");
+    expect(sys.querySelectorAll("a")).toHaveLength(1);
   });
 
   it("says which endpoint two rows of one key came through, and marks a value whose relationship ended", async () => {
@@ -83,7 +100,7 @@ describe("ReportedValues", () => {
     const server = serve({ ...lists, "/components/{name}/reported/values": { component: "ucc", values: [twinA, twinB, old], total: 3, hidden: 0 } });
     const q = render(() => <ReportedValues component="ucc" />);
     await server.settle();
-    const rows = q.getAllByTestId("reported-value-row");
+    const rows = q.getAllByTestId(/^key-row-/);
     expect(rows[0].textContent).toContain("via https");
     expect(rows[1].textContent).toContain("via webhook");
     expect(rows[2].textContent).not.toContain("via");
@@ -95,7 +112,7 @@ describe("ReportedValues", () => {
     const server = serve({ ...lists, "/components/{name}/reported/values": { component: "ucc", values: null, total: 0, hidden: 3 } });
     const q = render(() => <ReportedValues component="ucc" />);
     await server.settle();
-    expect(q.queryByTestId("reported-value-row")).toBeNull();
+    expect(q.queryByTestId(/^key-row-/)).toBeNull();
     expect(q.getByTestId("reported-hidden").textContent).toBe("3 you cannot see");
   });
 

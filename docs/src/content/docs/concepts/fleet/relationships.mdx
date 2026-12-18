@@ -266,8 +266,10 @@ The panel has, in this order:
 
 1. The thing's name with its location or system, a link to its own page, and one line such as
    **Observed and managed by UCC Platform**.
-2. **Values**: each metric and property, with when it was last reported. A key reported through two
-   endpoints shows as two lines that say which endpoint.
+2. **Values**: each metric and property in the same table the component's Telemetry tab draws, with
+   **Last observed**. A value read per row, such as the peripherals of a codec, is one line for the key
+   with its rows folded (open it to see each). A key reported through two endpoints shows as two lines
+   that say which endpoint.
 3. **Events and logs**, over the time range the page shows.
 4. **IDs and relationships**: each ID the service uses for the thing, with its own **End**, and **Manage**
    when the thing can be managed. Ending a relationship and making a management one happen here, not on
@@ -387,7 +389,8 @@ about. The service's own page shows it too, so you can read it from either end.
   reported, and its events and log lines, each named and linked to the component or system it
   landed on, by its label with its address beside it, as the Relationships panel names an end (the
   API sends `owner` and `owner_label`). The Telemetry tab holds the values, systems and components
-  apart as the Relationships panel keeps them, each with when the service last reported it
+  apart as the Relationships panel keeps them, the rows of one thing together under it, in the table
+  the Telemetry tab uses (a value read per row is one folded line), each with **Last observed**
   (`observed_at`, the same field the owner's own read carries; a property is stored only when it
   changes, so `ts` is when it last changed). The Timeline holds the events and lines, over the
   range the page shows, the newest 200 of each (`more` says there are others; narrow the range).

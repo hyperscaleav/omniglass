@@ -730,6 +730,42 @@ describe("RelationshipsPanel", () => {
       expect(within(panel).getByTestId("related-line").textContent).toBe("Observed and managed by UCC Platform");
     });
 
+    it("titles the panel the same from both ends, the thing with its address", async () => {
+      const inSystem = components.map((c) => (c.id === CODEC ? { ...c, system_id: uuidFor("boardroom-a") } : c));
+      const fromThing = await mount({ id: CODEC, rels: { relationships: [observed] }, components: inSystem });
+      await openPanel(fromThing, observed);
+      const a = flat(screen.getByRole("dialog"));
+      expect(a).toContain("codec-1");
+      expect(a).toContain("Boardroom A");
+      fromThing.unmount();
+      cleanup();
+      window.history.replaceState(null, "", "/");
+      const fromService = await mount({ rels: { relationships: [observed] }, components: inSystem });
+      await openPanel(fromService, observed);
+      const b = flat(screen.getByRole("dialog"));
+      expect(b).toContain("Boardroom A");
+      expect(b.indexOf("Codec 1")).toBe(a.indexOf("Codec 1"));
+    });
+
+    it("draws values a service reports per row as one line per key with its rows folded, and says Last observed", async () => {
+      const peripherals = ["dev-1", "dev-2", "dev-3", "dev-4", "dev-5"].map((instance) => ({
+        kind: "property", key: "peripheral-kind", label: "Peripheral Kind", instance, value: "camera", ts: ago(30), observed_at: ago(7), owner_kind: "component", owner: "codec-1", owner_id: CODEC,
+      }));
+      const routes = { ...reportedBody, "/components/{name}/reported/values": { component: "x", values: [...peripherals, ...reportedBody["/components/{name}/reported/values"].values], total: 6, hidden: 0 } };
+      const q = await mount({ id: CODEC, rels: { relationships: [observed] }, routes });
+      const panel = await openPanel(q, observed);
+      await q.server.settle();
+      const keyRows = within(panel).getAllByTestId(/^key-row-/);
+      expect(keyRows).toHaveLength(2);
+      const folded = within(panel).getByTestId("key-row-peripheral-kind");
+      expect(flat(folded)).toContain("Peripheral Kind");
+      expect(within(folded).getByTestId("instance-tag").textContent).toBe("5 instances");
+      expect(panel.textContent).not.toContain("(dev-1)");
+      expect(within(panel).getByRole("columnheader", { name: "Last observed" })).toBeTruthy();
+      expect(within(panel).queryByRole("columnheader", { name: "Last reported" })).toBeNull();
+      expect(flat(folded)).toContain("7s ago");
+    });
+
     it("says nothing reported yet in one plain line, and takes no space for a part with nothing", async () => {
       const q = await mount({ id: CODEC, rels: { relationships: [observed] } });
       const panel = await openPanel(q, observed);

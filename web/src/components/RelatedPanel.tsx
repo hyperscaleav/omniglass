@@ -6,6 +6,7 @@ import Eyebrow from "./Eyebrow";
 import Freshness, { type FreshnessState } from "./Freshness";
 import SystemName from "./SystemName";
 import ReportedValues from "./ReportedValues";
+import { useOwnerAddress } from "../lib/owner_address";
 import ReportedEvents from "./ReportedEvents";
 import { ArrowUpRight, Plus, RefreshCw, X } from "./icons";
 import { withBase } from "../lib/base";
@@ -64,8 +65,6 @@ export type RelatedActions = {
 export function EndPanel(props: {
   end: PanelEnd;
   subject: { kind: SubjectKind; id: string };
-  // The thing's place: its system or location, beside its name.
-  address?: string;
   range: TimeRange;
   actions: RelatedActions;
   now: number;
@@ -75,6 +74,9 @@ export function EndPanel(props: {
 }): JSX.Element {
   const who = () => relatedParties(props.end, props.subject);
   const owner = () => ({ kind: who().thing.kind, id: who().thing.id });
+  // The thing's place, its system or location, beside its name: read for the
+  // thing itself, so the title is the same opened from either end.
+  const address = useOwnerAddress(() => true);
   // The same reads the sections below make: one answer each, so the panel can
   // say "nothing yet" only when all three came back empty.
   const values = useRead(reportedValuesQuery, () => [who().service.id, owner()] as const, { retry: false });
@@ -99,7 +101,7 @@ export function EndPanel(props: {
       open={!props.closing}
       wide
       onClose={props.onClose}
-      title={<SystemName label={who().thing.label} address={props.address} />}
+      title={<SystemName label={who().thing.label} address={address(who().thing.kind, who().thing.id)} />}
       headerExtra={
         <a
           class="link link-hover inline-flex items-center gap-1 text-sm"
