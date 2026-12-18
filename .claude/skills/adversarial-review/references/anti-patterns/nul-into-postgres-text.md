@@ -23,12 +23,6 @@
   failed. Fix: such output is a render failure recorded on the row (`renderNotification`), and the
   whole notification write runs under a savepoint that a database error rolls back to, so it can
   never fail the transition.
-- **Third instance (#1321 review, fixed in the same slice):** a notification template's string
-  literal (`{{"\x00"}}`, `{{"\xff"}}`) rendered a NUL or invalid UTF-8 into a notification row
-  inserted inside the alarm transition, so a raise or clear (and the ingest batch carrying it)
-  failed. Fix: such output is a render failure recorded on the row (`renderNotification`), and the
-  whole notification write runs under a savepoint that a database error rolls back to, so it can
-  never fail the transition.
 - **Fourth instance (#1388 review, fixed in the same slice):** the fan-out recorded each unmatched
   sample's raw wire name in the unmatched record's `keys_carried` text array before any catalog lookup, so a
   outpost-lane sample named with a NUL failed the unmatched record upsert and, with it, the batch's one
