@@ -580,7 +580,8 @@ describe("RelationshipsPanel", () => {
       const q = await mount({ rels: bound, unmatched: inbox(annex) });
       await showUnmatched(q);
       const unmatched = q.getByTestId("unmatched-ucc-room-id-zr-annex-1");
-      expect(flat(unmatched)).toContain("heard 12 times");
+      expect(flat(unmatched)).toContain("12 times");
+      expect(flat(unmatched)).not.toContain("heard 12");
       expect(flat(unmatched)).toContain("last 40s ago");
       expect(within(unmatched).getByText("participant-count")).toBeTruthy();
       cleanup();

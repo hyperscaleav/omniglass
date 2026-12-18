@@ -591,7 +591,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                                   <td class="text-xs"><Show when={u().match}>{(m) => <MatchReason match={m()} />}</Show></td>
                                 </Show>
                                 <td class="text-xs text-base-content/70">
-                                  <span class="tabular-nums">heard {u().count} {u().count === 1 ? "time" : "times"}</span>
+                                  <span class="tabular-nums">{u().count} {u().count === 1 ? "time" : "times"}</span>
                                   <span class={explained() ? "block text-faint" : "text-faint"}><Show when={!explained()}>{" "}· </Show>last {rel(u().last_heard_at, now())}</span>
                                   <Show when={explained() && (u().keys_carried ?? []).length > 0}>
                                     <Tooltip as="span" tabIndex={0} content={(u().keys_carried ?? []).join(", ")} class="text-faint underline decoration-dotted">
