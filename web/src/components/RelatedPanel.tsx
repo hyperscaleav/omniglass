@@ -9,6 +9,7 @@ import ReportedValues from "./ReportedValues";
 import { useOwnerAddress } from "../lib/owner_address";
 import ReportedEvents from "./ReportedEvents";
 import { ArrowUpRight, Plus, RefreshCw, X } from "./icons";
+import { useFormActions } from "../lib/formactions";
 import { withBase } from "../lib/base";
 import { entityLabel } from "../lib/entities";
 import { rel } from "../lib/format";
@@ -115,6 +116,7 @@ export function EndPanel(props: {
       }
     >
       <div data-testid="related-panel" class="flex flex-col gap-4 text-sm">
+        <Rail end={props.end} actions={props.actions} />
         <p data-testid="related-line" class="text-base-content/80">
           {relatedVerbs(props.end)}{" "}
           <a data-testid="related-service" class="font-medium underline decoration-base-content/40 underline-offset-2 hover:decoration-current" href={withBase(endHref("component", who().service.id))}>{who().service.label}</a>
@@ -157,16 +159,6 @@ export function EndPanel(props: {
                       now={props.now}
                     />
                   </span>
-                  <span class="flex shrink-0 items-center gap-1">
-                    <Show when={props.actions.canManage(row)}>
-                      <Button size="xs" icon={Plus} label={`Manage ${otherLabel(row)}${props.actions.detail(row) ? ` (${props.actions.detail(row)})` : ""}`} disabled={props.actions.busy} onClick={() => props.actions.onManage(row)}>
-                        Manage
-                      </Button>
-                    </Show>
-                    <Show when={props.actions.mayWrite(row)}>
-                      <Button square size="xs" icon={X} label={`End: ${sentence(row, props.actions.detail(row))}`} title="End relationship" disabled={props.actions.busy} onClick={() => props.actions.onEnd(row)} />
-                    </Show>
-                  </span>
                 </li>
               )}
             </For>
@@ -178,6 +170,37 @@ export function EndPanel(props: {
       </div>
     </Drawer>
   );
+}
+
+// The panel's rail, at its foot where the house keeps its actions: End for each
+// relationship the reader may end (the destructive side, at the left) and Manage
+// where the service can also manage the thing. A reader who may do neither gets
+// no rail. It draws nothing here: it tells the Drawer what its buttons do.
+function Rail(props: { end: PanelEnd; actions: RelatedActions }): JSX.Element {
+  const a = () => props.actions;
+  const many = () => props.end.rows.filter(a().mayWrite).length > 1;
+  useFormActions().bind({
+    busy: () => a().busy,
+    destructives: () =>
+      props.end.rows.filter(a().mayWrite).map((row) => {
+        const detail = a().detail(row);
+        const twin = props.end.rows.filter((r) => r.verb === row.verb).length > 1;
+        return {
+          label: many() ? `End ${row.verb}${twin && row.instance ? ` (${row.instance})` : ""}` : "End",
+          ariaLabel: `End: ${sentence(row, detail)}`,
+          icon: X,
+          onClick: () => a().onEnd(row),
+        };
+      }),
+    secondaries: () =>
+      props.end.rows.filter(a().canManage).map((row) => ({
+        label: "Manage",
+        ariaLabel: `Manage ${otherLabel(row)}${a().detail(row) ? ` (${a().detail(row)})` : ""}`,
+        icon: Plus,
+        onClick: () => a().onManage(row),
+      })),
+  });
+  return null;
 }
 
 // The panel of a record the service heard of that is not joined to anything: its
