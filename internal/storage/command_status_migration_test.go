@@ -218,6 +218,24 @@ func TestACommandsValuesOutliveIt(t *testing.T) {
 	}
 }
 
+// The routed command migration re-adds the value history's key and CHECK
+// without reading the history under their locks: the older, stricter ones it
+// drops already proved every row, so the new ones are added NOT VALID and hold
+// each row written from then on (#3633).
+func TestTheRoutedCommandMigrationReadsNoHistoryUnderItsLock(t *testing.T) {
+	t.Parallel()
+	conn := connectMigrated(t)
+	for _, name := range []string{"property_command_id_fkey", "property_lineage_check", "metric_declared_command_id_fkey"} {
+		var validated bool
+		if err := conn.QueryRow(context.Background(), `select convalidated from pg_constraint where conname = $1`, name).Scan(&validated); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if validated {
+			t.Errorf("%s was validated, so adding it read every row of the history under its lock", name)
+		}
+	}
+}
+
 // The management and routed command migrations run a second time over rows
 // written since change nothing (#3633).
 func TestTheRoutedCommandMigrationsRunTwiceChangeNothing(t *testing.T) {
