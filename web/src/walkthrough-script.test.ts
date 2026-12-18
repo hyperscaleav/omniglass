@@ -115,6 +115,13 @@ describe("walkthrough script validation", () => {
     expect(bad({ title: "T", steps: [{ press: "a", caption: "a", poster: "yes" }, done] })).toBe("w.yaml: step 1 (press): poster is true or absent");
   });
 
+  it("moves a step's caption to the bottom left only when it says left", () => {
+    const done = { wait: { text: "x" }, caption: "c" };
+    expect(ok([{ press: "a", caption: "a", caption_at: "left" }, done]).steps[0]).toMatchObject({ captionLeft: true });
+    expect(ok([{ press: "a", caption: "a" }, done]).steps[0]).toMatchObject({ captionLeft: false });
+    expect(bad({ title: "T", steps: [{ press: "a", caption: "a", caption_at: "top" }, done] })).toBe("w.yaml: step 1 (press): caption_at is left or absent");
+  });
+
   it("holds modifier keys through a click, and only a click", () => {
     const done = { wait: { text: "x" }, caption: "c" };
     expect(ok([{ click: "#row", modifiers: ["Alt", "Shift"], caption: "a" }, done]).steps[0].modifiers).toEqual(["Alt", "Shift"]);

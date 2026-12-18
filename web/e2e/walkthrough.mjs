@@ -347,7 +347,7 @@ async function play(page, base, step, total, cursor, phase, redraw = async () =>
     const wasDim = await overlay(page, 'dim', null);
     if (wasDim) await page.waitForTimeout(DIM_MS);
   }
-  await overlay(page, 'caption', { text: step.caption, n: step.n, total });
+  await overlay(page, 'caption', { text: step.caption, n: step.n, total, left: step.captionLeft });
   await page.waitForTimeout(PACE.read);
   switch (step.kind) {
     case 'cli': {
@@ -370,7 +370,7 @@ async function play(page, base, step, total, cursor, phase, redraw = async () =>
     case 'goto':
       at('load', ACT_TIMEOUT);
       await page.goto(`${base}/web${step.path}`, { waitUntil: 'load', timeout: ACT_TIMEOUT });
-      await overlay(page, 'caption', { text: step.caption, n: step.n, total });
+      await overlay(page, 'caption', { text: step.caption, n: step.n, total, left: step.captionLeft });
       await redraw();
       await overlay(page, 'cursor', { ...cursor, ms: 0 });
       await page.waitForTimeout(PACE.load);
@@ -520,6 +520,7 @@ const OVERLAY = () => {
         background:rgba(4,7,14,.9);border:1px solid rgba(33,202,185,.45);box-shadow:0 8px 28px rgba(0,0,0,.5);
         color:#f2f6fb;font:500 20px/1.4 "IBM Plex Sans",ui-sans-serif,system-ui,sans-serif;
         opacity:0;transition:opacity .25s}
+      .cap.left{left:28px;transform:none}
       .n{flex:none;color:#21cab9;font:600 14px/1 "JetBrains Mono",ui-monospace,monospace;letter-spacing:.04em}
       .scrim{position:fixed;inset:0;border:0;outline:0;background-color:rgba(0,0,0,0);transition-property:background-color;transition-timing-function:ease-out}
       .term{position:fixed;left:50%;top:56px;transform:translateX(-50%);width:min(1100px,calc(100vw - 80px));
@@ -619,6 +620,7 @@ const OVERLAY = () => {
         }
         cap.querySelector('.n').textContent = `${c.n}/${c.total}`;
         cap.querySelector('.t').textContent = c.text;
+        cap.classList.toggle('left', !!c.left);
         cap.style.opacity = '1';
       },
     };

@@ -25,8 +25,10 @@ steps:
     caption: It is recorded, connected through the switch.
   - click: { role: button, name: 'Connected through Network Switch: details' }
     caption: Open its row in the side panel.
+    caption_at: left
   - click: { role: button, name: 'End: Connected through Network Switch' }
     caption: End it there. A confirm says what changes first.
+    caption_at: left
   - click: '[role=alertdialog] button:has-text("End")'
     caption: Confirm.
   - wait: { selector: '[data-testid=relationships]:not(:has([data-testid=relationship-badge]:has-text("connected through")))' }
