@@ -11,8 +11,9 @@ import (
 
 // An alarm names the services that observed the values holding its rule's
 // firing, by name and id, over the list and the get (#3633). A reader who may
-// not read a service sees its name and not its id, as a value's observed_by
-// goes; an id whose component is gone is left out and breaks no read.
+// not read a service is not told it is there: the service is left out, as an
+// alarm's root outside the reader's read is. An id whose component is gone is
+// left out too and breaks no read.
 func TestAnAlarmNamesItsObservingServicesWithinScopeOverHTTP(t *testing.T) {
 	t.Parallel()
 	f := newDependencyE2E(t)
@@ -61,7 +62,7 @@ func TestAnAlarmNamesItsObservingServicesWithinScopeOverHTTP(t *testing.T) {
 		}
 		return "missing"
 	}
-	check := func(who, tok string, wantPDU string) {
+	check := func(who, tok string, want []string) {
 		t.Helper()
 		var l listWire
 		if err := json.Unmarshal(f.c.do(tok, http.MethodGet, "/components/codec-1/alarms", nil, http.StatusOK), &l); err != nil || len(l.Alarms) != 1 {
@@ -72,19 +73,18 @@ func TestAnAlarmNamesItsObservingServicesWithinScopeOverHTTP(t *testing.T) {
 			t.Fatalf("%s: fleet %v, %v", who, fleet, err)
 		}
 		for where, w := range map[string]wire{"list": l.Alarms[0], "fleet": fleet.Alarms[0]} {
-			if got := names(w); !slices.Equal(got, []string{"panel-1", "pdu-1"}) {
-				t.Errorf("%s %s: observed_by names %v, want panel-1 and pdu-1 only (the deleted service drops out)", who, where, got)
+			if got := names(w); !slices.Equal(got, want) {
+				t.Errorf("%s %s: observed_by names %v, want %v (the deleted service drops out)", who, where, got, want)
 			}
-			if idOf(w, "pdu-1") != wantPDU {
-				t.Errorf("%s %s: pdu-1 id %q, want %q", who, where, idOf(w, "pdu-1"), wantPDU)
-			}
-			if idOf(w, "panel-1") != f.ids["panel-1"] {
-				t.Errorf("%s %s: panel-1 id %q, want %q", who, where, idOf(w, "panel-1"), f.ids["panel-1"])
+			for _, name := range want {
+				if idOf(w, name) != f.ids[name] {
+					t.Errorf("%s %s: %s id %q, want %q", who, where, name, idOf(w, name), f.ids[name])
+				}
 			}
 		}
 	}
-	check("owner", f.owner, f.ids["pdu-1"])
-	check("a reader of panel-1 and codec-1", readsPanel, "")
+	check("owner", f.owner, []string{"panel-1", "pdu-1"})
+	check("a reader of panel-1 and codec-1", readsPanel, []string{"panel-1"})
 	// The body a write returns for one alarm names them the same way.
 	var one wire
 	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/components/codec-1/alarms/"+raised.ID+":acknowledge", map[string]any{}, http.StatusOK), &one); err != nil {

@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
@@ -90,6 +92,18 @@ func TestNoReadNamesARowItsReaderCannotOpen(t *testing.T) {
 	for _, comp := range []string{"vis-comp", "zq-member"} {
 		if _, err := gw.RaiseAlarm(ctx, "", comp, storage.AlarmSpec{Severity: "high", Message: "guard", DedupKey: "guard"}); err != nil {
 			t.Fatalf("raise alarm on %s: %v", comp, err)
+		}
+	}
+	// vis-comp's alarm names a hidden service as an observer of the values
+	// that hold it (#3633), so the alarm reads have an observer to leak.
+	if conn, err := pgx.Connect(ctx, dsn); err != nil {
+		t.Fatal(err)
+	} else {
+		_, err := conn.Exec(ctx, `update alarm set observed_by = array[(select id from component where name = 'zq-parent')]
+			where component_id = (select id from component where name = 'vis-comp')`)
+		conn.Close(ctx)
+		if err != nil {
+			t.Fatalf("name an observer on vis-comp's alarm: %v", err)
 		}
 	}
 	// An event and a log line on each member, so the system's event and log

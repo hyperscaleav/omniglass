@@ -590,7 +590,7 @@ components:
         message:
           type: string
         observed_by:
-          description: "The services whose values hold the alarm's rule firing (#3633), by current name: the observing components that reported a value the rule read. The last set the firing held, kept once the alarm clears. A service the caller may not read is named and its id left out, as a value's observed_by is. Absent for a hand-raised alarm and when the values were the component's own"
+          description: "The services whose values hold the alarm's rule firing (#3633), by current name: the observing components that reported a value the rule read. The last set the firing held, kept once the alarm clears. A service the caller may not read (component:read) is left out, as a root_alarm outside that read is. Absent for a hand-raised alarm and when the values were the component's own"
           items:
             $ref: "#/components/schemas/AlarmObserverBody"
           type:
@@ -689,13 +689,14 @@ components:
       additionalProperties: false
       properties:
         id:
-          description: The service's uuid, the stable form of name; left out when the caller may not read the service (component:read)
+          description: The service's uuid, the stable form of name
           type: string
         name:
           description: The service, by its current name
           type: string
       required:
         - name
+        - id
       type: object
     AlarmRootBody:
       additionalProperties: false

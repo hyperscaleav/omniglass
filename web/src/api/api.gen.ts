@@ -689,8 +689,8 @@ export const AlarmBodyRaisedByRuleKind = {
 } as const;
 
 export type AlarmObserverBody = {
-  /** The service's uuid, the stable form of name; left out when the caller may not read the service (component:read) */
-  id?: string;
+  /** The service's uuid, the stable form of name */
+  id: string;
   /** The service, by its current name */
   name: string;
 };
@@ -759,7 +759,7 @@ export type AlarmBody = {
   location_path?: string;
   message: string;
   /**
-     * The services whose values hold the alarm's rule firing (#3633), by current name: the observing components that reported a value the rule read. The last set the firing held, kept once the alarm clears. A service the caller may not read is named and its id left out, as a value's observed_by is. Absent for a hand-raised alarm and when the values were the component's own
+     * The services whose values hold the alarm's rule firing (#3633), by current name: the observing components that reported a value the rule read. The last set the firing held, kept once the alarm clears. A service the caller may not read (component:read) is left out, as a root_alarm outside that read is. Absent for a hand-raised alarm and when the values were the component's own
      * @nullable
      */
   observed_by?: AlarmObserverBody[] | null;
