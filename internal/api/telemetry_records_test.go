@@ -213,8 +213,9 @@ func TestAServicesRecordsLandOnTheSystemsItObserves(t *testing.T) {
 	for _, x := range m.Metrics {
 		if x.MetricTypeName == "booking-count" {
 			found = true
-			if string(x.Value) != "1" || x.Origin.Kind != "pushed" || !strings.Contains(x.Origin.Summary, "bookings") {
-				t.Errorf("sys-a booking-count = %s, origin %+v; want 1, pushed by bookings", x.Value, x.Origin)
+			if string(x.Value) != "1" || x.Origin.Kind != "pushed" || x.Origin.Summary != "Pushed to the API by Display." {
+				// The service is named by its label (Display), as a console links it (#3739).
+				t.Errorf("sys-a booking-count = %s, origin %+v; want 1, pushed by its label, Display", x.Value, x.Origin)
 			}
 		}
 	}

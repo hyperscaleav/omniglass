@@ -312,76 +312,129 @@ never named: it is counted in `hidden` instead. A component's list counts each e
 `hidden_downstreams` for the ones it is the upstream of, such as the components it observes, and
 `hidden_upstreams` for the ones it is the downstream of, such as a service that observes it.
 
-## The Relationships panel
+## The Relationships card
 
-A component's or a system's page lists its live observation and management relationships in one
-**Relationships** panel. Each is a line that reads from that page's side, in the type's own words, and
-names the other end:
+A component's or a system's page lists its live relationships of every type in one **Relationships**
+card: what powers it, connects it, hosts it and sends it a signal, what observes and manages it, and what
+it does those things for. A page with none shows no card, except to a person who may update the
+component: they see the card with **Add upstream**, to add one.
 
-- On a codec: **Observed by UCC Platform** and **Managed by UCC Platform**.
-- On the platform: **Observes Codec** and **Manages Codec**.
-- On a system: **Observed by Meeting Platform**.
+The card has a table for each kind of thing, in tabs: **Systems (n)**, **Components (n)** and
+**Unmatched (n)**. A tab shows only when it has rows, so most pages have no **Unmatched** tab. A page
+with one kind shows its table with no tab bar, as a display powered by a PDU and connected through a
+switch does. The number on a tab is how many things it holds, and a thing joined in two ways counts once.
 
-The other end reads by its label (its name when it has none) and links to its page. On a service's page a
-system also reads with its location and a component with the system it is in, so five components called
-Conferencing Bar can be told apart. Two lines that would still read the same also show the name, or the
-ID when one component is linked twice. A component driven through a control processor's port reads **on
-port 3**. When a service both observes and manages one component, there are two lines, one for each fact,
-so each has its own **End**. A relationship whose other end you cannot read is counted ("and 2 more you
-cannot see"), never named. A page with none shows no panel.
+Each row is **one thing**:
 
-A line says nothing about time while all is well. Point at a name, or move to it with the keyboard, to
-see when the service last reported it and the ID the service uses for it. A line says more only when
-something is off:
+- **Name**: the thing's label (its name when it has none).
+- **Where**: the whole path to it, the same trail the page's header shows, from the top down:
+  **Headquarters / Tower / Floor 12 / Auditorium**. A component's path ends with the system it is in. When
+  the path is too long for the column, the front is cut and the end stays, so the room stays in sight. Hover
+  to read all of it. It sorts by the whole path. Only if two things have the same name and the same path
+  does the row add the component's name, so no two rows read alike.
+- **Outlet** or **Port**: the outlet or the port of the upstream the relationship is on, such as the PDU
+  outlet a display is plugged into, or the switch port a camera is on. It is one column, named for the rows
+  the table holds: **Outlet** on a PDU's page, **Port** on a switch's page, and **Outlet or port** on a
+  display's page that has both, where each cell says which (**outlet 3**, **port ge2**). The word is the
+  upstream's driver's, else the type's. A row on the downstream's own supply adds it: **3, supply 2**. The
+  column is there only when a row in the tab has one, and it sorts.
+- On the right, **one badge for each way the thing is joined**, in the type's own words from this page's
+  side. On a display: **powered by** and **connected through**. On the PDU: **powers**. On a codec:
+  **observed by** and **managed by**. On the platform: **observes** and **manages**. A row never starts
+  with a verb. A codec that is both observed and managed is one row with two badges, and so is a camera a
+  switch both connects and powers on one port.
 
-- **missing 5m** (in the warning tone): the service stopped listing it five minutes ago.
-- **not reported yet**: the service has never reported it.
+What the page relies on comes first in its table, then what relies on it. A PDU's own outlets are listed
+in outlet order.
+
+A relationship whose other end you cannot read is counted ("and 2 more you cannot see"), never named.
+Once there are more than a dozen rows, a search box appears. It looks in each name, label, every step of
+the location path, the ID and the outlet or port, and in the unmatched IDs, and the count on each tab is
+what the search keeps. A table starts with 25 rows, and **Show more** adds more.
+
+A row says nothing while all is well. Beside its name it shows a mark only when something is off:
+
+- **outlet 3 off** or **port ge2 down**: what the upstream last reported for the outlet or port the
+  relationship is on, when that explains the component being dark. Point at it to read which upstream
+  said so. A PDU's page marks the same row on its side.
+- The other end's health, on a row for something the page relies on, when it is not healthy.
+- **holding this**: that upstream's gate is closed on this component's endpoints right now, so they stay
+  held until it opens. When the holder is further up a chain, it is named under the tables as **Held
+  through**.
+- **missing 5m** (in the warning tone): the service, or the PDU or switch, stopped listing it five minutes
+  ago.
+- **not reported yet**: it has never been reported, such as an outlet its PDU has never listed.
 - A clock and an age, such as **2m** (in the warning tone): the service itself has gone quiet, so nobody
-  can tell. The service's own page says this once, at the top of the panel, and not on every line.
+  can tell. The service's own page says this once, above the tables, and not on every row.
 
-The same panel lists what a component relies on, and what relies on it, for power, connection, host and
-signal. A line reads in the type's own words and names the row: **Powered by Power Conditioner on outlet
-3**, **Connected through Core Switch on port ge2**, **Hosts Touch Panel**. A line for something the page
-relies on carries the other end's health when it is not healthy (a healthy end shows nothing), and **holding this** when that upstream's gate is closed on this
-component's endpoints right now, so they stay held until it opens. When the holder is further up a chain,
-it is named under the list as **Held through**. A mark says what the upstream last reported for the row
-when that explains a dark component: **port ge2 down**, **outlet 3 off**. A row the upstream has never
-listed reads **not reported yet**, and one it stopped listing reads **missing 5m** in amber.
+A row with several relationships shows the worst state among them.
+
+A person who may update a component sees **Add upstream** in the card's heading. It opens a form on the
+card: choose the type, filter the fleet, pick the component, and name the row the type asks for (an
+outlet for power, a port for a connection, optionally; what a signal carries). The server stays the
+authority and says why in the form when it refuses. Under the tables, **Proposed** lists what discovery
+found evidence for, with the table entries behind each, to approve or reject. It is the same list as the
+[approvals](/user-guide/daily-work/approvals/) page.
 
 A component with a power relationship can be power cycled from its **Timeline**: **Issue a command** offers
-**Power cycle through Power Conditioner, outlet 3**, or **PoE cycle through Core Switch, port ge2** for a port, worded from the
-relationship. It is the same [power cycle](/concepts/telemetry/commands/#power-cycled-through-what-feeds-it) the API
-issues, so it needs `command:issue` on the PDU or switch as well. A cycle that would be refused is listed anyway, greyed out,
-with the reason beside it (an outlet that also powers other components, an outlet its PDU never reported, a PDU you may not send
-commands to, or more than one power relationship). The reason names components by their labels. The picker is read from `GET /components/{name}/commands:derived`.
+**Power cycle through Power Conditioner, outlet 3**, or **PoE cycle through Core Switch, port ge2** for a
+port, worded from the relationship. It is the same
+[power cycle](/concepts/telemetry/commands/#power-cycled-through-what-feeds-it) the API issues, so it needs
+`command:issue` on the PDU or switch as well. A cycle that would be refused is listed anyway, greyed out,
+with the reason under the Command field (an outlet that also powers other components, an outlet its PDU
+never reported, a PDU you may not send commands to, or more than one power relationship). The reason names
+components by their labels. The picker is read from `GET /components/{name}/commands:derived`.
 
-A person who may update a component sees **Add upstream** on its page. It opens a form in place: choose the
-type, filter the fleet, pick the component, and name the row the type asks for (an outlet for power, a port
-for a connection, optionally; what a signal carries). The server stays the authority and says why in the
-form when it refuses. An upstream you may not read is counted (**and 2 more you cannot see**), never named.
-Under the lines, **Proposed** lists what discovery found evidence for, with the table entries behind each,
-to approve or reject. It is the same list as the [approvals](/user-guide/daily-work/approvals/) page.
+### The side panel
 
-A service's page lists what it observes and manages under two headings, **Systems** and **Components**, each
-with how many there are. A component it both observes and manages counts once. A heading with nothing under
-it does not show. What the page itself relies on, such as **Observed by UCC Platform**, comes first with no
-heading, since that is always a component. Under them comes **Unmatched**: everything it reports on that is
-not linked yet, with the ID the service uses, how many times it was heard, when it was last heard and which
-values it sent. The ID shows here because it is all Omniglass knows about the thing. A service can report on
-hundreds of things, so Systems and Components each start with 10 lines and Unmatched with 25, and each has
-its own **Show more** button. Once there are more than a dozen rows, one filter for all of them appears. It
-looks in each ID, name and label, and in the location or system beside the name.
+Click anywhere on a row, or move to it with the keyboard and press Enter or Space, to open a side panel.
+The open panel is in the address (`?related=`), so Back closes it. A link to a thing that is no longer
+related opens nothing and is dropped from the address.
+
+For a service and a thing it reports on, the panel shows everything the service reports on that thing. It
+is the same from both ends: open the codec's row on the platform's page, or the platform's row on the
+codec's page, and it shows what the platform reports on that codec. It has, in this order:
+
+1. The thing's name with its nearest location or system, its whole path under it, a link to its own page, and one line such as
+   **Observed and managed by UCC Platform**.
+2. **Values**: each metric and property in the same table the component's Telemetry tab draws, with
+   **Last observed**. A value read per row, such as the peripherals of a codec, is one line for the key
+   with its rows folded (open it to see each). A key reported through two endpoints shows as two lines
+   that say which endpoint.
+3. **Events and logs**, over the time range the page shows.
+4. **IDs and relationships**: each ID the service uses for the thing, and the relationships that join
+   them. An ID that observation and management share shows once. A thing known by two kinds of ID shows both.
+
+For a row joined only by power, connection, host or signal, nothing is reported through it, so the panel
+is the other end: its name and path, a link to its page, and under **Relationships** each relationship in
+words from this page's side, such as **Powered by Power Conditioner on outlet 3, supply 2** or **Connected
+through Core Switch on port ge2**, with the same marks as the row.
+
+At the foot of the panel are **End** (one for each relationship you may end, named for its type when
+there are several) and **Manage** (when the thing can be managed). Ending a relationship and making a
+management one happen here, not on the row. A reader who may do neither sees no foot.
+
+A part with nothing in it takes no space. When the service has reported nothing yet, the panel says so in
+one line. A reader who may not view what the service reports sees that said in plain words. A read that fails for any other reason shows an error with **Retry**, never "Nothing reported yet". An unmatched
+row opens the same panel with its ID, how many times it was heard, when it was first and last heard and
+the names of the values it sent, and **Relate** in place of the others.
+
+The **Unmatched** tab lists everything the service reports on that is not linked yet, with the ID the
+service uses, the kind of ID, how many times it was heard, when it was last heard and which values it
+sent. The ID shows here because it is all Omniglass knows about the thing. Kept for seven days after last
+heard. A service can report on hundreds of things, so each table starts with 25 rows and has its own
+**Show more** button.
 
 You can make and end relationships from a service's page, with the same two update permissions the API
 asks for (update on this page and on the other end):
 
-- **Relate** on an unmatched row opens a picker in place. Choose the system or component it is
-  and confirm. The row moves up to an **Observes** line.
-- **Manage** on an observed component's line makes a management relationship too, so
+- **Relate** on an unmatched row, in the row or in its panel, opens a picker. Choose the system or component it is
+  and confirm. The row moves up to its Systems or Components table, with an **observes** badge.
+- **Manage** in a row's panel makes a management relationship too, so
   commands for that component can go through the service. A system takes no command, so its line has no
   such button.
-- The X on any line ends that one fact after a confirm. Values already landed stay. An ended observation
-  puts it back under Unmatched.
+- **End** in a row's panel ends that one fact after a confirm. Values already landed stay. An ended observation
+  puts it back in the Unmatched tab.
 
 When the server says no, the panel says why in plain words: **Not allowed** (a permission you lack on one
 end), **Not found** (it is gone, or outside what you can see) or **Not a valid relationship** (the rules
@@ -454,8 +507,52 @@ what the rule acted on.
 
 The alarm reads (`GET /alarms`, `GET /components/{name}/alarms`, `GET /systems/{name}/alarms` and the
 alarm bodies the acknowledge and snooze routes return) show it as `observed_by`, a list of names with
-ids. A reader who may not read a service (`component:read`) sees its name and not its id, as a value's
+labels and ids. A reader who may not read a service (`component:read`) sees its name and not its id, as a value's
 `observed_by` goes.
+
+## Data that came through a service, seen from both sides
+
+When a service reports on a component or a system, the data sits on the page of the thing it is
+about. The service's own page shows it too, so you can read it from either end.
+
+- **Where it landed.** Every value, event and log line read says which service it came through, as
+  `observed_by`: a name, a label and an id. The console reads it the same way everywhere: "observed by
+  UCC Platform", the label (the name when it has none) as a link to that service, on a value's origin,
+  an alarm, and an event or a log line in the Timeline. A reader who may not view the service (`component:read`)
+  sees the name and label and no id, so there is no link.
+- **What a service reported on others.** The service's page lists the newest value of each thing it
+  reported, and its events and log lines, each named and linked to the component or system it
+  landed on, by its label with its address beside it, as the Relationships card names an end (the
+  API sends `owner` and `owner_label`). The Telemetry tab holds the values, systems and components
+  apart as the Relationships card keeps them, the rows of one thing together under it, in the table
+  the Telemetry tab uses (a value read per row is one folded line), each with **Last observed**
+  (`observed_at`, the same field the owner's own read carries; a property is stored only when it
+  changes, so `ts` is when it last changed). The Timeline holds the events and lines, over the
+  range the page shows, the newest 200 of each (`more` says there are others; narrow the range).
+- **Both ends must be viewable.** The service and the thing it reported on are each checked against
+  what the reader may view. A row on something the reader may not view is not named. It is
+  counted, and the console says "and 12 more you cannot see". A count of events or lines follows
+  the time range and nothing else, so a severity or a word you search for never moves it, and it stops
+  at 1000 (`hidden_capped`, shown as "1000+").
+- **Ended relationships still count.** The lists start from the service's relationships, ended ones
+  too, so data a service reported keeps showing after the relationship ends.
+- **Two endpoints, two rows.** A service that reports one key through two of its endpoints keeps two
+  series. The list shows both, each with the `endpoint` it came through and its own newest value.
+- **Ended is said.** A value whose relationships have all ended still shows, since it did arrive. Its row
+  carries `relationship_ended` and the console says so.
+- **Only a service is asked.** A component says `reports_on_others` once it is, or was, the service in an
+  observation relationship. A page asks for the three reads only then.
+- **A log line lands once.** If its record is placed on a component, the line is stored there and
+  not also on the service. A line about a system, or about a record nothing matches, stays on the
+  service.
+
+The reads are `GET /components/{name}/reported/values`, `.../reported/events` and
+`.../reported/logs`. They need `component:read` on the service. Each takes `owner_kind` (`component` or
+`system`) and `owner` (a name or an id), together, to read only what the service reported on that one
+thing; the side panel asks this way. The owner is checked as the reader's own view of it: one the reader
+may not view answers exactly as one that does not exist, and a narrowed read has no hidden count. Logs
+narrowed to a system are empty, since a system's lines stay on the service. The `omniglass component` commands
+in the CLI are generated from them.
 
 ## The tables
 
@@ -572,8 +669,11 @@ ids. A reader who may not read a service (`component:read`) sees its name and no
 - **Moving a record takes two steps.** You end its relationship, then make the new one. Values that
   arrive in between do not land, and they are not kept to land later. A single step that moves a
   record comes with [#3639](https://github.com/hyperscaleav/omniglass/issues/3639).
-- **The list of observing services is not shown in the console yet.** Alarms carry `observed_by` in the
-  API ([#3739](https://github.com/hyperscaleav/omniglass/issues/3739)).
+- **A property reported before its stamp was kept is not on the service's list.** The list finds a
+  property through the stamp each landing writes ([#3091](https://github.com/hyperscaleav/omniglass/issues/3091)).
+  An older one is on its owner and not on the service's list.
+- **A log line about a system stays on the service.** A system has no log of its own yet
+  ([#3772](https://github.com/hyperscaleav/omniglass/issues/3772)).
 - **A system's own values show one service for each key.** When two services report the same key on a
   system, the newest value is the one a system rule reads, so only that service is listed.
 - **A service leaves a list at the next evaluation unless its relationship ended.** If its endpoint is

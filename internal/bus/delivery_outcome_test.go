@@ -127,7 +127,7 @@ func TestFanOutTalliesUnmatchedAndUnidentified(t *testing.T) {
 
 	t.Run("no observing component", func(t *testing.T) {
 		var tally delivery.Tally
-		if rows, unmatched := s.fanOut(fanned(), ingestBinding{}, reg, nil, &tally); rows != nil || unmatched != nil {
+		if rows, unmatched, _ := s.fanOut(fanned(), ingestBinding{}, reg, nil, &tally); rows != nil || unmatched != nil {
 			t.Fatalf("rows %+v, unmatched %+v, want nothing", rows, unmatched)
 		}
 		everyKind(t, tally, delivery.Unidentified)
@@ -162,7 +162,7 @@ func TestFanOutTalliesUnmatchedAndUnidentified(t *testing.T) {
 		ev := &ogv1.TelemetryBatch{Metrics: []*ogv1.MetricSample{{Name: "no-such-key", Value: 1, Identity: room("zr-a")}}}
 		res := &storage.IdentityResolution{ObservedByName: "c", Owners: map[storage.IdentityKey]storage.IdentityOwner{
 			{Key: "ucc-room-id", Value: "zr-a"}: {Kind: "system", ID: "sys-a"}}}
-		if rows, _ := s.fanOut(ev, bound, reg, res, &tally); rows != nil {
+		if rows, _, _ := s.fanOut(ev, bound, reg, res, &tally); rows != nil {
 			t.Fatalf("rows = %+v, want none", rows)
 		}
 		if !only(tally, delivery.Metric, delivery.RefusedUnregistered, 1) {

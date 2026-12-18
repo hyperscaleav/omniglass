@@ -3,16 +3,17 @@ import { RelationshipBodyCarries, type RelationshipBody, type RelationshipTypeBo
 import { query } from "@solidjs/router";
 import { entityLabel } from "./entities";
 import type { Component } from "./components";
+import type { FreshnessState } from "../components/Freshness";
 
-// The relationships a component or a system is in (#3632, #3633, #3634, Epic
-// #3624): thin typed wrappers over the generated client, and the pure code that
-// turns them into the rows of the one Relationships panel.
+// The relationships a component or a system is in (#3632, #3633, #3634, #3739,
+// Epic #3624): thin typed wrappers over the generated client, and the pure code
+// that turns them into the rows of the one Relationships card.
 //
 // A relationship joins an upstream (a PDU, a switch, a service) to a downstream
-// (what is powered, connected, observed or managed). The panel reads each one
-// from this page's side, in the type's own words: "Observed by UCC Platform" on
-// the codec, "Observes Codec" on the platform, "Powered by pdu-1 on outlet 3" on
-// the display. The words are the catalog's (GET /relationship-types) and the
+// (what is powered, connected, observed or managed). The card reads each one
+// from this page's side, in the type's own words: "observed by" on the codec,
+// "observes" on the platform, "powered by" on the display, with the outlet or
+// port it is on. The words are the catalog's (GET /relationship-types) and the
 // driver's, never a table of the console's own.
 
 export type Relationship = RelationshipBody;
@@ -38,12 +39,23 @@ export function singular(plural: string): string {
   return spaced.endsWith("s") ? spaced.slice(0, -1) : spaced;
 }
 
+// plural is the other way, for a line that names several rows of one kind:
+// port is ports, supply supplies.
+const plural = (noun: string) => (noun.endsWith("y") ? `${noun.slice(0, -1)}ies` : `${noun}s`);
+
 // relies is whether a type is one the downstream relies on its upstream by: the
 // upstream's own state explains the downstream going dark (the catalog's
 // explains behavior, in its instance_state scope). That is power, connection,
 // host and signal.
 export const relies = (t: RelationshipType | undefined): boolean =>
   !!t?.behaviors?.some((b) => b.name === "explains" && b.scopes?.includes("instance_state"));
+
+// The types whose relationship carries data: a service reports values, events
+// and log lines through it, under an ID it knows the thing by. A type outside
+// this set (power, connection, host, signal) only joins two things, so its row
+// has no "what it reports" to show and no ID.
+const DATA_TYPES = new Set(["observation", "management"]);
+export const carriesData = (r: Relationship) => DATA_TYPES.has(r.type);
 
 export type SubjectRelationships = {
   relationships: Relationship[];
@@ -60,7 +72,7 @@ export async function listSubjectRelationships(kind: SubjectKind, id: string): P
     if (error) throw error;
     return { relationships: data?.relationships ?? [], hidden: data?.hidden ?? 0 };
   }
-  // No type filter: the panel shows every type, and the two hidden counts (one
+  // No type filter: the card shows every type, and the two hidden counts (one
   // per end) are one number here.
   const { data, error } = await api.GET("/components/{name}/relationships", { params: { path: { name: id } } });
   if (error) throw error;
@@ -76,8 +88,9 @@ export const endHref = (kind: string, id: string) => (kind === "system" ? `/syst
 // A PanelRow is one relationship seen from this page.
 export type PanelRow = {
   rel: Relationship;
-  // downstream: this page is what is observed or managed (the verb is "observed
-  // by"). upstream: this page is the service or the manager ("observes").
+  // downstream: this page is what is powered, observed or managed (the verb is
+  // "powered by", "observed by"). upstream: this page is the PDU, the service or
+  // the manager ("powers", "observes").
   side: "downstream" | "upstream";
   verb: string;
   other: { kind: string; id: string; name: string; label?: string };
@@ -90,7 +103,7 @@ export type PanelRow = {
   intoRow?: string;
   intoNoun: string;
   // The ID the service knows the thing by, or the row. An ID is the service's
-  // own bookkeeping, so a line never shows it: it is on the name's tip.
+  // own bookkeeping, so a row never shows it: it is in the side panel.
   instance: string;
 };
 
@@ -147,9 +160,9 @@ export function rowMark(row: PanelRow): { text: string; tip: string } | undefine
 
 export const otherLabel = (row: PanelRow) => entityLabel({ label: row.other.label, name: row.other.name });
 
-// The lists the panel draws its rows in, in order: what this page relies on
-// (always a component, so it needs no heading), then the systems and the
-// components it is the upstream of, which a name alone does not tell apart.
+// The kinds of thing the other end can be, which a name alone does not tell
+// apart: what this page relies on (always a component), and the systems and
+// the components it is the upstream of.
 export type RowGroup = "upstream" | "systems" | "components";
 export const ROW_GROUPS: { key: RowGroup; label?: string }[] = [
   { key: "upstream" },
@@ -200,44 +213,169 @@ export function panelRows(
 
 const capital = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 
-// sentence is a row in words, for a button's name and a confirm: "Observes
-// Codec", "Powered by pdu-1 on outlet 3". The detail is rowDetails' for it.
+// sentence is a relationship in words, for a button's name, a confirm and the
+// side panel: "Observes Codec", "Powered by pdu-1 on outlet 3". The detail is
+// endDetails' for its thing.
 export const sentence = (row: PanelRow, detail?: string) => `${capital(row.verb)} ${otherLabel(row)}${where(row)}${detail ? ` (${detail})` : ""}`;
 
 // instanceTip says the ID the service knows the thing by, for a person who has
-// to find it in the service's own console.
+// to find it in the service's own console. A relationship with no record (on a
+// port, an outlet, or on nothing) has none.
 export function instanceTip(row: PanelRow): { label: string; id: string } | undefined {
-  if (!row.rel.key) return undefined;
+  if (!row.rel.key || !row.instance) return undefined;
   const service = entityLabel({ label: row.rel.upstream_label, name: row.rel.upstream });
   return { label: `ID in ${service}:`, id: row.instance };
 }
 
-// rowDetails tells apart the lines that would read the same, by relationship
-// id: by the other end's name where two things share a label, and by the
-// service's ID where one thing is linked twice. Every other line needs nothing.
-export function rowDetails(rows: PanelRow[], address: (row: PanelRow) => string | undefined): Map<string, string> {
-  const alike = new Map<string, PanelRow[]>();
-  for (const r of rows) {
-    const text = [r.side, sentence(r), address(r) ?? ""].join("\u0000");
-    alike.set(text, [...(alike.get(text) ?? []), r]);
+// endDetails tells apart the rows that would read the same, by the row's key:
+// the other end's name, where two things share a label and an address. It is
+// worked out for each thing, never for each relationship, and it is never an ID:
+// a service's ID for a thing is in the side panel. Every other row needs nothing.
+export function endDetails(ends: PanelEnd[], address: (row: PanelRow) => string | undefined): Map<string, string> {
+  const alike = new Map<string, PanelEnd[]>();
+  for (const e of ends) {
+    const text = [e.side, endSentence(e), address(e.rows[0]!) ?? ""].join("\u0000");
+    alike.set(text, [...(alike.get(text) ?? []), e]);
   }
   const out = new Map<string, string>();
   for (const group of alike.values()) {
     if (group.length < 2) continue;
-    for (const r of group) {
-      const twice = group.some((o) => o !== r && o.other.id === r.other.id);
-      out.set(r.rel.id, twice ? r.instance : r.other.name);
-    }
+    for (const e of group) out.set(e.key, e.other.name);
   }
   return out;
 }
 
-// matches is the filter: the text is looked for in the other end's name, label
-// and address (the location or system beside its name), and in the ID.
+// matches is the search: the text is looked for in the other end's name, label
+// and address (the location or system beside its name), and in the ID or the
+// outlet or port it is on.
 export function matches(row: PanelRow, text: string, address?: string): boolean {
   const t = text.trim().toLowerCase();
   if (!t) return true;
   return [row.other.name, row.other.label ?? "", address ?? "", row.instance].some((s) => s.toLowerCase().includes(t));
+}
+
+// One row of the card is one thing, not one relationship: a codec a service
+// observes and manages is one row holding both, and so is a camera a switch both
+// connects and powers on one port (#3739).
+export type PanelEnd = {
+  // side and the other end's kind and id: what makes two rows one.
+  key: string;
+  side: PanelRow["side"];
+  other: PanelRow["other"];
+  rows: PanelRow[];
+};
+
+// endCarriesData: whether any relationship of the row carries data, so there is
+// something a service reports on the thing to show in its side panel.
+export const endCarriesData = (end: PanelEnd) => end.rows.some((r) => carriesData(r.rel));
+
+// dataEnd is the end as the side panel's reports frame it, "what this service
+// reports on this thing": only the relationships that carry data. Undefined
+// when none do.
+export function dataEnd(end: PanelEnd): PanelEnd | undefined {
+  const rows = end.rows.filter((r) => carriesData(r.rel));
+  return rows.length === 0 ? undefined : rows.length === end.rows.length ? end : { ...end, rows };
+}
+
+export const endKey = (row: PanelRow) => `${row.side}:${row.other.kind}:${row.other.id}`;
+
+// groupByEnd folds the rows into one per thing, keeping the order they come in
+// (the first row of a thing places it).
+export function groupByEnd(rows: PanelRow[]): PanelEnd[] {
+  const out = new Map<string, PanelEnd>();
+  for (const r of rows) {
+    const key = endKey(r);
+    const at = out.get(key);
+    if (at) at.rows.push(r);
+    else out.set(key, { key, side: r.side, other: r.other, rows: [r] });
+  }
+  return [...out.values()];
+}
+
+// joinVerbs says several of the catalog's verbs as one phrase: "observes and
+// manages", and "observed and managed by" where each ends in " by", which is then
+// said once. It adds no word of its own beyond "and".
+export function joinVerbs(verbs: string[]): string {
+  const all = [...new Set(verbs)];
+  const list = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+  if (all.length > 1 && all.every((v) => v.endsWith(" by"))) return `${list(all.map((v) => v.slice(0, -3)))} by`;
+  return list(all);
+}
+
+// The rows of the upstream a thing's relationships are on, each once: a camera
+// a switch connects and powers on ge2 is on one port.
+const rowsOnUpstream = (end: PanelEnd) => {
+  const seen = new Map<string, PanelRow>();
+  for (const r of end.rows) if (r.onRow && !seen.has(`${r.noun}\u0000${r.onRow}`)) seen.set(`${r.noun}\u0000${r.onRow}`, r);
+  return [...seen.values()];
+};
+
+// endSentence is a row in words: "Observed and managed by UCC Platform",
+// "Connected through and powered by Core Switch on port ge2", with each row of
+// the upstream it is on once.
+export function endSentence(end: PanelEnd): string {
+  const places = rowsOnUpstream(end);
+  const nouns = new Set(places.map((r) => r.noun));
+  const on =
+    places.length === 0
+      ? ""
+      : places.length === 1
+        ? where({ ...places[0]!, intoRow: undefined })
+        : nouns.size === 1 && places[0]!.noun
+          ? ` on ${plural(places[0]!.noun)} ${places.map((r) => r.onRow).join(", ")}`
+          : ` on ${places.map((r) => `${r.noun ? `${r.noun} ` : ""}${r.onRow}`).join(", ")}`;
+  return `${capital(joinVerbs(end.rows.map((r) => r.verb)))} ${otherLabel(end.rows[0]!)}${on}`;
+}
+
+// upstreamRowColumn is the card's column for the outlet or port a relationship is on,
+// worked out for the rows of one table: undefined when no row is on one, and
+// else its heading, in the driver's and the catalog's own words for the rows it
+// holds ("Outlet" on a PDU, "Port" on a switch, "Outlet or port" on a display
+// that has both), and the words for each thing. A heading of one word lets each
+// cell say only the row ("3"); a heading of several says the word in the cell
+// too ("outlet 3", "port ge2"). The downstream's row follows: "3, supply 2".
+export function upstreamRowColumn(ends: PanelEnd[], catalog?: Catalog): { label: string; text: (end: PanelEnd) => string } | undefined {
+  const rows = ends.flatMap((e) => e.rows).filter((r) => r.onRow);
+  if (rows.length === 0) return undefined;
+  const nouns = [...new Set(rows.map((r) => r.noun).filter(Boolean))].sort();
+  // Rows whose driver and catalog give no word take their type's words.
+  const unnamed = rows.filter((r) => !r.noun).map((r) => catalog?.get(r.rel.type)).find(Boolean);
+  const words = nouns.length > 0 ? nouns : [unnamed ? (instanceInput(unnamed)?.label.toLowerCase() ?? "row") : "row"];
+  const one = nouns.length <= 1 && rows.every((r) => r.noun === (nouns[0] ?? ""));
+  const label = capital(words.length === 1 ? words[0]! : `${words.slice(0, -1).join(", ")} or ${words[words.length - 1]}`);
+  return {
+    label,
+    text: (end) =>
+      rowsOnUpstream(end)
+        .map((r) => `${one || !r.noun ? "" : `${r.noun} `}${r.onRow}${r.intoRow ? `, ${r.intoNoun ? `${r.intoNoun} ` : ""}${r.intoRow}` : ""}`)
+        .join(", "),
+  };
+}
+
+const WORST: Record<FreshnessState, number> = { fresh: 0, never: 1, late: 2, missing: 3 };
+
+// worstFreshness is the one state a row wears for the relationships it holds.
+export const worstFreshness = (states: FreshnessState[]): FreshnessState =>
+  states.reduce<FreshnessState>((a, b) => (WORST[b] > WORST[a] ? b : a), "fresh");
+
+// A thing as the Where column sees it: its label, its own name (the last way to
+// tell two apart), and the steps from the top down to where it is.
+export type WhereThing = { key: string; label: string; name: string; path: string[] };
+
+// wherePaths is the Where column, for each thing, by key: the whole path, root
+// first, joined with " / ", the way the page's breadcrumb reads. A thing in no
+// place is blank. Only two things with one label and one path still read alike,
+// so those, and only those, add their name.
+export function wherePaths(things: WhereThing[]): Map<string, string> {
+  const text = (t: WhereThing) => t.path.join(" / ");
+  const seen = new Map<string, number>();
+  for (const t of things) seen.set(`${t.label.toLowerCase()}\u0000${text(t)}`, (seen.get(`${t.label.toLowerCase()}\u0000${text(t)}`) ?? 0) + 1);
+  return new Map(
+    things.map((t) => {
+      const alike = seen.get(`${t.label.toLowerCase()}\u0000${text(t)}`)! > 1;
+      return [t.key, alike ? (text(t) ? `${text(t)} (${t.name})` : t.name) : text(t)];
+    }),
+  );
 }
 
 // The form that makes a relationship from a component's page: this component is

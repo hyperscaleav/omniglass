@@ -467,7 +467,7 @@ neither reply nor error.
 ## Limits today
 
 - **Only a power cycle holds what loses power with the component.** A reboot sent through a managing component holds the component it is for, and what runs on it, but not what its loss of power takes down, except where its driver says a reboot drops the power it feeds. Tracked in [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
-- **A power cycle needs its power relationship made first.** Make it in the console's Relationships panel, or with `POST /relationships` or `omniglass relationship create`. Nothing proposes one yet.
+- **A power cycle needs its power relationship made first.** Make it with **Add upstream** in the Relationships card on the component's page, or with `POST /relationships` or `omniglass relationship create`. Nothing proposes one yet.
 - **No cross-outpost gates.** A hold set closes the gates of endpoints served by the delivering outpost only. A command sent through another component holds the alarm on every outpost, but a second outpost still polls the component while it is down. Tracked in [#1655](https://github.com/hyperscaleav/omniglass/issues/1655).
 - **Operator and agent issue only.** A rule cannot issue a command as a step in an action rule's flow, and a command cannot run on a schedule. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344) and [#419](https://github.com/hyperscaleav/omniglass/issues/419).
 - **Heartbeat-paced delivery.** An outpost pulls its command queue once a heartbeat, so a settle window shorter than the heartbeat can time a command out before any outpost takes it. Tracked in [#1635](https://github.com/hyperscaleav/omniglass/issues/1635).

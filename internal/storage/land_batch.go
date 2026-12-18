@@ -104,6 +104,10 @@ type FannedRows struct {
 	Metrics       []MetricSampleWrite
 	Properties    []PropertySampleWrite
 	Events        []EventWrite
+	// LogLines are the log lines placed on a component the service observes
+	// (#3739), each naming the service in ObservedByID. A line about a system
+	// is not here: a system keeps no log of its own, so it stays on the service.
+	LogLines []LogLineWrite
 }
 
 // fannedKeyed is every fanned row as the writer check reads it.
@@ -572,6 +576,7 @@ func (p *PG) landGroups(ctx context.Context, tx pgx.Tx, groups []landGroup) (coa
 			if len(f.Events) > 0 {
 				events = append(events, eventSet{w: f.Writer, evs: f.Events})
 			}
+			lines = append(lines, f.LogLines...)
 		}
 		lines = append(lines, g.LogLines...)
 		unmatched = append(unmatched, g.Unmatched...)

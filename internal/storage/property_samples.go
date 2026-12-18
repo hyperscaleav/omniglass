@@ -228,10 +228,10 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 					where owner_kind = $7 and %s = u.owner
 					  and property_type_id = u.type_id
 					  and instance = u.instance and provenance = %s
-					  and observed_by_id is not distinct from $12::uuid and %s
+					  and %s
 					order by ts desc, id desc
 					limit 1) latest
-				where latest.value = to_jsonb(u.value))`, col, prov, sameObserverSQL)
+				where latest.value = to_jsonb(u.value))`, col, prov, sameObserverSQL(w.observedBy() != nil))
 		}
 		sql := fmt.Sprintf(`with u as (
 				select u.ts, u.owner::uuid as owner, pt.id as type_id, u.instance, u.value, u.source, u.ord
@@ -398,13 +398,19 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 }
 
 // sameObserverSQL is the transition guard's test that a stored row (its
-// source and observed_by_id unqualified) has the observer of the row
-// being written (u.source, the batch's observing component $12): the same source, or for
-// a fanned row the same endpoint of the same observing component, its source's name
-// prefix being whatever the observing component was called when it was written
-// (observerKeySQL).
-const sameObserverSQL = `(case when $12::uuid is null then source = u.source
-						else regexp_replace(source, '^.*/', '') = regexp_replace(u.source, '^.*/', '') end)`
+// source and observed_by_id unqualified) has the observer of the row being
+// written (u.source, the batch's observing component $12). With a service set,
+// the same observing component and the same endpoint of it: its source's name
+// prefix is whatever the service was called when the row was written, so only
+// what follows the last slash is compared. With none, the same source, on a row
+// that names no service. It states the observer as an equality, never "is not
+// distinct from", so an index on observed_by_id answers it as a condition.
+func sameObserverSQL(service bool) string {
+	if service {
+		return `observed_by_id = $12::uuid and regexp_replace(source, '^.*/', '') = regexp_replace(u.source, '^.*/', '')`
+	}
+	return `observed_by_id is null and source = u.source`
+}
 
 // lockPropertySeries takes the transition lock of every property series the
 // batch writes, for the rest of the caller's transaction, in sorted order (so

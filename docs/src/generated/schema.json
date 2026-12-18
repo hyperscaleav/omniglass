@@ -7874,6 +7874,11 @@
       "type": "timestamp with time zone",
       "nullable": true,
       "default": "now()"
+     },
+     {
+      "name": "observed_by_id",
+      "type": "uuid",
+      "nullable": true
      }
     ]
    },

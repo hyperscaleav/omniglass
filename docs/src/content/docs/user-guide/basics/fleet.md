@@ -210,7 +210,7 @@ Cause before arithmetic:
 - **Relationships** follow the components when the system has any: one line for each service that
   observes it, such as **Observed by Meeting Platform**, and a count of any you cannot see. The service reads by its label, or its name when it has none, and
   links to its page. The section is absent when there are none. See
-  [relationships](/concepts/fleet/relationships/#the-relationships-panel).
+  [relationships](/concepts/fleet/relationships/#the-relationships-card).
 - **Event rules** and **Calc rules** follow the components: the rules evaluated on the system, each
   reaching it through its standard or bound to the system itself, read and overridden field by field
   on this system alone with update on it, the same editor a
@@ -501,55 +501,64 @@ udp or snmp endpoint has nothing to send, so it needs a driver). A stale sample 
 healthy outpost points at the component or the network path, not at collection. An offline outpost
 says nothing about the component. This card is the one place an outpost appears on these pages.
 
-**Relationships** lists what this component relies on and what relies on it, in one panel. What it relies on
-comes first, as lines with no heading: **Powered by Power Conditioner on outlet 3**, **Connected through
-Core Switch on port ge2**, **Hosted by Codec**, **Gets signal from Video Server**, **Observed by UCC
-Platform**. Under it, **Systems** and **Components** list what this component powers, connects, hosts,
-feeds a signal to, observes or manages, each heading with how many there are. A service is a component that reports on other things, such as a cloud platform
-reporting every system it runs or a controller in front of many components. An
-[observation relationship](/concepts/fleet/relationships/) says which system or component the service is
-reporting on, and the values land there, not on the service
+**Relationships** lists what this component relies on and what relies on it, in one card: what powers it,
+what it is connected through, what hosts it, what sends it a signal and the services that observe it, then
+what it powers, connects, hosts, feeds a signal to, observes or manages. A service is a component that
+reports on other things, such as a cloud platform reporting every system it runs or a controller in front
+of many components. An [observation relationship](/concepts/fleet/relationships/) says which system or
+component the service is reporting on, and the values land there, not on the service
 ([shared-API collection](/concepts/collection/#shared-api-collection-one-component-many-owners)). A
-component with no relationships shows no panel, unless you may update it: then the panel stays, to add one.
+component with no relationships shows no card, unless you may update it: then the card stays, to add one.
 
-Each line is a sentence from this page's side: **Observed by UCC Platform** on a codec, **Observes
-Codec** on the platform. Point at the name to see when the service last reported it and the ID the
-service uses for it, for when you have to find it in the service's own console. A line shows a time only
-when something is off: **missing 5m** when the service stopped listing it, or a clock and an age when the
-service itself has gone quiet. On a service, **Systems** and **Components** are listed apart, each with how
-many there are.
-A relationship whose other end you cannot read is counted (**and 2 more you cannot see**), never named.
-**Unmatched**, on a service, lists what it reports on that is not linked to a system or component yet:
-the ID the service uses, how many times it was heard, when it was last heard and which values it sent.
+The card is a table for each kind, in tabs: **Systems**, **Components** and, when there is anything to
+show, **Unmatched**, each with how many there are. A tab with no rows does not show, and a page with one
+kind shows its table with no tab bar. Each row is one thing, with its whole location path beside its name,
+the outlet or port it is on, and a badge on the right for each way it is joined, in this page's words:
+**powered by** and **connected through** on a display, **powers** on the PDU, **observed by** on a codec,
+**observes** on the platform. The outlet or port is one column, named for what the table holds:
+**Outlet** on a PDU, **Port** on a switch, and **Outlet or port** on a display that has both, where each
+cell says which (**outlet 3**, **port ge2**). What this component relies on comes first.
+
+A row says nothing while all is well, and shows a mark beside its name only when something is off. **outlet
+3 off** or **port ge2 down** is what the upstream last reported for the outlet or port, when that explains
+a dark component; the PDU's own page marks the same row. A row for something this component relies on
+shows that component's health when it is not healthy, and **holding this** when that upstream's gate is
+closed on this component's endpoints right now, so they are held until it opens. When the holder is further
+up a chain (a core switch behind the switch this one is connected through), it is named under the tables as
+**Held through**, or, when it is a component you cannot open, the hold is stated without naming it. A row
+its upstream has never listed reads **not reported yet**, and one it stopped listing reads **missing 5m**
+in amber. When a service itself has gone quiet, a clock and an age say so. A relationship whose other end
+you cannot read is counted (**and 2 more you cannot see**), never named. "The switch is down, which holds
+these six devices" reads off the switch's page, under Components.
+
+Click a row to open its side panel. For a power, connection, host or signal row it says the relationship in
+words, such as **Powered by Power Conditioner on outlet 3**, with a link to the other end's page. For a
+service, it shows what the service reports on that thing and the ID the service uses for it, for when you
+have to find it in the service's own console.
+
+The **Unmatched** tab, on a service, lists what it reports on that is not linked to a system or component
+yet: the ID the service uses, how many times it was heard, when it was last heard and which values it sent.
 Those values land nowhere until you relate it (the raw log line of a webhook post is still kept on the
-service). A row leaves the list seven days after it was last heard. A service that reports on hundreds of
-things shows the first few of each list and a **Show more** button, and a filter appears to find one by
-its name or ID.
+service). A row leaves the list seven days after it was last heard. A page with many rows (a service with
+hundreds of things, a PDU with dozens of outlets) shows the first 25 of each table and a **Show more**
+button, and a search box finds one by its name, location, ID, outlet or port.
 
 **Relate** on an unmatched row opens a picker in place. Choose the system or component it is
-and confirm. The row moves up to the observed lines, and the next value lands
-there, with the service named as its source. **Manage** on an observed component's line makes a
+and confirm. The row moves up to its Systems or Components table, and the next value lands
+there, with the service named as its source. **Manage**, at the foot of a row's side panel, makes a
 management relationship too, so commands for that component go through the service. A
 relationship writes onto both of its ends, so it needs update on both: the buttons show only when you may
 update the service, and the picker offers only what you may update. When the server says no, the panel
 says why in plain words: **Not allowed** (a permission you lack on one end, named), **Not found** (it is
 gone, or outside what you can see) or **Not a valid relationship** (the rules refuse it).
 
-The X on a line ends that relationship after a confirm. Values already landed stay, and an ended
-observation puts it back under Unmatched when it is next heard. A management relationship on a
-port is made with the CLI or the API, not from this panel. The CLI does the same with
+**End**, at the foot of a row's side panel, ends that relationship after a confirm, and its history stays.
+Values already landed stay, and an ended observation puts it back in the Unmatched tab when it is next
+heard. A row for what relies on this component is the other component's own fact, but you may end it here
+with update on both ends; a host or a signal asks only read on its upstream. A management relationship on
+a port is made with the CLI or the API, not from this card. The CLI does the same with
 `omniglass component relationship list`, `omniglass relationship create` and `delete`, and
 `omniglass component unmatched list`.
-
-A line for something this component relies on shows that component's health, and **holding this** when
-that upstream's gate is closed on this component's endpoints right now, so they are held until it opens.
-When the holder is further up a chain (a core switch behind the switch this one is connected through), it
-is named under the list as **Held through**, or, when it is a component you cannot open, the hold is stated
-without naming it. A mark says what the upstream last reported for the row when that explains a dark
-component: **port ge2 down**, **outlet 3 off**. A row its upstream has never listed reads **not reported
-yet**, and one it stopped listing reads **missing 5m** in amber. A line shows the other end's health only
-when it is not healthy, so a page of healthy lines stays quiet. "The switch is down, which holds these six
-devices" reads off the switch's page, under Components.
 
 **To power cycle a component**, open its **Timeline**, choose **Issue a command** and pick **Power cycle
 through Power Conditioner, outlet 3** (or **PoE cycle through Core Switch, port ge2** for a camera). The
@@ -562,19 +571,17 @@ component's Timeline as its own command, and settles when the PDU or switch read
 
 ::screenshot{#fleet-component-relationships}
 
-**Add upstream** (with update on this component) opens a form in place: choose the type (powered by,
-connected through, hosted by or gets signal from), filter the fleet by label, name or product, pick the
-component (never this one), and name the row the type asks for: the outlet that feeds it for power, the
-port it is plugged into as the switch names it (`ge2`) for a connection, optionally, or what a signal
-carries. The server stays the authority and says why in the form when it refuses: a relationship that would
-close a loop (the upstream already relies on this component through relationships of the same type), a
-repeat of one already recorded, or a power relationship with no outlet. It also refuses when you cannot
-update the upstream and the type needs it, as power and connection do. The X on a line ends that
-relationship after a confirm, and its history stays. A line for what relies on this component is the other
-component's own fact, but you may end it here with update on both ends. Without update on this component,
-the panel is read-only. **Proposed** lists what discovery found evidence for, such as a component plugged into
-a switch port, with the table entries behind it, to approve or reject; the same items wait on the
-[Approvals](/user-guide/daily-work/approvals/) page. The CLI does the same with
+**Add upstream**, in the card's heading (with update on this component), opens a form in place: choose the
+type (powered by, connected through, hosted by or gets signal from), filter the fleet by label, name or
+product, pick the component (never this one), and name the row the type asks for: the outlet that feeds it
+for power, the port it is plugged into as the switch names it (`ge2`) for a connection, optionally, or what
+a signal carries. The server stays the authority and says why in the form when it refuses: a relationship
+that would close a loop (the upstream already relies on this component through relationships of the same
+type), a repeat of one already recorded, or a power relationship with no outlet. It also refuses when you
+cannot update the upstream and the type needs it, as power and connection do. Without update on this
+component, the card is read-only. **Proposed**, under the tables, lists what discovery found evidence for,
+such as a component plugged into a switch port, with the table entries behind it, to approve or reject; the
+same items wait on the [Approvals](/user-guide/daily-work/approvals/) page. The CLI does the same with
 `omniglass component relationship list` and `omniglass relationship` (`create`, `delete`).
 
 ::walkthrough{#add-a-relationship}

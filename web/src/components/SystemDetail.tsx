@@ -501,7 +501,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                     </Show>
                   </section>
                   <Show when={can(me.data, "system", "read")}>
-                    <RelationshipsPanel kind="system" id={id()} canUpdate={can(me.data, "system", "update") && (systemsList.data?.find((s) => s.id === id())?.actions ?? ["update"]).includes("update")} />
+                    <RelationshipsPanel kind="system" id={id()} range={range()} canUpdate={can(me.data, "system", "update") && (systemsList.data?.find((s) => s.id === id())?.actions ?? ["update"]).includes("update")} />
                   </Show>
                   {/* The rules evaluated on the system (#3257), as they apply
                       here, field by field inherited or overridden, authored on
