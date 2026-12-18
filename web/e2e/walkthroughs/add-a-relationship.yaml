@@ -10,11 +10,11 @@ title: Add and end a relationship
 description: Read what a power device feeds, add the network switch as a real upstream, then end it again.
 steps:
   - goto: /components/hq-divisible-conference-1-power-1
-    caption: The headquarters conference room's power device. It feeds the video bar, the displays and the rest of the rack.
+    caption: The conference room's power device.
   - click: { role: button, name: Add upstream }
-    caption: Relationships has a row for each thing it powers, on its outlet. Add an upstream.
+    caption: One row per thing it powers, with its outlet. Add an upstream.
   - type: { target: 'input[aria-label="Filter components"]', text: hq-divisible-conference-1 }
-    caption: The picker holds the whole fleet; filter it to the conference system.
+    caption: Filter the picker to the conference system.
   - select: { target: 'select[aria-label="Upstream component"]', value: 'Network Switch' }
     caption: The room's network switch.
   - select: { target: 'select[aria-label="Relationship type"]', value: connection }
@@ -22,13 +22,13 @@ steps:
   - click: { role: button, name: Add relationship }
     caption: Add it.
   - wait: { selector: '[data-testid=relationships] tr:has-text("Network Switch"):has([data-testid=relationship-badge]:has-text("connected through"))' }
-    caption: It is recorded. The switch comes first, since this component relies on it.
+    caption: It is recorded, connected through the switch.
   - click: { role: button, name: 'Connected through Network Switch: details' }
-    caption: Open its row. The side panel says how the two are joined.
+    caption: Open its row in the side panel.
   - click: { role: button, name: 'End: Connected through Network Switch' }
-    caption: End it from the panel's foot. A confirm says what changes first.
+    caption: End it there. A confirm says what changes first.
   - click: '[role=alertdialog] button:has-text("End")'
     caption: Confirm.
   - wait: { selector: '[data-testid=relationships]:not(:has([data-testid=relationship-badge]:has-text("connected through")))' }
-    caption: The relationship is ended and stays in the history; the power device still feeds everything on its outlets.
+    caption: Ended. It stays in the history, and the outlets still feed everything.
     poster: true

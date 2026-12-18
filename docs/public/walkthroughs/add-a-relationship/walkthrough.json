@@ -6,19 +6,19 @@
     {
       "n": 1,
       "kind": "goto",
-      "caption": "The headquarters conference room's power device. It feeds the video bar, the displays and the rest of the rack.",
+      "caption": "The conference room's power device.",
       "still": "step-01.png"
     },
     {
       "n": 2,
       "kind": "click",
-      "caption": "Relationships lists what it relies on and what relies on it. Add an upstream.",
+      "caption": "One row per thing it powers, with its outlet. Add an upstream.",
       "still": "step-02.png"
     },
     {
       "n": 3,
       "kind": "type",
-      "caption": "The picker holds the whole fleet; filter it to the conference system.",
+      "caption": "Filter the picker to the conference system.",
       "still": "step-03.png"
     },
     {
@@ -42,33 +42,39 @@
     {
       "n": 7,
       "kind": "wait",
-      "caption": "It is recorded, and the switch joins what this component relies on.",
+      "caption": "It is recorded, connected through the switch.",
       "still": "step-07.png"
     },
     {
       "n": 8,
       "kind": "click",
-      "caption": "End it again. A confirm says what changes first.",
+      "caption": "Open its row in the side panel.",
       "still": "step-08.png"
     },
     {
       "n": 9,
       "kind": "click",
-      "caption": "Confirm.",
+      "caption": "End it there. A confirm says what changes first.",
       "still": "step-09.png"
     },
     {
       "n": 10,
-      "kind": "wait",
-      "caption": "The relationship is ended and stays in the history; the power device still feeds everything below it.",
+      "kind": "click",
+      "caption": "Confirm.",
       "still": "step-10.png"
+    },
+    {
+      "n": 11,
+      "kind": "wait",
+      "caption": "Ended. It stays in the history, and the outlets still feed everything.",
+      "still": "step-11.png"
     }
   ],
-  "poster": "step-10.png",
+  "poster": "step-11.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 58,
-    "bytes": 877012,
-    "previewBytes": 800852
+    "seconds": 55,
+    "bytes": 882876,
+    "previewBytes": 820660
   }
 }
