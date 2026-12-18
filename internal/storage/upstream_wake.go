@@ -225,17 +225,18 @@ func (p *PG) readersMarked(ctx context.Context) {
 // a value on lane $1 with a sample whose id is in ($2, $3]: the reconcile
 // pass's window. It is how a lost mark heals (ReconcileEventRules), the same
 // way a series' own samples in the window do. A metric's samples are found
-// through the id block range index, as the pass's own read finds them.
+// through the id block range index, as the pass's own read finds them. A key is
+// the name in effect, as the landing's wake reads it (readersOfLandingSQL).
 func readersOfSamplesSQL(lane rules.Lane) string {
 	touched := `select distinct s.component_id as component, s.instance, t.name as key
-			from property s join property_type t on t.id = s.property_type_id
+			from property s join property_type_in_effect() t on t.id = s.property_type_id
 			where s.id > $2 and s.id <= $3 and s.component_id is not null
 				and t.name in (select u.key from component_event_rule_upstream_read u where u.lane = $1)`
 	if lane == rules.LaneMetric {
 		touched = `select distinct s.owner_id as component, s.instance, t.name as key
 			from (select distinct series_id from metric where id > $2 and id <= $3) m
 			join metric_series s on s.id = m.series_id
-			join metric_type t on t.id = s.metric_type_id
+			join metric_type_in_effect() t on t.id = s.metric_type_id
 			where s.owner_kind = 'component'
 				and t.name in (select u.key from component_event_rule_upstream_read u where u.lane = $1)`
 	}

@@ -38,6 +38,7 @@ var directMetricReaders = map[string]string{
 	"internal/storage/metric_trend.go:foldTrendHour":                  "the trend fold of an hour no block can cover yet (the open hour, before its day folds)",
 	"internal/storage/rule_eval.go:ruleMarksSQL":                      "the reconcile's arrival feed, an id cursor over the rows inserted, no sample's value",
 	"internal/storage/rule_eval.go:ruleCandidatesSQL":                 "the reconcile's arrival feed (the series past the id mark); their values are the series read's",
+	"internal/storage/upstream_wake.go:readersOfSamplesSQL":           "the reconcile's arrival feed for rules that read through a relationship (#3634), the series past the id mark, no sample's value",
 	"internal/storage/rule_window.go:ruleWindowSQL":                   "the reconcile's window averages over the most recent N hours, always raw rows in the reconcile (#1572)",
 	"internal/storage/rule_window.go:ruleAgeSQL":                      "the reconcile's series age since its oldest raw row; TODO: extend to blocks (#1572)",
 	"internal/storage/rule_window.go:processAgeSQL":                   "the reconcile's process age since its newest process-uptime raw row; TODO: extend to blocks (#1572)",
