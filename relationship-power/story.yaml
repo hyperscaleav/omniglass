@@ -1,0 +1,50 @@
+# The auditorium rack's PDU powers the room outlet by outlet. Outlet 1 feeds
+# the display, the video bar and the codec; outlet 3 feeds only the amplifier.
+# A cycle turns outlet 3 off about 1 s after Issue and on again about 5 s
+# later (measured on the lab), often before the recorder reaches the PDU, so
+# the story reads both changes from outlet 3's history, which keeps them.
+title: Cycle a component's power from its own page
+description: The command picker offers a power cycle through the outlet that feeds a component. It refuses one that would also turn off other components, and says why.
+setup:
+  - until: { get: /components/hq-divisible-conference-1-amplifier-1/commands:derived, contains: '"allowed":true', timeout: 180000 }
+steps:
+  - goto: /components/hq-divisible-conference-1-main-display-1
+    caption: Its Relationships card says what powers it.
+  - wait: { selector: '[data-testid=relationships] tr:has-text("Power Conditioner"):has([data-testid=relationship-badge]:has-text("powered by"))', timeout: 20000 }
+    caption: The rack's PDU powers it through outlet 1.
+  - goto: /components/hq-divisible-conference-1-main-display-1?tab=timeline
+    caption: Outlet 1 also powers other components.
+  - click: { role: button, name: Issue a command }
+    caption: Look at the commands it has.
+  - wait: { selector: '[data-testid=cycle-unavailable]', timeout: 20000 }
+    caption: A power cycle here would turn off the others too, so it is not offered. The reason says what to do instead.
+    hold: 2000
+  - click: { role: button, name: Cancel }
+    caption: Close it.
+  - goto: /components/hq-divisible-conference-1-amplifier-1?tab=timeline
+    caption: The amplifier has outlet 3 to itself.
+  - click: { role: button, name: Issue a command }
+    caption: Issue a command to it.
+  - select: { target: 'form select', value: 'Power cycle through Power Conditioner, outlet 3' }
+    caption: Pick the power cycle through its outlet.
+  - click: { role: button, name: Issue, exact: true }
+    caption: Send it.
+  - goto: /components/hq-divisible-conference-1-power-1
+    caption: Now look at the PDU that feeds it.
+  - wait: { selector: '[data-testid=relationships] tr:has-text("Amplifier"):has([data-testid=relationship-badge]:has-text("powers"))', timeout: 20000 }
+    caption: Its card lists what each outlet powers. Outlet 3 powers only the amplifier.
+  - click: '[data-testid=key-row-outlet-state] [data-testid=key-expand]'
+    caption: Open its outlets.
+  - click: 'tr:has-text("Outlet 3")'
+    caption: Open the history of outlet 3.
+  - wait: { selector: '[data-testid=history-row]:has(td:nth-child(2):text-is("on")):has(td:nth-child(3):text-is("off"))', timeout: 20000 }
+    caption: Outlet 3 went off, so the amplifier lost its power.
+  - wait: { selector: '[data-testid=history-row]:has(td:nth-child(2):text-is("off")):has(td:nth-child(3):text-is("on"))', timeout: 30000 }
+    caption: A few seconds later, it came back on.
+    poster: true
+    hold: 1500
+  - goto: /components/hq-divisible-conference-1-amplifier-1?tab=timeline
+    caption: Back to the amplifier.
+  - wait: { selector: 'div:has(> [data-testid=timeline-lane-alarms])', timeout: 20000 }
+    caption: Its alarm count is 0. Cutting its power on purpose raised no alarm.
+    hold: 2500
