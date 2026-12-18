@@ -20,8 +20,8 @@ import { LEAF_POLL_MS } from "../lib/component_leaf";
 import { useMe } from "../lib/auth";
 import { componentsQuery } from "../lib/components";
 import { systemsQuery, type System } from "../lib/systems";
-import { locationsQuery, type Location } from "../lib/locations";
-import { componentWithAddress, distinctTexts, systemWithAddress } from "../lib/system_name";
+import { locationsQuery } from "../lib/locations";
+import { componentWithAddress, distinctTexts, systemWithAddress, wherePath } from "../lib/system_name";
 import { confirmAction } from "../lib/confirm";
 import {
   endPorts,
@@ -30,7 +30,7 @@ import {
   matches,
   otherLabel,
   panelRows,
-  placeWords,
+  wherePaths,
   endDetails,
   endKey,
   endCarriesData,
@@ -129,24 +129,11 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   const componentById = createMemo(() => byId(components.data));
   const locationById = createMemo(() => byId(locations.data));
   const placeOf = (s: System) => (s.location_id ? locationById().get(s.location_id) : undefined);
-  // Where a thing is, nearest first: the system a component is in, then the
-  // location of that system (or the component's own), then each location above
-  // it. A step that only repeats the thing's own label is left out. The Where
-  // column says as much of it as it takes to tell two alike apart.
+  // Where a thing is, root first, the way the page's breadcrumb reads: the
+  // locations from the top down, then the system a component is in.
   const whereChain = (row: PanelRow): string[] => {
-    const own = otherLabel(row);
-    const out: string[] = [];
-    let at: Location | undefined;
-    if (row.other.kind === "system") {
-      at = locationById().get(systemById().get(row.other.id)?.location_id ?? "");
-    } else {
-      const c = componentById().get(row.other.id);
-      const sys = c?.system_id ? systemById().get(c.system_id) : undefined;
-      if (sys) out.push(entityLabel(sys));
-      at = locationById().get(sys?.location_id ?? c?.location_id ?? "");
-    }
-    for (let n = 0; at && n < 6; n++, at = at.parent_id ? locationById().get(at.parent_id) : undefined) out.push(entityLabel(at));
-    return out.filter((t, i) => t !== own && t !== out[i - 1]);
+    const hit = (row.other.kind === "system" ? systemById() : componentById()).get(row.other.id);
+    return hit ? wherePath(hit, row.other.kind as "system" | "component", systemById(), locationById()) : [];
   };
   const addressOf = (row: PanelRow) => whereChain(row).join(" ") || undefined;
 
@@ -166,7 +153,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   const details = createMemo(() => endDetails(allEnds(), (r) => addressOf(r)));
   const endByKey = createMemo(() => new Map(allEnds().map((e) => [e.key, e])));
   const wheres = createMemo(() =>
-    placeWords(allEnds().map((e) => ({ key: e.key, label: otherLabel(e.rows[0]!), name: e.other.name, chain: whereChain(e.rows[0]!) }))),
+    wherePaths(allEnds().map((e) => ({ key: e.key, label: otherLabel(e.rows[0]!), name: e.other.name, path: whereChain(e.rows[0]!) }))),
   );
   type Thing = { end: PanelEnd; label: string; where: string; port: string };
   const things = createMemo<Thing[]>(() =>
@@ -399,7 +386,14 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   );
   const tableColumns = (kind: "system" | "component"): FlatColumn<Thing>[] => [
     { key: "name", label: "Name", sortVal: (t) => t.label.toLowerCase(), cell: nameCell },
-    { key: "where", label: "Where", sortVal: (t) => t.where.toLowerCase(), cell: (t) => <span class="text-muted">{t.where}</span> },
+    {
+      key: "where",
+      label: "Where",
+      sortVal: (t) => t.where.toLowerCase(),
+      cellClass: "max-w-0 w-1/2",
+      // The whole path; when it must be cut, the front goes, so the room stays in sight.
+      cell: (t) => <Truncate start class="text-muted" text={t.where} />,
+    },
     ...(things().some((t) => t.end.other.kind === kind && t.port)
       ? [{ key: "port", label: "Port", sortVal: (t: Thing) => t.port, width: "110px", cell: (t: Thing) => <span class="font-data text-xs">{t.port}</span> }]
       : []),

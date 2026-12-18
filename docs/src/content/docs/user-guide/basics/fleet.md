@@ -511,7 +511,7 @@ component nothing observes or manages shows no card.
 
 The card is a table for each kind, in tabs: **Systems**, **Components** and, when there is anything to
 show, **Unmatched**, each with how many there are. A tab with no rows does not show, and a page with one
-kind shows its table with no tab bar. Each row is one thing, with where it is beside its name, and a badge
+kind shows its table with no tab bar. Each row is one thing, with its whole location path beside its name, and a badge
 on the right for each way it is joined, in this page's words: **observed by** on a codec, **observes** on
 the platform. Click a row to see when the service last reported it and the ID the service uses for it, for
 when you have to find it in the service's own console. A row shows a time only when something is off:

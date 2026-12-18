@@ -242,9 +242,11 @@ thing that is both observed and managed counts once.
 Each row is **one thing**:
 
 - **Name**: the thing's label (its name when it has none).
-- **Where**: where it is. A component shows the system it is in, and a system shows its location. When two
-  things share a name, the **Where** column says one more step up, only as far as it takes to tell them apart, such
-  as **Huddle 1, Regional 01**. Only if the whole chain is the same too does the row show the name.
+- **Where**: the whole path to it, the same trail the page's header shows, from the top down:
+  **Headquarters / Tower / Floor 12 / Auditorium**. A component's path ends with the system it is in. When
+  the path is too long for the column, the front is cut and the end stays, so the room stays in sight. Hover
+  to read all of it. It sorts by the whole path. Only if two things have the same name and the same path
+  does the row add the component's name, so no two rows read alike.
 - **Port**: the port a control processor drives it on. The column is there only when a row in the tab has
   one, and it sorts.
 - On the right, **one badge for each way the thing is joined**, in the type's own words from this page's
@@ -252,7 +254,7 @@ Each row is **one thing**:
   A row never starts with a verb. A codec that is both observed and managed is one row with two badges.
 
 A relationship whose other end you cannot read is counted ("and 2 more you cannot see"), never named.
-Once there are more than a dozen rows, a search box appears. It looks in each name, label, location and ID,
+Once there are more than a dozen rows, a search box appears. It looks in each name, label, every step of the location path and the ID,
 and in the unmatched IDs, and the count on each tab is what the search keeps. A table starts with 25
 rows, and **Show more** adds more.
 
@@ -273,7 +275,7 @@ platform reports on that codec. The open panel is in the address (`?related=`), 
 
 The panel has, in this order:
 
-1. The thing's name with its location or system, a link to its own page, and one line such as
+1. The thing's name with its nearest location or system, its whole path under it, a link to its own page, and one line such as
    **Observed and managed by UCC Platform**.
 2. **Values**: each metric and property in the same table the component's Telemetry tab draws, with
    **Last observed**. A value read per row, such as the peripherals of a codec, is one line for the key

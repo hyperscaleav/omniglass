@@ -6,7 +6,7 @@ import Eyebrow from "./Eyebrow";
 import Freshness, { type FreshnessState } from "./Freshness";
 import SystemName from "./SystemName";
 import ReportedValues from "./ReportedValues";
-import { useOwnerAddress } from "../lib/owner_address";
+import { useOwnerAddress, useOwnerPath } from "../lib/owner_address";
 import ReportedEvents from "./ReportedEvents";
 import { ArrowUpRight, Plus, RefreshCw, X } from "./icons";
 import { useFormActions } from "../lib/formactions";
@@ -78,6 +78,7 @@ export function EndPanel(props: {
   // The thing's place, its system or location, beside its name: read for the
   // thing itself, so the title is the same opened from either end.
   const address = useOwnerAddress(() => true);
+  const path = useOwnerPath(() => true);
   // The same reads the sections below make: one answer each, so the panel can
   // say "nothing yet" only when all three came back empty.
   const values = useRead(reportedValuesQuery, () => [who().service.id, owner()] as const, { retry: false });
@@ -117,6 +118,10 @@ export function EndPanel(props: {
     >
       <div data-testid="related-panel" class="flex flex-col gap-4 text-sm">
         <Rail end={props.end} actions={props.actions} />
+        {/* The header names the nearest place and may cut a long one; the whole path is here. */}
+        <Show when={path(who().thing.kind, who().thing.id)}>
+          {(p) => <p data-testid="related-where" class="-mt-2 text-xs text-muted">{p()}</p>}
+        </Show>
         <p data-testid="related-line" class="text-base-content/80">
           {relatedVerbs(props.end)}{" "}
           <a data-testid="related-service" class="font-medium underline decoration-base-content/40 underline-offset-2 hover:decoration-current" href={withBase(endHref("component", who().service.id))}>{who().service.label}</a>

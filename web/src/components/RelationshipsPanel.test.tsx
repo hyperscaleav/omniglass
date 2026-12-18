@@ -201,17 +201,44 @@ describe("RelationshipsPanel", () => {
       expect(q.getByTestId("relationships").textContent).toContain("No unmatched ID matches.");
     });
 
-    it("tells two things with one label apart by their places, the shortest that does", async () => {
+    it("tells two things with one label apart by their full paths, root first", async () => {
       const campus = { id: uuidFor("campus"), name: "campus", label: "Campus" } as unknown as Location;
       const sites = ["Hq", "Regional 01"].map((label) => ({ id: uuidFor(label), name: label.toLowerCase().replace(" ", "-"), label, parent_id: campus.id }) as unknown as Location);
       const huddles = sites.map((site) => ({ ...systems[0]!, id: uuidFor(`h-${site.name}`), name: `h-${site.name}`, label: "Huddle 1", location_id: site.id }));
       const bars: Comp[] = huddles.map((s) => ({ id: uuidFor(`bar-${s.name}`), name: `bar-${s.name}`, label: "Conferencing Bar", system: s.name, system_id: s.id, system_count: 1, actions: ["update"] }));
       const rels = bars.map((b, i) => rel(`dev-${i}`, { downstream: b.name, downstream_id: b.id, downstream_label: b.label }));
       const q = await mount({ rels: { relationships: rels }, systems: [...systems, ...huddles], components: [...components, ...bars], locations: [campus, ...sites] });
-      expect(flat(row(q, rels[0]!))).toContain("Huddle 1, Hq");
-      expect(flat(row(q, rels[1]!))).toContain("Huddle 1, Regional 01");
-      expect(flat(row(q, rels[0]!))).not.toContain("Campus");
+      expect(flat(row(q, rels[0]!))).toContain("Campus / Hq / Huddle 1");
+      expect(flat(row(q, rels[1]!))).toContain("Campus / Regional 01 / Huddle 1");
       expect(flat(row(q, rels[0]!))).not.toMatch(/bar-h-/);
+    });
+
+    it("says the whole path of a system, searches any step of it, and sorts on it", async () => {
+      const campus = { id: uuidFor("campus"), name: "campus", label: "Campus" } as unknown as Location;
+      const tower = { id: uuidFor("tower"), name: "tower", label: "Tower", parent_id: campus.id } as unknown as Location;
+      const annex = { id: uuidFor("annex-site"), name: "annex-site", label: "Annex Site", parent_id: campus.id } as unknown as Location;
+      const placed = systems.map((s) => ({ ...s, location_id: s.name === "annex" ? annex.id : tower.id }));
+      const many = Array.from({ length: 12 }, (_, i) => onSystem(`zr-m-${i}`, `m-${i}`, `Meeting ${i}`));
+      const q = await mount({ rels: { relationships: [boardroom, onSystem("zr-annex-1", "annex", "Annex"), ...many] }, systems: placed, locations: [campus, tower, annex] });
+      expect(flat(row(q, boardroom))).toContain("Campus / Tower");
+      // Any step of the path is found.
+      fireEvent.input(q.getByRole("searchbox", { name: "Search relationships" }), { target: { value: "campus" } });
+      expect(things(q).map(flat).join(" ")).toContain("Boardroom A");
+      fireEvent.input(q.getByRole("searchbox", { name: "Search relationships" }), { target: { value: "annex site" } });
+      expect(things(q)).toHaveLength(1);
+      fireEvent.input(q.getByRole("searchbox", { name: "Search relationships" }), { target: { value: "" } });
+      // The column sorts by the whole path: "Campus / Annex Site" before "Campus / Tower".
+      fireEvent.click(q.getByRole("button", { name: "Where" }));
+      const order = things(q).map(flat);
+      expect(order.findIndex((l) => l.includes("Campus / Annex Site"))).toBeLessThan(order.findIndex((l) => l.includes("Campus / Tower")));
+    });
+
+    it("tells the path in the side panel, where there is room for all of it", async () => {
+      const campus = { id: uuidFor("campus"), name: "campus", label: "Campus" } as unknown as Location;
+      const placed = systems.map((s) => ({ ...s, location_id: campus.id }));
+      const q = await mount({ rels: { relationships: [boardroom] }, systems: placed, locations: [campus] });
+      await openPanel(q, boardroom);
+      expect(screen.getByTestId("related-where").textContent).toBe("Campus");
     });
 
     it("has a port column when a row has a port, sortable, and none otherwise", async () => {
