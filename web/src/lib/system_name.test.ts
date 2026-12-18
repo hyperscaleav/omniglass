@@ -89,6 +89,6 @@ describe("wherePath", () => {
   it("uses a component's own location when it is in no system, and leaves out a step that only repeats its own label", () => {
     const loose = { id: uuidFor("loose"), name: "loose", label: "Floor 12", location_id: uuidFor("f12") };
     expect(wherePath(loose, "component", systems, locations)).toEqual(["Headquarters", "Tower"]);
-    expect(wherePath({ id: "x", name: "x", label: "X" }, "component", systems, locations)).toEqual([]);
+    expect(wherePath({ id: uuidFor("x"), name: "x", label: "X" }, "component", systems, locations)).toEqual([]);
   });
 });
