@@ -17,7 +17,7 @@ import { keyPrefix } from "./read";
 export type TimelineKind = "components" | "systems";
 const iso = (t: number) => new Date(t).toISOString();
 
-export type HealthOver = { health: string; carriedIn?: string; transitions: { ts: string; health: string }[] };
+export type HealthOver = { health: string; carriedIn?: string; firstRecordedAt?: string; transitions: { ts: string; health: string }[] };
 
 export async function healthOver(kind: TimelineKind, id: string, from: number, to: number): Promise<HealthOver> {
   const query = { since: iso(from), until: iso(to) };
@@ -27,7 +27,7 @@ export async function healthOver(kind: TimelineKind, id: string, from: number, t
       : await api.GET("/systems/{name}/health", { params: { path: { name: id }, query } });
   if (res.error) throw res.error;
   const d = res.data!;
-  return { health: d.health, carriedIn: d.carried_in || undefined, transitions: d.transitions ?? [] };
+  return { health: d.health, carriedIn: d.carried_in || undefined, firstRecordedAt: d.first_recorded_at || undefined, transitions: d.transitions ?? [] };
 }
 
 // Both ranged alarm reads cap at 500, newest first.
