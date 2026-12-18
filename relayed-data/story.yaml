@@ -1,0 +1,31 @@
+title: See what a service reports on other components
+description: The Relationships card lists the systems and components a service reports on, with their full locations, and the values it reported show on both sides.
+steps:
+  - goto: /components/hq-meeting-1
+    caption: Open the UCC Platform service
+  - wait: { selector: '[data-testid=relationships] tbody tr' }
+    caption: Its Relationships card lists the systems it reports on, and where each one is
+    hold: 2000
+  - click: '[data-testid=relationships] [role=tab] >> nth=1'
+    caption: The components it reports on, each with its full location
+  - wait: { selector: '[data-testid=relationships] tbody tr' }
+    caption: Observes or manages shows how the service relates to each
+    hold: 2000
+  - click: '[data-testid=relationships] tbody tr >> nth=0'
+    caption: Click one to see what the service reported on it
+  - wait: { selector: '[data-testid=related-line]' }
+    caption: The values it reported, and each ID it knows the component by
+    hold: 2500
+  - click: '[data-testid=related-open-page]'
+    caption: Open the component itself
+  - wait: { selector: '[data-testid=relationships]' }
+    caption: Its Relationships card names UCC Platform
+    hold: 1500
+  - click: { role: tab, name: Telemetry }
+    caption: Open its Telemetry
+  - click: 'tr:has-text("Manufacturer")'
+    caption: Open a value that UCC Platform reported
+  - wait: { selector: 'text=Read by' }
+    caption: It says it came through UCC Platform, which is a link
+    hold: 2500
+    poster: true
