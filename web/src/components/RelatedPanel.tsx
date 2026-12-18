@@ -184,9 +184,9 @@ function Rail(props: { end: PanelEnd; actions: RelatedActions }): JSX.Element {
     destructives: () =>
       props.end.rows.filter(a().mayWrite).map((row) => {
         const detail = a().detail(row);
-        const twin = props.end.rows.filter((r) => r.verb === row.verb).length > 1;
+        const twin = props.end.rows.filter((r) => r.rel.type === row.rel.type).length > 1;
         return {
-          label: many() ? `End ${row.verb}${twin && row.instance ? ` (${row.instance})` : ""}` : "End",
+          label: many() ? `End ${row.rel.type}${twin && row.instance ? ` (${row.instance})` : ""}` : "End",
           ariaLabel: `End: ${sentence(row, detail)}`,
           icon: X,
           onClick: () => a().onEnd(row),
