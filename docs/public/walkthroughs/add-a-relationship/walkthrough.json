@@ -42,7 +42,7 @@
     {
       "n": 7,
       "kind": "wait",
-      "caption": "It is recorded, and the switch joins what this component relies on, with its health.",
+      "caption": "It is recorded, and the switch joins what this component relies on.",
       "still": "step-07.png"
     },
     {
@@ -67,8 +67,8 @@
   "poster": "step-10.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 59,
-    "bytes": 944223,
-    "previewBytes": 874690
+    "seconds": 58,
+    "bytes": 877012,
+    "previewBytes": 800852
   }
 }

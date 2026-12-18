@@ -22,7 +22,7 @@ steps:
   - click: { role: button, name: Add relationship }
     caption: Add it.
   - wait: { selector: '[data-testid=relationships-upstream]:has-text("Network Switch")' }
-    caption: It is recorded, and the switch joins what this component relies on, with its health.
+    caption: It is recorded, and the switch joins what this component relies on.
   - click: { role: button, name: 'End: Connected through Network Switch' }
     caption: End it again. A confirm says what changes first.
   - click: '[role=alertdialog] button:has-text("End")'
