@@ -53,6 +53,7 @@ goes to the server component's log lines, not an event row.
 | outpost check-in age | 15 s | the clock | writes each claimed outpost's `checkin-age`, which `outpost-silent` reads |
 | heard age | 15 s | the clock | writes `heard-age-ratio` on each service that only pushes, which [`not-heard`](/concepts/fleet/relationships/#when-a-service-goes-quiet) reads |
 | record presence | 15 s | the clock | marks records not reported for their `record_every` as missing, and writes `listed-by-service`, which [`not-listed-by-service`](/concepts/fleet/relationships/#when-a-service-stops-listing-something) reads |
+| record match | 5 s | the clock | links each record whose [match](/concepts/fleet/relationships/#when-a-driver-links-things-by-itself) found one component or system |
 | command queue health | 15 s | the clock | writes each outpost's command queue health on its platform component |
 | sweep ages | 10 s | each server | writes each server's `rule-sweep-age`, which `rule-sweep-stalled` reads |
 | receipt prune | 1 h | the clock | deletes telemetry receipts past their horizon |

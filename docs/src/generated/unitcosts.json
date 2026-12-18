@@ -1648,12 +1648,44 @@
           }
         },
         {
+          "kind": "driver_poll/tcp/1m0s",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "the driver sweep has no CPU figure for this kind"
+          },
+          "statements": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          }
+        },
+        {
           "kind": "driver_poll/tcp/30s",
           "millicores": {
-            "value": 1.8338836648740395,
-            "state": "calibrated",
-            "source": "docs/src/generated/drivercost.json",
-            "run": "build 86d74adec 2026-11-14"
+            "value": 0,
+            "state": "missing",
+            "note": "the driver sweep has no CPU figure for this kind"
           },
           "statements": {
             "value": 0,
@@ -1938,12 +1970,19 @@
           }
         },
         {
+          "entity": "driver_task/tcp/1m0s",
+          "ram_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "the driver sweep has no memory figure for this kind"
+          }
+        },
+        {
           "entity": "driver_task/tcp/30s",
           "ram_bytes": {
-            "value": 132691.2,
-            "state": "calibrated",
-            "source": "docs/src/generated/drivercost.json",
-            "run": "build 86d74adec 2026-11-14"
+            "value": 0,
+            "state": "missing",
+            "note": "the driver sweep has no memory figure for this kind"
           }
         },
         {

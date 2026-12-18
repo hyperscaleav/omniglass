@@ -114,7 +114,7 @@ func (e *Engine) SetSessionPublisher(pub SessionEventPublisher) {
 // expansion so reset-to-defaults yields the same per-room identity.
 type roomKey struct{ site, building, room string }
 
-func roomPeers(snapshots []ComponentSnapshot) map[roomKey]map[string]string {
+func roomPeers(snapshots []ComponentSnapshot, hardwareID func(ComponentSnapshot) string) map[roomKey]map[string]string {
 	peersByRoom := make(map[roomKey]map[string]string)
 	for _, snap := range snapshots {
 		k := roomKey{snap.SiteCode, snap.Building, snap.Room}
@@ -131,7 +131,7 @@ func roomPeers(snapshots []ComponentSnapshot) map[roomKey]map[string]string {
 		}
 		// The address the peer reports of itself, under the same names behind
 		// "mac:" ({room-component:mac:kestrel-vroom}), for a switch's forwarding table.
-		mac := fleet.MAC(snap.ComponentID)
+		mac := fleet.MAC(hardwareID(snap))
 		peers["mac:"+snap.ProfileName] = mac
 		if snap.Product != "" {
 			peers["mac:"+snap.Product] = mac
@@ -140,10 +140,20 @@ func roomPeers(snapshots []ComponentSnapshot) map[roomKey]map[string]string {
 	return peersByRoom
 }
 
+// hardwareID is what a component's serial number and MAC are derived from: the
+// world's id for it, so a platform another simulator serves says the same ones
+// of it (#3760), else the component's own id.
+func (e *Engine) hardwareID(snap ComponentSnapshot) string {
+	if id := e.World().ComponentID(snap.Hostname); id != "" {
+		return id
+	}
+	return snap.ComponentID
+}
+
 // LoadComponents creates simulated components from a fleet snapshot. Listeners
 // start later, in StartAll.
 func (e *Engine) LoadComponents(snapshots []ComponentSnapshot) error {
-	peersByRoom := roomPeers(snapshots)
+	peersByRoom := roomPeers(snapshots, e.hardwareID)
 	for _, snap := range snapshots {
 		dev, err := e.buildComponent(snap, peersByRoom)
 		if err != nil {
@@ -180,7 +190,7 @@ func (e *Engine) buildComponent(snap ComponentSnapshot, peersByRoom map[roomKey]
 	}
 
 	// The component's defaults carry its per-instance identity (hostname,
-	// serial and MAC from its id, address), so a reset to defaults keeps
+	// serial and MAC from its hardware id, address), so a reset to defaults keeps
 	// the identity the component started with. The model's overlay is
 	// merged first, so a token it carries (a switch model's own ports, each
 	// naming its room peer) expands per room like the family's (#2892).
@@ -197,7 +207,7 @@ func (e *Engine) buildComponent(snap ComponentSnapshot, peersByRoom map[roomKey]
 	}
 	peers := peersByRoom[roomKey{snap.SiteCode, snap.Building, snap.Room}]
 	defaults = wire.ExpandIdentityTokens(defaults, snap.SiteCode, snap.Building, snap.Room, peers)
-	fleet.Enrich(defaults, snap.Hostname, snap.ComponentID, ip)
+	fleet.Enrich(defaults, snap.Hostname, e.hardwareID(snap), ip)
 	state := snap.State
 	if state == nil {
 		// A component listed without state (the server assigns components, not
@@ -423,7 +433,7 @@ func (e *Engine) Sync(snapshots []ComponentSnapshot) error {
 	}
 
 	// Phase two: build and start the arrivals.
-	peersByRoom := roomPeers(snapshots)
+	peersByRoom := roomPeers(snapshots, e.hardwareID)
 	started := make(map[string]*Component, len(arriving))
 	var errs []error
 	for _, snap := range arriving {

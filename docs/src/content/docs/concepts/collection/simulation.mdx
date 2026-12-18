@@ -843,10 +843,14 @@ Components that read the calendar:
     host as the room's id, landing call-started and call-ended (with the call state) and a participant's
     join and leave on the room's system, and a room issue post as a `room-issue` event. A meeting no
     related room hosts lands on no system. A room id or a component id with no relationship stays an
-    unmatched record, counted. On a corporate lab the
-    seed makes a relationship for every room and every managed component in the world, so nothing starts
-    unmatched; a room a demo adds through the simulated platform's own add-a-room route, or a meeting
-    started in a room the account has not seen, has none, and reads as unmatched. What the platform knows of bookings and of
+    unmatched record, counted. The lab's
+    seed makes none of the platform's relationships: its driver
+    [links them](/concepts/fleet/relationships/#when-a-driver-links-things-by-itself), each component by its serial number and
+    each room by a component in it, within seconds of the first poll. Two are left wrong on purpose on a corporate
+    lab. A spare bar is on the account and no component has its serial number, and a microphone has the training
+    room's scheduling panel's serial number typed on it by mistake, so two components fit. A room a demo adds
+    through the simulated platform's own add-a-room route, or a meeting started in a room the account has not
+    seen, reads as unmatched too. What the platform knows of bookings and of
     a meeting's participants is recorded in the reference and not collected: bookings are their own
     design, and meetings and participants become records of their own in #3063.
   - A platform with no world keeps its own fixture rooms and components, two of them

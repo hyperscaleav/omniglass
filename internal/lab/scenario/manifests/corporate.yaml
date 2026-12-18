@@ -225,14 +225,14 @@ pushers:
     systems: 4
 
 # Polled cloud services (#2765, #2790, #2757): one account for the whole fleet,
-# placed once at the headquarters and covering every room it books, holds or
+# run from the headquarters and covering every room it books, holds or
 # records, not a box in each. The simulator reads the rooms (and, for the
 # meeting platform, the devices) it covers off its world and reports their
 # booked, held and recorded meetings off the lab calendar, a paged list each. The meeting platform is also a webhook sender
-# (#1747): the lab seeds its webhook endpoint, mints the endpoint's signing key
-# per run, and relates each room to its system and each device to its component
-# as an installer would, so the account's signed posts land on the system or
-# component their ids name. The support desk is polled only for its health: it
+# (#1747): the lab seeds its webhook endpoint and mints the endpoint's signing
+# key per run. Nobody relates its rooms and devices to anything: its driver
+# matches them by the serial numbers its device list says (#3760), so it is
+# seeded at no location, from where it matches every site. The support desk is polled only for its health: it
 # pushes a system's ticket state when that changes (#3633), so it is quiet for
 # hours and its health check shows it is still up.
 services:

@@ -521,6 +521,11 @@ never named.
 
 The **Unmatched** tab, on a service, lists what it reports on that is not linked to a system or component
 yet: the ID the service uses, how many times it was heard, when it was last heard and which values it sent.
+When the service's driver [links things by itself](/concepts/fleet/relationships/#when-a-driver-links-things-by-itself),
+the row also says what the thing is (its make, model and serial number) and why it is not linked, such as
+**More than one component has serial number SN-4BE6B5B0E6**. Click a row to see what the service last said:
+each value with its latest value and when it was last observed, in the same table a joined thing shows. Pointing
+at the name on a row the driver linked says that its match made it, and on which value.
 Those values land nowhere until you relate it (the raw log line of a webhook post is still kept on the
 service). A row leaves the list seven days after it was last heard. A service that reports on hundreds of
 things shows the first 25 of each table and a **Show more** button, and a search box finds one by its name,

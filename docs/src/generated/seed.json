@@ -4805,7 +4805,7 @@
    "label": "Newtron Panel NVP",
    "version": "1.0.0",
    "transport": "tcp",
-   "polls": 2,
+   "polls": 3,
    "listeners": 2,
    "commands": 1,
    "stars": [
@@ -4832,7 +4832,7 @@
    "label": "Newtron Slate NVP",
    "version": "1.0.0",
    "transport": "tcp",
-   "polls": 1,
+   "polls": 2,
    "listeners": 1,
    "stars": [
     "booking-state"

@@ -122,6 +122,10 @@ type Relationship struct {
 	// Presence is what the upstream says of the record: live, missing, ended,
 	// never_reported, or unknown while the service is not heard (#3633).
 	Presence string
+	// Match is what the driver's match says of a live relationship on a
+	// record: the line that made it, and whether the match now disagrees. Nil
+	// for one no match made and none speaks against (#3760). A list fills it.
+	Match *MatchFinding
 }
 
 // RelationshipList is relationships as the caller may see them: those whose
@@ -583,6 +587,12 @@ func insertObservation(ctx context.Context, tx pgx.Tx, upID, downID string, spec
 		upID, keyID, spec.Value); err != nil {
 		return "", fmt.Errorf("storage: let go of the unmatched record: %w", err)
 	}
+	// Its values land on what it is linked to now, so those kept for a person
+	// to read go, as they do when the match links it.
+	if _, err := tx.Exec(ctx, `delete from service_record_field where service_id = $1 and key_id = $2 and value = $3 and not compared`,
+		upID, keyID, spec.Value); err != nil {
+		return "", fmt.Errorf("storage: let go of the values kept to read: %w", err)
+	}
 	return id, nil
 }
 
@@ -649,20 +659,81 @@ func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc Relatio
 	if before.EndedAt != nil {
 		return ErrRelationshipEnded
 	}
-	if _, err := tx.Exec(ctx, `update `+relationshipTable(before.Type)+` set ended_at = greatest(now(), created_at) where id = $1`, before.ID); err != nil {
-		return fmt.Errorf("storage: end relationship: %w", err)
+	ending := []*Relationship{before}
+	if before.Type == relationship.TypeObservation && before.By == relationship.ByMatch {
+		beside, err := managedByTheSameMatch(ctx, tx, before)
+		if err != nil {
+			return err
+		}
+		ending = append(ending, beside...)
 	}
-	after, err := readRelationship(ctx, tx, before.Type, before.ID)
-	if err != nil {
-		return fmt.Errorf("storage: read ended relationship: %w", err)
-	}
-	if err := writeAuditRes(ctx, tx, actorID, "delete", "relationship", before.ID, before.audit(), after.audit()); err != nil {
-		return err
+	for _, was := range ending {
+		if _, err := tx.Exec(ctx, `update `+relationshipTable(was.Type)+` set ended_at = greatest(now(), created_at) where id = $1`, was.ID); err != nil {
+			return fmt.Errorf("storage: end relationship: %w", err)
+		}
+		if err := keepEnded(ctx, tx, was); err != nil {
+			return err
+		}
+		after, err := readRelationship(ctx, tx, was.Type, was.ID)
+		if err != nil {
+			return fmt.Errorf("storage: read ended relationship: %w", err)
+		}
+		if err := writeAuditRes(ctx, tx, actorID, "delete", "relationship", was.ID, was.audit(), after.audit()); err != nil {
+			return err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("storage: commit end relationship: %w", err)
 	}
 	return nil
+}
+
+// keepEnded remembers a record's relationship a person ended, whoever made
+// it, so the driver's match never makes it again, even once the ended row is
+// purged (#3760). A relationship that names no record has nothing to remember.
+func keepEnded(ctx context.Context, tx pgx.Tx, r *Relationship) error {
+	system := "null::uuid"
+	switch r.Type {
+	case relationship.TypeObservation:
+		system = "downstream_system_id"
+	case relationship.TypeManagement:
+	default:
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `insert into match_ended (type, service_id, key_id, value, component_id, system_id)
+		select $2, upstream_component_id, key_id, value, downstream_component_id, `+system+` from `+relationshipTable(r.Type)+`
+		where id = $1 and key_id is not null and value is not null
+		on conflict do nothing`, r.ID, r.Type); err != nil {
+		return fmt.Errorf("storage: remember what a person ended: %w", err)
+	}
+	return nil
+}
+
+// managedByTheSameMatch is the live management relationship a match made
+// beside an observation (#3760): the same two components, on the same record.
+// A person who says the match was wrong says it of both, so they end
+// together, and the caller has already been let write both ends.
+func managedByTheSameMatch(ctx context.Context, tx pgx.Tx, obs *Relationship) ([]*Relationship, error) {
+	rows, err := tx.Query(ctx, `select m.id::text from management_relationship m join observation_relationship o on o.id = $1
+		where m.upstream_component_id = o.upstream_component_id and m.downstream_component_id = o.downstream_component_id
+			and m.key_id = o.key_id and m.value = o.value and m.by = '`+relationship.ByMatch+`' and m.ended_at is null
+		for update of m`, obs.ID)
+	if err != nil {
+		return nil, fmt.Errorf("storage: what the match manages: %w", err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("storage: what the match manages: %w", err)
+	}
+	out := make([]*Relationship, 0, len(ids))
+	for _, id := range ids {
+		m, err := readRelationship(ctx, tx, relationship.TypeManagement, id)
+		if err != nil {
+			return nil, fmt.Errorf("storage: what the match manages: %w", err)
+		}
+		out = append(out, m)
+	}
+	return out, nil
 }
 
 // PurgeRelationship removes an ended relationship and every history row of
@@ -845,7 +916,7 @@ func (p *PG) ListRelationships(ctx context.Context, f RelationshipFilter, sc Rel
 	if !ok {
 		return &RelationshipList{Relationships: []Relationship{}}, nil
 	}
-	return p.runRelationshipList(ctx, q)
+	return p.runRelationshipList(ctx, q, sc)
 }
 
 // ListSystemRelationships is one system's relationships: the system resolves
@@ -857,7 +928,7 @@ func (p *PG) ListSystemRelationships(ctx context.Context, system string, sc Rela
 	if err != nil {
 		return nil, err
 	}
-	return p.runRelationshipList(ctx, systemRelationshipsQuery(s.ID, sc))
+	return p.runRelationshipList(ctx, systemRelationshipsQuery(s.ID, sc), sc)
 }
 
 // ListComponentRelationships is one component's relationships, at either end,
@@ -878,7 +949,7 @@ func (p *PG) ListComponentRelationships(ctx context.Context, component, relType 
 	if !ok {
 		return &RelationshipList{Relationships: []Relationship{}}, nil
 	}
-	return p.runRelationshipList(ctx, q)
+	return p.runRelationshipList(ctx, q, sc)
 }
 
 // relationshipListQuery is a relationship list's two statements over the
@@ -1022,7 +1093,7 @@ func relationshipTable(relType string) string {
 }
 
 // runRelationshipList runs a list's two statements in one round trip.
-func (p *PG) runRelationshipList(ctx context.Context, q relationshipListQuery) (*RelationshipList, error) {
+func (p *PG) runRelationshipList(ctx context.Context, q relationshipListQuery, sc RelationshipScopes) (*RelationshipList, error) {
 	b := &pgx.Batch{}
 	b.Queue(q.Hidden, q.Args...)
 	b.Queue(q.Rows, q.Args...)
@@ -1056,6 +1127,9 @@ func (p *PG) runRelationshipList(ctx context.Context, q relationshipListQuery) (
 		return nil, err
 	}
 	if err := readUnheardPresence(ctx, p.pool, ptrs); err != nil {
+		return nil, err
+	}
+	if err := fillRelationshipFindings(ctx, p.pool, ptrs, sc.ComponentRead, sc.SystemRead); err != nil {
 		return nil, err
 	}
 	return out, nil

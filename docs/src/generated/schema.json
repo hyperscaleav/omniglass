@@ -1099,6 +1099,230 @@
      }
     ]
    },
+   "match_due": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "bigint",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "service_id",
+      "type": "uuid",
+      "nullable": true
+     },
+     {
+      "name": "key_id",
+      "type": "uuid",
+      "nullable": true
+     },
+     {
+      "name": "value",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": true
+     },
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": true
+     },
+     {
+      "name": "field_key_id",
+      "type": "uuid",
+      "nullable": true
+     },
+     {
+      "name": "said_value",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "tries",
+      "type": "integer",
+      "nullable": false,
+      "default": "0"
+     },
+     {
+      "name": "held_until",
+      "type": "timestamp with time zone",
+      "nullable": true
+     }
+    ]
+   },
+   "match_ended": {
+    "columns": [
+     {
+      "name": "type",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "service_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "key_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "property_type.id"
+     },
+     {
+      "name": "value",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "target_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "ended_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ],
+    "checks": [
+     {
+      "name": "match_ended_target_check",
+      "expr": "CHECK (((component_id IS NULL) \u003c\u003e (system_id IS NULL)))"
+     },
+     {
+      "name": "match_ended_type_check",
+      "expr": "CHECK ((type = ANY (ARRAY['observation'::text, 'management'::text])))"
+     }
+    ]
+   },
+   "match_key": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "property_type.id"
+     },
+     {
+      "name": "added_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "refilled",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
+     }
+    ]
+   },
+   "match_value": {
+    "columns": [
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "owner_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "key_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "match_key.id"
+     },
+     {
+      "name": "declared",
+      "type": "boolean",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "value",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "seen_ts",
+      "type": "timestamp with time zone",
+      "nullable": false
+     }
+    ],
+    "checks": [
+     {
+      "name": "match_value_owner_check",
+      "expr": "CHECK (((component_id IS NULL) \u003c\u003e (system_id IS NULL)))"
+     }
+    ]
+   },
+   "observation_match": {
+    "columns": [
+     {
+      "name": "relationship_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "observation_relationship.id"
+     },
+     {
+      "name": "line",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "proof_relationship_id",
+      "type": "uuid",
+      "nullable": true
+     }
+    ]
+   },
    "observation_relationship": {
     "columns": [
      {
@@ -1869,6 +2093,170 @@
      {
       "name": "relationship_type_upstream_permission_check",
       "expr": "CHECK ((upstream_permission = ANY (ARRAY['read'::text, 'update'::text])))"
+     }
+    ]
+   },
+   "service_record": {
+    "columns": [
+     {
+      "name": "service_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "key_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "property_type.id"
+     },
+     {
+      "name": "value",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "outcome",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "line",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "field_key_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "property_type.id"
+     },
+     {
+      "name": "said_value",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "target_kind",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "found",
+      "type": "integer",
+      "nullable": false,
+      "default": "0"
+     },
+     {
+      "name": "candidate_ids",
+      "type": "ARRAY",
+      "nullable": false,
+      "default": "'{}'::uuid[]"
+     },
+     {
+      "name": "decided_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "heard_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ],
+    "checks": [
+     {
+      "name": "service_record_outcome_check",
+      "expr": "CHECK ((outcome = ANY (ARRAY['matched'::text, 'no_field'::text, 'none'::text, 'several'::text, 'shared'::text, 'disagrees'::text, 'unlinked'::text, 'no_location'::text])))"
+     },
+     {
+      "name": "service_record_target_kind_check",
+      "expr": "CHECK ((target_kind = ANY (ARRAY['component'::text, 'system'::text])))"
+     }
+    ]
+   },
+   "service_record_field": {
+    "columns": [
+     {
+      "name": "service_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "service_record.service_id"
+     },
+     {
+      "name": "key_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "service_record.key_id"
+     },
+     {
+      "name": "value",
+      "type": "text",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "service_record.value"
+     },
+     {
+      "name": "property_type_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "property_type.id"
+     },
+     {
+      "name": "metric_type_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "metric_type.id"
+     },
+     {
+      "name": "field_key_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "compared",
+      "type": "boolean",
+      "nullable": false
+     },
+     {
+      "name": "said_value",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "said_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ],
+    "checks": [
+     {
+      "name": "service_record_field_compared_check",
+      "expr": "CHECK (((NOT compared) OR (property_type_id IS NOT NULL)))"
+     },
+     {
+      "name": "service_record_field_type_check",
+      "expr": "CHECK (((property_type_id IS NULL) \u003c\u003e (metric_type_id IS NULL)))"
+     },
+     {
+      "name": "service_record_field_value_check",
+      "expr": "CHECK (((char_length(said_value) \u003e= 1) AND (char_length(said_value) \u003c= 256)))"
      }
     ]
    },

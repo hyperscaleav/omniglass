@@ -123,11 +123,17 @@ func fixtureComponent(id string) bool {
 	return ok
 }
 
-// Components the platform lists that no room of the world places: zd-spare-bar has
-// no relationship, so it stays an unmatched record until an operator makes one.
+// spareComponent is a bar in a drawer that somebody enrolled on the account and
+// nobody added to Omniglass. The platform lists it in every world, in no room, so
+// a lab always has one record whose serial number nothing has (#3760).
+const spareComponent = "zd-spare-bar"
+
+// Components the platform lists that no room of the world places. Nothing matches
+// either of them, so each stays unmatched until an operator relates it.
 func seedComponents() map[string]any {
 	return map[string]any{
-		"zd-spare-bar":   map[string]any{"name": "Spare video bar", "room_id": "zr-boardroom-b", "type": "bar", "status": "online", "firmware": "2.6.1", "last_seen": 0},
+		spareComponent: map[string]any{"name": "Spare video bar", "room_id": "zr-boardroom-b", "type": "bar", "status": "online", "firmware": "2.6.1", "last_seen": 0,
+			"vendor": "Kestrel", "model": "Vroom", "serial": "SN-0000SPARE1", "mac": "02:00:5e:00:53:01"},
 		"zd-annex-codec": map[string]any{"name": "Annex codec", "room_id": "zr-annex-2", "type": "codec", "status": "offline", "firmware": "2.6.1", "last_seen": 0},
 	}
 }

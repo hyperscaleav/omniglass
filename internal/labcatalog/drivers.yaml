@@ -913,6 +913,14 @@ drivers:
           request: { line: "GET SCENE", reply: { prefix: "SCENE ", error: { prefix: "-ERR" } } }
           emits:
             - { name: scene-state, extract: { regex: "^SCENE (\\S+)$" } }
+        # The panel's serial number, which is how a service that lists it is
+        # matched to it (#3760).
+        - &nvp_serial_poll
+          name: serial
+          schedule: { every: 60s }
+          request: { line: "GET SERIAL", reply: { prefix: "SERIAL ", error: { prefix: "-ERR" } } }
+          emits:
+            - { name: serial-number, extract: { regex: "^SERIAL (\\S+)$" } }
       # The NVP conversation is line-oriented over a held TCP session: the
       # subscribes arm on establish (and re-arm on every recover), and the
       # device pushes lines the listeners claim by prefix. The standing
@@ -1025,6 +1033,7 @@ drivers:
           request: { line: "GET BOOKING", reply: { prefix: "BOOKING ", error: { prefix: "-ERR" } } }
           emits:
             - { name: booking-state, extract: { regex: "^BOOKING (\\S+)$" } }
+        - *nvp_serial_poll
       unmatched: log
       listeners:
         - name: booking-events
@@ -1778,7 +1787,7 @@ drivers:
       # fixtures sit beside the simulated platform, sim/component/uccplatform/
       # reference). Five polls of one https endpoint, each walking a
       # token-paged list and fanning each record out by its id to the system or
-      # component bound to it on this component (the observing component):
+      # component linked to it. The match lines under provides make those links:
       #   rooms        GET /api/rooms: each room's status and call state
       #   dashboard    GET /api/metrics/rooms: each room's health, its first
       #                issue, and the meeting it holds (topic, host, headcount)
@@ -1786,8 +1795,9 @@ drivers:
       #                and speaker of a room, by name, kind and whether it is
       #                connected, an instance of the room's per peripheral
       #   devices      GET /api/devices: each managed component's status,
-      #                model, manufacturer and app version; a camera or a
-      #                microphone is a room's peripheral, not a managed device
+      #                model, manufacturer, app version, serial number, MAC
+      #                address and room; a camera or a microphone is a room's
+      #                peripheral, not a managed device
       #   volumes      GET /api/devices/volumes: the output volume of each
       #                managed component the platform can set it on
       # It also sends two commands for the components it manages (#3633): it
@@ -1823,11 +1833,21 @@ drivers:
             - peripheral-name
             - peripheral-kind
             - peripheral-connection
+          # A room is the system its devices are in: each device's record says
+          # which room it is in, and once the device is matched its component
+          # holds that room's id (#3760).
+          match:
+            - 'any(members, #["ucc-room-id"] == record["ucc-room-id"])'
         - type: observation
           instances: records
           for: component
           record_key: { key: ucc-device-id, unique: true }
-          values: [platform-state, model-number, manufacturer, software-version, volume]
+          values: [platform-state, model-number, manufacturer, software-version, volume, serial-number, mac-address, ucc-room-id]
+          # A device is the component with its serial number, or with its MAC
+          # address where the platform has no serial number for it (#3760).
+          match:
+            - 'record["serial-number"] == component["serial-number"]'
+            - 'record["mac-address"] == component["mac-address"]'
         - type: management
           instances: records
           record_key: { key: ucc-device-id, unique: true }
@@ -1939,6 +1959,9 @@ drivers:
             - { name: model-number, extract: { jsonpath: model } }
             - { name: manufacturer, extract: { jsonpath: vendor } }
             - { name: software-version, extract: { jsonpath: app_version } }
+            - { name: serial-number, extract: { jsonpath: serial_number } }
+            - { name: mac-address, extract: { jsonpath: mac_address } }
+            - { name: ucc-room-id, extract: { jsonpath: room_id } }
         # The volume of each component the platform can set one on (#3633),
         # read in percent as the platform holds it and landed as a ratio. Only
         # those components are listed, so a bar or a panel is no fault here.

@@ -159,6 +159,9 @@ type ComponentSpec struct {
 	// so the row stays name_generated. Posting it beside a typed name is refused
 	// rather than ignored (ErrNameExpectedOnTypedName).
 	ExpectedName *string
+	// Match is the caller's update scopes, asked for when the component is a
+	// service whose driver matches records (guardMatchScope, #3760).
+	Match MatchUse
 }
 
 // ComponentPatch is the update input: nil fields unchanged.
@@ -180,6 +183,9 @@ type ComponentSpec struct {
 type ComponentPatch struct {
 	Label       *string
 	ProductName *string
+	// Match is the caller's update scopes, asked for when the new product's
+	// driver matches records (guardMatchScope, #3760).
+	Match MatchUse
 }
 
 // ComponentMove is the :move input: nil fields unchanged, an explicit empty
@@ -197,6 +203,9 @@ type ComponentMove struct {
 	// there, so it takes secret:bind over each (#3514). The zero value binds
 	// nothing.
 	Secrets SecretUse
+	// Match is the caller's update scopes, asked for when the move gives a
+	// service more to match (guardMatchScope, #3760).
+	Match MatchUse
 }
 
 // --- component CRUD (read/delete via the generic helpers) --------------------
@@ -554,15 +563,24 @@ func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, s
 	// pk/name) with a plain lookup, not scopedByName. An unknown id is
 	// ErrProductNotFound -> 422 (the FK below is the belt-and-suspenders).
 	var productID *string
+	matches := false
 	if spec.ProductName != nil {
 		var pid string
-		err := tx.QueryRow(ctx, `select id from `+refRows("product", *spec.ProductName)+` product where `+catalogRefCol(*spec.ProductName)+` = $1`, *spec.ProductName).Scan(&pid)
+		err := tx.QueryRow(ctx, `select id, `+productMatchesSQL+` from `+refRows("product", *spec.ProductName)+` product where `+catalogRefCol(*spec.ProductName)+` = $1`, *spec.ProductName).Scan(&pid, &matches)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrProductNotFound
 		} else if err != nil {
 			return nil, fmt.Errorf("storage: resolve product %q: %w", *spec.ProductName, err)
 		}
 		productID = &pid
+	}
+
+	// A service that matches records has a scope from the moment it is made, so
+	// its placement is held still until the guard below has read it.
+	if matches {
+		if err := lockPlacementWrite(ctx, tx); err != nil {
+			return nil, err
+		}
 	}
 
 	// name empty means "generate one": resolved now, after placement and
@@ -619,6 +637,11 @@ func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, s
 		name, labelOrNull(spec.Label), parentID, locationID, productID, generated, ordinal, strings.TrimSpace(spec.Label) == ""))
 	if err != nil {
 		return nil, mapComponentWriteErr(err)
+	}
+	if matches {
+		if err := guardMatchScope(ctx, tx, c.ID, nil, spec.Match); err != nil {
+			return nil, err
+		}
 	}
 	// The membership after the row exists, both ids already in hand (sysID
 	// above, c.ID from the insert just returned). Re-read so the returned
@@ -714,15 +737,27 @@ func (p *PG) updateComponentOnce(ctx context.Context, actorID, name string, patc
 	// A product reference arrives as a handle or a uuid; the column stores the
 	// uuid. An unknown one resolves to nothing and is reported by name.
 	var patchProductID *string
+	matches := false
 	if patch.ProductName != nil && *patch.ProductName != "" {
 		var pid string
-		err := tx.QueryRow(ctx, `select id from `+refRows("product", *patch.ProductName)+` product where `+catalogRefCol(*patch.ProductName)+` = $1`, *patch.ProductName).Scan(&pid)
+		err := tx.QueryRow(ctx, `select id, `+productMatchesSQL+` from `+refRows("product", *patch.ProductName)+` product where `+catalogRefCol(*patch.ProductName)+` = $1`, *patch.ProductName).Scan(&pid, &matches)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrProductNotFound
 		} else if err != nil {
 			return nil, fmt.Errorf("storage: resolve product %q: %w", *patch.ProductName, err)
 		}
 		patchProductID = &pid
+	}
+	// A product whose driver matches records gives the component a match
+	// scope, guarded below. The placement lock comes before any row lock.
+	var reachedBefore map[string]matchReach
+	if matches {
+		if err := lockPlacementWrite(ctx, tx); err != nil {
+			return nil, err
+		}
+		if reachedBefore, err = matchReaches(ctx, tx, before.ID); err != nil {
+			return nil, err
+		}
 	}
 	// A product patch that leaves the component still platform-owned (#627
 	// Task 14) may no longer fit its old stem: an interactive-display's
@@ -847,6 +882,11 @@ func (p *PG) updateComponentOnce(ctx context.Context, actorID, name string, patc
 		labelPen(before.LabelGenerated, patch.Label), setLabel))
 	if err != nil {
 		return nil, mapComponentWriteErr(err)
+	}
+	if matches {
+		if err := guardMatchScope(ctx, tx, after.ID, reachedBefore, patch.Match); err != nil {
+			return nil, err
+		}
 	}
 	// A reclassify changes the type, product and vendor facts a rule reads, and
 	// clearing the label hands the pen back; both land here, after the row is
@@ -1076,6 +1116,16 @@ func (p *PG) moveComponentOnce(ctx context.Context, actorID, name string, move C
 	if err != nil {
 		return nil, err
 	}
+	// It also changes what a service, this one or one inside it, can match.
+	reachedBefore, err := matchReaches(ctx, tx, before.ID)
+	if err != nil {
+		return nil, err
+	}
+	// And which services can match it and what moves with it.
+	matchedBefore, err := servicesOverComponent(ctx, tx, before.ID)
+	if err != nil {
+		return nil, err
+	}
 	after, err := scanComponent(tx.QueryRow(ctx, `
 		update component set
 			name        = coalesce($4, name),
@@ -1099,6 +1149,27 @@ func (p *PG) moveComponentOnce(ctx context.Context, actorID, name string, move C
 		before.ID, locationPatch, parentPatch, namePatch, ordinalPatch))
 	if err != nil {
 		return nil, mapComponentWriteErr(err)
+	}
+	if err := guardMatchScope(ctx, tx, after.ID, reachedBefore, move.Match); err != nil {
+		return nil, err
+	}
+	matchedAfter, err := servicesOverComponent(ctx, tx, after.ID)
+	if err != nil {
+		return nil, err
+	}
+	// A service that moves with it never matches itself or what moves with
+	// it, and where it matches is guardMatchScope's, above.
+	moved, err := componentBrings(ctx, tx, after.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range moved {
+		delete(matchedAfter, id)
+	}
+	if err := guardMatchedMove(ctx, tx, matchedBefore, matchedAfter, func() ([]string, []string, error) {
+		return moved, nil, nil
+	}, move.Match); err != nil {
+		return nil, err
 	}
 	// A move re-mints the ordinal, which a rule reads, so a platform-owned
 	// label follows it (#682).

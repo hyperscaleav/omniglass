@@ -15,6 +15,9 @@ Enter
 Wait
 
 Hide
+Type `demo_until 120 'omniglass component relationship list "$c" | jq -e --arg v "$board_b" "[.relationships[] | select(.key == \"ucc-room-id\" and .value == \$v)] | length > 0"'`
+Enter
+Wait@130s
 Type `demo_hush 'omniglass relationship delete "$(omniglass component relationship list "$c" | jq -r --arg v "$board_b" ".relationships[] | select(.key == \"ucc-room-id\" and .value == \$v) | .id")"'`
 Enter
 Wait

@@ -2,14 +2,18 @@ package bus
 
 import (
 	"cmp"
+	"encoding/json"
 	"log/slog"
+	"math"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/delivery"
 	"github.com/hyperscaleav/omniglass/internal/driver"
+	"github.com/hyperscaleav/omniglass/internal/key"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	ogv1 "github.com/hyperscaleav/omniglass/proto/og/v1"
 )
@@ -172,10 +176,12 @@ const maxKeysCarried = 32
 
 // fanPlan is what the fan-out derives from one batch's identified samples:
 // the rows that land on what their records are about, the unmatched records
-// no relationship names, and how many samples named no valid record.
+// no relationship names, the fields of each record a driver compares, and how
+// many samples named no valid record.
 type fanPlan struct {
 	rows      storage.FannedRows
 	unmatched []storage.UnmatchedRecordWrite
+	records   []storage.ServiceRecordWrite
 	invalid   int
 	// strays are the log lines that named a record no relationship places on a
 	// component: they stay on the service (#3739).
@@ -245,6 +251,7 @@ func planFanOut(fanned *ogv1.TelemetryBatch, observedByID, observedByName, endpo
 		}
 		return b
 	}
+	keep := newRecordFields(observedByID, reg)
 	route := func(kind delivery.Kind, id *ogv1.Identity, name string, known bool) (storage.IdentityOwner, bool) {
 		k, ok := identityKey(id)
 		if !ok {
@@ -252,6 +259,7 @@ func planFanOut(fanned *ogv1.TelemetryBatch, observedByID, observedByName, endpo
 			t.Add(kind, delivery.Unidentified, 1)
 			return storage.IdentityOwner{}, false
 		}
+		keep.named(k)
 		o, ok := owners[k]
 		if !ok {
 			hear(k, name, known)
@@ -265,13 +273,20 @@ func planFanOut(fanned *ogv1.TelemetryBatch, observedByID, observedByName, endpo
 		if o, ok := route(delivery.Metric, m.GetIdentity(), m.GetName(), known); ok {
 			b := sub(o)
 			b.Metrics = append(b.Metrics, &ogv1.MetricSample{Namespace: m.GetNamespace(), Name: m.GetName(), Instance: m.GetInstance(), Value: m.GetValue(), Ts: m.GetTs()})
+		} else if k, ok := identityKey(m.GetIdentity()); ok {
+			keep.metric(k, m)
 		}
 	}
 	for _, s := range fanned.GetProperties() {
 		_, known := reg.PropertyIn(s.GetNamespace(), s.GetName())
+		if k, ok := identityKey(s.GetIdentity()); ok {
+			keep.add(k, s)
+		}
 		if o, ok := route(delivery.Property, s.GetIdentity(), s.GetName(), known); ok {
 			b := sub(o)
 			b.Properties = append(b.Properties, &ogv1.PropertySample{Namespace: s.GetNamespace(), Name: s.GetName(), Instance: s.GetInstance(), ValueJson: s.GetValueJson(), Ts: s.GetTs()})
+		} else if k, ok := identityKey(s.GetIdentity()); ok {
+			keep.property(k, s)
 		}
 	}
 	for _, e := range fanned.GetEvents() {
@@ -336,7 +351,108 @@ func planFanOut(fanned *ogv1.TelemetryBatch, observedByID, observedByName, endpo
 		p.unmatched = append(p.unmatched, storage.UnmatchedRecordWrite{ObservedByID: observedByID, Key: k.Key, Value: k.Value,
 			Count: h.count, FirstAt: h.first, LastAt: h.last, Keys: keys})
 	}
+	p.records = keep.writes
 	return p
+}
+
+// recordFields gathers the fields of each record a batch names that some
+// driver matches records by (#3760), whether or not the record is placed: the
+// matching pass reads them once the batch has landed.
+type recordFields struct {
+	service string
+	reg     collection.Catalog
+	at      map[storage.IdentityKey]int
+	writes  []storage.ServiceRecordWrite
+}
+
+func newRecordFields(service string, reg collection.Catalog) *recordFields {
+	return &recordFields{service: service, reg: reg, at: map[storage.IdentityKey]int{}}
+}
+
+// named keeps a record's own ID when that is a field some driver compares.
+func (f *recordFields) named(k storage.IdentityKey) {
+	if f.reg.Compared(k.Key) {
+		f.of(k)[k.Key] = k.Value
+	}
+}
+
+// add keeps one property of a record when it is one compared.
+func (f *recordFields) add(k storage.IdentityKey, s *ogv1.PropertySample) {
+	if !f.reg.Compared(s.GetName()) {
+		return
+	}
+	if v, ok := f.propertyValue(s); ok {
+		f.of(k)[s.GetName()] = v
+	}
+}
+
+// propertyValue is a property sample's value as text. A value its type
+// refuses is no value, and neither is one on an instance, which is about a
+// part of the thing, nor one whose type is not the one its bare name names:
+// the record's fields are kept by name.
+func (f *recordFields) propertyValue(s *ogv1.PropertySample) (string, bool) {
+	if s.GetInstance() != "" {
+		return "", false
+	}
+	pt, ok := f.reg.PropertyIn(s.GetNamespace(), s.GetName())
+	if bare, _ := f.reg.Property(s.GetName()); !ok || bare.Namespace != pt.Namespace {
+		return "", false
+	}
+	raw := json.RawMessage(s.GetValueJson())
+	if key.ValidateValue(pt.DataType, raw, pt.Validation) != nil {
+		return "", false
+	}
+	return propertyText(raw), true
+}
+
+// property keeps the latest value of a property a record no relationship
+// names sent, for a person to read on the unmatched list. A compared one is
+// kept as a field already.
+func (f *recordFields) property(k storage.IdentityKey, s *ogv1.PropertySample) {
+	if f.reg.Compared(s.GetName()) {
+		return
+	}
+	if v, ok := f.propertyValue(s); ok {
+		f.value(k, storage.RecordValue{Name: s.GetName(), Value: v})
+	}
+}
+
+// metric keeps the latest value of a metric a record no relationship names
+// sent, as property does.
+func (f *recordFields) metric(k storage.IdentityKey, m *ogv1.MetricSample) {
+	v := m.GetValue()
+	if m.GetInstance() != "" || math.IsNaN(v) || math.IsInf(v, 0) {
+		return
+	}
+	mt, ok := f.reg.MetricIn(m.GetNamespace(), m.GetName())
+	if bare, _ := f.reg.Metric(m.GetName()); !ok || bare.Namespace != mt.Namespace {
+		return
+	}
+	f.value(k, storage.RecordValue{Name: m.GetName(), Metric: true, Value: strconv.FormatFloat(v, 'g', -1, 64)})
+}
+
+// value keeps one value of a record, the later of two of one name winning.
+func (f *recordFields) value(k storage.IdentityKey, v storage.RecordValue) {
+	f.of(k)
+	w := &f.writes[f.at[k]]
+	for i, had := range w.Values {
+		if had.Name == v.Name && had.Metric == v.Metric {
+			w.Values[i] = v
+			return
+		}
+	}
+	w.Values = append(w.Values, v)
+}
+
+// of is a record's fields, made the first time it has one.
+func (f *recordFields) of(k storage.IdentityKey) map[string]string {
+	i, ok := f.at[k]
+	if !ok {
+		i = len(f.writes)
+		f.at[k] = i
+		f.writes = append(f.writes, storage.ServiceRecordWrite{ServiceID: f.service, Key: k.Key, Value: k.Value, Fields: map[string]string{}})
+	}
+	return f.writes[i].Fields
 }
 
 // unmatchedWarnWindow is how often the ingest warns about one service's

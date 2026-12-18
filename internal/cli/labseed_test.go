@@ -288,12 +288,6 @@ func TestLabScaleSeedEnrollsEverySiteOutpost(t *testing.T) {
 		t.Errorf("%d outposts for %d sites", len(listed), len(plan.Sites))
 	}
 	addresses := map[string]string{}
-	var fleet []string
-	for _, site := range plan.Sites {
-		for _, s := range site.Systems {
-			fleet = append(fleet, s.Name)
-		}
-	}
 	for _, site := range plan.Sites {
 		name := labscenario.SiteOutpost(site.Name)
 		outpost, err := gw.GetOutpost(ctx, name, all)
@@ -323,25 +317,11 @@ func TestLabScaleSeedEnrollsEverySiteOutpost(t *testing.T) {
 			t.Errorf("outpost %s holds %d webhooks to post, want its site's %d platforms", name, len(hooks), senders[site.Name])
 		}
 		for comp, h := range hooks {
-			// The account-wide platform speaks for every system of the fleet
-			// and for the devices it lists (#2790), so it names the whole
-			// fleet's rooms, not just its site's.
-			named := map[string]bool{}
-			for _, id := range h.Identities {
-				named[id] = true
-			}
-			for _, s := range fleet {
-				if !named[s] {
-					t.Errorf("platform %s names %v, want it to name system %s", comp, h.Identities, s)
-				}
-			}
-			// A device id is no room: the account lists its rooms, so the
-			// simulator is handed room ids alone, never the device ids bound
-			// on the same observing component (#2757).
-			for _, id := range h.Identities {
-				if strings.HasPrefix(id, "dev-") {
-					t.Errorf("platform %s is handed %q to add as a room, want room ids only", comp, id)
-				}
+			// The seed links none of the platform's rooms (#3760): its driver's
+			// match does, once it is polled. The simulator lists them from the
+			// world it is served, so it is handed none here.
+			if len(h.Identities) != 0 {
+				t.Errorf("platform %s is handed rooms %v at the seed, want none: its driver's match links them", comp, h.Identities)
 			}
 			if h.Path == "" || h.Secret == "" {
 				t.Errorf("platform %s posts to %q (secret set %v), want a path and a secret", comp, h.Path, h.Secret != "")

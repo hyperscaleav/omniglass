@@ -17,7 +17,7 @@ func TestRoomPeersResolveByProductAndProfile(t *testing.T) {
 		{Hostname: "hq-1-video-bar", ProfileName: "kestrel-vroom", SiteCode: "hq", Room: "1"},
 		{Hostname: "hq-2-touch-control-1", ProfileName: "newtron-panel", Product: "newtron-panel-10", SiteCode: "hq", Room: "2"},
 	}
-	peers := roomPeers(snaps)[roomKey{"hq", "", "1"}]
+	peers := roomPeers(snaps, func(s ComponentSnapshot) string { return s.ComponentID })[roomKey{"hq", "", "1"}]
 	if got := peers["newtron-panel-7"]; got != "hq-1-touch-control-1" {
 		t.Errorf("by product: got %q, want hq-1-touch-control-1", got)
 	}
@@ -40,7 +40,7 @@ func TestRoomPeersCarryTheirMAC(t *testing.T) {
 		{ComponentID: "id-bar", Hostname: "hq-1-video-bar", ProfileName: "kestrel-vroom", SiteCode: "hq", Room: "1"},
 		{ComponentID: "id-touch", Hostname: "hq-1-touch", ProfileName: "newtron-panel", Product: "newtron-panel-7", SiteCode: "hq", Room: "1"},
 	}
-	peers := roomPeers(snaps)[roomKey{"hq", "", "1"}]
+	peers := roomPeers(snaps, func(s ComponentSnapshot) string { return s.ComponentID })[roomKey{"hq", "", "1"}]
 	if got, want := peers["mac:kestrel-vroom"], fleet.MAC("id-bar"); got == "" || got != want {
 		t.Errorf("mac by profile: got %q, want %q", got, want)
 	}

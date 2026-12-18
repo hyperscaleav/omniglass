@@ -1444,7 +1444,13 @@ func (UnimplementedGateway) ListUnclaimedSources(context.Context) ([]UnclaimedSo
 func (UnimplementedGateway) ResolveRecordOwners(context.Context, map[string][]IdentityKey) (map[string]*IdentityResolution, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) ListUnmatchedRecords(context.Context, string, scope.Set) ([]UnmatchedRecord, error) {
+func (UnimplementedGateway) MatchRecords(context.Context) (MatchResult, error) {
+	return MatchResult{}, nil
+}
+func (UnimplementedGateway) ComparedRecordFields(context.Context) (map[string]bool, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) ListUnmatchedRecords(context.Context, string, scope.Set, scope.Set) ([]UnmatchedRecord, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) ClaimUnclaimedSource(context.Context, string, string, string) (bool, error) {

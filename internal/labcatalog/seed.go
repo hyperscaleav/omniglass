@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"reflect"
 
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -176,6 +177,9 @@ func seedDriver(ctx context.Context, gw storage.Gateway, actorID string, d Drive
 	if !changed {
 		return nil
 	}
+	// The lab's own catalog, written as the platform: its match lines may
+	// match where its services are (#3760).
+	patch.Match = storage.MatchUse{ComponentUpdate: scope.Set{All: true}, SystemUpdate: scope.Set{All: true}}
 	if _, err := gw.UpdateDriver(ctx, actorID, cur.ID, patch); err != nil {
 		return fmt.Errorf("labcatalog: update driver %s: %w", d.Name, err)
 	}
@@ -204,6 +208,7 @@ func seedProduct(ctx context.Context, gw storage.Gateway, actorID string, p Prod
 		return errBuiltin("product", p.Name)
 	default:
 		if patch, changed := productPatch(*cur, p); changed {
+			patch.Match = storage.MatchUse{ComponentUpdate: scope.Set{All: true}, SystemUpdate: scope.Set{All: true}}
 			if _, err := gw.UpdateProduct(ctx, actorID, cur.ID, patch); err != nil {
 				return fmt.Errorf("labcatalog: update product %s: %w", p.Name, err)
 			}

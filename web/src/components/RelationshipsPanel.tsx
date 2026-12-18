@@ -13,6 +13,7 @@ import Tabs from "./ui/Tabs";
 import Truncate from "./ui/Truncate";
 import Tooltip from "./ui/Tooltip";
 import { entityLabel } from "../lib/entities";
+import { withBase } from "../lib/base";
 import { Check, Plus, RefreshCw, Search, X } from "./icons";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { describeError, rel } from "../lib/format";
@@ -24,10 +25,12 @@ import { locationsQuery } from "../lib/locations";
 import { componentWithAddress, distinctTexts, systemWithAddress, wherePath } from "../lib/system_name";
 import { confirmAction } from "../lib/confirm";
 import {
+  endHref,
   endPorts,
   endSentence,
   groupByEnd,
   matches,
+  matchTip,
   otherLabel,
   panelRows,
   wherePaths,
@@ -50,8 +53,11 @@ import {
   observe,
   recordRowKey,
   refusalWords,
+  unmatchedHas,
   unmatchedRecordsQuery,
+  whatItIs,
   type DownstreamKind,
+  type RecordMatch,
   type UnmatchedRecord,
 } from "../lib/service_records";
 
@@ -99,6 +105,33 @@ const stableKeys = { equals: (a: string[], b: string[]) => a.length === b.length
 // not all of them.
 const moreWords = (left: number) => (left > PAGE ? `Show ${PAGE} more of ${left}` : `Show ${left} more`);
 
+// A browser breaks a line at a hyphen, which would cut a serial number in two.
+// A longer word than this may break, since it would not fit its column.
+const WHOLE_WORD_MAX = 32;
+const whole = (word: string) => word.includes("-") && word.length <= WHOLE_WORD_MAX;
+
+// MatchReason is what the driver's match found, in the server's words, with a
+// link to each thing it found that the caller can read. The server stops
+// counting at two, so the rest are said to be there, never counted.
+function MatchReason(props: { match: RecordMatch }): JSX.Element {
+  const found = () => props.match.candidates ?? [];
+  const others = () => props.match.found - found().length;
+  return (
+    <>
+      <For each={(props.match.reason ?? "").split(" ")}>
+        {(word, i) => <>{i() > 0 ? " " : ""}<Show when={whole(word)} fallback={word}><span class="whitespace-nowrap">{word}</span></Show></>}
+      </For>
+      <Show when={found().length > 0}>
+        {": "}
+        <For each={found()}>
+          {(c, i) => <>{i() > 0 ? ", " : ""}<a href={withBase(endHref(c.kind, c.id))} class="font-medium hover:underline">{entityLabel(c)}</a></>}
+        </For>
+        <Show when={others() > 0}>{" "}and more</Show>
+      </Show>
+    </>
+  );
+}
+
 export default function RelationshipsPanel(props: { kind: SubjectKind; id: string; canUpdate: boolean; range?: TimeRange }): JSX.Element {
   const [search, setSearch] = useSearchParams();
   const me = useMe();
@@ -143,7 +176,6 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   const [sort, setSort] = createSignal<SortState>(null);
   const [tab, setTab] = createSignal("");
   const filterShown = () => rows().length + unmatched().length > FILTER_FROM;
-  const text = () => filter().trim().toLowerCase();
   // The rows again, in the order of the locations the lists above gave.
   const ordered = createMemo(() => panelRows(relsQ.data?.relationships, props.kind, props.id, (r) => addressOf(r)));
   // One row of a table is one thing, holding every relationship with it; the
@@ -161,7 +193,11 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   );
   const kept = (kind: "system" | "component") =>
     things().filter((t) => t.end.other.kind === kind && t.end.rows.some((r) => matches(r, filter(), addressOf(r))));
-  const keptUnmatched = createMemo(() => unmatched().filter((u) => !text() || u.value.toLowerCase().includes(text()) || u.key.toLowerCase().includes(text())));
+  const keptUnmatched = createMemo(() => unmatched().filter((u) => unmatchedHas(u, filter())));
+  // What a service says a thing is, and why its driver did not link it: a
+  // service whose driver matches nothing has neither, and then no column.
+  const described = () => unmatched().some((u) => whatItIs(u).length > 0);
+  const explained = () => unmatched().some((u) => u.match?.reason);
   const total = (kind: "system" | "component") => things().filter((t) => t.end.other.kind === kind).length;
   // A tab is drawn when it has rows at all; the count on it is what the search keeps.
   const tabs = createMemo(() =>
@@ -257,8 +293,14 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
 
   async function endRow(row: PanelRow) {
     const observation = row.rel.type === "observation";
+    // A match is not allowed to undo what a person did, and it made the
+    // managed line too.
+    const alsoManaged = rows().some((x) => x.rel.type === "management" && x.rel.by === "match" && x.other.id === row.other.id && x.instance === row.instance);
+    const matchedBody = observation && row.rel.by === "match"
+      ? ` The driver's match will not link it to ${entityLabel({ label: row.rel.downstream_label, name: row.rel.downstream })} again.${alsoManaged ? " This also ends managing it." : ""}`
+      : "";
     const body = observation
-      ? `Values already there stay. New ones land nowhere until you relate it again, from Unmatched on ${entityLabel({ label: row.rel.upstream_label, name: row.rel.upstream })}'s page.`
+      ? `Values already there stay. New ones land nowhere until you relate it again, from Unmatched on ${entityLabel({ label: row.rel.upstream_label, name: row.rel.upstream })}'s page.${matchedBody}`
       : "Commands can no longer be sent through it. What was already sent stays in the history.";
     if (!(await confirmAction({ title: `End "${sentence(row, details().get(endKey(row)))}"?`, body, confirmLabel: "End", tone: "danger" }))) return;
     setBusy(true);
@@ -353,28 +395,44 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   // wears when something is not fine. A fresh row wears nothing, so a quiet
   // state takes no space. The mark goes here, beside the name, so later
   // marks (an outlet that is off) drop in next to it.
-  const nameCell = (t: Thing): JSX.Element => (
-    <span class="flex min-w-0 items-baseline gap-2">
-      <Show when={endCarriesData(t.end)} fallback={<span class="font-medium">{t.label}</span>}>
-        <button
-          type="button"
-          class="min-w-0 truncate rounded-field text-left font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/60"
-          aria-label={endName(t.end)}
-          aria-haspopup="dialog"
-          onClick={(e) => { e.stopPropagation(); showPanel(t.end.key); }}
-        >
-          {t.label}
-        </button>
-      </Show>
-      <Freshness
-        state={endFreshness(t.end)}
-        at={worstRow(t.end).rel.last_reported_at}
-        since={worstRow(t.end).rel.missing_since}
-        why={endFreshness(t.end) === "late" ? `${t.label} has gone quiet, so this may be out of date.` : undefined}
-        now={now()}
-      />
-    </span>
-  );
+  const matchedBy = (t: Thing) => t.end.rows.find((r) => r.rel.by === "match");
+  const differs = (t: Thing) => t.end.rows.find((r) => r.rel.type === "observation" && r.rel.match?.differs_from_link)?.rel.match;
+  const nameCell = (t: Thing): JSX.Element => {
+    const open = (e: MouseEvent) => { e.stopPropagation(); showPanel(t.end.key); };
+    const buttonClass = "min-w-0 truncate rounded-field text-left font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/60";
+    return (
+      <span class="flex min-w-0 flex-col">
+        <span class="flex min-w-0 items-baseline gap-2">
+          <Show when={endCarriesData(t.end)} fallback={<span class="font-medium">{t.label}</span>}>
+            <Show
+              when={matchedBy(t)}
+              fallback={
+                <button type="button" class={buttonClass} aria-label={endName(t.end)} aria-haspopup="dialog" onClick={open}>
+                  {t.label}
+                </button>
+              }
+            >
+              {(m) => (
+                <Tooltip content={matchTip(m().rel)} class={buttonClass} aria-label={endName(t.end)} aria-haspopup="dialog" onClick={open}>
+                  {t.label}
+                </Tooltip>
+              )}
+            </Show>
+          </Show>
+          <Freshness
+            state={endFreshness(t.end)}
+            at={worstRow(t.end).rel.last_reported_at}
+            since={worstRow(t.end).rel.missing_since}
+            why={endFreshness(t.end) === "late" ? `${t.label} has gone quiet, so this may be out of date.` : undefined}
+            now={now()}
+          />
+        </span>
+        <Show when={differs(t)}>
+          {(m) => <span data-testid="match-differs" class="block whitespace-normal text-xs text-warning"><MatchReason match={m()} /></span>}
+        </Show>
+      </span>
+    );
+  };
   // One badge for each kind of relationship the row has, in the API's words for
   // this page's side. Two IDs of one kind are one badge: the IDs are in the panel.
   const badgeCell = (t: Thing): JSX.Element => (
@@ -492,12 +550,14 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   const unmatchedTable = (): JSX.Element => (
     <Show when={keptUnmatched().length > 0} fallback={<p class="mt-2 text-xs text-muted">No unmatched ID matches.</p>}>
       <div class="overflow-x-auto rounded-field border border-base-300">
-              <table data-testid="unmatched-records" class="table table-sm table-fixed">
+              <table data-testid="unmatched-records" class={["table table-sm table-fixed", { "min-w-[52rem]": explained() }]}>
                 <thead>
                   <tr class="text-[11px] text-faint">
-                    <th class="w-64">ID</th>
-                    <th class="w-56">Heard</th>
-                    <th>Values</th>
+                    <th class={described() ? "w-52" : "w-64"}>ID</th>
+                    <Show when={described()}><th class="w-56">What it is</th></Show>
+                    <Show when={explained()}><th>Not linked because</th></Show>
+                    <th class={explained() ? "w-36" : "w-56"}>Heard</th>
+                    <Show when={!explained()}><th>Values</th></Show>
                     <Show when={props.canUpdate}><th class="w-24"><span class="sr-only">Actions</span></th></Show>
                   </tr>
                 </thead>
@@ -522,22 +582,37 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                                     <span class="block text-faint">{u().key}</span>
                                   </button>
                                 </td>
+                                <Show when={described()}>
+                                  <td class="text-xs text-base-content/70">
+                                    <For each={whatItIs(u())}>{(line) => <Truncate text={line} />}</For>
+                                  </td>
+                                </Show>
+                                <Show when={explained()}>
+                                  <td class="text-xs"><Show when={u().match}>{(m) => <MatchReason match={m()} />}</Show></td>
+                                </Show>
                                 <td class="text-xs text-base-content/70">
-                                  <span class="tabular-nums">heard {u().count} {u().count === 1 ? "time" : "times"}</span>
-                                  <span class="text-faint"> · last {rel(u().last_heard_at, now())}</span>
+                                  <span class="tabular-nums">{u().count} {u().count === 1 ? "time" : "times"}</span>
+                                  <span class={explained() ? "block text-faint" : "text-faint"}><Show when={!explained()}>{" "}· </Show>last {rel(u().last_heard_at, now())}</span>
+                                  <Show when={explained() && (u().keys_carried ?? []).length > 0}>
+                                    <Tooltip as="span" tabIndex={0} content={(u().keys_carried ?? []).join(", ")} class="text-faint underline decoration-dotted">
+                                      {(u().keys_carried ?? []).length} {(u().keys_carried ?? []).length === 1 ? "value" : "values"}
+                                    </Tooltip>
+                                  </Show>
                                 </td>
-                                <td>
-                                  <span class="flex flex-wrap gap-1">
-                                    <For each={(u().keys_carried ?? []).slice(0, KEYS_SHOWN)}>
-                                      {(k) => <span class="badge badge-ghost badge-sm font-data">{k}</span>}
-                                    </For>
-                                    <Show when={(u().keys_carried ?? []).length > KEYS_SHOWN}>
-                                      <Tooltip as="span" content={(u().keys_carried ?? []).join(", ")} class="badge badge-ghost badge-sm">
-                                        +{(u().keys_carried ?? []).length - KEYS_SHOWN} more
-                                      </Tooltip>
-                                    </Show>
-                                  </span>
-                                </td>
+                                <Show when={!explained()}>
+                                  <td>
+                                    <span class="flex flex-wrap gap-1">
+                                      <For each={(u().keys_carried ?? []).slice(0, KEYS_SHOWN)}>
+                                        {(k) => <span class="badge badge-ghost badge-sm font-data">{k}</span>}
+                                      </For>
+                                      <Show when={(u().keys_carried ?? []).length > KEYS_SHOWN}>
+                                        <Tooltip as="span" content={(u().keys_carried ?? []).join(", ")} class="badge badge-ghost badge-sm">
+                                          +{(u().keys_carried ?? []).length - KEYS_SHOWN} more
+                                        </Tooltip>
+                                      </Show>
+                                    </span>
+                                  </td>
+                                </Show>
                                 <Show when={props.canUpdate}>
                                   <td class="text-right">
                                     <Button
@@ -555,7 +630,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                               </tr>
                               <Show when={props.canUpdate && open() === key && relatedParam() !== `unmatched:${key}`}>
                                 <tr id={`relate-picker-${pickerId}`} data-testid={`relate-row-${u().value}`} class="bg-base-200/60">
-                                  <td colspan={4}>
+                                  <td colspan={5}>
                                     {relateForm(u)}
                                   </td>
                                 </tr>
@@ -593,7 +668,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                   type="search"
                   class="w-full bg-transparent px-0.5 py-1 text-sm outline-none placeholder:text-faint"
                   aria-label="Search relationships"
-                  placeholder="name, location or ID"
+                  placeholder="name, location, ID, serial"
                   value={filter()}
                   onInput={(e) => typing(e.currentTarget.value)}
                 />
