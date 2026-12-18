@@ -16,7 +16,7 @@ import (
 // (#3634), held to what the design says each may contain.
 
 // powerTypesVersion is the first migration of the four types.
-const powerTypesVersion = "20261217163500"
+const powerTypesVersion = "20261217190100"
 
 // relate inserts one row and gives back the constraint that refused it, or "".
 func (f relFixture) relate(t *testing.T, sql string, args ...any) string {

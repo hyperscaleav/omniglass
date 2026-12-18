@@ -20,12 +20,12 @@ import (
 
 // dependenciesMoveVersion is the migration that copies the rows.
 const (
-	dependenciesMoveVersion = "20261217165000"
-	dependenciesMoveFile    = "migrations/20261217165000_dependencies_become_relationships.sql"
+	dependenciesMoveVersion = "20261217190400"
+	dependenciesMoveFile    = "migrations/20261217190400_dependencies_become_relationships.sql"
 	// dependencyDropVersion is the migration that drops the old table.
 	dependencyDropVersion = "20261217200500"
 	// dropProposalsVersion is the migration that drops the old proposal table.
-	dropProposalsVersion = "20261217172000"
+	dropProposalsVersion = "20261217190600"
 )
 
 // edgeRow is one dependency as either store holds it.

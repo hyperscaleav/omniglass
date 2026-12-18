@@ -43,6 +43,20 @@ screenshots:
     alt: "A power conditioner's Relationships card: one row for each of the seven components it powers, with where each one is, the outlet it is on (the displays, the video bar and the codec on 1, the DSP and the control processor on 2, the amplifier on 3) and the badge powers."
     # The docs lab collects nothing, so the conditioner has no since-line or
     # alarm age, and nothing on the page moves with the clock.
+  # The shot's old id, from before dependencies became relationships (#3634).
+  # No page shows it. A pull request may not delete a shot (#2561), so its PNG
+  # stays, and it takes the same recipe so main's recapture keeps it current.
+  # Delete it, PNG and baseline too, from the recapture branch.
+  - id: fleet-component-dependencies
+    path: /web/systems/hq-divisible-conference-1
+    steps:
+      - action: click
+        selector: "button:has([data-label]:text-is('Power Conditioner'))"
+      - action: click
+        selector: "aside[data-blade] button[aria-label=Expand]"
+      - action: wait
+        selector: "[data-testid=relationships] tr:has-text('Amplifier')"
+    alt: "A power conditioner's Relationships card: one row for each of the seven components it powers, with where each one is, the outlet it is on (the displays, the video bar and the codec on 1, the DSP and the control processor on 2, the amplifier on 3) and the badge powers."
   - id: fleet-configure
     path: /web/systems/hq-huddle-room-1?tab=configure
     alt: "A sole system's Configure tab: the room's own form first (identity, type, parent, properties, tags, its own Edit), then the system's (identity with the label pen and the name precheck, classification, slots, properties, tags)."
