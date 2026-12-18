@@ -62,16 +62,19 @@ standards:
       document-camera: kestrel-folio-d4
       capture-appliance: shinra-capture-c2
       assistive-listening: lyra-assist-t1
-  # The classrooms, in tiers by seats as common published university AV
-  # standards band them, each tier adding to the one below: the small
+  # The classroom is one standard in three sizes (#3391): small, medium and
+  # large are variants of the classroom, banded by seats as common published
+  # university AV standards band them, each adding to the one below: the small
   # classroom (up to about thirty seats) a large flat panel and touch control,
   # the panel's own audio and no voice lift; the medium classroom (about thirty
   # to a hundred) a projector on a screen, a lectern gooseneck and the
   # instructor's wireless lav for voice lift, two ceiling speakers on an
-  # amplifier, a presentation switcher, a control processor and the touch panel.
-  # Both have a lectern PC and a document camera at the lectern (#3176). The
-  # seminar room below is the under-twenty tier and the lecture hall above the
-  # largest. (Wireless presentation is no catalog product yet.)
+  # amplifier, a presentation switcher, a control processor and the touch panel;
+  # the large classroom (about a hundred to two hundred) the same chain with four
+  # ceiling speakers and two wireless microphones. Each has a lectern PC and a
+  # document camera at the lectern (#3176). The seminar room below is the
+  # under-twenty tier and the lecture hall above the largest. (Wireless
+  # presentation is no catalog product yet.)
   - name: small-classroom
     system_type: class
     room_name: Small Classroom
@@ -83,6 +86,20 @@ standards:
   - name: medium-classroom
     system_type: class
     room_name: Classroom
+    products:
+      projection: boreal-beam-340
+      podium-mic: lyra-gn-12
+      instructor-mic: lyra-hx-1
+      speakers: polaris-sky-c6
+      amplifier: polaris-amp-4100
+      video-switcher: meridian-mx-84
+      control-system: newtron-core-3
+      touch-control: newtron-panel-7
+      lectern-pc: basalt-lectern-l2
+      document-camera: kestrel-folio-d4
+  - name: large-classroom
+    system_type: class
+    room_name: Large Classroom
     products:
       projection: boreal-beam-340
       podium-mic: lyra-gn-12
@@ -183,7 +200,8 @@ archetypes:
       - { name: administration, floors: 2 }
     systems:
       lecture-hall: 6
-      medium-classroom: 25
+      medium-classroom: 19
+      large-classroom: 6
       small-classroom: 15
       training-room: 10
       mr75: 12
@@ -200,7 +218,8 @@ archetypes:
       - { name: commons, floors: 2 }
     systems:
       lecture-hall: 5
-      medium-classroom: 28
+      medium-classroom: 23
+      large-classroom: 5
       small-classroom: 17
       training-room: 8
       mr75: 12
@@ -259,6 +278,7 @@ lifecycle:
     lecture-hall: { refresh_years: 10 }
     small-classroom: { refresh_years: 6 }
     medium-classroom: { refresh_years: 7 }
+    large-classroom: { refresh_years: 8 }
     training-room: { refresh_years: 7 }
     mr75: { refresh_years: 6 }
     huddle-room: { refresh_years: 5 }
@@ -347,6 +367,16 @@ calendar:
       walk_in_rate: 0.02
       hours: { start: 8, end: 18 }
       recording_rate: 0.20
+    large-classroom:
+      timetable: semester
+      booking_rate: 0.75
+      no_show_rate: 0.02
+      ended_early_rate: 0.10
+      ended_late_rate: 0.05
+      attendance: { min: 90, max: 200 }
+      walk_in_rate: 0.01
+      hours: { start: 8, end: 18 }
+      recording_rate: 0.50
     small-classroom:
       timetable: semester
       booking_rate: 0.70
