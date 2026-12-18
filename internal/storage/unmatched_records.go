@@ -139,6 +139,29 @@ func writeUnmatchedRecords(ctx context.Context, tx pgx.Tx, us []UnmatchedRecordW
 		observers, UnmatchedBound, UnmatchedMaxAge.String()); err != nil {
 		return fmt.Errorf("storage: hold the unmatched records to their bound: %w", err)
 	}
+	// A record past the list is still kept for the match, so it ages out on
+	// its own: one not heard for the list's age goes, with its fields, unless
+	// a live link names it or the list says it was heard. At most ServiceRecordAgeBatch go at once, locked in
+	// the order the pass locks them, passing over any the pass holds.
+	if _, err := tx.Exec(ctx, `
+		with aged as (
+			select s.service_id, s.key_id, s.value from service_record s
+			where s.service_id = any($1::uuid[]) and s.heard_at < now() - $2::interval
+				and not exists (select 1 from observation_relationship r where r.upstream_component_id = s.service_id
+					and r.key_id = s.key_id and r.value = s.value and r.ended_at is null)
+				-- One this batch or a recent one heard is on the list, and not
+				-- yet marked heard: it stays.
+				and not exists (select 1 from unmatched_record m where m.observed_by_id = s.service_id
+					and m.key_id = s.key_id and m.value = s.value and m.last_heard_at >= now() - $2::interval)
+			order by s.service_id, s.key_id, s.value
+			limit $3
+			for update of s skip locked
+		)
+		delete from service_record s using aged a
+		where s.service_id = a.service_id and s.key_id = a.key_id and s.value = a.value`,
+		observers, UnmatchedMaxAge.String(), ServiceRecordAgeBatch); err != nil {
+		return fmt.Errorf("storage: let go of records not heard for a while: %w", err)
+	}
 	return nil
 }
 

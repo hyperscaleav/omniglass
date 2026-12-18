@@ -96,6 +96,18 @@ func writeServiceRecords(ctx context.Context, tx pgx.Tx, recs []ServiceRecordWri
 			where exists (select 1 from unmatched_record m where m.observed_by_id = r.service and m.key_id = r.key_id and m.value = r.value)
 			  and not exists (select 1 from observation_relationship o where o.upstream_component_id = r.service and o.key_id = r.key_id
 				and o.value = r.value and o.ended_at is null)
+		), touched as (
+			-- When each record was last heard, to the day, so one not heard for
+			-- the unmatched list's age can go. A record heard today writes
+			-- nothing; the rest are locked in the order the pass locks them.
+			update service_record s set heard_at = now()
+			where (s.service_id, s.key_id, s.value) in (
+				select o.service_id, o.key_id, o.value from service_record o
+				join (select distinct u.service, k.id as key_id, u.value from u join keyt k on k.name = u.key) h
+					on o.service_id = h.service and o.key_id = h.key_id and o.value = h.value
+				where o.heard_at < now() - interval '1 day'
+				order by 1, 2, 3
+				for update of o)
 		), input as (
 			select u.service, k.id as key_id, u.value, ft.id as field_key_id, case when u.kind <> 'm' then ft.id end as property_type_id,
 				case when u.kind = 'm' then ft.id end as metric_type_id, u.kind = 'c' as compared, u.says
