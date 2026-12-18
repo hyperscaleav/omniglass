@@ -64,8 +64,16 @@ func TestIntegrationCorporateMeetingPlatformFansOut(t *testing.T) {
 			}
 		}
 	}
-	if observedBy == "" || len(covers) != systems {
-		t.Fatalf("the headquarters' world holds the meeting platform %q covering %d rooms, want it covering all %d", observedBy, len(covers), systems)
+	// The platform covers every room of every site, each room once: a sign
+	// that shares a conference room's room is not covered again (#3000).
+	rooms := map[string]bool{}
+	for _, st := range plan.Sites {
+		for _, sy := range st.Systems {
+			rooms[sy.Room] = true
+		}
+	}
+	if observedBy == "" || len(covers) != len(rooms) {
+		t.Fatalf("the headquarters' world holds the meeting platform %q covering %d rooms, want it covering all %d", observedBy, len(covers), len(rooms))
 	}
 	// The platform lists the components it manages; a camera or a microphone
 	// is a room's peripheral on it (#2865).
