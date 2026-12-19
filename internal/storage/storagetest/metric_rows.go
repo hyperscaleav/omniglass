@@ -95,7 +95,7 @@ func WideMetricInsert(cols, rows string) string {
 	known as (select s.id, s.owner_id, s.metric_type_id, s.instance, s.provenance, s.source
 		from k join metric_series s on s.owner_id = k.owner_id and s.metric_type_id = k.metric_type_id
 			and s.instance = k.instance and s.provenance = k.provenance and s.source = k.source and s.collector_outpost_id is null
-			and coalesce(to_jsonb(s)->>'upstream_component_id', to_jsonb(s)->>'managed_by_id', to_jsonb(s)->>'source_conduit_id') is null),
+			and coalesce(to_jsonb(s)->>'upstream_component_id', to_jsonb(s)->>'source_conduit_id') is null),
 	fresh as (insert into metric_series (metric_type_id, owner_kind, component_id, system_id, location_id, outpost_id, instance, provenance, source)
 		select metric_type_id, owner_kind, component_id, system_id, location_id, outpost_id, instance, provenance, source from k
 		where not exists (select 1 from known n where n.owner_id = k.owner_id and n.metric_type_id = k.metric_type_id

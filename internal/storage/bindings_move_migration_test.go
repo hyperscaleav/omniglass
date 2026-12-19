@@ -60,15 +60,15 @@ func plantOldStore(t *testing.T) oldStore {
 		`insert into system (name) select 'room-' || i from generate_series(1, 40) i`,
 		// Rooms by t-room-id on every service, devices by t-device-id, and the
 		// same value under both keys, which is two records.
-		`insert into identity_binding (managed_by_id, property_type_id, value, owner_kind, system_id, created_at)
+		`insert into identity_binding (upstream_component_id, property_type_id, value, owner_kind, system_id, created_at)
 			select c.id, pt.id, 'R-' || i, 'system', s.id, timestamptz '2026-11-01' + i * interval '1 hour'
 			from generate_series(1, 200) i, component c, property_type pt, system s
 			where c.name like 'svc-%' and pt.name = 't-room-id' and s.name = 'room-' || (i % 40 + 1)`,
-		`insert into identity_binding (managed_by_id, property_type_id, value, owner_kind, component_id, created_at)
+		`insert into identity_binding (upstream_component_id, property_type_id, value, owner_kind, component_id, created_at)
 			select c.id, pt.id, 'R-' || i, 'component', d.id, timestamptz '2026-11-02' + i * interval '1 minute'
 			from generate_series(1, 200) i, component c, property_type pt, component d
 			where c.name like 'svc-%' and pt.name = 't-device-id' and d.name = 'dev-' || (i % 40 + 1)`,
-		`insert into unbound_identity (managed_by_id, property_type_id, value, heard_count, first_heard_at, last_heard_at, carried_type_ids)
+		`insert into unbound_identity (upstream_component_id, property_type_id, value, heard_count, first_heard_at, last_heard_at, carried_type_ids)
 			select c.id, pt.id, 'U-' || i, i, now() - interval '6 days', now() - i * interval '1 minute', array[pt.id, c.id]
 			from generate_series(1, 350) i, component c, property_type pt
 			where c.name in ('svc-1', 'svc-2') and pt.name = 't-room-id'`,
@@ -122,7 +122,7 @@ func (o oldStore) scalarText(t *testing.T, sql string, args ...any) string {
 	return v
 }
 
-const oldBindingsSQL = `select id::text, managed_by_id::text, property_type_id::text, value, owner_kind, coalesce(component_id, system_id)::text, created_at
+const oldBindingsSQL = `select id::text, upstream_component_id::text, property_type_id::text, value, owner_kind, coalesce(component_id, system_id)::text, created_at
 	from identity_binding order by id`
 
 const liveManagesSQL = `select id::text, upstream_component_id::text, key_id::text, value,
@@ -145,7 +145,7 @@ func TestEveryBindingBecomesOneManagesRelationship(t *testing.T) {
 	t.Parallel()
 	o := plantOldStore(t)
 	before := collect[bindingRow](t, o.conn, oldBindingsSQL)
-	unbound := collect[unmatchedRow](t, o.conn, `select managed_by_id::text, property_type_id::text, value, heard_count, first_heard_at, last_heard_at, carried_type_ids::text
+	unbound := collect[unmatchedRow](t, o.conn, `select upstream_component_id::text, property_type_id::text, value, heard_count, first_heard_at, last_heard_at, carried_type_ids::text
 		from unbound_identity order by 1, 2, 3`)
 	if len(before) != 1200 || len(unbound) != 700 {
 		t.Fatalf("planted %d bindings and %d unbound identities, want 1200 and 700", len(before), len(unbound))
@@ -188,16 +188,16 @@ func TestABookingServicesBindingOfARoomBecomesASchedulesRow(t *testing.T) {
 	mustExec(t, o.conn, `insert into property_type (name, official, data_type)
 		select n, false, 'string' from unnest(array['sched-room-id', 'booking-room-id']) n
 		where not exists (select 1 from property_type where name = n)`)
-	mustExec(t, o.conn, `insert into identity_binding (managed_by_id, property_type_id, value, owner_kind, system_id, created_at)
+	mustExec(t, o.conn, `insert into identity_binding (upstream_component_id, property_type_id, value, owner_kind, system_id, created_at)
 		select c.id, pt.id, 'B-' || pt.name, 'system', s.id, timestamptz '2026-11-03'
 		from component c, property_type pt, system s
 		where c.name = 'svc-3' and pt.name in ('sched-room-id', 'booking-room-id') and s.name = 'room-7'`)
-	mustExec(t, o.conn, `insert into identity_binding (managed_by_id, property_type_id, value, owner_kind, component_id, created_at)
+	mustExec(t, o.conn, `insert into identity_binding (upstream_component_id, property_type_id, value, owner_kind, component_id, created_at)
 		select c.id, pt.id, 'B-panel', 'component', d.id, timestamptz '2026-11-04'
 		from component c, property_type pt, component d
 		where c.name = 'svc-3' and pt.name = 'booking-room-id' and d.name = 'dev-7'`)
 	type booked struct{ ID, Service, Key, Value, System string }
-	want := collect[booked](t, o.conn, `select b.id::text, b.managed_by_id::text, b.property_type_id::text, b.value, b.system_id::text
+	want := collect[booked](t, o.conn, `select b.id::text, b.upstream_component_id::text, b.property_type_id::text, b.value, b.system_id::text
 		from identity_binding b join property_type pt on pt.id = b.property_type_id
 		where pt.name in ('sched-room-id', 'booking-room-id') and b.system_id is not null order by b.id`)
 	panel := o.scalarText(t, `select b.id::text from identity_binding b where b.value = 'B-panel'`)
@@ -314,12 +314,12 @@ func TestARecordInBothStoresLosesNeitherRow(t *testing.T) {
 	t.Parallel()
 	o := plantOldStore(t)
 	mustExec(t, o.conn, `insert into manages_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
-		select b.managed_by_id, b.value, (select id from system where name = 'room-40'), b.property_type_id, b.value, 'hand'
-		from identity_binding b join component c on c.id = b.managed_by_id join property_type pt on pt.id = b.property_type_id
+		select b.upstream_component_id, b.value, (select id from system where name = 'room-40'), b.property_type_id, b.value, 'hand'
+		from identity_binding b join component c on c.id = b.upstream_component_id join property_type pt on pt.id = b.property_type_id
 		where c.name = 'svc-1' and pt.name = 't-room-id' and b.value = 'R-3'`)
 	var kept, binding string
 	if err := o.conn.QueryRow(context.Background(), `select r.id::text, b.id::text from manages_relationship r join identity_binding b
-		on b.managed_by_id = r.upstream_component_id and b.property_type_id = r.key_id and b.value = r.value`).Scan(&kept, &binding); err != nil {
+		on b.upstream_component_id = r.upstream_component_id and b.property_type_id = r.key_id and b.value = r.value`).Scan(&kept, &binding); err != nil {
 		t.Fatal(err)
 	}
 	if err := migrate.Run(o.dsn); err != nil {
@@ -348,16 +348,11 @@ func TestMovingTheBindingsTwiceChangesNothing(t *testing.T) {
 	if err := migrate.Run(o.dsn); err != nil {
 		t.Fatalf("migrate forward: %v", err)
 	}
-	// The move is rerun over the schema it wrote: a later rename of the
-	// unmatched records' column (upstream_component_id) is rolled back first.
-	if err := migrate.RollbackBelow(o.dsn, upstreamRenameVersion); err != nil {
-		t.Fatalf("roll back the upstream rename: %v", err)
-	}
 	image := func() string {
 		var s string
 		if err := o.conn.QueryRow(context.Background(), `select md5((select string_agg(r::text, '|' order by id) from manages_relationship r)
 			|| (select string_agg(h::text, '|' order by id) from relationship_history h)
-			|| (select string_agg(u::text, '|' order by u::text) from unmatched_record u))`).Scan(&s); err != nil {
+			|| (select string_agg(u::text, '|' order by upstream_component_id, key_id, value) from unmatched_record u))`).Scan(&s); err != nil {
 			t.Fatal(err)
 		}
 		return s
@@ -409,7 +404,7 @@ func TestEveryRecordLandsWhereItsBindingSent(t *testing.T) {
 	t.Parallel()
 	o := plantOldStore(t)
 	type route struct{ Service, Key, Value, Kind, About string }
-	before := collect[route](t, o.conn, `select b.managed_by_id::text, pt.name, b.value, b.owner_kind, coalesce(b.component_id, b.system_id)::text
+	before := collect[route](t, o.conn, `select b.upstream_component_id::text, pt.name, b.value, b.owner_kind, coalesce(b.component_id, b.system_id)::text
 		from identity_binding b join property_type pt on pt.id = b.property_type_id`)
 	asks := map[string][]storage.IdentityKey{}
 	for _, r := range before {
@@ -484,7 +479,7 @@ func TestMovingTheBindingsLateEndsAtTheSameSchema(t *testing.T) {
 	mustExec(t, o.conn, `insert into schema_migrations (version) values ($1)`, pushedServicesVersion)
 	// The service manages the very device its binding for the same record names.
 	mustExec(t, o.conn, `insert into manages_relationship (upstream_component_id, upstream_instance, downstream_component_id, key_id, value, by)
-		select managed_by_id, value, component_id, property_type_id, value, 'hand' from identity_binding
+		select upstream_component_id, value, component_id, property_type_id, value, 'hand' from identity_binding
 		where component_id is not null order by id limit 1`)
 
 	if err := migrate.Run(o.dsn); err != nil {
@@ -535,16 +530,16 @@ func TestAMovedRecordTakesTheTimeOfTheNewestValueItsServiceLanded(t *testing.T) 
 	// svc-1 landed a property on dev-2 (record R-1 of t-device-id), svc-2 a
 	// later one on it, and svc-1 a metric on room-2 (record R-1 of t-room-id)
 	// and an older property there too.
-	mustExec(t, o.conn, `insert into property (owner_kind, component_id, property_type_id, value, provenance, source, managed_by_id, ts)
+	mustExec(t, o.conn, `insert into property (owner_kind, component_id, property_type_id, value, provenance, source, upstream_component_id, ts)
 		select 'component', d.id, pt.id, '"x"', 'observed', 'svc/ep', s.id, timestamptz '2026-12-01 10:00+00'
 		from component d, component s, property_type pt where d.name = 'dev-2' and s.name = 'svc-1' and pt.name = 't-mode'`)
-	mustExec(t, o.conn, `insert into property (owner_kind, component_id, property_type_id, value, provenance, source, managed_by_id, ts)
+	mustExec(t, o.conn, `insert into property (owner_kind, component_id, property_type_id, value, provenance, source, upstream_component_id, ts)
 		select 'component', d.id, pt.id, '"y"', 'observed', 'svc/ep', s.id, timestamptz '2026-12-03 10:00+00'
 		from component d, component s, property_type pt where d.name = 'dev-2' and s.name = 'svc-2' and pt.name = 't-mode'`)
-	mustExec(t, o.conn, `insert into property (owner_kind, system_id, property_type_id, value, provenance, source, managed_by_id, ts)
+	mustExec(t, o.conn, `insert into property (owner_kind, system_id, property_type_id, value, provenance, source, upstream_component_id, ts)
 		select 'system', d.id, pt.id, '"x"', 'observed', 'svc/ep', s.id, timestamptz '2020-01-01 08:00+00'
 		from system d, component s, property_type pt where d.name = 'room-2' and s.name = 'svc-1' and pt.name = 't-mode'`)
-	mustExec(t, o.conn, `with s as (insert into metric_series (metric_type_id, owner_kind, system_id, provenance, source, managed_by_id)
+	mustExec(t, o.conn, `with s as (insert into metric_series (metric_type_id, owner_kind, system_id, provenance, source, upstream_component_id)
 			select (select id from metric_type limit 1), 'system', d.id, 'observed', 'svc/ep', c.id
 			from system d, component c where d.name = 'room-2' and c.name = 'svc-1' returning id)
 		insert into metric (series_id, ts, value) select id, ts, 1 from s, (values (date_trunc('minute', now()) - interval '1 hour'), (date_trunc('minute', now()) - interval '2 hours')) v(ts)`)
@@ -552,7 +547,7 @@ func TestAMovedRecordTakesTheTimeOfTheNewestValueItsServiceLanded(t *testing.T) 
 	// minute that turns while the migrations run must not move the want.
 	var newestAt time.Time
 	if err := o.conn.QueryRow(context.Background(), `select max(m.ts) from metric m join metric_series s on s.id = m.series_id
-		join component c on c.id = s.managed_by_id where c.name = 'svc-1'`).Scan(&newestAt); err != nil {
+		join component c on c.id = s.upstream_component_id where c.name = 'svc-1'`).Scan(&newestAt); err != nil {
 		t.Fatal(err)
 	}
 	newestMetric := newestAt.UTC().Format("2006-01-02 15:04")
