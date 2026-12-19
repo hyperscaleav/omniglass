@@ -123,3 +123,33 @@ func RecordRowsSQL(types []Type) string {
 	}
 	return "(" + strings.Join(parts, " union all ") + ")"
 }
+
+// UpstreamTypeSQL is a scalar SQL expression naming how the component whose
+// id is upstream relates to anything at all: the first type, in name order,
+// with a live row from it, else the first with any row, else null. It is the
+// read of a service that has no row to the owner in hand (a system's alarm or
+// value held by a member's value). Each arm is one exists probe on the type's
+// upstream_component_id index that stops at the first row, so it costs the
+// same however many records the service has; a case tries them in order and
+// stops at the first that holds.
+func UpstreamTypeSQL(types []Type, upstream string) string {
+	sorted := append([]Type(nil), types...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name })
+	var b strings.Builder
+	b.WriteString("case")
+	for _, live := range []bool{true, false} {
+		for _, t := range sorted {
+			if !t.Has(BehaviorRoutesValues) {
+				continue
+			}
+			cond := ""
+			if live {
+				cond = " and r.ended_at is null"
+			}
+			fmt.Fprintf(&b, " when exists (select 1 from public.%s r where r.upstream_component_id = %s%s) then '%s'",
+				t.Table(), upstream, cond, t.Name)
+		}
+	}
+	b.WriteString(" end")
+	return b.String()
+}

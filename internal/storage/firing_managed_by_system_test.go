@@ -256,3 +256,50 @@ func (a *allSQL) take() []string {
 	a.sqls = nil
 	return out
 }
+
+// A system rule that reads a slot member's value names the service that
+// manages the member, which has no relationship to the system itself. The
+// sweep keeps it: it still manages what the firing read, so dropping it would
+// only have the next evaluation write it back.
+func TestTheSweepKeepsTheServiceOfASlotMembersValue(t *testing.T) {
+	t.Parallel()
+	eachSystemPath(t, `any(slot["table-mic"].members, #["participant-count"] > 30)`, func(t *testing.T, r *sysObsRig) {
+		var bar string
+		if err := r.conn.QueryRow(r.ctx, `select id::text from component where name = 'bar-1'`).Scan(&bar); err != nil {
+			t.Fatal(err)
+		}
+		r.ids["bar-1"] = bar
+		rel, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", UpstreamKind: "component", Upstream: "ucc-a",
+			DownstreamKind: "component", Downstream: "bar-1", Key: "ucc-room-id", Value: "rec-bar"}, allRelScopes())
+		if err != nil {
+			t.Fatalf("ucc-a manages bar-1: %v", err)
+		}
+		w := []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: bar, Key: "participant-count", Value: 40, Source: "ucc-a/feed", TS: time.Now()}}
+		if err := r.gw.InsertMetricSamples(r.ctx, storage.FanoutWriter(r.ids["ucc-a"]), w); err != nil {
+			t.Fatalf("ucc-a reports on bar-1: %v", err)
+		}
+		r.evaluate(t)
+		if set, ok := r.firingSet(t); !ok || !slices.Equal(set, []string{"ucc-a"}) {
+			t.Fatalf("system firing managed_by = %v (firing %v), want [ucc-a]", set, ok)
+		}
+		if err := r.gw.SweepEventRules(r.ctx, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if set, _ := r.firingSet(t); !slices.Equal(set, []string{"ucc-a"}) {
+			t.Fatalf("after the sweep the firing names %v, want [ucc-a]: it still manages the member", set)
+		}
+		if got := r.alarmSet(t); !slices.Equal(got, []string{"ucc-a"}) {
+			t.Fatalf("after the sweep the alarm names %v, want [ucc-a]", got)
+		}
+		// Once it stops managing the member, the sweep drops it.
+		if err := r.gw.EndRelationship(r.ctx, "", rel.ID, allRelScopes()); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.gw.SweepEventRules(r.ctx, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if set, _ := r.firingSet(t); len(set) != 0 {
+			t.Fatalf("after its relationship to the member ended the firing names %v, want none", set)
+		}
+	})
+}

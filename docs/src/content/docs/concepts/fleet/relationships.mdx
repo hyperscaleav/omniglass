@@ -415,7 +415,9 @@ what the rule acted on.
 - **The list changes only when it differs.** A new service joins at the next evaluation that reads its
   value. A service leaves when its value stops counting, or when its relationship ends. The
   sweep checks relationships on each tick, so an ended relationship drops off within one sweep
-  interval. A firing that keeps the same list writes nothing.
+  interval. For a system rule, a service stays while it has a live relationship to the system or
+  to one of its members, since that is what the rule read. A firing that keeps the same list
+  writes nothing.
 - **The alarm keeps the last list.** It stays on a cleared alarm as the record of who reported it.
 - **A deleted service drops out.** Reads name services by their current name, so a deleted one is not
   listed.
