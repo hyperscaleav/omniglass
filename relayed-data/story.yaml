@@ -1,31 +1,29 @@
-title: See what a service reports on other components
-description: The Relationships card lists the systems and components a service reports on, with their full locations, and the values it reported show on both sides.
+title: See what a managing component reports on other components
+description: The Manages card lists the systems and components a managing component reports on, with their locations and records, and the values it reported show on both sides, named by where they came from.
 steps:
   - goto: /components/hq-meeting-1
-    caption: Open the UCC Platform service
-  - wait: { selector: '[data-testid=relationships] tbody tr' }
-    caption: Its Relationships card lists the systems it reports on, and where each one is
+    caption: Open UCC Platform, which manages rooms and devices
+  - wait: { selector: '[data-testid=relationships-manages] tbody tr' }
+    caption: Its Manages card lists the systems it manages, with each one's location and record
     hold: 2000
-  - click: '[data-testid=relationships] [role=tab] >> nth=1'
-    caption: The components it reports on, each with its full location
-  - wait: { selector: '[data-testid=relationships] tbody tr' }
-    caption: Observes or manages shows how the service relates to each
+  - click: '[data-testid=relationships-manages] [role=tab] >> nth=1'
+    caption: The components it manages, each with what comes through it
+  - wait: { selector: '[data-testid=relationships-manages] tbody tr' }
+    caption: The badge on the right says manages
     hold: 2000
-  - click: '[data-testid=relationships] tbody tr >> nth=0'
-    caption: Click one to see what the service reported on it
+  - click: '[data-testid=relationships-manages] tbody tr >> nth=0'
+    caption: Click one to see what UCC Platform reported on it
   - wait: { selector: '[data-testid=related-line]' }
-    caption: The values it reported, and each ID it knows the component by
+    caption: The values it reported, and each record it knows the component by
     hold: 2500
   - click: '[data-testid=related-open-page]'
     caption: Open the component itself
-  - wait: { selector: '[data-testid=relationships]' }
-    caption: Its Relationships card names UCC Platform
+  - wait: { selector: '[data-testid=relationships-manages]' }
+    caption: The same card names UCC Platform, with a managed by badge
     hold: 1500
   - click: { role: tab, name: Telemetry }
     caption: Open its Telemetry
-  - click: 'tr:has-text("Manufacturer")'
-    caption: Open a value that UCC Platform reported
-  - wait: { selector: 'text=Read by' }
-    caption: It says it came through UCC Platform, which is a link
+  - wait: { selector: '[data-testid=upstream-link]' }
+    caption: The Source column names UCC Platform for each value it manages, with a link to its page
     hold: 2500
     poster: true
