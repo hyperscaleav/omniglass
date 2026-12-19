@@ -517,7 +517,8 @@ Codec** on the platform. Point at the name to see when the service last reported
 service uses for it, for when you have to find it in the service's own console. A line shows a time only
 when something is off: **missing 5m** when the service stopped listing it, or a clock and an age when the
 service itself has gone quiet. On a service, **Systems** and **Components** are listed apart, each with how
-many there are, and the panel's title counts how many it manages, schedules and has unmatched.
+many there are, and the panel's title counts how many it manages, schedules and has unmatched (a count
+of none unmatched is left off).
 A relationship whose other end you cannot read is not in the panel, and nothing says it was left out.
 **Unmatched**, on a service, lists what it reports on that is not linked to a system or component yet:
 the ID the service uses, how many times it was heard, when it was last heard and which values it sent.

@@ -167,7 +167,8 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   };
 
   // The counts beside the heading: only a service has records to count, and
-  // only someone who reads its unmatched records counts them.
+  // only someone who reads its unmatched records counts them, and only when
+  // there are some (a quiet state takes no space).
   const managed = () => rows().filter((r) => r.side === "upstream" && r.rel.type === "manages").length;
   const scheduled = () => rows().filter((r) => r.side === "upstream" && r.rel.type === "schedules").length;
   const isService = () => managed() + scheduled() + unmatched().length > 0;
@@ -175,7 +176,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
     [
       managed() > 0 || scheduled() === 0 ? `${managed()} managed` : "",
       scheduled() > 0 ? `${scheduled()} scheduled` : "",
-      props.canUpdate ? `${unmatched().length} unmatched` : "",
+      props.canUpdate && unmatched().length > 0 ? `${unmatched().length} unmatched` : "",
     ]
       .filter(Boolean)
       .join(" · ");

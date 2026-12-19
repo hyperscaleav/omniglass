@@ -297,7 +297,9 @@ describe("RelationshipsPanel", () => {
       const rooms = [onSystemScheduled("cal-a", "boardroom-a", "Boardroom A"), onSystemScheduled("cal-b", "annex", "Annex")];
       const q = await mount({ id: uuidFor("room-booking"), rels: { relationships: rooms }, unmatched: inbox() });
       expect(flat(row(q, rooms[0]!))).toContain("Schedules Boardroom A");
-      expect(q.container.textContent).toContain("2 scheduled · 0 unmatched");
+      expect(q.container.textContent).toContain("2 scheduled");
+      // A quiet state takes no space: no unmatched records, no count of them.
+      expect(q.container.textContent).not.toContain("unmatched");
     });
 
     it("lists systems and components under a heading each, with how many, one not mixed into the other", async () => {
