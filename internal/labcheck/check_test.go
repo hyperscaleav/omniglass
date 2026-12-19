@@ -259,3 +259,30 @@ func TestAPlatformComponentWithNoEndpointIsNotAFindingButAFleetOneIs(t *testing.
 		t.Fatalf("a fleet component with no endpoint must still fail:\n%s", render(fs))
 	}
 }
+
+func TestAServiceThatPushesIsHeldToTheServersHeardAgeNotAnEndpoint(t *testing.T) {
+	// A service that sends its own data (#3633) has no endpoint by design:
+	// nothing dials it. The server's account of it is how long since it was
+	// last heard, so that is what it owes on the built-in tier.
+	s := healthy()
+	s.Components = append(s.Components, labcheck.Component{
+		Name: "Booking", Product: "booking-service",
+		Values: []labcheck.Value{
+			{Key: writerclass.HeardAgeRatio, Class: writerclass.Platform},
+			{Key: "service-state", Class: writerclass.Collected},
+		},
+	})
+	if fs := labcheck.Evaluate(s, nil); len(fs) != 0 {
+		t.Fatalf("a pushed service the server has heard is a finding:\n%s", render(fs))
+	}
+
+	s.Components[1].Values = s.Components[1].Values[1:]
+	if fs := labcheck.Evaluate(s, nil); !strings.Contains(render(fs), "has no endpoint") {
+		t.Fatalf("a component with no endpoint and no heard age must still fail:\n%s", render(fs))
+	}
+
+	s.Components[1].Values = []labcheck.Value{{Key: writerclass.HeardAgeRatio, Class: writerclass.Platform}}
+	if fs := labcheck.Evaluate(s, nil); !strings.Contains(render(fs), "collected class signal") {
+		t.Fatalf("a pushed service is still held to the collected tier:\n%s", render(fs))
+	}
+}
