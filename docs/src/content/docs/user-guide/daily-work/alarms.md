@@ -65,6 +65,10 @@ panel has the message in full, every button by name, the rule that raised it, wh
 timeline. On a phone an alarm takes two lines and has no buttons of its own: tap it, and they are in the
 panel. A button you may not use is not there.
 
+On the Alarms page, the name of what an alarm is on has a small icon before it. A single box (in amber)
+means a **component**. Three boxes joined by lines (in blue) means a **system**. The shapes differ, so
+you can tell them apart without the color. A screen reader says "System" or "Component".
+
 The **Acknowledge** button beside an active alarm acknowledges it. Unlike raising and clearing, it is
 available **without entering edit mode**: edit mode guards this component's own data, and an
 acknowledgement writes none of it. It needs the `alarm:acknowledge` permission, which the

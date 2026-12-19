@@ -6,6 +6,7 @@ import AlarmRows, { ALARM_GRID, alarmGrid, createFolds, type RowAlarm } from "..
 import Button from "../components/Button";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import Page from "../components/Page";
+import SubjectIcon from "../components/SubjectIcon";
 import { evenWidth } from "../components/SeverityBadge";
 import { ChevronDown } from "../components/icons";
 import SegmentedControl from "../components/ui/SegmentedControl";
@@ -82,7 +83,10 @@ const NameLink = (p: { href?: string; tip?: string; children: JSX.Element }) => 
 );
 
 const on = (r: QueueRow) => (
-  <NameLink href={isSystemAlarm(r.of) ? r.of.system_id && `/systems/${r.of.system_id}` : `/components/${r.of.component_id}`}>{r.component}</NameLink>
+  <span class="inline-flex min-w-0 items-center gap-1.5">
+    <SubjectIcon kind={isSystemAlarm(r.of) ? "system" : "component"} />
+    <NameLink href={isSystemAlarm(r.of) ? r.of.system_id && `/systems/${r.of.system_id}` : `/components/${r.of.component_id}`}>{r.component}</NameLink>
+  </span>
 );
 
 // Where the thing is: the system it is in, else its location. A system's own
