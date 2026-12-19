@@ -227,6 +227,13 @@ var relationshipReads = map[string]relationshipSQL{
 // or a booking service reports is placed.
 var recordRows = relationship.RecordRowsSQL(relationship.Catalog())
 
+// upstreamTypeSQL names how the component whose id is upstream relates, read
+// with no owner in hand: a few index probes that stop at the first row, live
+// before ended and manages before schedules (relationship.UpstreamTypeSQL).
+func upstreamTypeSQL(upstream string) string {
+	return relationship.UpstreamTypeSQL(relationship.Catalog(), upstream)
+}
+
 // readUnheardPresence reads live or missing as unknown on each relationship
 // whose service is not heard: the outage is the service's, so what it lists
 // cannot be told. It asks once for all the services of the list, not once for

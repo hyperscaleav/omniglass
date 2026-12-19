@@ -313,16 +313,15 @@ var alarmCols = `a.id, coalesce(a.component_id::text, ''), coalesce((select c.na
 // is gone has no row to read, so it drops out of the list and never breaks a
 // read. How each relates is read from its relationships, as a value's origin
 // is (originLookup): its row to the alarm's owner, a live one first, else the
-// rows it has anywhere (a system's alarm held by a member's value); manages
-// wins a tie.
+// rows it has anywhere (a system's alarm held by a member's value), read by
+// upstreamTypeSQL's probes and not a sort of every row it has; manages wins a
+// tie.
 var alarmServicesSQL = `case when a.upstream_component_ids = '{}' then '[]'::jsonb else coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name, 'label', coalesce(c.label, ''),
-		'relationship_type', coalesce(own.t, anywhere.t, '')) order by c.name)
+		'relationship_type', coalesce(own.t, ` + upstreamTypeSQL("c.id") + `, '')) order by c.name)
 	from component c
 	left join lateral (select r.relationship_type as t from ` + recordRows + ` r where r.upstream_component_id = c.id
 		and (r.downstream_component_id = a.component_id or r.downstream_system_id = a.system_id)
 		order by r.ended_at is null desc, r.relationship_type limit 1) own on true
-	left join lateral (select r.relationship_type as t from ` + recordRows + ` r where own.t is null and r.upstream_component_id = c.id
-		order by r.ended_at is null desc, r.relationship_type limit 1) anywhere on true
 	where c.id = any(a.upstream_component_ids)), '[]'::jsonb) end`
 
 // rootCol reads one text column of the alarm's root (#3100) as a scalar

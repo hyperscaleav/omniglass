@@ -171,3 +171,22 @@ func TestTheRecordRowsAreEveryTypeThatRoutesValues(t *testing.T) {
 		}
 	}
 }
+
+// How a service relates, read with no owner in hand, is one probe per type
+// that stops at its first row, never a sort over every row it has: live rows
+// first, then any row, and manages before schedules.
+func TestUpstreamTypeSQLProbesEachTypeInOrder(t *testing.T) {
+	sql := relationship.UpstreamTypeSQL(relationship.Catalog(), "c.id")
+	want := "case" +
+		" when exists (select 1 from public.manages_relationship r where r.upstream_component_id = c.id and r.ended_at is null) then 'manages'" +
+		" when exists (select 1 from public.schedules_relationship r where r.upstream_component_id = c.id and r.ended_at is null) then 'schedules'" +
+		" when exists (select 1 from public.manages_relationship r where r.upstream_component_id = c.id) then 'manages'" +
+		" when exists (select 1 from public.schedules_relationship r where r.upstream_component_id = c.id) then 'schedules'" +
+		" end"
+	if sql != want {
+		t.Fatalf("UpstreamTypeSQL =\n%s\nwant\n%s", sql, want)
+	}
+	if strings.Contains(sql, "order by") {
+		t.Fatal("the probe sorts the service's rows")
+	}
+}
