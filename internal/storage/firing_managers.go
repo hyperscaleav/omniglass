@@ -20,9 +20,21 @@ import (
 // An evaluator that read a relationship just before it ended can write the
 // service back for a moment: the next sweep drops it again.
 
+// systemOwnerSQL is the sweep's owner test for a system's firing or alarm,
+// the row aliased x and the relationship r: the relationship reaches the
+// system, or a member the system's rules read (a component in it or in one of
+// its slots, or a child system in a slot). A system rule names the service
+// behind each value it read (managerSink), and a member's value names the
+// service that manages the member, which has no row to the system: it stays
+// while it still manages the member, as the evaluator would name it again.
+const systemOwnerSQL = `(r.downstream_system_id = x.system_id
+	or r.downstream_component_id in (select m.component_id from system_member m where m.system_id = x.system_id
+		union all select ra.component_id from system_slot_assignment ra where ra.system_id = x.system_id)
+	or r.downstream_system_id in (select ra.child_system_id from system_slot_assignment ra where ra.system_id = x.system_id))`
+
 // dropManagersWithoutRelationship removes, from every open firing and open
-// alarm, each managing component with no live manages relationship to the
-// component or system that owns it. One statement however many rows it moves,
+// alarm, each managing component with no live relationship to the component
+// or system that owns it, or, for a system, to a member its rules read. One statement however many rows it moves,
 // and it moves none when every managing service still has its relationship, which is nearly
 // always: the partial indexes hold only the rows that name a service.
 func (p *PG) dropManagersWithoutRelationship(ctx context.Context) error {
@@ -39,14 +51,13 @@ func (p *PG) dropManagersWithoutRelationship(ctx context.Context) error {
 			fmt.Sprintf(live, owner) + `) order by x.ctid for no key update skip locked)`
 	}
 	const compOwner = `r.downstream_component_id = x.component_id`
-	const sysOwner = `r.downstream_system_id = x.system_id`
-	const alarmOwner = `(r.downstream_component_id = x.component_id or r.downstream_system_id = x.system_id)`
+	const alarmOwner = `(r.downstream_component_id = x.component_id or ` + systemOwnerSQL + `)`
 	if _, err := p.pool.Exec(ctx, `with c as (
 			update component_event_rule_firing x set upstream_component_ids = `+moved(compOwner)+`
 			where `+pick("component_event_rule_firing", "", compOwner)+`
 		), s as (
-			update system_event_rule_firing x set upstream_component_ids = `+moved(sysOwner)+`
-			where `+pick("system_event_rule_firing", "", sysOwner)+`
+			update system_event_rule_firing x set upstream_component_ids = `+moved(systemOwnerSQL)+`
+			where `+pick("system_event_rule_firing", "", systemOwnerSQL)+`
 		), a as (
 			update alarm x set upstream_component_ids = `+moved(alarmOwner)+`
 			where `+pick("alarm", " and x.cleared_at is null", alarmOwner)+`
