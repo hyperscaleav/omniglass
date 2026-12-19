@@ -1,0 +1,14 @@
+title: Pick a time range, then read its trends
+description: Open a huddle room, pick the last 7 days, and read Telemetry over that week.
+steps:
+  - goto: /systems/hq-huddle-room-1
+    caption: Huddle 1 reads the last 24 hours until you pick another range.
+  - click: '[data-testid=time-range-trigger]'
+    caption: Open the time range.
+  - click: '[data-testid=time-range-preset-7d]'
+    caption: Pick the last 7 days.
+  - goto: /systems/hq-huddle-room-1?tab=telemetry&range=7d
+    caption: Telemetry opens on the same week.
+  - wait: { selector: '[data-testid=telemetry-tab] [data-testid=trend-envelope], [data-testid=telemetry-tab] [data-testid=trend-spark]', timeout: 30000 }
+    caption: Each metric's trend now reads the week.
+    poster: true
