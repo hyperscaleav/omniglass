@@ -41,8 +41,14 @@ func newRecordsE2E(t *testing.T) *recordsE2E {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres + nats-server")
 	}
+	return newRecordsE2EOn(t, seededDSN(t))
+}
+
+// newRecordsE2EOn is newRecordsE2E on a database the caller seeded.
+func newRecordsE2EOn(t *testing.T, dsn string) *recordsE2E {
+	t.Helper()
 	ctx := context.Background()
-	f := &recordsE2E{t: t, ctx: ctx, dsn: seededDSN(t), ids: map[string]string{}}
+	f := &recordsE2E{t: t, ctx: ctx, dsn: dsn, ids: map[string]string{}}
 	gw, err := storage.NewPG(ctx, f.dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -220,6 +226,35 @@ func TestAServicesRecordsLandOnTheSystemsItManages(t *testing.T) {
 	}
 	if !found {
 		t.Error("sys-a does not show the pushed booking-count as a current value")
+	}
+}
+
+// A booking service schedules a room (#3633): its records are keyed by
+// booking-room-id, and each one lands on the system its schedules row names,
+// the same way a manages row routes a record.
+func TestABookingServicesRecordsLandOnTheRoomsItSchedules(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres + nats-server")
+	}
+	f := newRecordsE2EOn(t, labSeededDSN(t))
+	var rel relationshipWire
+	mustJSON(t, f.c.do(f.owner, http.MethodPost, "/relationships", map[string]any{"type": "schedules", "upstream": "bookings",
+		"downstream_kind": "system", "downstream": "sys-c", "key": "booking-room-id", "value": "B-1"}, http.StatusCreated), &rel)
+	if rel.Type != "schedules" {
+		t.Fatalf("made a %q relationship, want schedules", rel.Type)
+	}
+	booking := func(value string, count float64) map[string]any {
+		return map[string]any{"record_key": map[string]any{"key": "booking-room-id", "value": value},
+			"metrics": []map[string]any{{"name": "booking-count", "value": count}}}
+	}
+	r := f.push(f.pusher("bookings"), "bookings", booking("B-1", 4), booking("B-2", 5))
+	if r.Accepted.Metrics != 2 || len(r.Rejected) != 0 {
+		t.Fatalf("push = %+v, want both records' metrics taken", r)
+	}
+	wantLanded(t, f.landed(), "system sys-c=4")
+	if got := f.unmatched("bookings"); !reflect.DeepEqual(got, map[string]bool{"B-2": true}) {
+		t.Errorf("unmatched = %v, want B-2 alone", got)
 	}
 }
 
