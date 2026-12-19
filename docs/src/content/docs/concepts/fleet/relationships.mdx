@@ -447,7 +447,7 @@ there ([ADR-3633](/developer/architecture/decisions/adr-3633/)).
   `managed_by` and `scheduled_by` in the API ([#3739](https://github.com/hyperscaleav/omniglass/issues/3739)).
 - **A service that both manages and schedules the same thing is always named as managing it.** A value
   does not keep which of the two relationships it came through, so its origin and an alarm's lists say
-  **managed by** for both.
+  **managed by** for both ([#3785](https://github.com/hyperscaleav/omniglass/issues/3785)).
 - **A system's own values show one service for each key.** When two services report the same key on a
   system, the newest value is the one a system rule reads, so only that service is listed.
 - **A service leaves a list at the next evaluation unless its relationship ended.** If its endpoint is
