@@ -11,6 +11,7 @@ import (
 // card's "Comes through" column says values and commands for manages and
 // values alone for schedules (#3739).
 func TestComesThroughFollowsTheTypesBehaviors(t *testing.T) {
+	t.Parallel()
 	for name, want := range map[string][]string{"manages": {"values", "commands"}, "schedules": {"values"}} {
 		ty, ok := relationship.ByName(name)
 		if !ok {
