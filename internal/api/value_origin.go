@@ -16,7 +16,7 @@ import (
 // fanned out through when it arrived by a managing component.
 type valueOriginBody struct {
 	Kind       string   `json:"kind" enum:"declared,default,calculated,polled,listened,collected,pushed,probed,platform,derived,commanded,scheduled,seeded" doc:"How the value came to be: declared (an operator set it), default (the contract's default stands in), calculated (a calc rule), polled (a driver's poll read it), listened (a driver's listener heard it), collected (an endpoint observed it but no function of its driver declares the key), pushed (a sender wrote it to the push API), probed (an outpost's own probe), platform (Omniglass itself), derived (an event rule), commanded (a command caused it), scheduled or seeded (a demo scene wrote it)"`
-	Label      string   `json:"label" doc:"The compact line the console shows beside the value, such as: ucc-rooms, poll rooms, through Meeting Platform"`
+	Label      string   `json:"label" doc:"The compact line the console shows beside the value, such as: ucc-rooms, poll rooms, managed by Meeting Platform"`
 	Summary    string   `json:"summary" doc:"One sentence of what collection did to produce the value, the line the console teaches from"`
 	Driver     string   `json:"driver,omitempty" required:"false" doc:"The driver of the endpoint that read it, by name"`
 	Polls      []string `json:"polls,omitempty" required:"false" doc:"Every poll of that driver that emits the key. A sample stamps its observer, not the function that produced it, so more than one means the driver has several functions for the key"`

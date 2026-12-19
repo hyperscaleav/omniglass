@@ -60,10 +60,10 @@ func TestFannedNamesTheManager(t *testing.T) {
 	if o.Kind != valueorigin.KindPolled || o.ManagedBy != "Meeting Platform" || o.ManagedByID != "c-1" || o.Driver != "ucc-rooms" || o.Polls[0] != "rooms" || o.Endpoint != "https" {
 		t.Fatalf("fanned value: %+v", o)
 	}
-	if got, want := o.Label(), "ucc-rooms, poll rooms, through Meeting Platform"; got != want {
+	if got, want := o.Label(), "ucc-rooms, poll rooms, managed by Meeting Platform"; got != want {
 		t.Errorf("label = %q, want %q", got, want)
 	}
-	if s := o.Summary(); !strings.Contains(s, "through Meeting Platform") || !strings.Contains(s, "rooms poll") {
+	if s := o.Summary(); !strings.Contains(s, "Managed by Meeting Platform") || !strings.Contains(s, "rooms poll") {
 		t.Errorf("summary = %q", s)
 	}
 }
@@ -139,10 +139,10 @@ func TestRestrictKeepsOnlyTheManagedByName(t *testing.T) {
 	if !o.Restricted || o.Driver != "" || o.Endpoint != "" || len(o.Polls) != 0 || o.ManagedBy != "Meeting Platform" || o.ManagedByID != "" {
 		t.Fatalf("restricted: %+v", o)
 	}
-	if got, want := o.Label(), "through Meeting Platform"; got != want {
+	if got, want := o.Label(), "managed by Meeting Platform"; got != want {
 		t.Errorf("label = %q", got)
 	}
-	if s := o.Summary(); strings.Contains(s, "ucc-rooms") || !strings.Contains(s, "Meeting Platform") {
+	if s := o.Summary(); strings.Contains(s, "ucc-rooms") || s != "Managed by Meeting Platform, a component outside your scope." {
 		t.Errorf("summary leaks or omits: %q", s)
 	}
 }
@@ -159,7 +159,7 @@ func TestStaticInstanceEmitMatchesItsKey(t *testing.T) {
 func TestLabelCountsFunctionsPastTwo(t *testing.T) {
 	o := valueorigin.Origin{Kind: valueorigin.KindListened, Driver: "ucc-webhook", Endpoint: "webhook", ManagedBy: "Meeting Platform",
 		Listeners: []string{"a", "b", "c", "d", "e"}}
-	if got, want := o.Label(), "ucc-webhook, 5 listeners, through Meeting Platform"; got != want {
+	if got, want := o.Label(), "ucc-webhook, 5 listeners, managed by Meeting Platform"; got != want {
 		t.Errorf("label = %q, want %q", got, want)
 	}
 	if s := o.Summary(); !strings.Contains(s, "a, b, c, d and e listeners") {

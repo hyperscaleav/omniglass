@@ -366,7 +366,7 @@ func (o Origin) Label() string {
 		parts = append(parts, o.Endpoint)
 	}
 	if o.ManagedBy != "" {
-		parts = append(parts, "through "+o.ManagedBy)
+		parts = append(parts, "managed by "+o.ManagedBy)
 	}
 	return strings.Join(parts, ", ")
 }
@@ -403,7 +403,7 @@ func (o Origin) Summary() string {
 		return "Pushed to the API."
 	}
 	if o.Restricted {
-		return "Read through " + o.ManagedBy + ", a component outside your scope."
+		return "Managed by " + o.ManagedBy + ", a component outside your scope."
 	}
 	var how string
 	switch {
@@ -414,12 +414,12 @@ func (o Origin) Summary() string {
 	default:
 		how = "Collected by " + o.Endpoint
 		if o.ManagedBy != "" {
-			return how + ", through " + o.ManagedBy + "."
+			return how + ". Managed by " + o.ManagedBy + "."
 		}
 		return how + "."
 	}
 	if o.ManagedBy != "" {
-		return how + ", through " + o.ManagedBy + ", which reports on this as one of its records."
+		return how + ". Managed by " + o.ManagedBy + ", which reports on this as one of its records."
 	}
 	return how + " over " + o.Endpoint + "."
 }

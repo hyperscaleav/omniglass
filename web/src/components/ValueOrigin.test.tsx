@@ -5,8 +5,8 @@ import type { ValueOriginBody } from "../api/api.gen";
 
 const fanned: ValueOriginBody = {
   kind: "polled",
-  label: "ucc-rooms, poll rooms, through Meeting Platform",
-  summary: "Read by ucc-rooms' rooms poll, through Meeting Platform, which reports on this as one of its records.",
+  label: "ucc-rooms, poll rooms, managed by Meeting Platform",
+  summary: "Read by ucc-rooms' rooms poll. Managed by Meeting Platform, which reports on this as one of its records.",
   driver: "ucc-rooms",
   polls: ["rooms"],
   endpoint: "https",
@@ -54,9 +54,9 @@ describe("ValueOrigin", () => {
   });
 
   it("names a managing component the caller cannot read and nothing else of it", () => {
-    inRouter(() => <ValueOrigin origin={{ kind: "polled", label: "through Meeting Platform", summary: "Read through Meeting Platform, a component outside your scope.", managed_by: "Meeting Platform", restricted: true }} />);
+    inRouter(() => <ValueOrigin origin={{ kind: "polled", label: "managed by Meeting Platform", summary: "Managed by Meeting Platform, a component outside your scope.", managed_by: "Meeting Platform", restricted: true }} />);
     const el = screen.getByTestId("value-origin");
-    expect(el.textContent).toBe("through Meeting Platform");
+    expect(el.textContent).toBe("managed by Meeting Platform");
     expect(el.textContent).not.toContain("ucc-rooms");
   });
 
