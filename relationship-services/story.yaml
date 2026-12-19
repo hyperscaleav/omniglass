@@ -1,8 +1,8 @@
-# The lab's UCC platform lists the headquarters' systems and codecs. Off
-# camera the conference system's codec locks up, so only the platform can
-# reach it.
-title: One platform reports on many systems and components
-description: A UCC platform observes systems and components, and manages one codec. When that codec locks up, a reboot sent to it goes through the platform.
+# The lab's UCC platform manages the headquarters' rooms and codecs, and its
+# booking service schedules the rooms. Off camera the conference system's
+# codec locks up, so only the platform can reach it.
+title: One platform manages many rooms and devices
+description: A UCC platform manages rooms and the devices in them. When one codec locks up, a reboot sent to it goes through the platform. A booking service schedules rooms.
 setup:
   - until: { get: /components/hq-divisible-conference-1-codec-1/relationships, contains: last_reported_at, timeout: 120000 }
   - put: /components/hq-divisible-conference-1-codec-1/impairment
@@ -10,17 +10,13 @@ setup:
   - until: { get: /components/hq-divisible-conference-1-codec-1/alarms, contains: raised_at, timeout: 180000 }
 steps:
   - goto: /components/hq-meeting-1
-    caption: A UCC platform reports on many systems and components. Here is its own page.
-  - hover: '[data-testid=relationships] a:has-text("Hubble")'
-    caption: It lists the systems it reports on, then the components. Point at one for more.
-  - click: '[data-testid=relationships] a:has-text("Hubble")'
-    caption: Open one of those systems.
-  - hover: '[data-testid=relationships] a:has-text("UCC Platform")'
-    caption: The system says who observes it. What they report lands here.
+    caption: A UCC platform manages many rooms and devices. Here is its own page.
+  - hover: '[data-testid=relationships] li:has-text("Manages") a >> nth=0'
+    caption: It lists what it manages, rooms first, then devices.
   - goto: /components/hq-divisible-conference-1-codec-1
     caption: This codec has locked up. It no longer answers us.
-  - hover: '[data-testid=relationships] li:has-text("Observed by") a'
-    caption: The platform observes it and manages it, so commands can go through the platform.
+  - hover: '[data-testid=relationships] li:has-text("Managed by") a'
+    caption: The platform manages it, by the record the platform keeps for it. Commands can go through the platform.
     hold: 2500
   - click: { role: tab, name: Timeline }
     caption: Reboot the codec from its own page.
@@ -30,6 +26,8 @@ steps:
     caption: Reboot.
   - click: { role: button, name: Issue, exact: true }
     caption: Send it. The platform passes it on to the codec.
+  - wait: { selector: 'text=settled', timeout: 30000 }
+    caption: The codec took it.
   - click: { role: button, name: Open }
     caption: Open the command.
   - wait: { selector: '[data-testid=command-detail]:has-text("Sent via")', timeout: 20000 }
@@ -40,3 +38,10 @@ steps:
     caption: Back to the codec.
   - wait: { selector: '.badge-healthy >> nth=0', timeout: 20000 }
     caption: The codec answers again, and its alarm is gone.
+  - goto: /components/hq-booking-1
+    caption: A booking service is different. It schedules rooms.
+  - hover: '[data-testid=relationships] li:has-text("Schedules") a >> nth=0'
+    caption: Each room it schedules gets its bookings. It manages nothing and sends no commands.
+  - wait: { selector: '[data-testid=relationships]:has-text("scheduled")', timeout: 20000 }
+    caption: The count says how many rooms it schedules.
+    hold: 2500
