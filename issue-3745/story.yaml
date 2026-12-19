@@ -1,0 +1,6 @@
+title: Alarm rows show whether a system or a component is affected
+steps:
+  - goto: /alarms
+    caption: The Alarms page lists every alarm.
+  - wait: { selector: '[data-testid="alarm-row"] [data-subject]', timeout: 60000 }
+    caption: Each row has an icon beside what it is on, a box for a component.
