@@ -14,8 +14,8 @@ refs: [3633, 3764, 3040, 3100]
      `component_id`, no message, no raise or clear time. This holds on every read that returns an alarm or a
      root: `GET /alarms`, a component's and a system's alarms, the one-alarm bodies the acknowledge and snooze
      routes return, the health reads and their transitions, and the notification reads.
-  2. **A hidden managing component is named.** An entry of an alarm's `managed_by` for a service the reader
-     may not read carries `name` and `label`, with no `id`, as a value's `managed_by` already names its
+  2. **A hidden service is named.** An entry of an alarm's `managed_by` or `scheduled_by` for a service the
+     reader may not read carries `name` and `label`, with no `id`, as a value's origin already names its
      service.
   3. **Plain text in the console.** The console names the thing by its label, or its name when it has no
      label, as it names a value's origin. A root with no id reads as "an alarm on Main PDU" and links
@@ -24,9 +24,9 @@ refs: [3633, 3764, 3040, 3100]
      relationships leaves out each one whose other end the reader cannot read, and says nothing of it: no
      name and no count ([ADR-3624](/developer/architecture/decisions/adr-3624/) decision 9). A slot's
      `hidden` and the members a health read leaves out stay counted, not named, as before.
-  5. **The guard holds it.** `TestNoReadNamesARowItsReaderCannotOpen` exempts `root_alarm` and `managed_by` by
-     key: only those name keys are dropped before the scan, so an id or any other field of a hidden root or
-     managing component still fails it. `TestAHiddenRootOrManagerIsNamedAndNothingMore` pins the exact keys.
+  5. **The guard holds it.** `TestNoReadNamesARowItsReaderCannotOpen` exempts `root_alarm`, `managed_by` and
+     `scheduled_by` by key: only those name keys are dropped before the scan, so an id or any other field of a
+     hidden root or service still fails it. `TestAHiddenRootOrManagerIsNamedAndNothingMore` pins the exact keys.
 - **Context:** the architect, 2026-12-18: "if I have access to see room A, then I need to know everything there
   is to know about room A. It means all the data in room A. That doesn't mean I can see room B or the
   components in room B, but I need to be able to see how it impacts room A." A review of #3764 had found an

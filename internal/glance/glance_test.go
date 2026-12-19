@@ -42,7 +42,7 @@ func TestSelectKeepsTheStarredValuesInStarOrder(t *testing.T) {
 			{PropertyTypeName: "video-input", ValueOrigin: polled("boreal-edge-snmp", 2, 30*time.Second)},
 			{PropertyTypeName: "firmware", ValueOrigin: polled("boreal-edge-snmp", 0, time.Hour)},
 			{PropertyTypeName: "power-state", ValueOrigin: polled("boreal-edge-snmp", 1, 30*time.Second)},
-			{PropertyTypeName: "room-status", ValueOrigin: valueorigin.Origin{Kind: valueorigin.KindPolled, ManagedBy: "Meeting Platform", Driver: "ucc-rooms", Star: 1, Every: 30 * time.Second}},
+			{PropertyTypeName: "room-status", ValueOrigin: valueorigin.Origin{Kind: valueorigin.KindPolled, Upstream: "Meeting Platform", Driver: "ucc-rooms", Star: 1, Every: 30 * time.Second}},
 			{PropertyTypeName: "occupancy-mode", ValueOrigin: valueorigin.Declared()},
 		},
 		[]storage.EffectiveMetric{
@@ -123,7 +123,7 @@ func TestSelectOfNothingStarredIsEmpty(t *testing.T) {
 func TestSelectOrdersARestrictedOriginByItsManagingComponent(t *testing.T) {
 	g := glance.Select([]storage.EffectiveProperty{
 		{PropertyTypeName: "power-state", ValueOrigin: polled("m-display", 1, 30*time.Second)},
-		{PropertyTypeName: "call-state", ValueOrigin: valueorigin.Origin{Kind: valueorigin.KindPolled, ManagedBy: "a-platform", Restricted: true, Star: 1}},
+		{PropertyTypeName: "call-state", ValueOrigin: valueorigin.Origin{Kind: valueorigin.KindPolled, Upstream: "a-platform", Restricted: true, Star: 1}},
 	}, nil, nil)
 	if got := keys(g); !eq(got, []string{"property:call-state", "property:power-state"}) || g.Keys[0].Every != 0 {
 		t.Fatalf("keys %v %+v", got, g.Keys)

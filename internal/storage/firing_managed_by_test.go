@@ -123,7 +123,7 @@ func (r *obsRig) firingSet(t *testing.T) (set []string, firing bool) {
 func (r *obsRig) firingSetOf(t *testing.T, rule string) (set []string, firing bool) {
 	t.Helper()
 	var ids []string
-	err := r.conn.QueryRow(r.ctx, `select managed_by::text[] from component_event_rule_firing where component_id = $1 and rule_id = $2`, r.ids["codec-1"], rule).Scan(&ids)
+	err := r.conn.QueryRow(r.ctx, `select upstream_component_ids::text[] from component_event_rule_firing where component_id = $1 and rule_id = $2`, r.ids["codec-1"], rule).Scan(&ids)
 	if err == pgx.ErrNoRows {
 		return nil, false
 	}
@@ -137,7 +137,7 @@ func (r *obsRig) firingSetOf(t *testing.T, rule string) (set []string, firing bo
 func (r *obsRig) alarmSet(t *testing.T) []string {
 	t.Helper()
 	var ids []string
-	if err := r.conn.QueryRow(r.ctx, `select managed_by::text[] from alarm where component_id = $1 order by raised_at desc, id desc limit 1`, r.ids["codec-1"]).Scan(&ids); err != nil {
+	if err := r.conn.QueryRow(r.ctx, `select upstream_component_ids::text[] from alarm where component_id = $1 order by raised_at desc, id desc limit 1`, r.ids["codec-1"]).Scan(&ids); err != nil {
 		t.Fatal(err)
 	}
 	return r.names(ids)

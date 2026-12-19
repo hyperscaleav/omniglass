@@ -231,11 +231,11 @@ func (p *PG) addMetricMemberValues(ctx context.Context, q txQuerier, out map[str
 		return err
 	}
 	rows, err := q.Query(ctx, `
-		select distinct on (s.owner_id, t.name, s.instance) s.owner_id::text, t.name, s.instance, n.value::text, n.ts, coalesce(s.managed_by_id::text, '')
+		select distinct on (s.owner_id, t.name, s.instance) s.owner_id::text, t.name, s.instance, n.value::text, n.ts, coalesce(s.upstream_component_id::text, '')
 		from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
 		cross join lateral (`+metricNewestSQL("s.id", days)+`) n
 		where s.owner_kind = 'component' and s.owner_id = any($1::uuid[]) and t.name = any($2::text[])
-		  and `+liveInstanceSQL("s.instance", "s.source", "s.managed_by_id", "'component'", "s.owner_id", "$3::text[]", "t.name", "$4::text[]")+`
+		  and `+liveInstanceSQL("s.instance", "s.source", "s.upstream_component_id", "'component'", "s.owner_id", "$3::text[]", "t.name", "$4::text[]")+`
 		order by s.owner_id, t.name, s.instance, n.ts desc`, componentIDs, metrics, transportNames(), nativeKeys())
 	if err != nil {
 		return fmt.Errorf("storage: member metric values: %w", err)
@@ -267,12 +267,12 @@ func propertyMemberValues(ctx context.Context, q txQuerier, componentIDs, keys [
 		return out, nil
 	}
 	rows, err := q.Query(ctx, `
-		select distinct on (p.component_id, t.name, p.instance) p.component_id::text, t.name, p.instance, p.value #>> '{}', p.ts, coalesce(p.managed_by_id::text, '')
+		select distinct on (p.component_id, t.name, p.instance) p.component_id::text, t.name, p.instance, p.value #>> '{}', p.ts, coalesce(p.upstream_component_id::text, '')
 		from property p join property_type_in_effect() t on t.id = p.property_type_id
 		where p.component_id = any($1::uuid[]) and t.name = any($2::text[]) and p.provenance in ('observed', 'calculated')
 		  -- a live observer and instance only (ADR-2877): a retired endpoint's
 		  -- last reading is no current value
-		  and (p.provenance <> 'observed' or `+liveInstanceSQL("p.instance", "p.source", "p.managed_by_id", "'component'", "p.component_id", "$3::text[]", "t.name", "$4::text[]")+`)
+		  and (p.provenance <> 'observed' or `+liveInstanceSQL("p.instance", "p.source", "p.upstream_component_id", "'component'", "p.component_id", "$3::text[]", "t.name", "$4::text[]")+`)
 		order by p.component_id, t.name, p.instance, p.ts desc, p.id desc`, componentIDs, keys, transportNames(), nativeKeys())
 	if err != nil {
 		return nil, fmt.Errorf("storage: member values: %w", err)
@@ -399,8 +399,8 @@ func (p *PG) systemOwnValues(ctx context.Context, q txQuerier, systemIDs, props,
 	}
 	if len(props) > 0 {
 		rows, err := q.Query(ctx, `
-			select n.system_id::text, n.name, n.value #>> '{}', `+stillManagesSQL("n.managed_by_id", "n.system_id")+`
-			from (select distinct on (p.system_id, t.name) p.system_id, t.name, p.value, p.managed_by_id
+			select n.system_id::text, n.name, n.value #>> '{}', `+stillManagesSQL("n.upstream_component_id", "n.system_id")+`
+			from (select distinct on (p.system_id, t.name) p.system_id, t.name, p.value, p.upstream_component_id
 				from property p join property_type_in_effect() t on t.id = p.property_type_id
 				where p.system_id = any($1::uuid[]) and t.name = any($2::text[]) and p.instance = '' and p.provenance in ('observed', 'calculated')
 				order by p.system_id, t.name, p.ts desc, p.id desc) n`, systemIDs, props, sink != nil)
@@ -430,7 +430,7 @@ func (p *PG) systemOwnValues(ctx context.Context, q txQuerier, systemIDs, props,
 			return nil, err
 		}
 		rows, err := q.Query(ctx, `
-			select s.owner_id::text, t.name, n.value::text, `+stillManagesSQL("s.managed_by_id", "s.owner_id")+`
+			select s.owner_id::text, t.name, n.value::text, `+stillManagesSQL("s.upstream_component_id", "s.owner_id")+`
 			from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
 			cross join lateral (`+metricNewestSQL("s.id", days)+`) n
 			where s.owner_kind = 'system' and s.owner_id = any($1::uuid[]) and t.name = any($2::text[]) and s.instance = ''

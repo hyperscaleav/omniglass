@@ -40,7 +40,7 @@ func TestARoomReaderSeesWhatTouchedItsComponentByNameOverHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close(f.ctx)
-	if _, err := conn.Exec(f.ctx, `update alarm set managed_by = array[$1::uuid] where id = $2`, f.ids["pdu-1"], child); err != nil {
+	if _, err := conn.Exec(f.ctx, `update alarm set upstream_component_ids = array[$1::uuid] where id = $2`, f.ids["pdu-1"], child); err != nil {
 		t.Fatal(err)
 	}
 

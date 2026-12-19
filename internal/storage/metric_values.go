@@ -222,8 +222,8 @@ func effectiveMetricsQuery(oc ownerContract, ownerKind, arc, lane string) (strin
 	}
 	sampled := fmt.Sprintf(`
 		latest as (
-			select distinct on (s.metric_type_id, s.instance, s.managed_by_id, `+sourceKeySQL("s.source", "s.managed_by_id")+`)
-			       s.metric_type_id, s.instance, s.source, s.managed_by_id, n.ts, n.id,
+			select distinct on (s.metric_type_id, s.instance, s.upstream_component_id, `+sourceKeySQL("s.source", "s.upstream_component_id")+`)
+			       s.metric_type_id, s.instance, s.source, s.upstream_component_id, n.ts, n.id,
 			       to_jsonb(n.value) as value,
 			       case when s.provenance = 'calculated' and n.source_rule_id is not null then n.source_rule end as source_rule,
 			       n.source_rule_id::text as source_rule_id
@@ -231,10 +231,10 @@ func effectiveMetricsQuery(oc ownerContract, ownerKind, arc, lane string) (strin
 			join metric_series s on s.owner_id = inst.arc and s.owner_kind = %[3]s
 			cross join lateral (%[1]s) n
 			where s.provenance in ('observed', 'calculated')
-			order by s.metric_type_id, s.instance, s.managed_by_id, `+sourceKeySQL("s.source", "s.managed_by_id")+`, n.ts desc, n.id desc
+			order by s.metric_type_id, s.instance, s.upstream_component_id, `+sourceKeySQL("s.source", "s.upstream_component_id")+`, n.ts desc, n.id desc
 		),
 		classified as materialized (
-			select l.metric_type_id, l.instance, l.source, l.managed_by_id, l.ts, l.id, l.value, l.source_rule, l.source_rule_id,
+			select l.metric_type_id, l.instance, l.source, l.upstream_component_id, l.ts, l.id, l.value, l.source_rule, l.source_rule_id,
 			       `+sourceRendered("l")+` as observer,
 			       exists (select 1 from endpoint e where %[3]s = 'component' and e.component = inst.arc and e.name = l.instance) as is_endpoint,
 			       (%[2]s) as is_live,
@@ -245,7 +245,7 @@ func effectiveMetricsQuery(oc ownerContract, ownerKind, arc, lane string) (strin
 				from endpoint e
 				join table_instance ti on ti.endpoint_id = e.id
 				join table_read tr on tr.endpoint_id = ti.endpoint_id and tr.function_name = ti.function_name
-				where %[3]s = 'component' and l.managed_by_id is null and l.instance <> ''
+				where %[3]s = 'component' and l.upstream_component_id is null and l.instance <> ''
 				  and e.component = inst.arc and e.name = l.source and ti.instance = l.instance
 				order by (ti.ended_at is null) desc, ti.last_observed_at desc limit 1) t on true
 		),
@@ -277,7 +277,7 @@ func effectiveMetricsQuery(oc ownerContract, ownerKind, arc, lane string) (strin
 		observers as (
 			select c.metric_type_id,
 			       case when count(*) > count(distinct c.instance) then jsonb_agg(jsonb_build_object('instance', c.instance, 'source', c.observer, 'value', c.value, 'ts', c.ts,
-			           'endpoint', c.managed_by_id is null and exists (select 1 from endpoint e where %[3]s = 'component' and e.component = inst.arc and e.name = c.source))
+			           'endpoint', c.upstream_component_id is null and exists (select 1 from endpoint e where %[3]s = 'component' and e.component = inst.arc and e.name = c.source))
 			         order by c.ts desc, c.id desc) end as observers
 			from classified c cross join inst where c.is_live group by c.metric_type_id
 		),
@@ -290,7 +290,7 @@ func effectiveMetricsQuery(oc ownerContract, ownerKind, arc, lane string) (strin
 			       l.metric_type_id, l.value, l.ts, l.source_rule, l.source_rule_id, l.instance, l.observer
 			from live l
 			order by l.metric_type_id, l.ts desc, l.id desc) n on n.metric_type_id = sp.metric_type_id
-		)`, metricNewestSQL("s.id", lane), liveInstanceSQL("l.instance", "l.source", "l.managed_by_id", kindParam, "inst.arc", transportsParam, "(select mt.name from metric_type mt where mt.id = l.metric_type_id)", nativeParam), kindParam)
+		)`, metricNewestSQL("s.id", lane), liveInstanceSQL("l.instance", "l.source", "l.upstream_component_id", kindParam, "inst.arc", transportsParam, "(select mt.name from metric_type mt where mt.id = l.metric_type_id)", nativeParam), kindParam)
 
 	var q string
 	if oc.metricContractTable == "" {

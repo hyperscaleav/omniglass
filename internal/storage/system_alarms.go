@@ -69,7 +69,7 @@ func (p *PG) raiseSystemAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, 
 	}
 	var id string
 	err := tx.QueryRow(ctx, `
-		insert into alarm (owner_kind, system_id, severity, message, dedup_key, system_event_rule_id, root_alarm_id, raised_at, managed_by)
+		insert into alarm (owner_kind, system_id, severity, message, dedup_key, system_event_rule_id, root_alarm_id, raised_at, upstream_component_ids)
 		select 'system', t.s, $2, $3, $4, $5::uuid, nullif(t.root, '')::uuid, `+systemAlarmOpensSQL+`, $8::uuid[]
 		from (select $1::uuid as s, $6::text as root, $7::timestamptz as at) t
 		on conflict (system_id, dedup_key) where cleared_at is null and system_id is not null do nothing

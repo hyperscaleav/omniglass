@@ -30,7 +30,7 @@ func seriesObserver(source, managedBy string) string {
 }
 
 // observerStampSQL is seriesObserver over a stored row's source and
-// managed_by_id SQL expressions, what a read joins a row's stamp on.
+// upstream_component_id SQL expressions, what a read joins a row's stamp on.
 func observerStampSQL(source, managedBy string) string {
 	return fmt.Sprintf(`(case when %[2]s is null then %[1]s else %[2]s::text || '/' || regexp_replace(%[1]s, '^.*/', '') end)`, source, managedBy)
 }
@@ -39,7 +39,7 @@ func observerStampSQL(source, managedBy string) string {
 // alias, owned by the arc expression arc: when its value was last observed,
 // NULL when no batch has stamped it.
 func observedStampSQL(alias, arc string) string {
-	return observedLookupSQL(arc, alias+".property_type_id", alias+".instance", alias+".provenance", alias+".source", alias+".managed_by_id")
+	return observedLookupSQL(arc, alias+".property_type_id", alias+".instance", alias+".provenance", alias+".source", alias+".upstream_component_id")
 }
 
 // observedLookupSQL is the one read of a series' stamp, every reader's

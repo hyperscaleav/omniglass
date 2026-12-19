@@ -42,8 +42,9 @@ var relatedReadExempt = map[string]struct {
 	// component whose alarm caused an alarm, and the services behind the
 	// values of one. Their ids, and the rest of them, are still
 	// scanned. TestAHiddenRootOrManagerIsNamedAndNothingMore pins the exact keys.
-	"root_alarm": {"", "what caused it, by name and label (ADR-3633)", []string{"component", "component_label"}},
-	"managed_by": {"", "the service it came through, by name and label (ADR-3633)", []string{"name", "label"}},
+	"root_alarm":   {"", "what caused it, by name and label (ADR-3633)", []string{"component", "component_label"}},
+	"managed_by":   {"", "the service it came through, by name and label (ADR-3633)", []string{"name", "label"}},
+	"scheduled_by": {"", "the booking service it came through, by name and label (ADR-3633)", []string{"name", "label"}},
 }
 
 // TestNoReadNamesARowItsReaderCannotOpen is #3040's guard. Three narrowly
@@ -258,7 +259,7 @@ func plantHiddenTouches(t *testing.T, ctx context.Context, dsn string) {
 		t.Fatal(err)
 	}
 	defer conn.Close(ctx)
-	if _, err := conn.Exec(ctx, `update alarm set managed_by = array[(select id from component where name = 'zq-parent')],
+	if _, err := conn.Exec(ctx, `update alarm set upstream_component_ids = array[(select id from component where name = 'zq-parent')],
 		root_alarm_id = (select a.id from alarm a join component c on c.id = a.component_id where c.name = 'zq-member' and a.cleared_at is null)
 		where component_id = (select id from component where name = 'vis-comp') and cleared_at is null`); err != nil {
 		t.Fatalf("plant a hidden managing service and root on vis-comp's alarm: %v", err)

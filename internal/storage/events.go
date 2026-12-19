@@ -181,7 +181,7 @@ func (p *PG) writeEventSets(ctx context.Context, tx pgx.Tx, sets []eventSet) err
 		), a as (
 			select u.ord, nextval(pg_get_serial_sequence('event', 'id')) as id from u
 		), ins as (
-			insert into event (id, ts, owner_kind, component_id, system_id, location_id, outpost_id, event_type_id, instance, origin, message, attributes, provenance, source, managed_by_id)
+			insert into event (id, ts, owner_kind, component_id, system_id, location_id, outpost_id, event_type_id, instance, origin, message, attributes, provenance, source, upstream_component_id)
 			overriding system value
 			select a.id, u.ts, u.kind,
 				case when u.kind = 'component' then u.owner::uuid end,

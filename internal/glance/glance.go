@@ -52,11 +52,11 @@ func pick(at map[string]*place, order *[]string, key, lane string, o valueorigin
 		return
 	}
 	p, ok := at[key]
-	// An origin restricted from the caller names no driver: it sorts by its
-	// managing component's name, which the caller may see.
+	// An origin restricted from the caller names no driver: it sorts by the
+	// name of the component it came through, which the caller may see.
 	drv := o.Driver
 	if o.Restricted {
-		drv = o.ManagedBy
+		drv = o.Upstream
 	}
 	if !ok {
 		at[key] = &place{driver: drv, star: o.Star, lane: lane, every: o.Every}

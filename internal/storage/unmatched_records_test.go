@@ -71,7 +71,7 @@ func TestUnmatchedRecords(t *testing.T) {
 		many = append(many, heard(fmt.Sprintf("v-%04d", i), 1, t0.Add(time.Duration(i+20)*time.Second)))
 	}
 	land("b3", many...)
-	if n := f.count(t, `select count(*) from unmatched_record where managed_by_id = $1`, comp.ID); n != storage.UnmatchedBound {
+	if n := f.count(t, `select count(*) from unmatched_record where upstream_component_id = $1`, comp.ID); n != storage.UnmatchedBound {
 		t.Errorf("%d unmatched records for one service, want the bound %d", n, storage.UnmatchedBound)
 	}
 	if n := f.count(t, `select count(*) from unmatched_record where value in ('r-9', 'v-0000')`); n != 0 {

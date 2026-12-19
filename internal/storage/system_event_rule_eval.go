@@ -968,7 +968,7 @@ const heldSlotsSQL = `coalesce((select array_agg(x.slot_name || '/' || coalesce(
 // holds alone).
 func heldOn(ctx context.Context, tx pgx.Tx, systemID string) (map[string]heldFill, error) {
 	rows, err := tx.Query(ctx, `
-		select f.rule_id::text, f.identity, coalesce(a.id::text, ''), true, `+heldSlotsSQL+`, f.managed_by::text[]
+		select f.rule_id::text, f.identity, coalesce(a.id::text, ''), true, `+heldSlotsSQL+`, f.upstream_component_ids::text[]
 		from system_event_rule_firing f
 		left join alarm a on a.system_id = f.system_id and a.cleared_at is null
 			and a.dedup_key = 'standard-rule:' || f.rule_id::text || ':' || f.identity
@@ -1219,7 +1219,7 @@ func (p *PG) fireSystemRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r *Sys
 		tb.sys = append(tb.sys, sysTransition{fire: true, r: r, sys: sys.ID, identity: identity, slots: slots, members: memberNames(&b), at: at, managers: b.managers})
 		return nil
 	}
-	tag, err := tx.Exec(ctx, `insert into system_event_rule_firing (rule_id, system_id, identity, managed_by) values ($1::uuid, $2::uuid, $3, $4::uuid[])
+	tag, err := tx.Exec(ctx, `insert into system_event_rule_firing (rule_id, system_id, identity, upstream_component_ids) values ($1::uuid, $2::uuid, $3, $4::uuid[])
 		on conflict do nothing`, r.ID, sys.ID, identity, managerArray(b.managers))
 	if err != nil {
 		return fmt.Errorf("storage: record rule %s firing on %s: %w", r.Name, sys.ID, err)

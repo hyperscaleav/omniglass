@@ -679,7 +679,7 @@ func firingHeld(ctx context.Context, tx pgx.Tx, r EventRule, componentID, instan
 	var st firingState
 	var managers []string
 	var row bool
-	if err := tx.QueryRow(ctx, `select f.rule_id is not null, coalesce(f.managed_by::text[], '{}'),
+	if err := tx.QueryRow(ctx, `select f.rule_id is not null, coalesce(f.upstream_component_ids::text[], '{}'),
 			f.rule_id is not null or exists (select 1 from alarm a where a.component_id = $2::uuid and a.cleared_at is null
 				and `+ruleAlarmOn("$1::uuid", "$3")+`)
 		from (select 1) one left join component_event_rule_firing f on f.rule_id = $1::uuid and f.component_id = $2::uuid and f.instance = $3`,
@@ -779,14 +779,14 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string) 
 	transports, native := textArrayLiteral(transportNames()), textArrayLiteral(nativeKeys())
 	if lane == rules.LaneMetric {
 		key := `(select k.name from metric_type k where k.id = ` + typeID + `)`
-		return fmt.Sprintf(`select coalesce(jsonb_agg(jsonb_build_array(o.source, o.value, o.observer, o.managed_by_id) order by o.observer), '[]'::jsonb) as value from (
-			select distinct on (%[6]s, s.managed_by_id) s.source, n.value, %[6]s as observer, s.managed_by_id
+		return fmt.Sprintf(`select coalesce(jsonb_agg(jsonb_build_array(o.source, o.value, o.observer, o.upstream_component_id) order by o.observer), '[]'::jsonb) as value from (
+			select distinct on (%[6]s, s.upstream_component_id) s.source, n.value, %[6]s as observer, s.upstream_component_id
 			from metric_series s cross join lateral (%[4]s) n
 			where s.owner_id = %[1]s and s.owner_kind = 'component' and s.metric_type_id = %[2]s and s.instance = %[3]s
 			  and (s.provenance <> 'observed' or %[7]s = any(%[8]s) or %[5]s)
-			order by %[6]s, s.managed_by_id, n.ts desc, n.id desc) o`, component, typeID, instance, metricNewestSQL("s.id", days),
-			observerLiveSQL("s.instance", "s.source", "s.managed_by_id", "'component'", component, transports, key, native),
-			sourceKeySQL("s.source", "s.managed_by_id"), key, native)
+			order by %[6]s, s.upstream_component_id, n.ts desc, n.id desc) o`, component, typeID, instance, metricNewestSQL("s.id", days),
+			observerLiveSQL("s.instance", "s.source", "s.upstream_component_id", "'component'", component, transports, key, native),
+			sourceKeySQL("s.source", "s.upstream_component_id"), key, native)
 	}
 	key := `(select k.name from property_type k where k.id = ` + typeID + `)`
 	return fmt.Sprintf(`with recursive src(source) as (
@@ -798,22 +798,22 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string) 
 				where x.component_id = %[1]s and x.property_type_id = %[2]s and x.provenance = 'observed' and x.instance = %[3]s
 				  and x.source > src.source
 				order by x.source limit 1) nx)
-		select coalesce(jsonb_agg(jsonb_build_array(o.source, o.value, o.observer, o.managed_by_id) order by o.observer), '[]'::jsonb) as value from (
-			(select distinct on (b.observer, b.managed_by_id) b.source, b.value, b.observer, b.managed_by_id from (
-				select n.source, n.value, n.ts, n.id, %[7]s as observer, n.managed_by_id
-				from src cross join lateral (select x.source, x.value #>> '{}' as value, x.managed_by_id, x.ts, x.id from property x
+		select coalesce(jsonb_agg(jsonb_build_array(o.source, o.value, o.observer, o.upstream_component_id) order by o.observer), '[]'::jsonb) as value from (
+			(select distinct on (b.observer, b.upstream_component_id) b.source, b.value, b.observer, b.upstream_component_id from (
+				select n.source, n.value, n.ts, n.id, %[7]s as observer, n.upstream_component_id
+				from src cross join lateral (select x.source, x.value #>> '{}' as value, x.upstream_component_id, x.ts, x.id from property x
 					where x.component_id = %[1]s and x.property_type_id = %[2]s and x.provenance = 'observed' and x.instance = %[3]s
 					  and x.source = src.source
 					order by x.ts desc, x.id desc limit 1) n
 				where %[5]s = any(%[6]s) or %[4]s) b
-			order by b.observer, b.managed_by_id, b.ts desc, b.id desc)
+			order by b.observer, b.upstream_component_id, b.ts desc, b.id desc)
 			union all
 			select t.source, t.value, t.source, null::uuid from (select x.source, x.value #>> '{}' as value, x.provenance from property x
 				where x.component_id = %[1]s and x.property_type_id = %[2]s and x.instance = %[3]s
 				order by x.ts desc, x.id desc limit 1) t
 			where t.provenance <> 'observed') o`, component, typeID, instance,
-		observerLiveSQL(instance, "n.source", "n.managed_by_id", "'component'", component, transports, key, native), key, native,
-		sourceKeySQL("n.source", "n.managed_by_id"))
+		observerLiveSQL(instance, "n.source", "n.upstream_component_id", "'component'", component, transports, key, native), key, native,
+		sourceKeySQL("n.source", "n.upstream_component_id"))
 }
 
 // textArrayLiteral is a list of names as a SQL text array literal, for a
@@ -884,29 +884,29 @@ func (p *PG) laneDays(ctx context.Context, tx pgx.Tx, lane rules.Lane) (string, 
 func newestSamplesOn(ctx context.Context, tx pgx.Tx, lane rules.Lane, key, componentID, days string) ([]seriesSample, error) {
 	table, typeTable, value := laneTables(lane)
 	transports, native := textArrayLiteral(transportNames()), textArrayLiteral(nativeKeys())
-	observer := sourceKeySQL("s.source", "s.managed_by_id")
+	observer := sourceKeySQL("s.source", "s.upstream_component_id")
 	// Only a live observer's newest counts, as seriesNewestSQL counts it
 	// (a probe key's observer is its instance's endpoint).
 	live := func(owner string) string {
 		return "(s.provenance <> 'observed' or $1 = any(" + native + ") or " +
-			observerLiveSQL("s.instance", "s.source", "s.managed_by_id", "'component'", owner, transports, "$1", native) + ")"
+			observerLiveSQL("s.instance", "s.source", "s.upstream_component_id", "'component'", owner, transports, "$1", native) + ")"
 	}
-	q := fmt.Sprintf(`select x.component_id, x.instance, x.source, x.observer, x.value, coalesce(x.managed_by_id::text, '') from (
-			select distinct on (s.component_id, s.instance, %[5]s, s.managed_by_id) s.component_id::text as component_id, s.instance, s.source,
-				%[5]s as observer, %[1]s as value, s.provenance, s.managed_by_id
+	q := fmt.Sprintf(`select x.component_id, x.instance, x.source, x.observer, x.value, coalesce(x.upstream_component_id::text, '') from (
+			select distinct on (s.component_id, s.instance, %[5]s, s.upstream_component_id) s.component_id::text as component_id, s.instance, s.source,
+				%[5]s as observer, %[1]s as value, s.provenance, s.upstream_component_id
 			from %[2]s s join `+catalogRows(typeTable, "")+` t on t.id = s.%[4]s_id
 			where t.name = $1 and s.component_id is not null and ($2::uuid is null or s.component_id = $2::uuid)
-			order by s.component_id, s.instance, %[5]s, s.managed_by_id, s.ts desc, s.id desc) x
+			order by s.component_id, s.instance, %[5]s, s.upstream_component_id, s.ts desc, s.id desc) x
 		where (x.provenance <> 'observed' or $1 = any(%[6]s) or %[7]s)`, value, table, typeTable, typeTable, observer, native,
-		observerLiveSQL("x.instance", "x.source", "x.managed_by_id", "'component'", "x.component_id::uuid", transports, "$1", native))
+		observerLiveSQL("x.instance", "x.source", "x.upstream_component_id", "'component'", "x.component_id::uuid", transports, "$1", native))
 	if lane == rules.LaneMetric {
 		// Each component series' newest sample, one probe a series rather
 		// than a read of the key's history.
-		q = `select distinct on (s.owner_id, s.instance, ` + observer + `, s.managed_by_id) s.owner_id::text, s.instance, s.source, ` + observer + `, n.value, coalesce(s.managed_by_id::text, '')
+		q = `select distinct on (s.owner_id, s.instance, ` + observer + `, s.upstream_component_id) s.owner_id::text, s.instance, s.source, ` + observer + `, n.value, coalesce(s.upstream_component_id::text, '')
 			from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
 			cross join lateral (` + metricNewestSQL("s.id", days) + `) n
 			where t.name = $1 and s.owner_kind = 'component' and ($2::uuid is null or s.owner_id = $2::uuid) and ` + live("s.owner_id") + `
-			order by s.owner_id, s.instance, ` + observer + `, s.managed_by_id, n.ts desc, n.id desc`
+			order by s.owner_id, s.instance, ` + observer + `, s.upstream_component_id, n.ts desc, n.id desc`
 	}
 	args := []any{key, nullIfEmpty(componentID)}
 	rows, err := tx.Query(ctx, q, args...)
@@ -1040,7 +1040,7 @@ func (p *PG) startFiring(ctx context.Context, tx pgx.Tx, r EventRule, comp *Comp
 		tb.comp = append(tb.comp, compTransition{fire: true, r: r, compID: comp.ID, name: comp.Name, instance: instance, s: s})
 		return nil
 	}
-	tag, err := tx.Exec(ctx, `insert into component_event_rule_firing (rule_id, component_id, instance, since, managed_by)
+	tag, err := tx.Exec(ctx, `insert into component_event_rule_firing (rule_id, component_id, instance, since, upstream_component_ids)
 		values ($1::uuid, $2::uuid, $3, now(), $4::uuid[]) on conflict (rule_id, component_id, instance) do nothing`, r.ID, comp.ID, instance, managerArray(s.managers))
 	if err != nil {
 		return fmt.Errorf("storage: rule %s firing on %s: %w", r.Name, comp.Name, err)
@@ -1056,7 +1056,7 @@ func (p *PG) startFiring(ctx context.Context, tx pgx.Tx, r EventRule, comp *Comp
 	// The alarm keeps a copy of the firing's managing components (#3633), written only
 	// when it names one: this path raises through the shared alarm raise.
 	if alarmID != "" && len(s.managers) > 0 {
-		if _, err := tx.Exec(ctx, `update alarm set managed_by = $2::uuid[] where id = $1::uuid`, alarmID, managerArray(s.managers)); err != nil {
+		if _, err := tx.Exec(ctx, `update alarm set upstream_component_ids = $2::uuid[] where id = $1::uuid`, alarmID, managerArray(s.managers)); err != nil {
 			return fmt.Errorf("storage: rule %s alarm managing components on %s: %w", r.Name, comp.Name, err)
 		}
 	}

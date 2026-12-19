@@ -99,6 +99,10 @@ func TestManagedByRenameKeepsEveryRow(t *testing.T) {
 	if err := migrate.Run(dsn); err != nil {
 		t.Fatalf("migrate forward: %v", err)
 	}
+	// Held below the neutral rename (#3633), where managed_by_id is the name.
+	if err := migrate.RollbackBelow(dsn, upstreamRenameVersion); err != nil {
+		t.Fatalf("hold the schema below the neutral rename: %v", err)
+	}
 	for _, q := range []struct{ what, sql string }{
 		{"series", `select managed_by_id::text from metric_series where id = $1`},
 		{"property", `select managed_by_id::text from property where id = $1`},

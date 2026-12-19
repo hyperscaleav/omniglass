@@ -144,7 +144,7 @@ terms:
       - word: conduit
         pattern: '(?i)(?:\b|_)conduit(?:s|_id|Id)?\b'
         origin: ADR-3624
-        replacement: managed by (the component a value came through; managed_by and managed_by_id on the wire)
+        replacement: managed by or scheduled by, as the relationship says (the component a value came through; managed_by or scheduled_by on the wire, upstream_component_id in storage)
       # Observation and management became one type, manages (#3633).
       - word: observation relationship
         pattern: '(?i)\bobservation[-_ ]relationships?\b'
@@ -157,7 +157,7 @@ terms:
       - word: observed_by
         pattern: '(?i)\bobserved_by(?:_id)?\b'
         origin: "#3633"
-        replacement: managed_by (managed_by_id)
+        replacement: managed_by or scheduled_by (upstream_component_id in storage)
       - word: service component
         pattern: '(?i)\bservice[-_ ]components?\b'
         origin: "#3633"

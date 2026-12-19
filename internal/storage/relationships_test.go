@@ -192,7 +192,7 @@ func TestARecordLandsOnItsSystemThroughAManagesRelationship(t *testing.T) {
 	if err := write(now.Add(-3 * time.Hour)); err == nil {
 		t.Fatal("a record with no route landed on the system")
 	}
-	if _, err := r.conn.Exec(r.ctx, `insert into unmatched_record (managed_by_id, key_id, value, heard_count, first_heard_at, last_heard_at)
+	if _, err := r.conn.Exec(r.ctx, `insert into unmatched_record (upstream_component_id, key_id, value, heard_count, first_heard_at, last_heard_at)
 		values ($1, (select id from property_type where name = 'ucc-room-id'), 'R-415A', 3, now(), now())`, managedBy); err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +230,7 @@ func TestARecordLandsOnItsSystemThroughAManagesRelationship(t *testing.T) {
 	}
 	var landed int
 	if err := r.conn.QueryRow(r.ctx, `select count(*) from `+storagetest.MetricRows+` metric
-		where system_id = $1 and provenance = 'observed' and source = 'm4/http' and managed_by_id = $2`, r.ids["sys-1"], managedBy).Scan(&landed); err != nil {
+		where system_id = $1 and provenance = 'observed' and source = 'm4/http' and upstream_component_id = $2`, r.ids["sys-1"], managedBy).Scan(&landed); err != nil {
 		t.Fatal(err)
 	}
 	if landed != 3 {

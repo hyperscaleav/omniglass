@@ -219,7 +219,7 @@ func systemsBindingsReaching(ctx context.Context, tx pgx.Tx, systems []string) (
 // by alarm identity.
 func heldOnSystems(ctx context.Context, tx pgx.Tx, systems []string) (map[string]map[string]heldFill, error) {
 	rows, err := tx.Query(ctx, `
-		select f.system_id::text, f.rule_id::text, f.identity, coalesce(a.id::text, ''), true, `+heldSlotsSQL+`, f.managed_by::text[]
+		select f.system_id::text, f.rule_id::text, f.identity, coalesce(a.id::text, ''), true, `+heldSlotsSQL+`, f.upstream_component_ids::text[]
 		from system_event_rule_firing f
 		left join alarm a on a.system_id = f.system_id and a.cleared_at is null
 			and a.dedup_key = 'standard-rule:' || f.rule_id::text || ':' || f.identity

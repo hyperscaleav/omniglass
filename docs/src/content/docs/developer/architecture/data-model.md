@@ -808,7 +808,7 @@ collection: {
   unmatched_record: {
     shape: sql_table
     key_id: uuid {constraint: primary_key}
-    managed_by_id: uuid {constraint: primary_key}
+    upstream_component_id: uuid {constraint: primary_key}
     value: text {constraint: primary_key}
   }
   webhook_token: {
@@ -974,7 +974,7 @@ collection.table_instance.function_name -> collection.table_read.function_name
 collection.table_read.endpoint_id -> fleet.endpoint.id
 collection.task.endpoint_id -> fleet.endpoint.id
 collection.unmatched_record.key_id -> telemetry.property_type.id
-collection.unmatched_record.managed_by_id -> fleet.component.id
+collection.unmatched_record.upstream_component_id -> fleet.component.id
 collection.webhook_token.endpoint_id -> fleet.endpoint.id
 collection.webhook_token.secret_id -> config.secret.id
 config.assistant_conversation.user_id -> identity.users.id

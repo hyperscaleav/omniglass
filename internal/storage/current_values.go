@@ -32,7 +32,7 @@ type CurrentValue struct {
 	// no batch has stamped.
 	ObservedAt *time.Time
 	// managedBy is the component a fanned value came through (its
-	// managed_by_id), read on the observed reads only: empty for one the
+	// upstream_component_id), read on the observed reads only: empty for one the
 	// owner's own endpoint or a push wrote.
 	managedBy string
 }

@@ -72,17 +72,17 @@ func writeUnmatchedRecords(ctx context.Context, tx pgx.Tx, us []UnmatchedRecordW
 		carried = append(carried, pgTextArray(slices.Compact(ks)))
 	}
 	if _, err := tx.Exec(ctx, `
-		insert into unmatched_record (managed_by_id, key_id, value, heard_count, first_heard_at, last_heard_at, carried_type_ids)
-		select u.managed_by::uuid, t.id, u.value, u.n, u.first_at, u.last_at, array(
+		insert into unmatched_record (upstream_component_id, key_id, value, heard_count, first_heard_at, last_heard_at, carried_type_ids)
+		select u.upstream::uuid, t.id, u.value, u.n, u.first_at, u.last_at, array(
 			select coalesce(mt.id, pt.id, et.id) from unnest(u.keys::text[]) as k(name)
 			left join metric_type_in_effect() mt on mt.name = k.name
 			left join property_type_in_effect() pt on pt.name = k.name
 			left join event_type_in_effect() et on et.name = k.name
 			where coalesce(mt.id, pt.id, et.id) is not null)
 		from unnest($1::text[], $2::text[], $3::text[], $4::bigint[], $5::timestamptz[], $6::timestamptz[], $7::text[])
-			as u(managed_by, key, value, n, first_at, last_at, keys)
+			as u(upstream, key, value, n, first_at, last_at, keys)
 		join property_type_in_effect() t on t.name = u.key
-		on conflict (managed_by_id, key_id, value) do update set
+		on conflict (upstream_component_id, key_id, value) do update set
 			heard_count = unmatched_record.heard_count + excluded.heard_count,
 			first_heard_at = least(unmatched_record.first_heard_at, excluded.first_heard_at),
 			last_heard_at = greatest(unmatched_record.last_heard_at, excluded.last_heard_at),
@@ -92,9 +92,9 @@ func writeUnmatchedRecords(ctx context.Context, tx pgx.Tx, us []UnmatchedRecordW
 	}
 	if _, err := tx.Exec(ctx, `
 		delete from unmatched_record u using (
-			select managed_by_id, key_id, value, row_number() over (partition by managed_by_id order by last_heard_at desc, value) as n
-			from unmatched_record where managed_by_id = any($1::uuid[])) r
-		where u.managed_by_id = r.managed_by_id and u.key_id = r.key_id and u.value = r.value
+			select upstream_component_id, key_id, value, row_number() over (partition by upstream_component_id order by last_heard_at desc, value) as n
+			from unmatched_record where upstream_component_id = any($1::uuid[])) r
+		where u.upstream_component_id = r.upstream_component_id and u.key_id = r.key_id and u.value = r.value
 			and (r.n > $2 or u.last_heard_at < now() - $3::interval)`,
 		managers, UnmatchedBound, UnmatchedMaxAge.String()); err != nil {
 		return fmt.Errorf("storage: hold the unmatched records to their bound: %w", err)
@@ -134,7 +134,7 @@ func (p *PG) ListUnmatchedRecords(ctx context.Context, observerRef string, read 
 		return nil, err
 	}
 	rows, err := p.pool.Query(ctx, `
-		select t.name, u.value, coalesce(`+recordTypeSQL("u.managed_by_id", "t.name")+`, '`+relationship.TypeManages+`'), u.heard_count, u.first_heard_at, u.last_heard_at,
+		select t.name, u.value, coalesce(`+recordTypeSQL("u.upstream_component_id", "t.name")+`, '`+relationship.TypeManages+`'), u.heard_count, u.first_heard_at, u.last_heard_at,
 			array(select coalesce(mt.name, pt.name, et.name) from unnest(u.carried_type_ids) as k(id)
 				left join metric_type mt on mt.id = k.id
 				left join property_type pt on pt.id = k.id
@@ -142,9 +142,9 @@ func (p *PG) ListUnmatchedRecords(ctx context.Context, observerRef string, read 
 				where coalesce(mt.name, pt.name, et.name) is not null
 				order by 1)
 		from unmatched_record u join property_type t on t.id = u.key_id
-		where u.managed_by_id = $1 and u.last_heard_at >= now() - $2::interval
+		where u.upstream_component_id = $1 and u.last_heard_at >= now() - $2::interval
 			and not exists (select 1 from `+recordRows+` r
-				where r.upstream_component_id = u.managed_by_id and r.key_id = u.key_id and r.value = u.value and r.ended_at is null)
+				where r.upstream_component_id = u.upstream_component_id and r.key_id = u.key_id and r.value = u.value and r.ended_at is null)
 		order by u.last_heard_at desc, t.name, u.value`, c.ID, UnmatchedMaxAge.String())
 	if err != nil {
 		return nil, fmt.Errorf("storage: list unmatched records: %w", err)

@@ -372,7 +372,7 @@ slot assignments and system membership, not from relationships.
 ### Which services reported the values behind an alarm
 
 A rule can read a value that a service reported through a relationship. When it does, the firing keeps
-a list of those services in `managed_by`, and the alarm carries a copy of it, so you can see who told the platform
+a list of those services, and the alarm carries a copy of it, so you can see who told the platform
 what the rule acted on.
 
 - **A component rule** lists each service whose own newest value fires the rule. A value the component
@@ -389,8 +389,10 @@ what the rule acted on.
   listed.
 
 The alarm reads (`GET /alarms`, `GET /components/{name}/alarms`, `GET /systems/{name}/alarms` and the
-alarm bodies the acknowledge and snooze routes return) show it as `managed_by`, a list of names and
-labels with ids. A service the reader may not read (`component:read`) is still listed, by its name and
+alarm bodies the acknowledge and snooze routes return) show it in two lists of names and labels with
+ids, by how each service relates to the alarm's owner: `managed_by` for a service that manages it, and
+`scheduled_by` for one that schedules it. A service with no relationship to the alarm's owner (a
+system's alarm held by a member's value) goes by the relationships it has elsewhere. A service the reader may not read (`component:read`) is still listed, by its name and
 label alone, with no id: a reader of the alarm sees who reported it, and cannot open the service from
 there ([ADR-3633](/developer/architecture/decisions/adr-3633/)).
 
@@ -442,7 +444,10 @@ there ([ADR-3633](/developer/architecture/decisions/adr-3633/)).
   arrive in between do not land, and they are not kept to land later. A single step that moves a
   record comes with [#3639](https://github.com/hyperscaleav/omniglass/issues/3639).
 - **The list of services behind an alarm is not shown in the console yet.** Alarms carry
-  `managed_by` in the API ([#3739](https://github.com/hyperscaleav/omniglass/issues/3739)).
+  `managed_by` and `scheduled_by` in the API ([#3739](https://github.com/hyperscaleav/omniglass/issues/3739)).
+- **A service that both manages and schedules the same thing is always named as managing it.** A value
+  does not keep which of the two relationships it came through, so its origin and an alarm's lists say
+  **managed by** for both.
 - **A system's own values show one service for each key.** When two services report the same key on a
   system, the newest value is the one a system rule reads, so only that service is listed.
 - **A service leaves a list at the next evaluation unless its relationship ended.** If its endpoint is

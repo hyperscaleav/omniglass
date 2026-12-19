@@ -228,7 +228,7 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 					where owner_kind = $7 and %s = u.owner
 					  and property_type_id = u.type_id
 					  and instance = u.instance and provenance = %s
-					  and managed_by_id is not distinct from $12::uuid and %s
+					  and upstream_component_id is not distinct from $12::uuid and %s
 					order by ts desc, id desc
 					limit 1) latest
 				where latest.value = to_jsonb(u.value))`, col, prov, sameObserverSQL)
@@ -242,7 +242,7 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 				cross join lateral (select coalesce(it.id, qt.id) as id) pt
 			),
 			ins as (
-				insert into property (ts, owner_kind, %[1]s, property_type_id, instance, value, provenance, source, source_rule, source_rule_version, source_rule_id, managed_by_id)
+				insert into property (ts, owner_kind, %[1]s, property_type_id, instance, value, provenance, source, source_rule, source_rule_version, source_rule_id, upstream_component_id)
 				select u.ts, $7::text, u.owner, u.type_id, u.instance, to_jsonb(u.value),
 					$8::text, u.source, $9::text, $10::bigint, $11::uuid, $12::uuid
 				from u%[2]s
@@ -398,7 +398,7 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 }
 
 // sameObserverSQL is the transition guard's test that a stored row (its
-// source and managed_by_id unqualified) has the observer of the row
+// source and upstream_component_id unqualified) has the observer of the row
 // being written (u.source, the batch's managing component $12): the same source, or for
 // a fanned row the same endpoint of the same managing component, its source's name
 // prefix being whatever the managing component was called when it was written
@@ -558,7 +558,7 @@ func (p *PG) PropertyTransitions(ctx context.Context, componentRef, key, instanc
 // source is not judged.
 func liveObserverOfSQL(table, arc, key, transports, native string) string {
 	return "(" + key + " = any(" + native + "::text[]) or " +
-		observerLiveSQL(table+".instance", table+".source", table+".managed_by_id", "'component'", arc, transports, key, native) + ")"
+		observerLiveSQL(table+".instance", table+".source", table+".upstream_component_id", "'component'", arc, transports, key, native) + ")"
 }
 
 // ListPropertySeries returns one property series' change history newest

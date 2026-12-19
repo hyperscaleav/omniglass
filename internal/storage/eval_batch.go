@@ -218,7 +218,7 @@ func (e *batchEvaluator) newestOf(ctx context.Context, tx pgx.Tx, marks []series
 			if err != nil {
 				return nil, err
 			}
-			sql = `select distinct on (s.owner_id, t.name, s.instance, s.source) s.owner_id::text, t.name, s.instance, s.source, n.ts, n.value::text, coalesce(s.managed_by_id::text, '')
+			sql = `select distinct on (s.owner_id, t.name, s.instance, s.source) s.owner_id::text, t.name, s.instance, s.source, n.ts, n.value::text, coalesce(s.upstream_component_id::text, '')
 				from unnest($1::uuid[], $2::text[], $3::text[], $4::text[]) as k(c, key, inst, src)
 				join metric_type_in_effect() t on t.name = k.key
 				join metric_series s on s.owner_id = k.c and s.owner_kind = 'component' and s.metric_type_id = t.id and s.instance = k.inst and s.source = k.src
@@ -226,7 +226,7 @@ func (e *batchEvaluator) newestOf(ctx context.Context, tx pgx.Tx, marks []series
 				cross join lateral (` + metricNewestSQL("s.id", days) + `) n
 				order by s.owner_id, t.name, s.instance, s.source, n.ts desc`
 		} else {
-			sql = `select distinct on (s.component_id, t.name, s.instance, s.source) s.component_id::text, t.name, s.instance, s.source, s.ts, s.value #>> '{}', coalesce(s.managed_by_id::text, '')
+			sql = `select distinct on (s.component_id, t.name, s.instance, s.source) s.component_id::text, t.name, s.instance, s.source, s.ts, s.value #>> '{}', coalesce(s.upstream_component_id::text, '')
 				from unnest($1::uuid[], $2::text[], $3::text[], $4::text[]) as k(c, key, inst, src)
 				join property_type_in_effect() t on t.name = k.key
 				join property s on s.component_id = k.c and s.property_type_id = t.id and s.instance = k.inst and s.source = k.src

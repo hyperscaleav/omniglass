@@ -98,8 +98,8 @@ func spellSeries(t *testing.T, conn *pgx.Conn, from, to string) {
 			end loop;
 		end $$`)
 	// The component a value came through was source_conduit_id below the
-	// observed-by rename (#3633); the readers spell it managed_by_id.
-	oldName, newName := "source_conduit_id", "managed_by_id"
+	// managed-by renames (#3633); the readers spell it upstream_component_id.
+	oldName, newName := "source_conduit_id", "upstream_component_id"
 	if to == "node" {
 		oldName, newName = newName, oldName
 	}

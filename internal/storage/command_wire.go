@@ -918,7 +918,7 @@ func writeReplyObservation(ctx context.Context, tx pgx.Tx, ownerKind, arc, key, 
 	if err != nil {
 		return err
 	}
-	sql := fmt.Sprintf(`insert into property (ts, owner_kind, %s, property_type_id, instance, value, provenance, source, managed_by_id)
+	sql := fmt.Sprintf(`insert into property (ts, owner_kind, %s, property_type_id, instance, value, provenance, source, upstream_component_id)
 		values ($1, $2, $3, (select id from property_type_in_effect() property_type where name = $4), $5, to_jsonb($6::text), 'observed', $7, nullif($8, '')::uuid)`, col)
 	_, err = tx.Exec(ctx, sql, ts, ownerKind, arc, key, instance, value, source, via)
 	return err

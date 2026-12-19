@@ -659,7 +659,7 @@ func TestAManagersReplySettlesACommand(t *testing.T) {
 		if reply == "ERR" {
 			continue
 		}
-		if n := r.count(t, `select count(*) from property where component_id = $1 and provenance = 'observed' and source = 'ucc-cloud/' || $2 and managed_by_id = $3
+		if n := r.count(t, `select count(*) from property where component_id = $1 and provenance = 'observed' and source = 'ucc-cloud/' || $2 and upstream_component_id = $3
 			and property_type_id = (select id from property_type where name = 'mute')`, r.codec, r.uccEP, r.ucc); n != 1 {
 			t.Errorf("reply %q wrote %d mute readings as the platform's", reply, n)
 		}

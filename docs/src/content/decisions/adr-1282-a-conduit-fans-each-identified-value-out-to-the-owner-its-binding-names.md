@@ -93,5 +93,5 @@ refs: [1282, 456, 1024, 510, 422, 161]
   becomes a `schedules_relationship` row, and every other one a `manages_relationship` row. A relationship
   is the one thing that lets a service's value land on a system or component. It costs the same two
   ends. `unbound_identity` is now `unmatched_record`, the `source_conduit_id` column is now
-  `managed_by_id`, and a driver function says `record_key` where it said `identity`. The text above keeps
+  `upstream_component_id`, and a driver function says `record_key` where it said `identity`. The text above keeps
   the names it was decided with ([ADR-3624](/developer/architecture/decisions/adr-3624/)).

@@ -107,7 +107,7 @@ func (r *sysObsRig) names(ids []string) []string {
 func (r *sysObsRig) firingSet(t *testing.T) (set []string, firing bool) {
 	t.Helper()
 	var ids []string
-	err := r.conn.QueryRow(r.ctx, `select managed_by::text[] from system_event_rule_firing where system_id = $1 and rule_id = $2`, r.ids["hq-huddle"], r.rule.ID).Scan(&ids)
+	err := r.conn.QueryRow(r.ctx, `select upstream_component_ids::text[] from system_event_rule_firing where system_id = $1 and rule_id = $2`, r.ids["hq-huddle"], r.rule.ID).Scan(&ids)
 	if err == pgx.ErrNoRows {
 		return nil, false
 	}
@@ -120,7 +120,7 @@ func (r *sysObsRig) firingSet(t *testing.T) (set []string, firing bool) {
 func (r *sysObsRig) alarmSet(t *testing.T) []string {
 	t.Helper()
 	var ids []string
-	if err := r.conn.QueryRow(r.ctx, `select managed_by::text[] from alarm where system_id = $1 and system_event_rule_id = $2 order by raised_at desc limit 1`,
+	if err := r.conn.QueryRow(r.ctx, `select upstream_component_ids::text[] from alarm where system_id = $1 and system_event_rule_id = $2 order by raised_at desc limit 1`,
 		r.ids["hq-huddle"], r.rule.ID).Scan(&ids); err != nil {
 		t.Fatal(err)
 	}

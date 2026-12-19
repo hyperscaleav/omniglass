@@ -509,7 +509,7 @@ func insertRecordRelationship(ctx context.Context, tx pgx.Tx, t relationship.Typ
 	}
 	// The record is placed now, so its unmatched record goes in the same
 	// transaction.
-	if _, err := tx.Exec(ctx, `delete from unmatched_record where managed_by_id = $1 and key_id = $2 and value = $3`,
+	if _, err := tx.Exec(ctx, `delete from unmatched_record where upstream_component_id = $1 and key_id = $2 and value = $3`,
 		upID, keyID, spec.Value); err != nil {
 		return "", fmt.Errorf("storage: let go of the unmatched record: %w", err)
 	}

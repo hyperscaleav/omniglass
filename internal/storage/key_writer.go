@@ -152,7 +152,7 @@ func (w KeyWriter) collector() any {
 }
 
 // managedBy is the managing component a fan-out writer's rows record by id
-// (managed_by_id, #1282), nil for any other writer.
+// (upstream_component_id, #1282), nil for any other writer.
 func (w KeyWriter) managedBy() any {
 	if w.Kind != writerclass.Fanout || !isUUID(w.Component) {
 		return nil
@@ -168,12 +168,12 @@ func managedByID(w KeyWriter) string {
 
 // sourceRendered is a sample row's source as a read shows it: a fanned row
 // names its managing component by its current name (the component its
-// managed_by_id holds) and its endpoint, so a renamed managing component still reads
+// upstream_component_id holds) and its endpoint, so a renamed managing component still reads
 // as itself; a deleted one keeps the name it was written under; any other
 // row reads its source as stored. alias is the sample table's alias.
 func sourceRendered(alias string) string {
-	return `case when ` + alias + `.managed_by_id is null then ` + alias + `.source
-		else coalesce((select c.name from component c where c.id = ` + alias + `.managed_by_id)
+	return `case when ` + alias + `.upstream_component_id is null then ` + alias + `.source
+		else coalesce((select c.name from component c where c.id = ` + alias + `.upstream_component_id)
 			|| substr(` + alias + `.source, strpos(` + alias + `.source, '/')), ` + alias + `.source) end`
 }
 

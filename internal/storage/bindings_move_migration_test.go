@@ -162,7 +162,7 @@ func TestEveryBindingBecomesOneManagesRelationship(t *testing.T) {
 			t.Fatalf("binding %+v became %+v", b, a)
 		}
 	}
-	unmatched := collect[unmatchedRow](t, o.conn, `select managed_by_id::text, key_id::text, value, heard_count, first_heard_at, last_heard_at, carried_type_ids::text
+	unmatched := collect[unmatchedRow](t, o.conn, `select upstream_component_id::text, key_id::text, value, heard_count, first_heard_at, last_heard_at, carried_type_ids::text
 		from unmatched_record order by 1, 2, 3`)
 	if len(unmatched) != len(unbound) {
 		t.Fatalf("%d unmatched records, want one per unbound identity, %d", len(unmatched), len(unbound))
@@ -348,11 +348,16 @@ func TestMovingTheBindingsTwiceChangesNothing(t *testing.T) {
 	if err := migrate.Run(o.dsn); err != nil {
 		t.Fatalf("migrate forward: %v", err)
 	}
+	// The move is rerun over the schema it wrote: a later rename of the
+	// unmatched records' column (upstream_component_id) is rolled back first.
+	if err := migrate.RollbackBelow(o.dsn, upstreamRenameVersion); err != nil {
+		t.Fatalf("roll back the upstream rename: %v", err)
+	}
 	image := func() string {
 		var s string
 		if err := o.conn.QueryRow(context.Background(), `select md5((select string_agg(r::text, '|' order by id) from manages_relationship r)
 			|| (select string_agg(h::text, '|' order by id) from relationship_history h)
-			|| (select string_agg(u::text, '|' order by managed_by_id, key_id, value) from unmatched_record u))`).Scan(&s); err != nil {
+			|| (select string_agg(u::text, '|' order by u::text) from unmatched_record u))`).Scan(&s); err != nil {
 			t.Fatal(err)
 		}
 		return s

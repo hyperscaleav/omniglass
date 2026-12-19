@@ -786,9 +786,9 @@
             "type": "string"
           },
           "managed_by": {
-            "description": "The services whose values hold the alarm's rule firing (#3633), by current name: the managing components that reported a value the rule read. The last set the firing held, kept once the alarm clears. A service the caller may not read (component:read) is named by its name and label alone, as plain text with no id (ADR-3633). Absent for a hand-raised alarm and when the values were the component's own",
+            "description": "The components that manage the alarm's owner and that values holding its rule firing came through (#3633), by current name: each reported a value the rule read. The last set the firing held, kept once the alarm clears. A component the caller may not read (component:read) is named by its name and label alone, as plain text with no id (ADR-3633). Absent for a hand-raised alarm, when the values were the owner's own, and when every such component schedules the owner (scheduled_by)",
             "items": {
-              "$ref": "#/components/schemas/AlarmManagerBody"
+              "$ref": "#/components/schemas/AlarmServiceBody"
             },
             "type": [
               "array",
@@ -834,6 +834,16 @@
           "root_alarm": {
             "$ref": "#/components/schemas/AlarmRootBody",
             "description": "The root alarm this one is (or, once promoted, was) caused by: the nearest alarm that caused it, a chain naming one root. When the root's component is outside the caller's component:read, it names that component by component and component_label alone, with no id, message or times (ADR-3633). Absent for a root"
+          },
+          "scheduled_by": {
+            "description": "The components that schedule the alarm's owner and that values holding its rule firing came through (#3633), named as managed_by names its components. A component is in one list or the other, by the relationship its values came through",
+            "items": {
+              "$ref": "#/components/schemas/AlarmServiceBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "severity": {
             "description": "The severity level the alarm was raised at, by name (see /severity-levels)",
@@ -918,27 +928,6 @@
         ],
         "type": "object"
       },
-      "AlarmManagerBody": {
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "description": "The service's uuid, the stable form of name; absent when the caller may not read the service (component:read), which is then named by name and label alone (ADR-3633)",
-            "type": "string"
-          },
-          "label": {
-            "description": "The service's current label; absent when it has none",
-            "type": "string"
-          },
-          "name": {
-            "description": "The service, by its current name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "type": "object"
-      },
       "AlarmRootBody": {
         "additionalProperties": false,
         "properties": {
@@ -975,6 +964,27 @@
         },
         "required": [
           "component"
+        ],
+        "type": "object"
+      },
+      "AlarmServiceBody": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The service's uuid, the stable form of name; absent when the caller may not read the service (component:read), which is then named by name and label alone (ADR-3633)",
+            "type": "string"
+          },
+          "label": {
+            "description": "The service's current label; absent when it has none",
+            "type": "string"
+          },
+          "name": {
+            "description": "The service, by its current name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
         ],
         "type": "object"
       },
@@ -26651,7 +26661,7 @@
             ]
           },
           "managed_by": {
-            "description": "The managing component the value was fanned out through (ADR-1282), by its current name; absent for a value read on the owner's own endpoint",
+            "description": "The component that manages the owner, when the value came through that manages relationship (ADR-1282, #3633), by its current label, else its name. Absent for a value read on the owner's own endpoint, and when scheduled_by is set: one of the two names the component, by the relationship the value came through",
             "type": "string"
           },
           "polls": {
@@ -26665,7 +26675,7 @@
             ]
           },
           "restricted": {
-            "description": "True when the value came through a managing component the caller cannot read: the managing component is named and its driver, endpoint and poll are withheld",
+            "description": "True when the value came through a component the caller cannot read: that component is named and its driver, endpoint and poll are withheld",
             "type": "boolean"
           },
           "rule": {
@@ -26674,6 +26684,10 @@
           },
           "rule_id": {
             "description": "That rule's uuid while it exists, the stable form of rule",
+            "type": "string"
+          },
+          "scheduled_by": {
+            "description": "The component that schedules the owner, when the value came through that schedules relationship (#3633), by its current label, else its name. Absent otherwise",
             "type": "string"
           },
           "sender": {

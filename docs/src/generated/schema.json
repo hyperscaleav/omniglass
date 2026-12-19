@@ -2153,7 +2153,7 @@
    "unmatched_record": {
     "columns": [
      {
-      "name": "managed_by_id",
+      "name": "upstream_component_id",
       "type": "uuid",
       "nullable": false,
       "pk": true,
@@ -5452,7 +5452,7 @@
       "default": "false"
      },
      {
-      "name": "managed_by",
+      "name": "upstream_component_ids",
       "type": "ARRAY",
       "nullable": false,
       "default": "'{}'::uuid[]"
@@ -7062,7 +7062,7 @@
       "nullable": false
      },
      {
-      "name": "managed_by",
+      "name": "upstream_component_ids",
       "type": "ARRAY",
       "nullable": false,
       "default": "'{}'::uuid[]"
@@ -7322,7 +7322,7 @@
       "fk_target": "alarm.id"
      },
      {
-      "name": "managed_by_id",
+      "name": "upstream_component_id",
       "type": "uuid",
       "nullable": true
      }
@@ -7766,7 +7766,7 @@
       "nullable": true
      },
      {
-      "name": "managed_by_id",
+      "name": "upstream_component_id",
       "type": "uuid",
       "nullable": true
      }
@@ -7788,7 +7788,7 @@
     "uniques": [
      {
       "name": "metric_series_key",
-      "definition": "CREATE UNIQUE INDEX metric_series_key ON public.metric_series USING btree (owner_id, metric_type_id, instance, provenance, source, collector_outpost_id, managed_by_id) NULLS NOT DISTINCT"
+      "definition": "CREATE UNIQUE INDEX metric_series_key ON public.metric_series USING btree (owner_id, metric_type_id, instance, provenance, source, collector_outpost_id, upstream_component_id) NULLS NOT DISTINCT"
      }
     ]
    },
@@ -8499,7 +8499,7 @@
       "nullable": true
      },
      {
-      "name": "managed_by_id",
+      "name": "upstream_component_id",
       "type": "uuid",
       "nullable": true
      },
@@ -9927,7 +9927,7 @@
       "default": "false"
      },
      {
-      "name": "managed_by",
+      "name": "upstream_component_ids",
       "type": "ARRAY",
       "nullable": false,
       "default": "'{}'::uuid[]"

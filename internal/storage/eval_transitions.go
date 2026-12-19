@@ -146,14 +146,14 @@ func writeComponentManagers(ctx context.Context, tx pgx.Tx, changes []managerCha
 	for i, c := range changes {
 		rs[i], cs[i], is[i], os[i] = c.rule, c.owner, c.instance, managerArray(c.managers)
 	}
-	if _, err := tx.Exec(ctx, `update component_event_rule_firing f set managed_by = t.o::uuid[]
+	if _, err := tx.Exec(ctx, `update component_event_rule_firing f set upstream_component_ids = t.o::uuid[]
 		from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[]) as t(r, c, i, o)
-		where f.rule_id = t.r and f.component_id = t.c and f.instance = t.i and f.managed_by is distinct from t.o::uuid[]`, rs, cs, is, os); err != nil {
+		where f.rule_id = t.r and f.component_id = t.c and f.instance = t.i and f.upstream_component_ids is distinct from t.o::uuid[]`, rs, cs, is, os); err != nil {
 		return fmt.Errorf("storage: write the managers of %d rule firings: %w", len(changes), err)
 	}
-	if _, err := tx.Exec(ctx, `update alarm a set managed_by = t.o::uuid[]
+	if _, err := tx.Exec(ctx, `update alarm a set upstream_component_ids = t.o::uuid[]
 		from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[]) as t(r, c, i, o)
-		where a.component_id = t.c and a.cleared_at is null and `+ruleAlarmOn("t.r", "t.i")+` and a.managed_by is distinct from t.o::uuid[]`, rs, cs, is, os); err != nil {
+		where a.component_id = t.c and a.cleared_at is null and `+ruleAlarmOn("t.r", "t.i")+` and a.upstream_component_ids is distinct from t.o::uuid[]`, rs, cs, is, os); err != nil {
 		return fmt.Errorf("storage: write the managers of %d rule alarms: %w", len(changes), err)
 	}
 	return nil
@@ -344,7 +344,7 @@ func (p *PG) writeComponentRound(ctx context.Context, tx pgx.Tx, round []compTra
 		for i, e := range fires {
 			rs[i], cs[i], is[i], obs[i] = e.r.ID, e.compID, e.instance, managerArray(e.s.managers)
 		}
-		rows, err := tx.Query(ctx, `insert into component_event_rule_firing (rule_id, component_id, instance, since, managed_by)
+		rows, err := tx.Query(ctx, `insert into component_event_rule_firing (rule_id, component_id, instance, since, upstream_component_ids)
 			select t.r, t.c, t.i, now(), t.o::uuid[] from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[]) as t(r, c, i, o)
 			on conflict (rule_id, component_id, instance) do nothing
 			returning rule_id::text, component_id::text, instance`, rs, cs, is, obs)
@@ -382,7 +382,7 @@ func (p *PG) writeComponentRound(ctx context.Context, tx pgx.Tx, round []compTra
 			rkey, rrule, robs = append(rkey, ruleDedupKey(e.r.ID, e.instance)), append(rrule, e.r.ID), append(robs, managerArray(e.s.managers))
 		}
 		if len(rc) > 0 {
-			rows, err := tx.Query(ctx, `insert into alarm (component_id, severity, message, dedup_key, raised_by_rule_id, managed_by)
+			rows, err := tx.Query(ctx, `insert into alarm (component_id, severity, message, dedup_key, raised_by_rule_id, upstream_component_ids)
 				select t.c, t.sev, t.msg, t.k, t.r, t.o::uuid[] from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::uuid[], $6::text[]) as t(c, sev, msg, k, r, o)
 				on conflict (component_id, dedup_key) where cleared_at is null do nothing
 				returning id::text, component_id::text, dedup_key`, rc, rsev, rmsg, rkey, rrule, robs)
@@ -884,7 +884,7 @@ func (p *PG) writeSystemRound(ctx context.Context, tx pgx.Tx, transitions []sysT
 		for i, e := range all {
 			rs[i], ss[i], is[i], obs[i] = e.r.ID, e.sys, e.identity, managerArray(e.managers)
 		}
-		tag, err := tx.Exec(ctx, `insert into system_event_rule_firing (rule_id, system_id, identity, managed_by)
+		tag, err := tx.Exec(ctx, `insert into system_event_rule_firing (rule_id, system_id, identity, upstream_component_ids)
 			select t.r, t.s, t.i, t.o::uuid[] from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[]) as t(r, s, i, o)
 			on conflict do nothing`, rs, ss, is, obs)
 		if err != nil {
@@ -916,7 +916,7 @@ func (p *PG) writeSystemRound(ctx context.Context, tx pgx.Tx, transitions []sysT
 			slotOf[e.sys+"/"+key] = e.slots
 		}
 		if len(sc) > 0 {
-			rows, err := tx.Query(ctx, `insert into alarm (owner_kind, system_id, severity, message, dedup_key, system_event_rule_id, root_alarm_id, raised_at, managed_by)
+			rows, err := tx.Query(ctx, `insert into alarm (owner_kind, system_id, severity, message, dedup_key, system_event_rule_id, root_alarm_id, raised_at, upstream_component_ids)
 				select 'system', t.s, t.sev, t.msg, t.k, t.r, nullif(t.root, '')::uuid, `+systemAlarmOpensSQL+`, t.o::uuid[]
 				from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::uuid[], $6::text[], $7::timestamptz[], $8::text[]) as t(s, sev, msg, k, r, root, at, o)
 				on conflict (system_id, dedup_key) where cleared_at is null and system_id is not null do nothing

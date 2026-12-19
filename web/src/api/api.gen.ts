@@ -688,7 +688,7 @@ export const AlarmBodyRaisedByRuleKind = {
   system_event_rule: 'system_event_rule',
 } as const;
 
-export type AlarmManagerBody = {
+export type AlarmServiceBody = {
   /** The service's uuid, the stable form of name; absent when the caller may not read the service (component:read), which is then named by name and label alone (ADR-3633) */
   id?: string;
   /** The service's current label; absent when it has none */
@@ -762,10 +762,10 @@ export type AlarmBody = {
   /** That location's dotted ancestor path, root first (for example boi.17c) */
   location_path?: string;
   /**
-     * The services whose values hold the alarm's rule firing (#3633), by current name: the managing components that reported a value the rule read. The last set the firing held, kept once the alarm clears. A service the caller may not read (component:read) is named by its name and label alone, as plain text with no id (ADR-3633). Absent for a hand-raised alarm and when the values were the component's own
+     * The components that manage the alarm's owner and that values holding its rule firing came through (#3633), by current name: each reported a value the rule read. The last set the firing held, kept once the alarm clears. A component the caller may not read (component:read) is named by its name and label alone, as plain text with no id (ADR-3633). Absent for a hand-raised alarm, when the values were the owner's own, and when every such component schedules the owner (scheduled_by)
      * @nullable
      */
-  managed_by?: AlarmManagerBody[] | null;
+  managed_by?: AlarmServiceBody[] | null;
   message: string;
   /** What the alarm is on: a component, or a system for a system event rule's evaluation over its slots together (#3200) */
   owner_kind: AlarmBodyOwnerKind;
@@ -780,6 +780,11 @@ export type AlarmBody = {
   raised_by_rule_kind?: AlarmBodyRaisedByRuleKind;
   /** The root alarm this one is (or, once promoted, was) caused by: the nearest alarm that caused it, a chain naming one root. When the root's component is outside the caller's component:read, it names that component by component and component_label alone, with no id, message or times (ADR-3633). Absent for a root */
   root_alarm?: AlarmRootBody;
+  /**
+     * The components that schedule the alarm's owner and that values holding its rule firing came through (#3633), named as managed_by names its components. A component is in one list or the other, by the relationship its values came through
+     * @nullable
+     */
+  scheduled_by?: AlarmServiceBody[] | null;
   /** The severity level the alarm was raised at, by name (see /severity-levels) */
   severity: string;
   /**
@@ -2789,19 +2794,21 @@ export type ValueOriginBody = {
      * @nullable
      */
   listeners?: string[] | null;
-  /** The managing component the value was fanned out through (ADR-1282), by its current name; absent for a value read on the owner's own endpoint */
+  /** The component that manages the owner, when the value came through that manages relationship (ADR-1282, #3633), by its current label, else its name. Absent for a value read on the owner's own endpoint, and when scheduled_by is set: one of the two names the component, by the relationship the value came through */
   managed_by?: string;
   /**
      * Every poll of that driver that emits the key. A sample stamps its observer, not the function that produced it, so more than one means the driver has several functions for the key
      * @nullable
      */
   polls?: string[] | null;
-  /** True when the value came through a managing component the caller cannot read: the managing component is named and its driver, endpoint and poll are withheld */
+  /** True when the value came through a component the caller cannot read: that component is named and its driver, endpoint and poll are withheld */
   restricted?: boolean;
   /** For a calculated value its calc rule, for a derived event its event rule, by the name it was written under */
   rule?: string;
   /** That rule's uuid while it exists, the stable form of rule */
   rule_id?: string;
+  /** The component that schedules the owner, when the value came through that schedules relationship (#3633), by its current label, else its name. Absent otherwise */
+  scheduled_by?: string;
   /** For a pushed value, the name the sender gave itself */
   sender?: string;
   /** One sentence of what collection did to produce the value, the line the console teaches from */

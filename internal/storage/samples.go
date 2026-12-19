@@ -389,7 +389,7 @@ func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) (
 	// sources, in the batch's order, with $14 their namespaces (empty for the
 	// search path, #1433); $8 the provenance, $9..$11 a calculated
 	// sample's rule lineage, $12 the collecting outpost (null for none), $13 a
-	// fanned sample's managing component (managed_by_id, #1282; null for none).
+	// fanned sample's managing component (upstream_component_id, #1282; null for none).
 	//
 	// A sample dated before an hour the calc folds have announced closed
 	// (#3103) dirties its owner's key at that hour (calc_fold_dirty), so a fold
@@ -435,11 +435,11 @@ func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) (
 		from k join metric_series s on s.owner_id = k.owner and s.metric_type_id = k.type_id
 			and s.instance = k.instance and s.provenance = $8::text and s.source = k.source
 			and s.collector_outpost_id is not distinct from $12::uuid
-			and s.managed_by_id is not distinct from $13::uuid
+			and s.upstream_component_id is not distinct from $13::uuid
 	),
 	fresh as (
 		insert into metric_series (metric_type_id, owner_kind, component_id, system_id, location_id, outpost_id,
-			instance, provenance, source, collector_outpost_id, managed_by_id)
+			instance, provenance, source, collector_outpost_id, upstream_component_id)
 		select k.type_id, k.owner_kind,
 			case when k.owner_kind = 'component' then k.owner end,
 			case when k.owner_kind = 'system' then k.owner end,

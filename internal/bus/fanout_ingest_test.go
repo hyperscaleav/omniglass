@@ -476,7 +476,7 @@ func TestARulesFannedAlarmClearsAcrossAManagerRename(t *testing.T) {
 	f.deliver(t, subject, ev, "")
 	if n := open(); n != 0 {
 		var dump string
-		_ = f.conn.QueryRow(f.ctx, `select string_agg(p.instance || '|' || p.source || '|' || coalesce(p.managed_by_id::text,'-') || '|' || (p.value #>> '{}'), ' ; ') from property p join component c on c.id = p.component_id where c.name = 'bar-r'`).Scan(&dump)
+		_ = f.conn.QueryRow(f.ctx, `select string_agg(p.instance || '|' || p.source || '|' || coalesce(p.upstream_component_id::text,'-') || '|' || (p.value #>> '{}'), ' ; ') from property p join component c on c.id = p.component_id where c.name = 'bar-r'`).Scan(&dump)
 		t.Fatalf("the renamed managing component's call idle: %d alarms on the owner, want the alarm cleared; rows %s", n, dump)
 	}
 }
@@ -493,7 +493,7 @@ func TestAFannedSampleNamesItsManagerAcrossARename(t *testing.T) {
 	all := scope.Set{All: true}
 	subject, ev := f.outpostLane(rooms("zr-a"))
 	f.deliver(t, subject, ev, "")
-	if n := f.count(t, `select count(*) from property where managed_by_id = $1::uuid`, f.managedBy); n != 1 {
+	if n := f.count(t, `select count(*) from property where upstream_component_id = $1::uuid`, f.managedBy); n != 1 {
 		t.Fatalf("%d fanned property rows record the managing component by uuid, want one", n)
 	}
 	if _, err := f.gw.RenameComponent(f.ctx, f.actor, "meetings-cloud", "rooms-cloud", all, all, false); err != nil {

@@ -35,7 +35,7 @@ func lookup(t *testing.T) valueorigin.Lookup {
 			"snmp":    {Name: "snmp", Transport: "snmp"},
 		},
 		Managers: map[string]valueorigin.Manager{
-			"Meeting Platform": {ID: "c-1", Name: "Meeting Platform", Endpoints: map[string]valueorigin.Endpoint{
+			"Meeting Platform": {ID: "c-1", Name: "Meeting Platform", Through: "manages", Endpoints: map[string]valueorigin.Endpoint{
 				"https": {Name: "https", Transport: "https", Driver: "ucc-rooms", Spec: spec(t, uccRooms)},
 			}},
 		},
@@ -44,7 +44,7 @@ func lookup(t *testing.T) valueorigin.Lookup {
 
 func TestPolledNamesDriverPollAndEndpoint(t *testing.T) {
 	o := lookup(t).Observed("participant-count", "https", "", writerclass.Collected)
-	if o.Kind != valueorigin.KindPolled || o.Driver != "ucc-rooms" || len(o.Polls) != 1 || o.Polls[0] != "rooms" || o.Endpoint != "https" || o.ManagedBy != "" {
+	if o.Kind != valueorigin.KindPolled || o.Driver != "ucc-rooms" || len(o.Polls) != 1 || o.Polls[0] != "rooms" || o.Endpoint != "https" || o.Upstream != "" {
 		t.Fatalf("polled own value: %+v", o)
 	}
 	if got, want := o.Summary(), "Read by ucc-rooms' rooms poll over https."; got != want {
@@ -57,7 +57,7 @@ func TestPolledNamesDriverPollAndEndpoint(t *testing.T) {
 
 func TestFannedNamesTheManager(t *testing.T) {
 	o := lookup(t).Observed("participant-count", "Meeting Platform/https", "", writerclass.Collected)
-	if o.Kind != valueorigin.KindPolled || o.ManagedBy != "Meeting Platform" || o.ManagedByID != "c-1" || o.Driver != "ucc-rooms" || o.Polls[0] != "rooms" || o.Endpoint != "https" {
+	if o.Kind != valueorigin.KindPolled || o.Upstream != "Meeting Platform" || o.UpstreamID != "c-1" || o.Through != "manages" || o.Driver != "ucc-rooms" || o.Polls[0] != "rooms" || o.Endpoint != "https" {
 		t.Fatalf("fanned value: %+v", o)
 	}
 	if got, want := o.Label(), "ucc-rooms, poll rooms, managed by Meeting Platform"; got != want {
@@ -65,6 +65,45 @@ func TestFannedNamesTheManager(t *testing.T) {
 	}
 	if s := o.Summary(); !strings.Contains(s, "Managed by Meeting Platform") || !strings.Contains(s, "rooms poll") {
 		t.Errorf("summary = %q", s)
+	}
+}
+
+// A value names the component it came through by its label, the way the
+// Relationships card does, and by its name when it has no label (#3633).
+func TestTheUpstreamIsNamedByItsLabel(t *testing.T) {
+	l := lookup(t)
+	l.Managers["ucc-cloud"] = valueorigin.Manager{ID: "c-2", Name: "ucc-cloud", Label: "UCC Platform", Through: "manages", Endpoints: l.Managers["Meeting Platform"].Endpoints}
+	o := l.Observed("participant-count", "ucc-cloud/https", "", writerclass.Collected)
+	if got, want := o.Label(), "ucc-rooms, poll rooms, managed by UCC Platform"; got != want {
+		t.Errorf("label = %q, want %q", got, want)
+	}
+	if got, want := o.Summary(), "Read by ucc-rooms' rooms poll. Managed by UCC Platform, which reports on this as one of its records."; got != want {
+		t.Errorf("summary = %q, want %q", got, want)
+	}
+}
+
+// The word follows the relationship the value came through (#3633): a value
+// a booking service's poll read for a room it schedules says scheduled by,
+// on the line, in the sentence, and once restricted.
+func TestAScheduledValueSaysScheduledBy(t *testing.T) {
+	l := lookup(t)
+	l.Managers["sched-1"] = valueorigin.Manager{ID: "s-1", Name: "sched-1", Label: "Booking Calendar", Through: "schedules", Endpoints: l.Managers["Meeting Platform"].Endpoints}
+	o := l.Observed("participant-count", "sched-1/https", "", writerclass.Collected)
+	if o.Through != "schedules" || o.Upstream != "Booking Calendar" || o.UpstreamID != "s-1" {
+		t.Fatalf("scheduled value: %+v", o)
+	}
+	if got, want := o.Label(), "ucc-rooms, poll rooms, scheduled by Booking Calendar"; got != want {
+		t.Errorf("label = %q, want %q", got, want)
+	}
+	if got, want := o.Summary(), "Read by ucc-rooms' rooms poll. Scheduled by Booking Calendar, which reports on this as one of its records."; got != want {
+		t.Errorf("summary = %q, want %q", got, want)
+	}
+	r := o.Restrict()
+	if got, want := r.Label(), "scheduled by Booking Calendar"; got != want {
+		t.Errorf("restricted label = %q, want %q", got, want)
+	}
+	if got, want := r.Summary(), "Scheduled by Booking Calendar, a component outside your scope."; got != want {
+		t.Errorf("restricted summary = %q, want %q", got, want)
 	}
 }
 
@@ -134,9 +173,9 @@ func TestDeclaredDefaultCalculatedDerived(t *testing.T) {
 	}
 }
 
-func TestRestrictKeepsOnlyTheManagedByName(t *testing.T) {
+func TestRestrictKeepsOnlyTheUpstreamsName(t *testing.T) {
 	o := lookup(t).Observed("participant-count", "Meeting Platform/https", "", writerclass.Collected).Restrict()
-	if !o.Restricted || o.Driver != "" || o.Endpoint != "" || len(o.Polls) != 0 || o.ManagedBy != "Meeting Platform" || o.ManagedByID != "" {
+	if !o.Restricted || o.Driver != "" || o.Endpoint != "" || len(o.Polls) != 0 || o.Upstream != "Meeting Platform" || o.Through != "manages" || o.UpstreamID != "" {
 		t.Fatalf("restricted: %+v", o)
 	}
 	if got, want := o.Label(), "managed by Meeting Platform"; got != want {
@@ -157,7 +196,7 @@ func TestStaticInstanceEmitMatchesItsKey(t *testing.T) {
 }
 
 func TestLabelCountsFunctionsPastTwo(t *testing.T) {
-	o := valueorigin.Origin{Kind: valueorigin.KindListened, Driver: "ucc-webhook", Endpoint: "webhook", ManagedBy: "Meeting Platform",
+	o := valueorigin.Origin{Kind: valueorigin.KindListened, Driver: "ucc-webhook", Endpoint: "webhook", Upstream: "Meeting Platform", Through: "manages",
 		Listeners: []string{"a", "b", "c", "d", "e"}}
 	if got, want := o.Label(), "ucc-webhook, 5 listeners, managed by Meeting Platform"; got != want {
 		t.Errorf("label = %q, want %q", got, want)
@@ -256,7 +295,7 @@ func starredLookup(t *testing.T) valueorigin.Lookup {
 			"snmp":  {Name: "snmp", Transport: "snmp"},
 		},
 		Managers: map[string]valueorigin.Manager{
-			"Meeting Platform": {ID: "c-1", Name: "Meeting Platform", Endpoints: map[string]valueorigin.Endpoint{
+			"Meeting Platform": {ID: "c-1", Name: "Meeting Platform", Through: "manages", Endpoints: map[string]valueorigin.Endpoint{
 				"https": {Name: "https", Transport: "https", Driver: "ucc-rooms", Spec: spec(t, uccRoomsStarred)},
 			}},
 		},

@@ -131,7 +131,7 @@ func (e *ruleEvaluator) prepare(ctx context.Context, tx pgx.Tx, marks []seriesMa
 	// A rule series' firing is its firing row, or an alarm the rule holds open
 	// on it (firingInForce says why both count).
 	// The row's managers come with it (#3633), in the same statement.
-	rows, err := tx.Query(ctx, `select t.r::text, t.c::text, t.i, f.rule_id is not null, coalesce(f.managed_by::text[], '{}')
+	rows, err := tx.Query(ctx, `select t.r::text, t.c::text, t.i, f.rule_id is not null, coalesce(f.upstream_component_ids::text[], '{}')
 		from unnest($1::uuid[], $2::uuid[], $3::text[]) as t(r, c, i)
 		left join component_event_rule_firing f on f.rule_id = t.r and f.component_id = t.c and f.instance = t.i
 		where f.rule_id is not null

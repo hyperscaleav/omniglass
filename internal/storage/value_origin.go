@@ -88,34 +88,43 @@ func (p *PG) originLookup(ctx context.Context, q querier, ownerKind, arc string,
 	if len(names) == 0 {
 		return lk, nil
 	}
-	// Of two components that share a name, the one that manages this owner
-	// wins, then one that did before: a past value keeps naming it after the
-	// relationship ends.
-	rows, err := q.Query(ctx, `select c.id::text, c.name, coalesce(e.name, ''), coalesce(e.transport, ''), coalesce(d.name, ''), d.spec,
-			coalesce((select max(case when r.ended_at is null then 2 else 1 end) from `+recordRows+` r
-				where r.upstream_component_id = c.id and (r.downstream_component_id = $2::uuid or r.downstream_system_id = $2::uuid)), 0) as manages
+	// Of two components that share a name, the one related to this owner
+	// wins, then one that was before: a past value keeps naming it after the
+	// relationship ends. How it relates (#3633) is the type of that row, a
+	// live one first; a component with no row to this owner (a system's
+	// value read off a member it manages) reads by the rows it has anywhere,
+	// and one with none by managed by (valueorigin.Origin.Through). Of two
+	// types on one pair, manages wins: the row a value came through is not
+	// kept on the value.
+	rows, err := q.Query(ctx, `select c.id::text, c.name, coalesce(c.label, ''), coalesce(e.name, ''), coalesce(e.transport, ''), coalesce(d.name, ''), d.spec,
+			coalesce(own.rank, 0) as related, coalesce(own.relationship_type, anywhere.relationship_type, '')
 		from component c
+		left join lateral (select case when r.ended_at is null then 2 else 1 end as rank, r.relationship_type from `+recordRows+` r
+			where r.upstream_component_id = c.id and (r.downstream_component_id = $2::uuid or r.downstream_system_id = $2::uuid)
+			order by r.ended_at is null desc, r.relationship_type limit 1) own on true
+		left join lateral (select r.relationship_type from `+recordRows+` r where own.relationship_type is null and r.upstream_component_id = c.id
+			order by r.ended_at is null desc, r.relationship_type limit 1) anywhere on true
 		left join endpoint e on e.component = c.id
 		left join driver d on d.id = e.driver_id
 		where c.name = any($1::text[])
-		order by manages desc, c.id`, names, arc)
+		order by related desc, c.id`, names, arc)
 	if err != nil {
-		return lk, fmt.Errorf("storage: origin managing components of %s: %w", arc, err)
+		return lk, fmt.Errorf("storage: origin upstream components of %s: %w", arc, err)
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id, name, epName, transport, drv string
+		var id, name, label, epName, transport, drv, through string
 		var spec []byte
-		var manages int
-		if err := rows.Scan(&id, &name, &epName, &transport, &drv, &spec, &manages); err != nil {
-			return lk, fmt.Errorf("storage: scan origin managing component: %w", err)
+		var related int
+		if err := rows.Scan(&id, &name, &label, &epName, &transport, &drv, &spec, &related, &through); err != nil {
+			return lk, fmt.Errorf("storage: scan origin upstream component: %w", err)
 		}
 		c, ok := lk.Managers[name]
 		if !ok {
-			c = valueorigin.Manager{ID: id, Name: name, Endpoints: map[string]valueorigin.Endpoint{}}
+			c = valueorigin.Manager{ID: id, Name: name, Label: label, Through: through, Endpoints: map[string]valueorigin.Endpoint{}}
 		}
 		if c.ID != id {
-			continue // the one that manages this owner came first
+			continue // the one related to this owner came first
 		}
 		if epName != "" {
 			c.Endpoints[epName] = valueorigin.Endpoint{Name: epName, Transport: transport, Driver: drv, Spec: parseEndpointSpec(spec)}

@@ -1,13 +1,14 @@
 // Package valueorigin says where a value the console shows came from: an
 // operator declared it, a calc rule derived it, a driver's poll read it, a
-// listener heard it, a sender pushed it, or a managing component's poll read it and fanned
-// it out to its owner (#2864, ADR-1282, ADR-2877). It is the one place the
+// listener heard it, a sender pushed it, or the poll of a component that
+// manages or schedules its owner read it and fanned it out (#2864, ADR-1282,
+// ADR-2877). It is the one place the
 // answer is worked out, so every read that returns a value (metric, property,
 // instance, event) carries the same Origin and the console renders it rather
 // than re-deriving it from a source string.
 //
-// The package is pure: the Storage Gateway loads the endpoints and managing components an
-// owner's values name (Lookup) and this package reads the driver specs among
+// The package is pure: the Storage Gateway loads the endpoints and upstream
+// components an owner's values name, and how each relates to the owner (Lookup) and this package reads the driver specs among
 // them, so the poll or listener that emits a key is a fact of the catalog, not
 // a guess. A sample stamps its observer (its source), not the function that
 // produced it, so when several functions of one driver emit the same key every
@@ -21,6 +22,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/driver"
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
 
@@ -72,18 +74,23 @@ func Kinds() []Kind {
 
 // Origin is where one value came from. The zero value says nothing.
 type Origin struct {
-	Kind        Kind
-	Driver      string   // the driver of the endpoint that read it
-	Polls       []string // every poll of that driver that emits the key
-	Listeners   []string // every listener of that driver that emits the key
-	Endpoint    string   // the endpoint that observed it
-	ManagedBy   string   // the managing component it was fanned out through
-	ManagedByID string   // its uuid; internal, for the caller's scope check
-	Sender      string   // a push's own name for itself
-	Rule        string   // the calc rule or event rule
-	RuleID      string
-	// Restricted marks an origin whose managing component the caller cannot read: the
-	// managing component is named and nothing of its driver or endpoint is.
+	Kind      Kind
+	Driver    string   // the driver of the endpoint that read it
+	Polls     []string // every poll of that driver that emits the key
+	Listeners []string // every listener of that driver that emits the key
+	Endpoint  string   // the endpoint that observed it
+	// Upstream is the component the value came through (a service that
+	// manages or schedules the owner), by its label, else its name.
+	Upstream   string
+	UpstreamID string // its uuid; internal, for the caller's scope check
+	// Through is the type of the relationship the value came through
+	// (manages, schedules): the word the value says it by (#3633).
+	Through string
+	Sender  string // a push's own name for itself
+	Rule    string // the calc rule or event rule
+	RuleID  string
+	// Restricted marks an origin whose upstream component the caller cannot
+	// read: that component is named and nothing of its driver or endpoint is.
 	Restricted bool
 	// Star is the key's place in the producing driver's stars, from 1 (#3069);
 	// 0 when that driver does not star it. It is what puts a value At a
@@ -125,9 +132,21 @@ type Endpoint struct {
 
 // Manager is a component whose endpoints read values it fans out to others.
 type Manager struct {
-	ID        string
-	Name      string
+	ID    string
+	Name  string
+	Label string
+	// Through is the type of its relationship to the owner the lookup is
+	// for (manages, schedules).
+	Through   string
 	Endpoints map[string]Endpoint
+}
+
+// shown is how a value names the component: its label, else its name.
+func (c Manager) shown() string {
+	if c.Label != "" {
+		return c.Label
+	}
+	return c.Name
 }
 
 // Lookup is what an owner's observed values can name: its own endpoints, and
@@ -221,7 +240,7 @@ func (l Lookup) Observed(key, source, instance string, class writerclass.Class) 
 	if name, epName, ok := strings.Cut(source, "/"); ok {
 		c, found := l.Managers[name]
 		if !found {
-			return Origin{Kind: KindCollected, ManagedBy: name, Endpoint: epName}
+			return Origin{Kind: KindCollected, Upstream: name, Endpoint: epName}
 		}
 		if _, isEndpoint := c.Endpoints[epName]; !isEndpoint && !slices.Contains(l.Transports, epName) {
 			// No endpoint read it: the component pushed it, as a record about
@@ -252,11 +271,11 @@ func (l Lookup) seeded(source string) bool {
 }
 
 func (c Manager) endpointOrigin(key, epName string) Origin {
-	o := Origin{Kind: KindCollected, ManagedBy: c.Name, ManagedByID: c.ID, Endpoint: epName}
+	o := Origin{Kind: KindCollected, Endpoint: epName}
 	if ep, ok := c.Endpoints[epName]; ok {
 		o = endpointOrigin(ep, key)
-		o.ManagedBy, o.ManagedByID = c.Name, c.ID
 	}
+	o.Upstream, o.UpstreamID, o.Through = c.shown(), c.ID, c.Through
 	return o
 }
 
@@ -272,16 +291,33 @@ func endpointOrigin(ep Endpoint, key string) Origin {
 	return o
 }
 
-// Restrict is the origin as a caller who cannot read its managing component sees it: the
-// managing component's name stays (a source names it anyway) and its driver, endpoint and
-// functions go.
+// Restrict is the origin as a caller who cannot read its upstream component
+// sees it: the component's name and the word for how it relates stay (a
+// source names it anyway, ADR-3633) and its driver, endpoint and functions go.
 func (o Origin) Restrict() Origin {
-	if o.ManagedBy == "" {
+	if o.Upstream == "" {
 		return o
 	}
 	// The star stays (it only selects a value the caller may read); the
 	// cadence goes with the driver it would describe.
-	return Origin{Kind: o.Kind, ManagedBy: o.ManagedBy, Restricted: true, Star: o.Star}
+	return Origin{Kind: o.Kind, Upstream: o.Upstream, Through: o.Through, Restricted: true, Star: o.Star}
+}
+
+// throughWords is how a value says the component it came through relates to
+// its owner: the relationship type's downstream verb ("managed by",
+// "scheduled by"). A value whose relationship is not known says managed by,
+// the only type that routed values before schedules (#3633).
+func (o Origin) throughWords() string {
+	if t, ok := relationship.ByName(o.Through); ok && t.DownstreamVerb != "" {
+		return t.DownstreamVerb
+	}
+	return "managed by"
+}
+
+// throughSentence is throughWords opening a sentence.
+func (o Origin) throughSentence() string {
+	w := o.throughWords()
+	return strings.ToUpper(w[:1]) + w[1:]
 }
 
 // poss is a name's possessive: an apostrophe after an s, else 's.
@@ -321,8 +357,8 @@ func functionsLabel(ns []string, word string) string {
 	return plural(ns, word) + " " + strings.Join(ns, ", ")
 }
 
-// Label is the compact line a value carries: "ucc-rooms, poll rooms, via
-// Meeting Platform".
+// Label is the compact line a value carries: "ucc-rooms, poll rooms, managed
+// by Meeting Platform".
 func (o Origin) Label() string {
 	switch o.Kind {
 	case KindDeclared:
@@ -365,8 +401,8 @@ func (o Origin) Label() string {
 	if len(parts) == 0 && o.Endpoint != "" {
 		parts = append(parts, o.Endpoint)
 	}
-	if o.ManagedBy != "" {
-		parts = append(parts, "managed by "+o.ManagedBy)
+	if o.Upstream != "" {
+		parts = append(parts, o.throughWords()+" "+o.Upstream)
 	}
 	return strings.Join(parts, ", ")
 }
@@ -403,7 +439,7 @@ func (o Origin) Summary() string {
 		return "Pushed to the API."
 	}
 	if o.Restricted {
-		return "Managed by " + o.ManagedBy + ", a component outside your scope."
+		return o.throughSentence() + " " + o.Upstream + ", a component outside your scope."
 	}
 	var how string
 	switch {
@@ -413,13 +449,13 @@ func (o Origin) Summary() string {
 		how = "Heard by " + poss(o.Driver) + " " + names(o.Listeners) + " " + plural(o.Listeners, "listener")
 	default:
 		how = "Collected by " + o.Endpoint
-		if o.ManagedBy != "" {
-			return how + ". Managed by " + o.ManagedBy + "."
+		if o.Upstream != "" {
+			return how + ". " + o.throughSentence() + " " + o.Upstream + "."
 		}
 		return how + "."
 	}
-	if o.ManagedBy != "" {
-		return how + ". Managed by " + o.ManagedBy + ", which reports on this as one of its records."
+	if o.Upstream != "" {
+		return how + ". " + o.throughSentence() + " " + o.Upstream + ", which reports on this as one of its records."
 	}
 	return how + " over " + o.Endpoint + "."
 }

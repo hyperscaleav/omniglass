@@ -114,7 +114,9 @@ refs: [3624, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875, 2895,
       `observation` type and its table became `manages`, and its history rows now say manages.
       The phase 1 migration moved each identity binding to a relationship: a booking binding (key
       `sched-room-id` or `booking-room-id`, to a system) to a schedules row, every other one to a
-      manages row. Every relationship is on a record; none is on a port.
+      manages row. Every relationship is on a record; none is on a port. The word follows the
+      type: a value, firing or alarm names the service it came through as "managed by" over a
+      manages row and "scheduled by" over a schedules row, by the service's label.
 - **Rejected:**
   - Keeping the stores apart and adding another for clouds.
   - One generic relationship table: weak constraints, and every hot path filters by type.
