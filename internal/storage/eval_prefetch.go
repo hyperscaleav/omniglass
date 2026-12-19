@@ -130,7 +130,7 @@ func (e *ruleEvaluator) prepare(ctx context.Context, tx pgx.Tx, marks []seriesMa
 	}
 	// A rule series' firing is its firing row, or an alarm the rule holds open
 	// on it (firingInForce says why both count).
-	// The row's observers come with it (#3633), in the same statement.
+	// The row's managers come with it (#3633), in the same statement.
 	rows, err := tx.Query(ctx, `select t.r::text, t.c::text, t.i, f.rule_id is not null, coalesce(f.managed_by::text[], '{}')
 		from unnest($1::uuid[], $2::uuid[], $3::text[]) as t(r, c, i)
 		left join component_event_rule_firing f on f.rule_id = t.r and f.component_id = t.c and f.instance = t.i
@@ -148,7 +148,7 @@ func (e *ruleEvaluator) prepare(ctx context.Context, tx pgx.Tx, marks []seriesMa
 		var k streakWriteKey
 		k.table = streakComponent
 		st := firingState{inForce: true}
-		if err := rows.Scan(&k.rule, &k.owner, &k.key, &st.row, &st.observers); err != nil {
+		if err := rows.Scan(&k.rule, &k.owner, &k.key, &st.row, &st.managers); err != nil {
 			rows.Close()
 			return err
 		}

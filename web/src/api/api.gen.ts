@@ -688,7 +688,7 @@ export const AlarmBodyRaisedByRuleKind = {
   system_event_rule: 'system_event_rule',
 } as const;
 
-export type AlarmObserverBody = {
+export type AlarmManagerBody = {
   /** The service's uuid, the stable form of name; absent when the caller may not read the service (component:read), which is then named by name and label alone (ADR-3633) */
   id?: string;
   /** The service's current label; absent when it has none */
@@ -765,7 +765,7 @@ export type AlarmBody = {
      * The services whose values hold the alarm's rule firing (#3633), by current name: the managing components that reported a value the rule read. The last set the firing held, kept once the alarm clears. A service the caller may not read (component:read) is named by its name and label alone, as plain text with no id (ADR-3633). Absent for a hand-raised alarm and when the values were the component's own
      * @nullable
      */
-  managed_by?: AlarmObserverBody[] | null;
+  managed_by?: AlarmManagerBody[] | null;
   message: string;
   /** What the alarm is on: a component, or a system for a system event rule's evaluation over its slots together (#3200) */
   owner_kind: AlarmBodyOwnerKind;
@@ -2782,7 +2782,7 @@ export type ValueOriginBody = {
   endpoint?: string;
   /** How the value came to be: declared (an operator set it), default (the contract's default stands in), calculated (a calc rule), polled (a driver's poll read it), listened (a driver's listener heard it), collected (an endpoint observed it but no function of its driver declares the key), pushed (a sender wrote it to the push API), probed (an outpost's own probe), platform (Omniglass itself), derived (an event rule), commanded (a command caused it), scheduled or seeded (a demo scene wrote it) */
   kind: ValueOriginBodyKind;
-  /** The compact line the console shows beside the value, such as: ucc-rooms, poll rooms, through Meeting Platform */
+  /** The compact line the console shows beside the value, such as: ucc-rooms, poll rooms, managed by Meeting Platform */
   label: string;
   /**
      * Every listener of that driver that emits the key

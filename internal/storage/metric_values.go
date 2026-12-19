@@ -222,7 +222,7 @@ func effectiveMetricsQuery(oc ownerContract, ownerKind, arc, lane string) (strin
 	}
 	sampled := fmt.Sprintf(`
 		latest as (
-			select distinct on (s.metric_type_id, s.instance, s.managed_by_id, `+observerKeySQL("s.source", "s.managed_by_id")+`)
+			select distinct on (s.metric_type_id, s.instance, s.managed_by_id, `+sourceKeySQL("s.source", "s.managed_by_id")+`)
 			       s.metric_type_id, s.instance, s.source, s.managed_by_id, n.ts, n.id,
 			       to_jsonb(n.value) as value,
 			       case when s.provenance = 'calculated' and n.source_rule_id is not null then n.source_rule end as source_rule,
@@ -231,7 +231,7 @@ func effectiveMetricsQuery(oc ownerContract, ownerKind, arc, lane string) (strin
 			join metric_series s on s.owner_id = inst.arc and s.owner_kind = %[3]s
 			cross join lateral (%[1]s) n
 			where s.provenance in ('observed', 'calculated')
-			order by s.metric_type_id, s.instance, s.managed_by_id, `+observerKeySQL("s.source", "s.managed_by_id")+`, n.ts desc, n.id desc
+			order by s.metric_type_id, s.instance, s.managed_by_id, `+sourceKeySQL("s.source", "s.managed_by_id")+`, n.ts desc, n.id desc
 		),
 		classified as materialized (
 			select l.metric_type_id, l.instance, l.source, l.managed_by_id, l.ts, l.id, l.value, l.source_rule, l.source_rule_id,

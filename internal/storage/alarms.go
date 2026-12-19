@@ -27,8 +27,8 @@ import (
 // separately visible, and a verdict computed later would stamp its transition at
 // the time somebody looked rather than the time the fleet changed.
 
-// AlarmObserver is one service named on an alarm (#3633).
-type AlarmObserver struct {
+// AlarmManager is one service named on an alarm (#3633).
+type AlarmManager struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	Label string `json:"label"`
@@ -100,7 +100,7 @@ type Alarm struct {
 	// held while the alarm was open and stays on the row once it clears. Empty
 	// for a hand-raised alarm and for one held by values a component reported
 	// itself.
-	ManagedBy []AlarmObserver
+	ManagedBy []AlarmManager
 	// PromotedAt is when a caused alarm became a root of its own (#3101): its
 	// root cleared and it was still failing once its rule's fire sustain had
 	// run since. RootAlarmID stays, as history. nil otherwise.

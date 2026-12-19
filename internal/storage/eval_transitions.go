@@ -52,29 +52,29 @@ type transitionsKey struct{}
 type transitionBuffer struct {
 	comp []compTransition
 	sys  []sysTransition
-	// sets are the changes to the observers a firing already in the database
+	// sets are the changes to the managers a firing already in the database
 	// names (#3633), the newest of each series, written once with the batch.
-	sets []observerChange
+	sets []managerChange
 	// sysSets are the same for system firings, keyed by rule, system and
 	// identity.
-	sysSets []observerChange
+	sysSets []managerChange
 }
 
-// observerChange is a new set of managing components for one firing.
-type observerChange struct {
+// managerChange is a new set of managing components for one firing.
+type managerChange struct {
 	rule, owner, instance string
-	observers             []string
+	managers              []string
 }
 
-// setComp records a component firing's new observers. A firing the batch
+// setComp records a component firing's new managers. A firing the batch
 // opens (its newest buffered transition is a fire) takes them there, so
 // the row is written once with them; one already in the database is updated
-// once at the batch's flush, however many times its observers moved.
-func (b *transitionBuffer) setComp(rule, comp, instance string, observers []string) {
+// once at the batch's flush, however many times its managers moved.
+func (b *transitionBuffer) setComp(rule, comp, instance string, managers []string) {
 	for i := len(b.comp) - 1; i >= 0; i-- {
 		if e := &b.comp[i]; e.r.ID == rule && e.compID == comp && e.instance == instance {
 			if e.fire {
-				e.s.observers = observers
+				e.s.managers = managers
 				return
 			}
 			break
@@ -82,19 +82,19 @@ func (b *transitionBuffer) setComp(rule, comp, instance string, observers []stri
 	}
 	for i := range b.sets {
 		if c := &b.sets[i]; c.rule == rule && c.owner == comp && c.instance == instance {
-			c.observers = observers
+			c.managers = managers
 			return
 		}
 	}
-	b.sets = append(b.sets, observerChange{rule, comp, instance, observers})
+	b.sets = append(b.sets, managerChange{rule, comp, instance, managers})
 }
 
 // setSys is setComp for a system firing.
-func (b *transitionBuffer) setSys(rule, system, identity string, observers []string) {
+func (b *transitionBuffer) setSys(rule, system, identity string, managers []string) {
 	for i := len(b.sys) - 1; i >= 0; i-- {
 		if e := &b.sys[i]; e.r.ID == rule && e.sys == system && e.identity == identity {
 			if e.fire {
-				e.observers = observers
+				e.managers = managers
 				return
 			}
 			break
@@ -102,59 +102,59 @@ func (b *transitionBuffer) setSys(rule, system, identity string, observers []str
 	}
 	for i := range b.sysSets {
 		if c := &b.sysSets[i]; c.rule == rule && c.owner == system && c.instance == identity {
-			c.observers = observers
+			c.managers = managers
 			return
 		}
 	}
-	b.sysSets = append(b.sysSets, observerChange{rule, system, identity, observers})
+	b.sysSets = append(b.sysSets, managerChange{rule, system, identity, managers})
 }
 
-// observerArray is a list of ids as the text of a uuid array, for a statement
+// managerArray is a list of ids as the text of a uuid array, for a statement
 // that writes one array a row from a text array.
-func observerArray(ids []string) string {
+func managerArray(ids []string) string {
 	return "{" + strings.Join(ids, ",") + "}"
 }
 
-// observerArrays is observerArray of each list.
-func observerArrays(lists [][]string) []string {
+// managerArrays is managerArray of each list.
+func managerArrays(lists [][]string) []string {
 	out := make([]string, len(lists))
 	for i, l := range lists {
-		out[i] = observerArray(l)
+		out[i] = managerArray(l)
 	}
 	return out
 }
 
-// setFiringObservers records a component firing's new observers: with the
+// setFiringManagers records a component firing's new managers: with the
 // batch's other writes when the transitions are held, else at once, on the
 // firing and on its open alarm's copy.
-func (p *PG) setFiringObservers(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, instance string, observers []string) error {
+func (p *PG) setFiringManagers(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, instance string, managers []string) error {
 	if tb := transitionsFrom(ctx); tb != nil {
-		tb.setComp(r.ID, comp.ID, instance, observers)
+		tb.setComp(r.ID, comp.ID, instance, managers)
 		return nil
 	}
-	return writeComponentObservers(ctx, tx, []observerChange{{r.ID, comp.ID, instance, observers}})
+	return writeComponentManagers(ctx, tx, []managerChange{{r.ID, comp.ID, instance, managers}})
 }
 
-// writeComponentObservers writes new observers on component firings and the
+// writeComponentManagers writes new managers on component firings and the
 // open alarms they hold, one statement each however many there are; a row
-// whose observers are already those is not written.
-func writeComponentObservers(ctx context.Context, tx pgx.Tx, changes []observerChange) error {
+// whose managers are already those is not written.
+func writeComponentManagers(ctx context.Context, tx pgx.Tx, changes []managerChange) error {
 	if len(changes) == 0 {
 		return nil
 	}
 	rs, cs, is, os := make([]string, len(changes)), make([]string, len(changes)), make([]string, len(changes)), make([]string, len(changes))
 	for i, c := range changes {
-		rs[i], cs[i], is[i], os[i] = c.rule, c.owner, c.instance, observerArray(c.observers)
+		rs[i], cs[i], is[i], os[i] = c.rule, c.owner, c.instance, managerArray(c.managers)
 	}
 	if _, err := tx.Exec(ctx, `update component_event_rule_firing f set managed_by = t.o::uuid[]
 		from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[]) as t(r, c, i, o)
 		where f.rule_id = t.r and f.component_id = t.c and f.instance = t.i and f.managed_by is distinct from t.o::uuid[]`, rs, cs, is, os); err != nil {
-		return fmt.Errorf("storage: write the observers of %d rule firings: %w", len(changes), err)
+		return fmt.Errorf("storage: write the managers of %d rule firings: %w", len(changes), err)
 	}
 	if _, err := tx.Exec(ctx, `update alarm a set managed_by = t.o::uuid[]
 		from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[]) as t(r, c, i, o)
 		where a.component_id = t.c and a.cleared_at is null and `+ruleAlarmOn("t.r", "t.i")+` and a.managed_by is distinct from t.o::uuid[]`, rs, cs, is, os); err != nil {
-		return fmt.Errorf("storage: write the observers of %d rule alarms: %w", len(changes), err)
+		return fmt.Errorf("storage: write the managers of %d rule alarms: %w", len(changes), err)
 	}
 	return nil
 }
@@ -203,9 +203,9 @@ type sysTransition struct {
 	why     string
 	// members is the fill's member names by slot, nil for a release.
 	members map[string]string
-	// observers are the managing components behind the values a fire read
+	// managers are the managing components behind the values a fire read
 	// (#3633).
-	observers []string
+	managers []string
 }
 
 func (e compTransition) series() string {
@@ -297,9 +297,9 @@ func alarmSeverityErr(err error) error {
 // flushComponentTransitions writes the batch's component transitions.
 func (p *PG) flushComponentTransitions(ctx context.Context, tx pgx.Tx, tb *transitionBuffer) error {
 	transitions := tb.comp
-	// The firings already there that changed observers, before any round ends
+	// The firings already there that changed managers, before any round ends
 	// one: an update of a firing that ends is no write.
-	if err := writeComponentObservers(ctx, tx, tb.sets); err != nil {
+	if err := writeComponentManagers(ctx, tx, tb.sets); err != nil {
 		return err
 	}
 	if len(transitions) == 0 {
@@ -342,7 +342,7 @@ func (p *PG) writeComponentRound(ctx context.Context, tx pgx.Tx, round []compTra
 	if len(fires) > 0 {
 		rs, cs, is, obs := make([]string, len(fires)), make([]string, len(fires)), make([]string, len(fires)), make([]string, len(fires))
 		for i, e := range fires {
-			rs[i], cs[i], is[i], obs[i] = e.r.ID, e.compID, e.instance, observerArray(e.s.observers)
+			rs[i], cs[i], is[i], obs[i] = e.r.ID, e.compID, e.instance, managerArray(e.s.managers)
 		}
 		rows, err := tx.Query(ctx, `insert into component_event_rule_firing (rule_id, component_id, instance, since, managed_by)
 			select t.r, t.c, t.i, now(), t.o::uuid[] from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[]) as t(r, c, i, o)
@@ -379,7 +379,7 @@ func (p *PG) writeComponentRound(ctx context.Context, tx pgx.Tx, round []compTra
 				continue
 			}
 			rc, rsev, rmsg = append(rc, e.compID), append(rsev, e.r.Severity), append(rmsg, ruleMessage(e.r))
-			rkey, rrule, robs = append(rkey, ruleDedupKey(e.r.ID, e.instance)), append(rrule, e.r.ID), append(robs, observerArray(e.s.observers))
+			rkey, rrule, robs = append(rkey, ruleDedupKey(e.r.ID, e.instance)), append(rrule, e.r.ID), append(robs, managerArray(e.s.managers))
 		}
 		if len(rc) > 0 {
 			rows, err := tx.Query(ctx, `insert into alarm (component_id, severity, message, dedup_key, raised_by_rule_id, managed_by)
@@ -629,9 +629,9 @@ func writeRuleEvents(ctx context.Context, tx pgx.Tx, events []compEvent) error {
 // own (sysRounds). A batch with no such fire is one round.
 func (p *PG) flushSystemTransitions(ctx context.Context, tx pgx.Tx, tb *transitionBuffer) error {
 	transitions := tb.sys
-	// The firings already there that changed observers, before any round ends
+	// The firings already there that changed managers, before any round ends
 	// one (#3633).
-	if err := writeSystemObservers(ctx, tx, tb.sysSets); err != nil {
+	if err := writeSystemManagers(ctx, tx, tb.sysSets); err != nil {
 		return err
 	}
 	if len(transitions) == 0 {
@@ -882,7 +882,7 @@ func (p *PG) writeSystemRound(ctx context.Context, tx pgx.Tx, transitions []sysT
 	if len(all) > 0 {
 		rs, ss, is, obs := make([]string, len(all)), make([]string, len(all)), make([]string, len(all)), make([]string, len(all))
 		for i, e := range all {
-			rs[i], ss[i], is[i], obs[i] = e.r.ID, e.sys, e.identity, observerArray(e.observers)
+			rs[i], ss[i], is[i], obs[i] = e.r.ID, e.sys, e.identity, managerArray(e.managers)
 		}
 		tag, err := tx.Exec(ctx, `insert into system_event_rule_firing (rule_id, system_id, identity, managed_by)
 			select t.r, t.s, t.i, t.o::uuid[] from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[]) as t(r, s, i, o)
@@ -912,7 +912,7 @@ func (p *PG) writeSystemRound(ctx context.Context, tx pgx.Tx, transitions []sysT
 			key := standardRuleDedup(e.r.ID, e.identity)
 			sc, ssev, smsg, skey, srule = append(sc, e.sys), append(ssev, e.r.Severity), append(smsg, standardRuleMessage(*e.r)), append(skey, key), append(srule, e.r.ID)
 			sat = append(sat, inputTime(e.at))
-			sobs = append(sobs, observerArray(e.observers))
+			sobs = append(sobs, managerArray(e.managers))
 			slotOf[e.sys+"/"+key] = e.slots
 		}
 		if len(sc) > 0 {

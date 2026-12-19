@@ -402,7 +402,7 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 // being written (u.source, the batch's managing component $12): the same source, or for
 // a fanned row the same endpoint of the same managing component, its source's name
 // prefix being whatever the managing component was called when it was written
-// (observerKeySQL).
+// (sourceKeySQL).
 const sameObserverSQL = `(case when $12::uuid is null then source = u.source
 						else regexp_replace(source, '^.*/', '') = regexp_replace(u.source, '^.*/', '') end)`
 

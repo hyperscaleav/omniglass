@@ -73,7 +73,7 @@ func (p *PG) raiseSystemAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, 
 		select 'system', t.s, $2, $3, $4, $5::uuid, nullif(t.root, '')::uuid, `+systemAlarmOpensSQL+`, $8::uuid[]
 		from (select $1::uuid as s, $6::text as root, $7::timestamptz as at) t
 		on conflict (system_id, dedup_key) where cleared_at is null and system_id is not null do nothing
-		returning id`, sys.ID, spec.Severity, spec.Message, spec.DedupKey, spec.StandardRuleID, spec.RootAlarmID, spec.OpensAt, observerArray(spec.ManagedBy)).Scan(&id)
+		returning id`, sys.ID, spec.Severity, spec.Message, spec.DedupKey, spec.StandardRuleID, spec.RootAlarmID, spec.OpensAt, managerArray(spec.ManagedBy)).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		existing, gerr := scanAlarm(tx.QueryRow(ctx, `select `+alarmCols+` from alarm a
 			where a.system_id = $1::uuid and a.dedup_key = $2 and a.cleared_at is null`, sys.ID, spec.DedupKey))

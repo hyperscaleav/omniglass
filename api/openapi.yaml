@@ -590,7 +590,7 @@ components:
         managed_by:
           description: "The services whose values hold the alarm's rule firing (#3633), by current name: the managing components that reported a value the rule read. The last set the firing held, kept once the alarm clears. A service the caller may not read (component:read) is named by its name and label alone, as plain text with no id (ADR-3633). Absent for a hand-raised alarm and when the values were the component's own"
           items:
-            $ref: "#/components/schemas/AlarmObserverBody"
+            $ref: "#/components/schemas/AlarmManagerBody"
           type:
             - array
             - "null"
@@ -685,7 +685,7 @@ components:
         - name
         - value
       type: object
-    AlarmObserverBody:
+    AlarmManagerBody:
       additionalProperties: false
       properties:
         id:
@@ -19817,7 +19817,7 @@ components:
             - seeded
           type: string
         label:
-          description: "The compact line the console shows beside the value, such as: ucc-rooms, poll rooms, through Meeting Platform"
+          description: "The compact line the console shows beside the value, such as: ucc-rooms, poll rooms, managed by Meeting Platform"
           type: string
         listeners:
           description: Every listener of that driver that emits the key

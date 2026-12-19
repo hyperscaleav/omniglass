@@ -20,7 +20,7 @@ const observedEvery = liveStampEvery
 // seriesObserver is the observer a property series' stamp names
 // (property_observed.observer): the row's source, or for a fanned row its
 // managing component's uuid and endpoint, the endpoint being the source's last segment
-// (observerKeySQL's), so a managing component renamed between two batches keeps one
+// (sourceKeySQL's), so a managing component renamed between two batches keeps one
 // stamp. observerStampSQL is its SQL twin. Pure.
 func seriesObserver(source, managedBy string) string {
 	if managedBy == "" {

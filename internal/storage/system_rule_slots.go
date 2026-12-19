@@ -248,7 +248,7 @@ func (p *PG) addMetricMemberValues(ctx context.Context, q txQuerier, out map[str
 			return fmt.Errorf("storage: scan member metric value: %w", err)
 		}
 		streakWritesFrom(ctx).noteMember(comp, at)
-		observersFrom(ctx).noteMember(comp, key, inst, by)
+		managersFrom(ctx).noteMember(comp, key, inst, by)
 		if out[comp] == nil {
 			out[comp] = map[string]map[string]string{}
 		}
@@ -261,7 +261,7 @@ func (p *PG) addMetricMemberValues(ctx context.Context, q txQuerier, out map[str
 }
 
 func propertyMemberValues(ctx context.Context, q txQuerier, componentIDs, keys []string) (map[string]map[string]map[string]string, error) {
-	sink := observersFrom(ctx)
+	sink := managersFrom(ctx)
 	out := map[string]map[string]map[string]string{}
 	if len(componentIDs) == 0 || len(keys) == 0 {
 		return out, nil
@@ -371,12 +371,12 @@ func readsAlarms(rs []evaluatedRule) bool {
 	return false
 }
 
-// stillObservesSQL is the managing service (an SQL expression, null for
+// stillManagesSQL is the managing service (an SQL expression, null for
 // none) while it has a live relationship to the system, else an empty string.
 // A system keeps the last value a service gave it after their relationship
 // ends, and a rule still reads it, but the service is no longer named. $3 is
-// whether the caller names observers at all: one that does not skips the look.
-func stillObservesSQL(by, system string) string {
+// whether the caller names managing components at all: one that does not skips the look.
+func stillManagesSQL(by, system string) string {
 	return `case when $3 and exists (select 1 from ` + recordRows + ` o where o.ended_at is null
 		and o.upstream_component_id = ` + by + ` and o.downstream_system_id = ` + system + `) then ` + by + `::text else '' end`
 }
@@ -390,7 +390,7 @@ func (p *PG) systemOwnValues(ctx context.Context, q txQuerier, systemIDs, props,
 	if len(systemIDs) == 0 {
 		return out, nil
 	}
-	sink := observersFrom(ctx)
+	sink := managersFrom(ctx)
 	put := func(sys, key, v string) {
 		if out[sys] == nil {
 			out[sys] = map[string]string{}
@@ -399,7 +399,7 @@ func (p *PG) systemOwnValues(ctx context.Context, q txQuerier, systemIDs, props,
 	}
 	if len(props) > 0 {
 		rows, err := q.Query(ctx, `
-			select n.system_id::text, n.name, n.value #>> '{}', `+stillObservesSQL("n.managed_by_id", "n.system_id")+`
+			select n.system_id::text, n.name, n.value #>> '{}', `+stillManagesSQL("n.managed_by_id", "n.system_id")+`
 			from (select distinct on (p.system_id, t.name) p.system_id, t.name, p.value, p.managed_by_id
 				from property p join property_type_in_effect() t on t.id = p.property_type_id
 				where p.system_id = any($1::uuid[]) and t.name = any($2::text[]) and p.instance = '' and p.provenance in ('observed', 'calculated')
@@ -430,7 +430,7 @@ func (p *PG) systemOwnValues(ctx context.Context, q txQuerier, systemIDs, props,
 			return nil, err
 		}
 		rows, err := q.Query(ctx, `
-			select s.owner_id::text, t.name, n.value::text, `+stillObservesSQL("s.managed_by_id", "s.owner_id")+`
+			select s.owner_id::text, t.name, n.value::text, `+stillManagesSQL("s.managed_by_id", "s.owner_id")+`
 			from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
 			cross join lateral (`+metricNewestSQL("s.id", days)+`) n
 			where s.owner_kind = 'system' and s.owner_id = any($1::uuid[]) and t.name = any($2::text[]) and s.instance = ''
@@ -500,9 +500,9 @@ type slotFill struct {
 	alarms bool
 	// missing is why the fill does not apply ("" when it does).
 	missing string
-	// observers are the managing components behind the values the fill read
+	// managers are the managing components behind the values the fill read
 	// (#3633), set by the evaluation that read them.
-	observers []string
+	managers []string
 }
 
 type listedMember struct {

@@ -29,9 +29,11 @@ import (
 // perspective of one key on an owner arc ($1 owner kind, $2 arc, $3 key, $4
 // the transport names, $5 the native probe keys), newest first. A perspective
 // is an (instance, source) pair, walked source first: which value of the key a row is, and who
-// observed it (ADR-2877; a fanned row's observer is its managing component and endpoint,
-// observerKeySQL, so pairs a managing component rename split are one perspective), since two observers of one row are two series, the
-// transition guard keeping each to its own latest (writePropertySets). The
+// observed it (ADR-2877; a fanned row's source is its managing component and
+// endpoint, sourceKeySQL, so pairs a managing component's rename split are one
+// perspective), since two sources of one row (two endpoints, or two managing
+// components) are two series, the transition guard keeping each to its own
+// latest (writePropertySets). The
 // pairs are walked one index probe at a time and each one's newest row is a
 // probe of its own (property_source_series_idx leads with owner, type,
 // source and instance, the walk readCalcInput makes), never a read of the
@@ -91,7 +93,7 @@ func observedPerspectivesSQL(lane, value, col string) (walk, newest string) {
 					order by ts desc, id desc limit 1) n
 			where n.value is not null
 			order by i.instance, n.managed_by_id, %[4]s, n.ts desc, n.id desc)`, lane, value, col,
-		observerKeySQL("i.source", "n.managed_by_id"))
+		sourceKeySQL("i.source", "n.managed_by_id"))
 	return walk, newest
 }
 
@@ -115,21 +117,21 @@ func latestObservedMetricPerInstanceSQL(lane string) string {
 // instancePerspectivesSQL). lane is the metric lane's days.
 func observedMetricPerspectivesSQL(lane, where string) string {
 	return `(
-		select distinct on (s.instance, s.managed_by_id, ` + observerKeySQL("s.source", "s.managed_by_id") + `) n.value, n.ts, n.id, s.provenance, s.instance, s.source, s.managed_by_id
+		select distinct on (s.instance, s.managed_by_id, ` + sourceKeySQL("s.source", "s.managed_by_id") + `) n.value, n.ts, n.id, s.provenance, s.instance, s.source, s.managed_by_id
 		from metric_series s cross join lateral (` + metricNewestSQL("s.id", lane) + `) n
 		where ` + metricSeriesWhere("s", "$1", "$2::uuid", "(select k.id from metric_type_in_effect() k where k.name = $3)") + `
 		  and s.provenance = 'observed' and ` + where + `
-		order by s.instance, s.managed_by_id, ` + observerKeySQL("s.source", "s.managed_by_id") + `, n.ts desc, n.id desc)`
+		order by s.instance, s.managed_by_id, ` + sourceKeySQL("s.source", "s.managed_by_id") + `, n.ts desc, n.id desc)`
 }
 
-// observerKeySQL is the observer a row's source names, as two rows of one
-// perspective compare it (source and managing component SQL expressions): the source
-// itself, but for a fanned row (ADR-1282) only its endpoint, since its
-// source carries the managing component's name as it was when written and the managing component
-// is the row's managed_by_id beside it. A renamed managing component is the same
-// observer, so its rows before and after the rename are one perspective, as
+// sourceKeySQL is a row's source as two rows of one perspective compare it
+// (source and managing component SQL expressions): the source itself, but for
+// a fanned row (ADR-1282) only its endpoint, since its source carries the
+// managing component's name as it was when written and the managing component
+// is the row's managed_by_id beside it. A renamed managing component is the
+// same source, so its rows before and after the rename are one perspective, as
 // sourceRendered reads them under one current name.
-func observerKeySQL(source, managedBy string) string {
+func sourceKeySQL(source, managedBy string) string {
 	return fmt.Sprintf(`(case when %[2]s is null then %[1]s else regexp_replace(%[1]s, '^.*/', '') end)`, source, managedBy)
 }
 

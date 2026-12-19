@@ -1408,7 +1408,7 @@ func TestSeedPlanReseedsBesideASystemOfTheSameNameElsewhere(t *testing.T) {
 // devices, so it is planned only as a service), but when one does, its room
 // record reaches its system through a manages relationship as the
 // service's does (#3632).
-func TestSeedPlanSendersObserveTheMeetingPlatformsRooms(t *testing.T) {
+func TestSeedPlanSendersManageTheMeetingPlatformsRooms(t *testing.T) {
 	t.Parallel()
 	ctx, gw, conn := openSeededGateway(t)
 	p := corporatePlan(t, 5)

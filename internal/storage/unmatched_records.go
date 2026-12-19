@@ -58,12 +58,12 @@ type UnmatchedRecord struct {
 // its aged rows. A key no property type holds any longer is skipped by the
 // join: the list names only a key a relationship could name.
 func writeUnmatchedRecords(ctx context.Context, tx pgx.Tx, us []UnmatchedRecordWrite) error {
-	observers := []string{}
+	managers := []string{}
 	ids, keys, values, firsts, lasts := make([]string, 0, len(us)), make([]string, 0, len(us)), make([]string, 0, len(us)), make([]time.Time, 0, len(us)), make([]time.Time, 0, len(us))
 	counts, carried := make([]int64, 0, len(us)), make([]string, 0, len(us))
 	for _, u := range us {
-		if !slices.Contains(observers, u.ManagedByID) {
-			observers = append(observers, u.ManagedByID)
+		if !slices.Contains(managers, u.ManagedByID) {
+			managers = append(managers, u.ManagedByID)
 		}
 		ks := slices.Clone(u.Keys)
 		slices.Sort(ks)
@@ -96,7 +96,7 @@ func writeUnmatchedRecords(ctx context.Context, tx pgx.Tx, us []UnmatchedRecordW
 			from unmatched_record where managed_by_id = any($1::uuid[])) r
 		where u.managed_by_id = r.managed_by_id and u.key_id = r.key_id and u.value = r.value
 			and (r.n > $2 or u.last_heard_at < now() - $3::interval)`,
-		observers, UnmatchedBound, UnmatchedMaxAge.String()); err != nil {
+		managers, UnmatchedBound, UnmatchedMaxAge.String()); err != nil {
 		return fmt.Errorf("storage: hold the unmatched records to their bound: %w", err)
 	}
 	return nil

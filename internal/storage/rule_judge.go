@@ -173,7 +173,7 @@ func (p *PG) decideObservers(r EventRule, o *ruleOwner, instance string, obs []o
 		}
 		decided = true
 		if a == rules.Fire {
-			holders = addObserver(holders, ov.managedBy)
+			holders = addManager(holders, ov.managedBy)
 		}
 		if n := actionRank(a); n > rank {
 			rank, action, value = n, a, ov.value
@@ -182,9 +182,9 @@ func (p *PG) decideObservers(r EventRule, o *ruleOwner, instance string, obs []o
 	return action, decided, value, holders
 }
 
-// addObserver is a sorted set of observer ids with id in it, once; the set
+// addManager is a sorted set of managing component ids with id in it, once; the set
 // given is not changed. An empty id (an owner's own value) adds nothing.
-func addObserver(set []string, id string) []string {
+func addManager(set []string, id string) []string {
 	i, found := slices.BinarySearch(set, id)
 	if found || id == "" {
 		return set
@@ -192,9 +192,9 @@ func addObserver(set []string, id string) []string {
 	return slices.Insert(slices.Clone(set), i, id)
 }
 
-// dropObserver is a sorted set of observer ids without id; the set given is
+// dropManager is a sorted set of managing component ids without id; the set given is
 // not changed.
-func dropObserver(set []string, id string) []string {
+func dropManager(set []string, id string) []string {
 	i, found := slices.BinarySearch(set, id)
 	if !found {
 		return set

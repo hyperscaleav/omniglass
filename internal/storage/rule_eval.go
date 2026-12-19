@@ -499,7 +499,7 @@ func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, o
 			for _, s := range obs {
 				// The sample's own observer: the same endpoint name on another
 				// managing component is another observer (#3633).
-				if s.observer != observerOf(source) || s.managedBy != managedBy {
+				if s.observer != sourceKeyOf(source) || s.managedBy != managedBy {
 					rest = append(rest, observerValue{s.source, s.value, s.managedBy})
 				}
 			}
@@ -512,7 +512,7 @@ func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, o
 		s := sampled(value)
 		if ok {
 			// A sample the rule could not evaluate moves no one's place in
-			// the firing's observers.
+			// the firing's managing components.
 			s.by = managedBy
 		}
 		if err := e.p.stepRule(ctx, tx, r, &o.comp, instance, action, e.now, s, others); err != nil {
@@ -558,7 +558,7 @@ func (p *PG) stepRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Compone
 		return err
 	}
 	// The sample's own decision, before the other observers' are asked: the
-	// set of observers the firing names moves by it (nextObservers).
+	// set of managing components the firing names moves by it (nextManagers).
 	own := action
 	if action == rules.Clear && others != nil && (inForce || prev.Pending == rules.Fire) {
 		rest, holders, err := others()
@@ -592,8 +592,8 @@ func (p *PG) stepRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Compone
 		}
 	}
 	if effect == rules.Fire {
-		// The firing opens naming the observers whose values fire the rule.
-		s.observers = nextObservers(nil, own, s)
+		// The firing opens naming the managing components whose values fire the rule.
+		s.managers = nextManagers(nil, own, s)
 	}
 	if effect != rules.Hold {
 		// The firing moves with the effect: what the batch read of it is
@@ -601,16 +601,16 @@ func (p *PG) stepRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Compone
 		if transitionsFrom(ctx) != nil {
 			// A buffered transition is not in the database yet: the batch's
 			// own view of the series' firing moves with it.
-			streakWritesFrom(ctx).setFiring(r.ID, comp.ID, instance, firingState{inForce: effect == rules.Fire, row: effect == rules.Fire, observers: s.observers})
+			streakWritesFrom(ctx).setFiring(r.ID, comp.ID, instance, firingState{inForce: effect == rules.Fire, row: effect == rules.Fire, managers: s.managers})
 		} else {
 			streakWritesFrom(ctx).forgetFiring(r.ID, comp.ID, instance)
 		}
 	} else if held.row {
 		// The firing holds: its observers move with the sample, and the row
 		// is written only when they did (#3633).
-		if next := nextObservers(held.observers, own, s); !slices.Equal(next, held.observers) {
-			streakWritesFrom(ctx).setFiring(r.ID, comp.ID, instance, firingState{inForce: true, row: true, observers: next})
-			if err := p.setFiringObservers(ctx, tx, r, comp, instance, next); err != nil {
+		if next := nextManagers(held.managers, own, s); !slices.Equal(next, held.managers) {
+			streakWritesFrom(ctx).setFiring(r.ID, comp.ID, instance, firingState{inForce: true, row: true, managers: next})
+			if err := p.setFiringManagers(ctx, tx, r, comp, instance, next); err != nil {
 				return err
 			}
 		}
@@ -618,21 +618,21 @@ func (p *PG) stepRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Compone
 	return p.applyRule(ctx, tx, r, comp, instance, effect, s)
 }
 
-// nextObservers is the set of managing components a firing names after a
+// nextManagers is the set of managing components a firing names after a
 // step (#3633). A step that read every observer (full) names those whose
 // values fire the rule. One that read only the sample being judged moves the
 // set by it: its observer joins when the sample fires the rule and leaves when
 // it does not, and every other observer stays as it was, for its own samples
 // to move. A sample the owner reported itself has no observer and moves
 // nothing.
-func nextObservers(stored []string, own rules.Action, s transitionSample) []string {
+func nextManagers(stored []string, own rules.Action, s transitionSample) []string {
 	if s.full {
 		return s.holders
 	}
 	if own == rules.Fire {
-		return addObserver(stored, s.by)
+		return addManager(stored, s.by)
 	}
-	return dropObserver(stored, s.by)
+	return dropManager(stored, s.by)
 }
 
 // firingState is what a rule holds on one series: in force when it has a
@@ -640,7 +640,7 @@ func nextObservers(stored []string, own rules.Action, s transitionSample) []stri
 // and the managing components that row names.
 type firingState struct {
 	inForce, row bool
-	observers    []string
+	managers     []string
 }
 
 // firingRead is firingHeld, from what the tick's batch read of it when it
@@ -673,20 +673,20 @@ func firingInForce(ctx context.Context, tx pgx.Tx, r EventRule, componentID, ins
 	return st.inForce, err
 }
 
-// firingHeld is firingInForce with the firing row's observers (#3633), in the
+// firingHeld is firingInForce with the firing row's managing components (#3633), in the
 // one statement.
 func firingHeld(ctx context.Context, tx pgx.Tx, r EventRule, componentID, instance string) (firingState, error) {
 	var st firingState
-	var observers []string
+	var managers []string
 	var row bool
 	if err := tx.QueryRow(ctx, `select f.rule_id is not null, coalesce(f.managed_by::text[], '{}'),
 			f.rule_id is not null or exists (select 1 from alarm a where a.component_id = $2::uuid and a.cleared_at is null
 				and `+ruleAlarmOn("$1::uuid", "$3")+`)
 		from (select 1) one left join component_event_rule_firing f on f.rule_id = $1::uuid and f.component_id = $2::uuid and f.instance = $3`,
-		r.ID, componentID, instance).Scan(&row, &observers, &st.inForce); err != nil {
+		r.ID, componentID, instance).Scan(&row, &managers, &st.inForce); err != nil {
 		return firingState{}, fmt.Errorf("storage: rule %s firing: %w", r.Name, err)
 	}
-	st.row, st.observers = row, observers
+	st.row, st.managers = row, managers
 	return st, nil
 }
 
@@ -704,7 +704,7 @@ func unlessInForce(action rules.Action, inForce bool) rules.Action {
 type seriesSample struct {
 	component, instance, source string
 	// observer is the source as two rows of one observer compare it
-	// (observerKeySQL): a fanned row's endpoint, whatever its managing component was
+	// (sourceKeySQL): a fanned row's endpoint, whatever its managing component was
 	// called when it was written.
 	observer string
 	value    any
@@ -713,9 +713,9 @@ type seriesSample struct {
 	managedBy string
 }
 
-// observerOf is observerKeySQL for a sample being judged: a fanned
+// sourceKeyOf is sourceKeySQL for a sample being judged: a fanned
 // sample's source is <component>/<endpoint>, compared by its endpoint.
-func observerOf(source string) string {
+func sourceKeyOf(source string) string {
 	if i := strings.LastIndexByte(source, '/'); i >= 0 {
 		return source[i+1:]
 	}
@@ -786,7 +786,7 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string) 
 			  and (s.provenance <> 'observed' or %[7]s = any(%[8]s) or %[5]s)
 			order by %[6]s, s.managed_by_id, n.ts desc, n.id desc) o`, component, typeID, instance, metricNewestSQL("s.id", days),
 			observerLiveSQL("s.instance", "s.source", "s.managed_by_id", "'component'", component, transports, key, native),
-			observerKeySQL("s.source", "s.managed_by_id"), key, native)
+			sourceKeySQL("s.source", "s.managed_by_id"), key, native)
 	}
 	key := `(select k.name from property_type k where k.id = ` + typeID + `)`
 	return fmt.Sprintf(`with recursive src(source) as (
@@ -813,7 +813,7 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string) 
 				order by x.ts desc, x.id desc limit 1) t
 			where t.provenance <> 'observed') o`, component, typeID, instance,
 		observerLiveSQL(instance, "n.source", "n.managed_by_id", "'component'", component, transports, key, native), key, native,
-		observerKeySQL("n.source", "n.managed_by_id"))
+		sourceKeySQL("n.source", "n.managed_by_id"))
 }
 
 // textArrayLiteral is a list of names as a SQL text array literal, for a
@@ -884,7 +884,7 @@ func (p *PG) laneDays(ctx context.Context, tx pgx.Tx, lane rules.Lane) (string, 
 func newestSamplesOn(ctx context.Context, tx pgx.Tx, lane rules.Lane, key, componentID, days string) ([]seriesSample, error) {
 	table, typeTable, value := laneTables(lane)
 	transports, native := textArrayLiteral(transportNames()), textArrayLiteral(nativeKeys())
-	observer := observerKeySQL("s.source", "s.managed_by_id")
+	observer := sourceKeySQL("s.source", "s.managed_by_id")
 	// Only a live observer's newest counts, as seriesNewestSQL counts it
 	// (a probe key's observer is its instance's endpoint).
 	live := func(owner string) string {
@@ -1003,17 +1003,17 @@ type transitionSample struct {
 	// by is the managing component (its id) that reported the sample, "" for
 	// one the owner reported itself, and holders are the managing components
 	// whose samples fire the rule, which are every observer's when full
-	// (#3633). observers is the set a firing that opens names, set by stepRule.
-	by        string
-	holders   []string
-	full      bool
-	observers []string
+	// (#3633). managers is the set a firing that opens names, set by stepRule.
+	by       string
+	holders  []string
+	full     bool
+	managers []string
 }
 
 func sampled(v any) transitionSample { return transitionSample{value: v, ok: true} }
 
 // sampledBy is a sample that every observer of its series was read for: the
-// observers whose values fire the rule are holders (#3633).
+// managing components whose values fire the rule are holders (#3633).
 func sampledBy(v any, holders []string) transitionSample {
 	return transitionSample{value: v, ok: true, holders: holders, full: true}
 }
@@ -1041,7 +1041,7 @@ func (p *PG) startFiring(ctx context.Context, tx pgx.Tx, r EventRule, comp *Comp
 		return nil
 	}
 	tag, err := tx.Exec(ctx, `insert into component_event_rule_firing (rule_id, component_id, instance, since, managed_by)
-		values ($1::uuid, $2::uuid, $3, now(), $4::uuid[]) on conflict (rule_id, component_id, instance) do nothing`, r.ID, comp.ID, instance, observerArray(s.observers))
+		values ($1::uuid, $2::uuid, $3, now(), $4::uuid[]) on conflict (rule_id, component_id, instance) do nothing`, r.ID, comp.ID, instance, managerArray(s.managers))
 	if err != nil {
 		return fmt.Errorf("storage: rule %s firing on %s: %w", r.Name, comp.Name, err)
 	}
@@ -1053,11 +1053,11 @@ func (p *PG) startFiring(ctx context.Context, tx pgx.Tx, r EventRule, comp *Comp
 	if err != nil {
 		return err
 	}
-	// The alarm keeps a copy of the firing's observers (#3633), written only
+	// The alarm keeps a copy of the firing's managing components (#3633), written only
 	// when it names one: this path raises through the shared alarm raise.
-	if alarmID != "" && len(s.observers) > 0 {
-		if _, err := tx.Exec(ctx, `update alarm set managed_by = $2::uuid[] where id = $1::uuid`, alarmID, observerArray(s.observers)); err != nil {
-			return fmt.Errorf("storage: rule %s alarm observers on %s: %w", r.Name, comp.Name, err)
+	if alarmID != "" && len(s.managers) > 0 {
+		if _, err := tx.Exec(ctx, `update alarm set managed_by = $2::uuid[] where id = $1::uuid`, alarmID, managerArray(s.managers)); err != nil {
+			return fmt.Errorf("storage: rule %s alarm managing components on %s: %w", r.Name, comp.Name, err)
 		}
 	}
 	return writeRuleEvent(ctx, tx, r, r.FireEventType, comp, instance, alarmID, s, clearCause{})
@@ -1247,8 +1247,8 @@ func (p *PG) sweepEventRulesWith(ctx context.Context, now time.Time, streaks fun
 	}
 	// The services whose manages relationship ended, dropped from the
 	// firings and alarms that name them (#3633).
-	if err := p.dropObserversWithoutRelationship(ctx); err != nil {
-		slog.Warn("the observers of open firings could not be checked; the next sweep tries again", "facility", "rules", "error", err.Error())
+	if err := p.dropManagersWithoutRelationship(ctx); err != nil {
+		slog.Warn("the managing components of open firings could not be checked; the next sweep tries again", "facility", "rules", "error", err.Error())
 	}
 	// The order of resolution (#3101): caused alarms whose root cleared and
 	// which are still failing past their sustain become roots. Then the
@@ -1505,7 +1505,7 @@ func (p *PG) streakStillHolds(ctx context.Context, tx pgx.Tx, r EventRule, d due
 		return nil, nil, transitionSample{}, nil
 	}
 	s := sampledBy(value, holders)
-	s.observers = holders
+	s.managers = holders
 	return &r, &o.comp, s, nil
 }
 
