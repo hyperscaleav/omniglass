@@ -17,13 +17,23 @@ func edge(dep, up, kind string) correlate.Edge {
 	return correlate.Edge{Dependent: dep, Upstream: up, Kind: kind}
 }
 
+// outage is a component that stopped answering: the alarm the defined causes
+// start from.
 func outage(id, comp string, since int) correlate.Alarm {
-	return correlate.Alarm{ID: id, Component: comp, Since: at(since), Outage: true}
+	return correlate.Alarm{ID: id, Component: comp, Key: correlate.ReachableKey, Since: at(since), Outage: true}
 }
 
+// rootOf is the root of a component that stopped answering at 60.
 func rootOf(t *testing.T, comp string, edges []correlate.Edge, alarms []correlate.Alarm) string {
 	t.Helper()
-	r, _ := correlate.Root(comp, edges, alarms)
+	r, _ := correlate.Root(outage("x", comp, 60), edges, alarms)
+	return r
+}
+
+// noSignalRoot is the root of a component with no signal since 60.
+func noSignalRoot(t *testing.T, comp string, edges []correlate.Edge, alarms []correlate.Alarm) string {
+	t.Helper()
+	r, _ := correlate.Root(correlate.Alarm{ID: "x", Component: comp, Key: correlate.SignalKey, Since: at(60)}, edges, alarms)
 	return r
 }
 
@@ -31,7 +41,7 @@ func rootOf(t *testing.T, comp string, edges []correlate.Edge, alarms []correlat
 // component itself is no root of its own alarm.
 func TestRootIsTheUpstreamInOutage(t *testing.T) {
 	t.Parallel()
-	edges := []correlate.Edge{edge("decoder", "switch", "path"), edge("speaker", "amp", "signal")}
+	edges := []correlate.Edge{edge("decoder", "switch", "path"), edge("speaker", "amp", "power")}
 	alarms := []correlate.Alarm{outage("sw-down", "switch", 0)}
 	if got := rootOf(t, "decoder", edges, alarms); got != "sw-down" {
 		t.Errorf("decoder root = %q, want sw-down", got)
@@ -44,14 +54,19 @@ func TestRootIsTheUpstreamInOutage(t *testing.T) {
 	}
 }
 
-// Every kind correlates, transitively: a speaker on an amplifier powered
-// from a PDU whose feed is down.
+// Every kind correlates, transitively: a speaker with no signal, fed by an
+// amplifier powered from a PDU whose feed is down, and a panel on a codec. A
+// chain is causes one after another, so the speaker itself still answering is
+// no part of it: a signal does not carry a component that stops answering.
 func TestRootFollowsEveryKindTransitively(t *testing.T) {
 	t.Parallel()
 	edges := []correlate.Edge{edge("speaker", "amp", "signal"), edge("amp", "pdu", "power"), edge("panel", "codec", "host")}
 	alarms := []correlate.Alarm{outage("pdu-down", "pdu", 0), outage("codec-down", "codec", 5)}
-	if got := rootOf(t, "speaker", edges, alarms); got != "pdu-down" {
+	if got := noSignalRoot(t, "speaker", edges, alarms); got != "pdu-down" {
 		t.Errorf("speaker root = %q, want pdu-down two hops up", got)
+	}
+	if got := rootOf(t, "speaker", edges, alarms); got != "" {
+		t.Errorf("a speaker that stopped answering has root %q, want none: what feeds it does not carry its network", got)
 	}
 	if got := rootOf(t, "panel", edges, alarms); got != "codec-down" {
 		t.Errorf("panel root = %q, want codec-down by host", got)
@@ -64,7 +79,7 @@ func TestRootIsTheNearestThenTheEarliest(t *testing.T) {
 	t.Parallel()
 	edges := []correlate.Edge{
 		edge("decoder", "edge-sw", "path"), edge("edge-sw", "core-sw", "path"),
-		edge("decoder", "server", "signal"),
+		edge("decoder", "server", "host"),
 	}
 	alarms := []correlate.Alarm{outage("core", "core-sw", 0), outage("server", "server", 30)}
 	if got := rootOf(t, "decoder", edges, alarms); got != "server" {
@@ -93,7 +108,8 @@ func TestRootOfACausedUpstreamIsItsRoot(t *testing.T) {
 	}
 }
 
-// Only an outage explains: a degraded upstream roots nothing. A port alarm
+// Only an outage explains: a degraded upstream roots nothing, though its rule
+// reads the right value. A port alarm
 // (an alarm on the upstream whose instance is the edge's port) roots the
 // component plugged into that port, and no other.
 func TestOnlyAnOutageOrTheEdgesPortExplains(t *testing.T) {
@@ -103,8 +119,8 @@ func TestOnlyAnOutageOrTheEdgesPortExplains(t *testing.T) {
 		{Dependent: "cam-2", Upstream: "switch", Kind: "path", Port: "ge3"},
 	}
 	alarms := []correlate.Alarm{
-		{ID: "warm", Component: "switch", Since: at(0)},
-		{ID: "ge2-down", Component: "switch", Instance: "ge2", Since: at(1)},
+		{ID: "slow", Component: "switch", Key: correlate.ReachableKey, Since: at(0)},
+		{ID: "ge2-down", Component: "switch", Key: correlate.LinkKey, Instance: "ge2", Since: at(1)},
 	}
 	if got := rootOf(t, "cam-1", edges, alarms); got != "ge2-down" {
 		t.Errorf("cam-1 root = %q, want ge2-down, its own port", got)
@@ -114,7 +130,7 @@ func TestOnlyAnOutageOrTheEdgesPortExplains(t *testing.T) {
 	}
 	// A port alarm at a level that takes its component out (an operator's
 	// own port rule raised at High) still explains its port alone.
-	loud := []correlate.Alarm{{ID: "ge2-loud", Component: "switch", Instance: "ge2", Since: at(1), Outage: true}}
+	loud := []correlate.Alarm{{ID: "ge2-loud", Component: "switch", Key: correlate.LinkKey, Instance: "ge2", Since: at(1), Outage: true}}
 	if got := rootOf(t, "cam-1", edges, loud); got != "ge2-loud" {
 		t.Errorf("cam-1 root = %q, want ge2-loud", got)
 	}
@@ -126,7 +142,7 @@ func TestOnlyAnOutageOrTheEdgesPortExplains(t *testing.T) {
 // A cycle terminates, and never roots a component in its own outage.
 func TestRootIsCycleSafe(t *testing.T) {
 	t.Parallel()
-	edges := []correlate.Edge{edge("a", "b", "host"), edge("b", "c", "path"), edge("c", "a", "signal")}
+	edges := []correlate.Edge{edge("a", "b", "host"), edge("b", "c", "path"), edge("c", "a", "power")}
 	alarms := []correlate.Alarm{outage("a-down", "a", 0)}
 	if got := rootOf(t, "a", edges, alarms); got != "" {
 		t.Errorf("a root = %q, want none: the cycle leads back to itself", got)
@@ -138,7 +154,7 @@ func TestRootIsCycleSafe(t *testing.T) {
 	// passes nothing back to it.
 	loop := outage("c-down", "c", 1)
 	loop.Root = "b-own"
-	if got := rootOf(t, "b", edges, []correlate.Alarm{loop, {ID: "b-own", Component: "b", Since: at(0), Outage: true}}); got != "" {
+	if got := rootOf(t, "b", edges, []correlate.Alarm{loop, outage("b-own", "b", 0)}); got != "" {
 		t.Errorf("b root = %q, want none: c's root is b's own alarm", got)
 	}
 }
@@ -181,7 +197,7 @@ func TestChooseNamesTheEarliestOpened(t *testing.T) {
 // down is a root.
 func TestDecideFlattensARoundNearestFirst(t *testing.T) {
 	t.Parallel()
-	edges := []correlate.Edge{edge("display", "switch", "path"), edge("switch", "pdu", "power"), edge("speaker", "amp", "signal")}
+	edges := []correlate.Edge{edge("display", "switch", "path"), edge("switch", "pdu", "power"), edge("speaker", "amp", "host")}
 	alarms := []correlate.Alarm{outage("d", "display", 0), outage("s", "switch", 0), outage("p", "pdu", 0), outage("k", "speaker", 0)}
 	for _, raised := range [][]string{{"d", "s", "p", "k"}, {"p", "s", "d", "k"}, {"s", "k", "d", "p"}} {
 		got := correlate.Decide(correlate.Round{Edges: edges, Alarms: alarms, Raised: raised, Adopting: true})
@@ -215,7 +231,7 @@ func TestDecideAdoptsBelowAnOutage(t *testing.T) {
 // no alarm is rooted in its own component.
 func TestDecideTerminatesOnACycle(t *testing.T) {
 	t.Parallel()
-	edges := []correlate.Edge{edge("a", "b", "host"), edge("b", "c", "path"), edge("c", "a", "signal")}
+	edges := []correlate.Edge{edge("a", "b", "host"), edge("b", "c", "path"), edge("c", "a", "power")}
 	alarms := []correlate.Alarm{outage("a1", "a", 0), outage("b1", "b", 0), outage("c1", "c", 0)}
 	got := correlate.Decide(correlate.Round{Edges: edges, Alarms: alarms, Raised: []string{"a1", "b1", "c1"}, Adopting: true})
 	comp := map[string]string{"a1": "a", "b1": "b", "c1": "c"}
@@ -446,7 +462,7 @@ func TestDecideKeepsTheComponentOfARootOutsideTheRound(t *testing.T) {
 	t.Parallel()
 	edges := []correlate.Edge{edge("W", "T", "path"), edge("W", "Y", "path"), edge("Y", "U", "path")}
 	f := outage("F", "U", 0)
-	f.Root, f.Named, f.NamedOn = "R", "R", "V"
+	f.Root, f.Named, f.NamedOn, f.NamedSince = "R", "R", "V", at(0)
 	x1, x2 := outage("X1", "W", 9), outage("X2", "T", 9)
 	for _, alarms := range [][]correlate.Alarm{{x1, f, x2}, {f, x1, x2}} {
 		d := correlate.Decide(correlate.Round{Edges: edges, Alarms: alarms, Raised: []string{"X1", "X2"}, Adopting: true})
@@ -501,7 +517,7 @@ func TestRecheckTogetherIsOneAtATime(t *testing.T) {
 				}
 				now := correlate.Decide(correlate.Round{Edges: left, Alarms: one, Raised: []string{one[i].ID}}).Raised[one[i].ID]
 				if now != one[i].Root {
-					one[i].Root, one[i].Named, one[i].NamedOn = now, now, ""
+					one[i].Root, one[i].Named, one[i].NamedOn = now, now, "" // read again from the round
 					changed = true
 				}
 			}

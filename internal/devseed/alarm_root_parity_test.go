@@ -26,11 +26,12 @@ import (
 // shows: a PDU dark under the displays it feeds, a switch going down under
 // alarms already open, a switch port going dark under what is plugged into
 // it, a PDU, the switch it powers and what the switch reaches all down at
-// once, a hand-raised alarm under an open outage, and the training room's
-// routing fault, whose system rule explains the no-picture rule, and a PDU
-// outlet switched off on purpose, which holds what it feeds. Each phase
-// records the root of every alarm it raised, as "<owner> <rule>" ("" for a
-// root), and the record is the one the chooser kept before it was one
+// once, a hand-raised alarm under an open outage, which stands alone since no
+// rule says what it is about (#3737), the training room's routing fault, whose
+// system rule explains the no-picture rule, and a PDU outlet switched off on
+// purpose, which holds what it feeds. Each phase records the root of every
+// alarm it raised, as "<owner> <rule>" ("" for a root), and but for the
+// hand-raised alarm the record is the one the chooser kept before it was one
 // function. A root is named by owner and rule, not instance: alarms raised on
 // one component's endpoints in one round are equal in age, and which of them
 // the others name is the tie-break on id.
@@ -57,7 +58,8 @@ func TestTheLabFleetsAlarmsKeepTheirRoots(t *testing.T) {
 	from := r.now(t)
 	r.reach(t, "down", append([]string{pdu}, fed...)...)
 	r.sweep(t)
-	// A hand-raised alarm on a fed component, while its PDU is out.
+	// A hand-raised alarm on a fed component, while its PDU is out: nothing
+	// defines what caused it.
 	r.raise(t, c("codec"), "hand-check")
 	got["pdu under its displays"] = r.roots(t, from)
 	r.reach(t, "up", append([]string{pdu}, fed...)...)
@@ -110,7 +112,7 @@ func TestTheLabFleetsAlarmsKeepTheirRoots(t *testing.T) {
 	want := map[string]map[string]string{
 		"pdu under its displays": {
 			c("amplifier") + " reachability-lost":      pdu + " reachability-lost",
-			c("codec") + " hand":                       pdu + " reachability-lost",
+			c("codec") + " hand":                       "",
 			c("codec") + " reachability-lost":          pdu + " reachability-lost",
 			c("control-system") + " reachability-lost": pdu + " reachability-lost",
 			c("dsp") + " reachability-lost":            pdu + " reachability-lost",
@@ -249,6 +251,26 @@ func (r *rootRig) reach(t *testing.T, value string, comps ...string) {
 	res, err := r.gw.LandBatch(r.ctx, b)
 	if err != nil || !res.Landed || len(res.Refused) > 0 {
 		t.Fatalf("land %s on %v: %+v %v", value, comps, res, err)
+	}
+}
+
+// outage has the probe of each component read down, one after another, and its
+// "Reachability lost" alarm open: what one component's outage causes on
+// another (ADR-3737). These components have no endpoint, through
+// which the shipped rule reaches a component, so it is bound to each.
+func (r *rootRig) outage(t *testing.T, comps ...string) {
+	t.Helper()
+	for _, comp := range comps {
+		id := r.idOf(t, comp)
+		if _, err := r.gw.CreateEventRuleBinding(r.ctx, "", "reachability-lost", storage.EventRuleBindingSpec{Component: comp, VariableRead: r.all}, r.all, r.all); err != nil {
+			t.Fatalf("bind reachability-lost to %s: %v", comp, err)
+		}
+		r.clock = later(r.clock)
+		if err := r.gw.InsertPropertySamples(r.ctx, storage.OutpostWriter(id, "tcp"), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: id,
+			Key: probekeys.EndpointReachable, Instance: "tcp", Value: "down", TS: r.clock}}); err != nil {
+			t.Fatalf("%s reads down: %v", comp, err)
+		}
+		r.sweep(t)
 	}
 }
 

@@ -25,7 +25,7 @@ type resolutionRig struct {
 
 // newResolutionRig is the correlation fixture with a rule on reachability
 // (fire sustain 10 s, clear at once) firing on both displays behind a down
-// switch, each caused by the switch's hand-raised outage.
+// switch, each caused by the switch's outage.
 func newResolutionRig(t *testing.T) *resolutionRig {
 	t.Helper()
 	f := newCorrFixture(t)
@@ -39,8 +39,8 @@ func newResolutionRig(t *testing.T) *resolutionRig {
 		Fire: criteria("eq", "down"), FireSustain: 10 * time.Second, Clear: ptrCriteria(criteria("eq", "up")), Severity: "high"}, f.all); err != nil {
 		t.Fatal(err)
 	}
-	bindEverywhere(t, f.gw, "probe-lost")
-	r.root = f.raise(t, "switch-1", "high", "unreachable")
+	bindComponents(t, f.gw, "probe-lost", "display-1", "display-2")
+	r.root = f.down(t, "switch-1")
 	for _, d := range []string{"display-1", "display-2"} {
 		r.probe(t, d, "down")
 		r.elapse(t, 12*time.Second)
@@ -58,6 +58,19 @@ func (r *resolutionRig) probe(t *testing.T, comp, v string) {
 		Key: "endpoint-reachable", Instance: "tcp", Value: v, TS: time.Now().UTC()}}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// downNoSustain has comp stop answering under a rule of its own that waits for
+// nothing, and returns its alarm: due for promotion the moment its root clears.
+func (r *resolutionRig) downNoSustain(t *testing.T, comp string) *storage.Alarm {
+	t.Helper()
+	if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "gone-" + comp, SampleKey: "endpoint-reachable",
+		Fire: criteria("eq", "down"), Severity: "high"}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	bindComponents(t, r.gw, "gone-"+comp, comp)
+	r.probe(t, comp, "down")
+	return r.raisedBy(t, comp, "gone-"+comp)
 }
 
 // elapse stands in for server time passing: every pending streak, and the
@@ -153,24 +166,24 @@ func TestARootsClearClosesItsRecoveredCausedAlarmsAndPromotesTheRest(t *testing.
 	}
 }
 
-// A hand-raised caused alarm, which no rule judges again, is promoted by the
-// first sweep after its root clears.
-func TestAHandRaisedCausedAlarmIsPromotedWhenItsRootClears(t *testing.T) {
+// A caused alarm whose rule has no sustain is promoted by the first sweep after
+// its root clears.
+func TestACausedAlarmWithNoSustainIsPromotedWhenItsRootClears(t *testing.T) {
 	t.Parallel()
 	r := newResolutionRig(t)
-	hand := r.raise(t, "decoder-1", "high", "no-signal")
-	if a := r.alarm(t, "decoder-1", hand.ID); !a.Caused() {
+	late := r.downNoSustain(t, "decoder-1")
+	if a := r.alarm(t, "decoder-1", late.ID); !a.Caused() {
 		t.Fatalf("decoder alarm = %+v, want a caused alarm", a)
 	}
 	r.sweep(t)
-	if a := r.alarm(t, "decoder-1", hand.ID); !a.Caused() {
+	if a := r.alarm(t, "decoder-1", late.ID); !a.Caused() {
 		t.Fatalf("decoder alarm promoted while its root is open: %+v", a)
 	}
 	if err := r.gw.ClearAlarm(r.ctx, "", "switch-1", r.root.ID); err != nil {
 		t.Fatal(err)
 	}
 	r.sweep(t)
-	if a := r.alarm(t, "decoder-1", hand.ID); a.Caused() || a.PromotedAt == nil {
+	if a := r.alarm(t, "decoder-1", late.ID); a.Caused() || a.PromotedAt == nil {
 		t.Errorf("decoder alarm after its root cleared = %+v, want promoted", a)
 	}
 }
@@ -181,7 +194,7 @@ func TestAHandRaisedCausedAlarmIsPromotedWhenItsRootClears(t *testing.T) {
 func TestAPromotionWaitingOnAClearPromotesNothing(t *testing.T) {
 	t.Parallel()
 	r := newResolutionRig(t)
-	hand := r.raise(t, "decoder-1", "high", "no-signal")
+	late := r.downNoSustain(t, "decoder-1")
 	if err := r.gw.ClearAlarm(r.ctx, "", "switch-1", r.root.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +202,7 @@ func TestAPromotionWaitingOnAClearPromotesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.Exec(r.ctx, `update alarm set cleared_at = now() where id = $1`, hand.ID); err != nil {
+	if _, err := tx.Exec(r.ctx, `update alarm set cleared_at = now() where id = $1`, late.ID); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
@@ -201,10 +214,10 @@ func TestAPromotionWaitingOnAClearPromotesNothing(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	if a := r.alarm(t, "decoder-1", hand.ID); a.PromotedAt != nil {
+	if a := r.alarm(t, "decoder-1", late.ID); a.PromotedAt != nil {
 		t.Errorf("a cleared caused alarm was promoted: %+v", a)
 	}
-	if n := r.live(t, hand.ID, "raised"); n != 0 {
+	if n := r.live(t, late.ID, "raised"); n != 0 {
 		t.Errorf("a cleared caused alarm was told raised %d times", n)
 	}
 }
@@ -277,7 +290,7 @@ func TestACausedAlarmBehindAPromotedOneStaysQuiet(t *testing.T) {
 	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "speaker-1", storage.ComponentDependencySpec{Upstream: "display-1", Kind: "path"}, r.all, r.all); err != nil {
 		t.Fatal(err)
 	}
-	hand := r.raise(t, "speaker-1", "high", "no-sound")
+	behind := r.down(t, "speaker-1")
 	if err := r.gw.DeleteComponentDependency(r.ctx, "", "display-1", "path", "switch-1", r.all, r.all); err != nil {
 		t.Fatal(err)
 	}
@@ -286,8 +299,8 @@ func TestACausedAlarmBehindAPromotedOneStaysQuiet(t *testing.T) {
 	if d.Caused() || d.PromotedAt == nil || r.live(t, d.ID, "raised") != 1 {
 		t.Fatalf("display-1 = %+v, told %d; want promoted and told once", d, r.live(t, d.ID, "raised"))
 	}
-	if a := r.alarm(t, "speaker-1", hand.ID); !a.Caused() || a.RootAlarmID != d.ID || r.live(t, hand.ID, "raised") != 0 {
-		t.Errorf("speaker alarm = %+v, told %d; want a quiet caused alarm under display-1's alarm", a, r.live(t, hand.ID, "raised"))
+	if a := r.alarm(t, "speaker-1", behind.ID); !a.Caused() || a.RootAlarmID != d.ID || r.live(t, behind.ID, "raised") != 0 {
+		t.Errorf("speaker alarm = %+v, told %d; want a quiet caused alarm under display-1's alarm", a, r.live(t, behind.ID, "raised"))
 	}
 }
 
@@ -299,7 +312,7 @@ func TestACausedAlarmWhoseRelationshipIsRemovedMovesToAnotherRoot(t *testing.T) 
 	if _, err := r.gw.CreateComponentDependency(r.ctx, "", "display-1", storage.ComponentDependencySpec{Upstream: "server-1", Kind: "path"}, r.all, r.all); err != nil {
 		t.Fatal(err)
 	}
-	other := r.raise(t, "server-1", "high", "unreachable")
+	other := r.down(t, "server-1")
 	if err := r.gw.DeleteComponentDependency(r.ctx, "", "display-1", "path", "switch-1", r.all, r.all); err != nil {
 		t.Fatal(err)
 	}

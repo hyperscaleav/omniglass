@@ -10,17 +10,18 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/correlate"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
-// Dependency correlation (#3100, ADR-2895): an alarm on a component whose
-// upstream is in outage, along any kind of edge and transitively, is
-// caused by that outage. It is marked with its root alarm, stays its own
-// row, and its notifications are written suppressed naming the root, so a down
-// switch pages once.
+// Dependency correlation (#3100, ADR-2895, ADR-3737): an alarm on a component
+// is caused by its upstream's outage, transitively, where a defined cause says
+// it can be. It is marked with its root alarm, stays its own row, and its
+// notifications are written suppressed naming the root, so a down switch pages
+// once. Any other alarm stands alone.
 
 type corrFixture struct {
 	gw    *storage.PG
@@ -54,12 +55,15 @@ func newCorrFixture(t *testing.T) *corrFixture {
 		f.comps[n] = c.ID
 	}
 	// Every rule watched every component before bindings (#3252): the
-	// shipped rules bind to the components' product, and the probe rule to
-	// each component, which has no endpoint row for its transport to reach.
+	// shipped rules bind to the components' product. The probe rule binds to
+	// a component when it stops answering (stopAnswering), since none has an
+	// endpoint row for its transport to reach.
 	bindOfficialRules(t, gw, "generic-device")
-	for n := range f.comps {
-		bindComponents(t, gw, "reachability-lost", n)
+	if _, err := gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "no-signal", SampleKey: correlate.SignalKey,
+		Fire: criteria("eq", "absent"), Clear: ptrCriteria(criteria("eq", "present")), Severity: "high"}, f.all); err != nil {
+		t.Fatal(err)
 	}
+	bindEverywhere(t, gw, "no-signal")
 	for _, e := range []struct{ dep, up, kind, role string }{
 		{"display-1", "switch-1", "path", ""},
 		{"display-2", "switch-1", "path", ""},
@@ -82,6 +86,44 @@ func newCorrFixture(t *testing.T) *corrFixture {
 	return f
 }
 
+// down has comp stop answering: the alarm the shipped reachability rule opens.
+func (f *corrFixture) down(t *testing.T, comp string) *storage.Alarm {
+	t.Helper()
+	return stopAnswering(t, f.ctx, f.gw, comp)
+}
+
+// reads lands one property reading on comp.
+func (f *corrFixture) reads(t *testing.T, comp, key, value string) {
+	t.Helper()
+	if err := insertProperties(f.ctx, f.gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: comp, Key: key, Value: value, TS: time.Now().UTC()}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// raisedBy is the open alarm rule raised on comp.
+func (f *corrFixture) raisedBy(t *testing.T, comp, rule string) *storage.Alarm {
+	t.Helper()
+	as, err := f.gw.ListAlarms(f.ctx, comp, storage.AlarmFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range as {
+		if as[i].RaisedByRule != nil && *as[i].RaisedByRule == rule {
+			return &as[i]
+		}
+	}
+	t.Fatalf("%s opened no %s alarm", comp, rule)
+	return nil
+}
+
+// noSignal has comp report no signal and returns the alarm that opens.
+func (f *corrFixture) noSignal(t *testing.T, comp string) *storage.Alarm {
+	t.Helper()
+	f.reads(t, comp, correlate.SignalKey, "absent")
+	return f.raisedBy(t, comp, "no-signal")
+}
+
+// raise raises an alarm by hand: it causes nothing and nothing causes it.
 func (f *corrFixture) raise(t *testing.T, comp, severity, key string) *storage.Alarm {
 	t.Helper()
 	a, err := f.gw.RaiseAlarm(f.ctx, "", comp, storage.AlarmSpec{Severity: severity, Message: comp + " " + key, DedupKey: key})
@@ -120,10 +162,10 @@ func (f *corrFixture) rows(t *testing.T, alarmID string) []storage.Notification 
 func TestASwitchOutageRootsItsDependentsAlarmsAndPagesOnce(t *testing.T) {
 	t.Parallel()
 	f := newCorrFixture(t)
-	root := f.raise(t, "switch-1", "high", "unreachable")
+	root := f.down(t, "switch-1")
 	var kids []*storage.Alarm
 	for _, c := range []string{"display-1", "display-2", "decoder-1"} {
-		kids = append(kids, f.raise(t, c, "high", "unreachable"))
+		kids = append(kids, f.down(t, c))
 	}
 	if r := f.alarm(t, "switch-1", root.ID); r.Caused() {
 		t.Errorf("the switch's own alarm = %+v, want a root", r)
@@ -152,9 +194,16 @@ func TestASwitchOutageRootsItsDependentsAlarmsAndPagesOnce(t *testing.T) {
 			}
 		}
 	}
-	// A degraded upstream explains nothing.
-	f.raise(t, "amp-1", "warning", "hot")
-	if s := f.alarm(t, "speaker-1", f.raise(t, "speaker-1", "high", "no-audio").ID); s.Caused() {
+	// A degraded upstream explains nothing, though its rule reads the right
+	// value: the amplifier's probe alarm is bound here as a warning.
+	if err := storage.ExportBindRule(f.ctx, f.gw, "reachability-lost", storage.EventRuleBindingSpec{Component: "amp-1",
+		Overrides: storage.EventRuleOverrides{FireSustain: new(time.Duration(0)), Severity: new("warning")}}); err != nil {
+		t.Fatal(err)
+	}
+	if a := f.down(t, "amp-1"); a.Severity != "warning" {
+		t.Fatalf("the amplifier's alarm is %s, want a warning", a.Severity)
+	}
+	if s := f.alarm(t, "speaker-1", f.noSignal(t, "speaker-1").ID); s.Caused() {
 		t.Errorf("the speaker's alarm under a degraded amplifier = root %q, want a root of its own", s.RootAlarmID)
 	}
 }
@@ -166,7 +215,7 @@ func TestASwitchOutageRootsItsDependentsAlarmsAndPagesOnce(t *testing.T) {
 func TestAnOutageRootsTheOpenAlarmsOfWhatDependsOnIt(t *testing.T) {
 	t.Parallel()
 	f := newCorrFixture(t)
-	early := f.raise(t, "decoder-1", "high", "no-signal")
+	early := f.noSignal(t, "decoder-1")
 	if a := f.alarm(t, "decoder-1", early.ID); a.Caused() {
 		t.Fatalf("with nothing upstream down the decoder's alarm = root %q, want a root", a.RootAlarmID)
 	}
@@ -182,7 +231,7 @@ func TestAnOutageRootsTheOpenAlarmsOfWhatDependsOnIt(t *testing.T) {
 			break
 		}
 	}
-	server := f.raise(t, "server-1", "disaster", "down")
+	server := f.down(t, "server-1")
 	a := f.alarm(t, "decoder-1", early.ID)
 	if a.RootAlarmID != server.ID || a.RootComponentName != "server-1" {
 		t.Fatalf("after the server's outage the decoder's alarm = root %q on %q, want the server's %s", a.RootAlarmID, a.RootComponentName, server.ID)
@@ -213,8 +262,8 @@ func TestACycleAcrossKindsKeepsTheOlderOutageTheRoot(t *testing.T) {
 	if _, err := f.gw.CreateComponentDependency(f.ctx, "", "pdu-1", storage.ComponentDependencySpec{Upstream: "switch-1", Kind: "path"}, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
-	pdu := f.raise(t, "pdu-1", "high", "unreachable")
-	sw := f.raise(t, "switch-1", "high", "unreachable")
+	pdu := f.down(t, "pdu-1")
+	sw := f.down(t, "switch-1")
 	if a := f.alarm(t, "switch-1", sw.ID); a.RootAlarmID != pdu.ID {
 		t.Errorf("switch root = %q, want the older PDU outage %s", a.RootAlarmID, pdu.ID)
 	}
@@ -235,10 +284,7 @@ func TestAnUpstreamEndingInTheRoundADependentFiresRootsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { conn.Close(f.ctx) })
-	if _, err := f.gw.CreatePropertyType(f.ctx, "", storage.PropertyTypeSpec{Name: "feed-state", DataType: "string"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.gw.CreateEventRule(f.ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "feed-lost", SampleKey: "feed-state",
+	if _, err := f.gw.CreateEventRule(f.ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "feed-lost", SampleKey: correlate.ReachableKey,
 		Fire: criteria("eq", "down"), FireSustain: 10 * time.Second, Clear: ptrCriteria(criteria("eq", "up")), Severity: "high"}, f.all); err != nil {
 		t.Fatal(err)
 	}
@@ -247,9 +293,9 @@ func TestAnUpstreamEndingInTheRoundADependentFiresRootsNothing(t *testing.T) {
 		t.Helper()
 		var ws []storage.PropertySampleWrite
 		for i := 0; i < len(states); i += 2 {
-			ws = append(ws, storage.PropertySampleWrite{OwnerKind: "component", OwnerID: states[i], Key: "feed-state", Value: states[i+1], TS: time.Now().UTC()})
+			ws = append(ws, storage.PropertySampleWrite{OwnerKind: "component", OwnerID: states[i], Key: correlate.ReachableKey, Instance: "tcp", Value: states[i+1], TS: time.Now().UTC()})
 		}
-		if err := f.gw.InsertPropertySamples(f.ctx, storage.PushWriter(), ws); err != nil {
+		if err := insertProperties(f.ctx, f.gw, ws); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -296,8 +342,8 @@ func TestAnUpstreamEndingInTheRoundADependentFiresRootsNothing(t *testing.T) {
 func TestAQueuedRaiseIsSuppressedOnceItsUpstreamsOutageOpens(t *testing.T) {
 	t.Parallel()
 	f := newCorrFixture(t)
-	child := f.raise(t, "display-1", "high", "unreachable")
-	f.raise(t, "switch-1", "high", "unreachable")
+	child := f.down(t, "display-1")
+	f.down(t, "switch-1")
 	sent := map[string]bool{}
 	for {
 		took, err := f.gw.DeliverNext(f.ctx, func(_ context.Context, n storage.NotificationSend) storage.SendResult {
@@ -342,12 +388,12 @@ func TestAChainOfOutagesNamesOneRoot(t *testing.T) {
 	if _, err := f.gw.CreateComponentDependency(f.ctx, "", "switch-1", storage.ComponentDependencySpec{Upstream: "core-1", Kind: "path"}, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
-	edge := f.raise(t, "switch-1", "high", "unreachable")
-	disp := f.raise(t, "display-1", "high", "unreachable")
+	edge := f.down(t, "switch-1")
+	disp := f.down(t, "display-1")
 	if a := f.alarm(t, "display-1", disp.ID); a.RootAlarmID != edge.ID {
 		t.Fatalf("display root = %q, want the edge switch's %s", a.RootAlarmID, edge.ID)
 	}
-	coreDown := f.raise(t, "core-1", "disaster", "unreachable")
+	coreDown := f.down(t, "core-1")
 	if a := f.alarm(t, "switch-1", edge.ID); a.RootAlarmID != coreDown.ID {
 		t.Errorf("edge switch root = %q, want the core's %s", a.RootAlarmID, coreDown.ID)
 	}
@@ -369,7 +415,7 @@ func TestOnlyAPortsLinkAlarmRootsWhatIsPluggedIntoIt(t *testing.T) {
 	if _, err := f.gw.RaiseAlarm(f.ctx, "", "switch-1", storage.AlarmSpec{Severity: "warning", Message: "ge2 errors", DedupKey: "ge2"}); err != nil {
 		t.Fatal(err)
 	}
-	first := f.raise(t, "speaker-1", "high", "unreachable")
+	first := f.down(t, "speaker-1")
 	if a := f.alarm(t, "speaker-1", first.ID); a.Caused() {
 		t.Errorf("a warning on switch-1 rooted speaker-1: %+v", a.RootAlarmID)
 	}
@@ -404,7 +450,7 @@ func TestOnlyAPortsLinkAlarmRootsWhatIsPluggedIntoIt(t *testing.T) {
 func TestAnOutagesAdoptionSkipsAnAlarmRowItCannotLock(t *testing.T) {
 	t.Parallel()
 	f := newCorrFixture(t)
-	child := f.raise(t, "display-1", "high", "unreachable")
+	child := f.down(t, "display-1")
 	conn, err := pgx.Connect(f.ctx, f.dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -420,9 +466,7 @@ func TestAnOutagesAdoptionSkipsAnAlarmRowItCannotLock(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(f.ctx, 10*time.Second)
 	defer cancel()
-	if _, err := f.gw.RaiseAlarm(ctx, "", "switch-1", storage.AlarmSpec{Severity: "high", Message: "down", DedupKey: "down"}); err != nil {
-		t.Fatalf("the switch's raise waited on the held row or failed: %v", err)
-	}
+	stopAnswering(t, ctx, f.gw, "switch-1")
 	if err := tx.Rollback(f.ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -436,7 +480,7 @@ func TestAnOutagesAdoptionSkipsAnAlarmRowItCannotLock(t *testing.T) {
 func TestADeliveryThatRootsARaiseRecordsTheComponentImpacted(t *testing.T) {
 	t.Parallel()
 	f := newCorrFixture(t)
-	child := f.raise(t, "display-1", "high", "unreachable")
+	child := f.down(t, "display-1")
 	conn, err := pgx.Connect(f.ctx, f.dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -445,8 +489,9 @@ func TestADeliveryThatRootsARaiseRecordsTheComponentImpacted(t *testing.T) {
 	// The race of two raises committing together, made by hand: the switch's
 	// alarm opens without adopting the display's.
 	var root string
-	if err := conn.QueryRow(f.ctx, `insert into alarm (component_id, severity, message, dedup_key)
-		select id, 'high', 'switch down', 'down' from component where name = 'switch-1' returning id::text`).Scan(&root); err != nil {
+	if err := conn.QueryRow(f.ctx, `insert into alarm (component_id, severity, message, dedup_key, raised_by_rule_id)
+		select c.id, 'high', 'switch down', 'rule:' || r.id || ':tcp', r.id from component c, component_event_rule r
+		where c.name = 'switch-1' and r.name = 'reachability-lost' returning id::text`).Scan(&root); err != nil {
 		t.Fatal(err)
 	}
 	for {
@@ -546,10 +591,7 @@ func TestAFleetWideOutageAdoptsInSets(t *testing.T) {
 		if _, err := gw.CreateComponentDependency(ctx, "", name, storage.ComponentDependencySpec{Upstream: sw, Kind: "path"}, all, all); err != nil {
 			t.Fatal(err)
 		}
-		a, err := gw.RaiseAlarm(ctx, "", name, storage.AlarmSpec{Severity: "high", Message: "unreachable", DedupKey: "unreachable"})
-		if err != nil {
-			t.Fatal(err)
-		}
+		a := stopAnswering(t, ctx, gw, name)
 		if a.RootAlarmID != "" {
 			t.Fatalf("%s's alarm opened rooted under %s with nothing above it down", name, a.RootAlarmID)
 		}
@@ -559,11 +601,8 @@ func TestAFleetWideOutageAdoptsInSets(t *testing.T) {
 		t.Fatal(err)
 	}
 	counter.reset()
-	root, err := gw.RaiseAlarm(ctx, "", "core-sw", storage.AlarmSpec{Severity: "high", Message: "down", DedupKey: "down"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if reads, writes := counter.count("with recursive mine as"), counter.count("update alarm a set root_alarm_id"); reads != 1 || writes != 1 {
+	root := stopAnswering(t, ctx, gw, "core-sw")
+	if reads, writes := counter.count("named_rule(id, key) as"), counter.count("update alarm a set root_alarm_id"); reads != 1 || writes != 1 {
 		t.Errorf("the core switch's outage read its round %d times and wrote roots %d times, want once each for %d alarms", reads, writes, n)
 	}
 	for i, d := range displays {

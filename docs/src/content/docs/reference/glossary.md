@@ -14,8 +14,8 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | Term | Meaning | API | Permission | Formerly |
 | --- | --- | --- | --- | --- |
 | **alarm** | A raised problem on a component, with a severity, from the moment it raises until it clears. | `/alarms` | `alarm` | incident, alert |
-| **alarm correlation** | Reading the dependency graph to tell which alarms an upstream alarm explains, so one root alarm stands for an alarm storm. |  |  |  |
-| **caused alarm** | An alarm a root alarm explains, kept as its own alarm and grouped under the root, whose notifications are held back by design while it is one. |  |  | consequential |
+| **alarm correlation** | Using the dependencies and a short list of defined causes to tell which alarms another alarm caused, so one root alarm stands for an alarm storm. |  |  |  |
+| **caused alarm** | An alarm that a root alarm caused, by one of the defined causes. It is kept as its own alarm, grouped under the root, and its notifications are held back while it is one. |  |  | consequential |
 | **command** | One instruction sent to a component, typed by a command type, and its outcome. |  | `command` |  |
 | **component** | One managed device or service, an instance of a product, placed at a location and usually a member of a system. | `/components` | `component` |  |
 | **declared value** | The state an operator declares a component or system should hold, which reconcile compares with what the device reports. |  |  | declared config, desired state, desired value, set the config, config drift, override on value |
@@ -39,7 +39,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **presence** | Whether a reported row, such as an outlet, a port or a record, is still reported (live, missing, ended, never reported or unknown). |  |  |  |
 | **record** | One row a driver reads from a list, such as a UCC platform's entry for a system, named by the service's own ID. |  |  |  |
 | **relationship** | How two things in the fleet are joined, such as a UCC platform that observes a system. | `/relationships` |  |  |
-| **root alarm** | An alarm on an upstream component that explains the alarms of what depends on it; it pages for them. |  |  |  |
+| **root alarm** | An alarm that caused others on the components that depend on its own; it pages for them. |  |  |  |
 | **secret** | An encrypted credential set at one level of the fleet and inherited below it. | `/secrets` | `secret` |  |
 | **system** | The unit Omniglass monitors, a set of components in one location that works as one, with one health of its own. | `/systems` | `system` |  |
 | **tag** | An operator's key and value on a location, system or component, its key governed install-wide. | `/tags` | `tag` |  |

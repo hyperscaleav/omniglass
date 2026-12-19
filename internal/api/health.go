@@ -97,7 +97,7 @@ type healthAlarmBody struct {
 	SnoozedUntil *time.Time `json:"snoozed_until,omitempty" doc:"Until when the alarm (by component and dedup_key) is snoozed: its notifications are written suppressed until then. Null while it is not snoozed. Independent of acknowledged and cleared_at"`
 	SnoozedBy    string     `json:"snoozed_by,omitempty" doc:"Who snoozed the alarm, by name; empty while it is not snoozed, or once that user has been purged (the audit log keeps the name)"`
 	// Dependency correlation (#3100), as the alarm list carries it.
-	Caused    bool           `json:"caused,omitempty" doc:"Whether an upstream's outage explains this alarm: it is caused by root_alarm. False for a root"`
+	Caused    bool           `json:"caused,omitempty" doc:"Whether another alarm caused this one: root_alarm. False for a root"`
 	RootAlarm *alarmRootBody `json:"root_alarm,omitempty" doc:"The root alarm this one is caused by; absent for a root, and when the root's component is outside the caller's component:read"`
 }
 

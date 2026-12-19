@@ -1472,9 +1472,9 @@ func (p *PG) moveLocationOnce(ctx context.Context, actorID, name string, move Lo
 	}
 	// A reparent recomputes both ancestor chains (#642), the one exception to
 	// ":move never recomputes health" on this tier, and the same exception a
-	// system's relocate already carries one level down. locationHealth rolls
-	// up recursively through the location tree (locationsOver walks a system's
-	// location upward, locationHealth folds every system in a location's own
+	// system's relocate already carries one level down. The location rollup reads
+	// up through the location tree (locationsOver walks a system's
+	// location upward, the rollup folds every system in a location's own
 	// subtree downward), so a location with placed descendants moving to a new
 	// parent really does change what its old and new ancestors' rollups read:
 	// the chain it left has lost that whole subtree's contribution and the

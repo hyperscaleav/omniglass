@@ -175,8 +175,8 @@ you cannot read is never named. Acknowledging many at once is not built yet.
 
 ### One outage, not a storm
 
-When a parent fails (a network switch, a PDU, a video server, a DSP), everything that depends on it alarms
-too. One failure can fill the page. So what an alarm **caused** is folded under it: the switch's line says
+When a network switch or a PDU fails, everything that depends on it stops answering too, and a display fed
+by a dead video server has no signal. One failure can fill the page. So what an alarm **caused** is folded under it: the switch's line says
 **caused 20 alarms**, and you see one line, not twenty-one.
 
 Click **caused 20 alarms** to open the group. It opens as a card, with a line from the cause down to each
@@ -195,9 +195,19 @@ closes quietly. One still failing once its rule's own sustain has run since the 
 **promoted**: it becomes an alarm of its own, notifies then, and its timeline shows the notification it sends. A switch port works
 the same way: pull the cable under a codec and the switch raises one **Port link down** alarm about that
 port (a shipped rule, only for ports a dependency names), and that alarm caused the codec's.
-Which alarms another one caused follows the [dependencies](/user-guide/basics/fleet/) recorded on each
-component (power, host, path and signal), never a guess from timing. The console, the API and the docs all
-call such an alarm a [caused alarm](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms).
+The console, the API and the docs all call such an alarm a **caused alarm**.
+
+**What counts as a cause.** Omniglass says one alarm caused another only when it knows how. There are
+three ways, and each follows the [dependencies](/user-guide/basics/fleet/) recorded on the components:
+
+- A component stops answering, so what depends on it for its network, its power or its host stops answering.
+- A switch port goes dark, so what is plugged into that port stops answering.
+- A component stops answering, so what it feeds has no signal.
+
+Every other alarm keeps its own line and is sent as usual. A worn lamp on a display behind a dead switch is
+still a worn lamp, and you are told. So is an alarm that opened more than five minutes before the outage: it was
+already wrong. The full list, with the values each cause reads, is in
+[alarms and actions](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms).
 
 ### A system's own alarm
 
@@ -326,11 +336,13 @@ Once, in order, on a real system:
    in outage, with the transition at the moment the alarm went up rather than the moment you opened this page.
    That is the whole point: come back in three weeks and the answer is still exact.
 
-An alarm storm behind one dead switch already pages once: the alarms of everything that depends on the
-switch are alarms it caused, grouped under it and written suppressed
+An alarm storm behind one dead switch already pages once: the alarms of everything that stopped answering
+with the switch are alarms it caused, grouped under it and written suppressed
 ([a parent's outage explains its dependents' alarms](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)).
 
 ## Limits today
 
+- **You cannot add a cause of your own.** Omniglass groups alarms only by the three causes above. Tracked in [#3736](https://github.com/hyperscaleav/omniglass/issues/3736).
+- **A second way up is not weighed.** A display with two power supplies is grouped under one failed PDU even when the other still feeds it. Tracked in [#3638](https://github.com/hyperscaleav/omniglass/issues/3638).
 - **A half-built system reads healthy.** A system with empty slots reads healthy while its Warning is open, and the Warning can notify anyone who asked to hear about Warnings. A "not in service" state will stop that. Tracked in [#3648](https://github.com/hyperscaleav/omniglass/issues/3648).
 - **No remediation flow or rollup.** An alarm notifies through its action rules but does not run a flow (remediate, wait, check again, escalate), and alarms sharing an owner, a tag or a correlation are not rolled up by location into one dispatch (an alarm an upstream outage caused has its notification held back, not merged). Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344) and [#1345](https://github.com/hyperscaleav/omniglass/issues/1345).

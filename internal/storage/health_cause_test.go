@@ -23,13 +23,8 @@ func TestHealthRecordsWhetherItIsImpactedByAnUpstreamOutage(t *testing.T) {
 	if _, err := f.gw.CreateComponentDependency(ctx, "", "bar-1", storage.ComponentDependencySpec{Upstream: "sw-1", Kind: "path"}, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
-	root, err := f.gw.RaiseAlarm(ctx, "", "sw-1", storage.AlarmSpec{Severity: "high", Message: "switch down", DedupKey: "down"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.gw.RaiseAlarm(ctx, "", "bar-1", storage.AlarmSpec{Severity: "high", Message: "bar unreachable", DedupKey: "unreachable"}); err != nil {
-		t.Fatal(err)
-	}
+	root := stopAnswering(t, ctx, f.gw, "sw-1")
+	stopAnswering(t, ctx, f.gw, "bar-1")
 	impacted := func(rep *storage.HealthReport, who string) {
 		t.Helper()
 		if rep.Cause != "impacted" || rep.RootAlarmID != root.ID || rep.RootComponentName != "sw-1" {
@@ -63,8 +58,7 @@ func TestHealthRecordsWhetherItIsImpactedByAnUpstreamOutage(t *testing.T) {
 
 	// A second bar in the slot, down for its own reason (nothing it depends
 	// on is out): mixed reads own, naming bar-2's alarm, the root inside the
-	// system, recorded as a transition at the same value. Every alarm on bar-1 is a
-	// caused alarm while its switch is out, so the mix is across components.
+	// system, recorded as a transition at the same value.
 	if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bar-2", ProductName: &f.bar.Name}, f.all, f.all, f.all, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
@@ -109,13 +103,8 @@ func TestAnOutageRecordsItsDependentsImpactedTheMomentItOpens(t *testing.T) {
 	if _, err := f.gw.CreateComponentDependency(ctx, "", "bar-1", storage.ComponentDependencySpec{Upstream: "sw-1", Kind: "path"}, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.RaiseAlarm(ctx, "", "bar-1", storage.AlarmSpec{Severity: "high", Message: "bar unreachable", DedupKey: "unreachable"}); err != nil {
-		t.Fatal(err)
-	}
-	root, err := f.gw.RaiseAlarm(ctx, "", "sw-1", storage.AlarmSpec{Severity: "high", Message: "switch down", DedupKey: "down"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	stopAnswering(t, ctx, f.gw, "bar-1")
+	root := stopAnswering(t, ctx, f.gw, "sw-1")
 	// The raise marks bar-1 rather than wait on its health locks while it
 	// holds its alarm row; the sweep records the transition.
 	if err := f.gw.SweepEventRules(ctx, time.Now()); err != nil {
@@ -146,9 +135,7 @@ func TestAnOutagesRaiseDoesNotWaitOnADependentsHealthLock(t *testing.T) {
 	if _, err := f.gw.CreateComponentDependency(ctx, "", "bar-1", storage.ComponentDependencySpec{Upstream: "sw-1", Kind: "path"}, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.RaiseAlarm(ctx, "", "bar-1", storage.AlarmSpec{Severity: "high", Message: "bar unreachable", DedupKey: "unreachable"}); err != nil {
-		t.Fatal(err)
-	}
+	stopAnswering(t, ctx, f.gw, "bar-1")
 	var barID string
 	if err := f.conn.QueryRow(ctx, `select id::text from component where name = 'bar-1'`).Scan(&barID); err != nil {
 		t.Fatal(err)
@@ -163,7 +150,14 @@ func TestAnOutagesRaiseDoesNotWaitOnADependentsHealthLock(t *testing.T) {
 	}
 	wait, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if _, err := f.gw.RaiseAlarm(wait, "", "sw-1", storage.AlarmSpec{Severity: "high", Message: "switch down", DedupKey: "down"}); err != nil {
-		t.Fatalf("the switch's raise waited on bar-1's health lock: %v", err)
+	// stopAnswering fails the test on the timeout, which is the raise waiting
+	// on bar-1's health lock.
+	sw := stopAnswering(t, wait, f.gw, "sw-1")
+	bar, err := f.gw.ListAlarms(ctx, "bar-1", storage.AlarmFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bar) != 1 || bar[0].RootAlarmID != sw.ID {
+		t.Fatalf("bar-1's alarms = %+v, want one rooted by the switch's raise: nothing here would have waited", bar)
 	}
 }

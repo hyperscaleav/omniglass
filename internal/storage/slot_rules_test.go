@@ -120,10 +120,11 @@ func (f *sysAlarmFixture) alarmAt(t *testing.T, component, severity string) *sto
 	return a
 }
 
-// down raises an outage-level alarm on a component, returning it.
+// down has a component stop answering, and returns the outage-level alarm that
+// opens.
 func (f *sysAlarmFixture) down(t *testing.T, component string) *storage.Alarm {
 	t.Helper()
-	return f.alarmAt(t, component, "high")
+	return stopAnswering(t, f.ctx, f.gw, component)
 }
 
 // clear clears a component's alarm.

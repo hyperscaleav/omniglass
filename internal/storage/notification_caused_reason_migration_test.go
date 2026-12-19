@@ -46,8 +46,8 @@ func TestCausedReasonBackfillRewritesOnlyTheOldSentence(t *testing.T) {
 		}
 	}
 
-	root := f.raise(t, "switch-1", "high", "unreachable")
-	kid := f.raise(t, "display-1", "high", "unreachable")
+	root := f.down(t, "switch-1")
+	kid := f.down(t, "display-1")
 	// A row the way an earlier release wrote it.
 	exec(`update notification set last_error = $2 where alarm_id = $1::uuid and status = 'suppressed'`, kid.ID, oldCausedReason)
 	// A failed row and a snoozed row keep what they say.

@@ -72,7 +72,7 @@ func TestTheShippedPortRuleRootsWhatIsPluggedIntoTheDownPort(t *testing.T) {
 	if len(ports) != 1 || ports[0].Instance() != "ge2" {
 		t.Fatalf("ge2 down with speaker-1 on it raised %+v, want one alarm about ge2", ports)
 	}
-	speaker := f.raise(t, "speaker-1", "high", "unreachable")
+	speaker := f.down(t, "speaker-1")
 	if a := f.alarm(t, "speaker-1", speaker.ID); a.RootAlarmID != ports[0].ID {
 		t.Errorf("speaker-1's alarm = root %q, want the port alarm %s", a.RootAlarmID, ports[0].ID)
 	}

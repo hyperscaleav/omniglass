@@ -540,7 +540,7 @@ dependency edge is one of four kinds: **power** (fed from an outlet of the upstr
 **host** (hosted by the upstream, a codec and the peripheral it reboots), **path** (reached
 through the upstream, a gateway or a switch) or **signal** (its function depends on the upstream, a
 decoder on a video server, a speaker on an amplifier, read with its role: media, audio or control).
-A signal edge holds nothing; it says whose outage explains this component's alarms. **Upstream** lists what this component depends on,
+A signal edge holds nothing; it says which component going down leaves this one with no signal. **Upstream** lists what this component depends on,
 each linked, with its kind (and the outlet, on a power edge, the port, on a path edge to a switch, or the role, on a signal edge), its health, **port ge2 down** when
 the switch reports that port down (no link and no PoE through it, which explains this component being
 dark), **ge2: no link reported** when the switch reports no link on that port (not read yet, or not

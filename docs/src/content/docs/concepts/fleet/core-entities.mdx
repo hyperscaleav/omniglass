@@ -345,10 +345,11 @@ reports none), and a port that is down explains the component plugged into it be
 outlet switched off does. It holds nothing on its own: a down port is an explanation, and the path
 edge's hold still follows the switch's own gate.
 
-Every kind, `signal` included, also says whose outage explains whose alarms: an alarm on a
-component whose upstream is in outage, along any edge and transitively, is caused by that
-outage ([ADR-2895](/developer/architecture/decisions/adr-2895/)).
-A `signal` edge exists for that alone: the role words the explanation, and every role behaves the same.
+Every kind also says which alarm caused which. When a component stops answering, what depends on it by
+`power`, `host` or `path` stops answering because of it, and what it feeds by `signal` has no signal
+because of it. Any other alarm on the dependent stands alone
+([the causes Omniglass knows](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)).
+A `signal` edge exists for that alone: its role says what flows, and every role behaves the same.
 
 <SchemaTable table="component_dependency" notes={{ component_id: 'The dependent', upstream_id: 'What it depends on', outlet: 'The upstream outlet that feeds it; power edges only', port: "The upstream's port it is plugged into; path edges only, optional", signal: 'What flows from the upstream, the edge\'s role (media, audio or control); signal edges only, required there' }} />
 

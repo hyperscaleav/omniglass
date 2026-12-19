@@ -190,7 +190,9 @@ its health is [caused by an upstream outage](/concepts/health-and-alarms/alarms-
 `own` otherwise, and the root alarm it sits under (its id, the component read through it). A healthy row carries neither. The worst-wins order is
 unchanged: a cause never moves a value, so an outage is an outage whoever caused it.
 
-- **A component** is impacted when every active alarm at the level of its health is a caused alarm.
+- **A component** is impacted when every active alarm at the level of its health is a caused alarm. A
+  display that stopped answering behind a dead switch reads `impacted`; give it a second alarm as severe that
+  the switch did not cause, and it reads `own`.
 - **A system** is impacted when every open alarm holding it at its health is caused by a
   root **outside** the system. Outside means not on the system, not on a member of it (in a slot or
   not, so a PDU in the system that fills no slot is inside), not on a system inside it at any depth, and not
