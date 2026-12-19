@@ -37,10 +37,9 @@ import {
 import {
   downstreamChoices,
   endRelationship,
-  manage,
   mayUpdateEnd,
-  observe,
   recordRowKey,
+  relate as relateRecord,
   refusalWords,
   unmatchedRecordsQuery,
   type DownstreamKind,
@@ -48,34 +47,31 @@ import {
 } from "../lib/service_records";
 
 // RelationshipsPanel is the one place a component or a system says what it is
-// joined to by observation and management (#3633, Epic #3624). Each live
+// joined to by manages and schedules (#3633, Epic #3624). Each live
 // relationship is one row that reads as a sentence from this page's side, in
-// the type's own words, naming the other end and the row it is on:
+// the type's own words, naming the other end:
 //
-//   on a codec:    Observed by UCC Platform as dev-42
-//                  Managed by UCC Platform as dev-42
-//   on a platform: Observes Codec as dev-42
-//
-// Two facts about one record (observed and managed) are two rows, side by side,
-// each with its own time and its own End. A sentence that joins them ("Observed
-// and managed by") would have to give up either the exact words a reader looks
-// for or the one control that ends one fact and not the other.
+//   on a codec:    Managed by UCC Platform
+//   on a platform: Manages Codec
+//   on a room:     Scheduled by Room Booking
 //
 // What this page relies on comes first, with no heading: that end is always a
-// component. What it observes or manages is a system or a component, and a
+// component. What it manages or schedules is a system or a component, and a
 // name alone does not say which, so each has its own heading and count.
 //
 // A service also lists here its records with no relationship, under
-// Unmatched, and can relate one in place. A service can hold hundreds of
-// records, so each list shows the first rows and a button of its own for more
-// (many systems never push the components out of sight), and one filter for
-// them all appears once there are enough rows to need it.
+// Unmatched, and can relate one in place. Only someone who may update the
+// service sees them, since relating one is the only thing to do with them. A
+// service can hold hundreds of records, so each list shows the first rows and
+// a button of its own for more (many systems never push the components out of
+// sight), and one filter for them all appears once there are enough rows to
+// need it.
 //
-// A relationship whose other end the caller cannot read is counted, never
-// named (the server already leaves it out). Making or ending one writes onto
-// both ends, so its controls show only when the caller may update this page and
-// the other end. The server has the last word, and its refusal is shown in
-// plain words on the panel.
+// A relationship whose other end the caller cannot read is not here at all,
+// and nothing says it was left out (the server never sends it). Making or
+// ending one writes onto both ends, so its controls show only when the caller
+// may update this page and the other end. The server has the last word, and
+// its refusal is shown in plain words on the panel.
 //
 // A quiet component renders nothing. Rows iterate their relationship's id, so
 // an open picker and its focus survive the next poll.
@@ -104,13 +100,13 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   const [live, setLive] = createSignal(false);
   const poll = { refetchInterval: () => (live() ? LEAF_POLL_MS : false) as number | false };
   const relsQ = useRead(subjectRelationshipsQuery, () => [props.kind, props.id] as const, poll);
-  // Only a component can be a service with records of its own.
-  const unmatchedQ = useRead(unmatchedRecordsQuery, () => props.kind === "component" && ([props.id] as const), poll);
+  // Only a component can be a service with records of its own, and only
+  // someone who may update it, and so relate a record, reads them.
+  const unmatchedQ = useRead(unmatchedRecordsQuery, () => props.kind === "component" && props.canUpdate && ([props.id] as const), poll);
 
   const rows = createMemo(() => panelRows(relsQ.data?.relationships, props.kind, props.id));
   const unmatched = createMemo(() => unmatchedQ.data?.records ?? []);
-  const hidden = () => relsQ.data?.hidden ?? 0;
-  const content = () => rows().length + hidden() + unmatched().length > 0;
+  const content = () => rows().length + unmatched().length > 0;
   createEffect(content, (v) => { setLive(v); });
 
   // The lists that name the other ends and fill the picker are read once there
@@ -125,7 +121,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   const locationById = createMemo(() => byId(locations.data));
   const placeOf = (s: System) => (s.location_id ? locationById().get(s.location_id) : undefined);
   // What tells two ends with one name apart: a system's location, and the system a
-  // component is in. A service that observes this page is named alone, since a
+  // component is in. A service that manages this page is named alone, since a
   // page has few of those and their names differ.
   const addressOf = (row: PanelRow) => {
     if (row.other.kind === "system") {
@@ -153,7 +149,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
     return {
       label: g.label,
       kept,
-      // A component both observed and managed is two lines and one component.
+      // One component on two records is two lines and one component.
       ends: () => new Set(kept().map((r) => r.other.id)).size,
       shown: createMemo(() => kept().slice(0, limit()).map((r) => r.rel.id), stableKeys),
       left: () => kept().length - limit(),
@@ -170,12 +166,19 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
     setUnmatchedLimit(PAGE);
   };
 
-  // The counts beside the heading: only a service has records to count.
-  const observed = () => rows().filter((r) => r.side === "upstream" && r.rel.type === "observation").length;
-  const managed = () => rows().filter((r) => r.side === "upstream" && r.rel.type === "management").length;
-  const isService = () => observed() + managed() + unmatched().length > 0;
+  // The counts beside the heading: only a service has records to count, and
+  // only someone who reads its unmatched records counts them.
+  const managed = () => rows().filter((r) => r.side === "upstream" && r.rel.type === "manages").length;
+  const scheduled = () => rows().filter((r) => r.side === "upstream" && r.rel.type === "schedules").length;
+  const isService = () => managed() + scheduled() + unmatched().length > 0;
   const counts = () =>
-    [`${observed()} observed`, managed() > 0 ? `${managed()} managed` : "", `${unmatched().length} unmatched`].filter(Boolean).join(" · ");
+    [
+      managed() > 0 || scheduled() === 0 ? `${managed()} managed` : "",
+      scheduled() > 0 ? `${scheduled()} scheduled` : "",
+      props.canUpdate ? `${unmatched().length} unmatched` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
 
   // What the caller may write: this page, and the row's other end.
   const mayWrite = (row: PanelRow) => {
@@ -183,14 +186,6 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
     const hit = (row.other.kind === "system" ? systemById() : componentById()).get(row.other.id);
     return !!hit && mayUpdateEnd(me.data, row.other.kind as DownstreamKind, hit.actions);
   };
-  // A component this service observes on a record can also be managed through
-  // it, once, so the button shows where no management row exists yet.
-  const managedKeys = createMemo(
-    () => new Set(rows().filter((r) => r.side === "upstream" && r.rel.type === "management").map((r) => `${r.other.id}\u0000${r.instance}`)),
-  );
-  const canManage = (row: PanelRow) =>
-    row.side === "upstream" && row.rel.type === "observation" && row.other.kind === "component" && !!row.rel.key && !managedKeys().has(`${row.other.id}\u0000${row.instance}`) && mayWrite(row);
-
   const choices = createMemo(() => {
     const { systems: s, components: c } = downstreamChoices(systems.data ?? [], components.data ?? [], props.id, me.data);
     return {
@@ -222,7 +217,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
     setBusy(true);
     setRefusal(null);
     try {
-      await observe(props.id, u.key, u.value, kind, downstream);
+      await relateRecord(props.id, u, kind, downstream);
       setOpen(null);
       setPicked("");
       await refresh();
@@ -239,24 +234,11 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
     }
   }
 
-  async function makeManaged(row: PanelRow) {
-    setBusy(true);
-    setActionRefusal(null);
-    try {
-      await manage(props.id, row.rel.key!, row.instance, row.other.id);
-      await refresh();
-    } catch (e) {
-      setActionRefusal(`${otherLabel(row)}: ${refusalWords(e)}`);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function end(row: PanelRow) {
-    const observation = row.rel.type === "observation";
-    const body = observation
-      ? `Values already there stay. New ones land nowhere until you relate it again, from Unmatched on ${entityLabel({ label: row.rel.upstream_label, name: row.rel.upstream })}'s page.`
-      : "Commands can no longer be sent through it. What was already sent stays in the history.";
+    const service = entityLabel({ label: row.rel.upstream_label, name: row.rel.upstream });
+    const body =
+      `Values already there stay. New ones land nowhere until you relate it again, from Unmatched on ${service}'s page.` +
+      (row.rel.type === "manages" ? " Commands can no longer be sent through it, and what was already sent stays in the history." : "");
     if (!(await confirmAction({ title: `End "${sentence(row, details().get(row.rel.id))}"?`, body, confirmLabel: "End", tone: "danger" }))) return;
     setBusy(true);
     setActionRefusal(null);
@@ -276,18 +258,18 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   }
 
   // How fresh a row is. A row that is fresh says nothing: its time is on its
-  // name's tip. A managed row has no reports of its own to be late with. A
+  // name's tip. A scheduled row keeps no time of its own to be late with. A
   // service that has gone quiet can tell nothing about any of its rows, so its
   // own page says that once, and only the other end's page marks the row.
   const freshness = (row: PanelRow): FreshnessState => {
     const r = row.rel;
     if (r.presence === "missing") return "missing";
     if (r.presence === "never_reported") return "never";
-    if (r.type !== "observation") return "fresh";
+    if (r.type !== "manages") return "fresh";
     if (!r.last_reported_at) return "never";
     return r.presence === "unknown" && row.side === "downstream" ? "late" : "fresh";
   };
-  const notHeard = createMemo(() => rows().some((r) => r.side === "upstream" && r.rel.presence === "unknown"));
+  const notHeard = createMemo(() => rows().some((r) => r.side === "upstream" && r.rel.type === "manages" && r.rel.presence === "unknown"));
   // The last time it reported on anything, for the line that says it has gone quiet.
   const lastOfAll = createMemo(() =>
     rows()
@@ -322,7 +304,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
       <section data-testid="relationships" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
         <Eyebrow
           label="Relationships"
-          hint="What this is joined to. A service, such as a meeting platform, observes things: it reports on each, and the values land on that component or system. A service can also manage a component: its commands go through the service. A row says nothing about time while it is fresh. Point at a name for when it was last reported and the ID the service uses. Making or ending one needs update on both ends."
+          hint="What this is joined to. A service, such as a meeting platform, manages things: it reports on each, the values land on that component or system, and a component's commands can go through the service. A booking service schedules rooms: their bookings land on them. A row says nothing about time while it is fresh. Point at a name for when it was last reported and the ID the service uses. Making or ending one needs update on both ends."
           right={
             <Show when={isService()}>
               <span class="text-xs tabular-nums text-muted">{counts()}</span>
@@ -356,7 +338,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
           </p>
         </Show>
 
-        <Show when={rows().length + hidden() > 0}>
+        <Show when={rows().length > 0}>
           <div class="mt-3 flex flex-col gap-4">
             {groups.map((g) => (
               <Show when={g.kept().length > 0}>
@@ -375,7 +357,6 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                                   <SystemName label={otherLabel(row())} address={addressOf(row())} />
                                 </Show>
                               </Tooltip>
-                              <Show when={row().port}>{(p) => <> on port <span class="font-data text-xs">{p()}</span></>}</Show>
                               <Show when={details().get(id)}>{(d) => <span class="ml-1.5 font-data text-xs text-muted break-all">{d()}</span>}</Show>
                               <Freshness
                                 class="ml-2"
@@ -387,11 +368,6 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                               />
                             </span>
                             <span class="flex shrink-0 items-center gap-1">
-                              <Show when={canManage(row())}>
-                                <Button size="xs" icon={Plus} label={`Manage ${otherLabel(row())}${details().get(id) ? ` (${details().get(id)})` : ""}`} disabled={busy()} onClick={() => void makeManaged(row())}>
-                                  Manage
-                                </Button>
-                              </Show>
                               <Show when={mayWrite(row())}>
                                 <Button square size="xs" icon={X} label={`End: ${sentence(row(), details().get(id))}`} title="End relationship" disabled={busy()} onClick={() => void end(row())} />
                               </Show>
@@ -415,9 +391,6 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
             <Show when={filter().trim() && keptRows().length === 0 && rows().length > 0}>
               <p class="text-xs text-muted">No relationship matches.</p>
             </Show>
-            <Show when={hidden() > 0}>
-              <p class="text-xs text-muted">and {hidden()} more you cannot see</p>
-            </Show>
           </div>
         </Show>
         <Show when={actionRefusal()}>
@@ -434,7 +407,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                     <th class="w-64">ID</th>
                     <th class="w-56">Heard</th>
                     <th>Values</th>
-                    <Show when={props.canUpdate}><th class="w-24"><span class="sr-only">Actions</span></th></Show>
+                    <th class="w-24"><span class="sr-only">Actions</span></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -466,8 +439,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                                     </Show>
                                   </span>
                                 </td>
-                                <Show when={props.canUpdate}>
-                                  <td class="text-right">
+                                <td class="text-right">
                                     <Button
                                       size="xs"
                                       icon={Plus}
@@ -476,12 +448,11 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                                       controls={`relate-picker-${pickerId}`}
                                       onClick={() => openPicker(key)}
                                     >
-                                      Relate
-                                    </Button>
-                                  </td>
-                                </Show>
+                                    Relate
+                                  </Button>
+                                </td>
                               </tr>
-                              <Show when={props.canUpdate && open() === key}>
+                              <Show when={open() === key}>
                                 <tr id={`relate-picker-${pickerId}`} data-testid={`relate-row-${u().value}`} class="bg-base-200/60">
                                   <td colspan={4}>
                                     <div class="flex flex-col gap-1.5">
@@ -498,7 +469,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                                               <For each={choices().systems}>{(s) => <option value={`system:${s.id}`}>{s.text}</option>}</For>
                                             </optgroup>
                                           </Show>
-                                          <Show when={choices().components.length > 0}>
+                                          <Show when={u().relationship_type !== "schedules" && choices().components.length > 0}>
                                             <optgroup label="Components">
                                               <For each={choices().components}>{(c) => <option value={`component:${c.id}`}>{c.text}</option>}</For>
                                             </optgroup>
