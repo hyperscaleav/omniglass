@@ -78,9 +78,9 @@ type PlanResult struct {
 	// Senders is the webhook senders seeded (#1747): one component each,
 	// counted in Components, with one webhook endpoint (not counted in
 	// Endpoints, which is the simulated fleet's), its own signing secret and
-	// an observation relationship per system it speaks for.
+	// a relationship per system it speaks for.
 	Senders int
-	// Services is the polled services seeded (#2765), each with an observation relationship per room it covers.
+	// Services is the polled services seeded (#2765), each with a relationship per room it covers.
 	Services int
 	Phases   []PlanPhase
 	// Induced is the device InduceUnregistered attached, nil when off.

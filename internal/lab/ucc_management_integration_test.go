@@ -68,12 +68,12 @@ func TestIntegrationCorporateUCCPlatformManagesACodec(t *testing.T) {
 			By   string `json:"by"`
 		} `json:"relationships"`
 	}
-	waitUntil(t, 5*time.Minute, "the seeded management relationship on "+codec, func() bool {
-		if err := getJSON(ctx, client, api+"/relationships?type=management&downstream_kind=component&downstream="+url.QueryEscape(codec), &rels); err != nil {
+	waitUntil(t, 5*time.Minute, "the seeded manages relationship on "+codec, func() bool {
+		if err := getJSON(ctx, client, api+"/relationships?type=manages&downstream_kind=component&downstream="+url.QueryEscape(codec), &rels); err != nil {
 			return false
 		}
 		for _, r := range rels.Relationships {
-			if r.Type == "management" && r.By == "seed" {
+			if r.Type == "manages" && r.By == "seed" {
 				return true
 			}
 		}
@@ -118,8 +118,8 @@ func TestIntegrationCorporateUCCPlatformManagesACodec(t *testing.T) {
 
 	// A reboot asked of the hung codec goes through the platform.
 	rb := issue(`{"command_type":"reboot"}`)
-	if rb.Via == nil || rb.Via.Component != platform || rb.Via.RelationshipType != "management" {
-		t.Fatalf("the reboot went via %+v, want the platform %s through its management relationship", rb.Via, platform)
+	if rb.Via == nil || rb.Via.Component != platform || rb.Via.RelationshipType != "manages" {
+		t.Fatalf("the reboot went via %+v, want the platform %s through its manages relationship", rb.Via, platform)
 	}
 	t.Logf("reboot: status %q phase %q settlement %q", rb.Status, rb.Phase, rb.Settlement)
 	if rb.Status == "failed" || rb.Status == "rejected" {

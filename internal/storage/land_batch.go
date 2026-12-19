@@ -49,7 +49,7 @@ type IngestBatch struct {
 	// transaction, so a redelivery counts nothing twice.
 	Unmatched []UnmatchedRecordWrite
 	// Fanned is the batch's values that land on the systems and components a
-	// service observes (#1282, ADR-1282), landed in the same transaction
+	// service manages (#1282, ADR-1282), landed in the same transaction
 	// under the fan-out writer. Nil on a batch that names no placed record,
 	// which then costs nothing more.
 	Fanned *FannedRows
@@ -92,12 +92,12 @@ type IngestBatch struct {
 // batch and resolves its records again, never a refusal that would drop it.
 var ErrFanoutStale = errors.New("storage: a relationship the batch used has changed; resolve again")
 
-// FannedRows are the values a batch lands on what a service observes, each
+// FannedRows are the values a batch lands on what a service manages, each
 // row on its own system or component and naming the service in its source,
 // all for Writer (a FanoutWriter).
 type FannedRows struct {
 	Writer KeyWriter
-	// Relationships is the id of every observation relationship that placed a
+	// Relationships is the id of every manages relationship that placed a
 	// row. The landing checks each is still live, so a relationship that ended
 	// after the batch was resolved lands nothing.
 	Relationships []string

@@ -292,7 +292,7 @@ func ruleMessage(r EventRule) string {
 // (a deadlock, a recompute fault) is logged and rolled back to the savepoint,
 // and the sample itself still lands. An ingest is never refused for a rule's
 // sake.
-func (e *ruleEvaluator) observe(ctx context.Context, tx pgx.Tx, lane rules.Lane, ownerKind, ownerID, key, instance, source, observedBy string, ts time.Time, value any) error {
+func (e *ruleEvaluator) observe(ctx context.Context, tx pgx.Tx, lane rules.Lane, ownerKind, ownerID, key, instance, source, managedBy string, ts time.Time, value any) error {
 	// Event rules judge component-owned samples only; a system-owned sample
 	// (a system calc rule's output, #997) is not judged until #1002.
 	if e == nil || ownerKind != "component" || len(e.byKey[key]) == 0 {
@@ -304,7 +304,7 @@ func (e *ruleEvaluator) observe(ctx context.Context, tx pgx.Tx, lane rules.Lane,
 	if err != nil {
 		return fmt.Errorf("storage: rule savepoint: %w", err)
 	}
-	judged, err := e.evaluateOrFault(ctx, sp, lane, ownerID, key, instance, source, observedBy, ts, value)
+	judged, err := e.evaluateOrFault(ctx, sp, lane, ownerID, key, instance, source, managedBy, ts, value)
 	if err != nil {
 		_ = sp.Rollback(ctx)
 		slog.Warn("event rule evaluation failed; the sample landed, the rule will be evaluated again by the next sweep", "facility", "rules",
@@ -329,8 +329,8 @@ func (e *ruleEvaluator) observe(ctx context.Context, tx pgx.Tx, lane rules.Lane,
 // would. Nil in production.
 var evaluateFault atomic.Pointer[func(key, instance string) error]
 
-func (e *ruleEvaluator) evaluateOrFault(ctx context.Context, tx pgx.Tx, lane rules.Lane, ownerID, key, instance, source, observedBy string, ts time.Time, value any) ([]string, error) {
-	return e.judge(ctx, tx, lane, ownerID, key, instance, source, observedBy, ts, value)
+func (e *ruleEvaluator) evaluateOrFault(ctx context.Context, tx pgx.Tx, lane rules.Lane, ownerID, key, instance, source, managedBy string, ts time.Time, value any) ([]string, error) {
+	return e.judge(ctx, tx, lane, ownerID, key, instance, source, managedBy, ts, value)
 }
 
 // markForReevaluate leaves, for each rule the failed evaluation would have
@@ -432,7 +432,7 @@ func (e *ruleEvaluator) stampJudged(ctx context.Context, tx pgx.Tx) error {
 // nothing it says can continue one.
 //
 // It returns the ids of the rules that judged the sample.
-func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, ownerID, key, instance, source, observedBy string, ts time.Time, value any) ([]string, error) {
+func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, ownerID, key, instance, source, managedBy string, ts time.Time, value any) ([]string, error) {
 	if f := evaluateFault.Load(); f != nil {
 		if err := (*f)(key, instance); err != nil {
 			return nil, err
@@ -498,9 +498,9 @@ func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, o
 			var rest []observerValue
 			for _, s := range obs {
 				// The sample's own observer: the same endpoint name on another
-				// observing component is another observer (#3633).
-				if s.observer != observerOf(source) || s.observedBy != observedBy {
-					rest = append(rest, observerValue{s.source, s.value, s.observedBy})
+				// managing component is another observer (#3633).
+				if s.observer != observerOf(source) || s.managedBy != managedBy {
+					rest = append(rest, observerValue{s.source, s.value, s.managedBy})
 				}
 			}
 			a, decided, _, holders := e.p.decideObservers(r, o, instance, rest, history)
@@ -513,7 +513,7 @@ func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, o
 		if ok {
 			// A sample the rule could not evaluate moves no one's place in
 			// the firing's observers.
-			s.by = observedBy
+			s.by = managedBy
 		}
 		if err := e.p.stepRule(ctx, tx, r, &o.comp, instance, action, e.now, s, others); err != nil {
 			return nil, err
@@ -618,7 +618,7 @@ func (p *PG) stepRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Compone
 	return p.applyRule(ctx, tx, r, comp, instance, effect, s)
 }
 
-// nextObservers is the set of observing components a firing names after a
+// nextObservers is the set of managing components a firing names after a
 // step (#3633). A step that read every observer (full) names those whose
 // values fire the rule. One that read only the sample being judged moves the
 // set by it: its observer joins when the sample fires the rule and leaves when
@@ -637,7 +637,7 @@ func nextObservers(stored []string, own rules.Action, s transitionSample) []stri
 
 // firingState is what a rule holds on one series: in force when it has a
 // firing row or an open alarm of the rule's, row when it has the firing row,
-// and the observing components that row names.
+// and the managing components that row names.
 type firingState struct {
 	inForce, row bool
 	observers    []string
@@ -679,7 +679,7 @@ func firingHeld(ctx context.Context, tx pgx.Tx, r EventRule, componentID, instan
 	var st firingState
 	var observers []string
 	var row bool
-	if err := tx.QueryRow(ctx, `select f.rule_id is not null, coalesce(f.observed_by::text[], '{}'),
+	if err := tx.QueryRow(ctx, `select f.rule_id is not null, coalesce(f.managed_by::text[], '{}'),
 			f.rule_id is not null or exists (select 1 from alarm a where a.component_id = $2::uuid and a.cleared_at is null
 				and `+ruleAlarmOn("$1::uuid", "$3")+`)
 		from (select 1) one left join component_event_rule_firing f on f.rule_id = $1::uuid and f.component_id = $2::uuid and f.instance = $3`,
@@ -704,13 +704,13 @@ func unlessInForce(action rules.Action, inForce bool) rules.Action {
 type seriesSample struct {
 	component, instance, source string
 	// observer is the source as two rows of one observer compare it
-	// (observerKeySQL): a fanned row's endpoint, whatever its observing component was
+	// (observerKeySQL): a fanned row's endpoint, whatever its managing component was
 	// called when it was written.
 	observer string
 	value    any
-	// observedBy is the observing component that reported the sample (its
+	// managedBy is the managing component that reported the sample (its
 	// id), "" for one the owner reported itself (#3633).
-	observedBy string
+	managedBy string
 }
 
 // observerOf is observerKeySQL for a sample being judged: a fanned
@@ -744,7 +744,7 @@ func instanceSamples(series []seriesSample) [][]seriesSample {
 func observerValues(series []seriesSample) []observerValue {
 	out := make([]observerValue, len(series))
 	for i, s := range series {
-		out[i] = observerValue{s.source, s.value, s.observedBy}
+		out[i] = observerValue{s.source, s.value, s.managedBy}
 	}
 	return out
 }
@@ -779,14 +779,14 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string) 
 	transports, native := textArrayLiteral(transportNames()), textArrayLiteral(nativeKeys())
 	if lane == rules.LaneMetric {
 		key := `(select k.name from metric_type k where k.id = ` + typeID + `)`
-		return fmt.Sprintf(`select coalesce(jsonb_agg(jsonb_build_array(o.source, o.value, o.observer, o.observed_by_id) order by o.observer), '[]'::jsonb) as value from (
-			select distinct on (%[6]s, s.observed_by_id) s.source, n.value, %[6]s as observer, s.observed_by_id
+		return fmt.Sprintf(`select coalesce(jsonb_agg(jsonb_build_array(o.source, o.value, o.observer, o.managed_by_id) order by o.observer), '[]'::jsonb) as value from (
+			select distinct on (%[6]s, s.managed_by_id) s.source, n.value, %[6]s as observer, s.managed_by_id
 			from metric_series s cross join lateral (%[4]s) n
 			where s.owner_id = %[1]s and s.owner_kind = 'component' and s.metric_type_id = %[2]s and s.instance = %[3]s
 			  and (s.provenance <> 'observed' or %[7]s = any(%[8]s) or %[5]s)
-			order by %[6]s, s.observed_by_id, n.ts desc, n.id desc) o`, component, typeID, instance, metricNewestSQL("s.id", days),
-			observerLiveSQL("s.instance", "s.source", "s.observed_by_id", "'component'", component, transports, key, native),
-			observerKeySQL("s.source", "s.observed_by_id"), key, native)
+			order by %[6]s, s.managed_by_id, n.ts desc, n.id desc) o`, component, typeID, instance, metricNewestSQL("s.id", days),
+			observerLiveSQL("s.instance", "s.source", "s.managed_by_id", "'component'", component, transports, key, native),
+			observerKeySQL("s.source", "s.managed_by_id"), key, native)
 	}
 	key := `(select k.name from property_type k where k.id = ` + typeID + `)`
 	return fmt.Sprintf(`with recursive src(source) as (
@@ -798,22 +798,22 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string) 
 				where x.component_id = %[1]s and x.property_type_id = %[2]s and x.provenance = 'observed' and x.instance = %[3]s
 				  and x.source > src.source
 				order by x.source limit 1) nx)
-		select coalesce(jsonb_agg(jsonb_build_array(o.source, o.value, o.observer, o.observed_by_id) order by o.observer), '[]'::jsonb) as value from (
-			(select distinct on (b.observer, b.observed_by_id) b.source, b.value, b.observer, b.observed_by_id from (
-				select n.source, n.value, n.ts, n.id, %[7]s as observer, n.observed_by_id
-				from src cross join lateral (select x.source, x.value #>> '{}' as value, x.observed_by_id, x.ts, x.id from property x
+		select coalesce(jsonb_agg(jsonb_build_array(o.source, o.value, o.observer, o.managed_by_id) order by o.observer), '[]'::jsonb) as value from (
+			(select distinct on (b.observer, b.managed_by_id) b.source, b.value, b.observer, b.managed_by_id from (
+				select n.source, n.value, n.ts, n.id, %[7]s as observer, n.managed_by_id
+				from src cross join lateral (select x.source, x.value #>> '{}' as value, x.managed_by_id, x.ts, x.id from property x
 					where x.component_id = %[1]s and x.property_type_id = %[2]s and x.provenance = 'observed' and x.instance = %[3]s
 					  and x.source = src.source
 					order by x.ts desc, x.id desc limit 1) n
 				where %[5]s = any(%[6]s) or %[4]s) b
-			order by b.observer, b.observed_by_id, b.ts desc, b.id desc)
+			order by b.observer, b.managed_by_id, b.ts desc, b.id desc)
 			union all
 			select t.source, t.value, t.source, null::uuid from (select x.source, x.value #>> '{}' as value, x.provenance from property x
 				where x.component_id = %[1]s and x.property_type_id = %[2]s and x.instance = %[3]s
 				order by x.ts desc, x.id desc limit 1) t
 			where t.provenance <> 'observed') o`, component, typeID, instance,
-		observerLiveSQL(instance, "n.source", "n.observed_by_id", "'component'", component, transports, key, native), key, native,
-		observerKeySQL("n.source", "n.observed_by_id"))
+		observerLiveSQL(instance, "n.source", "n.managed_by_id", "'component'", component, transports, key, native), key, native,
+		observerKeySQL("n.source", "n.managed_by_id"))
 }
 
 // textArrayLiteral is a list of names as a SQL text array literal, for a
@@ -838,7 +838,7 @@ func decodeObservers(component, instance string, raw []byte) ([]seriesSample, er
 		src, _ := tr[0].(string)
 		obs, _ := tr[2].(string)
 		by, _ := tr[3].(string)
-		out = append(out, seriesSample{component: component, instance: instance, source: src, observer: obs, value: tr[1], observedBy: by})
+		out = append(out, seriesSample{component: component, instance: instance, source: src, observer: obs, value: tr[1], managedBy: by})
 	}
 	return out, nil
 }
@@ -884,29 +884,29 @@ func (p *PG) laneDays(ctx context.Context, tx pgx.Tx, lane rules.Lane) (string, 
 func newestSamplesOn(ctx context.Context, tx pgx.Tx, lane rules.Lane, key, componentID, days string) ([]seriesSample, error) {
 	table, typeTable, value := laneTables(lane)
 	transports, native := textArrayLiteral(transportNames()), textArrayLiteral(nativeKeys())
-	observer := observerKeySQL("s.source", "s.observed_by_id")
+	observer := observerKeySQL("s.source", "s.managed_by_id")
 	// Only a live observer's newest counts, as seriesNewestSQL counts it
 	// (a probe key's observer is its instance's endpoint).
 	live := func(owner string) string {
 		return "(s.provenance <> 'observed' or $1 = any(" + native + ") or " +
-			observerLiveSQL("s.instance", "s.source", "s.observed_by_id", "'component'", owner, transports, "$1", native) + ")"
+			observerLiveSQL("s.instance", "s.source", "s.managed_by_id", "'component'", owner, transports, "$1", native) + ")"
 	}
-	q := fmt.Sprintf(`select x.component_id, x.instance, x.source, x.observer, x.value, coalesce(x.observed_by_id::text, '') from (
-			select distinct on (s.component_id, s.instance, %[5]s, s.observed_by_id) s.component_id::text as component_id, s.instance, s.source,
-				%[5]s as observer, %[1]s as value, s.provenance, s.observed_by_id
+	q := fmt.Sprintf(`select x.component_id, x.instance, x.source, x.observer, x.value, coalesce(x.managed_by_id::text, '') from (
+			select distinct on (s.component_id, s.instance, %[5]s, s.managed_by_id) s.component_id::text as component_id, s.instance, s.source,
+				%[5]s as observer, %[1]s as value, s.provenance, s.managed_by_id
 			from %[2]s s join `+catalogRows(typeTable, "")+` t on t.id = s.%[4]s_id
 			where t.name = $1 and s.component_id is not null and ($2::uuid is null or s.component_id = $2::uuid)
-			order by s.component_id, s.instance, %[5]s, s.observed_by_id, s.ts desc, s.id desc) x
+			order by s.component_id, s.instance, %[5]s, s.managed_by_id, s.ts desc, s.id desc) x
 		where (x.provenance <> 'observed' or $1 = any(%[6]s) or %[7]s)`, value, table, typeTable, typeTable, observer, native,
-		observerLiveSQL("x.instance", "x.source", "x.observed_by_id", "'component'", "x.component_id::uuid", transports, "$1", native))
+		observerLiveSQL("x.instance", "x.source", "x.managed_by_id", "'component'", "x.component_id::uuid", transports, "$1", native))
 	if lane == rules.LaneMetric {
 		// Each component series' newest sample, one probe a series rather
 		// than a read of the key's history.
-		q = `select distinct on (s.owner_id, s.instance, ` + observer + `, s.observed_by_id) s.owner_id::text, s.instance, s.source, ` + observer + `, n.value, coalesce(s.observed_by_id::text, '')
+		q = `select distinct on (s.owner_id, s.instance, ` + observer + `, s.managed_by_id) s.owner_id::text, s.instance, s.source, ` + observer + `, n.value, coalesce(s.managed_by_id::text, '')
 			from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
 			cross join lateral (` + metricNewestSQL("s.id", days) + `) n
 			where t.name = $1 and s.owner_kind = 'component' and ($2::uuid is null or s.owner_id = $2::uuid) and ` + live("s.owner_id") + `
-			order by s.owner_id, s.instance, ` + observer + `, s.observed_by_id, n.ts desc, n.id desc`
+			order by s.owner_id, s.instance, ` + observer + `, s.managed_by_id, n.ts desc, n.id desc`
 	}
 	args := []any{key, nullIfEmpty(componentID)}
 	rows, err := tx.Query(ctx, q, args...)
@@ -917,7 +917,7 @@ func newestSamplesOn(ctx context.Context, tx pgx.Tx, lane rules.Lane, key, compo
 	var out []seriesSample
 	for rows.Next() {
 		var s seriesSample
-		if err := rows.Scan(&s.component, &s.instance, &s.source, &s.observer, &s.value, &s.observedBy); err != nil {
+		if err := rows.Scan(&s.component, &s.instance, &s.source, &s.observer, &s.value, &s.managedBy); err != nil {
 			return nil, err
 		}
 		out = append(out, s)
@@ -1000,8 +1000,8 @@ func (p *PG) primeSeries(ctx context.Context, tx pgx.Tx, r EventRule, o *ruleOwn
 type transitionSample struct {
 	value any
 	ok    bool
-	// by is the observing component (its id) that reported the sample, "" for
-	// one the owner reported itself, and holders are the observing components
+	// by is the managing component (its id) that reported the sample, "" for
+	// one the owner reported itself, and holders are the managing components
 	// whose samples fire the rule, which are every observer's when full
 	// (#3633). observers is the set a firing that opens names, set by stepRule.
 	by        string
@@ -1040,7 +1040,7 @@ func (p *PG) startFiring(ctx context.Context, tx pgx.Tx, r EventRule, comp *Comp
 		tb.comp = append(tb.comp, compTransition{fire: true, r: r, compID: comp.ID, name: comp.Name, instance: instance, s: s})
 		return nil
 	}
-	tag, err := tx.Exec(ctx, `insert into component_event_rule_firing (rule_id, component_id, instance, since, observed_by)
+	tag, err := tx.Exec(ctx, `insert into component_event_rule_firing (rule_id, component_id, instance, since, managed_by)
 		values ($1::uuid, $2::uuid, $3, now(), $4::uuid[]) on conflict (rule_id, component_id, instance) do nothing`, r.ID, comp.ID, instance, observerArray(s.observers))
 	if err != nil {
 		return fmt.Errorf("storage: rule %s firing on %s: %w", r.Name, comp.Name, err)
@@ -1056,7 +1056,7 @@ func (p *PG) startFiring(ctx context.Context, tx pgx.Tx, r EventRule, comp *Comp
 	// The alarm keeps a copy of the firing's observers (#3633), written only
 	// when it names one: this path raises through the shared alarm raise.
 	if alarmID != "" && len(s.observers) > 0 {
-		if _, err := tx.Exec(ctx, `update alarm set observed_by = $2::uuid[] where id = $1::uuid`, alarmID, observerArray(s.observers)); err != nil {
+		if _, err := tx.Exec(ctx, `update alarm set managed_by = $2::uuid[] where id = $1::uuid`, alarmID, observerArray(s.observers)); err != nil {
 			return fmt.Errorf("storage: rule %s alarm observers on %s: %w", r.Name, comp.Name, err)
 		}
 	}
@@ -1245,7 +1245,7 @@ func (p *PG) sweepEventRulesWith(ctx context.Context, now time.Time, streaks fun
 	if err := p.recheckRoots(ctx); err != nil {
 		slog.Warn("the alarms whose cause may have gone could not be checked; the next sweep tries again", "facility", "rules", "error", err.Error())
 	}
-	// The services whose observation relationship ended, dropped from the
+	// The services whose manages relationship ended, dropped from the
 	// firings and alarms that name them (#3633).
 	if err := p.dropObserversWithoutRelationship(ctx); err != nil {
 		slog.Warn("the observers of open firings could not be checked; the next sweep tries again", "facility", "rules", "error", err.Error())

@@ -18,7 +18,7 @@ import (
 // A command can reach a component through another one that manages it (#3633,
 // Epic #3624): a UCC platform reboots a codec it lists, or sets its volume.
 // The command stays the codec's: its row, its events, its hold and its value
-// are all on the codec. The row also names the management relationship it goes
+// are all on the codec. The row also names the manages relationship it goes
 // through, and the component that sends it (the via component), whose outpost
 // pulls it. How it is sent (which of the sender's own commands, with which
 // params) is the sending driver's to say, and is read when it is delivered.
@@ -92,7 +92,7 @@ func (p *PG) IssueComponentCommand(ctx context.Context, actorID, componentID, co
 		if err := checkManagedParams(ctx, tx, m, ct, in); err != nil {
 			return nil, err
 		}
-		in.route = &commandRoute{relationshipType: relationship.TypeManagement, relationshipID: m.relationshipID,
+		in.route = &commandRoute{relationshipType: relationship.TypeManages, relationshipID: m.relationshipID,
 			targetKind: "component", targetID: componentID, targetInstance: in.instance, viaID: m.id}
 	}
 	cmd, err := p.recordIssue(ctx, tx, actorID, "component", componentID, in)
@@ -105,7 +105,7 @@ func (p *PG) IssueComponentCommand(ctx context.Context, actorID, componentID, co
 	return cmd, nil
 }
 
-// commandManager is a live management relationship a command could go through:
+// commandManager is a live manages relationship a command could go through:
 // the managing component, the instance the managed one is on, and how its
 // driver sends the command.
 type commandManager struct {
@@ -205,13 +205,13 @@ func ownBindingSQL(spec, commandType string) string {
 }
 
 // managesBindingSQL is whether a driver spec can send a command type to a
-// component it manages (driver.Spec.Managed in SQL): a management entry on
-// the relationship's key (empty on a port) with an operation for the type, or
-// a declared value write of the key it sets. Every argument is a SQL
+// component it manages (driver.Spec.Managed in SQL): a manages entry for a
+// component on the relationship's key with an operation for the type, or a
+// declared value write of the key it sets. Every argument is a SQL
 // expression; target may be null.
 func managesBindingSQL(spec, key, commandType, target string) string {
 	return `exists (select 1 from jsonb_array_elements(case when jsonb_typeof(` + spec + `->'provides') = 'array' then ` + spec + `->'provides' else '[]'::jsonb end) pv
-		where pv->>'type' = '` + relationship.TypeManagement + `' and coalesce(pv->'record_key'->>'key', '') = coalesce(` + key + `, '')
+		where pv->>'type' = '` + relationship.TypeManages + `' and pv->>'for' = '` + relationship.KindComponent + `' and pv->'record_key'->>'key' = ` + key + `
 		  and (pv->'operations' ? ` + commandType + ` or pv->'declared_value_writes' ? ` + target + `))`
 }
 
@@ -221,17 +221,17 @@ const commandTargetSQL = `coalesce(tp.name, tm.name)`
 const commandTargetJoins = `left join property_type tp on tp.id = ct.target_property_type_id
 		left join metric_type tm on tm.id = ct.target_metric_type_id`
 
-// managersFor reads the live management relationships that could carry the
+// managersFor reads the live manages relationships that could carry the
 // command to the component, oldest first, each with the one endpoint that
 // would (the first by name, the pull's pick). It share-locks each
 // relationship, so none ends between this read and the command's insert.
 func managersFor(ctx context.Context, tx pgx.Tx, ct *CommandType, componentID string) ([]commandManager, error) {
 	rows, err := tx.Query(ctx, `
-		select r.id::text, up.id::text, up.name, r.upstream_instance, coalesce(k.name, ''), coalesce(r.key_id::text, ''),
+		select r.id::text, up.id::text, up.name, r.upstream_instance, k.name, r.key_id::text,
 			e.name, e.spec, coalesce(`+latestReachSQL("up.id", "e.name")+`, '')
-		from management_relationship r
+		from manages_relationship r
 		join component up on up.id = r.upstream_component_id
-		left join property_type k on k.id = r.key_id
+		join property_type k on k.id = r.key_id
 		join lateral (select ep.name, dr.spec from endpoint ep join driver dr on dr.id = ep.driver_id
 			where ep.component = up.id and `+managesBindingSQL("dr.spec", "k.name", "$2::text", "$3::text")+`
 			order by ep.name limit 1) e on true
@@ -277,7 +277,7 @@ func managerBlocked(ctx context.Context, q querier, m *commandManager) (string, 
 	if m.reach == "down" {
 		return fmt.Sprintf("%s manages this component and is not answering on %s, so it cannot pass the command on", m.name, m.endpoint), nil
 	}
-	presence, err := managedInstancePresence(ctx, q, m.id, m.keyID, m.instance)
+	presence, err := managedRecordPresence(ctx, q, m.relationshipID)
 	if err != nil {
 		return "", err
 	}
@@ -299,42 +299,21 @@ const (
 	presenceUnknown       = "unknown"
 )
 
-// managedInstancePresence is the presence of the instance a management
-// relationship is on (a record by its key, or a port, keyID then empty): the
-// observation relationship on the same record says it (live, then missing,
-// then never reported, then ended); else
-// the upstream's table rows; and unknown when nothing lists it.
-func managedInstancePresence(ctx context.Context, q querier, upstreamID, keyID, instance string) (string, error) {
+// managedRecordPresence is the presence of the record a live manages
+// relationship is on, as its own row says: live, missing or never reported.
+func managedRecordPresence(ctx context.Context, q querier, relationshipID string) (string, error) {
 	var presence string
-	err := q.QueryRow(ctx, `select `+managedPresenceSQL("$1::uuid", "nullif($2, '')::uuid", "$3"), upstreamID, keyID, instance).Scan(&presence)
+	err := q.QueryRow(ctx, `select case when l.last_reported_at is null then '`+presenceNeverReported+`'
+			when l.missing_since is not null then '`+presenceMissing+`' else '`+presenceLive+`' end
+		from manages_relationship r left join manages_relationship_live l on l.relationship_id = r.id
+		where r.id = $1::uuid`, relationshipID).Scan(&presence)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return presenceEnded, nil
+	}
 	if err != nil {
-		return "", fmt.Errorf("storage: is %s reported: %w", instance, err)
+		return "", fmt.Errorf("storage: is the record of %s reported: %w", relationshipID, err)
 	}
 	return presence, nil
-}
-
-// managedPresenceSQL is managedInstancePresence as an SQL expression over the
-// upstream component, the record's key and its value or port (each an SQL
-// expression). It serves one command; a list of relationships reads them all
-// in one joined statement instead (readManagedPresence).
-func managedPresenceSQL(upstream, key, instance string) string {
-	observed := func(where string) string {
-		return `exists (select 1 from observation_relationship ro left join observation_relationship_live lo on lo.relationship_id = ro.id
-			where ro.upstream_component_id = ` + upstream + ` and ro.key_id = ` + key + ` and ro.value = ` + instance + where + `)`
-	}
-	listed := func(where string) string {
-		return `exists (select 1 from endpoint eo join table_instance ti on ti.endpoint_id = eo.id
-			where eo.component = ` + upstream + ` and ti.instance = ` + instance + where + `)`
-	}
-	return `case
-		when ` + observed(` and ro.ended_at is null and lo.last_reported_at is not null and lo.missing_since is null`) + ` then '` + presenceLive + `'
-		when ` + observed(` and ro.ended_at is null and lo.missing_since is not null`) + ` then '` + presenceMissing + `'
-		when ` + observed(` and ro.ended_at is null`) + ` then '` + presenceNeverReported + `'
-		when ` + observed(``) + ` then '` + presenceEnded + `'
-		when ` + listed(` and ti.ended_at is null and ti.missing_since is null`) + ` then '` + presenceLive + `'
-		when ` + listed(` and ti.ended_at is null`) + ` then '` + presenceMissing + `'
-		when ` + listed(``) + ` then '` + presenceEnded + `'
-		else '` + presenceUnknown + `' end`
 }
 
 // checkManagedParams holds the params the managing component's own command
@@ -410,7 +389,7 @@ func routedSeries(series string) (via, instance string, ok bool) {
 func confirmingValue(intended *CurrentValue, values []CurrentValue, via, instance string) *CurrentValue {
 	var seen []CurrentValue
 	for _, v := range values {
-		if v.Instance == instance && (v.observedBy == "" || v.observedBy == via) {
+		if v.Instance == instance && (v.managedBy == "" || v.managedBy == via) {
 			seen = append(seen, v)
 		}
 	}

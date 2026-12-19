@@ -72,7 +72,7 @@ type alarmBody struct {
 	Systems      []string            `json:"systems,omitempty" doc:"The names of the systems the alarm's component is a member of; only on the fleet queue"`
 	LocationID   string              `json:"location_id,omitempty" doc:"That location's uuid, the stable form of location; only on the fleet queue"`
 	SystemIDs    []string            `json:"system_ids,omitempty" doc:"Those systems' uuids, in the same order as systems; only on the fleet queue"`
-	ObservedBy   []alarmObserverBody `json:"observed_by,omitempty" doc:"The services whose values hold the alarm's rule firing (#3633), by current name: the observing components that reported a value the rule read. The last set the firing held, kept once the alarm clears. A service the caller may not read (component:read) is named by its name and label alone, as plain text with no id (ADR-3633). Absent for a hand-raised alarm and when the values were the component's own"`
+	ManagedBy    []alarmObserverBody `json:"managed_by,omitempty" doc:"The services whose values hold the alarm's rule firing (#3633), by current name: the managing components that reported a value the rule read. The last set the firing held, kept once the alarm clears. A service the caller may not read (component:read) is named by its name and label alone, as plain text with no id (ADR-3633). Absent for a hand-raised alarm and when the values were the component's own"`
 	// Dependency correlation (#3100, ADR-2895).
 	Caused     bool           `json:"caused,omitempty" doc:"Whether another alarm caused this one. A component's alarm is caused only where the cause is defined: a component it depends on stopped answering, so it stopped answering too or has no signal, or the switch port it is plugged into went dark. A system's is caused by the alarms of its members, or by a rule that explains it. A caused alarm is grouped under root_alarm, and its notifications are written suppressed as caused by an upstream outage while it is one (its clear too, unless its raise was told). False for a root"`
 	PromotedAt *time.Time     `json:"promoted_at,omitempty" doc:"When this alarm stopped being a caused alarm and became a root of its own: its root cleared and it was still failing once its rule's fire sustain had run since. root_alarm still names the outage that once explained it. Absent otherwise"`
@@ -99,13 +99,13 @@ func toAlarmObserverBodies(obs []storage.AlarmObserver) []alarmObserverBody {
 
 // scrubObservers leaves the id off each service the caller may not read
 // (component:read, in scope), keeping its name and label as plain text
-// (ADR-3633): a reader of the alarm sees who observed it, and cannot open the
+// (ADR-3633): a reader of the alarm sees which service it came through, and cannot open the
 // service from here. One scope read for the whole response.
 func (a *authenticator) scrubObservers(ctx context.Context, gw storage.Gateway, bodies []alarmBody) error {
 	seen := map[string]bool{}
 	var ids []string
 	for i := range bodies {
-		for _, o := range bodies[i].ObservedBy {
+		for _, o := range bodies[i].ManagedBy {
 			if o.ID != "" && !seen[o.ID] {
 				seen[o.ID] = true
 				ids = append(ids, o.ID)
@@ -120,8 +120,8 @@ func (a *authenticator) scrubObservers(ctx context.Context, gw storage.Gateway, 
 		return err
 	}
 	for i := range bodies {
-		for j := range bodies[i].ObservedBy {
-			if o := &bodies[i].ObservedBy[j]; !visible[o.ID] {
+		for j := range bodies[i].ManagedBy {
+			if o := &bodies[i].ManagedBy[j]; !visible[o.ID] {
 				o.ID = ""
 			}
 		}
@@ -195,7 +195,7 @@ func toAlarmBody(a *storage.Alarm) alarmBody {
 		Caused:               a.Caused(),
 		PromotedAt:           a.PromotedAt,
 		RootAlarm:            rootBodyOf(a),
-		ObservedBy:           toAlarmObserverBodies(a.ObservedBy),
+		ManagedBy:            toAlarmObserverBodies(a.ManagedBy),
 	}
 }
 

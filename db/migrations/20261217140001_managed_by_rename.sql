@@ -1,7 +1,8 @@
 -- migrate:up
 
--- The component a value came through is called observed by (ADR-3624, #3633).
--- It was called the conduit. This is a rename and nothing else: every row keeps
+-- The component a value came through is called managed by (ADR-3624, #3633):
+-- it is the component that manages the value's owner. It was called the
+-- conduit. This is a rename and nothing else: every row keeps
 -- its value, the column keeps its type and its place, and an index or a key
 -- that lists the column follows it. Each step checks the catalog first, so the
 -- file is safe to run twice and safe on a database that never had the old name.
@@ -15,8 +16,8 @@ BEGIN
     IF EXISTS (SELECT 1 FROM information_schema.columns
                WHERE table_schema = 'public' AND table_name = t AND column_name = 'source_conduit_id')
        AND NOT EXISTS (SELECT 1 FROM information_schema.columns
-               WHERE table_schema = 'public' AND table_name = t AND column_name = 'observed_by_id') THEN
-      EXECUTE format('ALTER TABLE public.%I RENAME COLUMN source_conduit_id TO observed_by_id', t);
+               WHERE table_schema = 'public' AND table_name = t AND column_name = 'managed_by_id') THEN
+      EXECUTE format('ALTER TABLE public.%I RENAME COLUMN source_conduit_id TO managed_by_id', t);
     END IF;
   END LOOP;
 END $$;
@@ -30,8 +31,8 @@ BEGIN
     IF EXISTS (SELECT 1 FROM information_schema.columns
                WHERE table_schema = 'public' AND table_name = t AND column_name = 'conduit_id')
        AND NOT EXISTS (SELECT 1 FROM information_schema.columns
-               WHERE table_schema = 'public' AND table_name = t AND column_name = 'observed_by_id') THEN
-      EXECUTE format('ALTER TABLE public.%I RENAME COLUMN conduit_id TO observed_by_id', t);
+               WHERE table_schema = 'public' AND table_name = t AND column_name = 'managed_by_id') THEN
+      EXECUTE format('ALTER TABLE public.%I RENAME COLUMN conduit_id TO managed_by_id', t);
     END IF;
   END LOOP;
 END $$;
@@ -42,10 +43,10 @@ DECLARE
   r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-      ('identity_binding', 'identity_binding_conduit_id_fkey', 'identity_binding_observed_by_id_fkey'),
-      ('identity_binding', 'identity_binding_conduit_id_not_null', 'identity_binding_observed_by_id_not_null'),
-      ('unbound_identity', 'unbound_identity_conduit_id_fkey', 'unbound_identity_observed_by_id_fkey'),
-      ('unbound_identity', 'unbound_identity_conduit_id_not_null', 'unbound_identity_observed_by_id_not_null')
+      ('identity_binding', 'identity_binding_conduit_id_fkey', 'identity_binding_managed_by_id_fkey'),
+      ('identity_binding', 'identity_binding_conduit_id_not_null', 'identity_binding_managed_by_id_not_null'),
+      ('unbound_identity', 'unbound_identity_conduit_id_fkey', 'unbound_identity_managed_by_id_fkey'),
+      ('unbound_identity', 'unbound_identity_conduit_id_not_null', 'unbound_identity_managed_by_id_not_null')
     ) AS v(tbl, old_name, new_name) LOOP
     IF EXISTS (SELECT 1 FROM pg_constraint
                WHERE conrelid = format('public.%I', r.tbl)::regclass AND conname = r.old_name)
@@ -63,10 +64,10 @@ DECLARE
   r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-      ('identity_binding', 'identity_binding_observed_by_id_fkey', 'identity_binding_conduit_id_fkey'),
-      ('identity_binding', 'identity_binding_observed_by_id_not_null', 'identity_binding_conduit_id_not_null'),
-      ('unbound_identity', 'unbound_identity_observed_by_id_fkey', 'unbound_identity_conduit_id_fkey'),
-      ('unbound_identity', 'unbound_identity_observed_by_id_not_null', 'unbound_identity_conduit_id_not_null')
+      ('identity_binding', 'identity_binding_managed_by_id_fkey', 'identity_binding_conduit_id_fkey'),
+      ('identity_binding', 'identity_binding_managed_by_id_not_null', 'identity_binding_conduit_id_not_null'),
+      ('unbound_identity', 'unbound_identity_managed_by_id_fkey', 'unbound_identity_conduit_id_fkey'),
+      ('unbound_identity', 'unbound_identity_managed_by_id_not_null', 'unbound_identity_conduit_id_not_null')
     ) AS v(tbl, old_name, new_name) LOOP
     IF EXISTS (SELECT 1 FROM pg_constraint
                WHERE conrelid = format('public.%I', r.tbl)::regclass AND conname = r.old_name)
@@ -83,10 +84,10 @@ DECLARE
 BEGIN
   FOREACH t IN ARRAY ARRAY['identity_binding', 'unbound_identity'] LOOP
     IF EXISTS (SELECT 1 FROM information_schema.columns
-               WHERE table_schema = 'public' AND table_name = t AND column_name = 'observed_by_id')
+               WHERE table_schema = 'public' AND table_name = t AND column_name = 'managed_by_id')
        AND NOT EXISTS (SELECT 1 FROM information_schema.columns
                WHERE table_schema = 'public' AND table_name = t AND column_name = 'conduit_id') THEN
-      EXECUTE format('ALTER TABLE public.%I RENAME COLUMN observed_by_id TO conduit_id', t);
+      EXECUTE format('ALTER TABLE public.%I RENAME COLUMN managed_by_id TO conduit_id', t);
     END IF;
   END LOOP;
 END $$;
@@ -97,10 +98,10 @@ DECLARE
 BEGIN
   FOREACH t IN ARRAY ARRAY['metric_series', 'property', 'event'] LOOP
     IF EXISTS (SELECT 1 FROM information_schema.columns
-               WHERE table_schema = 'public' AND table_name = t AND column_name = 'observed_by_id')
+               WHERE table_schema = 'public' AND table_name = t AND column_name = 'managed_by_id')
        AND NOT EXISTS (SELECT 1 FROM information_schema.columns
                WHERE table_schema = 'public' AND table_name = t AND column_name = 'source_conduit_id') THEN
-      EXECUTE format('ALTER TABLE public.%I RENAME COLUMN observed_by_id TO source_conduit_id', t);
+      EXECUTE format('ALTER TABLE public.%I RENAME COLUMN managed_by_id TO source_conduit_id', t);
     END IF;
   END LOOP;
 END $$;

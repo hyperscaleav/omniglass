@@ -21,8 +21,9 @@ import (
 // systems it covers (the whole fleet's, #2790). It seeds as that component,
 // one webhook endpoint of the driver its simulator profile names (server
 // hosted, so on no outpost), a signing secret minted for this seed alone, and
-// one observation relationship per system (#3633), on the record the driver's
-// room identity names by the system's name. The simulator learns the observed
+// one relationship per system (#3633), of the type the driver provides on that
+// record (manages unless it says otherwise), on the record the driver's room
+// identity names by the system's name. The simulator learns the managed
 // names and adds each as a room, so its report names every system. The account
 // keeps the rooms its profile ships with too, and those wait in the platform's
 // list of unmatched records (#1756). Everything is read from the profile and the driver spec: nothing
@@ -34,14 +35,15 @@ type senderRow struct {
 	Comp    int
 	Systems []string
 	// Service is a sender that is also a polled service (#2790): the
-	// service's seed observes its records (rooms and devices), so the sender seeds
+	// service's seed relates its records (rooms and devices), so the sender seeds
 	// only its endpoint and signing secret.
 	Service bool
 }
 
 // plannedSender is one sender's seed, decided before any row: the driver of
 // its endpoint, the input that takes the signing secret, the secret's name
-// and type, and the key its record of each system is named on.
+// and type, the key its record of each system is named on, and the
+// relationship type that record is placed by.
 type plannedSender struct {
 	Comp       int    // index into the plan's components
 	Component  string // that component's plan key, the sender's name
@@ -50,6 +52,7 @@ type plannedSender struct {
 	Secret     string
 	SecretType string
 	Key        string
+	RelType    string
 	Systems    []string
 }
 
@@ -88,7 +91,7 @@ func senderPlans(rows planRows, profileFor func(product string) (spec.Definition
 		}
 		out = append(out, plannedSender{
 			Comp: sr.Comp, Component: c.Key, Driver: drv, Input: sp.Session.Credential,
-			Secret: c.Key + "-signing", SecretType: secretType, Key: key, Systems: systems,
+			Secret: c.Key + "-signing", SecretType: secretType, Key: key, RelType: recordTypeOf(sp, key), Systems: systems,
 		})
 	}
 	return out, nil
@@ -136,9 +139,8 @@ func mintSecretValue() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-// seedPlanSenders seeds each planned sender's secret, endpoint and observation
-// relationships,
-// and returns how many it seeded.
+// seedPlanSenders seeds each planned sender's secret, endpoint and the
+// relationships that place its records, and returns how many it seeded.
 func seedPlanSenders(ctx context.Context, gw storage.Gateway, actorID string, senders []plannedSender, compIDs []string, sysIDs map[string]string) (int, error) {
 	all := scope.Set{All: true}
 	sc := storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
@@ -175,8 +177,8 @@ func seedPlanSenders(ctx context.Context, gw storage.Gateway, actorID string, se
 			if !ok {
 				return 0, fmt.Errorf("devseed: sender %s speaks for system %q, which the plan does not seed", s.Component, sys)
 			}
-			if err := seedObservation(ctx, gw, actorID, comp, s.Key, sys, relationship.KindSystem, id, sc); err != nil {
-				return 0, fmt.Errorf("devseed: observe the system of %s %s=%s: %w", s.Component, s.Key, sys, err)
+			if err := seedRecord(ctx, gw, actorID, s.RelType, comp, s.Key, sys, relationship.KindSystem, id, sc); err != nil {
+				return 0, fmt.Errorf("devseed: relate the system of %s %s=%s: %w", s.Component, s.Key, sys, err)
 			}
 		}
 	}
@@ -197,8 +199,10 @@ type serviceRow struct {
 // where the seed is told.
 var componentKeys = map[string]bool{"ucc-device-id": true}
 
-// seedPlanServices makes the observation relationships of each polled service
-// as an installer would, one per record its drivers' polls report (#3633): a
+// seedPlanServices makes the relationships of each polled service as an
+// installer would, one per record its drivers' polls report (#3633), of the
+// type its driver provides on that record (a booking service schedules its
+// rooms; anything else manages what it reports on): a
 // room record (named by the system's name, the id the simulator's world gives
 // the room) to its system, and a device record (named by the world's id for it,
 // scenario.DeviceID) to the component the plan seeded for it, for each system
@@ -239,6 +243,7 @@ func seedPlanServices(ctx context.Context, gw storage.Gateway, actorID string, r
 			return 0, fmt.Errorf("devseed: service %s: driver %s has no poll reading records by an identity", c.Key, drivers[c.Product])
 		}
 		for _, key := range keys {
+			relType := recordTypeOf(sp, key)
 			if componentKeys[key] {
 				for i, row := range rows.Components {
 					// A camera or a microphone is the room's peripheral,
@@ -246,17 +251,8 @@ func seedPlanServices(ctx context.Context, gw storage.Gateway, actorID string, r
 					if !scenario.PlatformManages(row.Platform) || !covers[row.System] {
 						continue
 					}
-					if err := seedObservation(ctx, gw, actorID, compIDs[sr.Comp], key, scenario.DeviceID(row.Name), relationship.KindComponent, compIDs[i], sc); err != nil {
-						return 0, fmt.Errorf("devseed: observe the component of %s %s=%s: %w", c.Key, key, row.Name, err)
-					}
-					// A platform whose driver says it manages the components it lists
-					// manages each codec it lists, by the same id (#3633): it can
-					// reboot one and set its volume when the codec's own polls
-					// cannot.
-					if row.Platform == "codec" && managesKey(sp, key) {
-						if err := seedManagement(ctx, gw, actorID, compIDs[sr.Comp], key, scenario.DeviceID(row.Name), compIDs[i], sc); err != nil {
-							return 0, fmt.Errorf("devseed: %s manages %s=%s: %w", c.Key, key, row.Name, err)
-						}
+					if err := seedRecord(ctx, gw, actorID, relType, compIDs[sr.Comp], key, scenario.DeviceID(row.Name), relationship.KindComponent, compIDs[i], sc); err != nil {
+						return 0, fmt.Errorf("devseed: relate the component of %s %s=%s: %w", c.Key, key, row.Name, err)
 					}
 				}
 				continue
@@ -266,8 +262,8 @@ func seedPlanServices(ctx context.Context, gw storage.Gateway, actorID string, r
 				if !ok {
 					return 0, fmt.Errorf("devseed: service %s covers system %q, which the plan does not seed", c.Key, sys)
 				}
-				if err := seedObservation(ctx, gw, actorID, compIDs[sr.Comp], key, sys, relationship.KindSystem, id, sc); err != nil {
-					return 0, fmt.Errorf("devseed: observe the system of %s %s=%s: %w", c.Key, key, sys, err)
+				if err := seedRecord(ctx, gw, actorID, relType, compIDs[sr.Comp], key, sys, relationship.KindSystem, id, sc); err != nil {
+					return 0, fmt.Errorf("devseed: relate the system of %s %s=%s: %w", c.Key, key, sys, err)
 				}
 			}
 		}
@@ -275,40 +271,26 @@ func seedPlanServices(ctx context.Context, gw storage.Gateway, actorID string, r
 	return len(rows.Services), nil
 }
 
-// managesKey says whether the driver declares a management relationship on
-// records keyed by this key.
-func managesKey(sp *driver.Spec, key string) bool {
+// recordTypeOf is the relationship type a driver provides on records keyed by
+// this key: schedules for a booking service, manages for anything else, and
+// manages when the driver names none.
+func recordTypeOf(sp *driver.Spec, key string) string {
 	for _, p := range sp.Provides {
-		if p.Type == relationship.TypeManagement && p.RecordKey != nil && p.RecordKey.Key == key {
-			return true
+		if p.RecordKey != nil && p.RecordKey.Key == key {
+			return p.Type
 		}
 	}
-	return false
+	return relationship.TypeManages
 }
 
-// seedManagement makes the management relationship by which a platform
-// reboots a component it lists and sets its volume, on the record that names
-// the component (key=value), made by the seed so it writes no audit row. A
-// re-seed finds the record already managed and keeps it.
-func seedManagement(ctx context.Context, gw storage.Gateway, actorID, upstream, key, value, componentID string, sc storage.RelationshipScopes) error {
-	_, err := gw.CreateRelationship(ctx, actorID, storage.RelationshipSpec{
-		Type: relationship.TypeManagement, UpstreamKind: relationship.KindComponent, Upstream: upstream,
-		DownstreamKind: relationship.KindComponent, Downstream: componentID, Key: key, Value: value, By: relationship.BySeed,
-	}, sc)
-	if errors.Is(err, storage.ErrRelationshipManaged) {
-		return nil
-	}
-	return err
-}
-
-// seedObservation makes the observation relationship by which a service's
+// seedRecord makes the relationship of the type given by which a component's
 // record (key=value) lands on the system or component it describes. The
 // downstream is named by its uuid, since a name is unique only within a
 // location. The seed made it (by: seed), so it writes no audit row. A re-seed
-// finds the record already observed and keeps it, whatever it points to now.
-func seedObservation(ctx context.Context, gw storage.Gateway, actorID, upstream, key, value, downstreamKind, downstreamID string, sc storage.RelationshipScopes) error {
+// finds the record already placed and keeps it, whatever it points to now.
+func seedRecord(ctx context.Context, gw storage.Gateway, actorID, relType, upstream, key, value, downstreamKind, downstreamID string, sc storage.RelationshipScopes) error {
 	_, err := gw.CreateRelationship(ctx, actorID, storage.RelationshipSpec{
-		Type: relationship.TypeObservation, UpstreamKind: relationship.KindComponent, Upstream: upstream,
+		Type: relType, UpstreamKind: relationship.KindComponent, Upstream: upstream,
 		DownstreamKind: downstreamKind, Downstream: downstreamID, Key: key, Value: value, By: relationship.BySeed,
 	}, sc)
 	if errors.Is(err, storage.ErrRelationshipRecordTaken) {

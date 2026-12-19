@@ -3,7 +3,7 @@
 -- A command sent through a relationship (#3633, Epic #3624). The row stays on
 -- the component the person asked to command (the downstream), and says which
 -- relationship it went through, what it acts on (its target, the downstream
--- for a management relationship) and which component's outpost sends it.
+-- for a manages relationship) and which component's outpost sends it.
 -- relationship_id has no foreign key: a relationship can be deleted with its
 -- upstream, and its name is then read from relationship_history. The sending
 -- component's delete clears via_component_id and keeps the command.

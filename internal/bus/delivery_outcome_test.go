@@ -115,7 +115,7 @@ func TestFanOutTalliesUnmatchedAndUnidentified(t *testing.T) {
 		}
 	}
 	s := &Server{}
-	bound := ingestBinding{ObservedBy: "observer-1", ObservedByEndpoint: "webhook"}
+	bound := ingestBinding{ManagedBy: "observer-1", ManagedByEndpoint: "webhook"}
 	everyKind := func(t *testing.T, tally delivery.Tally, o delivery.Outcome) {
 		t.Helper()
 		for _, k := range []delivery.Kind{delivery.Metric, delivery.Property, delivery.Event} {
@@ -125,7 +125,7 @@ func TestFanOutTalliesUnmatchedAndUnidentified(t *testing.T) {
 		}
 	}
 
-	t.Run("no observing component", func(t *testing.T) {
+	t.Run("no managing component", func(t *testing.T) {
 		var tally delivery.Tally
 		if rows, unmatched := s.fanOut(fanned(), ingestBinding{}, reg, nil, &tally); rows != nil || unmatched != nil {
 			t.Fatalf("rows %+v, unmatched %+v, want nothing", rows, unmatched)
@@ -149,18 +149,18 @@ func TestFanOutTalliesUnmatchedAndUnidentified(t *testing.T) {
 		for _, e := range bad.Events {
 			e.Identity = &ogv1.Identity{Key: "ucc-room-id", Value: "bad\x00id"}
 		}
-		s.fanOut(bad, bound, reg, &storage.IdentityResolution{ObservedByName: "c"}, &tally)
+		s.fanOut(bad, bound, reg, &storage.IdentityResolution{ManagedByName: "c"}, &tally)
 		everyKind(t, tally, delivery.Unidentified)
 	})
 	t.Run("unmatched", func(t *testing.T) {
 		var tally delivery.Tally
-		s.fanOut(fanned(), bound, reg, &storage.IdentityResolution{ObservedByName: "c"}, &tally)
+		s.fanOut(fanned(), bound, reg, &storage.IdentityResolution{ManagedByName: "c"}, &tally)
 		everyKind(t, tally, delivery.Unmatched)
 	})
 	t.Run("bound, refused by its lane", func(t *testing.T) {
 		var tally delivery.Tally
 		ev := &ogv1.TelemetryBatch{Metrics: []*ogv1.MetricSample{{Name: "no-such-key", Value: 1, Identity: room("zr-a")}}}
-		res := &storage.IdentityResolution{ObservedByName: "c", Owners: map[storage.IdentityKey]storage.IdentityOwner{
+		res := &storage.IdentityResolution{ManagedByName: "c", Owners: map[storage.IdentityKey]storage.IdentityOwner{
 			{Key: "ucc-room-id", Value: "zr-a"}: {Kind: "system", ID: "sys-a"}}}
 		if rows, _ := s.fanOut(ev, bound, reg, res, &tally); rows != nil {
 			t.Fatalf("rows = %+v, want none", rows)

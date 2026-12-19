@@ -811,7 +811,7 @@ type Gateway interface {
 	// relationship names (#1282, #3633), scoped by component read on it.
 	ListUnmatchedRecords(ctx context.Context, serviceRef string, read scope.Set) ([]UnmatchedRecord, error)
 	// ResolveRecordOwners resolves the records one ingest batch names on each
-	// service against that service's live observation relationships, every
+	// service against that service's live manages relationships, every
 	// service in one read (#1282, #1582, #3633), in system mode.
 	ResolveRecordOwners(ctx context.Context, ids map[string][]IdentityKey) (map[string]*IdentityResolution, error)
 	// Relationships (#3632, Epic #3624): the relationship type catalog the

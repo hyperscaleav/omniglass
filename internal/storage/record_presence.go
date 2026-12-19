@@ -82,10 +82,10 @@ func noteRecordsRead(ctx context.Context, tx pgx.Tx, reads []recordRead) error {
 		if values == nil {
 			values = []string{}
 		}
-		if _, err := tx.Exec(ctx, `update observation_relationship_live l
+		if _, err := tx.Exec(ctx, `update manages_relationship_live l
 			set missing_since = case when v.value is null then now() end,
 				last_reported_at = case when v.value is null then l.last_reported_at else now() end
-			from observation_relationship r
+			from manages_relationship r
 			left join (select distinct u.value from unnest($3::text[]) u(value)) v on v.value = r.value
 			where l.relationship_id = r.id and r.upstream_component_id = $1::uuid and r.ended_at is null
 			  and r.key_id = (select t.id from property_type_in_effect() t where t.name = $2)
@@ -105,7 +105,7 @@ func (p *PG) clearRecordsReported(ctx context.Context, ids []string) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	if _, err := p.pool.Exec(ctx, `update observation_relationship_live set missing_since = null
+	if _, err := p.pool.Exec(ctx, `update manages_relationship_live set missing_since = null
 		where relationship_id = any($1::uuid[]) and missing_since is not null`, ids); err != nil {
 		return fmt.Errorf("storage: clear the records reported: %w", err)
 	}
@@ -149,8 +149,8 @@ const presencePairsSQL = `
 			when bool_or(r.ended_at is null) then 'live' else 'ended' end as presence,
 			array_agg(l.relationship_id::text order by l.relationship_id) as rels,
 			array_agg(` + relationshipPresenceSQL + ` order by l.relationship_id) as rel_presences
-		from observation_relationship r
-		join observation_relationship_live l on l.relationship_id = r.id
+		from manages_relationship r
+		join manages_relationship_live l on l.relationship_id = r.id
 		where r.upstream_component_id = c.service
 		  and (r.downstream_component_id = c.owner or r.downstream_system_id = c.owner)
 		having count(*) > 0) d on true
@@ -187,8 +187,8 @@ func (p *PG) syncRecordPresence(ctx context.Context, services, ids []string) err
 				select r.upstream_component_id as service,
 					case when r.downstream_system_id is not null then 'system' else 'component' end as kind,
 					coalesce(r.downstream_component_id, r.downstream_system_id) as owner
-				from observation_relationship_live l
-				join observation_relationship r on r.id = l.relationship_id
+				from manages_relationship_live l
+				join manages_relationship r on r.id = l.relationship_id
 				where ($1::uuid[] is null or r.upstream_component_id = any($1))
 				  and ($2::uuid[] is null or l.relationship_id = any($2))
 				  and l.presence_written is distinct from `+relationshipPresenceSQL+`
@@ -200,8 +200,8 @@ func (p *PG) syncRecordPresence(ctx context.Context, services, ids []string) err
 				select s.service_id, s.owner_kind, s.owner_id
 				from record_presence_state s
 				where $1::uuid[] is null and $2::uuid[] is null and s.presence <> 'ended'
-				  and not exists (select 1 from observation_relationship r
-					join observation_relationship_live l on l.relationship_id = r.id
+				  and not exists (select 1 from manages_relationship r
+					join manages_relationship_live l on l.relationship_id = r.id
 					where r.upstream_component_id = s.service_id
 					  and (r.downstream_component_id = s.owner_id or r.downstream_system_id = s.owner_id))
 			)
@@ -245,8 +245,8 @@ func (p *PG) writeRecordPresence(ctx context.Context, pairService, pairOwner, pa
 		// that waits here reads what the one before it committed. The
 		// subject is one column or the other, read as one value so the
 		// pairs join by hash: an "or" compares every pair with every row.
-		if _, err := tx.Exec(ctx, `select l.relationship_id from observation_relationship_live l
-			join observation_relationship r on r.id = l.relationship_id
+		if _, err := tx.Exec(ctx, `select l.relationship_id from manages_relationship_live l
+			join manages_relationship r on r.id = l.relationship_id
 			join unnest($1::uuid[], $2::uuid[]) c(service, owner)
 				on r.upstream_component_id = c.service and coalesce(r.downstream_component_id, r.downstream_system_id) = c.owner
 			order by l.relationship_id for update of l`, pairService, pairOwner); err != nil {
@@ -321,7 +321,7 @@ func (p *PG) writeRecordPresence(ctx context.Context, pairService, pairOwner, pa
 		// Note each relationship's presence as it was read above, not as it
 		// is now: one that ended or was made since then still differs from
 		// what is noted, so the next pass looks at its pair again.
-		_, err = tx.Exec(ctx, `update observation_relationship_live l set presence_written = x.presence
+		_, err = tx.Exec(ctx, `update manages_relationship_live l set presence_written = x.presence
 			from unnest($1::uuid[], $2::text[]) x(id, presence)
 			where l.relationship_id = x.id and l.presence_written is distinct from x.presence`, rel, relPresence)
 		return err
@@ -345,7 +345,7 @@ func textOf(s *string) string {
 	return *s
 }
 
-// serviceUnheardSQL is whether the service component c (an SQL expression) is
+// serviceUnheardSQL is whether the service c (an SQL expression) is
 // not heard: it has an open outage-level alarm (a pushed service's not-heard,
 // a polled one's reachability) or an endpoint that reads down.
 func serviceUnheardSQL(c string) string {
@@ -426,7 +426,7 @@ func (p *PG) RecordPresencePass(ctx context.Context) (int, error) {
 		if _, err := tx.Exec(ctx, `
 			insert into record_presence_watch as w (component_id, unheard_since, resumed_at)
 			select s.id, case when `+serviceUnheardSQL("s.id")+` then $5::timestamptz end, case when $6 then $5::timestamptz end
-			from (select distinct r.upstream_component_id as id from observation_relationship r
+			from (select distinct r.upstream_component_id as id from manages_relationship r
 				join component svc on svc.id = r.upstream_component_id
 				join product pr on pr.id = svc.product_id
 				join property_type_in_effect() t on t.id = r.key_id
@@ -443,9 +443,9 @@ func (p *PG) RecordPresencePass(ctx context.Context) (int, error) {
 			return 0, fmt.Errorf("storage: note which services with records are heard: %w", err)
 		}
 		tag, err := tx.Exec(ctx, `
-			update observation_relationship_live l
+			update manages_relationship_live l
 			set missing_since = greatest(l.last_reported_at, coalesce(w.resumed_at, l.last_reported_at)) + e.secs * interval '1 second'
-			from observation_relationship r
+			from manages_relationship r
 			join component svc on svc.id = r.upstream_component_id
 			join product pr on pr.id = svc.product_id
 			join property_type_in_effect() t on t.id = r.key_id

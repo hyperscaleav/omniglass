@@ -12,23 +12,23 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
-// The component a value came through is called observed by (ADR-3624, #3633).
+// The component a value came through is called managed by (ADR-3624, #3633).
 // It was called the conduit, and the columns that carried it were
 // source_conduit_id (on metric_series, property and event) and conduit_id (on
 // identity_binding and unbound_identity, which a later migration moves into
-// observation_relationship and unmatched_record). The migration is a rename:
+// manages_relationship and unmatched_record). The migration is a rename:
 // these tests plant rows under the old names, migrate forward, and read the
 // same rows by the new names.
 
-const observedByRenameVersion = "20261217140001"
+const managedByRenameVersion = "20261217140001"
 
-const observedByRenameFile = "migrations/20261217140001_observed_by_rename.sql"
+const managedByRenameFile = "migrations/20261217140001_managed_by_rename.sql"
 
 // oldNameAt is a database one step below the rename, holding a row under each
 // old column name, and the ids those rows name.
 type oldNameAt struct {
 	conn       *pgx.Conn
-	observer   string
+	manager    string
 	system     string
 	bindingID  string
 	seriesID   int64
@@ -38,13 +38,13 @@ type oldNameAt struct {
 
 func plantRowsUnderTheOldNames(t *testing.T, dsn string) oldNameAt {
 	t.Helper()
-	if err := migrate.RollbackBelow(dsn, observedByRenameVersion); err != nil {
+	if err := migrate.RollbackBelow(dsn, managedByRenameVersion); err != nil {
 		t.Fatalf("roll back below the rename: %v", err)
 	}
 	ctx := context.Background()
 	conn := connectDSN(t, dsn)
 	f := newCommandFixture(t, conn)
-	o := oldNameAt{conn: conn, observer: f.compID}
+	o := oldNameAt{conn: conn, manager: f.compID}
 	if err := conn.QueryRow(ctx, `insert into system (name) values ('sys1') returning id`).Scan(&o.system); err != nil {
 		t.Fatalf("system: %v", err)
 	}
@@ -87,10 +87,10 @@ func columnsNamed(t *testing.T, conn *pgx.Conn, name string) []string {
 	return out
 }
 
-// TestObservedByRenameKeepsEveryRow: a row written under the old column name
+// TestManagedByRenameKeepsEveryRow: a row written under the old column name
 // is read by the new one after the migration, with its value untouched, and
 // no table is left carrying either old name. Rolled back, the old names return.
-func TestObservedByRenameKeepsEveryRow(t *testing.T) {
+func TestManagedByRenameKeepsEveryRow(t *testing.T) {
 	t.Parallel()
 	dsn := storagetest.NewDSN(t)
 	o := plantRowsUnderTheOldNames(t, dsn)
@@ -100,9 +100,9 @@ func TestObservedByRenameKeepsEveryRow(t *testing.T) {
 		t.Fatalf("migrate forward: %v", err)
 	}
 	for _, q := range []struct{ what, sql string }{
-		{"series", `select observed_by_id::text from metric_series where id = $1`},
-		{"property", `select observed_by_id::text from property where id = $1`},
-		{"event", `select observed_by_id::text from event where id = $1`},
+		{"series", `select managed_by_id::text from metric_series where id = $1`},
+		{"property", `select managed_by_id::text from property where id = $1`},
+		{"event", `select managed_by_id::text from event where id = $1`},
 	} {
 		var id int64
 		switch q.what {
@@ -117,28 +117,28 @@ func TestObservedByRenameKeepsEveryRow(t *testing.T) {
 		if err := o.conn.QueryRow(ctx, q.sql, id).Scan(&got); err != nil {
 			t.Fatalf("read the %s row by the new name: %v", q.what, err)
 		}
-		if got != o.observer {
-			t.Errorf("%s observed_by_id = %q, want the component %q it carried before", q.what, got, o.observer)
+		if got != o.manager {
+			t.Errorf("%s managed_by_id = %q, want the component %q it carried before", q.what, got, o.manager)
 		}
 	}
 	var binding, unmatched string
-	if err := o.conn.QueryRow(ctx, `select upstream_component_id::text from observation_relationship where id = $1`, o.bindingID).Scan(&binding); err != nil {
+	if err := o.conn.QueryRow(ctx, `select upstream_component_id::text from manages_relationship where id = $1`, o.bindingID).Scan(&binding); err != nil {
 		t.Fatalf("read the relationship the binding became: %v", err)
 	}
-	if err := o.conn.QueryRow(ctx, `select observed_by_id::text from unmatched_record where value = 'R-999'`).Scan(&unmatched); err != nil {
+	if err := o.conn.QueryRow(ctx, `select managed_by_id::text from unmatched_record where value = 'R-999'`).Scan(&unmatched); err != nil {
 		t.Fatalf("read the unmatched record the unbound identity became: %v", err)
 	}
-	if binding != o.observer || unmatched != o.observer {
-		t.Errorf("relationship %q and unmatched record %q, want both the component %q", binding, unmatched, o.observer)
+	if binding != o.manager || unmatched != o.manager {
+		t.Errorf("relationship %q and unmatched record %q, want both the component %q", binding, unmatched, o.manager)
 	}
-	// A second series with the same key and another observer still gets its own
+	// A second series with the same key and another managing component still gets its own
 	// row: the unique series key kept the column, under its new name.
-	if _, err := o.conn.Exec(ctx, `insert into metric_series (metric_type_id, owner_kind, system_id, provenance, source, observed_by_id)
+	if _, err := o.conn.Exec(ctx, `insert into metric_series (metric_type_id, owner_kind, system_id, provenance, source, managed_by_id)
 		select metric_type_id, owner_kind, system_id, provenance, source, null from metric_series where id = $1`, o.seriesID); err != nil {
-		t.Errorf("a series key with no observed-by beside the one that has it: %v", err)
+		t.Errorf("a series key with no managed-by beside the one that has it: %v", err)
 	}
-	if _, err := o.conn.Exec(ctx, `insert into metric_series (metric_type_id, owner_kind, system_id, provenance, source, observed_by_id)
-		select metric_type_id, owner_kind, system_id, provenance, source, observed_by_id from metric_series where id = $1`, o.seriesID); err == nil {
+	if _, err := o.conn.Exec(ctx, `insert into metric_series (metric_type_id, owner_kind, system_id, provenance, source, managed_by_id)
+		select metric_type_id, owner_kind, system_id, provenance, source, managed_by_id from metric_series where id = $1`, o.seriesID); err == nil {
 		t.Errorf("the same series key twice was accepted, want the unique series key to still hold")
 	}
 	for _, old := range []string{"source_conduit_id", "conduit_id"} {
@@ -146,9 +146,9 @@ func TestObservedByRenameKeepsEveryRow(t *testing.T) {
 			t.Errorf("columns still named %s: %v", old, got)
 		}
 	}
-	want := []string{"event.observed_by_id", "metric_series.observed_by_id", "property.observed_by_id", "unmatched_record.observed_by_id"}
-	if got := columnsNamed(t, o.conn, "observed_by_id"); strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Errorf("columns named observed_by_id = %v, want %v", got, want)
+	want := []string{"event.managed_by_id", "metric_series.managed_by_id", "property.managed_by_id", "unmatched_record.managed_by_id"}
+	if got := columnsNamed(t, o.conn, "managed_by_id"); strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("columns named managed_by_id = %v, want %v", got, want)
 	}
 	var left []string
 	rows, err := o.conn.Query(ctx, `select conname from pg_constraint where conname ilike '%conduit%'`)
@@ -159,28 +159,28 @@ func TestObservedByRenameKeepsEveryRow(t *testing.T) {
 		t.Errorf("constraints still named for the conduit: %v (err %v)", left, err)
 	}
 
-	if err := migrate.RollbackBelow(dsn, observedByRenameVersion); err != nil {
+	if err := migrate.RollbackBelow(dsn, managedByRenameVersion); err != nil {
 		t.Fatalf("roll back: %v", err)
 	}
-	if got := columnsNamed(t, o.conn, "observed_by_id"); len(got) != 0 {
-		t.Errorf("after the rollback columns still named observed_by_id: %v", got)
+	if got := columnsNamed(t, o.conn, "managed_by_id"); len(got) != 0 {
+		t.Errorf("after the rollback columns still named managed_by_id: %v", got)
 	}
 	if got := columnsNamed(t, o.conn, "source_conduit_id"); len(got) != 3 {
 		t.Errorf("after the rollback source_conduit_id is on %v, want three tables", got)
 	}
 }
 
-// TestObservedByRenameRunsTwice: the file run again over a database it has
+// TestManagedByRenameRunsTwice: the file run again over a database it has
 // migrated changes nothing and does not fail, and run over one that never had
 // the old names (a fresh install ran the old files then this one, so both
 // hold) is the same case. The database is held at the schema the rename left,
 // before the two identity tables it names are gone.
-func TestObservedByRenameRunsTwice(t *testing.T) {
+func TestManagedByRenameRunsTwice(t *testing.T) {
 	t.Parallel()
 	dsn := storagetest.NewDSN(t)
 	o := plantRowsUnderTheOldNames(t, dsn)
 	ctx := context.Background()
-	raw, err := db.FS.ReadFile(observedByRenameFile)
+	raw, err := db.FS.ReadFile(managedByRenameFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +198,7 @@ func TestObservedByRenameRunsTwice(t *testing.T) {
 		}
 	}
 	var n int
-	if err := o.conn.QueryRow(ctx, `select count(*) from metric_series where observed_by_id = $1::uuid`, o.observer).Scan(&n); err != nil || n != 1 {
+	if err := o.conn.QueryRow(ctx, `select count(*) from metric_series where managed_by_id = $1::uuid`, o.manager).Scan(&n); err != nil || n != 1 {
 		t.Errorf("after running twice %d series rows carry the component (err %v), want 1", n, err)
 	}
 }

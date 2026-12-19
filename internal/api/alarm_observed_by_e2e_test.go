@@ -9,11 +9,11 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// An alarm names the services that observed the values holding its rule's
+// An alarm names the services the values came through holding its rule's
 // firing, by name and id, over the list and the get (#3633). A reader who may
 // not read a service sees its name and not its id (ADR-3633). An id whose
 // component is gone is left out and breaks no read.
-func TestAnAlarmNamesItsObservingServicesWithinScopeOverHTTP(t *testing.T) {
+func TestAnAlarmNamesItsManagingServicesWithinScopeOverHTTP(t *testing.T) {
 	t.Parallel()
 	f := newDependencyE2E(t)
 	readsPanel := userWithGrants(t, f.ctx, f.dsn, "codec-panel-viewer", []grant{
@@ -32,29 +32,29 @@ func TestAnAlarmNamesItsObservingServicesWithinScopeOverHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close(f.ctx)
-	if _, err := conn.Exec(f.ctx, `update alarm set observed_by = array[$1::uuid, $2::uuid, gen_random_uuid()] where id = $3`,
+	if _, err := conn.Exec(f.ctx, `update alarm set managed_by = array[$1::uuid, $2::uuid, gen_random_uuid()] where id = $3`,
 		f.ids["pdu-1"], f.ids["panel-1"], raised.ID); err != nil {
 		t.Fatal(err)
 	}
 
 	type wire struct {
-		ObservedBy []struct {
+		ManagedBy []struct {
 			Name string `json:"name"`
 			ID   string `json:"id"`
-		} `json:"observed_by"`
+		} `json:"managed_by"`
 	}
 	type listWire struct {
 		Alarms []wire `json:"alarms"`
 	}
 	names := func(w wire) []string {
 		var out []string
-		for _, o := range w.ObservedBy {
+		for _, o := range w.ManagedBy {
 			out = append(out, o.Name)
 		}
 		return out
 	}
 	idOf := func(w wire, name string) string {
-		for _, o := range w.ObservedBy {
+		for _, o := range w.ManagedBy {
 			if o.Name == name {
 				return o.ID
 			}
@@ -73,7 +73,7 @@ func TestAnAlarmNamesItsObservingServicesWithinScopeOverHTTP(t *testing.T) {
 		}
 		for where, w := range map[string]wire{"list": l.Alarms[0], "fleet": fleet.Alarms[0]} {
 			if got := names(w); !slices.Equal(got, []string{"panel-1", "pdu-1"}) {
-				t.Errorf("%s %s: observed_by names %v, want panel-1 and pdu-1 (the deleted service drops out)", who, where, got)
+				t.Errorf("%s %s: managed_by names %v, want panel-1 and pdu-1 (the deleted service drops out)", who, where, got)
 			}
 			for _, name := range []string{"panel-1", "pdu-1"} {
 				want := f.ids[name]

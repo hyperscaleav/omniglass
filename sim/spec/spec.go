@@ -288,7 +288,7 @@ type SurfaceFunc func(d Component) Surface
 // #3633): it holds a bearer token for a user who may push as its component and
 // nothing else, and pushes what it knows as records, one per system it speaks
 // for. Which system a record lands on is Omniglass's to say, by the service's
-// observation relationships; the record only names itself, by its key.
+// manages relationships; the record only names itself, by its key.
 type PushFace struct {
 	// Every is the time between pushes, or, OnChange, between looks for a
 	// changed record.

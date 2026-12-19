@@ -106,7 +106,7 @@ func recordSystemChanges(ctx context.Context, tx pgx.Tx, changes map[string]time
 }
 
 // noteSystemSampledDue marks due the systems that just took a sample of
-// their own (pushed, or fanned from an observing component) of a key a system rule reads
+// their own (pushed, or fanned from a managing component) of a key a system rule reads
 // on its system, as system["<key>"] (#3655 review). A batch with no key any
 // system rule reads costs no statement; one with such a key writes durable
 // marks (markSystemValueReaders), since the skip's fingerprint holds no
@@ -955,7 +955,7 @@ type heldFill struct {
 	// "slot/component" sorted, so a fill whose failing set moved while it
 	// stays fired names its members again (#3656).
 	slots []string
-	// observers are the observing components the firing names (#3633).
+	// observers are the managing components the firing names (#3633).
 	observers []string
 }
 
@@ -968,7 +968,7 @@ const heldSlotsSQL = `coalesce((select array_agg(x.slot_name || '/' || coalesce(
 // holds alone).
 func heldOn(ctx context.Context, tx pgx.Tx, systemID string) (map[string]heldFill, error) {
 	rows, err := tx.Query(ctx, `
-		select f.rule_id::text, f.identity, coalesce(a.id::text, ''), true, `+heldSlotsSQL+`, f.observed_by::text[]
+		select f.rule_id::text, f.identity, coalesce(a.id::text, ''), true, `+heldSlotsSQL+`, f.managed_by::text[]
 		from system_event_rule_firing f
 		left join alarm a on a.system_id = f.system_id and a.cleared_at is null
 			and a.dedup_key = 'standard-rule:' || f.rule_id::text || ':' || f.identity
@@ -1219,7 +1219,7 @@ func (p *PG) fireSystemRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r *Sys
 		tb.sys = append(tb.sys, sysTransition{fire: true, r: r, sys: sys.ID, identity: identity, slots: slots, members: memberNames(&b), at: at, observers: b.observers})
 		return nil
 	}
-	tag, err := tx.Exec(ctx, `insert into system_event_rule_firing (rule_id, system_id, identity, observed_by) values ($1::uuid, $2::uuid, $3, $4::uuid[])
+	tag, err := tx.Exec(ctx, `insert into system_event_rule_firing (rule_id, system_id, identity, managed_by) values ($1::uuid, $2::uuid, $3, $4::uuid[])
 		on conflict do nothing`, r.ID, sys.ID, identity, observerArray(b.observers))
 	if err != nil {
 		return fmt.Errorf("storage: record rule %s firing on %s: %w", r.Name, sys.ID, err)
@@ -1238,7 +1238,7 @@ func (p *PG) fireSystemRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r *Sys
 			return err
 		}
 		a, _, err := p.raiseSystemAlarmTx(ctx, tx, "", sys, SystemAlarmSpec{Severity: r.Severity, Message: standardRuleMessage(*r),
-			DedupKey: standardRuleDedup(r.ID, identity), Slots: slots, StandardRuleID: &id, RootAlarmID: root, OpensAt: inputTime(at), ObservedBy: b.observers})
+			DedupKey: standardRuleDedup(r.ID, identity), Slots: slots, StandardRuleID: &id, RootAlarmID: root, OpensAt: inputTime(at), ManagedBy: b.observers})
 		if err != nil {
 			return err
 		}

@@ -940,7 +940,7 @@ func TestADR3624ConduitFires(t *testing.T) {
 		}
 	}
 	// Words that only look alike stay clear.
-	for _, line := range []string{"the observed_by_id column", "an observer reports the room"} {
+	for _, line := range []string{"the managed_by_id column", "an observer reports the room"} {
 		for _, b := range Banned {
 			if b.Origin == "ADR-3624" && b.Pattern.MatchString(line) && strings.Contains(b.Replacement, "observed by") {
 				t.Errorf("the conduit entry matched %q", line)

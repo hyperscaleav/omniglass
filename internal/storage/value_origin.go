@@ -14,7 +14,7 @@ import (
 // property's current sample, an instance, an event) says where it came from,
 // worked out here from the sample's source and the catalog, never re-derived by
 // a client. The pure answer is internal/valueorigin; this file loads what it
-// reads: the owner's own endpoints and the observing components its values name, each with
+// reads: the owner's own endpoints and the managing components its values name, each with
 // the driver spec that says which poll or listener emits a key.
 
 // keyClassOf is a key's writer class as the origin reads it: a reserved key's
@@ -27,7 +27,7 @@ func keyClassOf(key string) writerclass.Class {
 	return writerclass.Collected
 }
 
-// observerSources is the observing component names the rendered sources of a read name
+// observerSources is the managing component names the rendered sources of a read name
 // ("<component>/<endpoint>"), each once.
 func observerSources(sources []string) []string {
 	seen := map[string]bool{}
@@ -56,14 +56,14 @@ func parseEndpointSpec(raw []byte) *driver.Spec {
 }
 
 // originLookup loads what an owner's values can name: its own endpoints
-// (a component's) and the observing components among sources, with theirs. A metrics,
+// (a component's) and the managing components among sources, with theirs. A metrics,
 // properties or instances owner is a resolved, scope-checked arc; a system's
 // events list also loads its members', whose driver and function names then
 // ride beside the source and message the route already shows (system:read);
-// an observing component is named whatever its scope, and the API withholds its detail
+// a managing component is named whatever its scope, and the API withholds its detail
 // from a caller who cannot read it (valueorigin.Origin.Restrict).
 func (p *PG) originLookup(ctx context.Context, q querier, ownerKind, arc string, sources []string) (valueorigin.Lookup, error) {
-	lk := valueorigin.Lookup{Endpoints: map[string]valueorigin.Endpoint{}, Observers: map[string]valueorigin.Observer{}, Transports: transportNames()}
+	lk := valueorigin.Lookup{Endpoints: map[string]valueorigin.Endpoint{}, Managers: map[string]valueorigin.Manager{}, Transports: transportNames()}
 	if ownerKind == "component" {
 		rows, err := q.Query(ctx, `select e.name, e.transport, coalesce(d.name, ''), d.spec
 			from endpoint e left join driver d on d.id = e.driver_id where e.component = $1::uuid`, arc)
@@ -88,39 +88,39 @@ func (p *PG) originLookup(ctx context.Context, q querier, ownerKind, arc string,
 	if len(names) == 0 {
 		return lk, nil
 	}
-	// Of two components that share a name, the one that observes this owner
+	// Of two components that share a name, the one that manages this owner
 	// wins, then one that did before: a past value keeps naming it after the
 	// relationship ends.
 	rows, err := q.Query(ctx, `select c.id::text, c.name, coalesce(e.name, ''), coalesce(e.transport, ''), coalesce(d.name, ''), d.spec,
-			coalesce((select max(case when r.ended_at is null then 2 else 1 end) from observation_relationship r
-				where r.upstream_component_id = c.id and (r.downstream_component_id = $2::uuid or r.downstream_system_id = $2::uuid)), 0) as observes
+			coalesce((select max(case when r.ended_at is null then 2 else 1 end) from `+recordRows+` r
+				where r.upstream_component_id = c.id and (r.downstream_component_id = $2::uuid or r.downstream_system_id = $2::uuid)), 0) as manages
 		from component c
 		left join endpoint e on e.component = c.id
 		left join driver d on d.id = e.driver_id
 		where c.name = any($1::text[])
-		order by observes desc, c.id`, names, arc)
+		order by manages desc, c.id`, names, arc)
 	if err != nil {
-		return lk, fmt.Errorf("storage: origin observing components of %s: %w", arc, err)
+		return lk, fmt.Errorf("storage: origin managing components of %s: %w", arc, err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var id, name, epName, transport, drv string
 		var spec []byte
-		var observes int
-		if err := rows.Scan(&id, &name, &epName, &transport, &drv, &spec, &observes); err != nil {
-			return lk, fmt.Errorf("storage: scan origin observing component: %w", err)
+		var manages int
+		if err := rows.Scan(&id, &name, &epName, &transport, &drv, &spec, &manages); err != nil {
+			return lk, fmt.Errorf("storage: scan origin managing component: %w", err)
 		}
-		c, ok := lk.Observers[name]
+		c, ok := lk.Managers[name]
 		if !ok {
-			c = valueorigin.Observer{ID: id, Name: name, Endpoints: map[string]valueorigin.Endpoint{}}
+			c = valueorigin.Manager{ID: id, Name: name, Endpoints: map[string]valueorigin.Endpoint{}}
 		}
 		if c.ID != id {
-			continue // the one that observes this owner came first
+			continue // the one that manages this owner came first
 		}
 		if epName != "" {
 			c.Endpoints[epName] = valueorigin.Endpoint{Name: epName, Transport: transport, Driver: drv, Spec: parseEndpointSpec(spec)}
 		}
-		lk.Observers[name] = c
+		lk.Managers[name] = c
 	}
 	return lk, rows.Err()
 }
@@ -157,7 +157,7 @@ func eventOrigin(lk valueorigin.Lookup, e Event) valueorigin.Origin {
 // and observers, with where its sample came from. A calculated sample names
 // its rule and so does every instance of that key (a calc rule is its key's
 // only writer); an observed one is read against the owner's endpoints and
-// observing components; a contract default standing in says so; a metric with no value
+// managing components; a contract default standing in says so; a metric with no value
 // says nothing.
 func (p *PG) fillMetricOrigins(ctx context.Context, ownerKind, arc string, ms []EffectiveMetric) error {
 	var sources []string

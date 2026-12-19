@@ -12,14 +12,14 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// A firing records the services whose values hold it (#3633): the observing
+// A firing records the services whose values hold it (#3633): the managing
 // components that reported a value that fires the rule. A value a component
-// reported itself has no observer and adds nothing.
+// reported itself has no managing service and adds nothing.
 
 // eachPath runs a test on both evaluation paths: the production evaluator,
 // which evaluates a batch of marks set-based on its tick, and the per-mark
 // reference, which evaluates each sample in the landing's own transaction. Both
-// must name the same observers.
+// must name the same managing services.
 func eachPath(t *testing.T, run func(t *testing.T, r *obsRig)) {
 	t.Helper()
 	for _, name := range []string{"production", "per-mark-serial"} {
@@ -30,7 +30,7 @@ func eachPath(t *testing.T, run func(t *testing.T, r *obsRig)) {
 	}
 }
 
-// obsRig is one component (codec-1) that two services (ucc-a, ucc-b) observe,
+// obsRig is one component (codec-1) that two services (ucc-a, ucc-b) manage,
 // and a rule that fires when a value goes over 30. Values are sent through the
 // production evaluator, as a landing does, and evaluated on its tick.
 type obsRig struct {
@@ -73,13 +73,13 @@ func newObsRig(t *testing.T, evaluator string) *obsRig {
 	return r
 }
 
-// observe makes service observe codec-1 on a record of its own.
-func (r *obsRig) observe(t *testing.T, service, record string) string {
+// manage makes service manage codec-1 on a record of its own.
+func (r *obsRig) manage(t *testing.T, service, record string) string {
 	t.Helper()
-	rel, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "observation", UpstreamKind: "component", Upstream: service,
+	rel, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", UpstreamKind: "component", Upstream: service,
 		DownstreamKind: "component", Downstream: "codec-1", Key: "ucc-room-id", Value: record}, allRelScopes())
 	if err != nil {
-		t.Fatalf("%s observes codec-1: %v", service, err)
+		t.Fatalf("%s manages codec-1: %v", service, err)
 	}
 	r.rels[service] = rel.ID
 	return rel.ID
@@ -113,7 +113,7 @@ func (r *obsRig) tick(t *testing.T) {
 	}
 }
 
-// firingSet is the firing's observed_by as service names, sorted; nil when
+// firingSet is the firing's managed_by as service names, sorted; nil when
 // there is no firing, so a test tells "no firing" from "an empty set".
 func (r *obsRig) firingSet(t *testing.T) (set []string, firing bool) {
 	t.Helper()
@@ -123,7 +123,7 @@ func (r *obsRig) firingSet(t *testing.T) (set []string, firing bool) {
 func (r *obsRig) firingSetOf(t *testing.T, rule string) (set []string, firing bool) {
 	t.Helper()
 	var ids []string
-	err := r.conn.QueryRow(r.ctx, `select observed_by::text[] from component_event_rule_firing where component_id = $1 and rule_id = $2`, r.ids["codec-1"], rule).Scan(&ids)
+	err := r.conn.QueryRow(r.ctx, `select managed_by::text[] from component_event_rule_firing where component_id = $1 and rule_id = $2`, r.ids["codec-1"], rule).Scan(&ids)
 	if err == pgx.ErrNoRows {
 		return nil, false
 	}
@@ -133,11 +133,11 @@ func (r *obsRig) firingSetOf(t *testing.T, rule string) (set []string, firing bo
 	return r.names(ids), true
 }
 
-// alarmSet is the observed_by of codec-1's newest alarm, open or not.
+// alarmSet is the managed_by of codec-1's newest alarm, open or not.
 func (r *obsRig) alarmSet(t *testing.T) []string {
 	t.Helper()
 	var ids []string
-	if err := r.conn.QueryRow(r.ctx, `select observed_by::text[] from alarm where component_id = $1 order by raised_at desc, id desc limit 1`, r.ids["codec-1"]).Scan(&ids); err != nil {
+	if err := r.conn.QueryRow(r.ctx, `select managed_by::text[] from alarm where component_id = $1 order by raised_at desc, id desc limit 1`, r.ids["codec-1"]).Scan(&ids); err != nil {
 		t.Fatal(err)
 	}
 	return r.names(ids)
@@ -164,14 +164,14 @@ func want(t *testing.T, what string, got []string, firing bool, w ...string) {
 		t.Fatalf("%s: no firing", what)
 	}
 	if !slices.Equal(got, w) {
-		t.Fatalf("%s: observed_by = %v, want %v", what, got, w)
+		t.Fatalf("%s: managed_by = %v, want %v", what, got, w)
 	}
 }
 
 func TestAFiringNamesTheServiceThatReportedTheValue(t *testing.T) {
 	t.Parallel()
 	eachPath(t, func(t *testing.T, r *obsRig) {
-		r.observe(t, "ucc-a", "rec-a")
+		r.manage(t, "ucc-a", "rec-a")
 		r.send(t, "ucc-a", 35)
 		set, ok := r.firingSet(t)
 		want(t, "one service fires", set, ok, "ucc-a")
@@ -181,7 +181,7 @@ func TestAFiringNamesTheServiceThatReportedTheValue(t *testing.T) {
 	})
 }
 
-func TestAFiringOnTheComponentsOwnValueHasNoObserver(t *testing.T) {
+func TestAFiringOnTheComponentsOwnValueHasNoManagingService(t *testing.T) {
 	t.Parallel()
 	eachPath(t, func(t *testing.T, r *obsRig) {
 		r.send(t, "", 35)
@@ -193,8 +193,8 @@ func TestAFiringOnTheComponentsOwnValueHasNoObserver(t *testing.T) {
 func TestASecondServiceJoinsAndLeavesAsItsValueChanges(t *testing.T) {
 	t.Parallel()
 	eachPath(t, func(t *testing.T, r *obsRig) {
-		r.observe(t, "ucc-a", "rec-a")
-		r.observe(t, "ucc-b", "rec-b")
+		r.manage(t, "ucc-a", "rec-a")
+		r.manage(t, "ucc-b", "rec-b")
 		r.send(t, "ucc-a", 35)
 		set, ok := r.firingSet(t)
 		want(t, "a fires", set, ok, "ucc-a")
@@ -225,7 +225,7 @@ func TestASecondServiceJoinsAndLeavesAsItsValueChanges(t *testing.T) {
 func TestAnOwnValueAndAServiceShareOneFiring(t *testing.T) {
 	t.Parallel()
 	eachPath(t, func(t *testing.T, r *obsRig) {
-		r.observe(t, "ucc-a", "rec-a")
+		r.manage(t, "ucc-a", "rec-a")
 		r.send(t, "", 35)
 		set, ok := r.firingSet(t)
 		want(t, "own fires", set, ok)
@@ -238,8 +238,8 @@ func TestAnOwnValueAndAServiceShareOneFiring(t *testing.T) {
 func TestAServiceLeavesWhenItsRelationshipEnds(t *testing.T) {
 	t.Parallel()
 	eachPath(t, func(t *testing.T, r *obsRig) {
-		r.observe(t, "ucc-a", "rec-a")
-		r.observe(t, "ucc-b", "rec-b")
+		r.manage(t, "ucc-a", "rec-a")
+		r.manage(t, "ucc-b", "rec-b")
 		r.send(t, "ucc-a", 35)
 		r.send(t, "ucc-b", 40)
 		if err := r.gw.EndRelationship(r.ctx, "", r.rels["ucc-a"], allRelScopes()); err != nil {
@@ -263,8 +263,8 @@ func TestAServiceLeavesWhenItsRelationshipEnds(t *testing.T) {
 func TestADeletedServiceLeavesNoDanglingId(t *testing.T) {
 	t.Parallel()
 	eachPath(t, func(t *testing.T, r *obsRig) {
-		r.observe(t, "ucc-a", "rec-a")
-		r.observe(t, "ucc-b", "rec-b")
+		r.manage(t, "ucc-a", "rec-a")
+		r.manage(t, "ucc-b", "rec-b")
 		r.send(t, "ucc-a", 35)
 		r.send(t, "ucc-b", 40)
 		if _, err := r.conn.Exec(r.ctx, `delete from component where name = 'ucc-a'`); err != nil {
@@ -277,7 +277,7 @@ func TestADeletedServiceLeavesNoDanglingId(t *testing.T) {
 		want(t, "a deleted", set, ok, "ucc-b")
 		alarms, err := r.gw.ListAlarms(r.ctx, "codec-1", storage.AlarmFilter{})
 		if err != nil || len(alarms) != 1 {
-			t.Fatalf("read the alarm after its observer was deleted: %v, %v", alarms, err)
+			t.Fatalf("read the alarm after its managing service was deleted: %v, %v", alarms, err)
 		}
 	})
 }
@@ -287,7 +287,7 @@ func TestADeletedServiceLeavesNoDanglingId(t *testing.T) {
 func TestASetThatDoesNotChangeWritesNothing(t *testing.T) {
 	t.Parallel()
 	eachPath(t, func(t *testing.T, r *obsRig) {
-		r.observe(t, "ucc-a", "rec-a")
+		r.manage(t, "ucc-a", "rec-a")
 		r.send(t, "ucc-a", 35)
 		tr := &sqlTracer{}
 		gw, err := storage.NewPG(r.ctx, r.dsn, storage.WithQueryTracer(tr))
@@ -321,13 +321,13 @@ func TestASetThatDoesNotChangeWritesNothing(t *testing.T) {
 }
 
 // A rule made while two services already report values over its line opens its
-// firing from every observer's newest value, not from one sample: the prime
+// firing from every service's newest value, not from one sample: the prime
 // reads them all.
 func TestARuleMadeOverTwoFiringValuesNamesBothServices(t *testing.T) {
 	t.Parallel()
 	eachPath(t, func(t *testing.T, r *obsRig) {
-		r.observe(t, "ucc-a", "rec-a")
-		r.observe(t, "ucc-b", "rec-b")
+		r.manage(t, "ucc-a", "rec-a")
+		r.manage(t, "ucc-b", "rec-b")
 		r.send(t, "ucc-a", 50)
 		r.send(t, "ucc-b", 60)
 		late, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "obs-late",

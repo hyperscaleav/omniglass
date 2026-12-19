@@ -231,11 +231,11 @@ func (p *PG) addMetricMemberValues(ctx context.Context, q txQuerier, out map[str
 		return err
 	}
 	rows, err := q.Query(ctx, `
-		select distinct on (s.owner_id, t.name, s.instance) s.owner_id::text, t.name, s.instance, n.value::text, n.ts, coalesce(s.observed_by_id::text, '')
+		select distinct on (s.owner_id, t.name, s.instance) s.owner_id::text, t.name, s.instance, n.value::text, n.ts, coalesce(s.managed_by_id::text, '')
 		from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
 		cross join lateral (`+metricNewestSQL("s.id", days)+`) n
 		where s.owner_kind = 'component' and s.owner_id = any($1::uuid[]) and t.name = any($2::text[])
-		  and `+liveInstanceSQL("s.instance", "s.source", "s.observed_by_id", "'component'", "s.owner_id", "$3::text[]", "t.name", "$4::text[]")+`
+		  and `+liveInstanceSQL("s.instance", "s.source", "s.managed_by_id", "'component'", "s.owner_id", "$3::text[]", "t.name", "$4::text[]")+`
 		order by s.owner_id, t.name, s.instance, n.ts desc`, componentIDs, metrics, transportNames(), nativeKeys())
 	if err != nil {
 		return fmt.Errorf("storage: member metric values: %w", err)
@@ -267,12 +267,12 @@ func propertyMemberValues(ctx context.Context, q txQuerier, componentIDs, keys [
 		return out, nil
 	}
 	rows, err := q.Query(ctx, `
-		select distinct on (p.component_id, t.name, p.instance) p.component_id::text, t.name, p.instance, p.value #>> '{}', p.ts, coalesce(p.observed_by_id::text, '')
+		select distinct on (p.component_id, t.name, p.instance) p.component_id::text, t.name, p.instance, p.value #>> '{}', p.ts, coalesce(p.managed_by_id::text, '')
 		from property p join property_type_in_effect() t on t.id = p.property_type_id
 		where p.component_id = any($1::uuid[]) and t.name = any($2::text[]) and p.provenance in ('observed', 'calculated')
 		  -- a live observer and instance only (ADR-2877): a retired endpoint's
 		  -- last reading is no current value
-		  and (p.provenance <> 'observed' or `+liveInstanceSQL("p.instance", "p.source", "p.observed_by_id", "'component'", "p.component_id", "$3::text[]", "t.name", "$4::text[]")+`)
+		  and (p.provenance <> 'observed' or `+liveInstanceSQL("p.instance", "p.source", "p.managed_by_id", "'component'", "p.component_id", "$3::text[]", "t.name", "$4::text[]")+`)
 		order by p.component_id, t.name, p.instance, p.ts desc, p.id desc`, componentIDs, keys, transportNames(), nativeKeys())
 	if err != nil {
 		return nil, fmt.Errorf("storage: member values: %w", err)
@@ -371,13 +371,13 @@ func readsAlarms(rs []evaluatedRule) bool {
 	return false
 }
 
-// stillObservesSQL is the observing service (an SQL expression, null for
+// stillObservesSQL is the managing service (an SQL expression, null for
 // none) while it has a live relationship to the system, else an empty string.
 // A system keeps the last value a service gave it after their relationship
 // ends, and a rule still reads it, but the service is no longer named. $3 is
 // whether the caller names observers at all: one that does not skips the look.
 func stillObservesSQL(by, system string) string {
-	return `case when $3 and exists (select 1 from observation_relationship o where o.ended_at is null
+	return `case when $3 and exists (select 1 from ` + recordRows + ` o where o.ended_at is null
 		and o.upstream_component_id = ` + by + ` and o.downstream_system_id = ` + system + `) then ` + by + `::text else '' end`
 }
 
@@ -399,8 +399,8 @@ func (p *PG) systemOwnValues(ctx context.Context, q txQuerier, systemIDs, props,
 	}
 	if len(props) > 0 {
 		rows, err := q.Query(ctx, `
-			select n.system_id::text, n.name, n.value #>> '{}', `+stillObservesSQL("n.observed_by_id", "n.system_id")+`
-			from (select distinct on (p.system_id, t.name) p.system_id, t.name, p.value, p.observed_by_id
+			select n.system_id::text, n.name, n.value #>> '{}', `+stillObservesSQL("n.managed_by_id", "n.system_id")+`
+			from (select distinct on (p.system_id, t.name) p.system_id, t.name, p.value, p.managed_by_id
 				from property p join property_type_in_effect() t on t.id = p.property_type_id
 				where p.system_id = any($1::uuid[]) and t.name = any($2::text[]) and p.instance = '' and p.provenance in ('observed', 'calculated')
 				order by p.system_id, t.name, p.ts desc, p.id desc) n`, systemIDs, props, sink != nil)
@@ -430,7 +430,7 @@ func (p *PG) systemOwnValues(ctx context.Context, q txQuerier, systemIDs, props,
 			return nil, err
 		}
 		rows, err := q.Query(ctx, `
-			select s.owner_id::text, t.name, n.value::text, `+stillObservesSQL("s.observed_by_id", "s.owner_id")+`
+			select s.owner_id::text, t.name, n.value::text, `+stillObservesSQL("s.managed_by_id", "s.owner_id")+`
 			from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
 			cross join lateral (`+metricNewestSQL("s.id", days)+`) n
 			where s.owner_kind = 'system' and s.owner_id = any($1::uuid[]) and t.name = any($2::text[]) and s.instance = ''
@@ -500,7 +500,7 @@ type slotFill struct {
 	alarms bool
 	// missing is why the fill does not apply ("" when it does).
 	missing string
-	// observers are the observing components behind the values the fill read
+	// observers are the managing components behind the values the fill read
 	// (#3633), set by the evaluation that read them.
 	observers []string
 }

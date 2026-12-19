@@ -7,14 +7,14 @@ property_types:
     data_type: string
     description: >-
       The id a booking service gives a place it books. Each record it pushes
-      carries one, and an observation relationship on that service ties the id
+      carries one, and a schedules relationship on that service ties the id
       to the system the place belongs to.
   - id: support-space-id
     label: Support space id
     data_type: string
     description: >-
       The id a support desk gives a place people open tickets about. Each
-      record it pushes carries one, and an observation relationship on that
+      record it pushes carries one, and a manages relationship on that
       service ties the id to the system the place belongs to.
   - id: support-ticket-state
     label: Support Ticket

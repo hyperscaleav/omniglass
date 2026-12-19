@@ -83,7 +83,7 @@ func (c *pagedObserver) poll(t *testing.T) (*ogv1.TelemetryBatch, []error) {
 // the shipped ucc-rooms driver walks every page of the platform's room list
 // (five rooms, two to a page) and fans each page's records out to the system
 // its relationship names; the room on the third page with no relationship waits
-// in the observing component's unmatched records; and a poll whose middle page fails lands nothing.
+// in the managing component's unmatched records; and a poll whose middle page fails lands nothing.
 func TestOnePollFansEveryPageOut(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
@@ -93,7 +93,7 @@ func TestOnePollFansEveryPageOut(t *testing.T) {
 	f.observeRoom(t, "zr-boardroom-a", "room-c")   // page 1
 	f.observeRoom(t, "zr-boardroom-b", "room-b")   // page 2
 	f.observeRoom(t, "zr-briefing-av", "room-c")   // page 2
-	// zr-huddle-north is the only room on page 3, and nothing observes it.
+	// zr-huddle-north is the only room on page 3, and nothing manages it.
 	c := newPagedObserver(t)
 
 	c.failOn.Store(2)
