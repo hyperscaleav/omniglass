@@ -2164,7 +2164,7 @@
     "checks": [
      {
       "name": "service_record_outcome_check",
-      "expr": "CHECK ((outcome = ANY (ARRAY['matched'::text, 'no_field'::text, 'none'::text, 'several'::text, 'shared'::text, 'disagrees'::text, 'unlinked'::text, 'no_location'::text])))"
+      "expr": "CHECK ((outcome = ANY (ARRAY['matched'::text, 'no_field'::text, 'none'::text, 'several'::text, 'shared'::text, 'disagrees'::text, 'unlinked'::text, 'no_location'::text, 'loop'::text])))"
      },
      {
       "name": "service_record_target_kind_check",

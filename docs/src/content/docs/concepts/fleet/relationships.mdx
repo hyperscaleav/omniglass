@@ -97,6 +97,8 @@ The lab's UCC platform has two lines for a codec or a panel, and one for a meeti
 - **Two of the service's records cannot share one thing.** If two records say the serial number of one
   codec, neither is linked, and both wait in Unmatched saying why. Linking both would make the codec's
   values flip between the two on every report. When one of them goes, the other is tried again and links.
+- **A match never closes a loop.** If the component it finds already manages the service, through any
+  chain, nothing is linked and the record says so. Once that chain is gone, it is tried again.
 - **A value many things share costs no more.** When hundreds of records and components all say `N/A`, the
   match looks the value up once, stops counting at two, and moves on.
 - **Either side can be typed.** A component's own value counts whether the component reported it or a person
