@@ -14,7 +14,7 @@ refs: [3624, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875, 2895,
   ([ADR-1282](/developer/architecture/decisions/adr-1282/)). One PDU outlet is
   written four times; health cannot see dependencies and correlation cannot see slots;
   component and system alarms group two ways
-  ([ADR-3200](/developer/architecture/decisions/adr-3200/)); the fact that a cloud observes a
+  ([ADR-3200](/developer/architecture/decisions/adr-3200/)); that a cloud reports on a
   system is invisible to alarms.
 - **Decision:** the [relationships page](/concepts/fleet/relationships/) holds the detail as each phase builds it;
   these are the choices.
@@ -34,9 +34,11 @@ refs: [3624, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875, 2895,
        values out.
      - **Schedules** ("schedules", "scheduled by"): a booking service describes how a room is
        used rather than managing it. The instance is a calendar resource ID. Added bare in phase 1
-       (one table and a type catalog entry, rows and history only) to hold the booking service's
-       records on rooms; booking slot fills come with the bookings work
-       ([#3062](https://github.com/hyperscaleav/omniglass/issues/3062)).
+       (one table and a type catalog entry, rows and history only) to hold the booking services'
+       records on rooms; both lab booking services use it, the pushed booking service and the
+       polled `scheduling-service`. Booking slot fills come with the bookings work
+       ([#3062](https://github.com/hyperscaleav/omniglass/issues/3062)). In 0.3.0 its only
+       behavior is routes values; it explains nothing and is not a grid row until #3062.
      - **Membership** ("member of", "has member"): a component or child system sits in a system,
        on one of its slots.
      - **Runtime** ("runs on", "runs"): it stops running when the upstream stops, such as a card
@@ -50,7 +52,7 @@ refs: [3624, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875, 2895,
      own extract path. A
      record is stored on what it describes; a part of an upstream stays on it and is read
      through. A push token never decides where a record lands: only a component can own a push,
-     and a service component's keyed records land through its manages rows (a booking service's
+     and a managing component's keyed records land through its manages rows (a booking service's
      through its schedules rows). A collection path, such as a sensor on a processor's bus, is an
      explicit manages row with the bus address as its record key; when the managing component is
      down, what it manages reads as unreachable, not failed.
@@ -72,7 +74,7 @@ refs: [3624, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875, 2895,
      membership, or, for a `serves` slot, by a service's record through its manages row (a booking
      service's through its schedules row, with the bookings work); how a system turns its slots
      into health is the health model (#3331's ADR). Membership is for things that sit in a system;
-     manages and schedules are for things that describe it. One service component serves the whole
+     manages and schedules are for things that describe it. One managing component serves the whole
      fleet, with one manages or schedules row per record. A system may fill a slot on any system
      the caller may write; there is no "inside" rule.
   8. **An alarm is a consequence of a root only in each type's scope**, as the per-type
@@ -89,7 +91,8 @@ refs: [3624, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875, 2895,
   9. **Permission per type:** update on the downstream plus the type's upstream permission; no
      separate relationship permission. Access to a system is access to all its data, including
      values that arrive through manages rows. A managing component's own page lists only what the
-     viewer can see, with no count of the rest. Membership widens no grant until system parents
+     viewer can see, with no count of the rest, and its Unmatched list shows only to people who
+     can approve matches. Membership widens no grant until system parents
      come out (decision 10), when it takes over access scope.
   10. **Fields, not relationships.** A field says where or what something is: one value from a
       tree or list the customer keeps. Location is the one tree, from campus to room, with systems
@@ -115,7 +118,7 @@ refs: [3624, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875, 2895,
     outpost and state-change senses), relation (reads as a database term), report (KPI and SLA
     reports), `at` (a time), setting (a platform preference), platform (it means Omniglass's own
     install), access (clashes with permissions), proxy (these platforms mainly add management,
-    not relay data), assignment, host and link, and any other console label that differs from its
+    not relay data), assignment and link, and any other console label that differs from its
     API field.
   - Network, power and signal as types: one cable often carries several, so they are protocols
     on one connection.
