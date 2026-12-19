@@ -534,11 +534,11 @@ function TypeCard(props: {
       key: "location",
       label: "Location",
       sortVal: (t) => t.where.toLowerCase(),
-      cellClass: "max-w-0 w-2/5",
-      // The whole path; when it must be cut, the front goes, so the room stays in sight.
       // A floor of width, so on a narrow window two look-alikes still show the
       // part of the path that tells them apart; the table scrolls sideways past it.
-      cell: (t) => <div class="min-w-48"><Truncate start class="text-muted" text={t.where} /></div>,
+      cellClass: "max-w-0 min-w-48 w-2/5",
+      // The whole path; when it must be cut, the front goes, so the room stays in sight.
+      cell: (t) => <Truncate start class="text-muted" text={t.where} />,
     },
     ...(ofKind(kind).some((t) => t.record)
       ? [{ key: "record", label: "Record", sortVal: (t: Thing) => t.record, cell: (t: Thing) => <span class="font-data text-xs whitespace-nowrap">{t.record}</span> }]
