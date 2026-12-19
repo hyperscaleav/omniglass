@@ -534,6 +534,7 @@ describe("RelationshipsPanel", () => {
       const values = Array.from(picker.options).map((o) => o.value);
       expect(values).toContain(`system:${uuidFor("annex")}`);
       expect(values.some((v) => v.startsWith("component:"))).toBe(false);
+      expect(picker.options[0].text).toBe("Pick a system…");
       fireEvent.change(picker, { target: { value: `system:${uuidFor("annex")}` } });
       fireEvent.click(q.getByRole("button", { name: "Relate cal-annex to the one picked" }));
       await waitFor(() => expect(made).toBeTruthy());

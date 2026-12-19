@@ -463,7 +463,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                                           aria-label={`What ${u().value} is about`}
                                           onChange={(e) => setPicked(e.currentTarget.value)}
                                         >
-                                          <option value="">Pick a system or component…</option>
+                                          <option value="">{u().relationship_type === "schedules" ? "Pick a system…" : "Pick a system or component…"}</option>
                                           <Show when={choices().systems.length > 0}>
                                             <optgroup label="Systems">
                                               <For each={choices().systems}>{(s) => <option value={`system:${s.id}`}>{s.text}</option>}</For>
