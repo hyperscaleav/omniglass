@@ -293,41 +293,43 @@ type viewPropertySeriesBody struct {
 // lineage fields are history's alone. Spelled out rather than embedding
 // eventBody, which Huma's schema would not flatten.
 type viewEventBody struct {
-	Entity        string          `json:"entity" doc:"The owning entity's uuid"`
-	ID            int64           `json:"id" doc:"The row's id, the page order's tiebreak"`
-	TS            time.Time       `json:"ts"`
-	Key           string          `json:"key" doc:"The event type's name"`
-	Instance      string          `json:"instance,omitempty"`
-	Origin        string          `json:"origin" doc:"caught, caused, derived or scheduled"`
-	Message       string          `json:"message"`
-	Attributes    json.RawMessage `json:"attributes,omitempty"`
-	Provenance    string          `json:"provenance,omitempty" doc:"The occurrence's lineage; history rows only"`
-	Source        string          `json:"source,omitempty" doc:"The transport that produced it; history rows only"`
-	DerivedByRule string          `json:"derived_by_rule,omitempty" doc:"The deriving event rule's name; history rows only"`
-	AlarmID       string          `json:"alarm_id,omitempty" doc:"The alarm a rule's event opened or resolved; history rows only"`
-	ObservedBy    *observedByBody `json:"observed_by,omitempty" doc:"The service the occurrence came through (#3739), by its current name and label and id. The id is left out when the caller may not view that component. Absent for an occurrence the owner reported itself"`
-	// observerID is the service's id as the store kept it; fillViewObservers
-	// turns it into ObservedBy.
-	observerID string
+	Entity        string                 `json:"entity" doc:"The owning entity's uuid"`
+	ID            int64                  `json:"id" doc:"The row's id, the page order's tiebreak"`
+	TS            time.Time              `json:"ts"`
+	Key           string                 `json:"key" doc:"The event type's name"`
+	Instance      string                 `json:"instance,omitempty"`
+	Origin        string                 `json:"origin" doc:"caught, caused, derived or scheduled"`
+	Message       string                 `json:"message"`
+	Attributes    json.RawMessage        `json:"attributes,omitempty"`
+	Provenance    string                 `json:"provenance,omitempty" doc:"The occurrence's lineage; history rows only"`
+	Source        string                 `json:"source,omitempty" doc:"The transport that produced it; history rows only"`
+	DerivedByRule string                 `json:"derived_by_rule,omitempty" doc:"The deriving event rule's name; history rows only"`
+	AlarmID       string                 `json:"alarm_id,omitempty" doc:"The alarm a rule's event opened or resolved; history rows only"`
+	ManagedBy     *upstreamComponentBody `json:"managed_by,omitempty" doc:"The component that manages the owner and the occurrence came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for an occurrence the owner reported itself, and when scheduled_by is set"`
+	ScheduledBy   *upstreamComponentBody `json:"scheduled_by,omitempty" doc:"The component that schedules the owner and the occurrence came through (#3739), named as managed_by names its component. Absent otherwise"`
+	// upstreamID is the upstream component's id as the store kept it;
+	// fillViewUpstreams turns it into ManagedBy or ScheduledBy.
+	upstreamID string
 }
 
 type viewLogBody struct {
-	Entity        string          `json:"entity" doc:"The writing component's uuid"`
-	ID            int64           `json:"id"`
-	TS            time.Time       `json:"ts" doc:"The time the line carried, else its arrival"`
-	ReceivedAt    *time.Time      `json:"received_at,omitempty" doc:"When the server received the line, the order the read pages in"`
-	Source        string          `json:"source,omitempty" doc:"The channel it arrived on"`
-	Severity      string          `json:"severity,omitempty"`
-	Facility      string          `json:"facility,omitempty"`
-	Instance      string          `json:"instance,omitempty"`
-	Message       string          `json:"message"`
-	Attributes    json.RawMessage `json:"attributes,omitempty"`
-	Labels        json.RawMessage `json:"labels,omitempty" doc:"History rows only"`
-	CorrelationID string          `json:"correlation_id,omitempty" doc:"History rows only"`
-	ObservedBy    *observedByBody `json:"observed_by,omitempty" doc:"The service the line came through (#3739), by its current name and id. The id is left out when the caller may not view that component. Absent for a line the component reported itself"`
-	// observerID is the service's id as the store kept it; fillViewObservers
-	// turns it into ObservedBy.
-	observerID string
+	Entity        string                 `json:"entity" doc:"The writing component's uuid"`
+	ID            int64                  `json:"id"`
+	TS            time.Time              `json:"ts" doc:"The time the line carried, else its arrival"`
+	ReceivedAt    *time.Time             `json:"received_at,omitempty" doc:"When the server received the line, the order the read pages in"`
+	Source        string                 `json:"source,omitempty" doc:"The channel it arrived on"`
+	Severity      string                 `json:"severity,omitempty"`
+	Facility      string                 `json:"facility,omitempty"`
+	Instance      string                 `json:"instance,omitempty"`
+	Message       string                 `json:"message"`
+	Attributes    json.RawMessage        `json:"attributes,omitempty"`
+	Labels        json.RawMessage        `json:"labels,omitempty" doc:"History rows only"`
+	CorrelationID string                 `json:"correlation_id,omitempty" doc:"History rows only"`
+	ManagedBy     *upstreamComponentBody `json:"managed_by,omitempty" doc:"The component that manages the writer and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line the component reported itself, and when scheduled_by is set"`
+	ScheduledBy   *upstreamComponentBody `json:"scheduled_by,omitempty" doc:"The component that schedules the writer and the line came through (#3739), named as managed_by names its component. Absent otherwise"`
+	// upstreamID is the upstream component's id as the store kept it;
+	// fillViewUpstreams turns it into ManagedBy or ScheduledBy.
+	upstreamID string
 }
 
 type viewResultBody struct {
@@ -386,12 +388,12 @@ func toViewResultBody(cursor string, r storage.ViewResult) viewResultBody {
 	for _, e := range r.Events {
 		out.Events = append(out.Events, viewEventBody{Entity: e.OwnerID, ID: e.ID, TS: e.TS, Key: e.Key, Instance: e.Instance,
 			Origin: e.Origin, Message: e.Message, Attributes: json.RawMessage(e.Attributes), Provenance: e.Provenance,
-			Source: e.Source, DerivedByRule: e.DerivedByRule, AlarmID: derefOr(e.AlarmID), observerID: e.ObservedByID})
+			Source: e.Source, DerivedByRule: e.DerivedByRule, AlarmID: derefOr(e.AlarmID), upstreamID: e.UpstreamID})
 	}
 	for _, l := range r.Logs {
 		out.Logs = append(out.Logs, viewLogBody{Entity: l.Component, ID: l.ID, TS: l.TS, ReceivedAt: l.ReceivedAt, Source: l.Source,
 			Severity: l.Severity, Facility: l.Facility, Instance: l.Instance, Message: l.Message,
-			Attributes: json.RawMessage(l.Attributes), Labels: json.RawMessage(l.Labels), CorrelationID: l.CorrelationID, observerID: l.ObservedByID})
+			Attributes: json.RawMessage(l.Attributes), Labels: json.RawMessage(l.Labels), CorrelationID: l.CorrelationID, upstreamID: l.UpstreamID})
 	}
 	return out
 }
@@ -532,7 +534,7 @@ func viewTailRows(matches []viewMatch, commits []tail.Commit, seqs []uint64, now
 					body.Property = append(body.Property, viewTailPropertyBody{Entity: r.OwnerID, Key: r.Key, Instance: r.Instance, TS: r.TS, Value: r.Text})
 				case tail.LaneEvent:
 					body.Events = append(body.Events, viewEventBody{Entity: r.OwnerID, ID: r.ID, TS: r.TS, Key: r.Key, Instance: r.Instance,
-						Origin: r.Origin, Message: r.Message, Attributes: json.RawMessage(r.Attributes), observerID: r.ObservedByID})
+						Origin: r.Origin, Message: r.Message, Attributes: json.RawMessage(r.Attributes), upstreamID: r.UpstreamID})
 				case tail.LaneLog:
 					var received *time.Time
 					if !r.ReceivedAt.IsZero() {
@@ -540,7 +542,7 @@ func viewTailRows(matches []viewMatch, commits []tail.Commit, seqs []uint64, now
 						received = &at
 					}
 					body.Logs = append(body.Logs, viewLogBody{Entity: r.OwnerID, ID: r.ID, TS: r.TS, ReceivedAt: received, Source: r.Channel,
-						Severity: r.Severity, Facility: r.Facility, Instance: r.Instance, Message: r.Message, Attributes: json.RawMessage(r.Attributes), observerID: r.ObservedByID})
+						Severity: r.Severity, Facility: r.Facility, Instance: r.Instance, Message: r.Message, Attributes: json.RawMessage(r.Attributes), upstreamID: r.UpstreamID})
 				}
 			}
 		}
@@ -551,31 +553,41 @@ func viewTailRows(matches []viewMatch, commits []tail.Commit, seqs []uint64, now
 	return out
 }
 
-// viewObserved is the rows of a response that may name the service they came
+// viewUpstreamRows is the rows of a response that may name the component they came
 // through: its log lines and its events.
-type viewObserved struct {
+type viewUpstreamRows struct {
 	lines  []*viewLogBody
 	events []*viewEventBody
 }
 
-// fillViewObservers names the service each log line and event came through
-// (#3739): its current name and label from the id the store kept, then its id
-// left off where the caller may not view that component, as the log routes do.
-// One name read and one scope read for all the rows given.
-func (a *authenticator) fillViewObservers(ctx context.Context, gw storage.Gateway, v viewObserved) error {
+// fillViewUpstreams names the component each log line and event came
+// through (#3739): its current name and label from the id the store kept,
+// under the field its relationship to the row's owner says, then its id left
+// off where the caller may not read that component, as the log routes do. One
+// name read, one relationship read and one scope read for all the rows given.
+func (a *authenticator) fillViewUpstreams(ctx context.Context, gw storage.Gateway, v viewUpstreamRows) error {
 	seen := map[string]bool{}
+	pairSeen := map[[2]string]bool{}
 	var ids []string
-	note := func(id string) {
-		if id != "" && !seen[id] {
+	var pairs [][2]string
+	note := func(id, owner string) {
+		if id == "" {
+			return
+		}
+		if !seen[id] {
 			seen[id] = true
 			ids = append(ids, id)
 		}
+		if pr := [2]string{id, owner}; !pairSeen[pr] {
+			pairSeen[pr] = true
+			pairs = append(pairs, pr)
+		}
 	}
 	for _, l := range v.lines {
-		note(l.observerID)
+		note(l.upstreamID, l.Entity)
 	}
 	for _, e := range v.events {
-		note(e.observerID)
+		note(e.upstreamID, e.Entity)
 	}
 	if len(ids) == 0 {
 		return nil
@@ -584,29 +596,33 @@ func (a *authenticator) fillViewObservers(ctx context.Context, gw storage.Gatewa
 	if err != nil {
 		return err
 	}
-	var refs []*observedByBody
-	ref := func(id string) *observedByBody {
+	throughs, err := gw.UpstreamThroughs(ctx, pairs)
+	if err != nil {
+		return err
+	}
+	var refs []*upstreamComponentBody
+	ref := func(id, owner string) (managed, scheduled *upstreamComponentBody) {
 		name, ok := names[id]
 		if id == "" || !ok {
-			return nil
+			return nil, nil
 		}
-		r := &observedByBody{Name: name, ID: id}
+		r := &upstreamComponentBody{Name: name, ID: id}
 		refs = append(refs, r)
-		return r
+		return upstreamFields(r, throughs[[2]string{id, owner}])
 	}
 	for _, l := range v.lines {
-		l.ObservedBy = ref(l.observerID)
+		l.ManagedBy, l.ScheduledBy = ref(l.upstreamID, l.Entity)
 	}
 	for _, e := range v.events {
-		e.ObservedBy = ref(e.observerID)
+		e.ManagedBy, e.ScheduledBy = ref(e.upstreamID, e.Entity)
 	}
-	return a.scrubObservedBy(ctx, gw, refs)
+	return a.scrubUpstreams(ctx, gw, refs)
 }
 
-// observedOfResults is every log line and event in the results, for
-// fillViewObservers.
-func observedOfResults(rs []viewResultBody) viewObserved {
-	var out viewObserved
+// upstreamRowsOfResults is every log line and event in the results, for
+// fillViewUpstreams.
+func upstreamRowsOfResults(rs []viewResultBody) viewUpstreamRows {
+	var out viewUpstreamRows
 	for i := range rs {
 		for j := range rs[i].Logs {
 			out.lines = append(out.lines, &rs[i].Logs[j])
@@ -645,8 +661,8 @@ func registerViewRunRoutes(api huma.API, a *authenticator, gw storage.Gateway, l
 		for _, r := range snap.Results {
 			out.Body.Results = append(out.Body.Results, toViewResultBody(snap.Cursor, r))
 		}
-		if err := a.fillViewObservers(ctx, gw, observedOfResults(out.Body.Results)); err != nil {
-			return nil, huma.Error500InternalServerError("name the services lines came through", err)
+		if err := a.fillViewUpstreams(ctx, gw, upstreamRowsOfResults(out.Body.Results)); err != nil {
+			return nil, huma.Error500InternalServerError("name the components lines came through", err)
 		}
 		return out, nil
 	})
@@ -781,14 +797,14 @@ func registerViewRunRoutes(api huma.API, a *authenticator, gw storage.Gateway, l
 			w := newSSEWriter(hctx.BodyWriter())
 			stands := func() bool { return a.callerStands(ctx) }
 			streamViews(hctx.Context(), hub, w, viewStream{matches: matches, topics: follow, reset: reset, resetTopics: resetTopics, gone: goneTopics,
-				observers: func(sctx context.Context, v viewObserved) error {
+				upstreams: func(sctx context.Context, v viewUpstreamRows) error {
 					// The caller's grants ride the request's context, the stream's
 					// own lifetime bounds the read.
 					c, cancel := context.WithCancel(context.WithoutCancel(ctx))
 					defer cancel()
 					stop := context.AfterFunc(sctx, cancel)
 					defer stop()
-					return a.fillViewObservers(c, gw, v)
+					return a.fillViewUpstreams(c, gw, v)
 				}},
 				viewWatchClock{life: life, beat: limits.heartbeat, stands: stands, shutdown: shutdown.Done(), every: changeTopicEvery})
 		}}, nil
@@ -814,10 +830,10 @@ type viewStream struct {
 	reset       []int
 	resetTopics bool
 	gone        []string
-	// observers names the service each live log line came through and drops
+	// upstreams names the component each live log line came through and drops
 	// its id where the caller may not view it (#3739); nil leaves them as they
 	// are.
-	observers func(ctx context.Context, v viewObserved) error
+	upstreams func(ctx context.Context, v viewUpstreamRows) error
 }
 
 // streamViews follows the tail for a watch's bindings and topics until the
@@ -910,8 +926,8 @@ func streamViews(ctx context.Context, hub *tail.Hub, w *sseWriter, s viewStream,
 		if waiting {
 			id = ""
 		}
-		if s.observers != nil {
-			var v viewObserved
+		if s.upstreams != nil {
+			var v viewUpstreamRows
 			for i := range rows {
 				for j := range rows[i].Logs {
 					v.lines = append(v.lines, &rows[i].Logs[j])
@@ -920,7 +936,7 @@ func streamViews(ctx context.Context, hub *tail.Hub, w *sseWriter, s viewStream,
 					v.events = append(v.events, &rows[i].Events[j])
 				}
 			}
-			if err := s.observers(ctx, v); err != nil {
+			if err := s.upstreams(ctx, v); err != nil {
 				return err
 			}
 		}

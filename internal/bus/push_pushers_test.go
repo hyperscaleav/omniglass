@@ -177,7 +177,7 @@ func TestAMeasuredCorporateLabReadsItsPushLane(t *testing.T) {
 					}
 					planRooms[sys.Room] = true
 					if _, err := seedGW.CreateRelationship(f.ctx, "", storage.RelationshipSpec{
-						Type: relationship.TypeObservation, UpstreamKind: relationship.KindComponent, Upstream: ps.Name,
+						Type: relationship.TypeManages, UpstreamKind: relationship.KindComponent, Upstream: ps.Name,
 						DownstreamKind: relationship.KindSystem, Downstream: sys.Name, Key: "ucc-room-id", Value: sys.Name, By: relationship.ByHand,
 					}, storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}); err != nil {
 						t.Fatalf("link the platform's room %s: %v", sys.Name, err)

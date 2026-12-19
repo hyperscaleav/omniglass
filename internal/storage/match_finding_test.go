@@ -67,7 +67,7 @@ func TestAnUnmatchedRecordSaysWhy(t *testing.T) {
 	r.hears("cloud", "ucc-room-id", "room-9")
 	r.hears("north-cloud", "ucc-device-id", "far", "serial-number=SN2")
 	r.match()
-	r.must(r.gw.EndRelationship(r.ctx, "", r.relationship("observation_relationship", "cloud", "unlinked"), storage.RelationshipScopes{
+	r.must(r.gw.EndRelationship(r.ctx, "", r.relationship("manages_relationship", "cloud", "unlinked"), storage.RelationshipScopes{
 		ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}))
 	r.hears("cloud", "ucc-device-id", "unlinked", "serial-number=SN4")
 	r.match()
@@ -163,7 +163,7 @@ func TestALinkSaysWhenItsMatchNoLongerHolds(t *testing.T) {
 	r.at("typed", "", "")
 	r.says("codec-1", "serial-number", "SN1")
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
-	_, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "observation", Upstream: "cloud", UpstreamKind: "component",
+	_, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: "cloud", UpstreamKind: "component",
 		Downstream: "typed", DownstreamKind: "component", Key: "ucc-device-id", Value: "d2", By: "hand"}, full)
 	r.must(err)
 	r.hears("cloud", "ucc-device-id", "d2", "serial-number=SN2")

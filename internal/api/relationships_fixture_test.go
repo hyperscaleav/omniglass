@@ -22,7 +22,7 @@ func newRelationshipE2E(t *testing.T) *relationshipE2E {
 		t.Fatalf("connect: %v", err)
 	}
 	for _, r := range []string{
-		`insert into role (name, official, permissions, inherits) values ('observer-editor', false, '{"component:read,update"}', '{}')`,
+		`insert into role (name, official, permissions, inherits) values ('component-editor', false, '{"component:read,update"}', '{}')`,
 		`insert into role (name, official, permissions, inherits) values ('room-editor', false, '{"system:read,update"}', '{}')`,
 		`insert into role (name, official, permissions, inherits) values ('service-mover', false, '{"component:read,update,move"}', '{}')`,
 		`insert into role (name, official, permissions, inherits) values ('component-mover', false, '{"component:read,move"}', '{}')`,

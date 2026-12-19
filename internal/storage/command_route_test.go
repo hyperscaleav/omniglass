@@ -26,7 +26,7 @@ const uccSpec = `{"version": 1, "transport": "tcp",
 		{"command_type": "rig-reboot", "request": {"line": "REBOOT ${arg.record} ${arg.mode}"}},
 		{"command_type": "rig-set-volume", "request": {"line": "VOL ${arg.record} ${arg.level}"}},
 		{"command_type": "set-device-mute", "request": {"line": "MUTE ${arg.record} ${value}"}, "settle": {"from": "response", "extract": {"regex": "^MUTED (\\S+)$"}}}],
-	"provides": [{"type": "management", "instances": "records",
+	"provides": [{"type": "manages", "instances": "records", "for": "component",
 		"operations": {"reboot": {"command": "rig-reboot", "record": "$instance", "mode": "soft"}},
 		"declared_value_writes": {"volume": {"command": "rig-set-volume", "record": "$instance"}, "mute": {"command": "set-device-mute", "record": "$instance"}},
 		"record_key": {"key": "ucc-room-id", "unique": true}}]}`
@@ -40,13 +40,13 @@ const codecSpec = `{"version": 1, "transport": "tcp",
 var rebootingCodecSpec = strings.Replace(codecSpec, `"polls":`, `"commands": [{"command_type": "reboot", "request": {"line": "REBOOT"}}], "polls":`, 1)
 
 // routeRig is a codec on outpost-b managed by ucc-cloud, on outpost-a, as
-// record D-1.
+// record D-1, which the platform has reported.
 type routeRig struct {
 	relFixture
 	ucc, codec string
 	uccEP      string // the platform's endpoint's name
 	codecEP    string
-	rel        string // the management relationship
+	rel        string // the manages relationship
 }
 
 func newRouteRig(t *testing.T, codecDriver string) *routeRig {
@@ -66,11 +66,12 @@ func newRouteRig(t *testing.T, codecDriver string) *routeRig {
 			t.Fatalf("command type %s: %v", ct.Name, err)
 		}
 	}
-	r := &routeRig{relFixture: f, ucc: f.observedBy, codec: f.rooms["codec-a"]}
+	r := &routeRig{relFixture: f, ucc: f.managedBy, codec: f.rooms["codec-a"]}
 	r.uccEP = r.attach(t, "ucc-cloud", "outpost-a", "ucc-proto", uccSpec)
 	r.codecEP = r.attach(t, "codec-a", "outpost-b", "codec-proto", codecDriver)
 	bindOfficialRules(t, f.gw, "generic-device")
 	r.rel = r.manage(t, "D-1")
+	r.report(t, "D-1")
 	return r
 }
 
@@ -111,17 +112,6 @@ func (r *routeRig) dbNow(t *testing.T) time.Time {
 		t.Fatal(err)
 	}
 	return now.UTC()
-}
-
-// observeCodec makes the platform observe the codec on one record, which is
-// how the platform's values reach the codec.
-func (r *routeRig) observeCodec(t *testing.T, record string) {
-	t.Helper()
-	s := observe(record, "codec-a")
-	s.DownstreamKind = "component"
-	if _, err := r.gw.CreateRelationship(r.ctx, r.actor, s, allRelScopes()); err != nil {
-		t.Fatal(err)
-	}
 }
 
 // report resolves one record of the platform's, as a batch that names it does.
@@ -219,7 +209,7 @@ func TestARebootGoesThroughTheManagingPlatform(t *testing.T) {
 		|| ' ' || (target_instance is null) || ' ' || (component_id = $4::uuid) from command where id = $1`, cmd.ID, r.rel, r.ucc, r.codec).Scan(&got); err != nil {
 		t.Fatal(err)
 	}
-	if got != "management true component true true true true" {
+	if got != "manages true component true true true true" {
 		t.Errorf("the command row = %s", got)
 	}
 	if rec := r.command(t, cmd.ID); rec.CommandType != "reboot" || rec.Via != "ucc-cloud" || rec.Endpoint != r.uccEP || rec.Outpost != "outpost-a" || rec.Driver != "ucc-proto" || rec.Phase != storage.PhaseQueued {
@@ -318,7 +308,7 @@ func TestARoutedCommandNeedsTheManagerToo(t *testing.T) {
 
 // What the platform cannot pass on now is refused with the reason: it has an
 // open outage alarm, its endpoint is down, or it has never reported the
-// record, or reports it no more. One it only misses is sent.
+// record.
 func TestARoutedCommandIsRefusedWhileTheManagerCannotPassItOn(t *testing.T) {
 	t.Parallel()
 	r := newRouteRig(t, codecSpec)
@@ -337,34 +327,8 @@ func TestARoutedCommandIsRefusedWhileTheManagerCannotPassItOn(t *testing.T) {
 	refused("not answering")
 	r.read(t, r.ucc, r.uccEP, "endpoint-reachable", "up")
 
-	// The record's own state, through the observation relationship on it.
-	obs, err := r.gw.CreateRelationship(r.ctx, r.actor, observe("D-1", "room-a"), allRelScopes())
-	if err != nil {
-		t.Fatal(err)
-	}
-	refused("never reported")
-	r.exec(t, `insert into observation_relationship_live (relationship_id, last_reported_at) values ($1, now())
-		on conflict (relationship_id) do update set last_reported_at = excluded.last_reported_at`, obs.ID)
-	r.mustIssue(t, "reboot", "", "")
-	if err := r.gw.EndRelationship(r.ctx, r.actor, obs.ID, allRelScopes()); err != nil {
-		t.Fatal(err)
-	}
-	refused("has ended there")
-	if err := r.gw.PurgeRelationship(r.ctx, r.actor, obs.ID, allRelScopes()); err != nil {
-		t.Fatal(err)
-	}
-
-	// With no relationship, through the platform's own table.
-	ep := `(select id from endpoint where component = '` + r.ucc + `')`
-	r.exec(t, `insert into table_read (endpoint_id, function_name, read_at) values (`+ep+`, 'status', now())`)
-	r.exec(t, `insert into table_instance (endpoint_id, function_name, instance, last_observed_at, missing_since) values (`+ep+`, 'status', 'D-1', now(), now())`)
-	r.mustIssue(t, "reboot", "", "")
-	r.exec(t, `update table_instance set ended_at = now(), end_reason = 'expired'`)
-	refused("has ended there")
-	r.exec(t, `delete from table_instance`)
-
-	// An observation of the codec itself counts once its record is reported.
-	r.observeCodec(t, "D-1")
+	// The record's own state, as the manages row says it.
+	r.exec(t, `delete from manages_relationship_live where relationship_id = $1`, r.rel)
 	refused("never reported")
 	r.report(t, "D-1")
 	r.mustIssue(t, "reboot", "", "")
@@ -373,7 +337,7 @@ func TestARoutedCommandIsRefusedWhileTheManagerCannotPassItOn(t *testing.T) {
 // A record its platform has stopped listing is missing, and a command through
 // the platform for it still goes: the platform may well still manage it, and a
 // missing record is the one an operator most wants to reboot. One never
-// reported, or ended, is refused with the reason (#3633).
+// reported is refused with the reason (#3633).
 func TestARoutedCommandStillGoesForARecordThePlatformDoesNotList(t *testing.T) {
 	t.Parallel()
 	r := newRouteRig(t, codecSpec)
@@ -385,20 +349,13 @@ func TestARoutedCommandStillGoesForARecordThePlatformDoesNotList(t *testing.T) {
 			t.Errorf("issue = %v, want refused with %q", err, want)
 		}
 	}
-	obs, err := r.gw.CreateRelationship(r.ctx, r.actor, observe("D-1", "room-a"), allRelScopes())
-	if err != nil {
-		t.Fatal(err)
-	}
-	refused("never reported")
-	r.exec(t, `insert into observation_relationship_live (relationship_id, last_reported_at, missing_since) values ($1, now(), now())`, obs.ID)
+	r.exec(t, `update manages_relationship_live set missing_since = now() where relationship_id = $1`, r.rel)
 	cmd := r.mustIssue(t, "reboot", "", "")
 	if d := r.pull(t, "outpost-a"); len(d) != 1 || d[0].ID != cmd.ID {
 		t.Errorf("the platform's outpost pulled %+v, want the reboot", d)
 	}
-	if err := r.gw.EndRelationship(r.ctx, r.actor, obs.ID, allRelScopes()); err != nil {
-		t.Fatal(err)
-	}
-	refused("has ended there")
+	r.exec(t, `delete from manages_relationship_live where relationship_id = $1`, r.rel)
+	refused("never reported")
 }
 
 // Params the platform's own command refuses are refused at the door, and so is
@@ -609,15 +566,15 @@ func TestAManagedRebootHoldsTheAlarmReadOnAnotherOutpost(t *testing.T) {
 	})
 }
 
-// A key only a management relationship uses is in use: its delete is refused
+// A key only a manages relationship uses is in use: its delete is refused
 // with the count, live or ended.
-func TestAManagementRecordKeyInUseIsNotDeleted(t *testing.T) {
+func TestAManagesRecordKeyInUseIsNotDeleted(t *testing.T) {
 	t.Parallel()
 	r := newRouteRig(t, codecSpec)
 	if _, err := r.gw.CreatePropertyType(r.ctx, "", storage.PropertyTypeSpec{Name: "amp-channel", DataType: "string", Label: "Amp channel"}); err != nil {
 		t.Fatal(err)
 	}
-	r.exec(t, `update management_relationship set key_id = (select id from property_type where name = 'amp-channel')`)
+	r.exec(t, `update manages_relationship set key_id = (select id from property_type where name = 'amp-channel')`)
 	refused := func(when string) {
 		t.Helper()
 		var inUse *storage.RecordKeyInUseError
@@ -625,8 +582,8 @@ func TestAManagementRecordKeyInUseIsNotDeleted(t *testing.T) {
 			t.Fatalf("delete the key %s = %v, want RecordKeyInUseError counting 1", when, err)
 		}
 	}
-	refused("of a live management relationship")
-	r.exec(t, `update management_relationship set ended_at = now()`)
+	refused("of a live manages relationship")
+	r.exec(t, `update manages_relationship set ended_at = now()`)
 	refused("once it has ended")
 }
 
@@ -653,8 +610,6 @@ func TestAManagedValueIsConfirmedByItsReadBack(t *testing.T) {
 			t.Parallel()
 			r := newRouteRig(t, codecSpec)
 			if name != "by nothing" {
-				r.observeCodec(t, "D-1")
-				r.report(t, "D-1")
 				r.fanVolume(t, 0.2)
 			}
 			cmd := r.mustIssue(t, "set-volume", "0.4", "")
@@ -704,7 +659,7 @@ func TestAManagersReplySettlesACommand(t *testing.T) {
 		if reply == "ERR" {
 			continue
 		}
-		if n := r.count(t, `select count(*) from property where component_id = $1 and provenance = 'observed' and source = 'ucc-cloud/' || $2 and observed_by_id = $3
+		if n := r.count(t, `select count(*) from property where component_id = $1 and provenance = 'observed' and source = 'ucc-cloud/' || $2 and upstream_component_id = $3
 			and property_type_id = (select id from property_type where name = 'mute')`, r.codec, r.uccEP, r.ucc); n != 1 {
 			t.Errorf("reply %q wrote %d mute readings as the platform's", reply, n)
 		}
@@ -757,12 +712,12 @@ func TestADeletedManagerLeavesTheCommand(t *testing.T) {
 	if rec.Via != "" || rec.RelationshipID != r.rel || string(rec.Intended) != "0.4" {
 		t.Errorf("the command after its platform went = %+v", rec)
 	}
-	if h := r.relHistory(t, r.rel); !slices.Contains(h, "management:deleted:ucc-cloud:codec-a") {
+	if h := r.relHistory(t, r.rel); !slices.Contains(h, "manages:deleted:ucc-cloud:codec-a") {
 		t.Errorf("the relationship's history = %v", h)
 	}
 }
 
-// A management relationship a match made hands nobody a command (#3760): one
+// A manages relationship a match made hands nobody a command (#3760): one
 // sent through it takes command:issue on both components, as through a
 // relationship made by hand.
 func TestAMatchGivesNobodyACommand(t *testing.T) {
@@ -780,8 +735,8 @@ func TestAMatchGivesNobodyACommand(t *testing.T) {
 	// the match to make it, so it forgets that one was ended.
 	r.exec(t, `delete from match_ended`)
 	name := "ucc-matching"
-	spec := strings.Replace(uccSpec, `"provides": [`, `"provides": [{"type": "observation", "instances": "records", "for": "component",
-		"record_key": {"key": "ucc-room-id"}, "match": ["record[\"ucc-room-id\"] == component[\"ucc-room-id\"]"]}, `, 1)
+	spec := strings.Replace(uccSpec, `"record_key": {"key": "ucc-room-id", "unique": true}}]}`,
+		`"record_key": {"key": "ucc-room-id", "unique": true}, "match": ["record[\"ucc-room-id\"] == component[\"ucc-room-id\"]"]}]}`, 1)
 	_, err := r.gw.CreateDriver(r.ctx, "", storage.Driver{Name: name, Label: name, Version: "1.0.0", Spec: []byte(spec)})
 	must(err)
 	_, err = r.gw.CreateProduct(r.ctx, "", storage.Product{Name: name, Label: name, Kind: string(storage.ProductService), DriverID: &name, ComponentType: "display"})
@@ -792,13 +747,13 @@ func TestAMatchGivesNobodyACommand(t *testing.T) {
 	must(err)
 	now := time.Now()
 	_, err = r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: "records", Writer: storage.PushWriter(),
-		Unmatched: []storage.UnmatchedRecordWrite{{ObservedByID: r.ucc, Key: "ucc-room-id", Value: "D-1", Count: 1, FirstAt: now, LastAt: now}},
+		Unmatched: []storage.UnmatchedRecordWrite{{ManagedByID: r.ucc, Key: "ucc-room-id", Value: "D-1", Count: 1, FirstAt: now, LastAt: now}},
 		Records:   []storage.ServiceRecordWrite{{ServiceID: r.ucc, Key: "ucc-room-id", Value: "D-1", Fields: map[string]string{"ucc-room-id": "D-1"}}}})
 	must(err)
 	_, err = r.gw.MatchRecords(r.ctx)
 	must(err)
-	if n := r.count(t, `select count(*) from management_relationship where by = 'match' and ended_at is null and downstream_component_id = $1`, r.codec); n != 1 {
-		t.Fatalf("the match made %d management relationships, want one", n)
+	if n := r.count(t, `select count(*) from manages_relationship where by = 'match' and ended_at is null and downstream_component_id = $1`, r.codec); n != 1 {
+		t.Fatalf("the match made %d manages relationships, want one", n)
 	}
 	r.report(t, "D-1")
 	for who, issue := range map[string]scope.Set{"the codec alone": {IDs: []string{r.codec}}, "the platform alone": {IDs: []string{r.ucc}}, "neither": {}} {

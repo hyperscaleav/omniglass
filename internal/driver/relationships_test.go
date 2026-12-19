@@ -24,10 +24,10 @@ func TestAUCCPlatformsProvidesParsesAndValidates(t *testing.T) {
 	raw := `{"version": 1, "transport": "tcp",
 		"polls": [{"name": "status", "schedule": {"every": "30s"}, "request": {"line": "GET"},
 			"emits": [{"name": "uptime", "extract": {"regex": "^(\\d+)"}}]}],
-		"provides": [{"type": "observation", "instances": "records", "for": "system",
+		"provides": [{"type": "manages", "instances": "records", "for": "system",
 			"values": ["call-state", "participant-count"], "record_key": {"key": "ucc-room-id", "unique": true},
 			"expect_every": "5m", "record_every": "10m"}],
-		"uses": [{"type": "observation"}]}`
+		"uses": [{"type": "manages"}]}`
 	s, err := driver.Parse([]byte(raw))
 	if err != nil {
 		t.Fatalf("parse: %v", err)
@@ -50,9 +50,9 @@ func TestProvidesAndUsesAreHeldToTheCatalog(t *testing.T) {
 	t.Parallel()
 	good := func() *driver.Spec {
 		s := validSpec()
-		s.Provides = []driver.Provide{{Type: "observation", Instances: "records", For: "system",
+		s.Provides = []driver.Provide{{Type: "manages", Instances: "records", For: "system",
 			Values: []string{"call-state"}, RecordKey: &driver.RecordKey{Key: "ucc-room-id", Unique: true}, ExpectEvery: "2m"}}
-		s.Uses = []driver.Use{{Type: "observation"}}
+		s.Uses = []driver.Use{{Type: "manages"}}
 		return s
 	}
 	if err := good().Validate(relCatalog()); err != nil {
@@ -63,26 +63,23 @@ func TestProvidesAndUsesAreHeldToTheCatalog(t *testing.T) {
 		mut  func(*driver.Spec)
 		want string
 	}{
-		"a type not built":             {func(s *driver.Spec) { s.Provides[0].Type = "power" }, "does not build"},
-		"no instances":                 {func(s *driver.Spec) { s.Provides[0].Instances = "" }, "names no instances"},
-		"an instance the type lacks":   {func(s *driver.Spec) { s.Provides[0].Instances = "outlets" }, `instances "outlets"`},
-		"no for":                       {func(s *driver.Spec) { s.Provides[0].For = "" }, "names no for"},
-		"a location downstream":        {func(s *driver.Spec) { s.Provides[0].For = "location" }, `for "location"`},
-		"a serves nothing is for":      {func(s *driver.Spec) { s.Provides[0].Serves = "lunch" }, "want one of"},
-		"a value in no catalog":        {func(s *driver.Spec) { s.Provides[0].Values = []string{"no-such"} }, "in no catalog"},
-		"a value twice":                {func(s *driver.Spec) { s.Provides[0].Values = []string{"call-state", "call-state"} }, "twice"},
-		"a state not among the values": {func(s *driver.Spec) { s.Provides[0].State = &driver.ProvideState{Key: "uptime", Off: []string{"0"}} }, "not one of its values"},
-		"a state with no off":          {func(s *driver.Spec) { s.Provides[0].State = &driver.ProvideState{Key: "call-state"} }, "means off"},
-		"records with no record_key":   {func(s *driver.Spec) { s.Provides[0].RecordKey = nil }, "names no record_key"},
-		"a record_key on card slots": {func(s *driver.Spec) {
-			s.Provides[0].Instances, s.Provides[0].ExpectEvery = "card-slots", ""
-		}, "not records"},
+		"a type not built":               {func(s *driver.Spec) { s.Provides[0].Type = "power" }, "does not build"},
+		"no instances":                   {func(s *driver.Spec) { s.Provides[0].Instances = "" }, "names no instances"},
+		"an instance the type lacks":     {func(s *driver.Spec) { s.Provides[0].Instances = "outlets" }, `instances "outlets"`},
+		"no for":                         {func(s *driver.Spec) { s.Provides[0].For = "" }, "names no for"},
+		"a location downstream":          {func(s *driver.Spec) { s.Provides[0].For = "location" }, `for "location"`},
+		"a serves nothing is for":        {func(s *driver.Spec) { s.Provides[0].Serves = "lunch" }, "want one of"},
+		"a value in no catalog":          {func(s *driver.Spec) { s.Provides[0].Values = []string{"no-such"} }, "in no catalog"},
+		"a value twice":                  {func(s *driver.Spec) { s.Provides[0].Values = []string{"call-state", "call-state"} }, "twice"},
+		"a state not among the values":   {func(s *driver.Spec) { s.Provides[0].State = &driver.ProvideState{Key: "uptime", Off: []string{"0"}} }, "not one of its values"},
+		"a state with no off":            {func(s *driver.Spec) { s.Provides[0].State = &driver.ProvideState{Key: "call-state"} }, "means off"},
+		"records with no record_key":     {func(s *driver.Spec) { s.Provides[0].RecordKey = nil }, "names no record_key"},
 		"a record_key no property":       {func(s *driver.Spec) { s.Provides[0].RecordKey.Key = "uptime" }, "not a registered property type"},
 		"an expect_every not a time":     {func(s *driver.Spec) { s.Provides[0].ExpectEvery = "soon" }, "expect_every"},
 		"a record_every of zero":         {func(s *driver.Spec) { s.Provides[0].RecordEvery = "0s" }, "record_every"},
 		"the same provides twice":        {func(s *driver.Spec) { s.Provides = append(s.Provides, s.Provides[0]) }, "declared twice"},
 		"a use of a type not built":      {func(s *driver.Spec) { s.Uses[0].Type = "signal" }, "does not build"},
-		"a quorum on observation":        {func(s *driver.Spec) { s.Uses[0].Quorum = &one }, "takes no quorum"},
+		"a quorum on manages":            {func(s *driver.Spec) { s.Uses[0].Quorum = &one }, "takes no quorum"},
 		"a redundancy rule, no quorum":   {func(s *driver.Spec) { s.Uses[0].RedundancyRule = "psu-lost" }, "no quorum"},
 		"a downstream instance it lacks": {func(s *driver.Spec) { s.Uses[0].DownstreamInstances = "supplies" }, "downstream_instances"},
 		"a use key in no catalog":        {func(s *driver.Spec) { s.Uses[0].State = "no-such" }, "in no catalog"},
@@ -112,9 +109,9 @@ func matchSpec() *driver.Spec {
 	return &driver.Spec{Version: 1, Transport: "http",
 		Polls: []driver.Poll{poll("devices", "ucc-device-id", "serial-number", "ucc-room-id"), poll("rooms", "ucc-room-id", "call-state")},
 		Provides: []driver.Provide{
-			{Type: "observation", Instances: "records", For: "component", RecordKey: &driver.RecordKey{Key: "ucc-device-id"},
+			{Type: "manages", Instances: "records", For: "component", RecordKey: &driver.RecordKey{Key: "ucc-device-id"},
 				Match: []string{`record["serial-number"] == component["serial-number"]`}},
-			{Type: "observation", Instances: "records", For: "system", RecordKey: &driver.RecordKey{Key: "ucc-room-id"},
+			{Type: "manages", Instances: "records", For: "system", RecordKey: &driver.RecordKey{Key: "ucc-room-id"},
 				Match: []string{`record["ucc-room-id"] == system["ucc-room-id"]`, `any(members, #["ucc-room-id"] == record["ucc-room-id"])`}},
 		}}
 }
@@ -148,10 +145,10 @@ func TestMatchLinesAreCheckedAtSave(t *testing.T) {
 		"a metric":                        {func(s *driver.Spec) { s.Provides[0].Match[0] = `record["serial-number"] == component["uptime"]` }, `"uptime", which is not a property type`},
 		"the wrong kind":                  {func(s *driver.Spec) { s.Provides[0].Match[0] = `record["serial-number"] == system["serial-number"]` }, "unknown name system"},
 		"a line twice":                    {func(s *driver.Spec) { s.Provides[0].Match = append(s.Provides[0].Match, s.Provides[0].Match[0]) }, "twice"},
-		"on a management entry": {func(s *driver.Spec) {
-			s.Provides = append(s.Provides, driver.Provide{Type: "management", Instances: "records", For: "component",
-				RecordKey: &driver.RecordKey{Key: "ucc-device-id"}, Match: s.Provides[0].Match})
-		}, "follows the observation"},
+		"on a schedules entry": {func(s *driver.Spec) {
+			s.Provides[1] = driver.Provide{Type: "schedules", Instances: "records", For: "system",
+				RecordKey: &driver.RecordKey{Key: "ucc-room-id"}, Match: s.Provides[1].Match}
+		}, "a match makes only a manages relationship"},
 	} {
 		s := matchSpec()
 		c.mut(s)
@@ -177,8 +174,5 @@ func TestADriverSaysItsMatchLinesByRecordKey(t *testing.T) {
 	keys, err := s.MatchKeys()
 	if err != nil || strings.Join(keys, ",") != "serial-number,ucc-room-id" {
 		t.Fatalf("keys %v, %v", keys, err)
-	}
-	if s.Manages("ucc-device-id") {
-		t.Fatal("a driver with no management entry manages")
 	}
 }

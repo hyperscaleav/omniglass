@@ -76,7 +76,7 @@ const pushedDevices = `{"version": 1, "transport": "https",
 	"polls": [{"name": "devices", "schedule": {"every": "30s"}, "records": "devices", "request": {"path": "/devices"},
 		"record_key": {"key": "ucc-device-id", "extract": {"jsonpath": "id"}},
 		"emits": [{"name": "serial-number", "extract": {"jsonpath": "sn"}}, {"name": "software-version", "extract": {"jsonpath": "v"}}]}],
-	"provides": [{"type": "observation", "instances": "records", "for": "component", "record_key": {"key": "ucc-device-id"},
+	"provides": [{"type": "manages", "instances": "records", "for": "component", "record_key": {"key": "ucc-device-id"},
 		"match": ["record[\"serial-number\"] == component[\"serial-number\"]"]}]}`
 
 // A push from a service links its records to what they match and their values
@@ -133,14 +133,14 @@ func TestAPushLandsOnlyOnWhatMatchesInItsServicesLocation(t *testing.T) {
 	must(err)
 	push()
 	landed := `select count(*) from property p join property_type t on t.id = p.property_type_id
-		where p.component_id = $1 and t.name = 'software-version' and p.observed_by_id = $2`
+		where p.component_id = $1 and t.name = 'software-version' and p.upstream_component_id = $2`
 	if n := f.count(t, landed, ids["inside"], ids[name]); n != 1 {
 		t.Errorf("%d versions on the component that matches, want one", n)
 	}
-	if n := f.count(t, `select count(*) from property where component_id = $1 and observed_by_id is not null`, ids["outside"]); n != 0 {
+	if n := f.count(t, `select count(*) from property where component_id = $1 and upstream_component_id is not null`, ids["outside"]); n != 0 {
 		t.Errorf("%d values landed outside the service's location", n)
 	}
-	if n := f.count(t, `select count(*) from unmatched_record where observed_by_id = $1`, ids[name]); n != 2 {
+	if n := f.count(t, `select count(*) from unmatched_record where upstream_component_id = $1`, ids[name]); n != 2 {
 		t.Errorf("%d records unmatched, want the two outside", n)
 	}
 }

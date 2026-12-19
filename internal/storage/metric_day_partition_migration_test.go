@@ -98,8 +98,8 @@ func spellSeries(t *testing.T, conn *pgx.Conn, from, to string) {
 			end loop;
 		end $$`)
 	// The component a value came through was source_conduit_id below the
-	// observed-by rename (#3633); the readers spell it observed_by_id.
-	oldName, newName := "source_conduit_id", "observed_by_id"
+	// upstream component rename (#3633); the readers spell it upstream_component_id.
+	oldName, newName := "source_conduit_id", "upstream_component_id"
 	if to == "node" {
 		oldName, newName = newName, oldName
 	}
@@ -120,20 +120,22 @@ func spellSettings(t *testing.T, conn *pgx.Conn, fromTable, fromCol, toTable, to
 	mustExec(t, conn, `alter table `+fromTable+` rename to `+toTable)
 }
 
-// stubRelationshipTable gives the old schema an empty observation_relationship
-// when it has none, because a component read asks whether the component is a
-// service (#3739). It reports whether it made one, so the caller drops it
-// before the migrations that create the real table run.
+// stubRelationshipTable gives the old schema an empty manages_relationship and
+// schedules_relationship when it has none, because a component read asks
+// whether the component manages or schedules anything (#3739). It reports
+// whether it made them, so the caller drops them before the migrations that
+// create the real tables run.
 func stubRelationshipTable(t *testing.T, conn *pgx.Conn) bool {
 	t.Helper()
 	var has bool
-	if err := conn.QueryRow(context.Background(), `select to_regclass('public.observation_relationship') is not null`).Scan(&has); err != nil {
-		t.Fatalf("look for observation_relationship: %v", err)
+	if err := conn.QueryRow(context.Background(), `select to_regclass('public.manages_relationship') is not null`).Scan(&has); err != nil {
+		t.Fatalf("look for manages_relationship: %v", err)
 	}
 	if has {
 		return false
 	}
-	mustExec(t, conn, `create table observation_relationship (upstream_component_id uuid)`)
+	mustExec(t, conn, `create table manages_relationship (upstream_component_id uuid)`)
+	mustExec(t, conn, `create table schedules_relationship (upstream_component_id uuid)`)
 	return true
 }
 
@@ -184,7 +186,8 @@ func TestMetricDayPartitionsKeepEveryRow(t *testing.T) {
 	stub := stubRelationshipTable(t, conn)
 	reads := metricReads(t, gw)
 	if stub {
-		mustExec(t, conn, `drop table observation_relationship`)
+		mustExec(t, conn, `drop table manages_relationship`)
+		mustExec(t, conn, `drop table schedules_relationship`)
 	}
 	spellSettings(t, conn, "setting_binding", "user_id", "setting_override", "principal_id")
 	spellSeries(t, conn, "outpost", "node")

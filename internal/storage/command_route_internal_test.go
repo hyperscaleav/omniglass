@@ -14,8 +14,8 @@ const viaA, viaB = "5b0f3a3e-27d3-4a4e-9d54-0d0f7a5c1a01", "5b0f3a3e-27d3-4a4e-9
 func TestConfirmingValueTakesOnlyTheComponentAndItsSender(t *testing.T) {
 	t.Parallel()
 	want := &CurrentValue{Value: json.RawMessage(`"on"`)}
-	val := func(v, instance, observedBy string) CurrentValue {
-		return CurrentValue{Value: json.RawMessage(`"` + v + `"`), Instance: instance, observedBy: observedBy}
+	val := func(v, instance, managedBy string) CurrentValue {
+		return CurrentValue{Value: json.RawMessage(`"` + v + `"`), Instance: instance, managedBy: managedBy}
 	}
 	for name, c := range map[string]struct {
 		values []CurrentValue

@@ -19,7 +19,7 @@ import (
 // listingSpec is a service that lists component records and says each must be
 // reported every ten minutes. It declares no expect_every, so it raises no
 // not-heard alarm of its own in these tests.
-const listingSpec = `{"version": 1, "provides": [{"type": "observation", "serves": "booking", "instances": "records", "for": "component",
+const listingSpec = `{"version": 1, "provides": [{"type": "manages", "serves": "booking", "instances": "records", "for": "component",
 	"values": ["booking-count"], "record_key": {"key": "ucc-room-id", "unique": true}, "record_every": "10m"}]}`
 
 type presenceRig struct {
@@ -49,7 +49,7 @@ func (r *presenceRig) subject(name, record string) string {
 		r.t.Fatal(err)
 	}
 	r.ids[name] = c.ID
-	if _, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "observation", UpstreamKind: "component", Upstream: "ucc",
+	if _, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", UpstreamKind: "component", Upstream: "ucc",
 		DownstreamKind: "component", Downstream: name, Key: "ucc-room-id", Value: record}, allRelScopes()); err != nil {
 		r.t.Fatal(err)
 	}
@@ -84,8 +84,8 @@ func (r *presenceRig) read(id string, records ...string) {
 func (r *presenceRig) missing() string {
 	r.t.Helper()
 	var out string
-	if err := r.conn.QueryRow(r.ctx, `select coalesce(string_agg(o.value, ',' order by o.value), '') from observation_relationship_live l
-		join observation_relationship o on o.id = l.relationship_id where l.missing_since is not null`).Scan(&out); err != nil {
+	if err := r.conn.QueryRow(r.ctx, `select coalesce(string_agg(o.value, ',' order by o.value), '') from manages_relationship_live l
+		join manages_relationship o on o.id = l.relationship_id where l.missing_since is not null`).Scan(&out); err != nil {
 		r.t.Fatal(err)
 	}
 	return out
@@ -443,7 +443,7 @@ func equalMaps(a, b map[string]string) bool {
 // already about one record, for a second record of the same component.
 func (r *presenceRig) relate(subject, record string) string {
 	r.t.Helper()
-	rel, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "observation", UpstreamKind: "component", Upstream: "ucc",
+	rel, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", UpstreamKind: "component", Upstream: "ucc",
 		DownstreamKind: "component", Downstream: subject, Key: "ucc-room-id", Value: record}, allRelScopes())
 	if err != nil {
 		r.t.Fatal(err)
@@ -779,11 +779,11 @@ func TestALargeServicesPresenceIsWrittenInSeveralTransactions(t *testing.T) {
 	const systems = 1500
 	for _, q := range []string{
 		`insert into system (name) select 'many-' || n from generate_series(1, 1500) n`,
-		`insert into observation_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
+		`insert into manages_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
 			select c.id, s.name, s.id, k.id, s.name, 'seed' from component c, system s, property_type k
 			where c.name = 'ucc' and s.name like 'many-%' and k.name = 'ucc-room-id'`,
-		`insert into observation_relationship_live (relationship_id, last_reported_at, missing_since)
-			select id, now() - interval '1 hour', now() from observation_relationship where upstream_instance like 'many-%'`,
+		`insert into manages_relationship_live (relationship_id, last_reported_at, missing_since)
+			select id, now() - interval '1 hour', now() from manages_relationship where upstream_instance like 'many-%'`,
 	} {
 		if _, err := r.conn.Exec(r.ctx, q); err != nil {
 			t.Fatal(err)

@@ -12,13 +12,14 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// What a service reported on others (#3739): a service's own page shows the
+// What a managing component reported on others (#3739): its own page shows the
 // values, events and log lines it sent that landed on another component or a
-// system, the other side of a value's observed_by. Each read starts from the
-// service's observation relationships, ended ones too, so past data still
-// shows. It needs component:read on the service, and on each owner the view of
-// that owner's tier (component:read or system:read); what landed on an owner
-// the caller cannot view is counted in hidden and never named.
+// system, the other side of a value's managed_by or scheduled_by. Each read
+// starts from its manages and schedules relationships, ended ones too, so past
+// data still shows. It needs component:read on the managing component, and on
+// each owner the view of that owner's tier (component:read or system:read);
+// what landed on an owner the caller cannot view is left out, with no count of
+// it (a count would tell one tenant how many rooms another has).
 
 const reportedValuesLimit = 200
 
@@ -28,11 +29,11 @@ type reportedValueBody struct {
 	Label             string          `json:"label,omitempty" doc:"The type's label, when it has one"`
 	Unit              string          `json:"unit,omitempty" doc:"The metric's unit, when it has one"`
 	Instance          string          `json:"instance,omitempty" doc:"The row it describes, for a value read per row; empty for the owner's own value"`
-	Endpoint          string          `json:"endpoint,omitempty" doc:"The service's endpoint the value came through. A service that reports one key through two endpoints has two rows, and this tells them apart"`
+	Endpoint          string          `json:"endpoint,omitempty" doc:"The managing component's endpoint the value came through. One that reports one key through two endpoints has two rows, and this tells them apart"`
 	RelationshipEnded bool            `json:"relationship_ended,omitempty" doc:"True when every relationship that placed the value on its owner has ended, so it is history and not current"`
-	Value             json.RawMessage `json:"value" doc:"The newest value the service reported"`
+	Value             json.RawMessage `json:"value" doc:"The newest value the managing component reported"`
 	TS                time.Time       `json:"ts" doc:"When that value last changed. A property is stored only when it changes, so this is older than observed_at for one that stood still; for a metric it is the newest sample's time"`
-	ObservedAt        time.Time       `json:"observed_at" doc:"When the service last reported the value, the time an operator reads as last reported, the same field the owner's own read carries"`
+	ObservedAt        time.Time       `json:"observed_at" doc:"When the managing component last reported the value, the time an operator reads as last reported, the same field the owner's own read carries"`
 	OwnerKind         string          `json:"owner_kind" enum:"component,system" doc:"What the value landed on"`
 	Owner             string          `json:"owner" doc:"The component or system it landed on, by its current name"`
 	OwnerLabel        string          `json:"owner_label,omitempty" doc:"What an operator reads for it; absent when it has no label, and owner stands in"`
@@ -40,18 +41,17 @@ type reportedValueBody struct {
 }
 
 type reportedValuesInput struct {
-	Name      string `path:"name" doc:"The service's name, or a dotted address"`
+	Name      string `path:"name" doc:"The managing component's name, or a dotted address"`
 	Limit     int    `query:"limit" minimum:"1" maximum:"1000" default:"200" doc:"The most rows to return, by owner, key and instance"`
-	OwnerKind string `query:"owner_kind" enum:"component,system" doc:"Narrow to what the service reported on one thing: its kind. Needs owner"`
-	Owner     string `query:"owner" doc:"Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist"`
+	OwnerKind string `query:"owner_kind" enum:"component,system" doc:"Narrow to what the component reported on one thing: its kind. Needs owner"`
+	Owner     string `query:"owner" doc:"Narrow to what the component reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist"`
 }
 
 type reportedValuesOutput struct {
 	Body struct {
-		Component string              `json:"component" doc:"The service"`
-		Values    []reportedValueBody `json:"values" doc:"The newest value of each series the service reported on a component or system the caller may view"`
+		Component string              `json:"component" doc:"The managing component"`
+		Values    []reportedValueBody `json:"values" doc:"The newest value of each series the managing component reported on a component or system the caller may view"`
 		Total     int                 `json:"total" doc:"How many series the caller may view in all, which is more than values when the limit cut the list"`
-		Hidden    int                 `json:"hidden" doc:"How many series the service reported on components and systems the caller may not view. Counted, never named"`
 	}
 }
 
@@ -68,20 +68,18 @@ type reportedEventBody struct {
 }
 
 type reportedEventsInput struct {
-	Name      string    `path:"name" doc:"The service's name, or a dotted address"`
+	Name      string    `path:"name" doc:"The managing component's name, or a dotted address"`
 	Since     time.Time `query:"since" doc:"Only the occurrences at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent" example:"2026-11-23T00:00:00Z"`
 	Until     time.Time `query:"until" doc:"Only the occurrences at or before this RFC 3339 time. Defaults to now; must not be earlier than since" example:"2026-11-24T00:00:00Z"`
-	OwnerKind string    `query:"owner_kind" enum:"component,system" doc:"Narrow to what the service reported on one thing: its kind. Needs owner"`
-	Owner     string    `query:"owner" doc:"Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist"`
+	OwnerKind string    `query:"owner_kind" enum:"component,system" doc:"Narrow to what the component reported on one thing: its kind. Needs owner"`
+	Owner     string    `query:"owner" doc:"Narrow to what the component reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist"`
 }
 
 type reportedEventsOutput struct {
 	Body struct {
-		Component    string              `json:"component" doc:"The service"`
-		Events       []reportedEventBody `json:"events" doc:"The occurrences the service reported on components and systems the caller may view, newest first, the newest 200"`
-		More         bool                `json:"more" doc:"True when the caller may view more in the range than events holds; narrow the range to see them"`
-		Hidden       int                 `json:"hidden" doc:"How many it reported in the range on components and systems the caller may not view, counted up to 1000. Counted, never named, and by the range alone"`
-		HiddenCapped bool                `json:"hidden_capped,omitempty" doc:"True when hidden stopped counting at 1000 and there are more"`
+		Component string              `json:"component" doc:"The managing component"`
+		Events    []reportedEventBody `json:"events" doc:"The occurrences the managing component reported on components and systems the caller may view, newest first, the newest 200"`
+		More      bool                `json:"more" doc:"True when the caller may view more in the range than events holds; narrow the range to see them"`
 	}
 }
 
@@ -102,28 +100,26 @@ type reportedLogBody struct {
 }
 
 type reportedLogsInput struct {
-	Name      string    `path:"name" doc:"The service's name, or a dotted address"`
+	Name      string    `path:"name" doc:"The managing component's name, or a dotted address"`
 	Severity  string    `query:"severity" enum:"emergency,alert,critical,error,warning,notice,info,debug" doc:"Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out"`
 	Q         string    `query:"q" maxLength:"200" doc:"Only lines whose message contains this text, case-insensitively"`
 	Since     time.Time `query:"since" doc:"Only the lines at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent" example:"2026-11-23T00:00:00Z"`
 	Until     time.Time `query:"until" doc:"Only the lines at or before this RFC 3339 time. Defaults to now; must not be earlier than since" example:"2026-11-24T00:00:00Z"`
-	OwnerKind string    `query:"owner_kind" enum:"component,system" doc:"Narrow to what the service reported on one thing: its kind. Needs owner"`
-	Owner     string    `query:"owner" doc:"Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist"`
+	OwnerKind string    `query:"owner_kind" enum:"component,system" doc:"Narrow to what the component reported on one thing: its kind. Needs owner"`
+	Owner     string    `query:"owner" doc:"Narrow to what the component reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist"`
 }
 
 type reportedLogsOutput struct {
 	Body struct {
-		Component    string            `json:"component" doc:"The service"`
-		Logs         []reportedLogBody `json:"logs" doc:"The lines the service reported on components the caller may view, newest first, the newest 200"`
-		More         bool              `json:"more" doc:"True when the caller may view more matching lines in the range than logs holds; narrow the range or the filter to see them"`
-		Hidden       int               `json:"hidden" doc:"How many it reported in the range on components the caller may not view, counted up to 1000. Counted, never named, and by the range alone: the severity and text filters do not change it"`
-		HiddenCapped bool              `json:"hidden_capped,omitempty" doc:"True when hidden stopped counting at 1000 and there are more"`
+		Component string            `json:"component" doc:"The managing component"`
+		Logs      []reportedLogBody `json:"logs" doc:"The lines the managing component reported on components the caller may view, newest first, the newest 200"`
+		More      bool              `json:"more" doc:"True when the caller may view more matching lines in the range than logs holds; narrow the range or the filter to see them"`
 	}
 }
 
 func registerReportedRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
-	// service resolves the path's component in the caller's view, and the two
-	// tiers' views its owners are held to.
+	// resolve finds the path's managing component in the caller's view, and the
+	// two tiers' views its owners are held to.
 	type view struct {
 		id, name  string
 		comp, sys scope.Set
@@ -166,7 +162,7 @@ func registerReportedRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Method:      http.MethodGet,
 		Path:        "/components/{name}/reported/values",
 		Summary:     "List the values a component reported on others",
-		Description: "Returns the newest value of each metric and property the component, a service, reported on the components and systems it observes, by owner, key and instance, past relationships that have ended included. The value's own page names this component as the service it came through. Gated by component:read on the service; each owner is held to its own tier's view (component:read or system:read), and what landed on one the caller cannot view is counted in hidden and never named.",
+		Description: "Returns the newest value of each metric and property the component reported on the components and systems it manages or schedules, by owner, key and instance, past relationships that have ended included. The value's own page names this component as the one it came through (managed_by or scheduled_by). Gated by component:read on the managing component; each owner is held to its own tier's view (component:read or system:read), and what landed on one the caller cannot view is left out, with no count of it.",
 	}, "component", "read"), func(ctx context.Context, in *reportedValuesInput) (*reportedValuesOutput, error) {
 		v, err := resolve(ctx, in.Name)
 		if err != nil {
@@ -178,10 +174,10 @@ func registerReportedRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		}
 		res, err := gw.ReportedValues(ctx, v.id, in.Limit, v.comp, v.sys, one...)
 		if err != nil {
-			return nil, huma.Error500InternalServerError("read what the service reported")
+			return nil, huma.Error500InternalServerError("read what the component reported")
 		}
 		out := &reportedValuesOutput{}
-		out.Body.Component, out.Body.Total, out.Body.Hidden = v.name, res.Total, res.Hidden
+		out.Body.Component, out.Body.Total = v.name, res.Total
 		out.Body.Values = make([]reportedValueBody, 0, len(res.Rows))
 		for _, r := range res.Rows {
 			out.Body.Values = append(out.Body.Values, reportedValueBody{Kind: r.Kind, Key: r.Key, Label: r.Label, Unit: r.Unit, Instance: r.Instance, Endpoint: r.Endpoint, RelationshipEnded: r.RelationshipEnded,
@@ -189,7 +185,7 @@ func registerReportedRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		}
 		labels, err := gw.EntityLabels(ctx, valueOwnerIDs(out.Body.Values))
 		if err != nil {
-			return nil, huma.Error500InternalServerError("read what the service reported")
+			return nil, huma.Error500InternalServerError("read what the component reported")
 		}
 		for i := range out.Body.Values {
 			out.Body.Values[i].OwnerLabel = labels[out.Body.Values[i].OwnerID]
@@ -203,7 +199,7 @@ func registerReportedRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Method:      http.MethodGet,
 		Path:        "/components/{name}/reported/events",
 		Summary:     "List the events a component reported on others",
-		Description: "Returns the occurrences the component, a service, reported on the components and systems it observes, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), past relationships that have ended included. Gated by component:read on the service; each owner is held to its own tier's view, and what landed on one the caller cannot view is counted in hidden (up to 1000) and never named. Past the newest 200 it says more.",
+		Description: "Returns the occurrences the component reported on the components and systems it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), past relationships that have ended included. Gated by component:read on the managing component; each owner is held to its own tier's view, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.",
 	}, "component", "read"), func(ctx context.Context, in *reportedEventsInput) (*reportedEventsOutput, error) {
 		rng, err := historyRange(in.Since, in.Until, eventHistoryWindow)
 		if err != nil {
@@ -219,10 +215,10 @@ func registerReportedRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		}
 		res, err := gw.ReportedEvents(ctx, v.id, rng, eventReadLimit, v.comp, v.sys, one...)
 		if err != nil {
-			return nil, huma.Error500InternalServerError("read what the service reported")
+			return nil, huma.Error500InternalServerError("read what the component reported")
 		}
 		out := &reportedEventsOutput{}
-		out.Body.Component, out.Body.Hidden, out.Body.HiddenCapped, out.Body.More = v.name, res.Hidden, res.HiddenCapped, res.More
+		out.Body.Component, out.Body.More = v.name, res.More
 		out.Body.Events = make([]reportedEventBody, 0, len(res.Rows))
 		for _, e := range res.Rows {
 			out.Body.Events = append(out.Body.Events, reportedEventBody{TS: e.TS, Key: e.Key, Instance: e.Instance, Message: e.Message,
@@ -230,7 +226,7 @@ func registerReportedRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		}
 		labels, err := gw.EntityLabels(ctx, eventOwnerIDs(out.Body.Events))
 		if err != nil {
-			return nil, huma.Error500InternalServerError("read what the service reported")
+			return nil, huma.Error500InternalServerError("read what the component reported")
 		}
 		for i := range out.Body.Events {
 			out.Body.Events[i].OwnerLabel = labels[out.Body.Events[i].OwnerID]
@@ -244,7 +240,7 @@ func registerReportedRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		Method:      http.MethodGet,
 		Path:        "/components/{name}/reported/logs",
 		Summary:     "List the log lines a component reported on others",
-		Description: "Returns the log lines the component, a service, reported on the components it observes, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. A line about a system stays on the service and is not here. Gated by component:read on the service; each component is held to component:read, and what landed on one the caller cannot view is counted in hidden (up to 1000, by the range alone, never by the filter) and never named. Past the newest 200 it says more.",
+		Description: "Returns the log lines the component reported on the components it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. A line about a system stays on the managing component and is not here. Gated by component:read on the managing component; each component is held to component:read, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.",
 	}, "component", "read"), func(ctx context.Context, in *reportedLogsInput) (*reportedLogsOutput, error) {
 		rng, err := historyRange(in.Since, in.Until, logHistoryWindow)
 		if err != nil {
@@ -263,10 +259,10 @@ func registerReportedRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 			if errors.Is(err, storage.ErrUnknownSeverity) {
 				return nil, huma.Error422UnprocessableEntity(err.Error())
 			}
-			return nil, huma.Error500InternalServerError("read what the service reported")
+			return nil, huma.Error500InternalServerError("read what the component reported")
 		}
 		out := &reportedLogsOutput{}
-		out.Body.Component, out.Body.Hidden, out.Body.HiddenCapped, out.Body.More = v.name, res.Hidden, res.HiddenCapped, res.More
+		out.Body.Component, out.Body.More = v.name, res.More
 		out.Body.Logs = make([]reportedLogBody, 0, len(res.Rows))
 		for _, l := range res.Rows {
 			out.Body.Logs = append(out.Body.Logs, reportedLogBody{TS: l.TS, ReceivedAt: l.ReceivedAt, Source: l.Source, Severity: l.Severity, Facility: l.Facility,
@@ -275,7 +271,7 @@ func registerReportedRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		}
 		labels, err := gw.EntityLabels(ctx, logOwnerIDs(out.Body.Logs))
 		if err != nil {
-			return nil, huma.Error500InternalServerError("read what the service reported")
+			return nil, huma.Error500InternalServerError("read what the component reported")
 		}
 		for i := range out.Body.Logs {
 			out.Body.Logs[i].OwnerLabel = labels[out.Body.Logs[i].OwnerID]

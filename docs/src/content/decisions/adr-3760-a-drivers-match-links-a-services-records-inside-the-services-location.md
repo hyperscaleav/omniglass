@@ -3,7 +3,7 @@ title: "A driver's match links a service's records, inside the service's locatio
 date: 2026-12-17
 status: "Accepted"
 summary: "The driver says how a record is told from another, by comparing values and never names. Exactly one component or system that fits is linked; two or more never are, and neither are two records that fit one thing. It looks only at the service's location and below, which the query enforces, and every change that widens that takes update on all it adds. A person's link is never touched, and a link a person ended is never made again."
-refs: [3760, 3624, 3639, 3761, 3087, 1395, 1282, 3294]
+refs: [3760, 3624, 3639, 3761, 3087, 1395, 1282, 3294, 3062]
 ---
 
 - **Date:** 2026-12-17 | **Status:** Accepted | **Pages:** [relationships](/concepts/fleet/relationships/#when-a-driver-links-things-by-itself), [the driver spec](/developer/integration/driver-spec/#a-driver-that-matches-its-records), [identity and access](/concepts/access/identity-access/#placing-a-service-that-links-things-by-itself), [collection](/concepts/collection/#shared-api-collection-one-component-many-owners), [workers](/developer/architecture/workers/), [time](/developer/architecture/time/)
@@ -25,8 +25,9 @@ refs: [3760, 3624, 3639, 3761, 3087, 1395, 1282, 3294]
   3. **One links, two never do.** None and several both stay unmatched and say why. A component whose reported and
      typed values differ is not one clear answer, so it is not linked either. Two records of one service that fit
      one component are several too: neither links, since that component's values would flip between them.
-  4. **The service's location is the fence.** A match looks at the service's own location and below, or that of the
-     nearest component above it. Only a service at the top of the fleet with no location matches everywhere.
+  4. **The managing component's location is the fence.** A match looks at the managing component's own location
+     and below, or that of the nearest component above it. That is often the top location; a location below it
+     matters when one install holds several customers or colleges. Only a service at the top of the fleet with no location matches everywhere.
      One inside a component with no location anywhere above matches nothing. The fence is in the query that finds
      and again in the one that writes.
   5. **Widening the fence takes update on what is added.** Making, moving or re-typing a service so that it can
@@ -35,17 +36,23 @@ refs: [3760, 3624, 3639, 3761, 3087, 1395, 1282, 3294]
      match lines or giving a product such a driver. Each is checked under the placement lock, over what is added.
   6. **A person's link wins.** A match never moves or ends a link, whoever made it. It says when it would no longer
      make it. A link a person ended, whoever made it, is not made again, even once it is removed: a small row
-     (service, record, target) is kept for observation and management both.
+     (service, record, target) is kept for it.
   7. **A value cannot prove its own link.** A value that came through a link counts only if the links behind it
      lead back to something the component said itself or a person typed, and not through the link in question.
-  8. **Management comes with it** when the driver manages by the same record key. A command still takes
-     `command:issue` on both components.
+  8. **A match makes a manages relationship and nothing else** (revised 2026-12-19, when observation and
+     management became the one `manages` type). The one row lands the record's values and, when the driver says
+     how, carries the component's commands; a command still takes `command:issue` on both components. A match
+     never makes a `schedules` relationship: a booking service's rooms are related by a person (or the lab
+     seed) until bookings come ([#3062](https://github.com/hyperscaleav/omniglass/issues/3062)). A match to a
+     system makes only the relationship, never a slot fill. A match that would close a loop of managing
+     components is not made, as a person would be refused.
   9. **It runs after the landing**, every 5 seconds, over what changed. So a landing never waits on it.
      It writes no audit row, since no person did it; the relationship's history has it. A round that fails is
      split in half until the failing record is found, and that record is set aside and tried again later, so
      one bad record never holds up the rest.
   10. **An unmatched record keeps its latest values to read.** The latest value of each metric and property it
-     sent, with no history, events or logs, beside its compared values, for people who can view the service.
+     sent, with no history, events or logs, beside its compared values, for people who can approve its match
+     (`component:update` on the managing component, as the unmatched list asks).
      They go when it links or leaves the unmatched list.
 - **Rejected:**
   - Matching by name, even as a last line. Names are shared and changed, and the link would look as sure as one

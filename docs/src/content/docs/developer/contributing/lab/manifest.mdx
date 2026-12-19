@@ -128,10 +128,10 @@ must have a [push face](/concepts/collection/simulation/#a-service-sends-its-own
 at least one a site and at least one system to speak for; omit `systems` and it speaks for every system of its site. Each one is a component. The profile's face says
 how its data arrives. A push face sends it: the lab seeds a user granted
 `telemetry:push` on that one component, whose token it mints on every run and hands only to the
-simulator that runs it, never the plan or a log, and an observation relationship for each system, so each record has somewhere to land. A webhook face (one naming the driver of its
+simulator that runs it, never the plan or a log, and a relationship for each system, so each record has somewhere to land (of the type the service's driver provides for its key: schedules for a booking service, manages for anything else). A webhook face (one naming the driver of its
 endpoint and the route that adds a room, [simulation](/concepts/collection/simulation/#a-simulated-service-posts-from-the-start))
 makes a webhook sender: a component with an endpoint of that driver, a signing secret minted on
-every run and sealed in the server, and an observation relationship to each system by the
+every run and sealed in the server, and a manages relationship to each system by the
 driver's room id, named for the system. A standard's `control` names the slots whose devices also take
 commands: each is wired with its product's control face beside the driver that reads it (the Boreal
 displays' web admin beside their SNMP agent, behind the simulated login), so a demo can fix a fault

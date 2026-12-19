@@ -97,12 +97,12 @@ describe("the header", () => {
     expect(within(dlg).getByRole("button", { name: "Show on Timeline" })).toBeInTheDocument();
   });
 
-  it("links the service a value came through in the sentence of where it came from (#3739)", async () => {
+  it("links the managing component a value came through in the sentence of where it came from (#3739)", async () => {
     const id = "00000000-0000-4000-8000-0000000000aa";
-    const relayed = item("platform-state", "Platform State", "property", "", "online", { origin: { kind: "polled", label: "x", summary: "Read by ucc-rooms' devices poll, observed by hq-meeting-1.", observed_by: { name: "hq-meeting-1", id } } });
+    const relayed = item("platform-state", "Platform State", "property", "", "online", { origin: { kind: "polled", label: "x", summary: "Read by ucc-rooms' devices poll. Managed by hq-meeting-1, which reports on this as one of its records.", managed_by: { name: "hq-meeting-1", id } } });
     await mount([relayed], undefined, data({ "": samples(3) }));
     const dlg = await screen.findByRole("dialog");
-    const a = within(dlg).getByTestId("value-origin-observer");
+    const a = within(dlg).getByTestId("value-origin-upstream");
     expect(a.textContent).toBe("hq-meeting-1");
     expect(a.getAttribute("href")).toMatch(new RegExp(`/components/${id}$`));
   });

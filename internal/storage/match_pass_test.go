@@ -30,10 +30,10 @@ const matchingSpec = `{"version": 1, "transport": "https",
 			"record_key": {"key": "ucc-room-id", "extract": {"jsonpath": "id"}},
 			"emits": [{"name": "room-status", "extract": {"jsonpath": "status"}}]}],
 	"provides": [
-		{"type": "observation", "instances": "records", "for": "component", "record_key": {"key": "ucc-device-id"}, "match": [
+		{"type": "manages", "instances": "records", "for": "component", "record_key": {"key": "ucc-device-id"}, "match": [
 			"record[\"serial-number\"] == component[\"serial-number\"]",
 			"record[\"mac-address\"] == component[\"mac-address\"]"]},
-		{"type": "observation", "instances": "records", "for": "system", "record_key": {"key": "ucc-room-id"}, "match": [
+		{"type": "manages", "instances": "records", "for": "system", "record_key": {"key": "ucc-room-id"}, "match": [
 			"any(members, #[\"ucc-room-id\"] == record[\"ucc-room-id\"])"]}]}`
 
 // anyMatch is a caller who may update the whole fleet.
@@ -137,7 +137,7 @@ func (r *matchRig) hears(service, key, value string, fields ...string) {
 		Records: []storage.ServiceRecordWrite{{ServiceID: r.ids[service], Key: key, Value: value, Fields: f}}}
 	if r.link(service, value) == "" {
 		now := time.Now()
-		b.Unmatched = []storage.UnmatchedRecordWrite{{ObservedByID: r.ids[service], Key: key, Value: value, Count: 1, FirstAt: now, LastAt: now, Keys: []string{"manufacturer"}}}
+		b.Unmatched = []storage.UnmatchedRecordWrite{{ManagedByID: r.ids[service], Key: key, Value: value, Count: 1, FirstAt: now, LastAt: now, Keys: []string{"manufacturer"}}}
 	}
 	_, err := r.gw.LandBatch(r.ctx, b)
 	r.must(err)
@@ -154,7 +154,7 @@ func (r *matchRig) match() storage.MatchResult {
 func (r *matchRig) link(service, value string) string {
 	r.t.Helper()
 	var out string
-	r.must(r.conn.QueryRow(r.ctx, `select coalesce((select coalesce(c.name, s.name) || ' by ' || r.by from observation_relationship r
+	r.must(r.conn.QueryRow(r.ctx, `select coalesce((select coalesce(c.name, s.name) || ' by ' || r.by from manages_relationship r
 		left join component c on c.id = r.downstream_component_id left join system s on s.id = r.downstream_system_id
 		where r.upstream_component_id = $1 and r.value = $2 and r.ended_at is null), '')`, r.ids[service], value).Scan(&out))
 	return out
@@ -214,7 +214,7 @@ func TestARecordLinksToTheOneComponentItsDriverMatches(t *testing.T) {
 	if n := r.count(`select count(*) from unmatched_record`); n != 0 {
 		t.Errorf("%d records still unmatched", n)
 	}
-	if n := r.count(`select count(*) from observation_match where line like 'record["serial-number"]%' and proof_relationship_id is null`); n != 1 {
+	if n := r.count(`select count(*) from manages_match where line like 'record["serial-number"]%' and proof_relationship_id is null`); n != 1 {
 		t.Errorf("%d links name the serial number line, want one", n)
 	}
 	if n := r.count(`select count(*) from audit_log`); n != audits {
@@ -355,7 +355,7 @@ func TestNoFieldARecordClaimsWidensTheScope(t *testing.T) {
 	r.hears("cloud", "ucc-device-id", r.ids["target"], "serial-number=SN1")
 	r.hears("cloud", "ucc-room-id", "r1")
 	r.match()
-	if n := r.count(`select count(*) from observation_relationship`); n != 0 {
+	if n := r.count(`select count(*) from manages_relationship`); n != 0 {
 		t.Fatalf("%d records landed outside the service's location", n)
 	}
 	// A member inside the scope does not bring in its system outside it.
@@ -439,7 +439,7 @@ func TestASystemMatchesThroughItsMembers(t *testing.T) {
 	r.hears("cloud", "ucc-device-id", "d2", "serial-number=SN-panel", "ucc-room-id=r1")
 	r.match()
 	r.wantLink("two of its components say it", "cloud", "r1", "auditorium by match")
-	if n := r.count(`select count(*) from observation_relationship r join observation_match m on m.relationship_id = r.id join observation_relationship p on p.id = m.proof_relationship_id
+	if n := r.count(`select count(*) from manages_relationship r join manages_match m on m.relationship_id = r.id join manages_relationship p on p.id = m.proof_relationship_id
 		where r.value = 'r1' and p.downstream_component_id is not null`); n != 1 {
 		t.Errorf("the system's link names its proof on %d rows, want one", n)
 	}
@@ -464,14 +464,14 @@ func TestAMatchNeverTouchesALinkMadeByHand(t *testing.T) {
 	r.at("codec-1", "", "")
 	r.at("codec-2", "", "")
 	r.says("codec-1", "serial-number", "SN1")
-	_, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "observation", Upstream: "cloud", DownstreamKind: "component",
+	_, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: "cloud", DownstreamKind: "component",
 		Downstream: "codec-2", Key: "ucc-device-id", Value: "d1"}, allRelScopes())
 	r.must(err)
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
 	r.match()
 	r.wantLink("the match finds another", "cloud", "d1", "codec-2 by hand")
 	r.wantFound("the match finds another", "cloud", "d1", storage.MatchMatched, 1)
-	if n := r.count(`select count(*) from observation_relationship`); n != 1 {
+	if n := r.count(`select count(*) from manages_relationship`); n != 1 {
 		t.Errorf("%d relationships, want the one made by hand", n)
 	}
 }
@@ -487,12 +487,12 @@ func TestAMatchLinkStaysWhenTheMatchDisagrees(t *testing.T) {
 	r.says("codec-1", "serial-number", "SN1")
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
 	r.match()
-	link := r.relationship("observation_relationship", "cloud", "d1")
+	link := r.relationship("manages_relationship", "cloud", "d1")
 	r.says("codec-1", "serial-number", "SN9")
 	r.says("codec-2", "serial-number", "SN1")
 	r.match()
 	r.wantLink("the serial number moved", "cloud", "d1", "codec-1 by match")
-	if again := r.relationship("observation_relationship", "cloud", "d1"); again != link {
+	if again := r.relationship("manages_relationship", "cloud", "d1"); again != link {
 		t.Errorf("the link was made again")
 	}
 	r.wantFound("the serial number moved", "cloud", "d1", storage.MatchMatched, 1)
@@ -512,7 +512,7 @@ func TestAPersonsEndIsNotUndoneByTheMatch(t *testing.T) {
 	r.says("codec-1", "serial-number", "SN1")
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
 	r.match()
-	r.must(r.gw.EndRelationship(r.ctx, "", r.relationship("observation_relationship", "cloud", "d1"), allRelScopes()))
+	r.must(r.gw.EndRelationship(r.ctx, "", r.relationship("manages_relationship", "cloud", "d1"), allRelScopes()))
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
 	r.match()
 	r.wantLink("after a person ended it", "cloud", "d1", "")
@@ -544,7 +544,7 @@ func TestALinkIsNeverItsOwnProof(t *testing.T) {
 	r.must(err)
 	r.match()
 	r.wantFound("with only its own value left", "cloud-a", "a1", storage.MatchMatched, 1)
-	r.must(r.gw.EndRelationship(r.ctx, "", r.relationship("observation_relationship", "cloud-b", "b1"), allRelScopes()))
+	r.must(r.gw.EndRelationship(r.ctx, "", r.relationship("manages_relationship", "cloud-b", "b1"), allRelScopes()))
 	r.match()
 	r.wantFound("with only its own value left", "cloud-a", "a1", storage.MatchNone, 0)
 }
@@ -565,11 +565,11 @@ func TestAProofEndsWithItsLink(t *testing.T) {
 	r.hears("cloud-b", "ucc-device-id", "b1", mac) // proven by a1
 	r.match()
 	r.wantLink("by what cloud-a says", "cloud-b", "b1", "codec by match")
-	if n := r.count(`select count(*) from observation_relationship r join observation_match m on m.relationship_id = r.id where r.value = 'b1' and m.proof_relationship_id = $1`,
-		r.relationship("observation_relationship", "cloud-a", "a1")); n != 1 {
+	if n := r.count(`select count(*) from manages_relationship r join manages_match m on m.relationship_id = r.id where r.value = 'b1' and m.proof_relationship_id = $1`,
+		r.relationship("manages_relationship", "cloud-a", "a1")); n != 1 {
 		t.Fatalf("b1 names a1 as its proof on %d rows, want one", n)
 	}
-	r.must(r.gw.EndRelationship(r.ctx, "", r.relationship("observation_relationship", "cloud-a", "a1"), allRelScopes()))
+	r.must(r.gw.EndRelationship(r.ctx, "", r.relationship("manages_relationship", "cloud-a", "a1"), allRelScopes()))
 	// Only b1 says the address now, and b1 stood on a1.
 	r.hears("cloud-c", "ucc-device-id", "c1", mac)
 	r.match()
@@ -651,16 +651,18 @@ func TestTheWholeLineHolds(t *testing.T) {
 }
 
 // managingSpec is matchingSpec for a driver that can also send a command to
-// each device it lists.
-var managingSpec = strings.Replace(strings.Replace(matchingSpec, `"provides": [`,
+// each device it lists, through the same manages relationship its match makes.
+var managingSpec = strings.Replace(strings.Replace(strings.Replace(matchingSpec, `"provides": [`,
 	`"commands": [{"command_type": "device-reboot", "request": {"method": "POST", "path": "/devices/${arg.record}/reboot"}}],
-	"provides": [{"type": "management", "instances": "records", "for": "component", "record_key": {"key": "ucc-device-id"},
-		"operations": {"reboot": {"command": "device-reboot", "record": "$instance"}}},`, 1), `"polls"`, `"session": {}, "polls"`, 0)
+	"provides": [`, 1),
+	`"record_key": {"key": "ucc-device-id"}, "match": [`,
+	`"record_key": {"key": "ucc-device-id"}, "operations": {"reboot": {"command": "device-reboot", "record": "$instance"}}, "match": [`, 1),
+	`"polls"`, `"session": {}, "polls"`, 1)
 
-// A driver that observes and manages by one record key gets both from one
-// match. A person who ends the match's link ends both, with an audit row for
-// each, and neither comes back.
-func TestOneMatchMakesTheManagementRelationshipToo(t *testing.T) {
+// A match makes one manages relationship and nothing else (#3760): the same
+// row lands the device's values and carries its commands, and no schedules row
+// is made. A person who ends it writes one audit row, and it does not come back.
+func TestOneMatchMakesOneManagesRelationship(t *testing.T) {
 	t.Parallel()
 	r := &matchRig{heardRig: newHeardRig(t)}
 	r.product("platform", managingSpec)
@@ -669,21 +671,47 @@ func TestOneMatchMakesTheManagementRelationshipToo(t *testing.T) {
 	r.says("codec", "serial-number", "SN1")
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
 	r.match()
-	live := `select count(*) from management_relationship where by = 'match' and value = 'd1' and upstream_instance = 'd1' and ended_at is null`
+	live := `select count(*) from manages_relationship where by = 'match' and value = 'd1' and upstream_instance = 'd1' and ended_at is null`
 	if n := r.count(live); n != 1 {
-		t.Fatalf("%d management relationships, want one", n)
+		t.Fatalf("%d manages relationships, want one", n)
+	}
+	if n := r.count(`select count(*) from schedules_relationship`); n != 0 {
+		t.Errorf("the match made %d schedules relationships, want none", n)
 	}
 	audits := r.count(`select count(*) from audit_log`)
-	r.must(r.gw.EndRelationship(r.ctx, "", r.relationship("observation_relationship", "cloud", "d1"), allRelScopes()))
-	if n := r.count(`select count(*) from audit_log`) - audits; n != 2 {
-		t.Errorf("ending both wrote %d audit rows, want two", n)
+	r.must(r.gw.EndRelationship(r.ctx, "", r.relationship("manages_relationship", "cloud", "d1"), allRelScopes()))
+	if n := r.count(`select count(*) from audit_log`) - audits; n != 1 {
+		t.Errorf("ending it wrote %d audit rows, want one", n)
 	}
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
 	r.match()
 	if n := r.count(live); n != 0 {
-		t.Errorf("%d management relationships after a person ended the match", n)
+		t.Errorf("%d manages relationships after a person ended the match", n)
 	}
 	if relationship.Audited(relationship.ByMatch) {
 		t.Error("a match would be audited")
 	}
+}
+
+// A match never closes a loop of managing components (#3760): a component that
+// already manages the service, here by hand, is not made managed by it, as a
+// person would be refused (409).
+func TestAMatchNeverClosesALoopOfManagingComponents(t *testing.T) {
+	t.Parallel()
+	r := newMatchRig(t)
+	r.at("cloud", "platform", "")
+	r.at("codec", "", "")
+	r.says("codec", "serial-number", "SN1")
+	_, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: "codec", DownstreamKind: "component",
+		Downstream: "cloud", Key: "ucc-device-id", Value: "the-cloud"}, allRelScopes())
+	r.must(err)
+	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
+	r.match()
+	r.wantLink("a component that manages the service", "cloud", "d1", "")
+	r.wantFound("a component that manages the service", "cloud", "d1", storage.MatchLoop, 1)
+	r.wantReason("a component that manages the service", "cloud", "d1", "The component with serial number SN1 already manages this service, so this service does not manage it back")
+	// Once the loop is gone, the match looks again and links it.
+	r.must(r.gw.EndRelationship(r.ctx, "", r.relationship("manages_relationship", "codec", "the-cloud"), allRelScopes()))
+	r.match()
+	r.wantLink("after the loop is gone", "cloud", "d1", "codec by match")
 }

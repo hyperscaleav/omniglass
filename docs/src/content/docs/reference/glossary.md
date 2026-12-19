@@ -22,7 +22,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **degraded** | The health of a system that still works but has lost something it should have. |  |  |  |
 | **dependency proposal** | A dependency between two components that discovery found evidence for, such as a component plugged into a switch port, waiting for an operator to accept or dismiss it. | `/dependency-proposals` |  |  |
 | **detail view** | An entity's own page, a system with its location as context, or a location or component on its own. |  |  | workspace |
-| **downstream** | The thing a relationship points to, such as the system a UCC platform observes. |  |  |  |
+| **downstream** | The thing a relationship points to, such as the system a UCC platform manages. |  |  |  |
 | **endpoint** | A connection to a component over one transport, the API Omniglass reaches it through. | `/endpoints` | `endpoint` | interface |
 | **event** | One point-in-time occurrence on a component, typed by an event type. |  |  |  |
 | **file** | Uploaded content kept with the fleet, such as a firmware image, a config dump or a runbook. | `/files` | `file` |  |
@@ -33,19 +33,19 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **instance** | One row of a value a component reports many of, such as outlet 3 of a power unit or port ge5 of a switch, read and alarmed on like any value of its own. |  |  |  |
 | **label** | The optional friendly string a person reads in place of a name. |  |  | display name, label template |
 | **location** | A place the fleet occupies, from a campus down to a room, nested under the location it sits in. | `/locations` | `location` |  |
-| **management** | A relationship type where one component can send commands and values for another, such as a UCC platform that reboots a codec. |  |  |  |
+| **manages** | A relationship type where one component reports on a system or another component under one of its records, and can pass commands and values on for it, such as a UCC platform that manages a codec. |  |  | conduit, observation relationship, management relationship, observed_by, service component |
 | **notification** | One message about an alarm sent on one channel, such as a webhook, an email or the inbox. | `/notifications` | `notification` |  |
-| **observation** | A relationship type where one component reports the actual state of a system, such as a UCC platform observing a system's call state. |  |  | conduit |
 | **outage** | The health of a system that cannot do its job. |  |  |  |
 | **presence** | Whether a reported row, such as an outlet, a port or a record, is still reported (live, missing, ended, never reported or unknown). |  |  |  |
-| **relationship** | How two things in the fleet are joined, such as a UCC platform that observes a system. | `/relationships` |  |  |
+| **relationship** | How two things in the fleet are joined, such as a UCC platform that manages a system. | `/relationships` |  |  |
 | **root alarm** | An alarm that caused others on the components that depend on its own; it pages for them. |  |  |  |
+| **schedules** | A relationship type where a booking service places one of its calendar records on a room's system, so the room's bookings land there. |  |  |  |
 | **secret** | An encrypted credential set at one level of the fleet and inherited below it. | `/secrets` | `secret` |  |
 | **system** | The unit Omniglass monitors, a set of components in one location that works as one, with one health of its own. | `/systems` | `system` |  |
 | **tag** | An operator's key and value on a location, system or component, its key governed install-wide. | `/tags` | `tag` |  |
 | **template** | An example standard you clone to start a standard of your own, then own what you get. A system is created from a standard instead, a component from its product. | `/templates` | `template` |  |
 | **transition** | One moment an alarm, a rule or a health state turned, such as a system going from healthy to degraded, recorded on the timeline. |  |  | recorded edge |
-| **upstream** | The thing a relationship starts from, such as the UCC platform that observes a system. |  |  |  |
+| **upstream** | The thing a relationship starts from, such as the UCC platform that manages a system. |  |  |  |
 | **variable** | A named value set at one level of the fleet and inherited below it, written into text as $var. | `/variables` | `variable` |  |
 
 ## Admin terms
@@ -80,7 +80,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **property type** | A categorical signal in the catalog, a value a component reports or is declared to have. | `/property-types` | `property_type` |  |
 | **quorum** | How many working components a system slot needs. While a slot has them, a fault in it raises no alarm on the system, so a spare covers a failure. A quorum of 0 makes the slot optional. |  |  |  |
 | **record** | One entry in what a service sends, about one thing and under the service's own ID for it, such as a UCC platform's entry for a codec. A driver and the API use the word; the console does not. |  |  |  |
-| **relationship type** | The kind of a relationship, such as observation, and what it passes on. | `/relationship-types` | `relationship_type` |  |
+| **relationship type** | The kind of a relationship, such as manages, and what it passes on. | `/relationship-types` | `relationship_type` |  |
 | **role** | A named bundle of permissions granted to users, which may inherit another role's. | `/roles` | `role` |  |
 | **row noun** | The word a table read gives its rows, such as outlet or port, which the console shows in place of instance. |  |  |  |
 | **scene** | Content layered onto a scenario's world, such as the training scene's people, rules and planted faults, which a lab asks for by name. |  |  |  |

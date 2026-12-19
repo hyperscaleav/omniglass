@@ -59,7 +59,7 @@ CREATE TABLE IF NOT EXISTS public.service_record (
     decided_at timestamp with time zone,
     heard_at timestamp with time zone NOT NULL DEFAULT now(),
     PRIMARY KEY (service_id, key_id, value),
-    CONSTRAINT service_record_outcome_check CHECK (outcome IN ('matched', 'no_field', 'none', 'several', 'shared', 'disagrees', 'unlinked', 'no_location')),
+    CONSTRAINT service_record_outcome_check CHECK (outcome IN ('matched', 'no_field', 'none', 'several', 'shared', 'disagrees', 'unlinked', 'no_location', 'loop')),
     CONSTRAINT service_record_target_kind_check CHECK (target_kind IN ('component', 'system'))
 );
 CREATE INDEX IF NOT EXISTS service_record_key_idx ON public.service_record (key_id);
@@ -119,17 +119,17 @@ CREATE INDEX IF NOT EXISTS match_due_held_idx ON public.match_due (tries, id) WH
 -- or a person said it. The proof has no foreign key: one that is purged must
 -- leave its id here, so a link whose proof is gone never reads as proven by
 -- itself.
-CREATE TABLE IF NOT EXISTS public.observation_match (
-    relationship_id uuid PRIMARY KEY REFERENCES public.observation_relationship(id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS public.manages_match (
+    relationship_id uuid PRIMARY KEY REFERENCES public.manages_relationship(id) ON DELETE CASCADE,
     line text NOT NULL,
     proof_relationship_id uuid
 );
 
 -- What a person ended: a record of a service, and the component or system its
--- observation or management relationship led to, whoever made it. The match
--- never makes that relationship again, even once the ended row is purged.
+-- manages relationship led to, whoever made it. The match never makes that
+-- relationship again, even once the ended row is purged. A match makes no
+-- other type, so no other type is kept here.
 CREATE TABLE IF NOT EXISTS public.match_ended (
-    type text NOT NULL,
     service_id uuid NOT NULL REFERENCES public.component(id) ON DELETE CASCADE,
     key_id uuid NOT NULL REFERENCES public.property_type(id) ON DELETE CASCADE,
     value text NOT NULL,
@@ -137,8 +137,7 @@ CREATE TABLE IF NOT EXISTS public.match_ended (
     system_id uuid REFERENCES public.system(id) ON DELETE CASCADE,
     target_id uuid GENERATED ALWAYS AS (coalesce(component_id, system_id)) STORED NOT NULL,
     ended_at timestamp with time zone NOT NULL DEFAULT now(),
-    PRIMARY KEY (service_id, key_id, value, type, target_id),
-    CONSTRAINT match_ended_type_check CHECK (type IN ('observation', 'management')),
+    PRIMARY KEY (service_id, key_id, value, target_id),
     CONSTRAINT match_ended_target_check CHECK ((component_id IS NULL) <> (system_id IS NULL))
 );
 
@@ -199,7 +198,7 @@ BEGIN
     a.component_id, a.system_id, a.property_type_id, a.provenance = 'declared',
     CASE WHEN char_length(a.value #>> '{}') BETWEEN 1 AND 256 THEN a.value #>> '{}' END, a.ts
   FROM added a JOIN public.match_key k ON k.id = a.property_type_id
-  WHERE a.owner_kind IN ('component', 'system') AND a.instance = '' AND a.observed_by_id IS NULL
+  WHERE a.owner_kind IN ('component', 'system') AND a.instance = '' AND a.upstream_component_id IS NULL
     AND a.provenance IN ('observed', 'declared')
   ORDER BY coalesce(a.component_id, a.system_id), a.property_type_id, a.provenance, a.ts DESC, a.id DESC
   ON CONFLICT (owner_id, key_id, declared) DO UPDATE SET value = excluded.value, seen_ts = excluded.seen_ts
@@ -241,7 +240,7 @@ LANGUAGE plpgsql AS $f$
 BEGIN
   INSERT INTO public.match_due (service_id, key_id, value, component_id, system_id)
   SELECT DISTINCT a.service_id, a.key_id, a.value, r.downstream_component_id, r.downstream_system_id
-  FROM added a LEFT JOIN public.observation_relationship r
+  FROM added a LEFT JOIN public.manages_relationship r
     ON r.upstream_component_id = a.service_id AND r.key_id = a.key_id AND r.value = a.value AND r.ended_at IS NULL
   WHERE a.compared;
   RETURN NULL;
@@ -256,7 +255,7 @@ LANGUAGE plpgsql AS $f$
 BEGIN
   INSERT INTO public.match_due (service_id, key_id, value, component_id, system_id, field_key_id, said_value)
   SELECT o.service_id, o.key_id, o.value, r.downstream_component_id, r.downstream_system_id, o.field_key_id, o.said_value
-  FROM was o LEFT JOIN public.observation_relationship r
+  FROM was o LEFT JOIN public.manages_relationship r
     ON r.upstream_component_id = o.service_id AND r.key_id = o.key_id AND r.value = o.value AND r.ended_at IS NULL
   WHERE o.compared AND o.property_type_id IN (SELECT id FROM public.match_key);
   RETURN NULL;
@@ -290,11 +289,17 @@ CREATE TRIGGER match_due_record_gone AFTER DELETE ON public.service_record
 CREATE OR REPLACE FUNCTION public.match_due_relationship() RETURNS trigger
 LANGUAGE plpgsql AS $f$
 DECLARE
-    r public.observation_relationship;
+    r public.manages_relationship;
 BEGIN
   IF TG_OP = 'DELETE' THEN r := OLD; ELSE r := NEW; END IF;
   INSERT INTO public.match_due (service_id, key_id, value, component_id, system_id)
     VALUES (r.upstream_component_id, r.key_id, r.value, r.downstream_component_id, r.downstream_system_id);
+  IF TG_OP <> 'INSERT' AND r.downstream_component_id IS NOT NULL THEN
+    -- The component it managed may be a service whose record matched this
+    -- one's upstream and was held back so as not to close a loop: its records
+    -- are looked at again.
+    INSERT INTO public.match_due (service_id) VALUES (r.downstream_component_id);
+  END IF;
   IF TG_OP <> 'INSERT' THEN
     -- Nothing carries these values now, so the records that compared equal
     -- to them are looked at too.
@@ -305,8 +310,8 @@ BEGIN
   RETURN NULL;
 END
 $f$;
-DROP TRIGGER IF EXISTS match_due_relationship ON public.observation_relationship;
-CREATE TRIGGER match_due_relationship AFTER INSERT OR DELETE OR UPDATE OF ended_at ON public.observation_relationship
+DROP TRIGGER IF EXISTS match_due_relationship ON public.manages_relationship;
+CREATE TRIGGER match_due_relationship AFTER INSERT OR DELETE OR UPDATE OF ended_at ON public.manages_relationship
   FOR EACH ROW EXECUTE FUNCTION public.match_due_relationship();
 
 -- A component joined or left a system, or its primary system changed.
@@ -418,11 +423,11 @@ DROP TRIGGER IF EXISTS match_due_location ON public.location;
 DROP TRIGGER IF EXISTS match_due_system ON public.system;
 DROP TRIGGER IF EXISTS match_due_component ON public.component;
 DROP TRIGGER IF EXISTS match_due_member ON public.system_member;
-DROP TRIGGER IF EXISTS match_due_relationship ON public.observation_relationship;
+DROP TRIGGER IF EXISTS match_due_relationship ON public.manages_relationship;
 DROP TRIGGER IF EXISTS match_due_record_gone ON public.service_record;
 DROP TRIGGER IF EXISTS match_value_keep ON public.property;
 DROP TABLE IF EXISTS public.match_ended;
-DROP TABLE IF EXISTS public.observation_match;
+DROP TABLE IF EXISTS public.manages_match;
 DROP TABLE IF EXISTS public.match_due;
 DROP TABLE IF EXISTS public.service_record_field;
 DROP TABLE IF EXISTS public.service_record;

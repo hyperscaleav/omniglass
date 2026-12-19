@@ -129,7 +129,7 @@ but one `jsonpath`, and a table emit with a `name[instance]` suffix (the row is 
 
 A poll declaring both a `record_key` and an `instance` reads an **identified table**
 ([ADR-2865](/developer/architecture/decisions/adr-2865/),
-amending ADR-2877 point 11): each record goes to the owner its observation relationship names, and
+amending ADR-2877 point 11): each record goes to the owner its relationship names (manages or schedules), and
 lands there at the instance its `instance` field names, so one poll lands a room's two cameras as two
 instances on that room. Rows are named within their owner (two rooms may each hold a row of one name);
 a name shared within one owner lands as `<name>#<index>`, the index its position among that owner's rows,
@@ -530,28 +530,28 @@ a required one cannot be cleared.
 
 A service that sends its own data needs no endpoint, since nothing connects to it. Its driver names no
 `transport`, and no polls, listeners or commands. It says only what the service reports, under
-`provides`. The lab's booking service is one:
+`provides`. The lab's booking service is one. It schedules rooms, so its entry is a `schedules` one:
 
 ```yaml
 version: 1
 provides:
-  - type: observation
+  - type: schedules
     serves: booking
     instances: records
     for: system
     record_key: { key: booking-room-id, unique: true }
     values: [booking-state, booking-count]
     expect_every: 2m
-    record_every: 2m
 ```
 
 | Field | What it says |
 |---|---|
+| `type` | The relationship type: `manages` (the service manages what each record describes, and can send its commands when the entry says how) or `schedules` (a booking service and the rooms it books) |
 | `serves` | What the records are about. One of three: `meeting`, `booking` or `recording` |
 | `record_key` | The key the service names its records by: a registered property type |
 | `values` | The catalog names a record carries |
 | `expect_every` | The longest the service should go without pushing, `30s` or more. Past it, the [Not heard](/concepts/fleet/relationships/#when-a-service-goes-quiet) alarm raises |
-| `record_every` | The longest a record can go without being reported. Past it, the record is [missing](/concepts/fleet/relationships/#when-a-service-stops-listing-something) |
+| `record_every` | The longest a record can go without being reported. Past it, the record is [missing](/concepts/fleet/relationships/#when-a-service-stops-listing-something). Only on a `manages` entry: a schedules relationship keeps no time of when each record was last reported |
 
 The shortest `expect_every` counts when a driver declares more than one. Both times are durations, such as
 `90s` or `2m`. An `expect_every` under `30s` is refused: the server checks every 15 seconds, so it cannot
@@ -583,14 +583,14 @@ A driver can say which component or system a record is, so nobody has to link ea
 
 ```yaml
 provides:
-  - type: observation
+  - type: manages
     instances: records
     for: component
     record_key: { key: ucc-device-id, unique: true }
     match:
       - 'record["serial-number"] == component["serial-number"]'
       - 'record["mac-address"] == component["mac-address"]'
-  - type: observation
+  - type: manages
     instances: records
     for: system
     record_key: { key: ucc-room-id, unique: true }
@@ -616,7 +616,8 @@ The lines are tried in order, and the first that finds anything settles it. What
 - **Quote the line.** In YAML, a `#` after a space starts a comment, so an unquoted `any(members, #[...])` is cut short.
 - **A value lands once it is linked.** In the example, each device's record also says its room, so once a
   codec is linked it holds its room's ID, and the room can be matched through it.
-- **A management entry has no lines of its own.** On the same record key, it follows the observation.
+- **Only a `manages` entry has lines.** A match makes a manages relationship and nothing else, so a
+  `schedules` entry with `match` is refused at save: a booking service's rooms are related by a person.
 
 ## A poll that lists every record
 

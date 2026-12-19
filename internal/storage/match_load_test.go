@@ -41,7 +41,7 @@ func (r *matchRig) hearsMany(service string, values []string, serial func(string
 	for _, v := range values {
 		b.Records = append(b.Records, storage.ServiceRecordWrite{ServiceID: r.ids[service], Key: "ucc-device-id", Value: v,
 			Fields: map[string]string{"serial-number": serial(v)}})
-		b.Unmatched = append(b.Unmatched, storage.UnmatchedRecordWrite{ObservedByID: r.ids[service], Key: "ucc-device-id", Value: v,
+		b.Unmatched = append(b.Unmatched, storage.UnmatchedRecordWrite{ManagedByID: r.ids[service], Key: "ucc-device-id", Value: v,
 			Count: 1, FirstAt: now, LastAt: now})
 	}
 	_, err := r.gw.LandBatch(r.ctx, b)
@@ -201,7 +201,7 @@ func TestTheMatchAndLandingsNeverDeadlock(t *testing.T) {
 	for e, n := range failed {
 		t.Errorf("%d times: %s", n, e)
 	}
-	if n := r.count(`select count(*) from observation_relationship where ended_at is null`); n != 4000 {
+	if n := r.count(`select count(*) from manages_relationship where ended_at is null`); n != 4000 {
 		t.Errorf("linked %d of 4000", n)
 	}
 }
@@ -247,7 +247,7 @@ func TestABroadMarkIsSplitSoATooBigRoundCanBe(t *testing.T) {
 		if res.SetAside != 0 {
 			t.Errorf("%s: %d marks set aside", mark, res.SetAside)
 		}
-		if n := r.count(`select count(*) from observation_relationship where ended_at is null`); n != records {
+		if n := r.count(`select count(*) from manages_relationship where ended_at is null`); n != records {
 			t.Errorf("%s: linked %d of %d", mark, n, records)
 		}
 	}
@@ -294,7 +294,7 @@ func TestALandingLocksItsRecordsInOneOrder(t *testing.T) {
 				f["mac-address"] = "M1"
 			}
 			b.Records = append(b.Records, storage.ServiceRecordWrite{ServiceID: r.ids["cloud"], Key: "ucc-device-id", Value: v, Fields: f})
-			b.Unmatched = append(b.Unmatched, storage.UnmatchedRecordWrite{ObservedByID: r.ids["cloud"], Key: "ucc-device-id", Value: v, Count: 1, FirstAt: now, LastAt: now})
+			b.Unmatched = append(b.Unmatched, storage.UnmatchedRecordWrite{ManagedByID: r.ids["cloud"], Key: "ucc-device-id", Value: v, Count: 1, FirstAt: now, LastAt: now})
 		}
 		_, err := r.gw.LandBatch(r.ctx, b)
 		landed <- err
@@ -340,7 +340,7 @@ func TestThePassLocksItsRecordsInOneOrder(t *testing.T) {
 	tx, err := holder.Begin(r.ctx)
 	r.must(err)
 	defer func() { _ = tx.Rollback(r.ctx) }()
-	_, err = tx.Exec(r.ctx, `select 1 from unmatched_record where observed_by_id = $1 and value = 'd2' for update`, r.ids["cloud"])
+	_, err = tx.Exec(r.ctx, `select 1 from unmatched_record where upstream_component_id = $1 and value = 'd2' for update`, r.ids["cloud"])
 	r.must(err)
 	matched := make(chan error, 1)
 	go func() {
@@ -366,7 +366,7 @@ func TestThePassLocksItsRecordsInOneOrder(t *testing.T) {
 		r.must(err)
 		return false
 	}
-	if !held("unmatched_record", "observed_by_id", "d1") {
+	if !held("unmatched_record", "upstream_component_id", "d1") {
 		t.Error("the pass waits on the unmatched d2 without holding d1, which comes first")
 	}
 	for _, v := range []string{"d1", "d2"} {
@@ -378,7 +378,7 @@ func TestThePassLocksItsRecordsInOneOrder(t *testing.T) {
 	if err := <-matched; err != nil {
 		t.Fatalf("the pass: %v", err)
 	}
-	if n := r.count(`select count(*) from observation_relationship where ended_at is null`); n != 2 {
+	if n := r.count(`select count(*) from manages_relationship where ended_at is null`); n != 2 {
 		t.Errorf("linked %d of 2 records", n)
 	}
 }

@@ -64,15 +64,15 @@ type Event struct {
 	// once it is deleted (the name above stays), and for any other event.
 	DerivedByRuleID *string
 	AlarmID         *string
-	// ObservedByID is the service the occurrence came through (#3739), its
+	// UpstreamID is the managing component the occurrence came through (#3739), its
 	// component uuid; "" for one the owner reported itself. Set by the view read.
-	ObservedByID string
+	UpstreamID string
 	// OwnerID is the owning row's uuid, populated beside Owner by the
 	// system-scoped read, where names repeat across one list's owners.
 	OwnerID string
 	// ValueOrigin is where the occurrence came from (#2864): the rule that
 	// derived it, the command that caused it, or the driver poll or listener
-	// and observing component that caught it. Origin above is how it arrived.
+	// and managing component that caught it. Origin above is how it arrived.
 	ValueOrigin valueorigin.Origin
 }
 
@@ -184,7 +184,7 @@ func (p *PG) writeEventSets(ctx context.Context, tx pgx.Tx, sets []eventSet) err
 		), a as (
 			select u.ord, nextval(pg_get_serial_sequence('event', 'id')) as id from u
 		), ins as (
-			insert into event (id, ts, owner_kind, component_id, system_id, location_id, outpost_id, event_type_id, instance, origin, message, attributes, provenance, source, observed_by_id)
+			insert into event (id, ts, owner_kind, component_id, system_id, location_id, outpost_id, event_type_id, instance, origin, message, attributes, provenance, source, upstream_component_id)
 			overriding system value
 			select a.id, u.ts, u.kind,
 				case when u.kind = 'component' then u.owner::uuid end,
@@ -199,7 +199,7 @@ func (p *PG) writeEventSets(ctx context.Context, tx pgx.Tx, sets []eventSet) err
 			returning id
 		)
 		select a.id from a join ins on ins.id = a.id order by a.ord`,
-		ts, kinds, arcs, keys, instances, origins, messages, attrs, sources, w.observedBy(), namespaces)
+		ts, kinds, arcs, keys, instances, origins, messages, attrs, sources, w.managedBy(), namespaces)
 	var ids []int64
 	if err == nil {
 		ids, err = pgx.CollectRows(rows, pgx.RowTo[int64])
@@ -220,7 +220,7 @@ func (p *PG) writeEventSets(ctx context.Context, tx pgx.Tx, sets []eventSet) err
 			attributes = []byte(*attrs[i])
 		}
 		landedRows(ctx, tail.Row{Lane: tail.LaneEvent, OwnerKind: kinds[i], OwnerID: arcs[i], Key: keys[i], Instance: instances[i],
-			TS: ts[i], ID: id, Origin: origins[i], Message: messages[i], Attributes: attributes, ObservedByID: observedByID(w)})
+			TS: ts[i], ID: id, Origin: origins[i], Message: messages[i], Attributes: attributes, UpstreamID: managedByID(w)})
 	}
 	return nil
 }

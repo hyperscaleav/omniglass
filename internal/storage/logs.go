@@ -34,10 +34,10 @@ type LogLineWrite struct {
 	Labels        []byte
 	CorrelationID string
 	TS            time.Time
-	// ObservedByID is the component the line came through (#3739): set on a
+	// UpstreamID is the component the line came through (#3739): set on a
 	// line the ingest placed on the component its record is about, empty on a
 	// line a component reported itself.
-	ObservedByID string
+	UpstreamID string
 }
 
 // OutpostLogWrite is one of an outpost's own log lines to persist: the self-log lane
@@ -80,21 +80,27 @@ type LogLine struct {
 	// beside TS, the time the line claims; nil on an outpost row and on a line
 	// stored before the column existed.
 	ReceivedAt *time.Time
-	// ObservedByID and ObservedBy name the service the line came through
+	// UpstreamID and Upstream name the component the line came through
 	// (#3739): its id and its current name. Empty for a line its component
-	// reported itself, and the name is empty for a service since deleted.
-	ObservedByID string
-	ObservedBy   string
+	// reported itself, and the name is empty for a component since deleted.
+	// UpstreamThrough is how that component relates to the line's component
+	// (manages, schedules), empty when no relationship holds the pair.
+	UpstreamID      string
+	Upstream        string
+	UpstreamThrough string
 	// ComponentID is the component the line is about, on the reads that mix
-	// several (a service's reported lines).
+	// several (a managing component's reported lines).
 	ComponentID string
 }
 
-// logObservedCols reads the service a line came through, the two trailing
-// columns the log reads scan into LogLine.ObservedByID and ObservedBy. The
-// name is a lookup on the id, so a rename shows at once.
-const logObservedCols = `coalesce(log_line.observed_by_id::text, ''),
-	coalesce((select c.name from component c where c.id = log_line.observed_by_id), '')`
+// logUpstreamCols reads the component a line came through, the three
+// trailing columns the log reads scan into LogLine.UpstreamID, Upstream and
+// UpstreamThrough. The name is a lookup on the id, so a rename shows at once;
+// the relationship is read only for a line that has an upstream component.
+var logUpstreamCols = `coalesce(log_line.upstream_component_id::text, ''),
+	coalesce((select c.name from component c where c.id = log_line.upstream_component_id), ''),
+	case when log_line.upstream_component_id is null then '' else ` +
+	upstreamThroughSQL("log_line.upstream_component_id", "log_line.component_id", "null::uuid") + ` end`
 
 // logArrival is when a component's line arrived, the axis its reads window
 // and order on (#1145): the time a line claims may come from its payload, so
@@ -165,10 +171,10 @@ func (p *PG) writeLogLines(ctx context.Context, tx pgx.Tx, lines []LogLineWrite)
 	instances := make([]string, n)
 	sources := make([]string, n)
 	messages := make([]string, n)
-	observers := make([]string, n)
+	upstreams := make([]string, n)
 	sevs, facs, attrs, labels, corrs := make([]*string, n), make([]*string, n), make([]*string, n), make([]*string, n), make([]*string, n)
 	for i, l := range lines {
-		observers[i] = l.ObservedByID
+		upstreams[i] = l.UpstreamID
 		if l.OwnerKind != "component" {
 			return fmt.Errorf("storage: log line %s: log_line is component-owned (#589), refusing owner_kind %q (an outpost's self-logs land in outpost_log)", l.OwnerID, l.OwnerKind)
 		}
@@ -200,19 +206,19 @@ func (p *PG) writeLogLines(ctx context.Context, tx pgx.Tx, lines []LogLineWrite)
 	// insert's row order (the pattern InsertEvents uses).
 	rows, err := tx.Query(ctx, `with u as (
 			select * from unnest($1::timestamptz[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[], $10::text[], $11::text[])
-				with ordinality as u(ts, arc, instance, source, severity, facility, message, attributes, labels, correlation_id, observed_by, ord)
+				with ordinality as u(ts, arc, instance, source, severity, facility, message, attributes, labels, correlation_id, upstream, ord)
 		), a as (
 			select u.ord, nextval(pg_get_serial_sequence('log_line', 'id')) as id from u
 		), ins as (
-			insert into log_line (id, ts, component_id, instance, source, severity, facility, message, attributes, labels, correlation_id, observed_by_id)
+			insert into log_line (id, ts, component_id, instance, source, severity, facility, message, attributes, labels, correlation_id, upstream_component_id)
 			overriding system value
 			select a.id, u.ts, u.arc::uuid, u.instance, u.source, u.severity, u.facility, u.message, u.attributes::jsonb, u.labels::jsonb, u.correlation_id,
-				nullif(u.observed_by, '')::uuid
+				nullif(u.upstream, '')::uuid
 			from u join a on a.ord = u.ord
 			returning id, received_at
 		)
 		select a.id, ins.received_at from a join ins on ins.id = a.id order by a.ord`,
-		ts, arcs, instances, sources, sevs, facs, messages, attrs, labels, corrs, observers)
+		ts, arcs, instances, sources, sevs, facs, messages, attrs, labels, corrs, upstreams)
 	type landedLine struct {
 		id       int64
 		received time.Time
@@ -233,7 +239,7 @@ func (p *PG) writeLogLines(ctx context.Context, tx pgx.Tx, lines []LogLineWrite)
 	for i, l := range landed {
 		landedRows(ctx, tail.Row{Lane: tail.LaneLog, OwnerKind: "component", OwnerID: arcs[i], Instance: instances[i], TS: ts[i],
 			ID: l.id, ReceivedAt: l.received, Message: messages[i], Severity: nullText(sevs[i]), Facility: nullText(facs[i]), Channel: sources[i],
-			Attributes: nullJSON(attrs[i]), ObservedByID: observers[i]})
+			Attributes: nullJSON(attrs[i]), UpstreamID: upstreams[i]})
 	}
 	return nil
 }
@@ -383,7 +389,7 @@ func (p *PG) ListComponentLogs(ctx context.Context, componentRef string, rng His
 		from log_line
 		where component_id = $1::uuid and %s%s
 		order by %s desc, id desc
-		limit $2`, logObservedCols, bound, cond, logArrival), args...)
+		limit $2`, logUpstreamCols, bound, cond, logArrival), args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: list logs %s: %w", componentRef, err)
 	}
@@ -392,7 +398,7 @@ func (p *PG) ListComponentLogs(ctx context.Context, componentRef string, rng His
 	var out []LogLine
 	for rows.Next() {
 		var l LogLine
-		if err := rows.Scan(&l.ID, &l.TS, &l.Instance, &l.Source, &l.Severity, &l.Facility, &l.Message, &l.Attributes, &l.Labels, &l.CorrelationID, &l.ReceivedAt, &l.ObservedByID, &l.ObservedBy); err != nil {
+		if err := rows.Scan(&l.ID, &l.TS, &l.Instance, &l.Source, &l.Severity, &l.Facility, &l.Message, &l.Attributes, &l.Labels, &l.CorrelationID, &l.ReceivedAt, &l.UpstreamID, &l.Upstream, &l.UpstreamThrough); err != nil {
 			return nil, fmt.Errorf("storage: scan log %s: %w", componentRef, err)
 		}
 		out = append(out, l)
@@ -488,7 +494,7 @@ func (p *PG) ListSystemLogs(ctx context.Context, systemID string, rng HistoryRan
 		  and %s
 		  and %s%s
 		order by %s desc, log_line.id desc
-		limit $2`, logObservedCols, f.Pred("log_line.component_id"), bound, cond, logArrival), args...)
+		limit $2`, logUpstreamCols, f.Pred("log_line.component_id"), bound, cond, logArrival), args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: list system logs %s: %w", systemID, err)
 	}
@@ -496,7 +502,7 @@ func (p *PG) ListSystemLogs(ctx context.Context, systemID string, rng HistoryRan
 	var out []LogLine
 	for rows.Next() {
 		var l LogLine
-		if err := rows.Scan(&l.ID, &l.TS, &l.Component, &l.Instance, &l.Source, &l.Severity, &l.Facility, &l.Message, &l.Attributes, &l.Labels, &l.CorrelationID, &l.ReceivedAt, &l.ObservedByID, &l.ObservedBy); err != nil {
+		if err := rows.Scan(&l.ID, &l.TS, &l.Component, &l.Instance, &l.Source, &l.Severity, &l.Facility, &l.Message, &l.Attributes, &l.Labels, &l.CorrelationID, &l.ReceivedAt, &l.UpstreamID, &l.Upstream, &l.UpstreamThrough); err != nil {
 			return nil, fmt.Errorf("storage: scan system log line: %w", err)
 		}
 		out = append(out, l)

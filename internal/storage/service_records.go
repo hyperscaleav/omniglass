@@ -93,8 +93,8 @@ func writeServiceRecords(ctx context.Context, tx pgx.Tx, recs []ServiceRecordWri
 			-- A value kept to read is kept only for a record on the unmatched
 			-- list with no live link, looked at once per record.
 			select r.service, r.key_id, r.value from (select distinct u.service, k.id as key_id, u.value from u join keyt k on k.name = u.key where u.kind <> 'c') r
-			where exists (select 1 from unmatched_record m where m.observed_by_id = r.service and m.key_id = r.key_id and m.value = r.value)
-			  and not exists (select 1 from observation_relationship o where o.upstream_component_id = r.service and o.key_id = r.key_id
+			where exists (select 1 from unmatched_record m where m.upstream_component_id = r.service and m.key_id = r.key_id and m.value = r.value)
+			  and not exists (select 1 from manages_relationship o where o.upstream_component_id = r.service and o.key_id = r.key_id
 				and o.value = r.value and o.ended_at is null)
 		), input as (
 			select u.service, k.id as key_id, u.value, ft.id as field_key_id, case when u.kind <> 'm' then ft.id end as property_type_id,

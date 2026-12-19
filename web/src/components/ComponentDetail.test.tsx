@@ -97,9 +97,9 @@ function world(w: World = {}): Table {
     "/components/{name}/simulation": { component: "videobar-1", surfaces: [] },
     "/components/{name}/instances": { keys: w.instances ?? [] },
     // What a service reported on others (#3739): a component that is no service answers none.
-    "/components/{name}/reported/values": { component: "x", values: null, total: 0, hidden: 0 },
-    "/components/{name}/reported/events": { component: "x", events: null, hidden: 0 },
-    "/components/{name}/reported/logs": { component: "x", logs: null, hidden: 0 },
+    "/components/{name}/reported/values": { component: "x", values: null, total: 0 },
+    "/components/{name}/reported/events": { component: "x", events: null },
+    "/components/{name}/reported/logs": { component: "x", logs: null },
     "/views/components/{name}/glance": w.glance ?? noGlance,
     "/endpoints": { endpoints: w.endpoints ?? [] },
     "/drivers": { drivers: [] },

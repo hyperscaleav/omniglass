@@ -96,7 +96,7 @@ func fillMatchValues(ctx context.Context, tx pgx.Tx, keys []string) error {
 			case when char_length(p.value #>> '{}') between 1 and 256 then p.value #>> '{}' end, p.ts
 		from property p
 		where p.property_type_id = any($1::uuid[]) and p.owner_kind in ('component', 'system') and p.instance = ''
-			and p.observed_by_id is null and p.provenance in ('observed', 'declared')
+			and p.upstream_component_id is null and p.provenance in ('observed', 'declared')
 		order by coalesce(p.component_id, p.system_id), p.property_type_id, p.provenance, p.ts desc, p.id desc
 		on conflict (owner_id, key_id, declared) do update set value = excluded.value, seen_ts = excluded.seen_ts
 			where excluded.seen_ts >= v.seen_ts and v.value is distinct from excluded.value`, keys); err != nil {

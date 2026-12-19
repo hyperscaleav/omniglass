@@ -21,7 +21,7 @@ func fanCatalog() collection.Catalog {
 func room(id string) *ogv1.Identity { return &ogv1.Identity{Key: "ucc-room-id", Value: id} }
 
 // TestSplitIdentified: a batch's identified samples are taken out for the
-// fan-out, and what stays is exactly the observing component's own samples, untouched.
+// fan-out, and what stays is exactly the managing component's own samples, untouched.
 func TestSplitIdentified(t *testing.T) {
 	ev := &ogv1.TelemetryBatch{
 		Source:     "webhook",
@@ -92,7 +92,7 @@ func TestPlanFanOut(t *testing.T) {
 		t.Fatalf("unmatched = %+v, want zr-x alone (the invalid one is not kept)", p.unmatched)
 	}
 	u := p.unmatched[0]
-	if u.ObservedByID != "observer-1" || u.Key != "ucc-room-id" || u.Value != "zr-x" || u.Count != 3 ||
+	if u.ManagedByID != "observer-1" || u.Key != "ucc-room-id" || u.Value != "zr-x" || u.Count != 3 ||
 		!u.FirstAt.Equal(t0.Add(time.Hour)) || !u.LastAt.Equal(t0.Add(time.Hour)) || strings.Join(u.Keys, ",") != "call-state,participant-count" {
 		t.Errorf("unmatched = %+v", u)
 	}

@@ -43,7 +43,7 @@ What a client may assume of each tool, and its agent class, are explained on the
 | [`list-component-reported-events`](#list-component-reported-events) | List the events a component reported on others | `component:read` | read-only, idempotent |
 | [`list-component-reported-logs`](#list-component-reported-logs) | List the log lines a component reported on others | `component:read` | read-only, idempotent |
 | [`list-component-reported-values`](#list-component-reported-values) | List the values a component reported on others | `component:read` | read-only, idempotent |
-| [`list-unmatched-records`](#list-unmatched-records) | List the records a service reported that no relationship names | `component:read` | read-only, idempotent |
+| [`list-unmatched-records`](#list-unmatched-records) | List the records a service reported that no relationship names | `component:update` | read-only, idempotent |
 | [`list-component-tags`](#list-component-tags) | List tags on a component | `component:read` | read-only, idempotent |
 | [`remove-component-tag`](#remove-component-tag) | Remove a tag value from a component | `component:update` | destructive |
 | [`set-component-tag`](#set-component-tag) | Set a tag value on a component | `component:update` | adds |
@@ -508,7 +508,7 @@ Composes, per endpoint, the latest reachability, the probe-layer signals that co
 
 List a component's relationships
 
-This component's live relationships at either end: the records it reports about other systems and components when it is a service, and the services that observe it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted, never named: in hidden_downstreams when this component is its upstream, in hidden_upstreams when it is its downstream. Gated by component:read; a component outside it is a non-disclosing 404.
+This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, and the components that manage it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by component:read; a component outside it is a non-disclosing 404.
 
 - Route: `GET /api/v1/components/{name}/relationships`
 - Gate: `component:read`
@@ -518,13 +518,13 @@ This component's live relationships at either end: the records it reports about 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `name` | string | yes | Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
-| `type` | string | no | Only relationships of this type, such as observation; the hidden counts then count only these |
+| `type` | string | no | Only relationships of this type, such as manages |
 
 ## `list-component-reported-events`
 
 List the events a component reported on others
 
-Returns the occurrences the component, a service, reported on the components and systems it observes, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), past relationships that have ended included. Gated by component:read on the service; each owner is held to its own tier's view, and what landed on one the caller cannot view is counted in hidden (up to 1000) and never named. Past the newest 200 it says more.
+Returns the occurrences the component reported on the components and systems it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), past relationships that have ended included. Gated by component:read on the managing component; each owner is held to its own tier's view, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.
 
 - Route: `GET /api/v1/components/{name}/reported/events`
 - Gate: `component:read`
@@ -533,9 +533,9 @@ Returns the occurrences the component, a service, reported on the components and
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
-| `name` | string | yes | The service's name, or a dotted address |
-| `owner` | string | no | Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist |
-| `owner_kind` | string | no | Narrow to what the service reported on one thing: its kind. Needs owner |
+| `name` | string | yes | The managing component's name, or a dotted address |
+| `owner` | string | no | Narrow to what the component reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist |
+| `owner_kind` | string | no | Narrow to what the component reported on one thing: its kind. Needs owner |
 | `since` | string | no | Only the occurrences at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent |
 | `until` | string | no | Only the occurrences at or before this RFC 3339 time. Defaults to now; must not be earlier than since |
 
@@ -543,7 +543,7 @@ Returns the occurrences the component, a service, reported on the components and
 
 List the log lines a component reported on others
 
-Returns the log lines the component, a service, reported on the components it observes, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. A line about a system stays on the service and is not here. Gated by component:read on the service; each component is held to component:read, and what landed on one the caller cannot view is counted in hidden (up to 1000, by the range alone, never by the filter) and never named. Past the newest 200 it says more.
+Returns the log lines the component reported on the components it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. A line about a system stays on the managing component and is not here. Gated by component:read on the managing component; each component is held to component:read, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.
 
 - Route: `GET /api/v1/components/{name}/reported/logs`
 - Gate: `component:read`
@@ -552,9 +552,9 @@ Returns the log lines the component, a service, reported on the components it ob
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
-| `name` | string | yes | The service's name, or a dotted address |
-| `owner` | string | no | Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist |
-| `owner_kind` | string | no | Narrow to what the service reported on one thing: its kind. Needs owner |
+| `name` | string | yes | The managing component's name, or a dotted address |
+| `owner` | string | no | Narrow to what the component reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist |
+| `owner_kind` | string | no | Narrow to what the component reported on one thing: its kind. Needs owner |
 | `q` | string | no | Only lines whose message contains this text, case-insensitively |
 | `severity` | string | no | Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out |
 | `since` | string | no | Only the lines at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent |
@@ -564,7 +564,7 @@ Returns the log lines the component, a service, reported on the components it ob
 
 List the values a component reported on others
 
-Returns the newest value of each metric and property the component, a service, reported on the components and systems it observes, by owner, key and instance, past relationships that have ended included. The value's own page names this component as the service it came through. Gated by component:read on the service; each owner is held to its own tier's view (component:read or system:read), and what landed on one the caller cannot view is counted in hidden and never named.
+Returns the newest value of each metric and property the component reported on the components and systems it manages or schedules, by owner, key and instance, past relationships that have ended included. The value's own page names this component as the one it came through (managed_by or scheduled_by). Gated by component:read on the managing component; each owner is held to its own tier's view (component:read or system:read), and what landed on one the caller cannot view is left out, with no count of it.
 
 - Route: `GET /api/v1/components/{name}/reported/values`
 - Gate: `component:read`
@@ -574,24 +574,24 @@ Returns the newest value of each metric and property the component, a service, r
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `limit` | integer | no | The most rows to return, by owner, key and instance |
-| `name` | string | yes | The service's name, or a dotted address |
-| `owner` | string | no | Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist |
-| `owner_kind` | string | no | Narrow to what the service reported on one thing: its kind. Needs owner |
+| `name` | string | yes | The managing component's name, or a dotted address |
+| `owner` | string | no | Narrow to what the component reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist |
+| `owner_kind` | string | no | Narrow to what the component reported on one thing: its kind. Needs owner |
 
 ## `list-unmatched-records`
 
 List the records a service reported that no relationship names
 
-A service component reports records about other systems and components. A record's values land on the system or component its observation relationship names. A record with no relationship lands on nothing and is kept here, one row per key and value, with how many samples named it, when it was first and last heard, what its samples carried, what the service says the thing is, the latest value of each metric and property it sent, and, when the service's driver matches records to components and systems by itself, why this one did not match. A component or system it found that the caller cannot read is counted, never named. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making an observation relationship for a record (POST /relationships) takes it off this list, and its next values land. Gated by component:read; a service outside it is a non-disclosing 404.
+A service reports records about other systems and components. A record's values land on the system or component its relationship (manages or schedules) names. A record with no relationship lands on nothing and is kept here, one row per key and value, with how many samples named it, when it was first and last heard, what its samples carried, what the service says the thing is, the latest value of each metric and property it sent, and, when the service's driver matches records to components and systems by itself, why this one did not match. A component or system it found that the caller cannot read is counted, never named. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making a relationship for a record (POST /relationships) takes it off this list, and its next values land. Only someone who can match a record sees the list, its values included: gated by component:update on the service, the write a match costs there. A service outside the caller's read is a non-disclosing 404, and one it reads but cannot update a 403.
 
 - Route: `GET /api/v1/components/{name}/unmatched`
-- Gate: `component:read`
+- Gate: `component:update`
 - Assume: read-only, idempotent
 - Agent class: read
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
-| `name` | string | yes | The service component's name, or a dotted address (e.g. hq.$comp.ucc-platform) |
+| `name` | string | yes | The service's name, or a dotted address (e.g. hq.$comp.ucc-platform) |
 
 ## `list-component-tags`
 

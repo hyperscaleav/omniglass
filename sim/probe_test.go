@@ -64,7 +64,7 @@ func stampBehavior(t *testing.T, d *Component, expr string) any {
 //	roomMeetingPrev s b r -> the last meeting of that room that has ended by now, nil when none (#2775)
 //	ownerRoom o           -> the {site, building, room} of the system o in the world, nil when none
 //	ownerMeetingNow o     -> the meeting in system o's room now (ownerMeetingNext: the next)
-//	coveredRooms          -> the rooms a service component speaks for, each {site, building, room}
+//	coveredRooms          -> the rooms a service speaks for, each {site, building, room}
 //	bookings, roomBookings s b r, ownerBookings o
 //	                      -> a room's booked meetings alone (calendar_bookings.go)
 //

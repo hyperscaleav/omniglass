@@ -5,7 +5,7 @@
 // all of them. It is the proving sim for the fan-out (ADR-1282): a driver polling GET
 // /api/rooms reads the room list as records, each naming its room by id, and the
 // webhook posts name the room in their body, so each value lands on the system the
-// service observes by that id and any other room stays an unmatched record.
+// service manages by that id and any other room stays an unmatched record.
 //
 // It answers the shapes a real cloud UCC platform's reference documents (#2865,
 // reference/README.md), under our own names: a room list, the dashboard's rooms
@@ -36,9 +36,9 @@
 // The account is one component for the whole fleet and speaks for every room the
 // world covers, and lists every component of those rooms the world says a meeting
 // platform manages. The ids are the world's (a room is its system's name, a component
-// has the stable id the world gives it); the lab seed makes the observation
-// relationship from each id to its system or component as an installer would, and an id
-// with none stays an unmatched record. The rooms the world places read off the lab calendar: a room is in a
+// has the stable id the world gives it); the driver's match makes the manages
+// relationship from each id to its system or component, by the serial number each
+// device says (#3760), and an id it cannot place stays an unmatched record. The rooms the world places read off the lab calendar: a room is in a
 // call exactly when its meeting has somebody in it, a booked meeting nobody came to
 // leaves the room available but still booked, and the platform posts
 // room.meeting.started and room.meeting.ended at each boundary. A room or a component the
@@ -199,8 +199,8 @@ func Spec() spec.Spec {
 		// own admin would. A lab's posts flow from the start. The driver and the
 		// provision route make it a scale lab's webhook sender (#1747): the lab seeds
 		// a ucc-webhook endpoint on its component, and the simulator adds each room
-		// the component observes to the account through the provision route, so the
-		// account's periodic report names every room it observes.
+		// the component manages to the account through the provision route, so the
+		// account's periodic report names every room it manages.
 		Webhook: &wire.WebhookSubscribe{Subscribe: "/api/webhooks", Driver: "ucc-webhook", Provision: "/api/rooms"},
 	}
 }

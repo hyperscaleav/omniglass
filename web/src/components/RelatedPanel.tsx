@@ -8,7 +8,7 @@ import SystemName from "./SystemName";
 import ReportedValues from "./ReportedValues";
 import { useOwnerAddress, useOwnerPath } from "../lib/owner_address";
 import ReportedEvents from "./ReportedEvents";
-import { ArrowUpRight, Plus, RefreshCw, X } from "./icons";
+import { ArrowUpRight, RefreshCw, X } from "./icons";
 import { useFormActions } from "../lib/formactions";
 import { withBase } from "../lib/base";
 import { entityLabel } from "../lib/entities";
@@ -24,31 +24,32 @@ import Time from "./Time";
 import Tooltip from "./ui/Tooltip";
 import { displayUnit } from "../lib/value_format";
 
-// The side panel a row of the Relationships panel opens (#3739). It says what
-// one service reports on one thing: its values, its events and log lines, then
-// the IDs the service knows the thing by and the relationships that join them,
-// each with its own End. It opens the same from both ends, the thing's page and
-// the service's, since it is always "what this service reports on this thing".
-// A part with nothing in it takes no space; with nothing at all, it says so in
-// one plain line.
+// The side panel a row of a Manages or Schedules card opens (#3739). It says
+// what one managing component reports on one thing: its values, its events and
+// log lines, then the records it knows the thing by and the relationships that
+// join them, with End. It opens the same from both ends, the thing's page and
+// the managing component's, since it is always "what this component reports on
+// this thing". A part with nothing in it takes no space; with nothing at all,
+// it says so in one plain line.
 
 const capital = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 
-// The panel's own words for how the service is joined to the thing, always from
-// the thing's side: "Observed and managed by UCC Platform".
+// The panel's own words for how the managing component is joined to the thing,
+// always from the thing's side: "Managed by UCC Platform".
 export function relatedLine(end: PanelEnd): string {
   const first = end.rows[0]!.rel;
-  const service = entityLabel({ label: first.upstream_label, name: first.upstream });
-  return `${relatedVerbs(end)} ${service}`;
+  const manager = entityLabel({ label: first.upstream_label, name: first.upstream });
+  return `${relatedVerbs(end)} ${manager}`;
 }
 const relatedVerbs = (end: PanelEnd) => capital(joinVerbs(end.rows.map((r) => r.rel.downstream_verb)));
 
-// The thing and the service of an end, from whichever page the panel opened on.
+// The thing and the managing component of an end, from whichever page the
+// panel opened on.
 export function relatedParties(end: PanelEnd, subject: { kind: SubjectKind; id: string }) {
-  const mine = end.side === "upstream"; // this page is the service
+  const mine = end.side === "upstream"; // this page is the managing component
   const first = end.rows[0]!.rel;
   return {
-    service: { id: mine ? subject.id : end.other.id, label: entityLabel({ label: first.upstream_label, name: first.upstream }) },
+    manager: { id: mine ? subject.id : end.other.id, label: entityLabel({ label: first.upstream_label, name: first.upstream }) },
     thing: mine
       ? { kind: end.other.kind as SubjectKind, id: end.other.id, label: otherLabel(end.rows[0]!) }
       : { kind: first.downstream_kind as SubjectKind, id: first.downstream_id, label: entityLabel({ label: first.downstream_label, name: first.downstream }) },
@@ -58,12 +59,10 @@ export function relatedParties(end: PanelEnd, subject: { kind: SubjectKind; id: 
 export type RelatedActions = {
   busy: boolean;
   mayWrite: (row: PanelRow) => boolean;
-  canManage: (row: PanelRow) => boolean;
   detail: (row: PanelRow) => string | undefined;
   freshness: (row: PanelRow) => FreshnessState;
   onEnd: (row: PanelRow) => void;
-  onManage: (row: PanelRow) => void;
-  // The server's refusal of the last End or Manage, in plain words.
+  // The server's refusal of the last End, in plain words.
   refusal?: string | null;
 };
 
@@ -85,9 +84,9 @@ export function EndPanel(props: {
   const path = useOwnerPath(() => true);
   // The same reads the sections below make: one answer each, so the panel can
   // say "nothing yet" only when all three came back empty.
-  const values = useRead(reportedValuesQuery, () => [who().service.id, owner()] as const, { retry: false });
-  const events = useRead(reportedEventsQuery, () => [who().service.id, props.range, owner()] as const, { retry: false });
-  const logs = useRead(reportedLogsQuery, () => [who().service.id, props.range, owner()] as const, { retry: false });
+  const values = useRead(reportedValuesQuery, () => [who().manager.id, owner()] as const, { retry: false });
+  const events = useRead(reportedEventsQuery, () => [who().manager.id, props.range, owner()] as const, { retry: false });
+  const logs = useRead(reportedLogsQuery, () => [who().manager.id, props.range, owner()] as const, { retry: false });
   const settled = () => !values.isPending && !events.isPending && !logs.isPending;
   const have = () => (values.data?.rows.length ?? 0) + (events.data?.rows.length ?? 0) + (logs.data?.rows.length ?? 0);
   const errors = () => [values.error, events.error, logs.error].filter((e) => e !== undefined && e !== null);
@@ -99,8 +98,8 @@ export function EndPanel(props: {
   const nothing = () => settled() && errors().length === 0 && have() === 0;
   const unreadable = () => settled() && errors().length > 0 && !failure() && have() === 0;
   const retry = () => {
-    const service = who().service.id;
-    void revalidated([reportedValuesQuery.keyFor(service, owner()), reportedEventsQuery.keyFor(service, props.range, owner()), reportedLogsQuery.keyFor(service, props.range, owner())]);
+    const manager = who().manager.id;
+    void revalidated([reportedValuesQuery.keyFor(manager, owner()), reportedEventsQuery.keyFor(manager, props.range, owner()), reportedLogsQuery.keyFor(manager, props.range, owner())]);
   };
   return (
     <Drawer
@@ -128,28 +127,28 @@ export function EndPanel(props: {
         </Show>
         <p data-testid="related-line" class="text-base-content/80">
           {relatedVerbs(props.end)}{" "}
-          <a data-testid="related-service" class="font-medium underline decoration-base-content/40 underline-offset-2 hover:decoration-current" href={withBase(endHref("component", who().service.id))}>{who().service.label}</a>
+          <a data-testid="related-manager" class="font-medium underline decoration-base-content/40 underline-offset-2 hover:decoration-current" href={withBase(endHref("component", who().manager.id))}>{who().manager.label}</a>
         </p>
         <Show when={failure()}>
           {(err) => (
             <div role="alert" data-testid="related-failed" class="flex items-center gap-2 rounded-box border border-error/40 bg-error/5 px-3 py-2 text-xs text-error">
-              <span class="flex-1">Could not read what this service reports: {describeError(err())}</span>
+              <span class="flex-1">Could not read what this component reports: {describeError(err())}</span>
               <Button size="xs" icon={RefreshCw} onClick={retry}>Retry</Button>
             </div>
           )}
         </Show>
         <Show when={unreadable()}>
-          <p class="text-xs text-muted">You may not view what this service reports.</p>
+          <p class="text-xs text-muted">You may not view what this component reports.</p>
         </Show>
         <Show when={!unreadable()}>
-          <ReportedValues component={who().service.id} owner={owner()} />
-          <ReportedEvents component={who().service.id} range={props.range} owner={owner()} />
+          <ReportedValues component={who().manager.id} owner={owner()} />
+          <ReportedEvents component={who().manager.id} range={props.range} owner={owner()} />
           <Show when={nothing()}>
             <p data-testid="related-nothing" class="text-xs text-muted">Nothing reported yet.</p>
           </Show>
         </Show>
         <section class="flex flex-col gap-1.5" data-testid="related-relationships">
-          <Eyebrow label="IDs and relationships" hint="The ID the service knows this by, and each relationship that joins them. Ending one stops values landing here; what already landed stays." />
+          <Eyebrow label="Records and relationships" hint="The record the managing component knows this by, and each relationship that joins them. Ending one stops values landing here; what already landed stays." />
           <ul class="flex flex-col gap-2">
             <For each={idLines(props.end.rows)}>
               {(line) => {
@@ -165,7 +164,7 @@ export function EndPanel(props: {
                       >
                         {(tip) => (
                           <>
-                            {/* The top line says how the service is joined. A line says it only to tell lines apart. */}
+                            {/* The top line says how they are joined. A line says it only to tell lines apart. */}
                             <Show when={idLines(props.end.rows).length > 1}>
                               <span class="mr-2">{capital(joinVerbs(line.rows.map((r) => r.verb)))}</span>
                             </Show>
@@ -196,13 +195,12 @@ export function EndPanel(props: {
   );
 }
 
-// The relationships of one thing, one line for each ID the service knows it by:
-// relationships that share an ID (observed and managed under one) share a line.
-// A relationship on a port, with no ID, keeps a line of its own.
+// The relationships of one thing, one line for each record the managing
+// component knows it by: relationships on one record share a line.
 function idLines(rows: PanelRow[]): { rows: PanelRow[] }[] {
   const out = new Map<string, { rows: PanelRow[] }>();
   for (const r of rows) {
-    const key = r.port !== undefined ? `port\u0000${r.rel.id}` : `id\u0000${r.instance}`;
+    const key = `id\u0000${r.instance}`;
     const at = out.get(key);
     if (at) at.rows.push(r);
     else out.set(key, { rows: [r] });
@@ -211,9 +209,9 @@ function idLines(rows: PanelRow[]): { rows: PanelRow[] }[] {
 }
 
 // The panel's rail, at its foot where the house keeps its actions: End for each
-// relationship the reader may end (the destructive side, at the left) and Manage
-// where the service can also manage the thing. A reader who may do neither gets
-// no rail. It draws nothing here: it tells the Drawer what its buttons do.
+// relationship the reader may end (the destructive side, at the left). A reader
+// who may end none gets no rail. It draws nothing here: it tells the Drawer
+// what its buttons do.
 function Rail(props: { end: PanelEnd; actions: RelatedActions }): JSX.Element {
   const a = () => props.actions;
   const many = () => props.end.rows.filter(a().mayWrite).length > 1;
@@ -225,27 +223,21 @@ function Rail(props: { end: PanelEnd; actions: RelatedActions }): JSX.Element {
         const twin = props.end.rows.filter((r) => r.rel.type === row.rel.type).length > 1;
         return {
           label: many() ? `End ${row.rel.type}${twin && row.instance ? ` (${row.instance})` : ""}` : "End",
-          ariaLabel: `End: ${sentence(row, detail)}`,
+          ariaLabel: `End: ${sentence(row, detail)}${twin && row.instance ? `, record ${row.instance}` : ""}`,
           icon: X,
           onClick: () => a().onEnd(row),
         };
       }),
-    secondaries: () =>
-      props.end.rows.filter(a().canManage).map((row) => ({
-        label: "Manage",
-        ariaLabel: `Manage ${otherLabel(row)}${a().detail(row) ? ` (${a().detail(row)})` : ""}`,
-        icon: Plus,
-        onClick: () => a().onManage(row),
-      })),
   });
   return null;
 }
 
-// The panel of a thing the service heard of that is not joined to anything: its
-// ID, how often and when it was heard, what it last said, and Relate. What it
-// said is the same table the joined panel draws: each value's name, its latest
-// value and when it was last observed. A name that is not a value (an event) is
-// listed below it, since no value is kept for it.
+// The panel of a record the managing component heard of that is not matched to
+// anything: its ID, how often and when it was heard, what it last said, and
+// Manage (or Schedule). What it said is the same table the matched panel draws:
+// each value's name, its latest value and when it was last observed (#3760). A
+// name that is not a value (an event) is listed below it, since no value is
+// kept for it.
 export function UnmatchedPanel(props: { record: UnmatchedRecord; now: number; relate: JSX.Element; closing?: boolean; onClose: () => void }): JSX.Element {
   const u = () => props.record;
   const values = () => u().values ?? [];
@@ -285,7 +277,7 @@ export function UnmatchedPanel(props: { record: UnmatchedRecord; now: number; re
   return (
     <Drawer open={!props.closing} wide onClose={props.onClose} title={<span class="font-data text-sm">{u().value}</span>}>
       <div data-testid="related-panel" class="flex flex-col gap-4 text-sm">
-        <p class="text-base-content/80">Not joined to a system or component yet. Its values land nowhere until you relate it.</p>
+        <p class="text-base-content/80">Not matched to a system or component yet. Its values land nowhere until it is matched.</p>
         <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-xs">
           <dt class="text-faint">ID</dt>
           <dd class="font-data break-all">{u().value}</dd>
@@ -300,7 +292,7 @@ export function UnmatchedPanel(props: { record: UnmatchedRecord; now: number; re
         </dl>
         <Show when={values().length > 0}>
           <section data-testid="unmatched-values" class="flex min-w-0 flex-col gap-1">
-            <Eyebrow label="Values it carried" hint="The latest value of each thing it sent, with no history. They land on a system or component once you relate it." />
+            <Eyebrow label="Values it carried" hint="The latest value of each thing it sent, with no history. They land on a system or component once it is matched." />
             <div class="overflow-x-auto">
               <FlatTable label="Values it carried" class="w-full" columns={columns} rows={values()} rowKey={(v) => `${v.kind}/${v.key}`} rowProps={(v) => ({ "data-testid": `unmatched-value-${v.key}` })} />
             </div>

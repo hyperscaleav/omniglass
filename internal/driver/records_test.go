@@ -72,7 +72,7 @@ func TestARecordWhoseIdentityMissesLandsNothing(t *testing.T) {
 		if e.Lane == driver.LaneLog {
 			logs++
 			// A line of a record whose identity resolved names it (#3739); the
-			// unresolved record's line names none and stays on the service.
+			// unresolved record's line names none and stays on the managing component.
 			if e.Record == 1 && e.Identity == nil {
 				t.Fatalf("log line %+v of the resolved record carries no identity", e)
 			}
@@ -436,7 +436,7 @@ func TestRecordsAreCapped(t *testing.T) {
 
 // Records without an identity read a table on the poll's own component
 // (#2886, ADR-2877 point 11), each record one row; a listener's records
-// without one would land every record's samples on one observing component series, so a
+// without one would land every record's samples on one managing component series, so a
 // listener reading records with a sample emit must name an identity (#1386
 // review); one emitting only log lines need not.
 func TestRecordsWithoutIdentityRefused(t *testing.T) {

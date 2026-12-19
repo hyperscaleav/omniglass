@@ -202,9 +202,10 @@ recompute.
 - **The event is derived**: `origin = derived`, naming its rule in `derived_by_rule_id` and, in
   `source_rule`, the rule's name and version as they were when it was written. It carries the rule's
   message, the sample's key and value, and the alarm it opened or resolved in `event.alarm_id`.
-- **The firing names the services behind it.** When the values that hold a firing came through
-  observation relationships, the firing and its alarm list those services in `observed_by`
-  ([relationships](/concepts/fleet/relationships/#which-services-observed-the-values-behind-an-alarm)).
+- **The firing names the services behind it.** When the values that hold a firing came in through a
+  service's relationships, the firing and its alarm list those services, in `managed_by` or
+  `scheduled_by` by how each relates to the alarm's owner
+  ([relationships](/concepts/fleet/relationships/#which-services-reported-the-values-behind-an-alarm)).
 - **Turning a severity on or off** moves alarms, not firings, so it writes no event
   ([rules](/admin-guide/automation/rules/#firing-and-what-a-rule-writes)).
 
@@ -396,7 +397,7 @@ beside it: 2 when an outpost runs a version that does not work with the server, 
 `not-heard` (high) reads the `heard-age-ratio` the server writes on a service that only pushes, and raises when
 it has been quiet for longer than its driver says it should
 ([when a service goes quiet](/concepts/fleet/relationships/#when-a-service-goes-quiet)).
-`not-listed-by-service` (warning) reads the `listed-by-service` the server writes on a component a service observes,
+`not-listed-by-service` (warning) reads the `listed-by-service` the server writes on a component a service manages,
 and raises when the service stops listing it
 ([when a service stops listing something](/concepts/fleet/relationships/#when-a-service-stops-listing-something)).
 

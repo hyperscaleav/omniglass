@@ -13,7 +13,7 @@ import (
 
 // The account's webhook posts: where each goes, how it is signed, and what each
 // event says. A post names its room by id, so each value lands on the system the
-// service observes by that id; an id no relationship names stays an unmatched record.
+// service manages by that id; an id no relationship names stays an unmatched record.
 
 // Event names the platform posts.
 const (
@@ -80,7 +80,7 @@ func quote(v any) string {
 // event, its time in milliseconds, and the account and the meeting under
 // payload. The reference names no room; the room is the meeting's host, the
 // room's own account on the platform, whose user id is the room's id, so the
-// same observation relationship names it.
+// same manages relationship names it.
 
 // meetingNames are the reference's event names, by the platform's post.
 var meetingNames = map[string]string{

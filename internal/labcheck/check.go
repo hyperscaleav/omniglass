@@ -130,6 +130,15 @@ var platformProducts = []string{storage.ServerProductName, storage.OutpostProduc
 // isPlatform reports whether c is one of the platform's own components.
 func (c Component) isPlatform() bool { return slices.Contains(platformProducts, c.Product) }
 
+// heard is whether vs holds the server's heard age for c: the account it
+// keeps of a service that sends its own data (#3633), which has no endpoint
+// by design because nothing dials it.
+func heard(vs []Value) bool {
+	return slices.ContainsFunc(vs, func(v Value) bool {
+		return v.Class == writerclass.Platform && v.Key == writerclass.HeardAgeRatio
+	})
+}
+
 // carriesPlatformValue is whether vs holds a self-reported platform metric: a
 // platform-class value other than the health rollup, which the server writes
 // about every component and so says nothing about the component itself.
@@ -202,7 +211,7 @@ func Evaluate(s Snapshot, gaps Gaps) []Finding {
 		}
 		cover(devseed.TierBuiltIn, c.Product)
 		cover(devseed.TierCollected, c.Product)
-		if len(c.Endpoints) == 0 {
+		if len(c.Endpoints) == 0 && !heard(c.Values) {
 			fail(devseed.TierBuiltIn, c.Product, owner, "has no endpoint, so nothing probes it")
 		}
 		for _, e := range c.Endpoints {

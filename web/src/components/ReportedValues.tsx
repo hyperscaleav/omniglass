@@ -1,7 +1,7 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { withBase } from "../lib/base";
-import { hiddenWords, reportedItems, reportedValuesQuery, type ReportedOwnerArg } from "../lib/reported";
+import { reportedItems, reportedValuesQuery, type ReportedOwnerArg } from "../lib/reported";
 import { endHref, ROW_GROUPS } from "../lib/relationships";
 import { useRead } from "../lib/read";
 import { entityLabel } from "../lib/entities";
@@ -32,7 +32,7 @@ export function OwnerLink(props: { kind: string; id: string; name: string; label
   );
 }
 
-// With an owner given, it is what the service reported on that one thing: the
+// With an owner given, it is what the managing component reported on that one thing: the
 // side panel's values, with no heading to say where they landed. Otherwise the
 // rows of one thing sit together under that thing. Either way it is the
 // Telemetry list's own table: a value read per row is one line per key with
@@ -41,7 +41,6 @@ export default function ReportedValues(props: { component: string; owner?: Repor
   const read = useRead(reportedValuesQuery, () => [props.component, props.owner] as const, { retry: false });
   const rows = () => read.data?.rows ?? [];
   const addressOf = useOwnerAddress(() => rows().length > 0 && !props.owner);
-  const hidden = () => read.data?.hidden ?? 0;
   const now = createClock(CLOCK_TICK_MS);
   const shaped = createMemo(() => reportedItems(rows()));
   // The keys opened to their rows, by the thing they landed on; and the row a
@@ -110,9 +109,9 @@ export default function ReportedValues(props: { component: string; owner?: Repor
   ];
   const more = () => Math.max(0, (read.data?.total ?? 0) - rows().length);
   return (
-    <Show when={rows().length > 0 || hidden() > 0}>
+    <Show when={rows().length > 0}>
       <section data-testid="reported-values" class="flex min-w-0 flex-col gap-1 pt-4 text-sm">
-        <Show when={props.owner} fallback={<Eyebrow label="Reported on others" hint="Values this service sent in about other components and systems. Each one also shows on the page it landed on, observed by this service." />}>
+        <Show when={props.owner} fallback={<Eyebrow label="Reported on others" hint="Values this component sent in about the components and systems it manages or schedules. Each one also shows on the page it landed on, managed by or scheduled by this component." />}>
           <Eyebrow label="Values" />
         </Show>
         <For each={groups()}>
@@ -142,7 +141,6 @@ export default function ReportedValues(props: { component: string; owner?: Repor
           )}
         </For>
         <Show when={more() > 0}><p class="text-xs text-muted">and {more()} more</p></Show>
-        <Show when={hidden() > 0}><p data-testid="reported-hidden" class="text-xs text-muted">{hiddenWords(hidden(), rows().length)}</p></Show>
       </section>
     </Show>
   );

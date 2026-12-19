@@ -38,7 +38,7 @@ func TestUnmatchedRecords(t *testing.T) {
 		}
 	}
 	heard := func(value string, n int64, at time.Time, keys ...string) storage.UnmatchedRecordWrite {
-		return storage.UnmatchedRecordWrite{ObservedByID: comp.ID, Key: "test-room-id", Value: value, Count: n, FirstAt: at, LastAt: at, Keys: keys}
+		return storage.UnmatchedRecordWrite{ManagedByID: comp.ID, Key: "test-room-id", Value: value, Count: n, FirstAt: at, LastAt: at, Keys: keys}
 	}
 
 	land("b1", heard("r-9", 2, t0, "call-state"))
@@ -71,7 +71,7 @@ func TestUnmatchedRecords(t *testing.T) {
 		many = append(many, heard(fmt.Sprintf("v-%04d", i), 1, t0.Add(time.Duration(i+20)*time.Second)))
 	}
 	land("b3", many...)
-	if n := f.count(t, `select count(*) from unmatched_record where observed_by_id = $1`, comp.ID); n != storage.UnmatchedBound {
+	if n := f.count(t, `select count(*) from unmatched_record where upstream_component_id = $1`, comp.ID); n != storage.UnmatchedBound {
 		t.Errorf("%d unmatched records for one service, want the bound %d", n, storage.UnmatchedBound)
 	}
 	if n := f.count(t, `select count(*) from unmatched_record where value in ('r-9', 'v-0000')`); n != 0 {
@@ -125,7 +125,7 @@ func TestUnmatchedRecordsNameKeysAcrossARename(t *testing.T) {
 	}
 	now := time.Now().UTC()
 	if _, err := f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: "k1", Writer: storage.PushWriter(), Unmatched: []storage.UnmatchedRecordWrite{
-		{ObservedByID: comp.ID, Key: "test-room-id", Value: "r-1", Count: 1, FirstAt: now, LastAt: now, Keys: []string{"room-mood", "uptime"}},
+		{ManagedByID: comp.ID, Key: "test-room-id", Value: "r-1", Count: 1, FirstAt: now, LastAt: now, Keys: []string{"room-mood", "uptime"}},
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -140,5 +140,60 @@ func TestUnmatchedRecordsNameKeysAcrossARename(t *testing.T) {
 	}
 	if fmt.Sprint(got[0].Keys) != "[room-feeling uptime]" {
 		t.Errorf("keys carried = %v, want the renamed type under its new name beside uptime", got[0].Keys)
+	}
+}
+
+// TestAnUnmatchedRecordSaysWhichRelationshipWouldMatchIt: matching a record
+// makes the relationship its service's driver provides for that key (#3633):
+// schedules for a booking service's room id, and manages for a key the driver
+// says nothing of, or for a service with no driver.
+func TestAnUnmatchedRecordSaysWhichRelationshipWouldMatchIt(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newWriterFixture(t)
+	all := scope.Set{All: true}
+	for _, k := range []string{"test-room-id", "test-device-id"} {
+		if _, err := f.gw.CreatePropertyType(f.ctx, "", storage.PropertyTypeSpec{Name: k, DataType: "string"}); err != nil {
+			t.Fatalf("create %s: %v", k, err)
+		}
+	}
+	comp, err := f.gw.GetComponent(f.ctx, "disp-1", all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Add(-time.Second)
+	record := func(key, value string) storage.UnmatchedRecordWrite {
+		return storage.UnmatchedRecordWrite{ManagedByID: comp.ID, Key: key, Value: value, Count: 1, FirstAt: now, LastAt: now}
+	}
+	types := func() map[string]string {
+		t.Helper()
+		got, err := f.gw.ListUnmatchedRecords(f.ctx, "disp-1", all, all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, u := range got {
+			out[u.Key] = u.RelationshipType
+		}
+		return out
+	}
+	if _, err := f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: "t1", Writer: storage.PushWriter(), Unmatched: []storage.UnmatchedRecordWrite{
+		record("test-room-id", "r-1"), record("test-device-id", "d-1")}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := types(); got["test-room-id"] != "manages" || got["test-device-id"] != "manages" {
+		t.Errorf("with no driver = %v, want manages for both", got)
+	}
+	spec := `{"version": 1, "provides": [{"type": "schedules", "instances": "records", "for": "system", "record_key": {"key": "test-room-id", "unique": true}}]}`
+	if _, err := f.gw.CreateDriver(f.ctx, "", storage.Driver{Name: "bookings", Label: "Bookings", Version: "1.0.0", Spec: []byte(spec)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.conn.Exec(f.ctx, `update product set driver_id = (select id from driver where name = 'bookings') where id = (select product_id from component where name = 'disp-1')`); err != nil {
+		t.Fatal(err)
+	}
+	if got := types(); got["test-room-id"] != "schedules" || got["test-device-id"] != "manages" {
+		t.Errorf("with a booking driver = %v, want schedules for the room id and manages for the other", got)
 	}
 }

@@ -6,10 +6,10 @@ import ReportedValues from "./ReportedValues";
 import ReportedEvents from "./ReportedEvents";
 import { DEFAULT_RANGE } from "../lib/time_range";
 
-// What a service reported on others (#3739), on its Telemetry and Timeline
-// tabs: a row per value, event or line naming the place it landed (linked), a
-// count for what the reader may not view, and nothing at all when there is
-// nothing to say.
+// What a managing component reported on others (#3739), on its Telemetry and
+// Timeline tabs: a row per value, event or line naming the place it landed
+// (linked), no count of what the reader may not view, and nothing at all when
+// there is nothing to say.
 const CODEC = uuidFor("codec-1");
 const BOARDROOM = uuidFor("boardroom-a");
 const T = "2026-12-17T10:00:00Z";
@@ -26,8 +26,8 @@ const lists = {
 };
 
 describe("ReportedValues", () => {
-  it("lists each value under the thing it landed on, linked, and counts what the reader cannot see", async () => {
-    const server = serve({ ...lists, "/components/{name}/reported/values": { component: "ucc", values: [value, sysValue], total: 2, hidden: 12 } });
+  it("lists each value under the thing it landed on, linked, and says nothing of what the reader cannot see", async () => {
+    const server = serve({ ...lists, "/components/{name}/reported/values": { component: "ucc", values: [value, sysValue], total: 2 } });
     const q = render(() => <ReportedValues component="ucc" />);
     await server.settle();
     const rows = q.getAllByTestId(/^key-row-/);
@@ -38,11 +38,12 @@ describe("ReportedValues", () => {
     const sys = q.getByTestId("reported-group-systems");
     expect(comp.querySelector("a")!.getAttribute("href")).toMatch(new RegExp(`/components/${CODEC}$`));
     expect(sys.querySelector("a")!.getAttribute("href")).toMatch(new RegExp(`/systems/${BOARDROOM}$`));
-    expect(q.getByTestId("reported-hidden").textContent).toBe("and 12 more you cannot see");
+    expect(q.queryByTestId("reported-hidden")).toBeNull();
+    expect(q.container.textContent).not.toMatch(/cannot see|more you/);
   });
 
   it("names where a value landed by its label with the address beside it, never the internal name (#3739)", async () => {
-    const server = serve({ ...lists, "/components/{name}/reported/values": { component: "ucc", values: [value, sysValue], total: 2, hidden: 0 } });
+    const server = serve({ ...lists, "/components/{name}/reported/values": { component: "ucc", values: [value, sysValue], total: 2 } });
     const q = render(() => <ReportedValues component="ucc" />);
     await server.settle();
     const comp = q.getByTestId("reported-group-components");
@@ -55,7 +56,7 @@ describe("ReportedValues", () => {
   });
 
   it("groups systems and components as the Relationships panel does, each under its heading", async () => {
-    const server = serve({ ...lists, "/components/{name}/reported/values": { component: "ucc", values: [value, sysValue], total: 2, hidden: 0 } });
+    const server = serve({ ...lists, "/components/{name}/reported/values": { component: "ucc", values: [value, sysValue], total: 2 } });
     const q = render(() => <ReportedValues component="ucc" />);
     await server.settle();
     const sys = q.getByTestId("reported-group-systems");
@@ -68,10 +69,10 @@ describe("ReportedValues", () => {
     expect(sys.compareDocumentPosition(comp) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("says when the service last observed a value as the owner's Telemetry does: Last observed, an age, from observed_at (#3739)", async () => {
+  it("says when the managing component last observed a value as the owner's Telemetry does: Last observed, an age, from observed_at (#3739)", async () => {
     const at = new Date(Date.now() - 7_000).toISOString();
     const quiet = { ...sysValue, ts: "2020-01-01T00:00:00Z", observed_at: at };
-    const server = serve({ ...lists, "/components/{name}/reported/values": { component: "ucc", values: [quiet], total: 1, hidden: 0 } });
+    const server = serve({ ...lists, "/components/{name}/reported/values": { component: "ucc", values: [quiet], total: 1 } });
     const q = render(() => <ReportedValues component="ucc" />);
     await server.settle();
     expect(q.getByRole("columnheader", { name: "Last observed" })).toBeTruthy();
@@ -83,7 +84,7 @@ describe("ReportedValues", () => {
 
   it("keeps the rows of one thing together under that thing, one line per key with its rows folded", async () => {
     const per = (instance: string) => ({ ...sysValue, key: "peripheral-kind", label: "Peripheral Kind", instance, value: "camera" });
-    const server = serve({ ...lists, "/components/{name}/reported/values": { component: "ucc", values: [per("a"), per("b"), per("c"), value, sysValue], total: 5, hidden: 0 } });
+    const server = serve({ ...lists, "/components/{name}/reported/values": { component: "ucc", values: [per("a"), per("b"), per("c"), value, sysValue], total: 5 } });
     const q = render(() => <ReportedValues component="ucc" />);
     await server.settle();
     const sys = q.getByTestId("reported-group-systems");
@@ -97,7 +98,7 @@ describe("ReportedValues", () => {
     const twinA = { ...sysValue, endpoint: "https", value: "idle" };
     const twinB = { ...sysValue, endpoint: "webhook", value: "active" };
     const old = { ...value, key: "old-key", label: "Old", relationship_ended: true };
-    const server = serve({ ...lists, "/components/{name}/reported/values": { component: "ucc", values: [twinA, twinB, old], total: 3, hidden: 0 } });
+    const server = serve({ ...lists, "/components/{name}/reported/values": { component: "ucc", values: [twinA, twinB, old], total: 3 } });
     const q = render(() => <ReportedValues component="ucc" />);
     await server.settle();
     const rows = q.getAllByTestId(/^key-row-/);
@@ -108,16 +109,8 @@ describe("ReportedValues", () => {
     expect(rows[0].textContent).not.toContain("relationship ended");
   });
 
-  it("says only the count when every row is out of view", async () => {
-    const server = serve({ ...lists, "/components/{name}/reported/values": { component: "ucc", values: null, total: 0, hidden: 3 } });
-    const q = render(() => <ReportedValues component="ucc" />);
-    await server.settle();
-    expect(q.queryByTestId(/^key-row-/)).toBeNull();
-    expect(q.getByTestId("reported-hidden").textContent).toBe("3 you cannot see");
-  });
-
   it("draws nothing for a component that reported nothing on others", async () => {
-    const server = serve({ ...lists, "/components/{name}/reported/values": { component: "ucc", values: null, total: 0, hidden: 0 } });
+    const server = serve({ ...lists, "/components/{name}/reported/values": { component: "ucc", values: null, total: 0 } });
     const q = render(() => <ReportedValues component="ucc" />);
     await server.settle();
     expect(q.queryByTestId("reported-values")).toBeNull();
@@ -128,8 +121,8 @@ describe("ReportedEvents", () => {
   it("merges events and lines newest first, each linked to where it landed", async () => {
     const server = serve({
       ...lists,
-      "/components/{name}/reported/events": { component: "ucc", events: [{ key: "call-started", message: "Weekly sync", owner_kind: "system", owner: "boardroom-a", owner_label: "Boardroom A", owner_id: BOARDROOM, ts: "2026-12-17T09:00:00Z" }], hidden: 1 },
-      "/components/{name}/reported/logs": { component: "ucc", logs: [{ message: "codec rebooted", owner_kind: "component", owner: "codec-1", owner_label: "Codec One", owner_id: CODEC, ts: T }], hidden: 2 },
+      "/components/{name}/reported/events": { component: "ucc", events: [{ key: "call-started", message: "Weekly sync", owner_kind: "system", owner: "boardroom-a", owner_label: "Boardroom A", owner_id: BOARDROOM, ts: "2026-12-17T09:00:00Z" }] },
+      "/components/{name}/reported/logs": { component: "ucc", logs: [{ message: "codec rebooted", owner_kind: "component", owner: "codec-1", owner_label: "Codec One", owner_id: CODEC, ts: T }] },
     });
     const q = render(() => <ReportedEvents component="ucc" range={DEFAULT_RANGE} />);
     await server.settle();
@@ -138,26 +131,26 @@ describe("ReportedEvents", () => {
     expect(rows[0].textContent).toContain("codec rebooted");
     expect(rows[1].textContent).toContain("call-started: Weekly sync");
     expect(rows[0].querySelector("a")!.getAttribute("href")).toMatch(new RegExp(`/components/${CODEC}$`));
-    expect(q.getByTestId("reported-hidden").textContent).toBe("and 3 more you cannot see");
+    expect(q.container.textContent).not.toMatch(/cannot see/);
   });
 
-  it("says when the lists stop at their limit and when the hidden count stopped at its cap (#3739)", async () => {
+  it("says when the lists stop at their limit, and counts nothing the reader cannot see (#3739)", async () => {
     const server = serve({
       ...lists,
-      "/components/{name}/reported/events": { component: "ucc", events: [{ key: "call-started", owner_kind: "system", owner: "boardroom-a", owner_label: "Boardroom A", owner_id: BOARDROOM, ts: T }], more: true, hidden: 1000, hidden_capped: true },
-      "/components/{name}/reported/logs": { component: "ucc", logs: null, more: false, hidden: 0 },
+      "/components/{name}/reported/events": { component: "ucc", events: [{ key: "call-started", owner_kind: "system", owner: "boardroom-a", owner_label: "Boardroom A", owner_id: BOARDROOM, ts: T }], more: true },
+      "/components/{name}/reported/logs": { component: "ucc", logs: null, more: false },
     });
     const q = render(() => <ReportedEvents component="ucc" range={DEFAULT_RANGE} />);
     await server.settle();
     expect(q.getByTestId("reported-more").textContent).toBe("Only the newest events are shown. Narrow the time range to see more.");
-    expect(q.getByTestId("reported-hidden").textContent).toBe("and 1000+ more you cannot see");
+    expect(q.container.textContent).not.toMatch(/cannot see|1000/);
   });
 
   it("draws nothing when there is nothing", async () => {
     const server = serve({
       ...lists,
-      "/components/{name}/reported/events": { component: "ucc", events: null, hidden: 0 },
-      "/components/{name}/reported/logs": { component: "ucc", logs: null, hidden: 0 },
+      "/components/{name}/reported/events": { component: "ucc", events: null },
+      "/components/{name}/reported/logs": { component: "ucc", logs: null },
     });
     const q = render(() => <ReportedEvents component="ucc" range={DEFAULT_RANGE} />);
     await server.settle();
@@ -165,18 +158,21 @@ describe("ReportedEvents", () => {
   });
 });
 
-describe("ObservedByLink", () => {
-  it("links the service when the reader may view it, names it when not, and draws nothing for a line the component reported itself", async () => {
-    const { default: ObservedByLink } = await import("./ObservedByLink");
-    const a = render(() => <ObservedByLink by={{ name: "ucc-platform", label: "UCC Platform", id: CODEC }} />);
-    expect(a.getByTestId("observed-by").textContent).toBe("observed by UCC Platform");
+describe("UpstreamLink", () => {
+  it("names the component in the words of the relationship it came through, linked when the reader may view it, plain when not, and nothing for a line the component reported itself", async () => {
+    const { default: UpstreamLink } = await import("./UpstreamLink");
+    const a = render(() => <UpstreamLink of={{ managed_by: { name: "ucc-platform", label: "UCC Platform", id: CODEC } }} />);
+    expect(a.getByTestId("upstream-link").textContent).toBe("managed by UCC Platform");
     expect(a.getByRole("link").getAttribute("href")).toMatch(new RegExp(`/components/${CODEC}$`));
     a.unmount();
-    const b = render(() => <ObservedByLink by={{ name: "ucc-platform" }} />);
+    const b = render(() => <UpstreamLink of={{ managed_by: { name: "ucc-platform" } }} />);
     expect(b.queryByRole("link")).toBeNull();
-    expect(b.getByTestId("observed-by").textContent).toBe("observed by ucc-platform");
+    expect(b.getByTestId("upstream-link").textContent).toBe("managed by ucc-platform");
     b.unmount();
-    const c = render(() => <ObservedByLink />);
-    expect(c.queryByTestId("observed-by")).toBeNull();
+    const s = render(() => <UpstreamLink of={{ scheduled_by: { name: "room-booking", label: "Room Booking" } }} />);
+    expect(s.getByTestId("upstream-link").textContent).toBe("scheduled by Room Booking");
+    s.unmount();
+    const c = render(() => <UpstreamLink of={{}} />);
+    expect(c.queryByTestId("upstream-link")).toBeNull();
   });
 });

@@ -34,19 +34,19 @@ func (c *countingStore) ResolveRecordOwners(ctx context.Context, ids map[string]
 	return c.PG.ResolveRecordOwners(ctx, ids)
 }
 
-// fanIngest is an observing component (meetings-cloud) polled by outpost-a's task t-rooms
-// over its http endpoint, observing a system on each of two room ids, and a second
+// fanIngest is a managing component (meetings-cloud) polled by outpost-a's task t-rooms
+// over its http endpoint, managing a system on each of two room ids, and a second
 // outpost holding a task of its own on another component.
 type fanIngest struct {
-	ctx        context.Context
-	gw         *storage.PG
-	store      *countingStore
-	conn       *pgx.Conn
-	srv        *Server
-	observedBy string
-	actor      string
-	roomA      string // the relationship by which meetings-cloud observes room-a on zr-a
-	seq        int
+	ctx       context.Context
+	gw        *storage.PG
+	store     *countingStore
+	conn      *pgx.Conn
+	srv       *Server
+	managedBy string
+	actor     string
+	roomA     string // the relationship by which meetings-cloud manages room-a on zr-a
+	seq       int
 }
 
 func newFanIngest(t *testing.T, opts ...storage.Option) *fanIngest {
@@ -92,7 +92,7 @@ func newFanIngest(t *testing.T, opts ...storage.Option) *fanIngest {
 		t.Fatalf("endpoints and tasks: %v", err)
 	}
 	f := &fanIngest{ctx: ctx, gw: gw, conn: conn}
-	if err := conn.QueryRow(ctx, `select id::text from component where name = 'meetings-cloud'`).Scan(&f.observedBy); err != nil {
+	if err := conn.QueryRow(ctx, `select id::text from component where name = 'meetings-cloud'`).Scan(&f.managedBy); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := gw.BootstrapOwner(ctx, storage.OwnerSpec{Username: "root", SecretHash: make([]byte, 32), Prefix: "root0000"}); err != nil {
@@ -113,11 +113,11 @@ func allRelationshipScopes() storage.RelationshipScopes {
 	return storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
 }
 
-// observe makes service's record (ucc-room-id, value) about a system or a
+// manage makes service's record (ucc-room-id, value) about a system or a
 // component, and returns the relationship's id.
-func (f *fanIngest) observe(t *testing.T, service, value, kind, name string) string {
+func (f *fanIngest) manage(t *testing.T, service, value, kind, name string) string {
 	t.Helper()
-	r, err := f.gw.CreateRelationship(f.ctx, f.actor, storage.RelationshipSpec{Type: "observation", Upstream: service,
+	r, err := f.gw.CreateRelationship(f.ctx, f.actor, storage.RelationshipSpec{Type: "manages", Upstream: service,
 		DownstreamKind: kind, Downstream: name, Key: "ucc-room-id", Value: value}, allRelationshipScopes())
 	if err != nil {
 		t.Fatalf("observe %s on %s: %v", name, value, err)
@@ -128,7 +128,7 @@ func (f *fanIngest) observe(t *testing.T, service, value, kind, name string) str
 // observeRoom makes meetings-cloud's record value about a system.
 func (f *fanIngest) observeRoom(t *testing.T, value, system string) string {
 	t.Helper()
-	return f.observe(t, "meetings-cloud", value, "system", system)
+	return f.manage(t, "meetings-cloud", value, "system", system)
 }
 
 // end ends a relationship.
@@ -159,7 +159,7 @@ func (f *fanIngest) deliver(t *testing.T, subject string, ev *ogv1.TelemetryBatc
 }
 
 // rooms is the room list as both arrivals carry it: each room's call state,
-// named by its room id, and one unidentified sample about the observing component itself.
+// named by its room id, and one unidentified sample about the managing component itself.
 func rooms(ids ...string) *ogv1.TelemetryBatch {
 	ev := &ogv1.TelemetryBatch{Metrics: []*ogv1.MetricSample{{Name: "participant-count", Value: 1}}}
 	for i, id := range ids {
@@ -179,7 +179,7 @@ func (f *fanIngest) outpostLane(ev *ogv1.TelemetryBatch) (string, *ogv1.Telemetr
 }
 
 func (f *fanIngest) webhookLane(ev *ogv1.TelemetryBatch) (string, *ogv1.TelemetryBatch) {
-	ev.Owner, ev.Source = &ogv1.Owner{Kind: "component", Ref: f.observedBy}, "http"
+	ev.Owner, ev.Source = &ogv1.Owner{Kind: "component", Ref: f.managedBy}, "http"
 	return collection.APITelemetrySubject, ev
 }
 
@@ -220,7 +220,7 @@ func (f *fanIngest) count(t *testing.T, sql string, args ...any) int {
 }
 
 // TestBothArrivalsFanOutTheSameRows is the epic's acceptance (#1282): a
-// outpost polling the observing component's room list and the observing component posting the same
+// outpost polling the managing component's room list and the managing component posting the same
 // list to its webhook land the same rows, each room's values on the system
 // its relationship names, observed, at the empty instance, naming the service
 // and its endpoint in source; the sample naming no record stays on the
@@ -239,11 +239,11 @@ func TestBothArrivalsFanOutTheSameRows(t *testing.T) {
 		}
 		f.deliver(t, subject, ev, "")
 		got[lane] = f.landed(t)
-		if n := f.count(t, `select count(*) from `+storagetest.MetricRows+` metric where component_id = $1`, f.observedBy); n != 1 {
-			t.Errorf("%s: the observing component holds %d metric rows, want its one unidentified sample", lane, n)
+		if n := f.count(t, `select count(*) from `+storagetest.MetricRows+` metric where component_id = $1`, f.managedBy); n != 1 {
+			t.Errorf("%s: the managing component holds %d metric rows, want its one unidentified sample", lane, n)
 		}
-		if n := f.count(t, `select count(*) from property where component_id = $1`, f.observedBy); n != 0 {
-			t.Errorf("%s: an identified value landed on the observing component (%d rows)", lane, n)
+		if n := f.count(t, `select count(*) from property where component_id = $1`, f.managedBy); n != 0 {
+			t.Errorf("%s: an identified value landed on the managing component (%d rows)", lane, n)
 		}
 		// The owner-level read shows it: an empty instance is the owner's
 		// own series, never a retired observer.
@@ -345,7 +345,7 @@ func TestConfinementComesBeforeTheFanOut(t *testing.T) {
 	ev.TaskId, ev.OutpostId = "t-other", "outpost-b"
 	f.deliver(t, collection.TelemetrySubject("outpost-b"), asTick(ev), "")
 	if rows := f.landed(t); len(rows) != 0 {
-		t.Errorf("another observing component's batch landed %v on meetings-cloud's owners", rows)
+		t.Errorf("another managing component's batch landed %v on meetings-cloud's owners", rows)
 	}
 }
 
@@ -393,7 +393,7 @@ func TestFanOutResolvesOwnersInOneRead(t *testing.T) {
 
 // TestAnOwnersRuleJudgesAFannedValue: a fanned value is the owner's sample
 // like any other, so an event rule over its key raises the alarm on the
-// owner it fanned out to, never on the observing component. Owned here by a component:
+// owner it fanned out to, never on the managing component. Owned here by a component:
 // event rules do not yet judge a system's samples (#1002), so a system
 // owner's rule waits on that issue.
 func TestAnOwnersRuleJudgesAFannedValue(t *testing.T) {
@@ -405,12 +405,12 @@ func TestAnOwnersRuleJudgesAFannedValue(t *testing.T) {
 	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "bar-p"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
-	f.observe(t, "meetings-cloud", "zr-p", "component", "bar-p")
+	f.manage(t, "meetings-cloud", "zr-p", "component", "bar-p")
 	if _, err := f.gw.CreateEventRule(f.ctx, "", storage.EventRuleSpec{Name: "in-a-call", SampleKey: "call-state",
 		Fire: rules.Criteria{Expr: `value == "active"`}, Severity: "high", FireEventType: "rule-fired"}, all); err != nil {
 		t.Fatal(err)
 	}
-	// The component reports call-state only as the observing component fans it in, which
+	// The component reports call-state only as the managing component fans it in, which
 	// a binding's fit check does not read, so it is bound directly (#3252).
 	if _, err := f.conn.Exec(f.ctx, `insert into component_event_rule_binding (rule_id, component_id)
 		select r.id, c.id from component_event_rule r, component c where r.name = $1 and c.name = $2`, "in-a-call", "bar-p"); err != nil {
@@ -423,18 +423,18 @@ func TestAnOwnersRuleJudgesAFannedValue(t *testing.T) {
 	if err != nil || len(got) != 1 {
 		t.Fatalf("alarms on the owner = %+v (%v), want the rule's one alarm", got, err)
 	}
-	if observedBy, _ := f.gw.ListAlarms(f.ctx, "meetings-cloud", storage.AlarmFilter{}); len(observedBy) != 0 {
-		t.Errorf("the observing component raised %d alarms for a value it fanned out", len(observedBy))
+	if managedBy, _ := f.gw.ListAlarms(f.ctx, "meetings-cloud", storage.AlarmFilter{}); len(managedBy) != 0 {
+		t.Errorf("the managing component raised %d alarms for a value it fanned out", len(managedBy))
 	}
 }
 
-// TestARulesFannedAlarmClearsAcrossAObserverRename (#2885): a rule reduces
+// TestARulesFannedAlarmClearsAcrossAManagerRename (#2885): a rule reduces
 // across an instance's observers, and a fanned row's observer is its
-// observing component and endpoint, never the observing component's name when it was written. So
-// after a rename the observing component's clearing value is the same observer as its
+// managing component and endpoint, never the managing component's name when it was written. So
+// after a rename the managing component's clearing value is the same observer as its
 // firing one, not a second observer whose frozen reading holds the alarm
 // open.
-func TestARulesFannedAlarmClearsAcrossAObserverRename(t *testing.T) {
+func TestARulesFannedAlarmClearsAcrossAManagerRename(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
 	}
@@ -443,12 +443,12 @@ func TestARulesFannedAlarmClearsAcrossAObserverRename(t *testing.T) {
 	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "bar-r"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
-	f.observe(t, "meetings-cloud", "zr-r", "component", "bar-r")
+	f.manage(t, "meetings-cloud", "zr-r", "component", "bar-r")
 	if _, err := f.gw.CreateEventRule(f.ctx, "", storage.EventRuleSpec{Name: "in-a-call-r", SampleKey: "call-state",
 		Fire: rules.Criteria{Expr: `value == "active"`}, Severity: "high", FireEventType: "rule-fired"}, all); err != nil {
 		t.Fatal(err)
 	}
-	// The component reports call-state only as the observing component fans it in, which
+	// The component reports call-state only as the managing component fans it in, which
 	// a binding's fit check does not read, so it is bound directly (#3252).
 	if _, err := f.conn.Exec(f.ctx, `insert into component_event_rule_binding (rule_id, component_id)
 		select r.id, c.id from component_event_rule r, component c where r.name = $1 and c.name = $2`, "in-a-call-r", "bar-r"); err != nil {
@@ -470,22 +470,22 @@ func TestARulesFannedAlarmClearsAcrossAObserverRename(t *testing.T) {
 		t.Fatalf("the fanned call active: %d alarms on the owner, want 1", n)
 	}
 	if _, err := f.gw.RenameComponent(f.ctx, f.actor, "meetings-cloud", "rooms-cloud", all, all, false); err != nil {
-		t.Fatalf("rename the observing component: %v", err)
+		t.Fatalf("rename the managing component: %v", err)
 	}
 	subject, ev = f.webhookLane(callState("idle"))
 	f.deliver(t, subject, ev, "")
 	if n := open(); n != 0 {
 		var dump string
-		_ = f.conn.QueryRow(f.ctx, `select string_agg(p.instance || '|' || p.source || '|' || coalesce(p.observed_by_id::text,'-') || '|' || (p.value #>> '{}'), ' ; ') from property p join component c on c.id = p.component_id where c.name = 'bar-r'`).Scan(&dump)
-		t.Fatalf("the renamed observing component's call idle: %d alarms on the owner, want the alarm cleared; rows %s", n, dump)
+		_ = f.conn.QueryRow(f.ctx, `select string_agg(p.instance || '|' || p.source || '|' || coalesce(p.upstream_component_id::text,'-') || '|' || (p.value #>> '{}'), ' ; ') from property p join component c on c.id = p.component_id where c.name = 'bar-r'`).Scan(&dump)
+		t.Fatalf("the renamed managing component's call idle: %d alarms on the owner, want the alarm cleared; rows %s", n, dump)
 	}
 }
 
-// TestAFannedSampleNamesItsObserverAcrossARename: a fanned sample records its
-// observing component by uuid, so renaming the observing component never orphans the history that
+// TestAFannedSampleNamesItsManagerAcrossARename: a fanned sample records its
+// managing component by uuid, so renaming the managing component never orphans the history that
 // says where a value came from: the sample still resolves to it and reads
 // with its new name.
-func TestAFannedSampleNamesItsObserverAcrossARename(t *testing.T) {
+func TestAFannedSampleNamesItsManagerAcrossARename(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
 	}
@@ -493,11 +493,11 @@ func TestAFannedSampleNamesItsObserverAcrossARename(t *testing.T) {
 	all := scope.Set{All: true}
 	subject, ev := f.outpostLane(rooms("zr-a"))
 	f.deliver(t, subject, ev, "")
-	if n := f.count(t, `select count(*) from property where observed_by_id = $1::uuid`, f.observedBy); n != 1 {
-		t.Fatalf("%d fanned property rows record the observing component by uuid, want one", n)
+	if n := f.count(t, `select count(*) from property where upstream_component_id = $1::uuid`, f.managedBy); n != 1 {
+		t.Fatalf("%d fanned property rows record the managing component by uuid, want one", n)
 	}
 	if _, err := f.gw.RenameComponent(f.ctx, f.actor, "meetings-cloud", "rooms-cloud", all, all, false); err != nil {
-		t.Fatalf("rename the observing component: %v", err)
+		t.Fatalf("rename the managing component: %v", err)
 	}
 	props, err := f.gw.ListPropertySeries(f.ctx, "system", "room-a", "call-state", 0, 10)
 	if err != nil || len(props) != 1 {
@@ -512,11 +512,11 @@ func TestAFannedSampleNamesItsObserverAcrossARename(t *testing.T) {
 	}
 }
 
-// TestATickResolvesEveryObserverInOneRead: an outpost tick whose groups poll
+// TestATickResolvesEveryManagerInOneRead: an outpost tick whose groups poll
 // two services, each naming records of its own, resolves them all in one read
-// (#1582), and each value still lands on what its own service observes: a
+// (#1582), and each value still lands on what its own service manages: a
 // value lands only through its group's service.
-func TestATickResolvesEveryObserverInOneRead(t *testing.T) {
+func TestATickResolvesEveryManagerInOneRead(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
 	}
@@ -530,11 +530,11 @@ func TestATickResolvesEveryObserverInOneRead(t *testing.T) {
 			('http-r', 'http', (select id from component where name = 'rooms-cloud'), (select user_id from outpost where name = 'outpost-a'), '{"target":"127.0.0.1:443"}'::jsonb);
 		insert into task (id, mode, endpoint_id, enabled) values
 			('t-rooms-2', 'poll', (select id from endpoint where name = 'http-r'), true)`); err != nil {
-		t.Fatalf("second observing component: %v", err)
+		t.Fatalf("second managing component: %v", err)
 	}
 	// zr-b is room-b's on meetings-cloud; on rooms-cloud the same id is
 	// another room's, so a mixed-up resolution lands it on the wrong one.
-	f.observe(t, "rooms-cloud", "zr-b", "system", "room-c")
+	f.manage(t, "rooms-cloud", "zr-b", "system", "room-c")
 	meetings, other := rooms("zr-a"), rooms("zr-b")
 	meetings.TaskId, other.TaskId = "t-rooms", "t-rooms-2"
 	tick := asTick(meetings)
@@ -542,7 +542,7 @@ func TestATickResolvesEveryObserverInOneRead(t *testing.T) {
 	tick.Groups = append(tick.Groups, asTick(other).GetGroups()...)
 	f.deliver(t, collection.TelemetrySubject("outpost-a"), tick, "")
 	if n := f.store.resolves.Load(); n != 1 {
-		t.Errorf("a tick fanning on two observing components read its identities %d times, want once", n)
+		t.Errorf("a tick fanning on two managing components read its identities %d times, want once", n)
 	}
 	want := []string{
 		"room-a call-state active [] meetings-cloud/http observed",
@@ -555,14 +555,14 @@ func TestATickResolvesEveryObserverInOneRead(t *testing.T) {
 	}
 }
 
-// TestAFannedValueIsLiveWhileItsObserverStillReportsIt holds ADR-2877 point 6
+// TestAFannedValueIsLiveWhileItsManagerStillReportsIt holds ADR-2877 point 6
 // for a value a service reported: its source names the service's endpoint, not
 // one of the owner's, so it is live while that endpoint exists and the service
 // has a live relationship to the owner. Ending the relationship ends it, as
 // deleting the service's endpoint does: the value is frozen (nothing refreshes
 // it) and the owner-level read leaves it out, while its rows stay on their
 // series.
-func TestAFannedValueIsLiveWhileItsObserverStillReportsIt(t *testing.T) {
+func TestAFannedValueIsLiveWhileItsManagerStillReportsIt(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
 	}
@@ -599,20 +599,20 @@ func TestAFannedValueIsLiveWhileItsObserverStillReportsIt(t *testing.T) {
 		t.Fatalf("observed again: call-state is %q, want active", got)
 	}
 	if _, err := f.conn.Exec(f.ctx, `delete from endpoint where name = 'http'`); err != nil {
-		t.Fatalf("delete the observing component's endpoint: %v", err)
+		t.Fatalf("delete the managing component's endpoint: %v", err)
 	}
 	if got := callState(f); got != "" {
-		t.Fatalf("the observing component's endpoint deleted: call-state is %q, want no live value", got)
+		t.Fatalf("the managing component's endpoint deleted: call-state is %q, want no live value", got)
 	}
 }
 
-// TestARenamedObserverIsStillOneObserver: a fanned value's source carries the
-// observing component's name as it was when written, so the observer it names is the
-// observing component by id and its endpoint, never the name. Across a rename, an
-// unchanged value is no transition of the observing component's series, and a changed
+// TestARenamedManagerIsStillOneObserver: a fanned value's source carries the
+// managing component's name as it was when written, so the observer it names is the
+// managing component by id and its endpoint, never the name. Across a rename, an
+// unchanged value is no transition of the managing component's series, and a changed
 // one replaces the old reading rather than standing beside it as a second
 // live observer whose frozen value holds the owner in drift.
-func TestARenamedObserverIsStillOneObserver(t *testing.T) {
+func TestARenamedManagerIsStillOneObserver(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
 	}
@@ -631,7 +631,7 @@ func TestARenamedObserverIsStillOneObserver(t *testing.T) {
 		t.Fatalf("declare call-state: %v", err)
 	}
 	if _, err := f.gw.RenameComponent(f.ctx, f.actor, "meetings-cloud", "rooms-cloud", all, all, false); err != nil {
-		t.Fatalf("rename the observing component: %v", err)
+		t.Fatalf("rename the managing component: %v", err)
 	}
 	subject, ev = f.outpostLane(callState("active"))
 	f.deliver(t, subject, ev, "")
@@ -647,7 +647,7 @@ func TestARenamedObserverIsStillOneObserver(t *testing.T) {
 	for _, e := range effs {
 		if e.PropertyTypeName == "call-state" {
 			if r := e.Reconciliation; r == nil || string(r.Is) != `"idle"` || r.Drift {
-				t.Fatalf("the renamed observing component agreeing with want: want is=idle and no drift, got %+v", r)
+				t.Fatalf("the renamed managing component agreeing with want: want is=idle and no drift, got %+v", r)
 			}
 			return
 		}

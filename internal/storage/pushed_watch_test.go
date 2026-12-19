@@ -23,7 +23,7 @@ import (
 // waits.
 
 // pushedSpec is a driver that only receives pushes, one every two minutes.
-const pushedSpec = `{"version": 1, "provides": [{"type": "observation", "serves": "booking", "instances": "records", "for": "system",
+const pushedSpec = `{"version": 1, "provides": [{"type": "manages", "serves": "booking", "instances": "records", "for": "system",
 	"values": ["booking-count"], "record_key": {"key": "ucc-room-id", "unique": true}, "expect_every": "2m"}]}`
 
 // quietSpec is one that pushes only on change and promises nothing.

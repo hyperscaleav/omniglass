@@ -43,7 +43,7 @@ func TestARecordsMatchOverTheAPI(t *testing.T) {
 	_, err := f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: "m1", Writer: storage.PushWriter(),
 		Records: []storage.ServiceRecordWrite{{ServiceID: f.ids["cloud"], Key: "ucc-device-id", Value: "d1", Fields: map[string]string{"serial-number": "SN1", "manufacturer": "Acme"},
 			Values: []storage.RecordValue{{Name: "icmp-rtt-avg", Metric: true, Value: "12.5"}, {Name: "software-version", Value: "1.0"}}}},
-		Unmatched: []storage.UnmatchedRecordWrite{{ObservedByID: f.ids["cloud"], Key: "ucc-device-id", Value: "d1", Count: 1, FirstAt: now, LastAt: now}}})
+		Unmatched: []storage.UnmatchedRecordWrite{{ManagedByID: f.ids["cloud"], Key: "ucc-device-id", Value: "d1", Count: 1, FirstAt: now, LastAt: now}}})
 	must(err)
 	_, err = f.gw.MatchRecords(f.ctx)
 	must(err)
@@ -129,7 +129,7 @@ func TestARecordsMatchOverTheAPI(t *testing.T) {
 	// outcome the API sends is one its schema says it can send.
 	_, err = f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: "m2", Writer: storage.PushWriter(),
 		Records:   []storage.ServiceRecordWrite{{ServiceID: f.ids["cloud"], Key: "ucc-device-id", Value: "d2", Fields: map[string]string{"serial-number": "SN1"}}},
-		Unmatched: []storage.UnmatchedRecordWrite{{ObservedByID: f.ids["cloud"], Key: "ucc-device-id", Value: "d2", Count: 1, FirstAt: now, LastAt: now}}})
+		Unmatched: []storage.UnmatchedRecordWrite{{ManagedByID: f.ids["cloud"], Key: "ucc-device-id", Value: "d2", Count: 1, FirstAt: now, LastAt: now}}})
 	must(err)
 	_, err = f.gw.MatchRecords(f.ctx)
 	must(err)
@@ -175,7 +175,7 @@ func matchingPlatform(f *relationshipE2E) string {
 		"polls": []map[string]any{{"name": "devices", "schedule": map[string]any{"every": "30s"}, "records": "devices", "request": map[string]any{"path": "/devices"},
 			"record_key": map[string]any{"key": "ucc-device-id", "extract": map[string]any{"jsonpath": "id"}},
 			"emits":      []map[string]any{{"name": "serial-number", "extract": map[string]any{"jsonpath": "sn"}}}}},
-		"provides": []map[string]any{{"type": "observation", "instances": "records", "for": "component",
+		"provides": []map[string]any{{"type": "manages", "instances": "records", "for": "component",
 			"record_key": map[string]any{"key": "ucc-device-id"}, "match": []string{line}}}}}, http.StatusCreated)
 	f.c.do(f.owner, http.MethodPost, "/products", map[string]any{"name": "platform", "label": "Platform", "kind": "service", "component_type": "generic-device", "driver_id": "platform"}, http.StatusCreated)
 	return line

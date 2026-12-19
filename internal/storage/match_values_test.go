@@ -23,7 +23,7 @@ func (r *matchRig) landValues(rtt, version string) {
 			Fields: map[string]string{"serial-number": "SN1"},
 			Values: []storage.RecordValue{{Name: "icmp-rtt-avg", Metric: true, Value: rtt}, {Name: "software-version", Value: version}}}}}
 	if r.link("cloud", "d1") == "" {
-		b.Unmatched = []storage.UnmatchedRecordWrite{{ObservedByID: r.ids["cloud"], Key: "ucc-device-id", Value: "d1",
+		b.Unmatched = []storage.UnmatchedRecordWrite{{ManagedByID: r.ids["cloud"], Key: "ucc-device-id", Value: "d1",
 			Count: 2, FirstAt: now, LastAt: now, Keys: []string{"icmp-rtt-avg", "software-version"}}}
 	}
 	_, err := r.gw.LandBatch(r.ctx, b)
@@ -258,7 +258,7 @@ func TestALinkByHandLetsGoOfTheValuesKeptToRead(t *testing.T) {
 	if n := r.keptValues(); n != 2 {
 		t.Fatalf("%d values kept before the link, want 2", n)
 	}
-	_, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "observation", Upstream: "cloud", DownstreamKind: "component",
+	_, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: "cloud", DownstreamKind: "component",
 		Downstream: "codec", Key: "ucc-device-id", Value: "d1"}, allRelScopes())
 	r.must(err)
 	if n := r.keptValues(); n != 0 {

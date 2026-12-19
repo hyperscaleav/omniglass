@@ -1,5 +1,6 @@
 import type { ComponentEvent } from "./events";
-import type { ObservedByBody, ValueOriginBody } from "../api/api.gen";
+import type { ValueOriginBody } from "../api/api.gen";
+import type { UpstreamRefs } from "./relationships";
 import type { ComponentLog, LogSeverity } from "./logs";
 import { severityVariant } from "./logs";
 import type { SystemEvent } from "./system_activity";
@@ -35,8 +36,9 @@ export type Occurrence = {
   rule?: { name: string; id?: string };
   // Where the occurrence came from, as the server worked it out (#2864).
   valueOrigin?: ValueOriginBody;
-  // The service a log line came through (#3739).
-  observedBy?: ObservedByBody;
+  // The component a log line came through, under the name of the
+  // relationship it came through (#3739).
+  upstream?: UpstreamRefs;
   // The alarm a rule's event opened or resolved, and the component whose
   // timeline it lives on.
   alarm?: { id: string; component: string };
@@ -89,7 +91,7 @@ export function fromLog(l: ComponentLog | SystemLog, _i: number = 0): Occurrence
     receivedAt: l.received_at,
     attributes: l.attributes,
     labels: l.labels,
-    observedBy: l.observed_by,
+    upstream: { managed_by: l.managed_by, scheduled_by: l.scheduled_by },
   };
 }
 

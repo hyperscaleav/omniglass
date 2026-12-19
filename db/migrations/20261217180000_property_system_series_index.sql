@@ -2,7 +2,7 @@
 -- #3739: the property lane's per-series index for a system owner, the twin of
 -- property_series_idx on the component arc.
 --
--- A service's page shows the newest value of each series it reported on a
+-- A managing component's page shows the newest value of each series it reported on a
 -- system, and the landing guard reads the same newest row of a series to see
 -- whether a sample changes it. Both find one series' newest row: system, type,
 -- instance, observer and endpoint (the source after its last slash) by
@@ -28,7 +28,7 @@
 -- 20260813100000_property_system_owner_index.sql gives (dbmate's transaction,
 -- and no INVALID index left behind on a failed build).
 CREATE INDEX IF NOT EXISTS property_system_series_idx
-    ON public.property USING btree (system_id, property_type_id, instance, ts DESC, id DESC, observed_by_id, (regexp_replace(source, '^.*/'::text, ''::text)))
+    ON public.property USING btree (system_id, property_type_id, instance, ts DESC, id DESC, upstream_component_id, (regexp_replace(source, '^.*/'::text, ''::text)))
     WHERE (system_id IS NOT NULL) AND (provenance = 'observed'::text);
 
 -- migrate:down

@@ -34,8 +34,8 @@ func lookup(t *testing.T) valueorigin.Lookup {
 			"webhook": {Name: "webhook", Transport: "webhook", Driver: "ucc-webhook", Spec: spec(t, uccHook)},
 			"snmp":    {Name: "snmp", Transport: "snmp"},
 		},
-		Observers: map[string]valueorigin.Observer{
-			"Meeting Platform": {ID: "c-1", Name: "Meeting Platform", Endpoints: map[string]valueorigin.Endpoint{
+		Managers: map[string]valueorigin.Manager{
+			"Meeting Platform": {ID: "c-1", Name: "Meeting Platform", Through: "manages", Endpoints: map[string]valueorigin.Endpoint{
 				"https": {Name: "https", Transport: "https", Driver: "ucc-rooms", Spec: spec(t, uccRooms)},
 			}},
 		},
@@ -44,7 +44,7 @@ func lookup(t *testing.T) valueorigin.Lookup {
 
 func TestPolledNamesDriverPollAndEndpoint(t *testing.T) {
 	o := lookup(t).Observed("participant-count", "https", "", writerclass.Collected)
-	if o.Kind != valueorigin.KindPolled || o.Driver != "ucc-rooms" || len(o.Polls) != 1 || o.Polls[0] != "rooms" || o.Endpoint != "https" || o.ObservedBy != "" {
+	if o.Kind != valueorigin.KindPolled || o.Driver != "ucc-rooms" || len(o.Polls) != 1 || o.Polls[0] != "rooms" || o.Endpoint != "https" || o.Upstream != "" {
 		t.Fatalf("polled own value: %+v", o)
 	}
 	if got, want := o.Summary(), "Read by ucc-rooms' rooms poll over https."; got != want {
@@ -55,16 +55,55 @@ func TestPolledNamesDriverPollAndEndpoint(t *testing.T) {
 	}
 }
 
-func TestFannedNamesTheObserver(t *testing.T) {
+func TestFannedNamesTheManager(t *testing.T) {
 	o := lookup(t).Observed("participant-count", "Meeting Platform/https", "", writerclass.Collected)
-	if o.Kind != valueorigin.KindPolled || o.ObservedBy != "Meeting Platform" || o.ObservedByID != "c-1" || o.Driver != "ucc-rooms" || o.Polls[0] != "rooms" || o.Endpoint != "https" {
+	if o.Kind != valueorigin.KindPolled || o.Upstream != "Meeting Platform" || o.UpstreamID != "c-1" || o.Through != "manages" || o.Driver != "ucc-rooms" || o.Polls[0] != "rooms" || o.Endpoint != "https" {
 		t.Fatalf("fanned value: %+v", o)
 	}
-	if got, want := o.Label(), "ucc-rooms, poll rooms, observed by Meeting Platform"; got != want {
+	if got, want := o.Label(), "ucc-rooms, poll rooms, managed by Meeting Platform"; got != want {
 		t.Errorf("label = %q, want %q", got, want)
 	}
-	if s := o.Summary(); !strings.Contains(s, "observed by Meeting Platform") || !strings.Contains(s, "rooms poll") {
+	if s := o.Summary(); !strings.Contains(s, "Managed by Meeting Platform") || !strings.Contains(s, "rooms poll") {
 		t.Errorf("summary = %q", s)
+	}
+}
+
+// A value names the component it came through by its label, the way the
+// Relationships card does, and by its name when it has no label (#3633).
+func TestTheUpstreamIsNamedByItsLabel(t *testing.T) {
+	l := lookup(t)
+	l.Managers["ucc-cloud"] = valueorigin.Manager{ID: "c-2", Name: "ucc-cloud", Label: "UCC Platform", Through: "manages", Endpoints: l.Managers["Meeting Platform"].Endpoints}
+	o := l.Observed("participant-count", "ucc-cloud/https", "", writerclass.Collected)
+	if got, want := o.Label(), "ucc-rooms, poll rooms, managed by UCC Platform"; got != want {
+		t.Errorf("label = %q, want %q", got, want)
+	}
+	if got, want := o.Summary(), "Read by ucc-rooms' rooms poll. Managed by UCC Platform, which reports on this as one of its records."; got != want {
+		t.Errorf("summary = %q, want %q", got, want)
+	}
+}
+
+// The word follows the relationship the value came through (#3633): a value
+// a booking service's poll read for a room it schedules says scheduled by,
+// on the line, in the sentence, and once restricted.
+func TestAScheduledValueSaysScheduledBy(t *testing.T) {
+	l := lookup(t)
+	l.Managers["sched-1"] = valueorigin.Manager{ID: "s-1", Name: "sched-1", Label: "Booking Calendar", Through: "schedules", Endpoints: l.Managers["Meeting Platform"].Endpoints}
+	o := l.Observed("participant-count", "sched-1/https", "", writerclass.Collected)
+	if o.Through != "schedules" || o.Upstream != "Booking Calendar" || o.UpstreamID != "s-1" {
+		t.Fatalf("scheduled value: %+v", o)
+	}
+	if got, want := o.Label(), "ucc-rooms, poll rooms, scheduled by Booking Calendar"; got != want {
+		t.Errorf("label = %q, want %q", got, want)
+	}
+	if got, want := o.Summary(), "Read by ucc-rooms' rooms poll. Scheduled by Booking Calendar, which reports on this as one of its records."; got != want {
+		t.Errorf("summary = %q, want %q", got, want)
+	}
+	r := o.Restrict()
+	if got, want := r.Label(), "scheduled by Booking Calendar"; got != want {
+		t.Errorf("restricted label = %q, want %q", got, want)
+	}
+	if got, want := r.Summary(), "Scheduled by Booking Calendar, a component outside your scope."; got != want {
+		t.Errorf("restricted summary = %q, want %q", got, want)
 	}
 }
 
@@ -134,15 +173,15 @@ func TestDeclaredDefaultCalculatedDerived(t *testing.T) {
 	}
 }
 
-func TestRestrictKeepsOnlyTheObservedByName(t *testing.T) {
+func TestRestrictKeepsOnlyTheUpstreamsName(t *testing.T) {
 	o := lookup(t).Observed("participant-count", "Meeting Platform/https", "", writerclass.Collected).Restrict()
-	if !o.Restricted || o.Driver != "" || o.Endpoint != "" || len(o.Polls) != 0 || o.ObservedBy != "Meeting Platform" || o.ObservedByID != "" {
+	if !o.Restricted || o.Driver != "" || o.Endpoint != "" || len(o.Polls) != 0 || o.Upstream != "Meeting Platform" || o.Through != "manages" || o.UpstreamID != "" {
 		t.Fatalf("restricted: %+v", o)
 	}
-	if got, want := o.Label(), "observed by Meeting Platform"; got != want {
+	if got, want := o.Label(), "managed by Meeting Platform"; got != want {
 		t.Errorf("label = %q", got)
 	}
-	if s := o.Summary(); strings.Contains(s, "ucc-rooms") || !strings.Contains(s, "Meeting Platform") {
+	if s := o.Summary(); strings.Contains(s, "ucc-rooms") || s != "Managed by Meeting Platform, a component outside your scope." {
 		t.Errorf("summary leaks or omits: %q", s)
 	}
 }
@@ -157,9 +196,9 @@ func TestStaticInstanceEmitMatchesItsKey(t *testing.T) {
 }
 
 func TestLabelCountsFunctionsPastTwo(t *testing.T) {
-	o := valueorigin.Origin{Kind: valueorigin.KindListened, Driver: "ucc-webhook", Endpoint: "webhook", ObservedBy: "Meeting Platform",
+	o := valueorigin.Origin{Kind: valueorigin.KindListened, Driver: "ucc-webhook", Endpoint: "webhook", Upstream: "Meeting Platform", Through: "manages",
 		Listeners: []string{"a", "b", "c", "d", "e"}}
-	if got, want := o.Label(), "ucc-webhook, 5 listeners, observed by Meeting Platform"; got != want {
+	if got, want := o.Label(), "ucc-webhook, 5 listeners, managed by Meeting Platform"; got != want {
 		t.Errorf("label = %q, want %q", got, want)
 	}
 	if s := o.Summary(); !strings.Contains(s, "a, b, c, d and e listeners") {
@@ -193,7 +232,7 @@ func TestGoneEndpointIsNotAPush(t *testing.T) {
 func TestAPushedRecordNamesTheServiceThatPushedIt(t *testing.T) {
 	l := lookup(t)
 	l.Transports = []string{"https"}
-	l.Observers["bookings"] = valueorigin.Observer{ID: "b", Name: "bookings"}
+	l.Managers["bookings"] = valueorigin.Manager{ID: "b", Name: "bookings"}
 	o := l.Observed("booking-count", "bookings/booking-sync", "", writerclass.Collected)
 	if o.Kind != valueorigin.KindPushed || o.Sender != "bookings" {
 		t.Fatalf("a pushed record: %+v, want pushed by bookings", o)
@@ -242,8 +281,8 @@ func TestEndpointNamedLikeASeedIsStillTheEndpoint(t *testing.T) {
 }
 
 // A value is starred when the driver that produced it stars its key (#3069):
-// the star is read off the origin, so an observing component's star lands on the owner the
-// observing component fanned the value out to.
+// the star is read off the origin, so a managing component's star lands on the owner the
+// managing component fanned the value out to.
 const uccRoomsStarred = `{"version":1,"transport":"https","stars":["participant-count","call-state"],"polls":[
  {"name":"rooms","schedule":{"every":"30s"},"request":{"path":"/api/rooms"},"emits":[{"name":"call-state","extract":{"jsonpath":"status"}},{"name":"participant-count","extract":{"jsonpath":"n"}}]},
  {"name":"fast","schedule":{"every":"10s"},"request":{"path":"/api/fast"},"emits":[{"name":"participant-count","extract":{"jsonpath":"n"}}]},
@@ -255,8 +294,8 @@ func starredLookup(t *testing.T) valueorigin.Lookup {
 			"https": {Name: "https", Transport: "https", Driver: "ucc-rooms", Spec: spec(t, uccRoomsStarred)},
 			"snmp":  {Name: "snmp", Transport: "snmp"},
 		},
-		Observers: map[string]valueorigin.Observer{
-			"Meeting Platform": {ID: "c-1", Name: "Meeting Platform", Endpoints: map[string]valueorigin.Endpoint{
+		Managers: map[string]valueorigin.Manager{
+			"Meeting Platform": {ID: "c-1", Name: "Meeting Platform", Through: "manages", Endpoints: map[string]valueorigin.Endpoint{
 				"https": {Name: "https", Transport: "https", Driver: "ucc-rooms", Spec: spec(t, uccRoomsStarred)},
 			}},
 		},
@@ -287,25 +326,35 @@ func TestTheProducingDriversStarRidesTheOrigin(t *testing.T) {
 	}
 }
 
-// A value the service pushed as a record about its owner (no endpoint read
-// it) is still a value that came through the service: it names the service by
-// name and id, keeps the sender's name when restricted, and says pushed (#3739).
-func TestAPushedRecordNamesTheServiceItCameThrough(t *testing.T) {
+// A value the managing component pushed as a record about its owner (no
+// endpoint read it) is still a value that came through it: it names the
+// component by name and id, keeps the sender's name when restricted, and says
+// pushed (#3739).
+func TestAPushedRecordNamesTheComponentItCameThrough(t *testing.T) {
 	o := lookup(t).Observed("call-state", "Meeting Platform/push", "", writerclass.Collected)
-	if o.Kind != valueorigin.KindPushed || o.Sender != "Meeting Platform" || o.ObservedBy != "Meeting Platform" || o.ObservedByID != "c-1" {
+	if o.Kind != valueorigin.KindPushed || o.Sender != "Meeting Platform" || o.Upstream != "Meeting Platform" || o.UpstreamName != "Meeting Platform" || o.UpstreamID != "c-1" || o.Through != "manages" {
 		t.Fatalf("pushed record: %+v", o)
 	}
 	r := o.Restrict()
-	if r.ObservedByID != "" || r.ObservedBy != "Meeting Platform" || r.Label() != "pushed by Meeting Platform" {
+	if r.UpstreamID != "" || r.Upstream != "Meeting Platform" || r.Label() != "pushed by Meeting Platform" {
 		t.Errorf("restricted pushed record: %+v (label %q)", r, r.Label())
 	}
 }
 
-// A pushed value names the service by its label in both sentences, so the
-// console can find the label in the words and link it (#3739).
-func TestAPushedValueNamesTheServiceByLabelInBothSentences(t *testing.T) {
-	o := lookup(t).Observed("call-state", "Meeting Platform/push", "", writerclass.Collected)
-	o.ObservedByLabel = "UCC Platform"
+// labelled is the lookup with the managing component given a label.
+func labelled(t *testing.T, label string) valueorigin.Lookup {
+	lk := lookup(t)
+	m := lk.Managers["Meeting Platform"]
+	m.Label = label
+	lk.Managers["Meeting Platform"] = m
+	return lk
+}
+
+// A pushed value names the managing component by its label in both
+// sentences, so the console can find the label in the words and link it
+// (#3739).
+func TestAPushedValueNamesTheComponentByLabelInBothSentences(t *testing.T) {
+	o := labelled(t, "UCC Platform").Observed("call-state", "Meeting Platform/push", "", writerclass.Collected)
 	if got, want := o.Summary(), "Pushed to the API by UCC Platform."; got != want {
 		t.Errorf("summary = %q, want %q", got, want)
 	}
@@ -315,23 +364,26 @@ func TestAPushedValueNamesTheServiceByLabelInBothSentences(t *testing.T) {
 	if got, want := o.Restrict().Summary(), "Pushed to the API by UCC Platform."; got != want {
 		t.Errorf("restricted summary = %q, want %q", got, want)
 	}
+	if o.UpstreamName != "Meeting Platform" || o.UpstreamLabel != "UCC Platform" {
+		t.Errorf("name and label apart = %q, %q", o.UpstreamName, o.UpstreamLabel)
+	}
 }
 
-// The sentence and the label name the observing component by its label when it
-// has one, and by its name when it has none (#3739).
-func TestOriginNamesTheObservingComponentByLabel(t *testing.T) {
-	o := valueorigin.Origin{Kind: valueorigin.KindPolled, Driver: "ucc-rooms", Polls: []string{"rooms"}, Endpoint: "https", ObservedBy: "hq-meeting-1"}
-	if got := o.Summary(); got != "Read by ucc-rooms' rooms poll, observed by hq-meeting-1." {
+// The sentence and the label name the managing component by its label when
+// it has one, and by its name when it has none (#3739).
+func TestOriginNamesTheManagingComponentByLabel(t *testing.T) {
+	o := lookup(t).Observed("participant-count", "Meeting Platform/https", "", writerclass.Collected)
+	if got := o.Summary(); got != "Read by ucc-rooms' rooms poll. Managed by Meeting Platform, which reports on this as one of its records." {
 		t.Errorf("without a label: %q", got)
 	}
-	o.ObservedByLabel = "UCC Platform"
-	if got := o.Summary(); got != "Read by ucc-rooms' rooms poll, observed by UCC Platform." {
+	o = labelled(t, "UCC Platform").Observed("participant-count", "Meeting Platform/https", "", writerclass.Collected)
+	if got := o.Summary(); got != "Read by ucc-rooms' rooms poll. Managed by UCC Platform, which reports on this as one of its records." {
 		t.Errorf("with a label: %q", got)
 	}
-	if got := o.Label(); !strings.HasSuffix(got, "observed by UCC Platform") {
-		t.Errorf("label = %q, want it to end with observed by UCC Platform", got)
+	if got := o.Label(); !strings.HasSuffix(got, "managed by UCC Platform") {
+		t.Errorf("label = %q, want it to end with managed by UCC Platform", got)
 	}
-	if got := o.Restrict().Summary(); got != "Observed by UCC Platform, a component outside your scope." {
+	if got := o.Restrict().Summary(); got != "Managed by UCC Platform, a component outside your scope." {
 		t.Errorf("restricted: %q", got)
 	}
 }

@@ -53,6 +53,10 @@ const (
 	// MatchNoLocation is a service inside another component, neither of them
 	// with a location: it matches nothing.
 	MatchNoLocation = "no_location"
+	// MatchLoop is one component, which already manages the service through
+	// some chain: managing it back would close a loop, which a person is
+	// refused too.
+	MatchLoop = "loop"
 )
 
 const (
@@ -267,7 +271,6 @@ type matchRecord struct {
 	service, keyID, key, value string
 	fields                     map[string]string
 	lines                      []*match.Line
-	manages                    bool
 	// link is the record's live relationship, empty when it has none; by how
 	// it was made and target what it leads to.
 	link, by, target string
@@ -301,7 +304,6 @@ func dueRecords(ctx context.Context, tx pgx.Tx, marks []int64, drivers []matchDr
 	}
 	type driverKey struct{ driver, key string }
 	lines := map[driverKey][]*match.Line{}
-	manages := map[driverKey]bool{}
 	var driverIDs, pairRec, pairCand, onDriver, onKey []string
 	seen := map[match.Equal]bool{}
 	for _, d := range drivers {
@@ -312,7 +314,7 @@ func dueRecords(ctx context.Context, tx pgx.Tx, marks []int64, drivers []matchDr
 				return nil, err
 			}
 			k := driverKey{d.id, key}
-			lines[k], manages[k] = ls, d.spec.Manages(key)
+			lines[k] = ls
 			onDriver, onKey = append(onDriver, d.id), append(onKey, key)
 			for _, l := range ls {
 				if !seen[l.Lookup] {
@@ -340,10 +342,10 @@ func dueRecords(ctx context.Context, tx pgx.Tx, marks []int64, drivers []matchDr
 			union select v.key_id, v.value from touched t join match_value v on v.component_id = t.component_id where v.value is not null
 			union select v.key_id, v.value from touched t join match_value v on v.system_id = t.system_id where v.value is not null
 			union select f.field_key_id, f.said_value from touched t
-				join observation_relationship r on r.downstream_component_id = t.component_id and r.ended_at is null
+				join manages_relationship r on r.downstream_component_id = t.component_id and r.ended_at is null
 				join service_record_field f on f.service_id = r.upstream_component_id and f.key_id = r.key_id and f.value = r.value and f.compared
 			union select f.field_key_id, f.said_value from touched t
-				join observation_relationship r on r.downstream_system_id = t.system_id and r.ended_at is null
+				join manages_relationship r on r.downstream_system_id = t.system_id and r.ended_at is null
 				join service_record_field f on f.service_id = r.upstream_component_id and f.key_id = r.key_id and f.value = r.value and f.compared),
 		rec(service_id, key_id, value) as (
 			select service_id, key_id, value from due where service_id is not null and key_id is not null
@@ -364,7 +366,7 @@ func dueRecords(ctx context.Context, tx pgx.Tx, marks []int64, drivers []matchDr
 		join component c on c.id = s.service_id
 		join property_type t on t.id = s.key_id
 		join unnest($5::uuid[], $6::text[]) as m(driver_id, key) on m.driver_id = svc.driver_id and m.key = t.name
-		left join observation_relationship r on r.upstream_component_id = s.service_id and r.key_id = s.key_id and r.value = s.value and r.ended_at is null
+		left join manages_relationship r on r.upstream_component_id = s.service_id and r.key_id = s.key_id and r.value = s.value and r.ended_at is null
 		order by s.service_id, s.key_id, s.value`, marks, pairRec, pairCand, driverIDs, onDriver, onKey)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read the records due a match: %w", err)
@@ -388,7 +390,7 @@ func dueRecords(ctx context.Context, tx pgx.Tx, marks []int64, drivers []matchDr
 		// The record's key is a field of it too.
 		r.fields[r.key] = r.value
 		k := driverKey{driverID, r.key}
-		r.lines, r.manages = lines[k], manages[k]
+		r.lines = lines[k]
 		out = append(out, r)
 	}
 	return out, rows.Err()
@@ -404,10 +406,10 @@ func dueRecords(ctx context.Context, tx pgx.Tx, marks []int64, drivers []matchDr
 func soundThrough(rel string) string {
 	return `(with recursive chain(at, live, next, n) as (
 		select r.id, r.ended_at is null and (r.by <> 'match' or m.relationship_id is not null), m.proof_relationship_id, 1
-		from observation_relationship r left join observation_match m on m.relationship_id = r.id where r.id = ` + rel + `
+		from manages_relationship r left join manages_match m on m.relationship_id = r.id where r.id = ` + rel + `
 		union all
 		select r.id, r.ended_at is null and (r.by <> 'match' or m.relationship_id is not null), m.proof_relationship_id, c.n + 1
-		from chain c join observation_relationship r on r.id = c.next left join observation_match m on m.relationship_id = r.id where c.n < 32
+		from chain c join manages_relationship r on r.id = c.next left join manages_match m on m.relationship_id = r.id where c.n < 32
 	) select array_agg(at) from chain having bool_and(live) and bool_or(next is null))`
 }
 
@@ -590,7 +592,7 @@ func lookupCandidates(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int
 				select f.service_id, f.key_id, f.value from service_record_field f
 				where f.said_value = q.says and f.field_key_id = q.cand and f.compared offset 0) f
 			cross join lateral (
-				select r.id, r.downstream_component_id, r.downstream_system_id from observation_relationship r
+				select r.id, r.downstream_component_id, r.downstream_system_id from manages_relationship r
 				where r.upstream_component_id = f.service_id and r.key_id = f.key_id and r.value = f.value and r.ended_at is null offset 0) r
 			where (r.downstream_component_id is not null) = (q.kind = 'component' or q.members)
 			  and not exists (select 1 from match_value v where v.owner_id = coalesce(r.downstream_component_id, r.downstream_system_id)
@@ -614,7 +616,7 @@ func lookupCandidates(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int
 		select k.qn, k.target::text, coalesce(k.rel::text, ''),
 			case when k.rel is not null then `+soundThrough("k.rel")+`::text[] end,
 			k.rel is null and exists (select 1 from match_value o where o.owner_id = k.owner and o.key_id = k.cand and o.value <> k.says),
-			case when k.rel is null then '{}'::text[] else array(select r.id::text from observation_relationship r
+			case when k.rel is null then '{}'::text[] else array(select r.id::text from manages_relationship r
 				join service_record_field f on f.service_id = r.upstream_component_id and f.key_id = r.key_id and f.value = r.value
 					and f.field_key_id = k.cand and f.compared
 				where r.ended_at is null and f.said_value <> k.says
@@ -726,7 +728,7 @@ func endedTargets(ctx context.Context, tx pgx.Tx, recs []*matchRecord) ([]map[st
 	rows, err := tx.Query(ctx, `
 		select u.n, e.target_id::text
 		from unnest($1::uuid[], $2::uuid[], $3::text[]) with ordinality as u(service, key_id, value, n)
-		join match_ended e on e.service_id = u.service and e.key_id = u.key_id and e.value = u.value and e.type = 'observation'`,
+		join match_ended e on e.service_id = u.service and e.key_id = u.key_id and e.value = u.value`,
 		services, keyIDs, values)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read what a person took the records off: %w", err)
@@ -778,11 +780,11 @@ func holdWholeLine(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int, h
 			union all
 			select w.*, r.said_value, r.id from want w
 			cross join lateral (
-				select r.id, f.said_value from observation_relationship r
+				select r.id, f.said_value from manages_relationship r
 				join service_record_field f on f.service_id = r.upstream_component_id and f.key_id = r.key_id and f.value = r.value and f.field_key_id = w.key_id and f.compared
 				where r.downstream_component_id = w.owner and r.ended_at is null
 				union all
-				select r.id, f.said_value from observation_relationship r
+				select r.id, f.said_value from manages_relationship r
 				join service_record_field f on f.service_id = r.upstream_component_id and f.key_id = r.key_id and f.value = r.value and f.field_key_id = w.key_id and f.compared
 				where r.downstream_system_id = w.owner and r.ended_at is null
 				offset 0) r
@@ -894,10 +896,10 @@ func markShared(ctx context.Context, tx pgx.Tx, recs []*matchRecord) error {
 		select u.service::text, u.target::text, r.key_id::text, r.value, coalesce((select s.outcome from service_record s
 				where s.service_id = u.service and s.key_id = r.key_id and s.value = r.value), ''), true
 		from u cross join lateral (
-			select r.upstream_component_id, r.key_id, r.value from observation_relationship r
+			select r.upstream_component_id, r.key_id, r.value from manages_relationship r
 			where r.downstream_component_id = u.target and r.ended_at is null
 			union all
-			select r.upstream_component_id, r.key_id, r.value from observation_relationship r
+			select r.upstream_component_id, r.key_id, r.value from manages_relationship r
 			where r.downstream_system_id = u.target and r.ended_at is null
 			offset 0) r
 		where r.upstream_component_id = u.service
@@ -962,8 +964,8 @@ func markShared(ctx context.Context, tx pgx.Tx, recs []*matchRecord) error {
 }
 
 // writeMatches links each record one candidate was found for and that has no
-// link yet, with its management relationship when the driver manages by the
-// same record key, and keeps what was found for every record. A link a record
+// link yet, by a manages relationship (the only type a match makes), and keeps
+// what was found for every record. A link a record
 // already has is left where it is, whoever made it: what was found is kept
 // beside it, so the link can say the match disagrees.
 func writeMatches(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, error) {
@@ -986,7 +988,7 @@ func writeMatches(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, err
 	if _, err := tx.Exec(ctx, `
 		select 1 from (select * from unnest($1::uuid[], $2::uuid[], $3::text[]) as u(service, key_id, value) order by 1, 2, 3) u
 		cross join lateral (select from unmatched_record m
-			where m.observed_by_id = u.service and m.key_id = u.key_id and m.value = u.value for update) m
+			where m.upstream_component_id = u.service and m.key_id = u.key_id and m.value = u.value for update) m
 		union all
 		select 1 from (select * from unnest($4::uuid[], $5::uuid[], $6::text[]) as u(service, key_id, value) order by 1, 2, 3) u
 		cross join lateral (select from service_record m
@@ -996,9 +998,6 @@ func writeMatches(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, err
 	}
 	linked, err := linkMatched(ctx, tx, recs)
 	if err != nil {
-		return 0, err
-	}
-	if err := manageMatched(ctx, tx, recs); err != nil {
 		return 0, err
 	}
 	var outcomes, lines, fields, says, kinds, cands []string
@@ -1035,11 +1034,52 @@ func writeMatches(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, err
 	return linked, nil
 }
 
-// linkMatched writes the observation relationship of every record that
-// matched one thing and has none, and lets go of its unmatched record. The
-// scope is asked again in the statement that writes, so a service or a
-// candidate moved since the lookup is read where it is now. A match link
-// whose proof has ended stands on the proof found now.
+// leaveLoops takes out of the links about to be made each one to a component
+// that already manages the service, through any chain (#3760): that would close
+// a loop, which a person is refused too. Its record says so (MatchLoop). It
+// returns the rest, in the same order.
+func leaveLoops(ctx context.Context, tx pgx.Tx, byRecord map[[3]string]*matchRecord, services, keyIDs, values, kinds, targets []string) ([]string, []string, []string, []string, []string, error) {
+	rows, err := tx.Query(ctx, `
+		with recursive managers(service, id) as (
+			select distinct u.service, u.service from unnest($1::uuid[], $2::text[]) as u(service, kind) where u.kind = 'component'
+			union
+			select m.service, r.upstream_component_id from managers m
+			join manages_relationship r on r.downstream_component_id = m.id and r.ended_at is null
+		)
+		select service::text, id::text from managers where id <> service`, services, kinds)
+	if err != nil {
+		return nil, nil, nil, nil, nil, fmt.Errorf("storage: read what manages each service: %w", err)
+	}
+	loops := map[[2]string]bool{}
+	for rows.Next() {
+		var service, id string
+		if err := rows.Scan(&service, &id); err != nil {
+			return nil, nil, nil, nil, nil, fmt.Errorf("storage: read what manages each service: %w", err)
+		}
+		loops[[2]string{service, id}] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, nil, nil, nil, fmt.Errorf("storage: read what manages each service: %w", err)
+	}
+	var s, k, v, kn, t []string
+	for i := range services {
+		if kinds[i] == relationship.KindComponent && loops[[2]string{services[i], targets[i]}] {
+			byRecord[[3]string{services[i], keyIDs[i], values[i]}].outcome = MatchLoop
+			continue
+		}
+		s, k, v, kn, t = append(s, services[i]), append(k, keyIDs[i]), append(v, values[i]), append(kn, kinds[i]), append(t, targets[i])
+	}
+	return s, k, v, kn, t, nil
+}
+
+// linkMatched writes the manages relationship of every record that matched
+// one thing and has none, and lets go of its unmatched record. The scope is
+// asked again in the statement that writes, so a service or a candidate moved
+// since the lookup is read where it is now. A component that already manages
+// the service, through any chain, is not made managed by it: that would close
+// a loop, which a person is refused too. A match link whose proof has ended
+// stands on the proof found now. A match to a system makes the relationship
+// and nothing more: putting the service in one of its slots is a person's.
 func linkMatched(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, error) {
 	var services, keyIDs, values, kinds, targets []string
 	var again, onLines, onProofs []string
@@ -1061,10 +1101,10 @@ func linkMatched(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, erro
 	}
 	if len(again) > 0 {
 		if _, err := tx.Exec(ctx, `
-			update observation_match m set line = u.line, proof_relationship_id = nullif(u.proof, '')::uuid
+			update manages_match m set line = u.line, proof_relationship_id = nullif(u.proof, '')::uuid
 			from unnest($1::uuid[], $2::text[], $3::text[]) as u(id, line, proof)
 			where m.relationship_id = u.id and m.proof_relationship_id is not null
-				and not exists (select 1 from observation_relationship p where p.id = m.proof_relationship_id and p.ended_at is null)`,
+				and not exists (select 1 from manages_relationship p where p.id = m.proof_relationship_id and p.ended_at is null)`,
 			again, onLines, onProofs); err != nil {
 			return 0, fmt.Errorf("storage: stand a match on its proof again: %w", err)
 		}
@@ -1072,13 +1112,28 @@ func linkMatched(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, erro
 	if len(services) == 0 {
 		return 0, nil
 	}
+	// The lock a person's manages relationship to a component takes too, so
+	// the loop check reads a settled set.
+	if slices.Contains(kinds, relationship.KindComponent) {
+		if err := lockAdvisory(ctx, tx, "relationship:"+relationship.TypeManages); err != nil {
+			return 0, err
+		}
+		var err error
+		services, keyIDs, values, kinds, targets, err = leaveLoops(ctx, tx, byRecord, services, keyIDs, values, kinds, targets)
+		if err != nil {
+			return 0, err
+		}
+		if len(services) == 0 {
+			return 0, nil
+		}
+	}
 	rows, err := tx.Query(ctx, `
 		with recursive aimed as materialized (
 			select u.service, u.key_id, u.value, t.component, t.system
 			from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::uuid[]) as u(service, key_id, value, kind, target)
 			cross join lateral (select case when u.kind = 'component' then u.target end as component, case when u.kind = 'system' then u.target end as system) t
 		), `+inMatchScopeSQL+`
-		insert into observation_relationship (upstream_component_id, upstream_instance, downstream_component_id, downstream_system_id, key_id, value, by)
+		insert into manages_relationship (upstream_component_id, upstream_instance, downstream_component_id, downstream_system_id, key_id, value, by)
 		select service, value, component, system, key_id, value, '`+relationship.ByMatch+`'
 		from scoped
 		order by service, key_id, value
@@ -1103,60 +1158,20 @@ func linkMatched(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, erro
 		return 0, fmt.Errorf("storage: link what matched: %w", err)
 	}
 	rows.Close()
-	if _, err := tx.Exec(ctx, `insert into observation_match (relationship_id, line, proof_relationship_id)
+	if _, err := tx.Exec(ctx, `insert into manages_match (relationship_id, line, proof_relationship_id)
 		select u.id, u.line, nullif(u.proof, '')::uuid from unnest($1::uuid[], $2::text[], $3::text[]) as u(id, line, proof)`, ids, lines, proofs); err != nil {
 		return 0, fmt.Errorf("storage: keep what the links stand on: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `delete from unmatched_record m using observation_relationship r
-		where r.id = any($1::uuid[]) and m.observed_by_id = r.upstream_component_id and m.key_id = r.key_id and m.value = r.value`, ids); err != nil {
+	if _, err := tx.Exec(ctx, `delete from unmatched_record m using manages_relationship r
+		where r.id = any($1::uuid[]) and m.upstream_component_id = r.upstream_component_id and m.key_id = r.key_id and m.value = r.value`, ids); err != nil {
 		return 0, fmt.Errorf("storage: let go of the unmatched records: %w", err)
 	}
 	// Its values land on what it is linked to now, so those it kept for a
 	// person to read go.
-	if _, err := tx.Exec(ctx, `delete from service_record_field f using observation_relationship r
+	if _, err := tx.Exec(ctx, `delete from service_record_field f using manages_relationship r
 		where r.id = any($1::uuid[]) and f.service_id = r.upstream_component_id and f.key_id = r.key_id and f.value = r.value and not f.compared`, ids); err != nil {
 		return 0, fmt.Errorf("storage: let go of the values kept to read: %w", err)
 	}
 	return len(ids), nil
 }
 
-// manageMatched makes the management relationship beside a match's own link,
-// when the driver manages by the same record key. It hands out no right to
-// send: a command through it takes command:issue on both components
-// (chooseManager). One a person ended is not made again, and one that would
-// have two components manage each other is not made.
-func manageMatched(ctx context.Context, tx pgx.Tx, recs []*matchRecord) error {
-	var links []string
-	for _, r := range recs {
-		if r.manages && r.by == relationship.ByMatch && r.outcome == MatchMatched && r.target == r.found[0].id {
-			links = append(links, r.link)
-		}
-	}
-	if len(links) == 0 {
-		return nil
-	}
-	if err := lockAdvisory(ctx, tx, "relationship:"+relationship.TypeManagement); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `
-		with recursive o as materialized (
-			select * from observation_relationship where id = any($1::uuid[]) and downstream_component_id is not null
-		), up(service, id) as (
-			select distinct o.upstream_component_id, o.upstream_component_id from o
-			union
-			select up.service, m.upstream_component_id from up join management_relationship m on m.downstream_component_id = up.id and m.ended_at is null
-		)
-		insert into management_relationship (upstream_component_id, upstream_instance, downstream_component_id, key_id, value, by)
-		select o.upstream_component_id, o.value, o.downstream_component_id, o.key_id, o.value, '`+relationship.ByMatch+`'
-		from o
-		where not exists (select 1 from up where up.service = o.upstream_component_id and up.id = o.downstream_component_id)
-			and not exists (select 1 from management_relationship m where m.upstream_component_id = o.upstream_component_id and m.key_id = o.key_id
-				and m.value = o.value and m.ended_at is null)
-			and not exists (select 1 from match_ended e where e.type = 'management' and e.service_id = o.upstream_component_id and e.key_id = o.key_id
-				and e.value = o.value and e.target_id = o.downstream_component_id)
-		order by o.upstream_component_id, o.value
-		on conflict do nothing`, links); err != nil {
-		return fmt.Errorf("storage: manage what matched: %w", err)
-	}
-	return nil
-}

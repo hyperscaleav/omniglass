@@ -17,29 +17,43 @@ import (
 // type, each end as a name, a kind and a uuid, and the row of the upstream it
 // is on. A relationship has no name, so it is addressed by its uuid.
 type relationshipBody struct {
-	ID                 string           `json:"id" doc:"The relationship's uuid, its address: a relationship has no name"`
-	Type               string           `json:"type" doc:"The relationship type, such as observation (GET /relationship-types lists them)"`
-	UpstreamVerb       string           `json:"upstream_verb" doc:"How the type reads from the upstream end, such as observes"`
-	DownstreamVerb     string           `json:"downstream_verb" doc:"How the type reads from the downstream end, such as observed by"`
-	Upstream           string           `json:"upstream" doc:"Name of the upstream end, the thing the relationship starts from: the service that observes, or the component that manages"`
-	UpstreamLabel      string           `json:"upstream_label,omitempty" doc:"What an operator reads for the upstream; absent when it has no label, and the name stands in"`
-	UpstreamKind       string           `json:"upstream_kind" enum:"component,system" doc:"What kind of thing the upstream is"`
-	UpstreamID         string           `json:"upstream_id" doc:"The upstream's uuid, the address to navigate by"`
-	UpstreamInstance   string           `json:"upstream_instance" doc:"The row of the upstream the relationship is on: a record, named by its value, or for a management relationship a port"`
-	Downstream         string           `json:"downstream" doc:"Name of the downstream end, the thing the relationship points to: the system or component observed, or the component managed"`
-	DownstreamLabel    string           `json:"downstream_label,omitempty" doc:"What an operator reads for the downstream; absent when it has no label, and the name stands in"`
-	DownstreamKind     string           `json:"downstream_kind" enum:"component,system" doc:"What kind of thing the downstream is"`
-	DownstreamID       string           `json:"downstream_id" doc:"The downstream's uuid, the address to navigate by"`
-	DownstreamInstance *string          `json:"downstream_instance,omitempty" doc:"The row of the downstream the relationship is on, when its type names one"`
-	Key                string           `json:"key,omitempty" doc:"The record's key: a registered property type naming what kind of id the value is (e.g. ucc-room-id); absent for a management relationship on a port"`
-	Value              string           `json:"value,omitempty" doc:"The record's value: the service's own id for what it observes or manages; absent for a management relationship on a port"`
-	By                 string           `json:"by" enum:"hand,proposal,match,derived,seed" doc:"How the relationship was made: by hand (a person or a token), an accepted proposal, a match, derived from another, or the lab seed"`
-	CreatedAt          time.Time        `json:"created_at" doc:"When the relationship was made"`
-	EndedAt            *time.Time       `json:"ended_at,omitempty" doc:"When the relationship was ended; absent while it is live"`
-	LastReportedAt     *time.Time       `json:"last_reported_at,omitempty" doc:"For an observation, when the service last reported the record; absent until it has"`
-	Presence           string           `json:"presence" enum:"live,missing,ended,never_reported,unknown" doc:"What the service says of the record: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the service has reported it, unknown while the service is not heard"`
-	MissingSince       *time.Time       `json:"missing_since,omitempty" doc:"For an observation, since when the record has been missing; absent while it is not"`
-	Match              *recordMatchBody `json:"match,omitempty" doc:"What the service's driver matches the record to: on a relationship a match made, the line that made it; on any, a reason when the match no longer agrees. Absent when the driver's match says nothing of it. The lists answer it"`
+	ID                 string     `json:"id" doc:"The relationship's uuid, its address: a relationship has no name"`
+	Type               string     `json:"type" doc:"The relationship type, such as manages (GET /relationship-types lists them)"`
+	UpstreamVerb       string     `json:"upstream_verb" doc:"How the type reads from the upstream end, such as manages"`
+	DownstreamVerb     string     `json:"downstream_verb" doc:"How the type reads from the downstream end, such as managed by"`
+	Upstream           string     `json:"upstream" doc:"Name of the upstream end, the thing the relationship starts from: the component that manages, or the booking service that schedules"`
+	UpstreamLabel      string     `json:"upstream_label,omitempty" doc:"What an operator reads for the upstream; absent when it has no label, and the name stands in"`
+	UpstreamKind       string     `json:"upstream_kind" enum:"component,system" doc:"What kind of thing the upstream is"`
+	UpstreamID         string     `json:"upstream_id" doc:"The upstream's uuid, the address to navigate by"`
+	UpstreamInstance   string     `json:"upstream_instance" doc:"The row of the upstream the relationship is on: a record, named by its value"`
+	Downstream         string     `json:"downstream" doc:"Name of the downstream end, the thing the relationship points to: the system or component managed, or the system scheduled"`
+	DownstreamLabel    string     `json:"downstream_label,omitempty" doc:"What an operator reads for the downstream; absent when it has no label, and the name stands in"`
+	DownstreamKind     string     `json:"downstream_kind" enum:"component,system" doc:"What kind of thing the downstream is"`
+	DownstreamID       string     `json:"downstream_id" doc:"The downstream's uuid, the address to navigate by"`
+	DownstreamInstance *string    `json:"downstream_instance,omitempty" doc:"The row of the downstream the relationship is on, when its type names one"`
+	Key                string     `json:"key,omitempty" doc:"The record's key: a registered property type naming what kind of id the value is (e.g. ucc-room-id)"`
+	Value              string     `json:"value,omitempty" doc:"The record's value: the upstream's own id for what it manages or schedules"`
+	By                 string     `json:"by" enum:"hand,proposal,match,derived,seed" doc:"How the relationship was made: by hand (a person or a token), an accepted proposal, a match, derived from another, or the lab seed"`
+	CreatedAt          time.Time  `json:"created_at" doc:"When the relationship was made"`
+	EndedAt            *time.Time `json:"ended_at,omitempty" doc:"When the relationship was ended; absent while it is live"`
+	LastReportedAt     *time.Time `json:"last_reported_at,omitempty" doc:"For a manages relationship, when the managing component last reported the record; absent until it has"`
+	Presence           string     `json:"presence" enum:"live,missing,ended,never_reported,unknown" doc:"What the upstream says of the record: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the upstream has reported it, unknown while the upstream is not heard. A schedules relationship keeps no presence: unknown while it is live"`
+	MissingSince       *time.Time `json:"missing_since,omitempty" doc:"For a manages relationship, since when the record has been missing; absent while it is not"`
+	Match              *recordMatchBody `json:"match,omitempty" doc:"What the managing component's driver matches the record to: on a relationship a match made, the line that made it; on any, a reason when the match no longer agrees. Absent when the driver's match says nothing of it. The lists answer it"`
+	ComesThrough       []string   `json:"comes_through" enum:"values,commands" doc:"What comes through the relationship, from its type's behaviors (#3739): values (what the upstream reports lands on the downstream), commands (the downstream's commands go through the upstream). Empty for a type that passes on neither"`
+}
+
+// comesThrough is what a type's relationships pass on, in the words the card
+// shows (#3739): values when it routes values, commands when it routes them.
+func comesThrough(t relationship.Type) []string {
+	out := []string{}
+	if t.Has(relationship.BehaviorRoutesValues) {
+		out = append(out, "values")
+	}
+	if t.Has(relationship.BehaviorRoutesCommands) {
+		out = append(out, "commands")
+	}
+	return out
 }
 
 func toRelationshipBody(r storage.Relationship) relationshipBody {
@@ -49,15 +63,15 @@ func toRelationshipBody(r storage.Relationship) relationshipBody {
 		Upstream: r.UpstreamName, UpstreamLabel: r.UpstreamLabel, UpstreamKind: r.UpstreamKind, UpstreamID: r.UpstreamID, UpstreamInstance: r.UpstreamInstance,
 		Downstream: r.DownstreamName, DownstreamLabel: r.DownstreamLabel, DownstreamKind: r.DownstreamKind, DownstreamID: r.DownstreamID, DownstreamInstance: r.DownstreamInstance,
 		Key: r.Key, Value: r.Value, By: r.By, CreatedAt: r.CreatedAt, EndedAt: r.EndedAt, LastReportedAt: r.LastReportedAt, Presence: r.Presence, MissingSince: r.MissingSince,
-		Match: toRecordMatchBody(r.Match),
+		ComesThrough: comesThrough(t), Match: toRecordMatchBody(r.Match),
 	}
 }
 
 // relationshipTypeBody is one row of the relationship type catalog.
 type relationshipTypeBody struct {
-	Name                string                     `json:"name" doc:"The type's name, such as observation"`
-	UpstreamVerb        string                     `json:"upstream_verb" doc:"How the upstream reads, such as observes"`
-	DownstreamVerb      string                     `json:"downstream_verb" doc:"How the downstream reads, such as observed by"`
+	Name                string                     `json:"name" doc:"The type's name, such as manages"`
+	UpstreamVerb        string                     `json:"upstream_verb" doc:"How the upstream reads, such as manages"`
+	DownstreamVerb      string                     `json:"downstream_verb" doc:"How the downstream reads, such as managed by"`
 	UpstreamKinds       []string                   `json:"upstream_kinds" doc:"What the upstream end may be: component, system"`
 	DownstreamKinds     []string                   `json:"downstream_kinds" doc:"What the downstream end may be: component, system"`
 	UpstreamInstances   []string                   `json:"upstream_instances" doc:"The kinds of row an upstream instance names, such as records"`
@@ -106,7 +120,7 @@ func toRelationshipTypeBody(t relationship.Type) relationshipTypeBody {
 }
 
 type listRelationshipsInput struct {
-	Type           string `query:"type" doc:"Only relationships of this type, such as observation"`
+	Type           string `query:"type" doc:"Only relationships of this type, such as manages"`
 	UpstreamKind   string `query:"upstream_kind" enum:"component,system" doc:"The kind of the upstream named in upstream"`
 	Upstream       string `query:"upstream" doc:"Only relationships whose upstream is this component or system (by name, uuid or dotted address; set upstream_kind too)"`
 	DownstreamKind string `query:"downstream_kind" enum:"component,system" doc:"The kind of the downstream named in downstream"`
@@ -115,8 +129,7 @@ type listRelationshipsInput struct {
 
 type listRelationshipsOutput struct {
 	Body struct {
-		Relationships []relationshipBody `json:"relationships" doc:"The live relationships whose both ends the caller can read"`
-		Hidden        int                `json:"hidden" doc:"How many more live relationships there are whose other end is outside the caller's read: counted, never named"`
+		Relationships []relationshipBody `json:"relationships" doc:"The live relationships whose both ends the caller can read; the rest are left out, and not counted"`
 	}
 }
 
@@ -127,37 +140,32 @@ type systemRelationshipsInput struct {
 type listSystemRelationshipsOutput struct {
 	Body struct {
 		System        string             `json:"system" doc:"The system, as addressed"`
-		Relationships []relationshipBody `json:"relationships" doc:"The system's live relationships whose other end the caller can read"`
-		Hidden        int                `json:"hidden" doc:"How many more live relationships the system has whose other end is outside the caller's read: counted, never named"`
+		Relationships []relationshipBody `json:"relationships" doc:"The system's live relationships whose other end the caller can read; the rest are left out, and not counted"`
 	}
 }
 
 type componentRelationshipsInput struct {
 	Name string `path:"name" doc:"Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)" example:"ucc-platform"`
-	Type string `query:"type" doc:"Only relationships of this type, such as observation; the hidden counts then count only these"`
+	Type string `query:"type" doc:"Only relationships of this type, such as manages"`
 }
 
 type listComponentRelationshipsOutput struct {
 	Body struct {
 		Component     string             `json:"component" doc:"The component, as addressed"`
-		Relationships []relationshipBody `json:"relationships" doc:"The component's live relationships, at either end, whose other end the caller can read"`
-		// Counted by end, since the two mean different things: what this
-		// component observes, and what observes it.
-		HiddenDownstreams int `json:"hidden_downstreams" doc:"How many more live relationships this component is the upstream of, such as the records it observes, whose downstream is outside the caller's read: counted, never named"`
-		HiddenUpstreams   int `json:"hidden_upstreams" doc:"How many more live relationships this component is the downstream of, such as a service that observes it, whose upstream is outside the caller's read: counted, never named"`
+		Relationships []relationshipBody `json:"relationships" doc:"The component's live relationships, at either end, whose other end the caller can read; the rest are left out, and not counted"`
 	}
 }
 
 type createRelationshipInput struct {
 	Body struct {
-		Type             string `json:"type" minLength:"1" doc:"The relationship type: observation (a service reports on a system) or management (a component sends another its commands)" example:"observation"`
+		Type             string `json:"type" minLength:"1" doc:"The relationship type: manages (a component manages a system or another component: its values come in, and commands go out) or schedules (a booking service schedules a system)" example:"manages"`
 		UpstreamKind     string `json:"upstream_kind,omitempty" enum:"component,system" doc:"What kind of thing the upstream is; component when omitted"`
-		Upstream         string `json:"upstream" minLength:"1" doc:"Name, uuid or dotted address of the upstream: the service component that reports the record, or the component that manages" example:"ucc-platform"`
-		UpstreamInstance string `json:"upstream_instance,omitempty" doc:"The row of the upstream it is on: a record is its value (the default when omitted); for a management relationship on a port, the port, sent without key and value"`
-		DownstreamKind   string `json:"downstream_kind" enum:"component,system" doc:"What kind of thing the downstream is: a system or a component for an observation, a component for a management relationship"`
-		Downstream       string `json:"downstream" minLength:"1" doc:"Name, uuid or dotted address of the downstream: the system or component the record describes, or the component managed" example:"hq.west.level-2.boardroom-a.$sys.av"`
-		Key              string `json:"key,omitempty" doc:"The record's key: a registered property type naming what kind of id the value is" example:"ucc-room-id"`
-		Value            string `json:"value,omitempty" maxLength:"256" doc:"The record's value: the service's own id for the system or component, 1 to 256 characters" example:"room-17c-415a"`
+		Upstream         string `json:"upstream" minLength:"1" doc:"Name, uuid or dotted address of the upstream: the component that reports the record and manages or schedules what it describes" example:"ucc-platform"`
+		UpstreamInstance string `json:"upstream_instance,omitempty" doc:"The row of the upstream it is on: a record, named by its value (the default when omitted)"`
+		DownstreamKind   string `json:"downstream_kind" enum:"component,system" doc:"What kind of thing the downstream is: a system or a component for manages, a system for schedules"`
+		Downstream       string `json:"downstream" minLength:"1" doc:"Name, uuid or dotted address of the downstream: the system or component the record describes" example:"hq.west.level-2.boardroom-a.$sys.av"`
+		Key              string `json:"key" minLength:"1" doc:"The record's key: a registered property type naming what kind of id the value is" example:"ucc-room-id"`
+		Value            string `json:"value" minLength:"1" maxLength:"256" doc:"The record's value: the upstream's own id for the system or component, 1 to 256 characters" example:"room-17c-415a"`
 	}
 }
 
@@ -178,8 +186,8 @@ type listRelationshipTypesOutput struct {
 // registerRelationshipRoutes wires the relationships (#3632, Epic #3624):
 // the fleet list and a system's or a component's list, made with POST, ended with DELETE (the
 // row and its history stay) and, once ended, purged; and the type catalog.
-// Reads filter each end by its own kind's read scope and count what they
-// hide. Writes are stamped component:update or system:update; the gateway
+// Reads filter each end by its own kind's read scope and leave out, without
+// a count, what they hide. Writes are stamped component:update or system:update; the gateway
 // then holds the downstream to its own kind's update scope and the upstream
 // to the type's upstream_permission, an end outside read being a
 // non-disclosing 404.
@@ -210,7 +218,7 @@ func registerRelationshipRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		Method:      http.MethodGet,
 		Path:        "/relationships",
 		Summary:     "List relationships",
-		Description: "The fleet's live relationships, such as a UCC platform that observes a system, narrowed by type and by either end (name the end and its kind). A row is kept only when the caller can read its downstream; one whose upstream the caller cannot read is counted in hidden, never named. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.",
+		Description: "The fleet's live relationships, such as a UCC platform that manages a system, narrowed by type and by either end (name the end and its kind). A row is listed only when the caller can read both its ends; the rest are left out, and not counted. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.",
 	}, []string{"component", "read"}, []string{"system", "read"}), func(ctx context.Context, in *listRelationshipsInput) (*listRelationshipsOutput, error) {
 		if (in.Upstream != "") != (in.UpstreamKind != "") || (in.Downstream != "") != (in.DownstreamKind != "") {
 			return nil, huma.Error422UnprocessableEntity("name an end with its kind: upstream with upstream_kind, downstream with downstream_kind")
@@ -222,7 +230,6 @@ func registerRelationshipRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		}
 		out := &listRelationshipsOutput{}
 		out.Body.Relationships = toRelationshipBodies(l.Relationships)
-		out.Body.Hidden = l.Hidden
 		return out, nil
 	})
 
@@ -232,7 +239,7 @@ func registerRelationshipRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		Method:      http.MethodGet,
 		Path:        "/systems/{name}/relationships",
 		Summary:     "List a system's relationships",
-		Description: "This system's live relationships, such as the services that observe it, each read as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted in hidden, never named. Gated by system:read; a system outside it is a non-disclosing 404.",
+		Description: "This system's live relationships, such as the components that manage it and the booking service that schedules it, each read as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by system:read; a system outside it is a non-disclosing 404.",
 	}, "system", "read"), func(ctx context.Context, in *systemRelationshipsInput) (*listSystemRelationshipsOutput, error) {
 		l, err := gw.ListSystemRelationships(ctx, in.Name, relationshipScopes(ctx, a))
 		if err != nil {
@@ -241,7 +248,6 @@ func registerRelationshipRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		out := &listSystemRelationshipsOutput{}
 		out.Body.System = in.Name
 		out.Body.Relationships = toRelationshipBodies(l.Relationships)
-		out.Body.Hidden = l.Hidden
 		return out, nil
 	})
 
@@ -251,7 +257,7 @@ func registerRelationshipRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		Method:      http.MethodGet,
 		Path:        "/components/{name}/relationships",
 		Summary:     "List a component's relationships",
-		Description: "This component's live relationships at either end: the records it reports about other systems and components when it is a service, and the services that observe it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted, never named: in hidden_downstreams when this component is its upstream, in hidden_upstreams when it is its downstream. Gated by component:read; a component outside it is a non-disclosing 404.",
+		Description: "This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, and the components that manage it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by component:read; a component outside it is a non-disclosing 404.",
 	}, "component", "read"), func(ctx context.Context, in *componentRelationshipsInput) (*listComponentRelationshipsOutput, error) {
 		l, err := gw.ListComponentRelationships(ctx, in.Name, in.Type, relationshipScopes(ctx, a))
 		if err != nil {
@@ -260,8 +266,6 @@ func registerRelationshipRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		out := &listComponentRelationshipsOutput{}
 		out.Body.Component = in.Name
 		out.Body.Relationships = toRelationshipBodies(l.Relationships)
-		out.Body.HiddenDownstreams = l.HiddenDownstreams
-		out.Body.HiddenUpstreams = l.Hidden - l.HiddenDownstreams
 		return out, nil
 	})
 
@@ -272,7 +276,7 @@ func registerRelationshipRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		Path:          "/relationships",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Make a relationship",
-		Description:   "Makes one relationship. An observation: a service component (such as a UCC platform) observes a system or another component on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on that system or component. A service does not observe itself (422): its own values already land on it. A management relationship: a component manages another on one record it lists, or on one of its ports (upstream_instance alone), so the managed component's commands can be sent through it. One record has one subject per type: a record or port that already has a live relationship of the type on this upstream is a 409. A management relationship to a system is a 422, since a system takes no command, and one that would close a loop of managers is a 409. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system, component:update for a component) and on the upstream (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new observation takes its record off the service's unmatched records.",
+		Description:   "Makes one relationship on one record the upstream reports, named by its key (a registered property type) and value, so the upstream's values for that record land on the downstream. manages: a component (such as a UCC platform) manages a system or another component; a managed component's commands and declared values can also be sent through it, as its driver allows. schedules: a booking service schedules a system (a room), the value its calendar resource ID. A component does not manage itself (422): its own values already land on it. A record has one subject: one that already has a live relationship of either type on this upstream is a 409. A manages relationship that would close a loop of managing components is a 409. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system, component:update for a component) and on the upstream (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new relationship takes its record off the upstream's unmatched records.",
 	}, []string{"component", "update"}, []string{"system", "update"}), func(ctx context.Context, in *createRelationshipInput) (*relationshipOutput, error) {
 		r, err := gw.CreateRelationship(ctx, actorID(ctx), storage.RelationshipSpec{
 			Type: in.Body.Type, UpstreamKind: in.Body.UpstreamKind, Upstream: in.Body.Upstream, UpstreamInstance: in.Body.UpstreamInstance,
@@ -292,7 +296,7 @@ func registerRelationshipRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		Path:          "/relationships/{id}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "End a relationship",
-		Description:   "Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended observation lands no more of its record's values, and no command goes through an ended management relationship). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs update on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409.",
+		Description:   "Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended relationship lands no more of its record's values, and no command goes through an ended manages relationship). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs update on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409.",
 	}), []string{"component", "update"}, []string{"system", "update"}), func(ctx context.Context, in *relationshipIDInput) (*struct{}, error) {
 		if err := gw.EndRelationship(ctx, actorID(ctx), in.ID, relationshipScopes(ctx, a)); err != nil {
 			return nil, mapRelationshipErr(err)
@@ -360,19 +364,15 @@ func mapRelationshipErr(err error) error {
 	case errors.Is(err, storage.ErrRelationshipTypeUnknown):
 		return huma.Error422UnprocessableEntity("unknown relationship type: GET /relationship-types lists them")
 	case errors.Is(err, storage.ErrRelationshipEndKind):
-		return huma.Error422UnprocessableEntity("this relationship type does not allow that kind at that end: an upstream is a component; an observation's downstream is a system or a component, and a management relationship's a component")
+		return huma.Error422UnprocessableEntity("this relationship type does not allow that kind at that end: an upstream is a component; a manages relationship's downstream is a system or a component, and a schedules relationship's a system")
 	case errors.Is(err, storage.ErrRelationshipItself):
-		return huma.Error422UnprocessableEntity("a service does not observe itself: a value it reports about itself already lands on it, so name the system or the other component it describes")
+		return huma.Error422UnprocessableEntity("a component does not manage itself: a value it reports about itself already lands on it, so name the system or the other component it describes")
 	case errors.Is(err, storage.ErrRelationshipInstance):
-		return huma.Error422UnprocessableEntity("an observation is on the record its value names: leave upstream_instance out, or set it to the value")
-	case errors.Is(err, storage.ErrRelationshipManagesComponents):
-		return huma.Error422UnprocessableEntity("a management relationship reaches components only: it sends commands, and a system takes none. Manage the component itself")
-	case errors.Is(err, storage.ErrRelationshipManagementInstance):
-		return huma.Error422UnprocessableEntity("say what the upstream manages it on: a record (key and value, with upstream_instance left out or set to the value), or a port (upstream_instance alone)")
-	case errors.Is(err, storage.ErrRelationshipManaged):
-		return huma.Error409Conflict("something is already managed under this ID or port on this upstream; end that relationship first")
+		return huma.Error422UnprocessableEntity("a relationship is on the record its value names: leave upstream_instance out, or set it to the value")
+	case errors.Is(err, storage.ErrRelationshipRecord):
+		return huma.Error422UnprocessableEntity("say which record of the upstream it is on: its key and its value")
 	case errors.Is(err, storage.ErrRelationshipCycle):
-		return huma.Error409Conflict("this would close a loop: the upstream is the downstream itself, or is already managed by it, directly or through others")
+		return huma.Error409Conflict("this would close a loop: the upstream is already managed by the downstream, directly or through others")
 	case errors.Is(err, storage.ErrRecordKeyUnregistered):
 		return huma.Error422UnprocessableEntity("the key is not a registered property type; register it, or use one that is (e.g. ucc-room-id)")
 	case errors.Is(err, storage.ErrRecordKeyNotInEffect):
@@ -380,7 +380,7 @@ func mapRelationshipErr(err error) error {
 	case errors.Is(err, storage.ErrRecordValue):
 		return huma.Error422UnprocessableEntity("a record's value is 1 to 256 characters")
 	case errors.Is(err, storage.ErrRelationshipRecordTaken):
-		return huma.Error409Conflict("this service already reports on something else under this ID; end that relationship first")
+		return huma.Error409Conflict("the upstream already places this record on something else; end that relationship first")
 	case errors.Is(err, storage.ErrRelationshipEnded):
 		return huma.Error409Conflict("this relationship has already ended")
 	case errors.Is(err, storage.ErrRelationshipNotEnded):

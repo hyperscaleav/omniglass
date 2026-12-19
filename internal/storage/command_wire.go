@@ -190,7 +190,7 @@ func commandCandidates(lower, components string, issuedOnly bool) string {
 // through, as r, and its record key's name, as rk; both null for the
 // component's own command and for one whose relationship has ended. It joins
 // the key its type ct sets too (commandTargetSQL).
-const commandRouteJoins = `left join management_relationship r on r.id = c.relationship_id and r.ended_at is null
+const commandRouteJoins = `left join manages_relationship r on r.id = c.relationship_id and r.ended_at is null
 		left join property_type rk on rk.id = r.key_id
 		` + commandTargetJoins
 
@@ -773,7 +773,7 @@ func (p *PG) settleFromResponse(ctx context.Context, tx pgx.Tx, commandID int64,
 		from command c join command_type ct on ct.id = c.command_type_id
 		join endpoint e on e.id = $1 join driver d on d.id = e.driver_id
 		left join component v on v.id = c.via_component_id
-		left join management_relationship r on r.id = c.relationship_id
+		left join manages_relationship r on r.id = c.relationship_id
 		left join property_type rk on rk.id = r.key_id
 		`+commandTargetJoins+`
 		where c.id = $2`,
@@ -918,7 +918,7 @@ func writeReplyObservation(ctx context.Context, tx pgx.Tx, ownerKind, arc, key, 
 	if err != nil {
 		return err
 	}
-	sql := fmt.Sprintf(`insert into property (ts, owner_kind, %s, property_type_id, instance, value, provenance, source, observed_by_id)
+	sql := fmt.Sprintf(`insert into property (ts, owner_kind, %s, property_type_id, instance, value, provenance, source, upstream_component_id)
 		values ($1, $2, $3, (select id from property_type_in_effect() property_type where name = $4), $5, to_jsonb($6::text), 'observed', $7, nullif($8, '')::uuid)`, col)
 	_, err = tx.Exec(ctx, sql, ts, ownerKind, arc, key, instance, value, source, via)
 	return err

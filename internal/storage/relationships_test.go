@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"slices"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,12 +17,12 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest/accesspath"
 )
 
-// relFixture is a seeded gateway with a service component (ucc-cloud), its
+// relFixture is a seeded gateway with a service (ucc-cloud), its
 // pushing endpoint-less self, and two systems (room-a, room-b).
 type relFixture struct {
 	writerFixture
-	observedBy string
-	rooms      map[string]string
+	managedBy string
+	rooms     map[string]string
 }
 
 func newRelFixture(t *testing.T) relFixture {
@@ -32,7 +33,7 @@ func newRelFixture(t *testing.T) relFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rf := relFixture{writerFixture: f, observedBy: c.ID, rooms: map[string]string{}}
+	rf := relFixture{writerFixture: f, managedBy: c.ID, rooms: map[string]string{}}
 	for _, name := range []string{"room-a", "room-b"} {
 		s, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: name}, all, all, all)
 		if err != nil {
@@ -48,8 +49,8 @@ func allRelScopes() storage.RelationshipScopes {
 	return storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
 }
 
-func observe(value, system string) storage.RelationshipSpec {
-	return storage.RelationshipSpec{Type: "observation", UpstreamKind: "component", Upstream: "ucc-cloud",
+func manageRoom(value, system string) storage.RelationshipSpec {
+	return storage.RelationshipSpec{Type: "manages", UpstreamKind: "component", Upstream: "ucc-cloud",
 		DownstreamKind: "system", Downstream: system, Key: "ucc-room-id", Value: value}
 }
 
@@ -172,39 +173,39 @@ func TestTheRelationshipViewMatchesTheCatalog(t *testing.T) {
 // the fan-out fence, readable on the system, folded by the system's calc
 // rule, and stamped as last reported. Before the relationship the same
 // write is refused; ending it stops the next one.
-func TestARecordLandsOnItsSystemThroughAnObservationRelationship(t *testing.T) {
+func TestARecordLandsOnItsSystemThroughAManagesRelationship(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
 	}
 	r := newSystemFoldRig(t)
-	observedBy := r.ids["m4"]
+	managedBy := r.ids["m4"]
 	write := func(ts ...time.Time) error {
 		var ws []storage.MetricSampleWrite
 		for i, at := range ts {
 			ws = append(ws, storage.MetricSampleWrite{OwnerKind: "system", OwnerID: r.ids["sys-1"], Key: "participant-count",
 				Value: float64(2 * (i + 1)), Source: "m4/http", TS: at})
 		}
-		return r.gw.InsertMetricSamples(r.ctx, storage.FanoutWriter(observedBy), ws)
+		return r.gw.InsertMetricSamples(r.ctx, storage.FanoutWriter(managedBy), ws)
 	}
 	now := time.Now()
 	if err := write(now.Add(-3 * time.Hour)); err == nil {
 		t.Fatal("a record with no route landed on the system")
 	}
-	if _, err := r.conn.Exec(r.ctx, `insert into unmatched_record (observed_by_id, key_id, value, heard_count, first_heard_at, last_heard_at)
-		values ($1, (select id from property_type where name = 'ucc-room-id'), 'R-415A', 3, now(), now())`, observedBy); err != nil {
+	if _, err := r.conn.Exec(r.ctx, `insert into unmatched_record (upstream_component_id, key_id, value, heard_count, first_heard_at, last_heard_at)
+		values ($1, (select id from property_type where name = 'ucc-room-id'), 'R-415A', 3, now(), now())`, managedBy); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.conn.Exec(r.ctx, `update component set label = 'Meeting Platform' where id = $1`, observedBy); err != nil {
+	if _, err := r.conn.Exec(r.ctx, `update component set label = 'Meeting Platform' where id = $1`, managedBy); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.conn.Exec(r.ctx, `update system set label = 'Boardroom' where id = $1`, r.ids["sys-1"]); err != nil {
 		t.Fatal(err)
 	}
-	rel, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "observation", Upstream: "m4",
+	rel, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: "m4",
 		DownstreamKind: "system", Downstream: "sys-1", Key: "ucc-room-id", Value: "R-415A", By: relationship.BySeed}, allRelScopes())
 	if err != nil {
-		t.Fatalf("observe sys-1 on record R-415A: %v", err)
+		t.Fatalf("manage sys-1 on record R-415A: %v", err)
 	}
 	if rel.UpstreamInstance != "R-415A" || rel.DownstreamName != "sys-1" || rel.UpstreamName != "m4" || rel.By != "seed" ||
 		rel.UpstreamLabel != "Meeting Platform" || rel.DownstreamLabel != "Boardroom" {
@@ -213,11 +214,11 @@ func TestARecordLandsOnItsSystemThroughAnObservationRelationship(t *testing.T) {
 	if n := count(t, r.conn, `select count(*) from unmatched_record where value = 'R-415A'`); n != 0 {
 		t.Fatal("the new relationship left its record unmatched")
 	}
-	res, err := r.gw.ResolveRecordOwners(r.ctx, map[string][]storage.IdentityKey{observedBy: {{Key: "ucc-room-id", Value: "R-415A"}}})
+	res, err := r.gw.ResolveRecordOwners(r.ctx, map[string][]storage.IdentityKey{managedBy: {{Key: "ucc-room-id", Value: "R-415A"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o := res[observedBy].Owners[storage.IdentityKey{Key: "ucc-room-id", Value: "R-415A"}]; o.Kind != "system" || o.ID != r.ids["sys-1"] || o.RelationshipID != rel.ID {
+	if o := res[managedBy].Owners[storage.IdentityKey{Key: "ucc-room-id", Value: "R-415A"}]; o.Kind != "system" || o.ID != r.ids["sys-1"] || o.RelationshipID != rel.ID {
 		t.Fatalf("resolved owner = %+v, want sys-1 through %s", o, rel.ID)
 	}
 	l, err := r.gw.ListSystemRelationships(r.ctx, "sys-1", allRelScopes())
@@ -229,7 +230,7 @@ func TestARecordLandsOnItsSystemThroughAnObservationRelationship(t *testing.T) {
 	}
 	var landed int
 	if err := r.conn.QueryRow(r.ctx, `select count(*) from `+storagetest.MetricRows+` metric
-		where system_id = $1 and provenance = 'observed' and source = 'm4/http' and observed_by_id = $2`, r.ids["sys-1"], observedBy).Scan(&landed); err != nil {
+		where system_id = $1 and provenance = 'observed' and source = 'm4/http' and upstream_component_id = $2`, r.ids["sys-1"], managedBy).Scan(&landed); err != nil {
 		t.Fatal(err)
 	}
 	if landed != 3 {
@@ -261,17 +262,17 @@ func TestARecordHasOneSubject(t *testing.T) {
 		t.Skip("integration test needs Postgres")
 	}
 	f := newRelFixture(t)
-	rel, err := f.gw.CreateRelationship(f.ctx, f.actor, observe("zr-b", "room-b"), allRelScopes())
+	rel, err := f.gw.CreateRelationship(f.ctx, f.actor, manageRoom("zr-b", "room-b"), allRelScopes())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.CreateRelationship(f.ctx, f.actor, observe("zr-b", "room-a"), allRelScopes()); !errors.Is(err, storage.ErrRelationshipRecordTaken) {
+	if _, err := f.gw.CreateRelationship(f.ctx, f.actor, manageRoom("zr-b", "room-a"), allRelScopes()); !errors.Is(err, storage.ErrRelationshipRecordTaken) {
 		t.Fatalf("a second subject for one record = %v, want ErrRelationshipRecordTaken", err)
 	}
 	if err := f.gw.EndRelationship(f.ctx, f.actor, rel.ID, allRelScopes()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.CreateRelationship(f.ctx, f.actor, observe("zr-b", "room-a"), allRelScopes()); err != nil {
+	if _, err := f.gw.CreateRelationship(f.ctx, f.actor, manageRoom("zr-b", "room-a"), allRelScopes()); err != nil {
 		t.Fatalf("a new subject once the first relationship ended: %v", err)
 	}
 }
@@ -287,7 +288,7 @@ func TestARecordIsItsKeyAndValueTogether(t *testing.T) {
 	}
 	f := newRelFixture(t)
 	as := func(key, value, system string) storage.RelationshipSpec {
-		s := observe(value, system)
+		s := manageRoom(value, system)
 		s.Key = key
 		return s
 	}
@@ -320,17 +321,17 @@ func TestARecordIsItsKeyAndValueTogether(t *testing.T) {
 func resolveOwner(t *testing.T, f relFixture, key, value string) (string, bool) {
 	t.Helper()
 	var owner string
-	err := f.conn.QueryRow(f.ctx, `select downstream_system_id::text from observation_relationship r
+	err := f.conn.QueryRow(f.ctx, `select downstream_system_id::text from manages_relationship r
 		join property_type pt on pt.id = r.key_id
-		where r.upstream_component_id = $1 and pt.name = $2 and r.value = $3 and r.ended_at is null`, f.observedBy, key, value).Scan(&owner)
+		where r.upstream_component_id = $1 and pt.name = $2 and r.value = $3 and r.ended_at is null`, f.managedBy, key, value).Scan(&owner)
 	return owner, err == nil
 }
 
-// An observation relationship is refused, and leaves no row, when it points
+// A manages relationship is refused, and leaves no row, when it points
 // back at its own service, or names a type the catalog does not hold, an
 // instance that is not the record, a key no property type registers, or a
 // value the table would not hold.
-func TestAnObservationRelationshipIsRefusedWithItsReason(t *testing.T) {
+func TestAManagesRelationshipIsRefusedWithItsReason(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
@@ -341,67 +342,68 @@ func TestAnObservationRelationshipIsRefusedWithItsReason(t *testing.T) {
 		want error
 	}{
 		"its own service": {func(s *storage.RelationshipSpec) {
-			s.DownstreamKind, s.Downstream = "component", f.observedBy
+			s.DownstreamKind, s.Downstream = "component", f.managedBy
 		}, storage.ErrRelationshipItself},
 		"a location downstream":      {func(s *storage.RelationshipSpec) { s.DownstreamKind = "location" }, storage.ErrRelationshipEndKind},
-		"an empty value":             {func(s *storage.RelationshipSpec) { s.Value = "" }, storage.ErrRecordValue},
+		"an empty value":             {func(s *storage.RelationshipSpec) { s.Value = "" }, storage.ErrRelationshipRecord},
+		"a value too long":           {func(s *storage.RelationshipSpec) { s.Value = strings.Repeat("x", 257) }, storage.ErrRecordValue},
 		"an unknown type":            {func(s *storage.RelationshipSpec) { s.Type = "power" }, storage.ErrRelationshipTypeUnknown},
 		"a system upstream":          {func(s *storage.RelationshipSpec) { s.UpstreamKind = "system" }, storage.ErrRelationshipEndKind},
 		"an instance not the record": {func(s *storage.RelationshipSpec) { s.UpstreamInstance = "other" }, storage.ErrRelationshipInstance},
 		"an unregistered key":        {func(s *storage.RelationshipSpec) { s.Key = "no-such-key" }, storage.ErrRecordKeyUnregistered},
 	} {
-		s := observe("zr-a", "room-a")
+		s := manageRoom("zr-a", "room-a")
 		c.mut(&s)
 		if _, err := f.gw.CreateRelationship(f.ctx, f.actor, s, allRelScopes()); !errors.Is(err, c.want) {
 			t.Errorf("%s: err = %v, want %v", name, err, c.want)
 		}
 	}
-	if n := f.count(t, `select count(*) from observation_relationship`); n != 0 {
+	if n := f.count(t, `select count(*) from manages_relationship`); n != 0 {
 		t.Fatalf("a refused create left %d rows", n)
 	}
 }
 
-// A service may observe a component as well as a system (#3633): the
+// A service may manage a component as well as a system (#3633): the
 // relationship names both ends, its record routes to the component, and it
 // lists at both ends. Who can read only one end sees it counted, never named.
-func TestAnObservationRelationshipMayEndOnAComponent(t *testing.T) {
+func TestAManagesRelationshipMayEndOnAComponent(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
 	}
 	f := newRelFixture(t)
-	spec := observe("D-1", "disp-1")
+	spec := manageRoom("D-1", "disp-1")
 	spec.DownstreamKind = "component"
 	rel, err := f.gw.CreateRelationship(f.ctx, f.actor, spec, allRelScopes())
 	if err != nil {
 		t.Fatalf("observing a component: %v", err)
 	}
 	if rel.DownstreamKind != "component" || rel.DownstreamName != "disp-1" || rel.UpstreamName != "ucc-cloud" || rel.By != "hand" {
-		t.Fatalf("relationship = %+v, want disp-1 observed by ucc-cloud", rel)
+		t.Fatalf("relationship = %+v, want disp-1 managed by ucc-cloud", rel)
 	}
 	if n := f.count(t, `select count(*) from audit_log where resource = 'relationship' and resource_id = $1 and verb = 'create'
 		and new->>'downstream' = 'disp-1' and new->>'downstream_kind' = 'component' and actor_username = 'root'`, rel.ID); n != 1 {
 		t.Errorf("%d audit rows name root and disp-1, want one", n)
 	}
 	key := storage.IdentityKey{Key: "ucc-room-id", Value: "D-1"}
-	res, err := f.gw.ResolveRecordOwners(f.ctx, map[string][]storage.IdentityKey{f.observedBy: {key}})
+	res, err := f.gw.ResolveRecordOwners(f.ctx, map[string][]storage.IdentityKey{f.managedBy: {key}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o := res[f.observedBy].Owners[key]; o.Kind != "component" || o.ID != rel.DownstreamID || o.RelationshipID != rel.ID {
+	if o := res[f.managedBy].Owners[key]; o.Kind != "component" || o.ID != rel.DownstreamID || o.RelationshipID != rel.ID {
 		t.Fatalf("the record resolves to %+v, want the component disp-1", o)
 	}
 	for _, name := range []string{"ucc-cloud", "disp-1"} {
 		l, err := f.gw.ListComponentRelationships(f.ctx, name, "", allRelScopes())
-		if err != nil || len(l.Relationships) != 1 || l.Relationships[0].ID != rel.ID || l.Hidden != 0 {
+		if err != nil || len(l.Relationships) != 1 || l.Relationships[0].ID != rel.ID {
 			t.Errorf("%s's relationships = %+v, %v; want the one", name, l, err)
 		}
 	}
-	for name, id := range map[string]string{"ucc-cloud": f.observedBy, "disp-1": rel.DownstreamID} {
+	for name, id := range map[string]string{"ucc-cloud": f.managedBy, "disp-1": rel.DownstreamID} {
 		one := storage.RelationshipScopes{ComponentRead: scope.Set{IDs: []string{id}}}
 		l, err := f.gw.ListComponentRelationships(f.ctx, name, "", one)
-		if err != nil || len(l.Relationships) != 0 || l.Hidden != 1 {
-			t.Errorf("%s's list to a reader of it alone = %+v, %v; want one hidden", name, l, err)
+		if err != nil || len(l.Relationships) != 0 {
+			t.Errorf("%s's list to a reader of it alone = %+v, %v; want it left out", name, l, err)
 		}
 		other := map[string]string{"ucc-cloud": "disp-1", "disp-1": "ucc-cloud"}[name]
 		if _, err := f.gw.ListComponentRelationships(f.ctx, other, "", one); !errors.Is(err, storage.ErrComponentNotFound) {
@@ -421,22 +423,22 @@ func TestAnObservationRelationshipMayEndOnAComponent(t *testing.T) {
 	}
 }
 
-// A viewer who can read the system but not the service observing it sees
-// the relationship only as a hidden count on the system's list, and the
-// fleet list keeps a row only when its downstream is readable.
-func TestAHiddenOtherEndIsCountedOnASystemsRelationships(t *testing.T) {
+// A viewer who can read the system but not the component managing it does not
+// see the relationship on the system's list, and nothing counts it; the fleet
+// list keeps a row only when both its ends are readable (ADR-3624 decision 9).
+func TestAHiddenOtherEndIsLeftOutOfASystemsRelationships(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
 	}
 	f := newRelFixture(t)
 	for v, s := range map[string]string{"zr-a": "room-a", "zr-b": "room-b"} {
-		if _, err := f.gw.CreateRelationship(f.ctx, f.actor, observe(v, s), allRelScopes()); err != nil {
+		if _, err := f.gw.CreateRelationship(f.ctx, f.actor, manageRoom(v, s), allRelScopes()); err != nil {
 			t.Fatal(err)
 		}
 	}
 	full, err := f.gw.ListSystemRelationships(f.ctx, "room-a", allRelScopes())
-	if err != nil || len(full.Relationships) != 1 || full.Hidden != 0 {
+	if err != nil || len(full.Relationships) != 1 {
 		t.Fatalf("a full reader's room-a list: %+v, %v", full, err)
 	}
 	viewer := storage.RelationshipScopes{SystemRead: scope.Set{All: true}}
@@ -444,22 +446,22 @@ func TestAHiddenOtherEndIsCountedOnASystemsRelationships(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(l.Relationships) != 0 || l.Hidden != 1 {
-		t.Fatalf("a viewer who cannot read ucc-cloud sees %+v, want only a hidden count of 1", l)
+	if len(l.Relationships) != 0 {
+		t.Fatalf("a viewer who cannot read ucc-cloud sees %+v, want nothing", l)
 	}
 	fleet, err := f.gw.ListRelationships(f.ctx, storage.RelationshipFilter{}, viewer)
-	if err != nil || len(fleet.Relationships) != 0 || fleet.Hidden != 2 {
-		t.Fatalf("the fleet list to that viewer: %+v, %v; want two hidden", fleet, err)
+	if err != nil || len(fleet.Relationships) != 0 {
+		t.Fatalf("the fleet list to that viewer: %+v, %v; want nothing", fleet, err)
 	}
 	roomA := storage.RelationshipScopes{SystemRead: scope.Set{IDs: []string{f.rooms["room-a"]}}, ComponentRead: scope.Set{All: true}}
 	fleet, err = f.gw.ListRelationships(f.ctx, storage.RelationshipFilter{}, roomA)
-	if err != nil || len(fleet.Relationships) != 1 || fleet.Relationships[0].DownstreamName != "room-a" || fleet.Hidden != 0 {
-		t.Fatalf("the fleet list to a room-a reader: %+v, %v; want room-a's row and nothing counted for room-b", fleet, err)
+	if err != nil || len(fleet.Relationships) != 1 || fleet.Relationships[0].DownstreamName != "room-a" {
+		t.Fatalf("the fleet list to a room-a reader: %+v, %v; want room-a's row alone", fleet, err)
 	}
 	if _, err := f.gw.ListSystemRelationships(f.ctx, "room-b", roomA); !errors.Is(err, storage.ErrSystemNotFound) {
 		t.Fatalf("room-b's list to a room-a reader = %v, want not found", err)
 	}
-	filtered, err := f.gw.ListRelationships(f.ctx, storage.RelationshipFilter{Type: "observation", DownstreamKind: "system", Downstream: "room-b"}, allRelScopes())
+	filtered, err := f.gw.ListRelationships(f.ctx, storage.RelationshipFilter{Type: "manages", DownstreamKind: "system", Downstream: "room-b"}, allRelScopes())
 	if err != nil || len(filtered.Relationships) != 1 || filtered.Relationships[0].Value != "zr-b" {
 		t.Fatalf("filtered by downstream room-b: %+v, %v", filtered, err)
 	}
@@ -493,7 +495,7 @@ func TestARelationshipEndsIntoHistoryAndPurgesWithIt(t *testing.T) {
 		}
 		return out
 	}
-	seeded, err := f.gw.CreateRelationship(f.ctx, "", storage.RelationshipSpec{Type: "observation", Upstream: "ucc-cloud",
+	seeded, err := f.gw.CreateRelationship(f.ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: "ucc-cloud",
 		DownstreamKind: "system", Downstream: "room-b", Key: "ucc-room-id", Value: "zr-b", By: relationship.BySeed}, allRelScopes())
 	if err != nil {
 		t.Fatal(err)
@@ -501,12 +503,12 @@ func TestARelationshipEndsIntoHistoryAndPurgesWithIt(t *testing.T) {
 	if got := audits(seeded.ID); len(got) != 0 {
 		t.Fatalf("a seeded relationship wrote audit rows %v, want none", got)
 	}
-	rel, err := f.gw.CreateRelationship(f.ctx, f.actor, observe("zr-a", "room-a"), allRelScopes())
+	rel, err := f.gw.CreateRelationship(f.ctx, f.actor, manageRoom("zr-a", "room-a"), allRelScopes())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := audits(rel.ID); !slices.Equal(got, []string{"create:root:observation"}) {
-		t.Fatalf("audit after a hand create = %v, want one create naming root and the observation", got)
+	if got := audits(rel.ID); !slices.Equal(got, []string{"create:root:manages"}) {
+		t.Fatalf("audit after a hand create = %v, want one create naming root and the manages", got)
 	}
 	if err := f.gw.PurgeRelationship(f.ctx, f.actor, rel.ID, allRelScopes()); !errors.Is(err, storage.ErrRelationshipNotEnded) {
 		t.Fatalf("purging a live relationship = %v, want ErrRelationshipNotEnded", err)
@@ -538,7 +540,7 @@ func TestARelationshipEndsIntoHistoryAndPurgesWithIt(t *testing.T) {
 	if got := history(rel.ID); !slices.Equal(got, []string{"created:ucc-cloud:room-a", "ended:ucc-cloud:room-a"}) {
 		t.Fatalf("history after the end = %v", got)
 	}
-	if n := f.count(t, `select count(*) from observation_relationship where id = $1 and ended_at is not null`, rel.ID); n != 1 {
+	if n := f.count(t, `select count(*) from manages_relationship where id = $1 and ended_at is not null`, rel.ID); n != 1 {
 		t.Fatal("the ended relationship's row is gone")
 	}
 	if l, _ := f.gw.ListSystemRelationships(f.ctx, "room-a", allRelScopes()); len(l.Relationships) != 0 {
@@ -550,7 +552,7 @@ func TestARelationshipEndsIntoHistoryAndPurgesWithIt(t *testing.T) {
 	if got := history(rel.ID); len(got) != 0 {
 		t.Fatalf("history after the purge = %v, want none", got)
 	}
-	if got := audits(rel.ID); !slices.Equal(got, []string{"create:root:observation", "delete:root:observation", "purge:root:observation"}) {
+	if got := audits(rel.ID); !slices.Equal(got, []string{"create:root:manages", "delete:root:manages", "purge:root:manages"}) {
 		t.Fatalf("audit after create, end and purge = %v", got)
 	}
 
@@ -565,9 +567,9 @@ func TestARelationshipEndsIntoHistoryAndPurgesWithIt(t *testing.T) {
 }
 
 // A relationship list puts the caller's read scope in its SQL (#3632): the
-// statement that names rows returns only rows whose both ends the caller can
-// read, and the hidden count is counted by the database, so a narrowly scoped
-// reader never loads another place's relationships or their names.
+// statement returns only rows whose both ends the caller can read, so a
+// narrowly scoped reader never loads another place's relationships or their
+// names.
 func TestRelationshipListsReadOnlyTheCallersScope(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -575,7 +577,7 @@ func TestRelationshipListsReadOnlyTheCallersScope(t *testing.T) {
 	}
 	f := newRelFixture(t)
 	for _, room := range []string{"room-a", "room-b"} {
-		if _, err := f.gw.CreateRelationship(f.ctx, f.actor, observe("zr-"+room, room), allRelScopes()); err != nil {
+		if _, err := f.gw.CreateRelationship(f.ctx, f.actor, manageRoom("zr-"+room, room), allRelScopes()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -595,36 +597,28 @@ func TestRelationshipListsReadOnlyTheCallersScope(t *testing.T) {
 		}
 		return n
 	}
-	count := func(sql string, args []any) (n int) {
-		var downstreams int
-		if err := f.conn.QueryRow(f.ctx, sql, args...).Scan(&n, &downstreams); err != nil {
-			t.Fatalf("%v\n%s", err, sql)
-		}
-		return n
-	}
 	for name, c := range map[string]struct {
-		sc                     storage.RelationshipScopes
-		fleetRows, fleetHidden int
-		sysRows, sysHidden     int
+		sc                 storage.RelationshipScopes
+		fleetRows, sysRows int
 	}{
-		"every place":               {storage.RelationshipScopes{ComponentRead: all, SystemRead: all}, 2, 0, 1, 0},
-		"one room and its service":  {storage.RelationshipScopes{ComponentRead: all, SystemRead: roomA}, 1, 0, 1, 0},
-		"one room, not the service": {storage.RelationshipScopes{ComponentRead: none, SystemRead: roomA}, 0, 1, 0, 1},
+		"every place":               {storage.RelationshipScopes{ComponentRead: all, SystemRead: all}, 2, 1},
+		"one room and its service":  {storage.RelationshipScopes{ComponentRead: all, SystemRead: roomA}, 1, 1},
+		"one room, not the service": {storage.RelationshipScopes{ComponentRead: none, SystemRead: roomA}, 0, 0},
 	} {
-		rows, hidden, args := storage.ExportRelationshipsSQL("", "", c.sc)
-		if got, h := run(rows, args), count(hidden, args); got != c.fleetRows || h != c.fleetHidden {
-			t.Errorf("%s: the fleet statements return %d rows and count %d hidden, want %d and %d", name, got, h, c.fleetRows, c.fleetHidden)
+		rows, args := storage.ExportRelationshipsSQL("", "", c.sc)
+		if got := run(rows, args); got != c.fleetRows {
+			t.Errorf("%s: the fleet statement returns %d rows, want %d", name, got, c.fleetRows)
 		}
-		rows, hidden, args = storage.ExportSystemRelationshipsSQL(f.rooms["room-a"], c.sc)
-		if got, h := run(rows, args), count(hidden, args); got != c.sysRows || h != c.sysHidden {
-			t.Errorf("%s: room-a's statements return %d rows and count %d hidden, want %d and %d", name, got, h, c.sysRows, c.sysHidden)
+		rows, args = storage.ExportSystemRelationshipsSQL(f.rooms["room-a"], c.sc)
+		if got := run(rows, args); got != c.sysRows {
+			t.Errorf("%s: room-a's statement returns %d rows, want %d", name, got, c.sysRows)
 		}
 		list, err := f.gw.ListRelationships(f.ctx, storage.RelationshipFilter{}, c.sc)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(list.Relationships) != c.fleetRows || list.Hidden != c.fleetHidden {
-			t.Errorf("%s: the fleet list names %d and hides %d, want %d and %d", name, len(list.Relationships), list.Hidden, c.fleetRows, c.fleetHidden)
+		if len(list.Relationships) != c.fleetRows {
+			t.Errorf("%s: the fleet list names %d, want %d", name, len(list.Relationships), c.fleetRows)
 		}
 	}
 }
@@ -641,40 +635,39 @@ func TestRelationshipListsSearchTheDownstreamIndex(t *testing.T) {
 	f := newRelFixture(t)
 	for _, sc := range []storage.RelationshipScopes{
 		allRelScopes(),
-		{ComponentRead: scope.Set{IDs: []string{f.observedBy}}, SystemRead: scope.Set{IDs: []string{f.rooms["room-a"]}}},
+		{ComponentRead: scope.Set{IDs: []string{f.managedBy}}, SystemRead: scope.Set{IDs: []string{f.rooms["room-a"]}}},
 	} {
-		sysRows, sysHidden, sysArgs := storage.ExportSystemRelationshipsSQL(f.rooms["room-a"], sc)
-		fleetRows, fleetHidden, fleetArgs := storage.ExportRelationshipsSQL("system", f.rooms["room-a"], sc)
+		sysRows, sysArgs := storage.ExportSystemRelationshipsSQL(f.rooms["room-a"], sc)
+		fleetRows, fleetArgs := storage.ExportRelationshipsSQL("system", f.rooms["room-a"], sc)
 		for name, q := range map[string]struct {
 			sql  string
 			args []any
 		}{
-			"a system's rows": {sysRows, sysArgs}, "a system's hidden count": {sysHidden, sysArgs},
-			"the fleet's rows by downstream": {fleetRows, fleetArgs}, "the fleet's hidden count by downstream": {fleetHidden, fleetArgs},
+			"a system's rows": {sysRows, sysArgs}, "the fleet's rows by downstream": {fleetRows, fleetArgs},
 		} {
 			plan, err := accesspath.Explain(f.ctx, f.conn, q.sql, q.args...)
 			if err != nil {
 				t.Fatalf("explain %s: %v", name, err)
 			}
-			if ok, why := plan.MustReach("observation_relationship", "observation_relationship_downstream_system_idx"); !ok {
+			if ok, why := plan.MustReach("manages_relationship", "manages_relationship_downstream_system_idx"); !ok {
 				t.Errorf("%s: %s", name, why)
 			}
 		}
 		// A component is either end, so its list searches both ends' indexes.
-		compRows, compHidden, compArgs := storage.ExportComponentRelationshipsSQL(f.observedBy, sc)
-		for name, sql := range map[string]string{"a component's rows": compRows, "a component's hidden count": compHidden} {
+		compRows, compArgs := storage.ExportComponentRelationshipsSQL(f.managedBy, sc)
+		for name, sql := range map[string]string{"a component's rows": compRows} {
 			plan, err := accesspath.Explain(f.ctx, f.conn, sql, compArgs...)
 			if err != nil {
 				t.Fatalf("explain %s: %v", name, err)
 			}
 			got := map[string]bool{}
-			for _, s := range plan.Scans("observation_relationship") {
+			for _, s := range plan.Scans("manages_relationship") {
 				if s.Cond == "" {
 					t.Errorf("%s walks rather than searches: %s", name, s)
 				}
 				got[s.Index] = true
 			}
-			if !got["observation_relationship_live_record_key"] || !got["observation_relationship_downstream_component_idx"] {
+			if !got["manages_relationship_live_record_key"] || !got["manages_relationship_downstream_component_idx"] {
 				t.Errorf("%s searches %v, want each end's index", name, got)
 			}
 		}
@@ -696,7 +689,7 @@ func TestARecordKeyInUseIsNotDeleted(t *testing.T) {
 	}
 	var ids []string
 	for _, v := range []string{"1", "2"} {
-		spec := observe(v, "room-a")
+		spec := manageRoom(v, "room-a")
 		spec.Key = "amp-channel"
 		r, err := f.gw.CreateRelationship(f.ctx, f.actor, spec, allRelScopes())
 		if err != nil {
@@ -737,11 +730,11 @@ func TestDeletingAServiceFindsItsRelationshipsThroughAnIndex(t *testing.T) {
 	}
 	f := newRelFixture(t)
 	// The cascade finds its rows as this select does.
-	plan, err := accesspath.Explain(f.ctx, f.conn, `select id from observation_relationship where upstream_component_id = $1`, f.observedBy)
+	plan, err := accesspath.Explain(f.ctx, f.conn, `select id from manages_relationship where upstream_component_id = $1`, f.managedBy)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, why := plan.MustReach("observation_relationship", "observation_relationship_upstream_record_idx"); !ok {
+	if ok, why := plan.MustReach("manages_relationship", "manages_relationship_upstream_record_idx"); !ok {
 		t.Errorf("the foreign key's cascade cannot reach an index: %s", why)
 	}
 }
@@ -763,7 +756,7 @@ func TestARecordHasOneSubjectWhenItsKeyIsShadowed(t *testing.T) {
 		t.Fatal(err)
 	}
 	spec := func(key, value, room string) storage.RelationshipSpec {
-		s := observe(value, room)
+		s := manageRoom(value, room)
 		s.Key = key
 		return s
 	}
@@ -790,15 +783,15 @@ func TestARecordHasOneSubjectWhenItsKeyIsShadowed(t *testing.T) {
 	}
 	// A binding made on the shipped key before this slice moves as it was.
 	var up, down string
-	if err := f.conn.QueryRow(f.ctx, `select upstream_component_id::text, downstream_system_id::text from observation_relationship where key_id = $1 and value = 'pod-c'`, mine).Scan(&up, &down); err != nil {
+	if err := f.conn.QueryRow(f.ctx, `select upstream_component_id::text, downstream_system_id::text from manages_relationship where key_id = $1 and value = 'pod-c'`, mine).Scan(&up, &down); err != nil {
 		t.Fatal(err)
 	}
-	mustExec(t, f.conn, `insert into observation_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
+	mustExec(t, f.conn, `insert into manages_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
 		values ($1, 'pod-a', $2, $3, 'pod-a', 'hand')`, up, down, shipped)
 	k := storage.IdentityKey{Key: name, Value: "pod-a"}
 	for range 3 {
-		res, err := f.gw.ResolveRecordOwners(f.ctx, map[string][]storage.IdentityKey{f.observedBy: {k}})
-		if err != nil || res[f.observedBy] == nil || res[f.observedBy].Owners[k].ID != f.rooms["room-a"] {
+		res, err := f.gw.ResolveRecordOwners(f.ctx, map[string][]storage.IdentityKey{f.managedBy: {k}})
+		if err != nil || res[f.managedBy] == nil || res[f.managedBy].Owners[k].ID != f.rooms["room-a"] {
 			t.Fatalf("the record resolves to %+v (%v), want room-a alone", res, err)
 		}
 	}

@@ -13,10 +13,12 @@ import { query } from "@solidjs/router";
 // A SERVICE is a component that reports on other things (a meeting platform, a
 // controller in front of many devices). Each thing it reports on is a RECORD,
 // named by a key (a registered property type) and a value (the service's own id
-// for it). An OBSERVATION RELATIONSHIP says which system or component a record
-// is about, and the record's values land there. A record with no relationship
-// is UNMATCHED: its values land nowhere until one is made. Making or ending a
-// relationship writes onto both ends, so it takes update on both.
+// for it). A RELATIONSHIP says which system or component a record is about,
+// and the record's values land there: manages (commands can go back through
+// the service too) or schedules (a booking service's room). A record with no
+// relationship is UNMATCHED: its values land nowhere until one is made. Making
+// or ending a relationship writes onto both ends, so it takes update on both.
+// Only someone who can make one sees a service's unmatched records.
 
 export type { Relationship };
 export type UnmatchedRecord = UnmatchedRecordBody;
@@ -33,23 +35,12 @@ export async function listUnmatchedRecords(component: string): Promise<Unmatched
   return data as UnmatchedRecords;
 }
 
-// observe makes the relationship from one record to what it is about, each end
-// addressed by its uuid so two that share a name never collide (ADR-0062).
-export async function observe(component: string, key: string, value: string, downstreamKind: DownstreamKind, downstream: string): Promise<Relationship> {
+// relate makes the relationship from one unmatched record to what it is
+// about, of the type the record says matches it, each end addressed by its
+// uuid so two that share a name never collide (ADR-0062).
+export async function relate(component: string, record: UnmatchedRecord, downstreamKind: DownstreamKind, downstream: string): Promise<Relationship> {
   const { data, error } = await api.POST("/relationships", {
-    body: { type: "observation", upstream: component, key, value, downstream_kind: downstreamKind, downstream },
-  });
-  if (error) throw error;
-  return data as Relationship;
-}
-
-// manage makes the management relationship from a service to a component, on
-// a record it lists: commands for that component can then go through the
-// service. A management relationship takes a component at its downstream end
-// only, and the same two update permissions as an observation.
-export async function manage(component: string, key: string, value: string, downstream: string): Promise<Relationship> {
-  const { data, error } = await api.POST("/relationships", {
-    body: { type: "management", upstream: component, key, value, downstream_kind: "component", downstream },
+    body: { type: record.relationship_type, upstream: component, key: record.key, value: record.value, downstream_kind: downstreamKind, downstream },
   });
   if (error) throw error;
   return data as Relationship;

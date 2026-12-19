@@ -180,7 +180,7 @@ func fillRelationshipFindings(ctx context.Context, q querier, rels []*Relationsh
 	lines := map[string]string{}
 	var labels map[string]string
 	if len(made) > 0 {
-		rows, err := q.Query(ctx, `select relationship_id::text, line from observation_match where relationship_id = any($1::uuid[])`, made)
+		rows, err := q.Query(ctx, `select relationship_id::text, line from manages_match where relationship_id = any($1::uuid[])`, made)
 		if err != nil {
 			return fmt.Errorf("storage: read the lines that made links: %w", err)
 		}
@@ -273,6 +273,8 @@ func (f *recordFinding) reason() string {
 		return "A person ended its link to the " + f.kind + " with " + f.lookedUp() + ", so it does not link there again by itself"
 	case MatchNoLocation:
 		return "This service is inside another component and neither has a location, so it can match nothing. Give it a location"
+	case MatchLoop:
+		return "The component with " + f.lookedUp() + " already manages this service, so this service does not manage it back"
 	}
 	return ""
 }

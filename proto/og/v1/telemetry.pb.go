@@ -1315,8 +1315,8 @@ type LogLine struct {
 	// endpoint server-side, and a self-log has none.
 	Instance string `protobuf:"bytes,9,opt,name=instance,proto3" json:"instance,omitempty"`
 	// identity names the record the line is about (#3739), as a sample's does
-	// (MetricSample.identity): the observing component's record, which the
-	// server places against that component's live observation relationships.
+	// (MetricSample.identity): the managing component's record, which the
+	// server places against that component's live manages relationships.
 	// A placed line lands once, on the component its record is about, naming the
 	// component it came through. A line with no identity, or one no relationship
 	// places, stays on the component that reported it.

@@ -93,11 +93,11 @@ type pushRecordKey struct {
 }
 
 type pushRecord struct {
-	RecordKey  pushRecordKey  `json:"record_key" doc:"Which record this is. The service's observation relationship for this key and value says which system or component the values land on. The sender cannot choose one"`
+	RecordKey  pushRecordKey  `json:"record_key" doc:"Which record this is. The service's manages relationship for this key and value says which system or component the values land on. The sender cannot choose one"`
 	Metrics    []pushMetric   `json:"metrics,omitempty" doc:"Numeric observations the record carries"`
 	Properties []pushProperty `json:"properties,omitempty" doc:"Categorical observations the record carries"`
 	Events     []pushEvent    `json:"events,omitempty" doc:"Occurrences the record carries"`
-	Logs       []pushLog      `json:"logs,omitempty" doc:"Log lines the record carries. A line lands once, on the component the record is about, and names the service it came through. A record about a system, or one no relationship matches, keeps its lines on the service"`
+	Logs       []pushLog      `json:"logs,omitempty" doc:"Log lines the record carries. A line lands once, on the component the record is about, and names the managing component it came through. A record about a system, or one no relationship matches, keeps its lines on the managing component"`
 }
 
 type pushInput struct {
@@ -105,14 +105,14 @@ type pushInput struct {
 		Owner struct {
 			Kind string `json:"kind" minLength:"1" doc:"What owns the batch: component, the only kind there is. A system is refused: send what a service knows about a system as one of the service's records"`
 			Ref  string `json:"ref" minLength:"1" doc:"The owning component, by name or id"`
-		} `json:"owner" doc:"The component that sent the batch. Its own values and log lines land on it, and its records on what it observes"`
+		} `json:"owner" doc:"The component that sent the batch. Its own values and log lines land on it, and its records on what it manages"`
 		Source     string         `json:"source,omitempty" doc:"Who observed this batch, recorded as the source on every row: an endpoint of the owner by name (an endpoint is named by its transport), or the sender's own name (a cloud service). A source naming a transport the owner has no endpoint of refuses the batch with a 422, and so does one naming any endpoint when the batch carries records"`
 		TS         time.Time      `json:"ts,omitempty" doc:"Batch timestamp; a per-item timestamp overrides it"`
 		Metrics    []pushMetric   `json:"metrics,omitempty" doc:"Numeric observations, validated against metric_type"`
 		Properties []pushProperty `json:"properties,omitempty" doc:"Categorical observations, validated against property_type and each type's validation schema"`
 		Events     []pushEvent    `json:"events,omitempty" doc:"Natively caught occurrences, validated against event_type"`
 		Logs       []pushLog      `json:"logs,omitempty" doc:"Raw untyped log lines. No catalog gate"`
-		Records    []pushRecord   `json:"records,omitempty" doc:"What a service says about the systems and components it observes, one record each. Only a component whose product is a service may send them. A record that matches no observation relationship lands nowhere and waits in the service's unmatched records"`
+		Records    []pushRecord   `json:"records,omitempty" doc:"What a service says about the systems and components it manages, one record each. Only a component whose product is a service may send them. A record that matches no manages relationship lands nowhere and waits in the service's unmatched records"`
 	}
 }
 
@@ -164,7 +164,7 @@ func registerTelemetryRoutes(api huma.API, a *authenticator, gw storage.Gateway,
 			"by name on every lane; a key a calc rule outputs is rejected " +
 			"naming the rule. The owner is the component that sends the batch. A system as the owner is refused with a " +
 			"422: what a service knows about a system goes in its records. Each record names itself with a record_key, " +
-			"and the service's observation relationship for that key and value says where its values land. A record no " +
+			"and the service's manages relationship for that key and value says where its values land. A record no " +
 			"relationship matches lands nowhere and waits in the service's unmatched records, and the sender never " +
 			"chooses where a record goes. Only a component whose product is a service may send records. The batch's source is its observer: a source naming a transport claims " +
 			"one of the owner's endpoints, so one naming no endpoint on the owner refuses the batch with a 422 naming it " +
@@ -183,7 +183,7 @@ func registerTelemetryRoutes(api huma.API, a *authenticator, gw storage.Gateway,
 		case "system":
 			return nil, huma.Error422UnprocessableEntity("owner.kind system is refused: a push is owned by the component that sends it. " +
 				"Push as the service that knows about the system, and put the values in records, each named by its record_key; " +
-				"the service's observation relationship says which system each record is about")
+				"the service's manages relationship says which system each record is about")
 		default:
 			return nil, huma.Error422UnprocessableEntity(fmt.Sprintf("owner.kind %q is refused: a push is owned by the component that sends it, so use component", in.Body.Owner.Kind))
 		}
@@ -230,7 +230,7 @@ func registerTelemetryRoutes(api huma.API, a *authenticator, gw storage.Gateway,
 		// owner, and nothing here reads where one would land: the consumer
 		// places each through this one component's own live relationships,
 		// which a person made with update on the far end. So a token can add
-		// values to what its service already observes, and to nothing else.
+		// values to what its service already manages, and to nothing else.
 		ownerID, err := resolvePushOwner(ctx, a, gw, in.Body.Owner.Ref)
 		if err != nil {
 			return nil, err

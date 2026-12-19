@@ -706,12 +706,21 @@ collection: {
     shape: sql_table
     name: text {constraint: primary_key}
   }
-  management_relationship: {
+  manages_match: {
+    shape: sql_table
+    relationship_id: uuid {constraint: primary_key}
+  }
+  manages_relationship: {
     shape: sql_table
     id: uuid {constraint: primary_key}
     downstream_component_id: uuid {constraint: foreign_key}
+    downstream_system_id: uuid {constraint: foreign_key}
     key_id: uuid {constraint: foreign_key}
     upstream_component_id: uuid {constraint: foreign_key}
+  }
+  manages_relationship_live: {
+    shape: sql_table
+    relationship_id: uuid {constraint: primary_key}
   }
   match_due: {
     shape: sql_table
@@ -722,7 +731,6 @@ collection: {
     key_id: uuid {constraint: primary_key}
     service_id: uuid {constraint: primary_key}
     target_id: uuid {constraint: primary_key}
-    type: text {constraint: primary_key}
     value: text {constraint: primary_key}
     component_id: uuid {constraint: foreign_key}
     system_id: uuid {constraint: foreign_key}
@@ -738,22 +746,6 @@ collection: {
     owner_id: uuid {constraint: primary_key}
     component_id: uuid {constraint: foreign_key}
     system_id: uuid {constraint: foreign_key}
-  }
-  observation_match: {
-    shape: sql_table
-    relationship_id: uuid {constraint: primary_key}
-  }
-  observation_relationship: {
-    shape: sql_table
-    id: uuid {constraint: primary_key}
-    downstream_component_id: uuid {constraint: foreign_key}
-    downstream_system_id: uuid {constraint: foreign_key}
-    key_id: uuid {constraint: foreign_key}
-    upstream_component_id: uuid {constraint: foreign_key}
-  }
-  observation_relationship_live: {
-    shape: sql_table
-    relationship_id: uuid {constraint: primary_key}
   }
   outpost: {
     shape: sql_table
@@ -811,6 +803,13 @@ collection: {
     shape: sql_table
     name: text {constraint: primary_key}
   }
+  schedules_relationship: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    downstream_system_id: uuid {constraint: foreign_key}
+    key_id: uuid {constraint: foreign_key}
+    upstream_component_id: uuid {constraint: foreign_key}
+  }
   service_record: {
     shape: sql_table
     key_id: uuid {constraint: primary_key}
@@ -854,7 +853,7 @@ collection: {
   unmatched_record: {
     shape: sql_table
     key_id: uuid {constraint: primary_key}
-    observed_by_id: uuid {constraint: primary_key}
+    upstream_component_id: uuid {constraint: primary_key}
     value: text {constraint: primary_key}
   }
   webhook_token: {
@@ -992,9 +991,12 @@ catalog.standard_property.property_type_id -> telemetry.property_type.id
 catalog.standard_property.standard_id -> catalog.standard.id
 catalog.system_type.parent_id -> catalog.system_type.id
 collection.deleted_endpoint_instance.component_id -> fleet.component.id
-collection.management_relationship.downstream_component_id -> fleet.component.id
-collection.management_relationship.key_id -> telemetry.property_type.id
-collection.management_relationship.upstream_component_id -> fleet.component.id
+collection.manages_match.relationship_id -> collection.manages_relationship.id
+collection.manages_relationship.downstream_component_id -> fleet.component.id
+collection.manages_relationship.downstream_system_id -> fleet.system.id
+collection.manages_relationship.key_id -> telemetry.property_type.id
+collection.manages_relationship.upstream_component_id -> fleet.component.id
+collection.manages_relationship_live.relationship_id -> collection.manages_relationship.id
 collection.match_ended.component_id -> fleet.component.id
 collection.match_ended.key_id -> telemetry.property_type.id
 collection.match_ended.service_id -> fleet.component.id
@@ -1003,12 +1005,6 @@ collection.match_key.id -> telemetry.property_type.id
 collection.match_value.component_id -> fleet.component.id
 collection.match_value.key_id -> collection.match_key.id
 collection.match_value.system_id -> fleet.system.id
-collection.observation_match.relationship_id -> collection.observation_relationship.id
-collection.observation_relationship.downstream_component_id -> fleet.component.id
-collection.observation_relationship.downstream_system_id -> fleet.system.id
-collection.observation_relationship.key_id -> telemetry.property_type.id
-collection.observation_relationship.upstream_component_id -> fleet.component.id
-collection.observation_relationship_live.relationship_id -> collection.observation_relationship.id
 collection.outpost.location_id -> fleet.location.id
 collection.outpost.platform_component_id -> fleet.component.id
 collection.outpost.user_id -> identity.users.id
@@ -1023,6 +1019,9 @@ collection.property_observed.outpost_id -> collection.outpost.user_id
 collection.property_observed.property_type_id -> telemetry.property_type.id
 collection.property_observed.system_id -> fleet.system.id
 collection.record_presence_watch.component_id -> fleet.component.id
+collection.schedules_relationship.downstream_system_id -> fleet.system.id
+collection.schedules_relationship.key_id -> telemetry.property_type.id
+collection.schedules_relationship.upstream_component_id -> fleet.component.id
 collection.service_record.field_key_id -> telemetry.property_type.id
 collection.service_record.key_id -> telemetry.property_type.id
 collection.service_record.service_id -> fleet.component.id
@@ -1037,7 +1036,7 @@ collection.table_instance.function_name -> collection.table_read.function_name
 collection.table_read.endpoint_id -> fleet.endpoint.id
 collection.task.endpoint_id -> fleet.endpoint.id
 collection.unmatched_record.key_id -> telemetry.property_type.id
-collection.unmatched_record.observed_by_id -> fleet.component.id
+collection.unmatched_record.upstream_component_id -> fleet.component.id
 collection.webhook_token.endpoint_id -> fleet.endpoint.id
 collection.webhook_token.secret_id -> config.secret.id
 config.assistant_conversation.user_id -> identity.users.id

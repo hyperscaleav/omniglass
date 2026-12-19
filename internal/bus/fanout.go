@@ -21,7 +21,7 @@ import (
 // The fan-out (#1282, ADR-1282, #3633): one step the outpost lane and the
 // webhook lane both pass, which works out what each record a service reports
 // is about. A sample naming a record (a key and its value) lands on the one
-// system or component the service's live observation relationship for that
+// system or component the service's live manages relationship for that
 // record names, or on nothing at all, kept as an unmatched record. Nothing in
 // the payload names an owner: the record is resolved only against the
 // relationships of the service the batch is already confined to (the task's
@@ -45,12 +45,12 @@ func identifiedLogs(ev *ogv1.TelemetryBatch) int {
 }
 
 // splitIdentified takes a batch's identified samples out for the fan-out:
-// own is the batch with only the observing component's own samples, and
+// own is the batch with only the managing component's own samples, and
 // fanned holds every identified metric, property, event and log line, nil
 // when the batch names no identity, so a batch that names none costs nothing
 // more than before. A log line that names a record rides in fanned too; the
 // log writes skip it (a line the fan-out cannot place comes back as its
-// service's own, #3739).
+// managing component's own, #3739).
 func splitIdentified(ev *ogv1.TelemetryBatch) (own, fanned *ogv1.TelemetryBatch) {
 	n := identifiedLogs(ev)
 	for _, m := range ev.GetMetrics() {
@@ -138,7 +138,7 @@ func identityKeys(fanned *ogv1.TelemetryBatch) []storage.IdentityKey {
 	return out
 }
 
-// fanStray is a log line that named a record and stays on its service: task
+// fanStray is a log line that named a record and stays on its managing component: task
 // says it rode the task lane (a collected line), else the push lane.
 type fanStray struct {
 	line *ogv1.LogLine
@@ -184,7 +184,7 @@ type fanPlan struct {
 	records   []storage.ServiceRecordWrite
 	invalid   int
 	// strays are the log lines that named a record no relationship places on a
-	// component: they stay on the service (#3739).
+	// component: they stay on the managing component (#3739).
 	strays []fanStray
 }
 
@@ -202,11 +202,11 @@ const pushedRecordSource = "push"
 // many samples named it, first and last, and the keys they carried. now dates
 // a sample that carries no time. t counts each sample that lands no row under
 // its outcome (#1641): unidentified, unmatched, or its lane's refusal.
-func planFanOut(fanned *ogv1.TelemetryBatch, observedByID, observedByName, endpoint string,
+func planFanOut(fanned *ogv1.TelemetryBatch, managedByID, managedByName, endpoint string,
 	owners map[storage.IdentityKey]storage.IdentityOwner, reg collection.Catalog, now time.Time, t *delivery.Tally) fanPlan {
-	w := storage.FanoutWriter(observedByID)
+	w := storage.FanoutWriter(managedByID)
 	p := fanPlan{rows: storage.FannedRows{Writer: w}}
-	source := observedByName + "/" + cmp.Or(endpoint, pushedRecordSource)
+	source := managedByName + "/" + cmp.Or(endpoint, pushedRecordSource)
 	type heard struct {
 		count       int64
 		first, last time.Time
@@ -251,7 +251,7 @@ func planFanOut(fanned *ogv1.TelemetryBatch, observedByID, observedByName, endpo
 		}
 		return b
 	}
-	keep := newRecordFields(observedByID, reg)
+	keep := newRecordFields(managedByID, reg)
 	route := func(kind delivery.Kind, id *ogv1.Identity, name string, known bool) (storage.IdentityOwner, bool) {
 		k, ok := identityKey(id)
 		if !ok {
@@ -306,8 +306,8 @@ func planFanOut(fanned *ogv1.TelemetryBatch, observedByID, observedByName, endpo
 		p.rows.Events = append(p.rows.Events, deriveEvents(b, o, none, reg, w, t)...)
 	}
 	// A log line names a record as a value does (#3739). One placed on a
-	// component lands there once, naming the service in observed_by_id; a line
-	// about a system, an unmatched or an invalid record stays on the service
+	// component lands there once, naming the managing component in upstream_component_id; a line
+	// about a system, an unmatched or an invalid record stays on the managing component
 	// (a system keeps no log of its own). Its record is heard when no
 	// relationship places it, so it shows among the unmatched records.
 	placeLine := func(l *ogv1.LogLine, task bool) {
@@ -321,10 +321,10 @@ func planFanOut(fanned *ogv1.TelemetryBatch, observedByID, observedByName, endpo
 					used[o.RelationshipID] = true
 					p.rows.Relationships = append(p.rows.Relationships, o.RelationshipID)
 				}
-				w := storage.LogLineWrite{OwnerKind: "component", OwnerID: o.ID, ObservedByID: observedByID,
+				w := storage.LogLineWrite{OwnerKind: "component", OwnerID: o.ID, UpstreamID: managedByID,
 					Severity: l.GetSeverity(), Facility: l.GetFacility(), Message: l.GetMessage(),
 					Attributes: l.GetAttributes(), Labels: l.GetLabels(), CorrelationID: l.GetCorrelationId(), TS: lineTime(fanned, l)}
-				// The service's endpoint is no endpoint of the component the line
+				// The managing component's endpoint is no endpoint of the component the line
 				// is about, so the line names none as its instance (ADR-1282
 				// point 6).
 				if task {
@@ -348,7 +348,7 @@ func planFanOut(fanned *ogv1.TelemetryBatch, observedByID, observedByName, endpo
 		h := unmatched[k]
 		keys := slices.Clone(h.keys)
 		slices.Sort(keys)
-		p.unmatched = append(p.unmatched, storage.UnmatchedRecordWrite{ObservedByID: observedByID, Key: k.Key, Value: k.Value,
+		p.unmatched = append(p.unmatched, storage.UnmatchedRecordWrite{ManagedByID: managedByID, Key: k.Key, Value: k.Value,
 			Count: h.count, FirstAt: h.first, LastAt: h.last, Keys: keys})
 	}
 	p.records = keep.writes
@@ -472,19 +472,19 @@ type unmatchedWarner struct {
 // service's window has closed, naming what the window held. Entries whose
 // window closed long ago are forgotten, so the map is bounded by the services
 // heard recently.
-func (u *unmatchedWarner) note(observedBy, name string, n, records int, now time.Time) {
+func (u *unmatchedWarner) note(managedBy, name string, n, records int, now time.Time) {
 	u.mu.Lock()
 	if u.last == nil {
 		u.last, u.quiet = map[string]time.Time{}, map[string]int{}
 	}
-	at, seen := u.last[observedBy]
+	at, seen := u.last[managedBy]
 	if seen && now.Sub(at) < unmatchedWarnWindow {
-		u.quiet[observedBy] += n
+		u.quiet[managedBy] += n
 		u.mu.Unlock()
 		return
 	}
-	suppressed := u.quiet[observedBy]
-	u.last[observedBy], u.quiet[observedBy] = now, 0
+	suppressed := u.quiet[managedBy]
+	u.last[managedBy], u.quiet[managedBy] = now, 0
 	for c, t := range u.last {
 		if now.Sub(t) > 2*unmatchedWarnWindow {
 			delete(u.last, c)
@@ -493,6 +493,6 @@ func (u *unmatchedWarner) note(observedBy, name string, n, records int, now time
 	}
 	u.mu.Unlock()
 	slog.Warn("a service reported records no relationship names, kept as its unmatched records",
-		"facility", "ingest", "observed_by", name, "samples", n, "records", records,
+		"facility", "ingest", "managed_by", name, "samples", n, "records", records,
 		"suppressed_since_last_warning", suppressed, "window", unmatchedWarnWindow.String())
 }

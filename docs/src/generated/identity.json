@@ -326,9 +326,21 @@
       "no_label": "the identifier IS what every surface shows: userIdent resolves a service user to service.name, and it cannot resolve to a label, which is optional and not unique"
     },
     {
-      "table": "management_relationship",
+      "table": "manages_match",
       "shape": "id only",
-      "reason": "a component managing another on one record or port (#3633); a relationship has no name, so it is addressed by its uuid",
+      "reason": "what a link made by a match stands on (#3760), keyed by the link; read through it, never addressed by name",
+      "labelled": false
+    },
+    {
+      "table": "manages_relationship",
+      "shape": "id only",
+      "reason": "a component managing a system or another component on one record (#3632, #3633); a relationship has no name, so it is addressed by its uuid",
+      "labelled": false
+    },
+    {
+      "table": "manages_relationship_live",
+      "shape": "id only",
+      "reason": "when a managing component last reported a manages relationship's record, keyed by the relationship's uuid; nothing addresses it by name",
       "labelled": false
     },
     {
@@ -445,24 +457,6 @@
       "reason": "keyed by the hash of a minted refresh token (#2073), not a name: it is spent by its one refresh and pruned when its credential rotates",
       "labelled": false,
       "no_label": "no operator surface of its own: only the refresh grant reads a refresh token"
-    },
-    {
-      "table": "observation_match",
-      "shape": "id only",
-      "reason": "what a link made by a match stands on (#3760), keyed by the link; read through it, never addressed by name",
-      "labelled": false
-    },
-    {
-      "table": "observation_relationship",
-      "shape": "id only",
-      "reason": "a service observing a system or a component on one record (#3632); a relationship has no name, so it is addressed by its uuid",
-      "labelled": false
-    },
-    {
-      "table": "observation_relationship_live",
-      "shape": "id only",
-      "reason": "when a service last reported an observation relationship's record, keyed by the relationship's uuid; nothing addresses it by name",
-      "labelled": false
     },
     {
       "table": "oidc_state",
@@ -613,6 +607,12 @@
     {
       "table": "rule_reconcile_mark",
       "shape": "id only",
+      "labelled": false
+    },
+    {
+      "table": "schedules_relationship",
+      "shape": "id only",
+      "reason": "a booking service scheduling a system on one record (#3633); a relationship has no name, so it is addressed by its uuid",
       "labelled": false
     },
     {

@@ -726,7 +726,7 @@ func (p *PG) evaluateHeldFirings(ctx context.Context, tx pgx.Tx, prior, r System
 	if err != nil {
 		return err
 	}
-	vctx, sink := withObserverSink(ctx)
+	vctx, sink := withManagerSink(ctx)
 	values, err := p.memberValues(vctx, tx, componentIDsOf(j, slots), childrenIn(slots), j)
 	if err != nil {
 		return err
@@ -759,7 +759,7 @@ func (p *PG) evaluateHeldFirings(ctx context.Context, tx pgx.Tx, prior, r System
 		if b.gone || b.missing != "" {
 			continue
 		}
-		b.observers = sink.of(b, j, systemID)
+		b.managers = sink.of(b, j, systemID)
 		identity := b.identity(j.SlotsRead())
 		h, ok := held[standardRuleDedup(r.ID, identity)]
 		if !ok || !h.firing || h.alarmID != "" {

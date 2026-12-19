@@ -20,7 +20,7 @@ import (
 // server and its bus, through the generated CLI alone. Two producers write a
 // system-owned sample: a calc rule over the system's members (the primary
 // path), and a cloud service's push, whose record lands on the system its
-// observation relationship names (#3633). Both read back on the system's own
+// manages relationship names (#3633). Both read back on the system's own
 // surfaces: its effective metrics, its properties read (the pushed property a
 // row with its reconciliation, #1297), and a property's change history.
 func TestASystemOwnsItsMetricsAndProperties(t *testing.T) {
@@ -95,7 +95,7 @@ func TestASystemOwnsItsMetricsAndProperties(t *testing.T) {
 	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "booking-cloud", ProductName: &service}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
-	run("relationship", "create", "--type", "observation", "--upstream", "booking-cloud",
+	run("relationship", "create", "--type", "manages", "--upstream", "booking-cloud",
 		"--downstream-kind", "system", "--downstream", "huddle-1", "--key", "ucc-room-id", "--value", "rm-77")
 	pushed := run("telemetry", "push", "--owner", `{"kind":"component","ref":"booking-cloud"}`, "--source", "sync",
 		"--records", `[{"record_key":{"key":"ucc-room-id","value":"rm-77"},"metrics":[{"name":"occupancy-count","value":4}],"properties":[{"name":"video-input","value":"hdmi2"}]}]`)

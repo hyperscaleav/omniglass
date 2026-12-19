@@ -541,7 +541,7 @@ func emitsStatic(emits []Emit) bool {
 // registered property type, such as a cloud service's room id) and the
 // extract that reads its value off each record. Every metric, property and
 // event a record yields carries the identity it read, which the server
-// resolves only against the bindings of the observing component the batch is confined
+// resolves only against the bindings of the managing component the batch is confined
 // to; a log line carries none.
 type RecordKeySpec struct {
 	Key     string  `json:"key"`
@@ -582,7 +582,7 @@ type Listener struct {
 	// the whole payload is the one record.
 	Records string `json:"records,omitempty"`
 	// RecordKey names how each record is found in the service (#1386, #3633);
-	// absent, samples carry none and land on the observing component as before.
+	// absent, samples carry none and land on the managing component as before.
 	RecordKey *RecordKeySpec `json:"record_key,omitempty"`
 	Emits     []Emit         `json:"emits"`
 	// Log is whether a message this listener claims also lands as its raw
@@ -1235,12 +1235,12 @@ func validateTable(p Poll) error {
 func validateRecordKey(family, fn string, id *RecordKeySpec, records string, emits []Emit, cat Catalog) error {
 	if records != "" && id == nil && family != "poll" {
 		// Without a record key every record's samples would land on one
-		// observing component series, each record overwriting the last. A poll's
+		// managing component series, each record overwriting the last. A poll's
 		// records with no identity are a table instead (validateTable): a
 		// complete read of every row, which a pushed message is not.
 		for _, em := range emits {
 			if em.Log == nil {
-				return fmt.Errorf("driver: %s %q declares records and emits %q with no record_key, so every record would land on the one observing component series; declare a record_key, or emit only log lines", family, fn, em.Name)
+				return fmt.Errorf("driver: %s %q declares records and emits %q with no record_key, so every record would land on the one managing component series; declare a record_key, or emit only log lines", family, fn, em.Name)
 			}
 		}
 	}

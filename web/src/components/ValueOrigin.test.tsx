@@ -5,12 +5,12 @@ import type { ValueOriginBody } from "../api/api.gen";
 
 const fanned: ValueOriginBody = {
   kind: "polled",
-  label: "ucc-rooms, poll rooms, observed by Meeting Platform",
-  summary: "Read by ucc-rooms' rooms poll, observed by Meeting Platform.",
+  label: "ucc-rooms, poll rooms, managed by Meeting Platform",
+  summary: "Read by ucc-rooms' rooms poll. Managed by Meeting Platform, which reports on this as one of its records.",
   driver: "ucc-rooms",
   polls: ["rooms"],
   endpoint: "https",
-  observed_by: { name: "Meeting Platform" },
+  managed_by: { name: "Meeting Platform" },
 };
 
 const inRouter = (ui: () => any) => render(() => ui());
@@ -24,30 +24,30 @@ describe("ValueOrigin", () => {
     expect(el.getAttribute("data-origin-kind")).toBe("polled");
   });
 
-  it("links the service by its label, not its name, when it has one (#3739)", () => {
+  it("links the managing component by its label, not its name, when it has one (#3739)", () => {
     const id = "00000000-0000-4000-8000-000000000002";
-    inRouter(() => <ValueOrigin origin={{ ...fanned, observed_by: { name: "hq-meeting-1", label: "Meeting Platform", id } }} />);
-    const a = screen.getByTestId("value-origin-observer") as HTMLAnchorElement;
+    inRouter(() => <ValueOrigin origin={{ ...fanned, managed_by: { name: "hq-meeting-1", label: "Meeting Platform", id } }} />);
+    const a = screen.getByTestId("value-origin-upstream") as HTMLAnchorElement;
     expect(a.textContent).toBe("Meeting Platform");
     expect(a.getAttribute("href")).toMatch(new RegExp(`/components/${id}$`));
     expect(document.body.textContent).not.toContain("hq-meeting-1");
   });
 
-  it("links the service's name when the reader may view it, and leaves plain text when not", () => {
+  it("links the managing component's name when the reader may view it, and leaves plain text when not", () => {
     const id = "00000000-0000-4000-8000-000000000001";
-    inRouter(() => <ValueOrigin origin={{ ...fanned, observed_by: { name: "Meeting Platform", id } }} />);
-    const a = screen.getByTestId("value-origin-observer") as HTMLAnchorElement;
+    inRouter(() => <ValueOrigin origin={{ ...fanned, managed_by: { name: "Meeting Platform", id } }} />);
+    const a = screen.getByTestId("value-origin-upstream") as HTMLAnchorElement;
     expect(a.textContent).toBe("Meeting Platform");
     expect(a.getAttribute("href")).toMatch(new RegExp(`/components/${id}$`));
     expect(screen.getByTestId("value-origin").textContent).toBe(fanned.label);
   });
 
-  it("links a pushed value's service by its label when the label and the name differ (#3739)", () => {
+  it("links a pushed value's managing component by its label when the label and the name differ (#3739)", () => {
     const id = "00000000-0000-4000-8000-000000000003";
     inRouter(() => (
-      <ValueOrigin origin={{ kind: "pushed", label: "pushed by UCC Platform", summary: "Pushed to the API by UCC Platform.", sender: "meetings-cloud", observed_by: { name: "meetings-cloud", label: "UCC Platform", id } }} />
+      <ValueOrigin origin={{ kind: "pushed", label: "pushed by UCC Platform", summary: "Pushed to the API by UCC Platform.", sender: "meetings-cloud", managed_by: { name: "meetings-cloud", label: "UCC Platform", id } }} />
     ));
-    const a = screen.getByTestId("value-origin-observer") as HTMLAnchorElement;
+    const a = screen.getByTestId("value-origin-upstream") as HTMLAnchorElement;
     expect(a.textContent).toBe("UCC Platform");
     expect(a.getAttribute("href")).toMatch(new RegExp(`/components/${id}$`));
     expect(document.body.textContent).not.toContain("meetings-cloud");
@@ -55,7 +55,7 @@ describe("ValueOrigin", () => {
 
   it("has no link without an id", () => {
     inRouter(() => <ValueOrigin origin={fanned} />);
-    expect(screen.queryByTestId("value-origin-observer")).toBeNull();
+    expect(screen.queryByTestId("value-origin-upstream")).toBeNull();
   });
 
   it("teaches on focus, in a tooltip portaled outside a clipping ancestor", async () => {
@@ -87,10 +87,10 @@ describe("ValueOrigin", () => {
     expect(screen.getByText(/calc rule/)).toBeTruthy();
   });
 
-  it("names an observing component the caller cannot read and nothing else of it", () => {
-    inRouter(() => <ValueOrigin origin={{ kind: "polled", label: "observed by Meeting Platform", summary: "Observed by Meeting Platform, a component outside your scope.", observed_by: { name: "Meeting Platform" }, restricted: true }} />);
+  it("names a managing component the caller cannot read and nothing else of it", () => {
+    inRouter(() => <ValueOrigin origin={{ kind: "polled", label: "managed by Meeting Platform", summary: "Managed by Meeting Platform, a component outside your scope.", managed_by: { name: "Meeting Platform" }, restricted: true }} />);
     const el = screen.getByTestId("value-origin");
-    expect(el.textContent).toBe("observed by Meeting Platform");
+    expect(el.textContent).toBe("managed by Meeting Platform");
     expect(el.textContent).not.toContain("ucc-rooms");
   });
 

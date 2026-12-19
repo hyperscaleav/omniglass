@@ -42,7 +42,7 @@ const (
 	// unmatched records show it, as setup left to do rather than data the hop
 	// dropped.
 	Unmatched Outcome = "unmatched"
-	// Unidentified is an identified sample with no observing component, nothing
+	// Unidentified is an identified sample with no managing component, nothing
 	// resolved, or no valid identity.
 	Unidentified Outcome = "unidentified"
 	// RefusedOwner is an item in a batch the server Termed whole because it

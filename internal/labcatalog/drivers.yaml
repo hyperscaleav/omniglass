@@ -1306,7 +1306,7 @@ drivers:
       # feed names it. The account is one component for the whole fleet
       # (#2757): its recordings list names every room it covers as a record
       # (ADR-1282), so each room's recordings in progress and queue depth land
-      # on the system bound to that room id on this component (the observing component).
+      # on the system this component manages under that room id.
       transport: https
       stars: [service-state, active-recording-count, queue-depth]
       inputs:
@@ -1608,7 +1608,7 @@ drivers:
         # {account_id, object}}, the object the meeting. It names no room: the
         # room is the meeting's host, the room's own account, so the driver
         # reads payload.object.host_id as the room's identity and the ingest
-        # lands the call on the system this service observes by that id. A host
+        # lands the call on the system this service manages under that id. A host
         # no relationship names (a meeting no room hosts) lands on no
         # system, counted as an unmatched record.
         - name: room-meeting-started
@@ -1683,9 +1683,9 @@ drivers:
       # The room-booking platform's room list (#2765, ADR-1282): one poll of
       # GET /api/rooms reads every room the account serves, one record per
       # room, each naming its room by id, so each room's booking state and the
-      # bookings left in its day land on the system or component bound to that
-      # id on this component (the observing component). The platform answers over https on
-      # 443, its key pinned on first use, every request carrying its token.
+      # bookings left in its day land on the system this component schedules
+      # under that id (#3633). The platform answers over https on 443, its key
+      # pinned on first use, every request carrying its token.
       transport: https
       stars: [booking-state, booking-count]
       inputs:
@@ -1697,6 +1697,13 @@ drivers:
         credential: token
         scheme: api-key
         api_key: { in: header, name: X-Sched-Token }
+      provides:
+        - type: schedules
+          serves: booking
+          instances: records
+          for: system
+          record_key: { key: sched-room-id, unique: true }
+          values: [booking-state, booking-count]
       polls:
         - name: rooms
           schedule: { every: 30s }
@@ -1716,8 +1723,6 @@ drivers:
               max_pages: 400
           records: rooms
           record_key: { key: sched-room-id, extract: { jsonpath: id } }
-          # This poll lists every record the service holds, so a record a full read leaves out is missing.
-          lists_records: true
           emits:
             - { name: booking-state, extract: { jsonpath: state } }
             - { name: booking-count, extract: { jsonpath: remaining } }
@@ -1729,17 +1734,16 @@ drivers:
       # The booking platform sends its data itself (#3633), so nothing is
       # dialed: no transport, no polls, no endpoint. Each record names itself
       # by its booking-room-id and lands on the system the service's
-      # observation relationship names. It pushes every 30 s, so two minutes
+      # schedules relationship names. It pushes every 30 s, so two minutes
       # with nothing is three lost pushes: then it counts as not heard.
       provides:
-        - type: observation
+        - type: schedules
           serves: booking
           instances: records
           for: system
           record_key: { key: booking-room-id, unique: true }
           values: [booking-state, booking-count]
           expect_every: 2m
-          record_every: 2m
   - id: support-desk-api
     label: Support Desk
     version: "1.0.0"
@@ -1763,7 +1767,7 @@ drivers:
         scheme: api-key
         api_key: { in: header, name: X-Support-Key }
       provides:
-        - type: observation
+        - type: manages
           instances: records
           for: system
           record_key: { key: support-space-id, unique: true }
@@ -1787,7 +1791,8 @@ drivers:
       # fixtures sit beside the simulated platform, sim/component/uccplatform/
       # reference). Five polls of one https endpoint, each walking a
       # token-paged list and fanning each record out by its id to the system or
-      # component linked to it. The match lines under provides make those links:
+      # component this component manages under that id. The match lines under
+      # provides make those links (#3760):
       #   rooms        GET /api/rooms: each room's status and call state
       #   dashboard    GET /api/metrics/rooms: each room's health, its first
       #                issue, and the meeting it holds (topic, host, headcount)
@@ -1802,8 +1807,8 @@ drivers:
       #                managed component the platform can set it on
       # It also sends two commands for the components it manages (#3633): it
       # reboots one and sets its volume, each named by the id the platform
-      # knows the component by. The management entry below says which
-      # commands a managed component can be asked for through it.
+      # knows the component by. The manages entry for components below says
+      # which commands a managed component can be asked for through it.
       # The platform answers over https on 443, its key pinned on first use,
       # every request carrying its token.
       transport: https
@@ -1818,7 +1823,7 @@ drivers:
         scheme: api-key
         api_key: { in: header, name: X-UCC-Token }
       provides:
-        - type: observation
+        - type: manages
           instances: records
           for: system
           record_key: { key: ucc-room-id, unique: true }
@@ -1838,7 +1843,7 @@ drivers:
           # holds that room's id (#3760).
           match:
             - 'any(members, #["ucc-room-id"] == record["ucc-room-id"])'
-        - type: observation
+        - type: manages
           instances: records
           for: component
           record_key: { key: ucc-device-id, unique: true }
@@ -1848,9 +1853,6 @@ drivers:
           match:
             - 'record["serial-number"] == component["serial-number"]'
             - 'record["mac-address"] == component["mac-address"]'
-        - type: management
-          instances: records
-          record_key: { key: ucc-device-id, unique: true }
           operations:
             reboot: { command: device-reboot, record: $instance }
           declared_value_writes:

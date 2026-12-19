@@ -3,6 +3,8 @@ import type { JSX } from "@solidjs/web";
 import { useSearchParams } from "@solidjs/router";
 import { useNavigate } from "../lib/base";
 import FlatTable, { type FlatColumn } from "./FlatTable";
+import UpstreamLink from "./UpstreamLink";
+import { upstreamOf } from "../lib/relationships";
 import { TrendCell, TrendHeader } from "./TelemetryTrend";
 import InfoTip from "./InfoTip";
 import Eyebrow from "./Eyebrow";
@@ -269,6 +271,7 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
   // Cells are drawn once per kept row (cellAt) and read the newest entry
   // through their accessor: a poll every five seconds must not close an open
   // chip popover or menu, or drop the focus inside one.
+  const relayed = createMemo(() => entries().some((e) => !!upstreamOf(entryItem(e)?.origin)));
   const columns = createMemo<FlatColumn<TelemetryEntry>[]>(() => [
     { key: "name", label: "Name", headClass: "min-w-56 whitespace-nowrap", cellClass: "whitespace-nowrap", cellAt: (e) => <NameCell entry={e} group={state.group()} open={(k) => expanded().has(k)} onToggle={toggle} /> },
     ...(state.group() === "none"
@@ -291,6 +294,12 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
       },
     },
     { key: "observed", label: "Last observed", headClass: "whitespace-nowrap", cellClass: "whitespace-nowrap text-xs text-muted", cell: (e) => <Observed item={observedItem(e)} now={now()} /> },
+    // Where a value came in from, when a managing component sent it (#3739):
+    // "managed by" or "scheduled by" it. Blank for the component's own polls,
+    // and no column at all when every value is its own.
+    ...(relayed()
+      ? [{ key: "source", label: "Source", headClass: "whitespace-nowrap", cellClass: "whitespace-nowrap", cell: (e: TelemetryEntry) => <UpstreamLink of={entryItem(e)?.origin} /> }]
+      : []),
     ...(canTrend()
       ? [
           {

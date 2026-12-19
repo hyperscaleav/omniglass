@@ -78,14 +78,13 @@ var Subsystems = []Cluster{
 		// The webhook transport (#1024): a webhook endpoint's token binding,
 		// and the inbox of senders no endpoint claims.
 		"webhook_token", "unclaimed_source",
-		// The relationship model (#3632, Epic #3624): the type catalog, the
-		// observation type's own table (a service observing a system or a
-		// component on a record), when each record was last reported, the
-		// records no relationship names (#3633), and the history every
-		// relationship write leaves.
-		// management_relationship is a component managing another on a record
-		// or a port, which a command can be sent through (#3633).
-		"relationship_type", "observation_relationship", "observation_relationship_live", "unmatched_record", "relationship_history", "management_relationship",
+		// The relationship model (#3632, Epic #3624): the type catalog, one
+		// table per type (a component managing a system or another component
+		// on a record, which values arrive and commands go through, and a
+		// booking service scheduling a system), when each managed record was
+		// last reported, the records no relationship names (#3633), and the
+		// history every relationship write leaves.
+		"relationship_type", "manages_relationship", "manages_relationship_live", "schedules_relationship", "unmatched_record", "relationship_history",
 		// Whether each record a service has named is still in its list (#3633):
 		// what was last written for each owner and service, the services whose
 		// records can go missing with time, and when that pass last ran.
@@ -93,7 +92,7 @@ var Subsystems = []Cluster{
 		// A driver's match (#3760): the fields drivers compare, their values on
 		// components and systems, each record a service reported with the same
 		// fields and what was found for it, and what to look at again.
-		"match_key", "match_value", "service_record", "service_record_field", "match_due", "observation_match", "match_ended",
+		"match_key", "match_value", "service_record", "service_record_field", "match_due", "manages_match", "match_ended",
 		// table_read and table_instance are which rows each table a task
 		// reads last saw (#2886, ADR-2877): a table row is live while the
 		// latest complete read of its table saw it.

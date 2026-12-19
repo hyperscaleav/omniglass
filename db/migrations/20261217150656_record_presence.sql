@@ -5,16 +5,16 @@
 -- that left it out, or since it was not reported for as long as its driver's
 -- record_every. It is cleared when the record is reported again. Kept on the
 -- same row as the last-reported time, which ingest already stamps.
-ALTER TABLE public.observation_relationship_live ADD COLUMN IF NOT EXISTS missing_since timestamp with time zone;
+ALTER TABLE public.manages_relationship_live ADD COLUMN IF NOT EXISTS missing_since timestamp with time zone;
 
 -- The listed-by-service the server last wrote for this record (live, missing or
 -- ended), so a pass writes the property only when the presence changes.
-ALTER TABLE public.observation_relationship_live ADD COLUMN IF NOT EXISTS presence_written text;
+ALTER TABLE public.manages_relationship_live ADD COLUMN IF NOT EXISTS presence_written text;
 
 -- The missing records are few, and the pass that writes their presence reads
 -- them by this.
-CREATE INDEX IF NOT EXISTS observation_relationship_live_missing_idx
-    ON public.observation_relationship_live (relationship_id) WHERE missing_since IS NOT NULL;
+CREATE INDEX IF NOT EXISTS manages_relationship_live_missing_idx
+    ON public.manages_relationship_live (relationship_id) WHERE missing_since IS NOT NULL;
 
 -- What the server last wrote as listed-by-service for one owner and one service
 -- (#3633). The property has one value for each owner and service, however many
@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS public.record_presence_pass (
 DROP TABLE IF EXISTS public.record_presence_state;
 DROP TABLE IF EXISTS public.record_presence_pass;
 DROP TABLE IF EXISTS public.record_presence_watch;
-DROP INDEX IF EXISTS public.observation_relationship_live_missing_idx;
+DROP INDEX IF EXISTS public.manages_relationship_live_missing_idx;
 -- The two columns stay. Nothing reads them once this is rolled back, and
 -- dropping them would leave a gap in the table's column numbers, so a database
 -- that took this migration late would differ from a fresh one.

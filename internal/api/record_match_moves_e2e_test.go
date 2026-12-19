@@ -35,7 +35,7 @@ func TestAMoveCannotWidenAServicesMatchPastTheCallersUpdate(t *testing.T) {
 		"polls": []map[string]any{{"name": "devices", "schedule": map[string]any{"every": "30s"}, "records": "devices", "request": map[string]any{"path": "/devices"},
 			"record_key": map[string]any{"key": "ucc-device-id", "extract": map[string]any{"jsonpath": "id"}},
 			"emits":      []map[string]any{{"name": "serial-number", "extract": map[string]any{"jsonpath": "sn"}}}}},
-		"provides": []map[string]any{{"type": "observation", "instances": "records", "for": "component",
+		"provides": []map[string]any{{"type": "manages", "instances": "records", "for": "component",
 			"record_key": map[string]any{"key": "ucc-device-id"}, "match": []string{line}}}}}, http.StatusCreated)
 	f.c.do(f.owner, http.MethodPost, "/products", map[string]any{"name": "platform", "label": "Platform", "kind": "service", "component_type": "generic-device", "driver_id": "platform"}, http.StatusCreated)
 	for _, l := range [][3]string{{"c1", "campus", ""}, {"ba", "building", "c1"}, {"bb", "building", "c1"}, {"fl", "floor", "bb"}} {
@@ -56,7 +56,7 @@ func TestAMoveCannotWidenAServicesMatchPastTheCallersUpdate(t *testing.T) {
 		now := time.Now()
 		_, err := f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: "m-" + value, Writer: storage.PushWriter(),
 			Records:   []storage.ServiceRecordWrite{{ServiceID: cloud, Key: "ucc-device-id", Value: value, Fields: map[string]string{"serial-number": serial}}},
-			Unmatched: []storage.UnmatchedRecordWrite{{ObservedByID: cloud, Key: "ucc-device-id", Value: value, Count: 1, FirstAt: now, LastAt: now}}})
+			Unmatched: []storage.UnmatchedRecordWrite{{ManagedByID: cloud, Key: "ucc-device-id", Value: value, Count: 1, FirstAt: now, LastAt: now}}})
 		must(err)
 	}
 	for c, sn := range map[string]string{"victim": "SN1", "drifter": "SN2"} {
@@ -71,7 +71,7 @@ func TestAMoveCannotWidenAServicesMatchPastTheCallersUpdate(t *testing.T) {
 	t.Cleanup(func() { _ = conn.Close(f.ctx) })
 	links := func() int {
 		var n int
-		must(conn.QueryRow(f.ctx, `select count(*) from observation_relationship where ended_at is null`).Scan(&n))
+		must(conn.QueryRow(f.ctx, `select count(*) from manages_relationship where ended_at is null`).Scan(&n))
 		return n
 	}
 	_, err = f.gw.MatchRecords(f.ctx)

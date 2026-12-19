@@ -214,7 +214,7 @@ archetypes:
 # The services each site has that send their data themselves (#1743, #3633):
 # one booking service a site, a component with nothing to poll, speaking for
 # four of the site's systems. The lab seeds the component, a user that may push
-# as it and do nothing else (its token minted per run), and the observation
+# as it and do nothing else (its token minted per run), and the schedules
 # relationships that land each record on its system, so every corporate lab
 # pushes and lab measure reads the push lane.
 pushers:
