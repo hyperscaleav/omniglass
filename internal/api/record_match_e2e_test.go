@@ -91,11 +91,19 @@ func TestARecordsMatchOverTheAPI(t *testing.T) {
 		v[1].Kind != "property" || v[1].Value != "Acme" || v[3].Kind != "property" || v[3].Value != "1.0" {
 		t.Errorf("its values read %+v", v)
 	}
+	// Only someone who can approve a match reads the list, the values it keeps
+	// among it: a viewer of the service is refused, and is shown none of them.
 	viewer := f.user("cloud-viewer", grant{role: "viewer", scopeKind: "component", scopeID: f.ids["cloud"]}, grant{role: "viewer", scopeKind: "component", scopeID: f.ids["panel-1"]})
-	body := f.c.do(viewer, http.MethodGet, "/components/cloud/unmatched", nil, http.StatusOK)
+	if body := string(f.c.do(viewer, http.MethodGet, "/components/cloud/unmatched", nil, http.StatusForbidden)); strings.Contains(body, "12.5") || strings.Contains(body, "SN1") {
+		t.Errorf("a viewer of the service reads %s", body)
+	}
+	// One who may update the service, and reads one panel, is named that one.
+	approver := f.user("cloud-approver", grant{role: "component-editor", scopeKind: "component", scopeID: f.ids["cloud"]}, grant{role: "viewer", scopeKind: "component", scopeID: f.ids["panel-1"]})
+	body := f.c.do(approver, http.MethodGet, "/components/cloud/unmatched", nil, http.StatusOK)
 	mustJSON(t, body, &r)
-	if m := r.Records[0].Match; m.Found != 2 || len(m.Candidates) != 1 || m.Candidates[0].Name != "panel-1" || strings.Contains(string(body), "panel-2") {
-		t.Errorf("a viewer of one panel reads %s", body)
+	if m := r.Records[0].Match; m.Found != 2 || len(m.Candidates) != 1 || m.Candidates[0].Name != "panel-1" || strings.Contains(string(body), "panel-2") ||
+		len(r.Records[0].Values) == 0 {
+		t.Errorf("an approver who reads one panel reads %s", body)
 	}
 
 	// One panel changes, and the record links.
