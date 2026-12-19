@@ -600,7 +600,7 @@ Read a component's values worth seeing first
 omniglass component glance <name>
 ```
 
-The component's At a glance: every key some value of which the driver that produced it stars (its own endpoints' drivers, and an observing component's driver for a value it fanned out here), ordered by that driver's name then its star order, with the component's property, metric and instance rows for those keys exactly as its properties, metrics and instances reads answer them. Starring is worked out from each value's stored provenance, so the caller needs no driver:read. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+The component's At a glance: every key some value of which the driver that produced it stars (its own endpoints' drivers, and a managing component's driver for a value it fanned out here), ordered by that driver's name then its star order, with the component's property, metric and instance rows for those keys exactly as its properties, metrics and instances reads answer them. Starring is worked out from each value's stored provenance, so the caller needs no driver:read. Gated by component:read; an out-of-scope component is a non-disclosing 404.
 
 Arguments:
   <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -1121,14 +1121,14 @@ List a component's relationships
 omniglass component relationship list <name> [flags]
 ```
 
-This component's live relationships at either end: the records it reports about other systems and components when it is a service, and the services that observe it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted, never named: in hidden_downstreams when this component is its upstream, in hidden_upstreams when it is its downstream. Gated by component:read; a component outside it is a non-disclosing 404.
+This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, and the components that manage it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by component:read; a component outside it is a non-disclosing 404.
 
 Arguments:
   <name>  Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--type` | string | (none) | Only relationships of this type, such as observation; the hidden counts then count only these |
+| `--type` | string | (none) | Only relationships of this type, such as manages |
 
 Example:
 
@@ -1223,15 +1223,15 @@ List the events a component reported on others
 omniglass component reported event list <name> [flags]
 ```
 
-Returns the occurrences the component, a service, reported on the components and systems it observes, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), past relationships that have ended included. Gated by component:read on the service; each owner is held to its own tier's view, and what landed on one the caller cannot view is counted in hidden (up to 1000) and never named. Past the newest 200 it says more.
+Returns the occurrences the component reported on the components and systems it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), past relationships that have ended included. Gated by component:read on the managing component; each owner is held to its own tier's view, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.
 
 Arguments:
-  <name>  The service's name, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+  <name>  The managing component's name, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--owner` | string | (none) | Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist |
-| `--owner-kind` | string | (none) | Narrow to what the service reported on one thing: its kind. Needs owner |
+| `--owner` | string | (none) | Narrow to what the component reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist |
+| `--owner-kind` | string | (none) | Narrow to what the component reported on one thing: its kind. Needs owner |
 | `--since` | string | (none) | Only the occurrences at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent |
 | `--until` | string | (none) | Only the occurrences at or before this RFC 3339 time. Defaults to now; must not be earlier than since |
 
@@ -1253,15 +1253,15 @@ List the log lines a component reported on others
 omniglass component reported log list <name> [flags]
 ```
 
-Returns the log lines the component, a service, reported on the components it observes, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. A line about a system stays on the service and is not here. Gated by component:read on the service; each component is held to component:read, and what landed on one the caller cannot view is counted in hidden (up to 1000, by the range alone, never by the filter) and never named. Past the newest 200 it says more.
+Returns the log lines the component reported on the components it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. A line about a system stays on the managing component and is not here. Gated by component:read on the managing component; each component is held to component:read, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.
 
 Arguments:
-  <name>  The service's name, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+  <name>  The managing component's name, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--owner` | string | (none) | Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist |
-| `--owner-kind` | string | (none) | Narrow to what the service reported on one thing: its kind. Needs owner |
+| `--owner` | string | (none) | Narrow to what the component reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist |
+| `--owner-kind` | string | (none) | Narrow to what the component reported on one thing: its kind. Needs owner |
 | `--q` | string | (none) | Only lines whose message contains this text, case-insensitively |
 | `--severity` | string | (none) | Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out |
 | `--since` | string | (none) | Only the lines at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent |
@@ -1285,16 +1285,16 @@ List the values a component reported on others
 omniglass component reported value list <name> [flags]
 ```
 
-Returns the newest value of each metric and property the component, a service, reported on the components and systems it observes, by owner, key and instance, past relationships that have ended included. The value's own page names this component as the service it came through. Gated by component:read on the service; each owner is held to its own tier's view (component:read or system:read), and what landed on one the caller cannot view is counted in hidden and never named.
+Returns the newest value of each metric and property the component reported on the components and systems it manages or schedules, by owner, key and instance, past relationships that have ended included. The value's own page names this component as the one it came through (managed_by or scheduled_by). Gated by component:read on the managing component; each owner is held to its own tier's view (component:read or system:read), and what landed on one the caller cannot view is left out, with no count of it.
 
 Arguments:
-  <name>  The service's name, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+  <name>  The managing component's name, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--limit` | int | `0` | The most rows to return, by owner, key and instance |
-| `--owner` | string | (none) | Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist |
-| `--owner-kind` | string | (none) | Narrow to what the service reported on one thing: its kind. Needs owner |
+| `--owner` | string | (none) | Narrow to what the component reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist |
+| `--owner-kind` | string | (none) | Narrow to what the component reported on one thing: its kind. Needs owner |
 
 Example:
 
@@ -1408,10 +1408,10 @@ List the records a service reported that no relationship names
 omniglass component unmatched list <name>
 ```
 
-A service component reports records about other systems and components. A record's values land on the system or component its observation relationship names. A record with no relationship lands on nothing and is kept here, one row per key and value, with how many samples named it, when it was first and last heard, and what its samples carried. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making an observation relationship for a record (POST /relationships) takes it off this list, and its next values land. Gated by component:read; a service outside it is a non-disclosing 404.
+A service reports records about other systems and components. A record's values land on the system or component its relationship (manages or schedules) names. A record with no relationship lands on nothing and is kept here, one row per key and value, with how many samples named it, when it was first and last heard, and what its samples carried. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making a relationship for a record (POST /relationships) takes it off this list, and its next values land. Only someone who can match a record sees the list: gated by component:update on the service, the write a match costs there. A service outside the caller's read is a non-disclosing 404, and one it reads but cannot update a 403.
 
 Arguments:
-  <name>  The service component's name, or a dotted address (e.g. hq.$comp.ucc-platform); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+  <name>  The service's name, or a dotted address (e.g. hq.$comp.ucc-platform); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
 
 Example:
 

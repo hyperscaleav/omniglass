@@ -514,7 +514,7 @@ property_types:
     data_type: string
     label: IP address
     description: The primary IP address the device reports it holds.
-  # Record keys (#1282): the key half of the record an observation relationship
+  # Record keys (#1282): the key half of the record a manages relationship
   # names. A key is a registered property type, so every driver reporting it
   # shares one name.
   - name: ucc-room-id
@@ -523,7 +523,7 @@ property_types:
     description: >-
       The id a unified-communications service gives one of the rooms it
       reports on. A driver on the service's component reads it off each
-      record, and an observation relationship from that component says which
+      record, and a manages relationship from that component says which
       system or component each id is.
   - name: ucc-device-id
     data_type: string
@@ -531,19 +531,19 @@ property_types:
     description: >-
       The id a unified-communications service gives one of the devices it
       lists. A driver on the service's component reads it off each record,
-      and an observation relationship from that component says which component
+      and a manages relationship from that component says which component
       each id is.
   - name: sched-room-id
     data_type: string
     label: Scheduling room id
     description: >-
       The id a room-booking platform gives one of the rooms it serves. A driver on the service's component reads it off each
-      record, and an observation relationship from that component says which
-      system or component each id is.
+      record, and a schedules relationship from that component says which
+      system each id is.
   - name: recording-room-id
     data_type: string
     label: Recording room id
     description: >-
       The id a recording service gives one of the rooms it records. A driver on the service's component reads it off each
-      record, and an observation relationship from that component says which
+      record, and a manages relationship from that component says which
       system each id is.

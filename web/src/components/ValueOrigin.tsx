@@ -16,7 +16,7 @@ import { endHref } from "../lib/relationships";
 // (internal/valueorigin); this renders it and derives nothing: the compact
 // label is the line, the summary is the one sentence of what collection did,
 // shown in the house Tooltip on hover or focus. A calc rule's or event rule's
-// output links its rule by id (so a rename leaves the link working); an observing component
+// output links its rule by id (so a rename leaves the link working); a managing component
 // the caller cannot read is named and nothing more.
 //
 // Quiet by default on the surfaces that carry a value among others (a vital, a
@@ -34,20 +34,20 @@ export type ValueOriginData = ValueOriginBody;
 
 const lineClass = "inline-block max-w-full cursor-help truncate align-baseline text-[11px] text-faint hover:text-muted focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/60";
 
-// nameLinked draws a sentence the server wrote with the service's name in it
-// as a link to that service, when the caller may view it (the origin carries its
-// id then). The server owns the words; this only turns the name into a place to
+// nameLinked draws a sentence the server wrote with the managing component's
+// name in it as a link to that component, when the caller may view it (the
+// origin carries its id then). The server owns the words; this only turns the name into a place to
 // go, by mouse and by keyboard. With no id, or a name the sentence does not
 // hold, the text is drawn as it came.
 export function nameLinked(text: string, o: ValueOriginData): JSX.Element {
-  const ref = o.observed_by;
+  const ref = o.managed_by ?? o.scheduled_by;
   const shown = ref ? entityLabel({ label: ref.label, name: ref.name }) : "";
   const at = ref?.id ? text.indexOf(shown) : -1;
   if (!ref?.id || at < 0) return text;
   return (
     <>
       {text.slice(0, at)}
-      <a href={withBase(endHref("component", ref.id))} data-testid="value-origin-observer" class="underline decoration-base-content/40 underline-offset-2 hover:decoration-current focus-visible:ring-1 focus-visible:ring-primary/60">{shown}</a>
+      <a href={withBase(endHref("component", ref.id))} data-testid="value-origin-upstream" class="underline decoration-base-content/40 underline-offset-2 hover:decoration-current focus-visible:ring-1 focus-visible:ring-primary/60">{shown}</a>
       {text.slice(at + shown.length)}
     </>
   );

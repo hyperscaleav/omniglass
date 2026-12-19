@@ -20,7 +20,7 @@
 // GET /api/rooms lists every room it serves as a paged record (ADR-1282): its id is
 // the system the room belongs to, with that room's booking state, booked meetings
 // today and left, the organizer holding it now and the next start. A driver polls it
-// and each record's values land on the system the service observes by that room id; the
+// and each record's values land on the system the service manages by that room id; the
 // unassigned-room record has no relationship, so it stays an unmatched record.
 //
 // The family replaced the scheduling-service YAML profile; its wire matched the profile's before

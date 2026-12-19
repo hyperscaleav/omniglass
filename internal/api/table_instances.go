@@ -58,7 +58,7 @@ type keyInstanceBody struct {
 	MissingSince   *time.Time       `json:"missing_since,omitempty" required:"false" doc:"When the first complete read of its table without the row arrived; missing rows only"`
 	ExpirySeconds  int64            `json:"expiry_seconds,omitempty" required:"false" doc:"A missing row's table expiry: it ends this long after it was last observed unless a read sees it again; missing rows only"`
 	EndsAt         *time.Time       `json:"ends_at,omitempty" required:"false" doc:"When a missing row ends unless it returns: last_observed_at plus the expiry; missing rows only"`
-	ValueOrigin    *valueOriginBody `json:"value_origin,omitempty" required:"false" doc:"Where the shown value came from (#2864): for a table's row the driver and the very poll that read the table, with the observing component it was fanned through when it was"`
+	ValueOrigin    *valueOriginBody `json:"value_origin,omitempty" required:"false" doc:"Where the shown value came from (#2864): for a table's row the driver and the very poll that read the table, with the managing component it was fanned through when it was"`
 }
 
 type keyInstancesBody struct {

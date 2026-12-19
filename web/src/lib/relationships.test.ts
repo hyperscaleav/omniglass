@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dataEnd, endCarriesData, endDetails, endKey, endSentence, groupByEnd, instanceTip, joinVerbs, matches, wherePaths, panelRow, panelRows, sentence, worstFreshness, type PanelRow, type Relationship } from "./relationships";
+import { carried, dataEnd, endCarriesData, endDetails, endKey, endRecords, endSentence, groupByEnd, instanceTip, joinVerbs, matches, upstreamOf, wherePaths, panelRow, panelRows, sentence, worstFreshness, type PanelRow, type Relationship } from "./relationships";
 import { uuidFor } from "./testids";
 
 const PLATFORM = uuidFor("ucc-platform");
@@ -8,17 +8,17 @@ const CODEC = uuidFor("codec");
 const rel = (over: Partial<Relationship> = {}): Relationship =>
   ({
     id: uuidFor("r1"),
-    type: "observation",
+    type: "manages",
     by: "hand",
     upstream_kind: "component",
     upstream: "ucc-platform",
     upstream_id: PLATFORM,
     upstream_instance: "dev-42",
-    upstream_verb: "observes",
+    upstream_verb: "manages",
     downstream_kind: "component",
     downstream: "codec",
     downstream_id: CODEC,
-    downstream_verb: "observed by",
+    downstream_verb: "managed by",
     key: "ucc-device-id",
     value: "dev-42",
     created_at: "2026-12-01T00:00:00Z",
@@ -26,26 +26,26 @@ const rel = (over: Partial<Relationship> = {}): Relationship =>
   }) as Relationship;
 
 describe("panelRow", () => {
-  it("reads from the downstream's side: the verb is observed by, the other end is the service", () => {
+  it("reads from the downstream's side: the verb is managed by, the other end is the managing component", () => {
     const row = panelRow(rel(), "component", CODEC);
     expect(row.side).toBe("downstream");
     expect(row.other.name).toBe("ucc-platform");
-    expect(sentence(row)).toBe("Observed by ucc-platform");
+    expect(sentence(row)).toBe("Managed by ucc-platform");
   });
 
-  it("reads from the upstream's side: the verb is observes, the other end is what is observed", () => {
+  it("reads from the upstream's side: the verb is manages, the other end is what is managed", () => {
     const row = panelRow(rel(), "component", PLATFORM);
     expect(row.side).toBe("upstream");
-    expect(sentence(row)).toBe("Observes codec");
+    expect(sentence(row)).toBe("Manages codec");
   });
 
   it("names the other end by its label when it has one", () => {
-    expect(sentence(panelRow(rel({ upstream_label: "UCC Platform" }), "component", CODEC))).toBe("Observed by UCC Platform");
+    expect(sentence(panelRow(rel({ upstream_label: "UCC Platform" }), "component", CODEC))).toBe("Managed by UCC Platform");
   });
 
-  it("uses port for a management relationship on a port, which has no key", () => {
-    const m = rel({ type: "management", key: undefined, value: undefined, upstream_instance: "3", upstream_verb: "manages", downstream_verb: "managed by" });
-    expect(sentence(panelRow(m, "component", CODEC))).toBe("Managed by ucc-platform on port 3");
+  it("reads a schedules row in its own words", () => {
+    const s = rel({ type: "schedules", upstream_verb: "schedules", downstream_verb: "scheduled by", downstream_kind: "system", downstream: "boardroom" });
+    expect(sentence(panelRow(s, "system", "boardroom"))).toBe("Scheduled by ucc-platform");
   });
 
   it("is always the downstream on a system, whatever id the page was opened by", () => {
@@ -55,18 +55,16 @@ describe("panelRow", () => {
 });
 
 describe("panelRows", () => {
-  it("lists what observes this page first, then what it observes, and keeps a record's two facts together", () => {
-    const manage = rel({ id: uuidFor("m"), type: "management", upstream_verb: "manages", downstream_verb: "managed by" });
+  it("lists what manages this page first, then what it manages, by record", () => {
     const other = rel({ id: uuidFor("o"), upstream: "alpha-service", upstream_id: uuidFor("alpha"), downstream: "ucc-platform", downstream_id: PLATFORM, value: "p-1", upstream_instance: "p-1" });
-    const rows = panelRows([manage, rel()], "component", CODEC);
-    expect(rows.map((r) => r.rel.id)).toEqual([rel().id, manage.id]);
-    const onPlatform = panelRows([rel({ id: uuidFor("z"), value: "dev-9", upstream_instance: "dev-9" }), manage, other, rel()], "component", PLATFORM);
-    // what observes the platform first, then its own records by value, observed before managed
+    const room = rel({ id: uuidFor("s"), type: "schedules", upstream_verb: "schedules", downstream_verb: "scheduled by", downstream_kind: "system", downstream: "codec", downstream_id: uuidFor("room"), value: "dev-42" });
+    const onPlatform = panelRows([rel({ id: uuidFor("z"), value: "dev-9", upstream_instance: "dev-9" }), room, other, rel()], "component", PLATFORM);
+    // what manages the platform first, then its own records by value, manages before schedules
     expect(onPlatform.map((r) => `${r.side}:${r.instance}:${r.rel.type}`)).toEqual([
-      "downstream:p-1:observation",
-      "upstream:dev-9:observation",
-      "upstream:dev-42:observation",
-      "upstream:dev-42:management",
+      "downstream:p-1:manages",
+      "upstream:dev-9:manages",
+      "upstream:dev-42:manages",
+      "upstream:dev-42:schedules",
     ]);
   });
 
@@ -91,7 +89,7 @@ describe("matches", () => {
   });
 });
 
-// A line names the other end and never the ID a service knows it by, so two
+// A line names the other end and never the ID a managing component knows it by, so two
 // lines that would read the same need something more (#3633). It is worked out
 // for each thing, never for each relationship, and it is never an ID (#3739).
 describe("lines that would read the same", () => {
@@ -126,48 +124,81 @@ describe("lines that would read the same", () => {
 });
 
 // A later phase adds power, connection, host and signal relationships, which join
-// two things and carry no data. Rows of those types must not read as "on port N",
-// show an undefined ID, or open a panel framed as what a service reports.
+// two things and carry no data. Rows of those types must not show an undefined
+// record, or open a panel framed as what a managing component reports.
 describe("a type that carries no data", () => {
   const joined = (type: string, over: Partial<Relationship> = {}) =>
-    rel({ id: uuidFor(`x-${type}`), type, key: undefined, value: undefined, upstream_instance: undefined, upstream_verb: "powers", downstream_verb: "powered by", ...over } as Partial<Relationship>);
+    rel({ id: uuidFor(`x-${type}`), type, key: undefined, value: undefined, upstream_instance: undefined, upstream_verb: "powers", downstream_verb: "powered by", comes_through: [], ...over } as Partial<Relationship>);
 
-  it.each(["power", "connection", "host", "signal"])("says no port, no ID and opens nothing for a %s row", (type) => {
+  it.each(["power", "connection", "host", "signal"])("says no record and opens nothing for a %s row", (type) => {
     const row = panelRow(joined(type), "component", CODEC);
-    expect(row.port).toBeUndefined();
     expect(row.instance).toBe("");
     expect(sentence(row)).toBe("Powered by ucc-platform");
     expect(instanceTip(row)).toBeUndefined();
     const end = groupByEnd([row])[0];
     expect(endCarriesData(end)).toBe(false);
     expect(dataEnd(end)).toBeUndefined();
+    expect(endRecords(end)).toEqual([]);
+    expect(carried(end.rows.map((r) => r.rel))).toBe("");
     expect(endSentence(end)).toBe("Powered by ucc-platform");
   });
 
-  it("does not call a keyless row of such a type a port, even with an instance set", () => {
-    expect(panelRow(joined("connection", { upstream_instance: "3" }), "component", CODEC).port).toBeUndefined();
-  });
-
-  it("frames a thing joined both ways as what the service reports: only the relationships that carry data", () => {
+  it("frames a thing joined both ways as what the managing component reports: only the relationships that carry data", () => {
     const end = groupByEnd([panelRow(rel(), "component", CODEC), panelRow(joined("power"), "component", CODEC)])[0];
     expect(endCarriesData(end)).toBe(true);
-    expect(dataEnd(end)!.rows.map((r) => r.rel.type)).toEqual(["observation"]);
+    expect(dataEnd(end)!.rows.map((r) => r.rel.type)).toEqual(["manages"]);
   });
 
-  it("tells the ID of a row that carries data, and never prints undefined", () => {
+  it("tells the record of a row that carries data", () => {
     expect(instanceTip(panelRow(rel({ upstream_label: "UCC Platform" }), "component", CODEC))).toEqual({ label: "ID in UCC Platform:", id: "dev-42" });
-    const m = panelRow(rel({ type: "management", key: undefined, value: undefined, upstream_instance: undefined } as Partial<Relationship>), "component", CODEC);
-    expect(instanceTip(m)).toBeUndefined();
+  });
+});
+
+// What comes through a row, from what the server says each relationship passes
+// on (#3739): the card's "Comes through" column.
+describe("carried", () => {
+  it("says values and commands for a manages row, values for a schedules row, once each", () => {
+    expect(carried([rel({ comes_through: ["values", "commands"] })])).toBe("Values and commands");
+    expect(carried([rel({ type: "schedules", comes_through: ["values"] })])).toBe("Values");
+    expect(carried([rel({ comes_through: ["values"] }), rel({ comes_through: ["commands", "values"] })])).toBe("Values and commands");
+  });
+
+  it("is empty when nothing comes through, or the server did not say", () => {
+    expect(carried([rel({ comes_through: [] })])).toBe("");
+    expect(carried([rel({ comes_through: null })])).toBe("");
+  });
+});
+
+// The card's "Record" column: each ID a managing component knows the thing by.
+describe("endRecords", () => {
+  it("lists each record of a thing once, in order", () => {
+    const rows = [rel(), rel({ id: uuidFor("r2"), key: "ucc-room-id", value: "zr-9" }), rel({ id: uuidFor("r3") })].map((r) => panelRow(r, "component", PLATFORM));
+    expect(endRecords(groupByEnd(rows)[0])).toEqual(["dev-42", "zr-9"]);
+  });
+});
+
+// The component a value, event or log line came through, named by the
+// relationship it came through (#3739).
+describe("upstreamOf", () => {
+  it("says managed by for managed_by and scheduled by for scheduled_by", () => {
+    expect(upstreamOf({ managed_by: { name: "ucc-platform" } })).toEqual({ verb: "managed by", by: { name: "ucc-platform" } });
+    expect(upstreamOf({ scheduled_by: { name: "room-booking", label: "Room Booking" } })).toEqual({ verb: "scheduled by", by: { name: "room-booking", label: "Room Booking" } });
+  });
+
+  it("is nothing for what its owner reported itself", () => {
+    expect(upstreamOf({})).toBeUndefined();
+    expect(upstreamOf(null)).toBeUndefined();
+    expect(upstreamOf({ managed_by: null, scheduled_by: null })).toBeUndefined();
   });
 });
 
 describe("joinVerbs", () => {
   it("joins the catalog's words: one verb stays, a shared 'by' is said once", () => {
-    expect(joinVerbs(["observes"])).toBe("observes");
-    expect(joinVerbs(["observes", "manages"])).toBe("observes and manages");
-    expect(joinVerbs(["observed by", "managed by"])).toBe("observed and managed by");
-    expect(joinVerbs(["observed by", "managed by", "powered by"])).toBe("observed, managed and powered by");
-    expect(joinVerbs(["observes", "observes"])).toBe("observes");
+    expect(joinVerbs(["manages"])).toBe("manages");
+    expect(joinVerbs(["manages", "schedules"])).toBe("manages and schedules");
+    expect(joinVerbs(["managed by", "scheduled by"])).toBe("managed and scheduled by");
+    expect(joinVerbs(["managed by", "scheduled by", "powered by"])).toBe("managed, scheduled and powered by");
+    expect(joinVerbs(["manages", "manages"])).toBe("manages");
   });
 
   it("joins whole verbs that share no ending, never inventing one", () => {
@@ -176,21 +207,21 @@ describe("joinVerbs", () => {
 });
 
 describe("groupByEnd", () => {
-  const manage = rel({ id: uuidFor("m"), type: "management", upstream_verb: "manages", downstream_verb: "managed by" });
+  const byRoom = rel({ id: uuidFor("m"), key: "ucc-room-id", value: "zr-9", upstream_instance: "zr-9" });
   const rows = (kind: "component" | "system", id: string, rels: Relationship[]) => rels.map((r) => panelRow(r, kind, id));
 
-  it("makes one row of a thing observed and managed, with both relationships and one sentence", () => {
-    const ends = groupByEnd(rows("component", CODEC, [rel({ upstream_label: "UCC Platform" }), { ...manage, upstream_label: "UCC Platform" } as Relationship]));
+  it("makes one row of a thing known by two records, with both relationships and one sentence", () => {
+    const ends = groupByEnd(rows("component", CODEC, [rel({ upstream_label: "UCC Platform" }), { ...byRoom, upstream_label: "UCC Platform" } as Relationship]));
     expect(ends).toHaveLength(1);
     expect(ends[0].rows).toHaveLength(2);
-    expect(endSentence(ends[0])).toBe("Observed and managed by UCC Platform");
+    expect(endSentence(ends[0])).toBe("Managed by UCC Platform");
     expect(ends[0].key).toBe(endKey(ends[0].rows[0]));
   });
 
-  it("reads the same from the service's side", () => {
-    const ends = groupByEnd(rows("component", PLATFORM, [rel({ downstream_label: "Codec" }), { ...manage, downstream_label: "Codec" } as Relationship]));
+  it("reads the same from the managing component's side", () => {
+    const ends = groupByEnd(rows("component", PLATFORM, [rel({ downstream_label: "Codec" }), { ...byRoom, downstream_label: "Codec" } as Relationship]));
     expect(ends).toHaveLength(1);
-    expect(endSentence(ends[0])).toBe("Observes and manages Codec");
+    expect(endSentence(ends[0])).toBe("Manages Codec");
   });
 
   it("keeps two things apart, and the two sides of one thing apart, in the order given", () => {
@@ -198,12 +229,6 @@ describe("groupByEnd", () => {
     const ends = groupByEnd(rows("component", PLATFORM, [rel(), other]));
     expect(ends.map((e) => e.other.name)).toEqual(["codec", "codec-2"]);
     expect(groupByEnd([...rows("component", PLATFORM, [rel()]), ...rows("component", CODEC, [rel()])])).toHaveLength(2);
-  });
-
-  it("says each port, once, on the line", () => {
-    const on = (port: string, id: string) => rel({ id: uuidFor(id), type: "management", key: undefined, value: undefined, upstream_instance: port, upstream_verb: "manages", downstream_verb: "managed by" });
-    expect(endSentence(groupByEnd(rows("component", CODEC, [on("3", "p3")]))[0])).toBe("Managed by ucc-platform on port 3");
-    expect(endSentence(groupByEnd(rows("component", CODEC, [on("3", "p3"), on("4", "p4")]))[0])).toBe("Managed by ucc-platform on ports 3, 4");
   });
 });
 

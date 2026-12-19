@@ -22,7 +22,7 @@ What a client may assume of each tool, and its agent class, are explained on the
 
 List relationships
 
-The fleet's live relationships, such as a UCC platform that observes a system, narrowed by type and by either end (name the end and its kind). A row is kept only when the caller can read its downstream; one whose upstream the caller cannot read is counted in hidden, never named. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.
+The fleet's live relationships, such as a UCC platform that manages a system, narrowed by type and by either end (name the end and its kind). A row is listed only when the caller can read both its ends; the rest are left out, and not counted. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.
 
 - Route: `GET /api/v1/relationships`
 - Gate: `component:read`
@@ -33,7 +33,7 @@ The fleet's live relationships, such as a UCC platform that observes a system, n
 |---|---|---|---|
 | `downstream` | string | no | Only relationships whose downstream is this component or system (by name, uuid or dotted address; set downstream_kind too) |
 | `downstream_kind` | string | no | The kind of the downstream named in downstream |
-| `type` | string | no | Only relationships of this type, such as observation |
+| `type` | string | no | Only relationships of this type, such as manages |
 | `upstream` | string | no | Only relationships whose upstream is this component or system (by name, uuid or dotted address; set upstream_kind too) |
 | `upstream_kind` | string | no | The kind of the upstream named in upstream |
 
@@ -41,7 +41,7 @@ The fleet's live relationships, such as a UCC platform that observes a system, n
 
 Make a relationship
 
-Makes one relationship. An observation: a service component (such as a UCC platform) observes a system or another component on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on that system or component. A service does not observe itself (422): its own values already land on it. A management relationship: a component manages another on one record it lists, or on one of its ports (upstream_instance alone), so the managed component's commands can be sent through it. One record has one subject per type: a record or port that already has a live relationship of the type on this upstream is a 409. A management relationship to a system is a 422, since a system takes no command, and one that would close a loop of managers is a 409. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system, component:update for a component) and on the upstream (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new observation takes its record off the service's unmatched records.
+Makes one relationship on one record the upstream reports, named by its key (a registered property type) and value, so the upstream's values for that record land on the downstream. manages: a component (such as a UCC platform) manages a system or another component; a managed component's commands and declared values can also be sent through it, as its driver allows. schedules: a booking service schedules a system (a room), the value its calendar resource ID. A component does not manage itself (422): its own values already land on it. A record has one subject: one that already has a live relationship of either type on this upstream is a 409. A manages relationship that would close a loop of managing components is a 409. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system, component:update for a component) and on the upstream (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new relationship takes its record off the upstream's unmatched records.
 
 - Route: `POST /api/v1/relationships`
 - Gate: `component:update`
@@ -50,20 +50,20 @@ Makes one relationship. An observation: a service component (such as a UCC platf
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
-| `downstream` | string | yes | Name, uuid or dotted address of the downstream: the system or component the record describes, or the component managed |
-| `downstream_kind` | string | yes | What kind of thing the downstream is: a system or a component for an observation, a component for a management relationship |
-| `key` | string | no | The record's key: a registered property type naming what kind of id the value is |
-| `type` | string | yes | The relationship type: observation (a service reports on a system) or management (a component sends another its commands) |
-| `upstream` | string | yes | Name, uuid or dotted address of the upstream: the service component that reports the record, or the component that manages |
-| `upstream_instance` | string | no | The row of the upstream it is on: a record is its value (the default when omitted); for a management relationship on a port, the port, sent without key and value |
+| `downstream` | string | yes | Name, uuid or dotted address of the downstream: the system or component the record describes |
+| `downstream_kind` | string | yes | What kind of thing the downstream is: a system or a component for manages, a system for schedules |
+| `key` | string | yes | The record's key: a registered property type naming what kind of id the value is |
+| `type` | string | yes | The relationship type: manages (a component manages a system or another component: its values come in, and commands go out) or schedules (a booking service schedules a system) |
+| `upstream` | string | yes | Name, uuid or dotted address of the upstream: the component that reports the record and manages or schedules what it describes |
+| `upstream_instance` | string | no | The row of the upstream it is on: a record, named by its value (the default when omitted) |
 | `upstream_kind` | string | no | What kind of thing the upstream is; component when omitted |
-| `value` | string | no | The record's value: the service's own id for the system or component, 1 to 256 characters |
+| `value` | string | yes | The record's value: the upstream's own id for the system or component, 1 to 256 characters |
 
 ## `delete-relationship`
 
 End a relationship
 
-Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended observation lands no more of its record's values, and no command goes through an ended management relationship). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs update on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409. Soft delete: the row is kept, marked removed, so its history stays readable.
+Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended relationship lands no more of its record's values, and no command goes through an ended manages relationship). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs update on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409. Soft delete: the row is kept, marked removed, so its history stays readable.
 
 - Route: `DELETE /api/v1/relationships/{id}`
 - Gate: `component:update`

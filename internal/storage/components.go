@@ -86,8 +86,8 @@ type Component struct {
 	PrimarySystem   *string
 	PrimarySystemID *string
 	SystemCount     int
-	// ReportsOnOthers is whether the component is, or was, the service of an
-	// observation relationship (#3739).
+	// ReportsOnOthers is whether the component is, or was, the upstream end of a
+	// manages or schedules relationship (#3739).
 	ReportsOnOthers bool
 	// ParentName and LocationName are how the API addresses this component's
 	// placement. The *ID fields beside them are internal: a uuid is identity, never
@@ -216,9 +216,11 @@ const componentCols = `id, name, coalesce(label, ''), parent_id,
 	(select pr.name from product pr where pr.id = component.product_id) as product_handle,
 	name_generated, ordinal, label_generated,
 	created_at, updated_at,
-	-- Whether it is, or was, the service in an observation relationship, ended ones
-	-- too: the fact a page needs to ask what it reported on others (#3739).
-	exists (select 1 from observation_relationship o where o.upstream_component_id = component.id) as reports_on_others`
+	-- Whether it manages or schedules anything, or did, ended relationships too:
+	-- the fact a page needs to ask what it reported on others (#3739). One probe
+	-- on each table's upstream index; these are the types that route values.
+	(exists (select 1 from manages_relationship o where o.upstream_component_id = component.id)
+	  or exists (select 1 from schedules_relationship o where o.upstream_component_id = component.id)) as reports_on_others`
 
 func scanComponent(row pgx.Row) (*Component, error) {
 	var c Component

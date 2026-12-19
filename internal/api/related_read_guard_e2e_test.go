@@ -39,11 +39,12 @@ var relatedReadExempt = map[string]struct {
 	"location_labels": {"/search", "the search hit's address as words (ADR-0089), open on #3040", nil},
 	// What touched a row the reader can read is named by its name and label,
 	// as plain text, even where the reader cannot open it (ADR-3633): the
-	// component whose alarm caused an alarm, and the services that observed
-	// the values behind one. Their ids, and the rest of them, are still
-	// scanned. TestAHiddenRootOrObserverIsNamedAndNothingMore pins the exact keys.
-	"root_alarm":  {"", "what caused it, by name and label (ADR-3633)", []string{"component", "component_label"}},
-	"observed_by": {"", "who observed it, by name and label (ADR-3633)", []string{"name", "label"}},
+	// component whose alarm caused an alarm, and the services behind the
+	// values of one. Their ids, and the rest of them, are still
+	// scanned. TestAHiddenRootOrManagerIsNamedAndNothingMore pins the exact keys.
+	"root_alarm":   {"", "what caused it, by name and label (ADR-3633)", []string{"component", "component_label"}},
+	"managed_by":   {"", "the service it came through, by name and label (ADR-3633)", []string{"name", "label"}},
+	"scheduled_by": {"", "the booking service it came through, by name and label (ADR-3633)", []string{"name", "label"}},
 }
 
 // TestNoReadNamesARowItsReaderCannotOpen is #3040's guard. Three narrowly
@@ -106,9 +107,9 @@ func TestNoReadNamesARowItsReaderCannotOpen(t *testing.T) {
 			t.Fatalf("raise alarm on %s: %v", comp, err)
 		}
 	}
-	// vis-comp's alarm names a hidden service as an observer of the values
+	// vis-comp's alarm names a hidden service the values came through
 	// that hold it (#3633), and is caused by the hidden zq-member's alarm, so
-	// the alarm reads have an observer and a root to leak past their names.
+	// the alarm reads have a managing service and a root to leak past their names.
 	plantHiddenTouches(t, ctx, dsn)
 	// An event and a log line on each member, so the system's event and log
 	// reads have rows.
@@ -249,7 +250,7 @@ func TestNoReadNamesARowItsReaderCannotOpen(t *testing.T) {
 	}
 }
 
-// plantHiddenTouches has vis-comp's open alarm observed by zq-parent and
+// plantHiddenTouches has vis-comp's open alarm managed by zq-parent and
 // caused by zq-member's open alarm, two components its readers cannot open.
 func plantHiddenTouches(t *testing.T, ctx context.Context, dsn string) {
 	t.Helper()
@@ -258,18 +259,18 @@ func plantHiddenTouches(t *testing.T, ctx context.Context, dsn string) {
 		t.Fatal(err)
 	}
 	defer conn.Close(ctx)
-	if _, err := conn.Exec(ctx, `update alarm set observed_by = array[(select id from component where name = 'zq-parent')],
+	if _, err := conn.Exec(ctx, `update alarm set upstream_component_ids = array[(select id from component where name = 'zq-parent')],
 		root_alarm_id = (select a.id from alarm a join component c on c.id = a.component_id where c.name = 'zq-member' and a.cleared_at is null)
 		where component_id = (select id from component where name = 'vis-comp') and cleared_at is null`); err != nil {
-		t.Fatalf("plant a hidden observer and root on vis-comp's alarm: %v", err)
+		t.Fatalf("plant a hidden managing service and root on vis-comp's alarm: %v", err)
 	}
 }
 
-// TestAHiddenRootOrObserverIsNamedAndNothingMore pins the two keyed exemptions
+// TestAHiddenRootOrManagerIsNamedAndNothingMore pins the two keyed exemptions
 // above (ADR-3633): a reader of vis-comp sees the component that caused its
-// alarm and the service that observed it by name and label, and no other
+// alarm and the service it came through by name and label, and no other
 // field of either, on every read that returns the alarm.
-func TestAHiddenRootOrObserverIsNamedAndNothingMore(t *testing.T) {
+func TestAHiddenRootOrManagerIsNamedAndNothingMore(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	dsn := seededDSN(t)
@@ -323,15 +324,15 @@ func TestAHiddenRootOrObserverIsNamedAndNothingMore(t *testing.T) {
 		if r, _ := a["root_alarm"].(map[string]any); r["component"] != "zq-member" || r["component_label"] != "Member Device" {
 			t.Errorf("GET %s: the hidden root = %v, want zq-member, Member Device", path, r)
 		}
-		obs, _ := a["observed_by"].([]any)
+		obs, _ := a["managed_by"].([]any)
 		if len(obs) != 1 {
-			t.Fatalf("GET %s: observed_by = %v, want the hidden service named", path, a["observed_by"])
+			t.Fatalf("GET %s: managed_by = %v, want the hidden service named", path, a["managed_by"])
 		}
 		if got := keys(obs[0]); strings.Join(got, ",") != "label,name" {
-			t.Errorf("GET %s: the hidden observer carries %v, want name and label only", path, got)
+			t.Errorf("GET %s: the hidden managing service carries %v, want name and label only", path, got)
 		}
 		if o, _ := obs[0].(map[string]any); o["name"] != "zq-parent" || o["label"] != "Parent Service" {
-			t.Errorf("GET %s: the hidden observer = %v, want zq-parent, Parent Service", path, o)
+			t.Errorf("GET %s: the hidden managing service = %v, want zq-parent, Parent Service", path, o)
 		}
 	}
 }

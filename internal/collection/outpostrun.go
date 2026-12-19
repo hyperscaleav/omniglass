@@ -76,7 +76,7 @@ type RunSample struct {
 	Labels   map[string]string `json:"labels,omitempty" doc:"The sample's labels"`
 	TS       time.Time         `json:"ts" doc:"When the sample was taken"`
 	// RecordKey is the record a driver function read the sample from (#1386).
-	RecordKey *RunRecordKey `json:"record_key,omitempty" doc:"The record the sample came from (a key and its value), when its function names one; the sample lands on the system or component the service's observation relationship for that record points at"`
+	RecordKey *RunRecordKey `json:"record_key,omitempty" doc:"The record the sample came from (a key and its value), when its function names one; the sample lands on the system or component the service's manages relationship for that record points at"`
 }
 
 // RunRecordKey is a sample's record on the run wire (#1386).

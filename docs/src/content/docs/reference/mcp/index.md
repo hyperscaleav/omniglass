@@ -96,7 +96,7 @@ for it: the strictest of the class, the caller's roles and an override on the to
 | [`list-component-reported-events`](/reference/mcp/tools/components/#list-component-reported-events) | List the events a component reported on others | `component:read` | read-only, idempotent |
 | [`list-component-reported-logs`](/reference/mcp/tools/components/#list-component-reported-logs) | List the log lines a component reported on others | `component:read` | read-only, idempotent |
 | [`list-component-reported-values`](/reference/mcp/tools/components/#list-component-reported-values) | List the values a component reported on others | `component:read` | read-only, idempotent |
-| [`list-unmatched-records`](/reference/mcp/tools/components/#list-unmatched-records) | List the records a service reported that no relationship names | `component:read` | read-only, idempotent |
+| [`list-unmatched-records`](/reference/mcp/tools/components/#list-unmatched-records) | List the records a service reported that no relationship names | `component:update` | read-only, idempotent |
 | [`list-component-tags`](/reference/mcp/tools/components/#list-component-tags) | List tags on a component | `component:read` | read-only, idempotent |
 | [`remove-component-tag`](/reference/mcp/tools/components/#remove-component-tag) | Remove a tag value from a component | `component:update` | destructive |
 | [`set-component-tag`](/reference/mcp/tools/components/#set-component-tag) | Set a tag value on a component | `component:update` | adds |

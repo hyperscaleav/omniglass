@@ -299,11 +299,12 @@ What touched a row the caller can read is the one exception
 ([ADR-3633](/developer/architecture/decisions/adr-3633/)). A reader of a component or a system sees all
 of its data, and each outside thing that touched it by that thing's name and label, as plain text: the
 component whose alarm caused one of its alarms (`root_alarm`, on the alarm, health and notification
-reads) and each service that observed the values behind an alarm (`observed_by`). Neither carries an id,
-so the console links nowhere, and nothing else of the outside thing travels: not its alarm's id, message
-or times, not its location. The reader still cannot open it or read its other data, and a list of rows
-about things the reader cannot read stays counted, not named. The guard exempts these two fields by key,
-so an id or any other field of a hidden root or observer still fails it.
+reads) and each service that reported the values behind an alarm (`managed_by` and `scheduled_by`). Neither
+carries an id, so the console links nowhere, and nothing else of the outside thing travels: not its
+alarm's id, message or times, not its location. The reader still cannot open it or read its other data.
+A list of relationships leaves out each one whose other end the reader cannot read, with no count; a
+slot still counts the occupants it hides (`hidden`). The guard exempts these two fields by key, so an id
+or any other field of a hidden root or managing component still fails it.
 
 Each resource registers which grant kinds can contain it (`applicableKinds` in `internal/scope`): a
 tier (an alarm, a command or an endpoint on the component tier; pushed telemetry on the component

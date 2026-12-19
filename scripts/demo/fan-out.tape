@@ -1,7 +1,7 @@
 # One cloud service, many owners: the fan-out
 #
 # The meeting platform's account-wide service reports every room's call state in one answer. Each
-# room is named by its ucc-room-id, and the service's observation relationships say which system each
+# room is named by its ucc-room-id, and the service's manages relationships say which system each
 # room is: the outpost's poll of its room list and the service's webhook report both land each room's
 # value on its own system, observed, its source naming the service. A room with no relationship lands
 # on no system and stays an unmatched record; making its relationship makes its next value land on its
@@ -19,7 +19,7 @@ Type `demo_hush 'omniglass relationship delete "$(omniglass component relationsh
 Enter
 Wait
 Show
-Type "# What it observes: which system each of its room ids is (the Hubble room has no relationship)"
+Type "# What it manages: which system each of its room ids is (the Hubble room has no relationship)"
 Enter
 Wait
 Type `omniglass component relationship list "$c" | jq -c '[.relationships[] | select(.key == "ucc-room-id")][:4][] | {upstream_verb, downstream, key, value}'`

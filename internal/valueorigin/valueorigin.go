@@ -1,13 +1,14 @@
 // Package valueorigin says where a value the console shows came from: an
 // operator declared it, a calc rule derived it, a driver's poll read it, a
-// listener heard it, a sender pushed it, or an observing component's poll read it and fanned
-// it out to its owner (#2864, ADR-1282, ADR-2877). It is the one place the
+// listener heard it, a sender pushed it, or the poll of a component that
+// manages or schedules its owner read it and fanned it out (#2864, ADR-1282,
+// ADR-2877). It is the one place the
 // answer is worked out, so every read that returns a value (metric, property,
 // instance, event) carries the same Origin and the console renders it rather
 // than re-deriving it from a source string.
 //
-// The package is pure: the Storage Gateway loads the endpoints and observing components an
-// owner's values name (Lookup) and this package reads the driver specs among
+// The package is pure: the Storage Gateway loads the endpoints and upstream
+// components an owner's values name, and how each relates to the owner (Lookup) and this package reads the driver specs among
 // them, so the poll or listener that emits a key is a fact of the catalog, not
 // a guess. A sample stamps its observer (its source), not the function that
 // produced it, so when several functions of one driver emit the same key every
@@ -21,6 +22,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/driver"
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
 
@@ -72,26 +74,32 @@ func Kinds() []Kind {
 
 // Origin is where one value came from. The zero value says nothing.
 type Origin struct {
-	Kind         Kind
-	Driver       string   // the driver of the endpoint that read it
-	Polls        []string // every poll of that driver that emits the key
-	Listeners    []string // every listener of that driver that emits the key
-	Endpoint     string   // the endpoint that observed it
-	ObservedBy   string   // the observing component it was fanned out through
-	ObservedByID string   // its uuid; internal, for the caller's scope check
-	// ObservedByLabel is its label, what the sentences and the console read
-	// in place of the name when it has one (#3739). Set by the API layer.
-	ObservedByLabel string
-	Sender          string // a push's own name for itself
-	Rule            string // the calc rule or event rule
-	RuleID          string
-	// Restricted marks an origin whose observing component the caller cannot read: the
-	// observing component is named and nothing of its driver or endpoint is.
+	Kind      Kind
+	Driver    string   // the driver of the endpoint that read it
+	Polls     []string // every poll of that driver that emits the key
+	Listeners []string // every listener of that driver that emits the key
+	Endpoint  string   // the endpoint that observed it
+	// Upstream is the component the value came through (a service that
+	// manages or schedules the owner), by its label, else its name: what the
+	// sentences read. UpstreamName and UpstreamLabel are its name and label
+	// apart, for the API's link (#3739).
+	Upstream      string
+	UpstreamName  string
+	UpstreamLabel string
+	UpstreamID    string // its uuid; the API keeps it only for a caller who can read it
+	// Through is the type of the relationship the value came through
+	// (manages, schedules): the word the value says it by (#3633).
+	Through string
+	Sender  string // a push's own name for itself
+	Rule    string // the calc rule or event rule
+	RuleID  string
+	// Restricted marks an origin whose upstream component the caller cannot
+	// read: that component is named and nothing of its driver or endpoint is.
 	Restricted bool
 	// Star is the key's place in the producing driver's stars, from 1 (#3069);
 	// 0 when that driver does not star it. It is what puts a value At a
 	// glance: the driver that read the value decides, wherever the value
-	// landed (an observing component's star shows on the owner it fanned out to).
+	// landed (a managing component's star shows on the owner it fanned out to).
 	Star int
 	// Every is how often the producing driver polls the key: its shortest
 	// poll schedule that emits it, 0 when no scheduled poll does. A value is
@@ -126,18 +134,30 @@ type Endpoint struct {
 	Spec      *driver.Spec
 }
 
-// Observer is a component whose endpoints read values it fans out to others.
-type Observer struct {
-	ID        string
-	Name      string
+// Manager is a component whose endpoints read values it fans out to others.
+type Manager struct {
+	ID    string
+	Name  string
+	Label string
+	// Through is the type of its relationship to the owner the lookup is
+	// for (manages, schedules).
+	Through   string
 	Endpoints map[string]Endpoint
 }
 
+// shown is how a value names the component: its label, else its name.
+func (c Manager) shown() string {
+	if c.Label != "" {
+		return c.Label
+	}
+	return c.Name
+}
+
 // Lookup is what an owner's observed values can name: its own endpoints, and
-// the observing components that fan values out to it, each with its endpoints.
+// the managing components that fan values out to it, each with its endpoints.
 type Lookup struct {
 	Endpoints map[string]Endpoint
-	Observers map[string]Observer
+	Managers  map[string]Manager
 	// Transports are the names an endpoint can take (an endpoint is named by
 	// its transport): a source naming one is an endpoint's, even one since
 	// deleted, and never a push sender's own name.
@@ -222,14 +242,16 @@ func (l Lookup) Observed(key, source, instance string, class writerclass.Class) 
 		return Origin{Kind: KindPushed}
 	}
 	if name, epName, ok := strings.Cut(source, "/"); ok {
-		c, found := l.Observers[name]
+		c, found := l.Managers[name]
 		if !found {
-			return Origin{Kind: KindCollected, ObservedBy: name, Endpoint: epName}
+			return Origin{Kind: KindCollected, Upstream: name, Endpoint: epName}
 		}
 		if _, isEndpoint := c.Endpoints[epName]; !isEndpoint && !slices.Contains(l.Transports, epName) {
 			// No endpoint read it: the component pushed it, as a record about
 			// this owner (#3633). It is still the component it came through.
-			return Origin{Kind: KindPushed, Sender: name, ObservedBy: name, ObservedByID: c.ID}
+			o := Origin{Kind: KindPushed, Sender: name}
+			c.stamp(&o)
+			return o
 		}
 		return c.endpointOrigin(key, epName)
 	}
@@ -254,13 +276,18 @@ func (l Lookup) seeded(source string) bool {
 	return !slices.Contains(l.Transports, source)
 }
 
-func (c Observer) endpointOrigin(key, epName string) Origin {
-	o := Origin{Kind: KindCollected, ObservedBy: c.Name, ObservedByID: c.ID, Endpoint: epName}
+func (c Manager) endpointOrigin(key, epName string) Origin {
+	o := Origin{Kind: KindCollected, Endpoint: epName}
 	if ep, ok := c.Endpoints[epName]; ok {
 		o = endpointOrigin(ep, key)
-		o.ObservedBy, o.ObservedByID = c.Name, c.ID
 	}
+	c.stamp(&o)
 	return o
+}
+
+// stamp names the component on an origin that came through it.
+func (c Manager) stamp(o *Origin) {
+	o.Upstream, o.UpstreamName, o.UpstreamLabel, o.UpstreamID, o.Through = c.shown(), c.Name, c.Label, c.ID, c.Through
 }
 
 func endpointOrigin(ep Endpoint, key string) Origin {
@@ -275,33 +302,41 @@ func endpointOrigin(ep Endpoint, key string) Origin {
 	return o
 }
 
-// Restrict is the origin as a caller who cannot read its observing component sees it: the
-// observing component's name stays (a source names it anyway) and its driver, endpoint and
-// functions go.
+// Restrict is the origin as a caller who cannot read its upstream component
+// sees it: the component's name and the word for how it relates stay (a
+// source names it anyway, ADR-3633) and its driver, endpoint and functions go.
 func (o Origin) Restrict() Origin {
-	if o.ObservedBy == "" {
+	if o.Upstream == "" {
 		return o
 	}
 	// The star stays (it only selects a value the caller may read); the
 	// cadence goes with the driver it would describe.
-	return Origin{Kind: o.Kind, ObservedBy: o.ObservedBy, ObservedByLabel: o.ObservedByLabel, Sender: o.Sender, Restricted: true, Star: o.Star}
+	return Origin{Kind: o.Kind, Upstream: o.Upstream, UpstreamName: o.UpstreamName, UpstreamLabel: o.UpstreamLabel, Through: o.Through, Sender: o.Sender, Restricted: true, Star: o.Star}
 }
 
-// observer is how a sentence names the observing component: its label when it
-// has one, else its name.
-func (o Origin) observer() string {
-	if o.ObservedByLabel != "" {
-		return o.ObservedByLabel
+// throughWords is how a value says the component it came through relates to
+// its owner: the relationship type's downstream verb ("managed by",
+// "scheduled by"). A value whose relationship is not known says managed by,
+// the only type that routed values before schedules (#3633).
+func (o Origin) throughWords() string {
+	if t, ok := relationship.ByName(o.Through); ok && t.DownstreamVerb != "" {
+		return t.DownstreamVerb
 	}
-	return o.ObservedBy
+	return "managed by"
 }
 
-// pusher is how a pushed value's sentences name who sent it: the service it
+// throughSentence is throughWords opening a sentence.
+func (o Origin) throughSentence() string {
+	w := o.throughWords()
+	return strings.ToUpper(w[:1]) + w[1:]
+}
+
+// pusher is how a pushed value's sentences name who sent it: the component it
 // came through by its label when it has one (the console links that), else the
-// sender's own name.
+// sender's own name (#3739).
 func (o Origin) pusher() string {
-	if o.ObservedBy != "" {
-		return o.observer()
+	if o.Upstream != "" {
+		return o.Upstream
 	}
 	return o.Sender
 }
@@ -343,8 +378,8 @@ func functionsLabel(ns []string, word string) string {
 	return plural(ns, word) + " " + strings.Join(ns, ", ")
 }
 
-// Label is the compact line a value carries: "ucc-rooms, poll rooms, via
-// Meeting Platform".
+// Label is the compact line a value carries: "ucc-rooms, poll rooms, managed
+// by Meeting Platform".
 func (o Origin) Label() string {
 	switch o.Kind {
 	case KindDeclared:
@@ -387,8 +422,8 @@ func (o Origin) Label() string {
 	if len(parts) == 0 && o.Endpoint != "" {
 		parts = append(parts, o.Endpoint)
 	}
-	if o.ObservedBy != "" {
-		parts = append(parts, "observed by "+o.observer())
+	if o.Upstream != "" {
+		parts = append(parts, o.throughWords()+" "+o.Upstream)
 	}
 	return strings.Join(parts, ", ")
 }
@@ -425,7 +460,7 @@ func (o Origin) Summary() string {
 		return "Pushed to the API."
 	}
 	if o.Restricted {
-		return "Observed by " + o.observer() + ", a component outside your scope."
+		return o.throughSentence() + " " + o.Upstream + ", a component outside your scope."
 	}
 	var how string
 	switch {
@@ -435,13 +470,13 @@ func (o Origin) Summary() string {
 		how = "Heard by " + poss(o.Driver) + " " + names(o.Listeners) + " " + plural(o.Listeners, "listener")
 	default:
 		how = "Collected by " + o.Endpoint
-		if o.ObservedBy != "" {
-			return how + ", observed by " + o.observer() + "."
+		if o.Upstream != "" {
+			return how + ". " + o.throughSentence() + " " + o.Upstream + "."
 		}
 		return how + "."
 	}
-	if o.ObservedBy != "" {
-		return how + ", observed by " + o.observer() + "."
+	if o.Upstream != "" {
+		return how + ". " + o.throughSentence() + " " + o.Upstream + ", which reports on this as one of its records."
 	}
 	return how + " over " + o.Endpoint + "."
 }

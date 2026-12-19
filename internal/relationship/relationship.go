@@ -30,8 +30,8 @@ const (
 
 // The relationship types this binary builds. Each phase of #3624 adds its own.
 const (
-	TypeObservation = "observation"
-	TypeManagement  = "management"
+	TypeManages   = "manages"
+	TypeSchedules = "schedules"
 )
 
 // The ways a relationship is made, its by column.
@@ -66,7 +66,7 @@ const (
 
 // The freshness rules: when a downstream counts as fresh again after its
 // upstream recovers.
-var freshnesses = []string{"next_poll", "signal_key", "observer_record", "at_once", "none"}
+var freshnesses = []string{"next_poll", "signal_key", "upstream_record", "at_once", "none"}
 
 // OnDelete is what deleting each end of a relationship does to it.
 type OnDelete struct {
@@ -238,6 +238,9 @@ func (t Type) Validate() error {
 		default:
 			return fmt.Errorf("relationship: type %q on_delete %q; want removed, refused_while_filling or refused", t.Name, d)
 		}
+	}
+	if t.Has(BehaviorRoutesValues) && !(slices.Contains(t.ExtraColumns, "key") && slices.Contains(t.ExtraColumns, "value")) {
+		return fmt.Errorf("relationship: type %q routes values, so it needs the key and value columns that name a record", t.Name)
 	}
 	if !slices.Contains(freshnesses, t.Freshness) {
 		return fmt.Errorf("relationship: type %q freshness %q; want one of %s", t.Name, t.Freshness, strings.Join(freshnesses, ", "))

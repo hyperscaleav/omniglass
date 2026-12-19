@@ -36,7 +36,7 @@ type effectiveMetricBody struct {
 	Source         string               `json:"source" doc:"Who observed the shown sample (ADR-2877): the endpoint whose task collected it, the sender a push named, or <component>/<endpoint> for a fanned value; empty for a calculated sample and when nothing is sampled"`
 	InstanceCount  int                  `json:"instance_count" doc:"How many live instances of the metric hold a sample on this owner (a deleted endpoint's frozen reading, a missing or ended table row are not counted); the shown sample is the newest of them. 0 when nothing live is sampled"`
 	MissingCount   int                  `json:"missing_count" doc:"How many of the metric's table rows on this owner are missing: a complete read of their table no longer saw them, and they have not yet ended (ADR-2877). Not counted in instance_count, and never the shown sample"`
-	ValueOrigin    *valueOriginBody     `json:"value_origin,omitempty" required:"false" doc:"Where the shown value came from (#2864): the calc rule that derived it, the driver, poll and endpoint that read it, the observing component it was fanned out through, or the contract default standing in; absent when the metric has no value"`
+	ValueOrigin    *valueOriginBody     `json:"value_origin,omitempty" required:"false" doc:"Where the shown value came from (#2864): the calc rule that derived it, the driver, poll and endpoint that read it, the managing component it was fanned out through, or the contract default standing in; absent when the metric has no value"`
 	Instances      []metricInstanceBody `json:"instances,omitempty" required:"false" doc:"Each instance's latest sample with its presence: the live ones newest first, then the missing, then the ended; present when there is more than one or any is not live, so a metric with one live instance carries none"`
 	Observers      []observerBody       `json:"observers,omitempty" required:"false" doc:"Each live observer's latest sample of each live instance, newest first (ADR-2877: two endpoints reading one value are two observers of one instance, and the shown sample is the newest of them); present only when some instance has more than one live observer"`
 	ObservedAt     *time.Time           `json:"observed_at,omitempty" required:"false" doc:"When the shown value was last observed: the time of the shown sample, since a metric stores every reading. Absent when nothing is sampled, so a contract default standing in carries none"`
@@ -49,7 +49,7 @@ type observerBody struct {
 	Source      string           `json:"source" doc:"The observer: the endpoint whose task collected it, the sender a push named, or <component>/<endpoint> for a fanned value"`
 	Value       json.RawMessage  `json:"value" doc:"That observer's latest reading of the instance"`
 	TS          time.Time        `json:"ts" doc:"When that reading was taken"`
-	Endpoint    bool             `json:"endpoint" doc:"True when the source names an endpoint the owner has itself; false for a push sender and an observing component's fanned value"`
+	Endpoint    bool             `json:"endpoint" doc:"True when the source names an endpoint the owner has itself; false for a push sender and a managing component's fanned value"`
 	ValueOrigin *valueOriginBody `json:"value_origin,omitempty" required:"false" doc:"Where that observer's reading came from (#2864)"`
 }
 

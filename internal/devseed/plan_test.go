@@ -416,7 +416,7 @@ func TestSeedPlanPlacesEachSitesEndpointsOnItsOutpost(t *testing.T) {
 // SeedPlan seeds each service the plan says sends its own data (#3633) as its
 // own user holding the pusher role (telemetry:push alone) on exactly that one
 // component, and no token: the lab mints one per run. Which systems it speaks
-// for is its observation relationships' to say: one for each system the plan
+// for is its manages relationships' to say: one for each system the plan
 // gives it, on the record key its driver declares, marked as made by the seed
 // and so never audited.
 func TestSeedPlanGivesEachPusherItsComponentAndItsRelationships(t *testing.T) {
@@ -483,9 +483,13 @@ func TestSeedPlanGivesEachPusherItsComponentAndItsRelationships(t *testing.T) {
 
 	got := map[string][]string{}
 	var made []string
+	// A booking service's rooms are schedules rows, the support desk's manages
+	// rows (#3633).
 	rels, err := conn.Query(ctx, `
-		select o.id::text, c.name, pt.name || '=' || o.value || ' on ' || y.name, o.by
-		from observation_relationship o join component c on c.id = o.upstream_component_id
+		select o.id::text, c.name, pt.name || '=' || o.value || ' on ' || y.name, o.by, o.relationship_type
+		from (select id, 'manages' as relationship_type, upstream_component_id, key_id, value, downstream_system_id, by, ended_at from manages_relationship
+			union all select id, 'schedules', upstream_component_id, key_id, value, downstream_system_id, by, ended_at from schedules_relationship) o
+		join component c on c.id = o.upstream_component_id
 		join property_type pt on pt.id = o.key_id join system y on y.id = o.downstream_system_id
 		where c.name = any($1) and o.ended_at is null`, slices.Collect(maps.Keys(want)))
 	if err != nil {
@@ -493,9 +497,12 @@ func TestSeedPlanGivesEachPusherItsComponentAndItsRelationships(t *testing.T) {
 	}
 	defer rels.Close()
 	for rels.Next() {
-		var id, comp, what, by string
-		if err := rels.Scan(&id, &comp, &what, &by); err != nil {
+		var id, comp, what, by, typ string
+		if err := rels.Scan(&id, &comp, &what, &by, &typ); err != nil {
 			t.Fatal(err)
+		}
+		if wantType := map[bool]string{true: "schedules", false: "manages"}[strings.Contains(comp, "booking")]; typ != wantType {
+			t.Errorf("%s: %s is a %s row, want %s", comp, what, typ, wantType)
 		}
 		if by != "seed" {
 			t.Errorf("%s: %s was made by %q, want the seed", comp, what, by)
@@ -510,7 +517,7 @@ func TestSeedPlanGivesEachPusherItsComponentAndItsRelationships(t *testing.T) {
 		sort.Strings(got[name])
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("observation relationships = %v, want %v", got, want)
+		t.Errorf("relationships = %v, want %v", got, want)
 	}
 	var audited int
 	if err := conn.QueryRow(ctx, `select count(*) from audit_log where resource_id = any($1)`, made).Scan(&audited); err != nil {
@@ -552,7 +559,7 @@ func TestSeedPlanLeavesOutAServiceNobodyWouldPushFor(t *testing.T) {
 // an installer routes it: every system of every site observed on its room
 // record (its name on ucc-room-id), and every component the UCC platform manages
 // observed on its device record (the world's id for it on ucc-device-id), each
-// through a seeded observation relationship (#3632, #3633), so its posts and its
+// through a seeded manages relationship (#3632, #3633), so its posts and its
 // lists land on the system or component each id names.
 func TestSeedPlanSeedsTheMeetingPlatformItsWebhookRoomsAndDevices(t *testing.T) {
 	t.Parallel()
@@ -587,12 +594,12 @@ func TestSeedPlanSeedsTheMeetingPlatformItsWebhookRoomsAndDevices(t *testing.T) 
 		t.Errorf("platform at %s: no outpost %v, token %v, secret %q of type %q; want the headquarters, no outpost, a token, an hmac-key", site, noOutpost, tokened, secretName, secretType)
 	}
 
-	// Its records: each system observed by name on ucc-room-id, and each listed
+	// Its records: each system managed by name on ucc-room-id, and each listed
 	// component by the world's device id on ucc-device-id, through observation
 	// relationships the seed made (no audit row).
 	rooms, devices := map[string]string{}, map[string]string{}
 	relRows, err := conn.Query(ctx, `
-		select pt.name, r.value, coalesce(s.name, c.name), s.id is not null, r.by from observation_relationship r
+		select pt.name, r.value, coalesce(s.name, c.name), s.id is not null, r.by from manages_relationship r
 		join property_type pt on pt.id = r.key_id
 		left join system s on s.id = r.downstream_system_id
 		left join component c on c.id = r.downstream_component_id
@@ -628,7 +635,7 @@ func TestSeedPlanSeedsTheMeetingPlatformItsWebhookRoomsAndDevices(t *testing.T) 
 	}
 	fleet := roomSystems(p)
 	if len(rooms) != len(fleet) {
-		t.Errorf("the platform observes %d rooms, want every room of the fleet, %d", len(rooms), len(fleet))
+		t.Errorf("the platform manages %d rooms, want every room of the fleet, %d", len(rooms), len(fleet))
 	}
 	for _, sys := range fleet {
 		if rooms[sys] != sys {
@@ -656,7 +663,7 @@ func TestSeedPlanSeedsTheMeetingPlatformItsWebhookRoomsAndDevices(t *testing.T) 
 		}
 	}
 	if len(listed) == 0 || len(devices) != len(listed) {
-		t.Fatalf("the platform observes %d devices, its world lists %d it manages", len(devices), len(listed))
+		t.Fatalf("the platform manages %d devices, its world lists %d it manages", len(devices), len(listed))
 	}
 	for _, l := range listed {
 		if devices[l.ID] != l.Name {
@@ -665,11 +672,11 @@ func TestSeedPlanSeedsTheMeetingPlatformItsWebhookRoomsAndDevices(t *testing.T) 
 	}
 }
 
-// SeedPlan makes the meeting platform the manager of every codec it lists
-// (#3633): one management relationship from the platform to the codec on the
-// codec's device id, made by the seed (so no audit row), and none for a bar, a
-// controller or a panel. A second seed run changes nothing.
-func TestSeedPlanMakesTheMeetingPlatformManageItsCodecs(t *testing.T) {
+// SeedPlan makes the meeting platform the manager of every device it lists
+// (#3633): one manages relationship from the platform to each on the device's
+// id, a codec's too (its values and its commands go through the one row, not
+// two), made by the seed (so no audit row). A second seed run changes nothing.
+func TestSeedPlanMakesTheMeetingPlatformManageEachDeviceOnce(t *testing.T) {
 	t.Parallel()
 	ctx, gw, conn := openSeededGateway(t)
 	p := corporatePlan(t, 20)
@@ -683,7 +690,7 @@ func TestSeedPlanMakesTheMeetingPlatformManageItsCodecs(t *testing.T) {
 	}
 	read := func() map[string]string {
 		rows, err := conn.Query(ctx, `
-			select r.value, c.name, r.by from management_relationship r
+			select r.value, c.name, r.by from manages_relationship r
 			join component c on c.id = r.downstream_component_id
 			join property_type pt on pt.id = r.key_id
 			where r.upstream_component_id = $1::uuid and pt.name = 'ucc-device-id' and r.ended_at is null`, platform)
@@ -719,15 +726,15 @@ func TestSeedPlanMakesTheMeetingPlatformManageItsCodecs(t *testing.T) {
 	}
 	want := map[string]string{}
 	for _, l := range worlds[scenario.SiteOutpost(p.Sites[0].Name)].Listed(p.Sites[0].Name + "-meeting-1") {
-		if l.Type == "codec" {
+		if scenario.PlatformManages(l.Type) {
 			want[l.ID] = l.Name
 		}
 	}
 	if len(want) == 0 {
-		t.Fatal("the corporate world lists no codec for the platform to manage")
+		t.Fatal("the corporate world lists no device for the platform to manage")
 	}
 	if len(managed) != len(want) {
-		t.Errorf("the platform manages %d components, want the %d codecs it lists", len(managed), len(want))
+		t.Errorf("the platform manages %d components, want the %d devices it lists", len(managed), len(want))
 	}
 	for id, name := range want {
 		if managed[id] != name {
@@ -743,7 +750,7 @@ func TestSeedPlanMakesTheMeetingPlatformManageItsCodecs(t *testing.T) {
 		t.Fatalf("a second seed: %v", err)
 	}
 	var total int
-	if err := conn.QueryRow(ctx, `select count(*) from management_relationship`).Scan(&total); err != nil {
+	if err := conn.QueryRow(ctx, `select count(*) from manages_relationship where upstream_component_id = $1::uuid and downstream_component_id is not null`, platform).Scan(&total); err != nil {
 		t.Fatal(err)
 	}
 	if again := read(); len(again) != len(managed) || total != len(managed) {
@@ -752,10 +759,10 @@ func TestSeedPlanMakesTheMeetingPlatformManageItsCodecs(t *testing.T) {
 }
 
 // SeedPlan routes the fleet's one recording service (#2757) as an installer
-// does, through observation relationships: a component at the headquarters, every system of every site by its name
+// does, through manages relationships: a component at the headquarters, every system of every site by its name
 // on recording-room-id, and no slot of any standard names a recorder, so a
 // room's recordings land on its system from the account's one component.
-func TestSeedPlanObservesEveryRoomFromTheRecordingService(t *testing.T) {
+func TestSeedPlanManagesEveryRoomFromTheRecordingService(t *testing.T) {
 	t.Parallel()
 	ctx, gw, conn := openSeededGateway(t)
 	p := corporatePlan(t, 20)
@@ -778,13 +785,13 @@ func TestSeedPlanObservesEveryRoomFromTheRecordingService(t *testing.T) {
 		join location l on l.id = c.location_id
 		join product pr on pr.id = c.product_id
 		where pr.name = $1`, profile).Scan(&comp, &site); err != nil {
-		t.Fatalf("want exactly one recording service component: %v", err)
+		t.Fatalf("want exactly one recording service: %v", err)
 	}
 	if site != p.Sites[0].Name {
 		t.Errorf("the recording service sits at %s, want the headquarters %s", site, p.Sites[0].Name)
 	}
 	rows, err := conn.Query(ctx, `
-		select r.value, s.name from observation_relationship r
+		select r.value, s.name from manages_relationship r
 		join property_type pt on pt.id = r.key_id
 		join system s on s.id = r.downstream_system_id
 		where r.upstream_component_id = $1::uuid and pt.name = 'recording-room-id' and r.by = 'seed' and r.ended_at is null`, comp)
@@ -807,7 +814,7 @@ func TestSeedPlanObservesEveryRoomFromTheRecordingService(t *testing.T) {
 		}
 	}
 	if len(observed) != n {
-		t.Errorf("the service observes %d rooms, want every room of the fleet, %d", len(observed), n)
+		t.Errorf("the service manages %d rooms, want every room of the fleet, %d", len(observed), n)
 	}
 	var slots int
 	if err := conn.QueryRow(ctx, `select count(*) from system_slot where name = 'recorder'`).Scan(&slots); err != nil {
@@ -1368,7 +1375,7 @@ func TestSeedPlanRelabelsOnlyWhatTheSeedLabelledBefore(t *testing.T) {
 
 // A system's name is unique only within its location, so a kept lab whose
 // operator added a system named like a planned room at another location still
-// re-seeds (#3632): the room's observation relationship names its system by
+// re-seeds (#3632): the room's manages relationship names its system by
 // uuid, not by a name two systems now share.
 func TestSeedPlanReseedsBesideASystemOfTheSameNameElsewhere(t *testing.T) {
 	t.Parallel()
@@ -1380,7 +1387,7 @@ func TestSeedPlanReseedsBesideASystemOfTheSameNameElsewhere(t *testing.T) {
 	var room, home, other string
 	if err := conn.QueryRow(ctx, `
 		select s.name, l.name, (select o.name from location o where o.id <> s.location_id order by o.name limit 1)
-		from observation_relationship r
+		from manages_relationship r
 		join system s on s.id = r.downstream_system_id
 		join location l on l.id = s.location_id
 		where r.ended_at is null order by s.name limit 1`).Scan(&room, &home, &other); err != nil {
@@ -1399,9 +1406,9 @@ func TestSeedPlanReseedsBesideASystemOfTheSameNameElsewhere(t *testing.T) {
 // driver's room identity itself (#1747). Today no shipped sender-only driver
 // names ucc-room-id alone (the meeting platform's webhook names rooms and
 // devices, so it is planned only as a service), but when one does, its room
-// record reaches its system through an observation relationship as the
+// record reaches its system through a manages relationship as the
 // service's does (#3632).
-func TestSeedPlanSendersObserveTheMeetingPlatformsRooms(t *testing.T) {
+func TestSeedPlanSendersManageTheMeetingPlatformsRooms(t *testing.T) {
 	t.Parallel()
 	ctx, gw, conn := openSeededGateway(t)
 	p := corporatePlan(t, 5)
@@ -1428,11 +1435,11 @@ func TestSeedPlanSendersObserveTheMeetingPlatformsRooms(t *testing.T) {
 		t.Fatal(err)
 	}
 	var observed int
-	if err := conn.QueryRow(ctx, `select count(*) from observation_relationship where value = 'sender-room'
+	if err := conn.QueryRow(ctx, `select count(*) from manages_relationship where value = 'sender-room'
 		and downstream_system_id = $1 and by = 'seed' and ended_at is null`, room.ID).Scan(&observed); err != nil {
 		t.Fatal(err)
 	}
 	if observed != 1 {
-		t.Errorf("the sender seeded %d observation relationships for its room, want one", observed)
+		t.Errorf("the sender seeded %d manages relationships for its room, want one", observed)
 	}
 }

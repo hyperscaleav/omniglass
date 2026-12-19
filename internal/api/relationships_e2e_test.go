@@ -22,45 +22,42 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Relationships over HTTP (#3632, Epic #3624): an operator makes an
-// observation relationship (a service observes a system on one record),
+// Relationships over HTTP (#3632, Epic #3624): an operator makes a manages
+// relationship (a service manages a system on one record),
 // lists it on the system and the fleet, ends it and purges it, each write
 // audited under resource relationship.
 
 type relationshipWire struct {
-	ID               string  `json:"id"`
-	Type             string  `json:"type"`
-	UpstreamVerb     string  `json:"upstream_verb"`
-	DownstreamVerb   string  `json:"downstream_verb"`
-	Upstream         string  `json:"upstream"`
-	UpstreamKind     string  `json:"upstream_kind"`
-	UpstreamID       string  `json:"upstream_id"`
-	UpstreamInstance string  `json:"upstream_instance"`
-	Downstream       string  `json:"downstream"`
-	DownstreamKind   string  `json:"downstream_kind"`
-	DownstreamID     string  `json:"downstream_id"`
-	Key              string  `json:"key"`
-	Value            string  `json:"value"`
-	By               string  `json:"by"`
-	EndedAt          *string `json:"ended_at"`
+	ID               string   `json:"id"`
+	Type             string   `json:"type"`
+	UpstreamVerb     string   `json:"upstream_verb"`
+	DownstreamVerb   string   `json:"downstream_verb"`
+	ComesThrough     []string `json:"comes_through"`
+	Upstream         string   `json:"upstream"`
+	UpstreamKind     string   `json:"upstream_kind"`
+	UpstreamID       string   `json:"upstream_id"`
+	UpstreamInstance string   `json:"upstream_instance"`
+	Downstream       string   `json:"downstream"`
+	DownstreamKind   string   `json:"downstream_kind"`
+	DownstreamID     string   `json:"downstream_id"`
+	Key              string   `json:"key"`
+	Value            string   `json:"value"`
+	By               string   `json:"by"`
+	EndedAt          *string  `json:"ended_at"`
 }
 
 type relationshipListWire struct {
 	Relationships []relationshipWire `json:"relationships"`
-	Hidden        int                `json:"hidden"`
-	// A component's list counts each end apart.
-	HiddenUpstreams   int `json:"hidden_upstreams"`
-	HiddenDownstreams int `json:"hidden_downstreams"`
 }
 
-func observeBody(service, value, system string) map[string]any {
-	return map[string]any{"type": "observation", "upstream": service, "downstream_kind": "system", "downstream": system,
+func manageSystemBody(service, value, system string) map[string]any {
+	return map[string]any{"type": "manages", "upstream": service, "downstream_kind": "system", "downstream": system,
 		"key": "ucc-room-id", "value": value}
 }
 
-// observeComponentBody is observeBody for a record about a component.
-func observeComponentBody(service, value, component string) map[string]any {
-	b := observeBody(service, value, component)
+// manageComponentBody is manageSystemBody for a record about a component.
+func manageComponentBody(service, value, component string) map[string]any {
+	b := manageSystemBody(service, value, component)
 	b["downstream_kind"] = "component"
 	return b
 }
@@ -114,7 +111,7 @@ func (f *relationshipE2E) historyRows(id string) int {
 	return n
 }
 
-// An observation relationship made by hand names both ends, lists on its
+// A manages relationship made by hand names both ends, lists on its
 // system and the fleet, and is audited; ending it keeps its history and a
 // second end is a 409; purging a live one is a 409, and purging the ended one
 // leaves no history but an audit row naming who purged it.
@@ -122,28 +119,33 @@ func TestRelationshipRoundTripsOverHTTP(t *testing.T) {
 	t.Parallel()
 	f := newRelationshipE2E(t)
 	var r relationshipWire
-	mustJSON(t, f.c.do(f.owner, http.MethodPost, "/relationships", observeBody("ucc-cloud", "R-100", "room-a"), http.StatusCreated), &r)
-	if r.Type != "observation" || r.Upstream != "ucc-cloud" || r.UpstreamKind != "component" || r.UpstreamID != f.ids["ucc-cloud"] ||
+	mustJSON(t, f.c.do(f.owner, http.MethodPost, "/relationships", manageSystemBody("ucc-cloud", "R-100", "room-a"), http.StatusCreated), &r)
+	if r.Type != "manages" || r.Upstream != "ucc-cloud" || r.UpstreamKind != "component" || r.UpstreamID != f.ids["ucc-cloud"] ||
 		r.UpstreamInstance != "R-100" || r.Downstream != "room-a" || r.DownstreamKind != "system" || r.DownstreamID != f.ids["room-a"] ||
 		r.Key != "ucc-room-id" || r.Value != "R-100" || r.By != "hand" || r.EndedAt != nil {
 		t.Fatalf("create = %+v, want both ends named and made by hand", r)
 	}
 	// Every row carries its type's verbs, so a reader needs no read of the type list.
-	if r.UpstreamVerb != "observes" || r.DownstreamVerb != "observed by" {
-		t.Fatalf("create verbs = %q / %q, want observes / observed by", r.UpstreamVerb, r.DownstreamVerb)
+	if r.UpstreamVerb != "manages" || r.DownstreamVerb != "managed by" {
+		t.Fatalf("create verbs = %q / %q, want manages / managed by", r.UpstreamVerb, r.DownstreamVerb)
 	}
-	if l := f.relationships(f.owner, "/systems/room-a/relationships"); len(l.Relationships) != 1 || l.Relationships[0].ID != r.ID || l.Hidden != 0 ||
-		l.Relationships[0].UpstreamVerb != "observes" || l.Relationships[0].DownstreamVerb != "observed by" {
+	// And what comes through it, so the card needs no read of the type list
+	// (relationship_type:read is fleet-wide, a scoped reader has none) (#3739).
+	if !slices.Equal(r.ComesThrough, []string{"values", "commands"}) {
+		t.Fatalf("comes_through = %v, want [values commands]", r.ComesThrough)
+	}
+	if l := f.relationships(f.owner, "/systems/room-a/relationships"); len(l.Relationships) != 1 || l.Relationships[0].ID != r.ID ||
+		l.Relationships[0].UpstreamVerb != "manages" || l.Relationships[0].DownstreamVerb != "managed by" {
 		t.Fatalf("room-a's relationships = %+v", l)
 	}
-	if l := f.relationships(f.owner, "/relationships?type=observation&downstream_kind=system&downstream=room-a"); len(l.Relationships) != 1 || l.Relationships[0].DownstreamVerb != "observed by" {
+	if l := f.relationships(f.owner, "/relationships?type=manages&downstream_kind=system&downstream=room-a"); len(l.Relationships) != 1 || l.Relationships[0].DownstreamVerb != "managed by" {
 		t.Fatalf("the fleet list filtered to room-a = %+v", l)
 	}
 	if l := f.relationships(f.owner, "/relationships?downstream_kind=system&downstream=room-b"); len(l.Relationships) != 0 {
 		t.Fatalf("the fleet list filtered to room-b = %+v, want none", l)
 	}
-	if got := f.relationshipAudits(r.ID); len(got) != 1 || !strings.HasPrefix(got[0], "create:") || !strings.HasSuffix(got[0], ":observation") || got[0] == "create::observation" {
-		t.Fatalf("audit after the create = %v, want one create naming the person and the observation", got)
+	if got := f.relationshipAudits(r.ID); len(got) != 1 || !strings.HasPrefix(got[0], "create:") || !strings.HasSuffix(got[0], ":manages") || got[0] == "create::manages" {
+		t.Fatalf("audit after the create = %v, want one create naming the person and the type", got)
 	}
 
 	f.c.do(f.owner, http.MethodPost, "/relationships/"+r.ID+":purge", nil, http.StatusConflict)
@@ -184,77 +186,85 @@ func TestRelationshipRoundTripsOverHTTP(t *testing.T) {
 	for _, ty := range types.RelationshipTypes {
 		typeVerbs = append(typeVerbs, ty.Name+"/"+ty.UpstreamVerb+"/"+ty.DownstreamVerb)
 	}
-	if !slices.Equal(typeVerbs, []string{"management/manages/managed by", "observation/observes/observed by"}) {
+	if !slices.Equal(typeVerbs, []string{"manages/manages/managed by", "schedules/schedules/scheduled by"}) {
 		t.Fatalf("relationship types = %v", typeVerbs)
 	}
 }
 
-// Each refusal gives its plain reason: a service does not observe itself, a
-// place is no end, a record's key is a registered property type, and a record
-// has one subject.
+// Each refusal gives its plain reason: a service does not manage itself, a
+// place is no end, a relationship is on a record, a record's key is a
+// registered property type, and a record has one subject.
 func TestRelationshipRefusalsOverHTTP(t *testing.T) {
 	t.Parallel()
 	f := newRelationshipE2E(t)
-	if st, raw := f.c.send(f.owner, http.MethodPost, "/relationships", observeComponentBody("ucc-cloud", "D-1", "ucc-cloud")); st != http.StatusUnprocessableEntity || !strings.Contains(string(raw), "does not observe itself") {
-		t.Errorf("a service observing itself = %d %s, want 422 saying it does not", st, raw)
+	if st, raw := f.c.send(f.owner, http.MethodPost, "/relationships", manageComponentBody("ucc-cloud", "D-1", "ucc-cloud")); st != http.StatusUnprocessableEntity || !strings.Contains(string(raw), "does not manage itself") {
+		t.Errorf("a service managing itself = %d %s, want 422 saying it does not", st, raw)
 	}
 	for _, kind := range []string{"location", "outpost"} {
-		body := observeBody("ucc-cloud", "R-1", "anything")
+		body := manageSystemBody("ucc-cloud", "R-1", "anything")
 		body["downstream_kind"] = kind
 		if st, raw := f.c.send(f.owner, http.MethodPost, "/relationships", body); st != http.StatusUnprocessableEntity {
-			t.Errorf("observing a %s = %d %s, want 422", kind, st, raw)
+			t.Errorf("managing a %s = %d %s, want 422", kind, st, raw)
 		}
 	}
-	unknown := observeBody("ucc-cloud", "R-1", "room-a")
+	noRecord := manageSystemBody("ucc-cloud", "R-1", "room-a")
+	delete(noRecord, "key")
+	delete(noRecord, "value")
+	if st, raw := f.c.send(f.owner, http.MethodPost, "/relationships", noRecord); st != http.StatusUnprocessableEntity || !strings.Contains(string(raw), "key") {
+		t.Errorf("a relationship on no record = %d %s, want 422 naming the key", st, raw)
+	}
+	unknown := manageSystemBody("ucc-cloud", "R-1", "room-a")
 	unknown["key"] = "no-such-key"
 	if st, raw := f.c.send(f.owner, http.MethodPost, "/relationships", unknown); st != http.StatusUnprocessableEntity || !strings.Contains(string(raw), "property type") {
 		t.Errorf("an unregistered key = %d %s, want 422 naming the property type", st, raw)
 	}
-	f.c.do(f.owner, http.MethodPost, "/relationships", observeBody("ucc-cloud", "R-2", "room-b"), http.StatusCreated)
-	if st, raw := f.c.send(f.owner, http.MethodPost, "/relationships", observeBody("ucc-cloud", "R-2", "room-a")); st != http.StatusConflict {
+	f.c.do(f.owner, http.MethodPost, "/relationships", manageSystemBody("ucc-cloud", "R-2", "room-b"), http.StatusCreated)
+	if st, raw := f.c.send(f.owner, http.MethodPost, "/relationships", manageSystemBody("ucc-cloud", "R-2", "room-a")); st != http.StatusConflict {
 		t.Errorf("a second subject for one record = %d %s, want 409", st, raw)
 	}
 }
 
-// Reads hide what the caller cannot read: a viewer of room-a who cannot read
-// the service sees its observation only as a hidden count, and a write needs
-// both ends: a room editor with no read on the service is a non-disclosing
-// 404 on the upstream.
-func TestRelationshipsHideAnEndTheCallerCannotRead(t *testing.T) {
+// Reads leave out what the caller cannot read, with no count of it (#3633): a
+// viewer of room-a who cannot read the service sees no relationship there, and
+// a write needs both ends: a room editor with no read on the service is a
+// non-disclosing 404 on the upstream.
+func TestRelationshipsLeaveOutAnEndTheCallerCannotRead(t *testing.T) {
 	t.Parallel()
 	f := newRelationshipE2E(t)
-	f.c.do(f.owner, http.MethodPost, "/relationships", observeBody("ucc-cloud", "R-1", "room-a"), http.StatusCreated)
+	f.c.do(f.owner, http.MethodPost, "/relationships", manageSystemBody("ucc-cloud", "R-1", "room-a"), http.StatusCreated)
 	roomA := f.user("room-a-editor", grant{role: "room-editor", scopeKind: "system", scopeID: f.ids["room-a"]})
-	if l := f.relationships(roomA, "/systems/room-a/relationships"); len(l.Relationships) != 0 || l.Hidden != 1 {
-		t.Fatalf("room-a to a reader of room-a only = %+v, want one hidden and none named", l)
-	}
-	if l := f.relationships(roomA, "/relationships"); len(l.Relationships) != 0 || l.Hidden != 1 {
-		t.Fatalf("the fleet list to a reader of room-a only = %+v, want one hidden", l)
+	for _, path := range []string{"/systems/room-a/relationships", "/relationships"} {
+		raw := f.c.do(roomA, http.MethodGet, path, nil, http.StatusOK)
+		var l relationshipListWire
+		mustJSON(t, raw, &l)
+		if len(l.Relationships) != 0 || strings.Contains(string(raw), "hidden") {
+			t.Fatalf("%s to a reader of room-a only = %s, want no relationship and no count", path, raw)
+		}
 	}
 	if st, raw := f.c.send(roomA, http.MethodGet, "/systems/room-b/relationships", nil); st != http.StatusNotFound {
 		t.Errorf("room-b's list to a reader of room-a only = %d %s, want 404", st, raw)
 	}
-	if st, raw := f.c.send(roomA, http.MethodPost, "/relationships", observeBody("ucc-cloud", "R-9", "room-a")); st != http.StatusNotFound || !strings.Contains(string(raw), "upstream") {
-		t.Errorf("observing from a service outside read = %d %s, want a 404 on the upstream", st, raw)
+	if st, raw := f.c.send(roomA, http.MethodPost, "/relationships", manageSystemBody("ucc-cloud", "R-9", "room-a")); st != http.StatusNotFound || !strings.Contains(string(raw), "upstream") {
+		t.Errorf("managing from a service outside read = %d %s, want a 404 on the upstream", st, raw)
 	}
 	reader := f.user("room-a-service-reader", grant{role: "room-editor", scopeKind: "system", scopeID: f.ids["room-a"]}, grant{role: "viewer", scopeKind: "all"})
-	if st, raw := f.c.send(reader, http.MethodPost, "/relationships", observeBody("ucc-cloud", "R-9", "room-a")); st != http.StatusForbidden || !strings.Contains(string(raw), "component:update") {
-		t.Errorf("observing from a readable, unwritable service = %d %s, want 403 naming component:update", st, raw)
+	if st, raw := f.c.send(reader, http.MethodPost, "/relationships", manageSystemBody("ucc-cloud", "R-9", "room-a")); st != http.StatusForbidden || !strings.Contains(string(raw), "component:update") {
+		t.Errorf("managing from a readable, unwritable service = %d %s, want 403 naming component:update", st, raw)
 	}
 	viewer := f.user("plain-viewer", grant{role: "viewer", scopeKind: "all"})
-	if st, raw := f.c.send(viewer, http.MethodPost, "/relationships", observeBody("ucc-cloud", "R-9", "room-a")); st != http.StatusForbidden {
+	if st, raw := f.c.send(viewer, http.MethodPost, "/relationships", manageSystemBody("ucc-cloud", "R-9", "room-a")); st != http.StatusForbidden {
 		t.Errorf("a viewer making a relationship = %d %s, want 403", st, raw)
 	}
 }
 
-// TestARecordLandsOnItsSystemThroughAnObservationRelationship drives the
+// TestARecordLandsOnItsSystemThroughAManagesRelationship drives the
 // whole path over the real wire (#3632): the simulated UCC platform posts its
 // signed room report to the webhook route, the bus carries the batch, and the
-// room whose record an observation relationship names lands its call state on
+// room whose record a manages relationship names lands its call state on
 // that system, readable on the system's page, with the relationship's last
 // reported time set. A room with no relationship lands nowhere until one is
 // made, which takes its record off the service's unmatched records.
-func TestARecordLandsOnItsSystemThroughAnObservationRelationship(t *testing.T) {
+func TestARecordLandsOnItsSystemThroughAManagesRelationship(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("integration test needs Postgres + nats-server")
@@ -307,7 +317,7 @@ func TestARecordLandsOnItsSystemThroughAnObservationRelationship(t *testing.T) {
 	hookURL := srv.URL + "/api/v1/webhooks/" + sec.Fields["token"]
 
 	var rel relationshipWire
-	mustJSON(t, c.do(owner, http.MethodPost, "/relationships", observeBody("meetings-cloud", "zr-boardroom-a", "room-415a"), http.StatusCreated), &rel)
+	mustJSON(t, c.do(owner, http.MethodPost, "/relationships", manageSystemBody("meetings-cloud", "zr-boardroom-a", "room-415a"), http.StatusCreated), &rel)
 
 	platProfile := ""
 	for _, def := range shipped.Catalog(t).Definitions() {
@@ -353,7 +363,7 @@ func TestARecordLandsOnItsSystemThroughAnObservationRelationship(t *testing.T) {
 	}
 
 	operate("/api/rooms/meetings/start", map[string]any{"room": "zr-boardroom-a", "id": "m-7"})
-	waitFor(t, "room-415a in a call through its observation relationship", func() bool { return callState("room-415a") == "active" })
+	waitFor(t, "room-415a in a call through its manages relationship", func() bool { return callState("room-415a") == "active" })
 	operate("/api/rooms/report", map[string]any{})
 	var l relationshipListWire
 	waitFor(t, "the record stamped as last reported", func() bool {
@@ -384,9 +394,9 @@ func TestARecordLandsOnItsSystemThroughAnObservationRelationship(t *testing.T) {
 	}
 	waitFor(t, "the annex room unmatched", func() bool { return unmatched("zr-boardroom-b") })
 	if unmatched("zr-boardroom-a") {
-		t.Fatal("a record its observation relationship names is unmatched")
+		t.Fatal("a record its manages relationship names is unmatched")
 	}
-	c.do(owner, http.MethodPost, "/relationships", observeBody("meetings-cloud", "zr-boardroom-b", "annex"), http.StatusCreated)
+	c.do(owner, http.MethodPost, "/relationships", manageSystemBody("meetings-cloud", "zr-boardroom-b", "annex"), http.StatusCreated)
 	if unmatched("zr-boardroom-b") {
 		t.Fatal("a new relationship left its record unmatched")
 	}
@@ -394,7 +404,7 @@ func TestARecordLandsOnItsSystemThroughAnObservationRelationship(t *testing.T) {
 	waitFor(t, "annex from the next report", func() bool { return callState("annex") == "active" })
 	mustJSON(t, c.do(owner, http.MethodGet, "/relationships", nil, http.StatusOK), &l)
 	if len(l.Relationships) != 2 {
-		t.Fatalf("the fleet's relationships = %+v, want both rooms' observations", l)
+		t.Fatalf("the fleet's relationships = %+v, want both rooms' relationships", l)
 	}
 }
 
@@ -405,7 +415,7 @@ func TestARecordsValueRoundTripsWhateverItsCharacters(t *testing.T) {
 	f := newRelationshipE2E(t)
 	for _, v := range []string{"room/1", "a b", "x?y#z%", "R:1", "sala-ñ"} {
 		var made relationshipWire
-		mustJSON(t, f.c.do(f.owner, http.MethodPost, "/relationships", observeBody("ucc-cloud", v, "room-a"), http.StatusCreated), &made)
+		mustJSON(t, f.c.do(f.owner, http.MethodPost, "/relationships", manageSystemBody("ucc-cloud", v, "room-a"), http.StatusCreated), &made)
 		if l := f.relationships(f.owner, "/components/ucc-cloud/relationships"); len(l.Relationships) != 1 || l.Relationships[0].Value != v {
 			t.Errorf("the list after making %q = %+v, want exactly that value", v, l.Relationships)
 		}
@@ -420,7 +430,7 @@ func TestARecordKeysDeleteIsAConflictWhileInUse(t *testing.T) {
 	t.Parallel()
 	f := newRelationshipE2E(t)
 	f.c.do(f.owner, http.MethodPost, "/property-types", map[string]any{"name": "amp-channel", "data_type": "string", "label": "Amp channel"}, http.StatusCreated)
-	body := observeBody("ucc-cloud", "1", "room-a")
+	body := manageSystemBody("ucc-cloud", "1", "room-a")
 	body["key"] = "amp-channel"
 	var made relationshipWire
 	mustJSON(t, f.c.do(f.owner, http.MethodPost, "/relationships", body, http.StatusCreated), &made)
@@ -455,53 +465,51 @@ func TestTheIdentityBindingRoutesAreGone(t *testing.T) {
 }
 
 func manageBody(upstream, value, component string) map[string]any {
-	return map[string]any{"type": "management", "upstream": upstream, "downstream_kind": "component", "downstream": component,
+	return map[string]any{"type": "manages", "upstream": upstream, "downstream_kind": "component", "downstream": component,
 		"key": "ucc-room-id", "value": value}
 }
 
-// A management relationship over HTTP (#3633): made on a record, listed for
-// its component, refused to a system and in a loop with a plain reason, ended
+// A manages relationship to a component over HTTP (#3633): made on a record,
+// listed for its component, refused on no record, for a record already
+// placed and in a loop with a plain reason, ended
 // and purged, each a person's write with one audit row. It costs update on
 // both components: one outside the caller's read is a 404 that names only the
 // end, and one it reads but cannot write a 403.
-func TestManagementRelationshipOverHTTP(t *testing.T) {
+func TestManagesAComponentOverHTTP(t *testing.T) {
 	t.Parallel()
 	f := newRelationshipE2E(t)
 	var r relationshipWire
 	mustJSON(t, f.c.do(f.owner, http.MethodPost, "/relationships", manageBody("ucc-cloud", "D-1", "panel-1"), http.StatusCreated), &r)
-	if r.Type != "management" || r.UpstreamVerb != "manages" || r.DownstreamVerb != "managed by" || r.Upstream != "ucc-cloud" ||
+	if r.Type != "manages" || r.UpstreamVerb != "manages" || r.DownstreamVerb != "managed by" || r.Upstream != "ucc-cloud" ||
 		r.UpstreamInstance != "D-1" || r.Downstream != "panel-1" || r.DownstreamKind != "component" || r.By != "hand" {
 		t.Fatalf("create = %+v", r)
 	}
 	if l := f.relationships(f.owner, "/relationships?downstream_kind=component&downstream=panel-1"); len(l.Relationships) != 1 || l.Relationships[0].ID != r.ID {
 		t.Fatalf("panel-1's managers = %+v", l)
 	}
-	toSystem := manageBody("ucc-cloud", "D-2", "room-a")
-	toSystem["downstream_kind"] = "system"
 	for name, c := range map[string]struct {
 		body   map[string]any
 		status int
 		says   string
 	}{
-		"to a system":      {toSystem, http.StatusUnprocessableEntity, "a system takes none"},
-		"a second subject": {manageBody("ucc-cloud", "D-1", "panel-1"), http.StatusConflict, "something is already managed under this ID or port"},
+		"a second subject": {manageBody("ucc-cloud", "D-1", "panel-1"), http.StatusConflict, "already places this record"},
 		"a loop":           {manageBody("panel-1", "D-1", "ucc-cloud"), http.StatusConflict, "close a loop"},
-		"on nothing":       {map[string]any{"type": "management", "upstream": "ucc-cloud", "downstream_kind": "component", "downstream": "panel-1"}, http.StatusUnprocessableEntity, "a port"},
+		"on nothing":       {map[string]any{"type": "manages", "upstream": "ucc-cloud", "downstream_kind": "component", "downstream": "panel-1"}, http.StatusUnprocessableEntity, "key"},
 	} {
 		if st, raw := f.c.send(f.owner, http.MethodPost, "/relationships", c.body); st != c.status || !strings.Contains(string(raw), c.says) {
 			t.Errorf("%s = %d %s, want %d saying %q", name, st, raw, c.status, c.says)
 		}
 	}
 
-	downOnly := f.user("panel-editor", grant{role: "observer-editor", scopeKind: "component", scopeID: f.ids["panel-1"]})
+	downOnly := f.user("panel-editor", grant{role: "component-editor", scopeKind: "component", scopeID: f.ids["panel-1"]})
 	if st, raw := f.c.send(downOnly, http.MethodPost, "/relationships", manageBody("ucc-cloud", "D-9", "panel-1")); st != http.StatusNotFound || !strings.Contains(string(raw), "upstream") {
 		t.Errorf("managed by a component outside read = %d %s, want a 404 on the upstream", st, raw)
 	}
-	upOnly := f.user("service-editor", grant{role: "observer-editor", scopeKind: "component", scopeID: f.ids["ucc-cloud"]})
+	upOnly := f.user("service-editor", grant{role: "component-editor", scopeKind: "component", scopeID: f.ids["ucc-cloud"]})
 	if st, raw := f.c.send(upOnly, http.MethodPost, "/relationships", manageBody("ucc-cloud", "D-9", "panel-1")); st != http.StatusNotFound || !strings.Contains(string(raw), "downstream") {
 		t.Errorf("managing a component outside read = %d %s, want a 404 on the downstream", st, raw)
 	}
-	reader := f.user("panel-editor-reads-all", grant{role: "observer-editor", scopeKind: "component", scopeID: f.ids["panel-1"]}, grant{role: "viewer", scopeKind: "all"})
+	reader := f.user("panel-editor-reads-all", grant{role: "component-editor", scopeKind: "component", scopeID: f.ids["panel-1"]}, grant{role: "viewer", scopeKind: "all"})
 	if st, raw := f.c.send(reader, http.MethodPost, "/relationships", manageBody("ucc-cloud", "D-9", "panel-1")); st != http.StatusForbidden || !strings.Contains(string(raw), "upstream") {
 		t.Errorf("managed by a readable, unwritable component = %d %s, want a 403 naming the upstream", st, raw)
 	}
@@ -515,7 +523,7 @@ func TestManagementRelationshipOverHTTP(t *testing.T) {
 	var verbs []string
 	for _, a := range f.relationshipAudits(r.ID) {
 		verbs = append(verbs, strings.SplitN(a, ":", 2)[0])
-		if !strings.HasSuffix(a, ":management") || strings.Contains(a, "::") {
+		if !strings.HasSuffix(a, ":manages") || strings.Contains(a, "::") {
 			t.Errorf("audit row %q, want one naming the person and the type", a)
 		}
 	}

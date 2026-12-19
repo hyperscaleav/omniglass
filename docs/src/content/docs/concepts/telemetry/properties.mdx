@@ -45,7 +45,7 @@ holds it
 
 A sample is owned by exactly one component, system, location or outpost
 ([the exclusive-arc](/concepts/fleet/core-entities/#ownership-the-exclusive-arc)). A system owns what
-a service it is [observed by](/concepts/fleet/relationships/) or a calc rule reports for it as a whole, and its health; an outpost owns its self-health; a
+a service it is [managed or scheduled by](/concepts/fleet/relationships/) or a calc rule reports for it as a whole, and its health; an outpost owns its self-health; a
 location owns only an operator's declared values and its calculated health, never an observed sample.
 
 ### The instance dimension: many values of one name on one owner
@@ -80,8 +80,8 @@ each; a question naming an instance reads that instance alone, newest across its
 reads the observer from `source`: a series is not live once the endpoint its source names is
 deleted, or once that endpoint's driver no longer emits the key, so a frozen last reading never
 stands against the owner forever. A value a service reported is live while the
-service's endpoint exists, its driver still emits the key, and the service still observes the owner
-through an [observation relationship](/concepts/fleet/relationships/). So ending the relationship
+service's endpoint exists, its driver still emits the key, and the service still has a live
+[relationship](/concepts/fleet/relationships/) to the owner (manages or schedules). So ending the relationship
 retires the last value it landed. A source naming no transport (a push sender's own name) stays
 live, and a probe key, whose value is about its endpoint, also ends with the endpoint its instance
 names; on any other key an instance naming a transport is no value of the key and is never live.
@@ -115,7 +115,7 @@ empty falls back to its index with a fault, and two rows sharing a name in one r
 `<name>#<index>` with a fault naming the duplicate, the read still complete. A poll declaring both a
 `record_key` and an `instance` reads an **identified table**
 ([ADR-2865](/developer/architecture/decisions/adr-2865/),
-amending ADR-2877 point 11): each record lands on the owner its observation relationship names, at the row
+amending ADR-2877 point 11): each record lands on the owner its relationship names, at the row
 its `instance` names, rows named within their owner; no complete read is accounted for it, so its rows
 are not tracked missing or ended (a room's peripherals on a UCC platform are read this way). An SNMP poll reads a table by **walking** its columns
 (`walk:`, [the driver spec](/developer/integration/driver-spec/)): each row is an instance of every emit reading a

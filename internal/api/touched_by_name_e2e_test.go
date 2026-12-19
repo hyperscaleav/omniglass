@@ -13,7 +13,7 @@ import (
 // A reader who may read a room sees everything about the components in it,
 // and each outside thing that touched one of them by its name and label alone
 // (ADR-3633): the root alarm that caused a room component's alarm, and the
-// service that observed the values behind it. Neither carries its id, its
+// service the values behind it came through. Neither carries its id, its
 // alarm's message or times, or anything else of it, on any read that returns
 // the alarm.
 func TestARoomReaderSeesWhatTouchedItsComponentByNameOverHTTP(t *testing.T) {
@@ -40,12 +40,12 @@ func TestARoomReaderSeesWhatTouchedItsComponentByNameOverHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close(f.ctx)
-	if _, err := conn.Exec(f.ctx, `update alarm set observed_by = array[$1::uuid] where id = $2`, f.ids["pdu-1"], child); err != nil {
+	if _, err := conn.Exec(f.ctx, `update alarm set upstream_component_ids = array[$1::uuid] where id = $2`, f.ids["pdu-1"], child); err != nil {
 		t.Fatal(err)
 	}
 
 	// An alarm is read as a plain map, so a field the server adds to a hidden
-	// root or observer shows up here.
+	// root or managing service shows up here.
 	type alarmMap = map[string]any
 	keysOf := func(m map[string]any) []string {
 		var out []string
@@ -73,16 +73,16 @@ func TestARoomReaderSeesWhatTouchedItsComponentByNameOverHTTP(t *testing.T) {
 		if root["component"] != "pdu-1" || root["component_label"] != "Main PDU" {
 			t.Errorf("%s: hidden root = %v, want pdu-1 labelled Main PDU", where, root)
 		}
-		obs, _ := a["observed_by"].([]any)
+		obs, _ := a["managed_by"].([]any)
 		if len(obs) != 1 {
-			t.Fatalf("%s: observed_by = %v, want pdu-1 named", where, a["observed_by"])
+			t.Fatalf("%s: managed_by = %v, want pdu-1 named", where, a["managed_by"])
 		}
 		o, _ := obs[0].(map[string]any)
 		if got := keysOf(o); !slices.Equal(got, []string{"label", "name"}) {
-			t.Errorf("%s: hidden observer carries %v, want only name and label", where, got)
+			t.Errorf("%s: hidden managing service carries %v, want only name and label", where, got)
 		}
 		if o["name"] != "pdu-1" || o["label"] != "Main PDU" {
-			t.Errorf("%s: hidden observer = %v, want pdu-1 labelled Main PDU", where, o)
+			t.Errorf("%s: hidden managing service = %v, want pdu-1 labelled Main PDU", where, o)
 		}
 	}
 	listOne := func(tok, path string) ([]byte, alarmMap) {
@@ -130,13 +130,13 @@ func TestARoomReaderSeesWhatTouchedItsComponentByNameOverHTTP(t *testing.T) {
 		t.Errorf("health root = %v, want only pdu-1 labelled Main PDU", h["root_alarm"])
 	}
 
-	// A reader of both reads the whole root and the observer's id.
+	// A reader of both reads the whole root and the managing service's id.
 	_, full := listOne(f.owner, "/components/codec-a/alarms")
 	root, _ := full["root_alarm"].(map[string]any)
 	if root["id"] != rootID || root["component_id"] != f.ids["pdu-1"] || root["message"] != "secret pdu message" || root["component_label"] != "Main PDU" {
 		t.Errorf("owner's root = %v, want pdu-1's alarm %s in full", root, rootID)
 	}
-	if obs, _ := full["observed_by"].([]any); len(obs) != 1 || obs[0].(map[string]any)["id"] != f.ids["pdu-1"] {
-		t.Errorf("owner's observed_by = %v, want pdu-1 with its id", full["observed_by"])
+	if obs, _ := full["managed_by"].([]any); len(obs) != 1 || obs[0].(map[string]any)["id"] != f.ids["pdu-1"] {
+		t.Errorf("owner's managed_by = %v, want pdu-1 with its id", full["managed_by"])
 	}
 }

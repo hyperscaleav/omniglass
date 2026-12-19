@@ -14,32 +14,25 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// A reader who may view the service but not the component it reported on must
-// not learn the hidden lines' text by watching the count: the count follows the
-// time range and nothing else (#3739).
-func TestTheHiddenCountDoesNotFollowTheFilterOverHTTP(t *testing.T) {
+// A reader who may view the managing component but not the component it
+// reported on learns nothing of the hidden lines: no row, and no count that
+// could follow the filter or the range (#3739, revised 2026-12-18).
+func TestNoCountOfHiddenLinesWhateverTheFilterOverHTTP(t *testing.T) {
 	t.Parallel()
 	r := newRelayedRig(t)
-	if err := r.gw.InsertLogLines(r.ctx, []storage.LogLineWrite{{OwnerKind: "component", OwnerID: r.codec, ObservedByID: r.service,
+	if err := r.gw.InsertLogLines(r.ctx, []storage.LogLineWrite{{OwnerKind: "component", OwnerID: r.codec, UpstreamID: r.manager,
 		Severity: "error", Message: "pin 4711 entered", TS: time.Now().UTC()}}); err != nil {
 		t.Fatal(err)
 	}
-	tok := userWithGrants(t, r.ctx, r.dsn, "svc-only", []grant{{role: "viewer", scopeKind: "component", scopeID: r.service}})
-	hidden := func(query string) int {
-		t.Helper()
+	tok := userWithGrants(t, r.ctx, r.dsn, "mgr-only", []grant{{role: "viewer", scopeKind: "component", scopeID: r.manager}})
+	for _, q := range []string{"", "?q=" + url.QueryEscape("pin 4711"), "?q=" + url.QueryEscape("pin 4712"), "?severity=debug", "?severity=emergency"} {
+		raw := r.c.do(tok, http.MethodGet, "/components/meetings-cloud/reported/logs"+q, nil, http.StatusOK)
 		var w reportedWire
-		if err := json.Unmarshal(r.c.do(tok, http.MethodGet, "/components/meetings-cloud/reported/logs"+query, nil, http.StatusOK), &w); err != nil {
+		if err := json.Unmarshal(raw, &w); err != nil {
 			t.Fatal(err)
 		}
-		return w.Hidden
-	}
-	base := hidden("")
-	if base != 2 {
-		t.Fatalf("hidden = %d, want the 2 lines on codec-2", base)
-	}
-	for _, q := range []string{"?q=" + url.QueryEscape("pin 4711"), "?q=" + url.QueryEscape("pin 4712"), "?severity=debug", "?severity=emergency"} {
-		if got := hidden(q); got != base {
-			t.Errorf("hidden%s = %d, want %d: the count must not follow the filter", q, got, base)
+		if len(w.Logs) != 0 || strings.Contains(string(raw), `"hidden`) || strings.Contains(string(raw), "4711") {
+			t.Errorf("logs%s = %s, want no rows and no count", q, raw)
 		}
 	}
 }
@@ -56,13 +49,13 @@ func TestAPropertyShowsWhenItWasLastReportedOverHTTP(t *testing.T) {
 	defer conn.Close(r.ctx)
 	sysID := entityID(t, r.c, r.owner, "/systems", "boardroom")
 	var rel string
-	if err := conn.QueryRow(r.ctx, `select id::text from observation_relationship where downstream_system_id = $1`, sysID).Scan(&rel); err != nil {
+	if err := conn.QueryRow(r.ctx, `select id::text from manages_relationship where downstream_system_id = $1`, sysID).Scan(&rel); err != nil {
 		t.Fatal(err)
 	}
 	land := func(id string, at time.Time) {
 		t.Helper()
 		if _, err := r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: id, Writer: storage.PushWriter(), Fanned: &storage.FannedRows{
-			Writer: storage.FanoutWriter(r.service), Relationships: []string{rel},
+			Writer: storage.FanoutWriter(r.manager), Relationships: []string{rel},
 			Properties: []storage.PropertySampleWrite{{OwnerKind: "system", OwnerID: sysID, Key: "call-state", Value: "idle", Source: "meetings-cloud/http", TS: at}}}}); err != nil {
 			t.Fatal(err)
 		}
@@ -95,18 +88,18 @@ func TestAPropertyShowsWhenItWasLastReportedOverHTTP(t *testing.T) {
 	}
 }
 
-// The Timeline reads /views:run, so its events name the service the way its
+// The Timeline reads /views:run, so its events name the managing component the way its
 // log lines do, with the id left off for a reader who may not view it (#3739).
-func TestTheViewsEventLaneNamesTheServiceAnEventCameThroughOverHTTP(t *testing.T) {
+func TestTheViewsEventLaneNamesTheManagerAnEventCameThroughOverHTTP(t *testing.T) {
 	t.Parallel()
 	r := newRelayedRig(t)
-	lane := func(tok string) *obsRef {
+	lane := func(tok string) *upRef {
 		t.Helper()
 		var out struct {
 			Results []struct {
 				Events []struct {
-					Key        string  `json:"key"`
-					ObservedBy *obsRef `json:"observed_by"`
+					Key       string `json:"key"`
+					ManagedBy *upRef `json:"managed_by"`
 				} `json:"events"`
 			} `json:"results"`
 		}
@@ -117,30 +110,30 @@ func TestTheViewsEventLaneNamesTheServiceAnEventCameThroughOverHTTP(t *testing.T
 		if len(out.Results) != 1 || len(out.Results[0].Events) != 1 {
 			t.Fatalf("the event lane = %+v, want one event", out)
 		}
-		return out.Results[0].Events[0].ObservedBy
+		return out.Results[0].Events[0].ManagedBy
 	}
-	if got := lane(r.owner); got == nil || *got != (obsRef{Name: "meetings-cloud", ID: r.service, Label: "Generic Device"}) {
-		t.Errorf("owner sees %+v, want the service by name, label and id", got)
+	if got := lane(r.owner); got == nil || *got != (upRef{Name: "meetings-cloud", ID: r.manager, Label: "Meetings Cloud"}) {
+		t.Errorf("owner sees %+v, want the managing component by name, label and id", got)
 	}
 	codecOnly := userWithGrants(t, r.ctx, r.dsn, "codec-only", []grant{{role: "viewer", scopeKind: "component", scopeID: r.codec}})
-	if got := lane(codecOnly); got == nil || *got != (obsRef{Name: "meetings-cloud", Label: "Generic Device"}) {
+	if got := lane(codecOnly); got == nil || *got != (upRef{Name: "meetings-cloud", Label: "Meetings Cloud"}) {
 		t.Errorf("a reader of the component alone sees %+v, want the name and label and no id", got)
 	}
 }
 
-// The events and the logs say when the list stops at its limit, and cap what
-// they count as hidden, so a wide range cannot count without end (#3739).
-func TestEventsAndLogsSayWhenTheyStopAndCapTheHiddenCountOverHTTP(t *testing.T) {
+// The events and the logs say when the list stops at its limit, and a reader
+// of the managing component alone gets no rows and no count (#3739).
+func TestEventsAndLogsSayWhenTheyStopAndCountNothingHiddenOverHTTP(t *testing.T) {
 	t.Parallel()
 	r := newRelayedRig(t)
-	w := storage.FanoutWriter(r.service)
+	w := storage.FanoutWriter(r.manager)
 	now := time.Now().UTC()
 	var evs []storage.EventWrite
 	var lines []storage.LogLineWrite
 	for i := 0; i < 1100; i++ {
 		at := now.Add(-time.Duration(i+2) * time.Second)
 		evs = append(evs, storage.EventWrite{OwnerKind: "component", OwnerID: r.codec, Key: "call-started", Message: fmt.Sprintf("e%d", i), Source: "meetings-cloud/http", TS: at})
-		lines = append(lines, storage.LogLineWrite{OwnerKind: "component", OwnerID: r.codec, ObservedByID: r.service, Message: fmt.Sprintf("l%d", i), TS: at})
+		lines = append(lines, storage.LogLineWrite{OwnerKind: "component", OwnerID: r.codec, UpstreamID: r.manager, Message: fmt.Sprintf("l%d", i), TS: at})
 	}
 	if err := r.gw.InsertEvents(r.ctx, w, evs); err != nil {
 		t.Fatal(err)
@@ -149,36 +142,39 @@ func TestEventsAndLogsSayWhenTheyStopAndCapTheHiddenCountOverHTTP(t *testing.T) 
 		t.Fatal(err)
 	}
 	type wire struct {
-		Events       []json.RawMessage `json:"events"`
-		Logs         []json.RawMessage `json:"logs"`
-		Hidden       int               `json:"hidden"`
-		HiddenCapped bool              `json:"hidden_capped"`
-		More         bool              `json:"more"`
+		Events []json.RawMessage `json:"events"`
+		Logs   []json.RawMessage `json:"logs"`
+		More   bool              `json:"more"`
 	}
 	read := func(tok, which string) (wire, int) {
 		t.Helper()
+		raw := r.c.do(tok, http.MethodGet, "/components/meetings-cloud/reported/"+which, nil, http.StatusOK)
+		if strings.Contains(string(raw), `"hidden`) {
+			t.Errorf("%s counts what is hidden: %.200s", which, raw)
+		}
 		var got wire
-		if err := json.Unmarshal(r.c.do(tok, http.MethodGet, "/components/meetings-cloud/reported/"+which, nil, http.StatusOK), &got); err != nil {
+		if err := json.Unmarshal(raw, &got); err != nil {
 			t.Fatal(err)
 		}
 		return got, len(got.Events) + len(got.Logs)
 	}
 	for _, which := range []string{"events", "logs"} {
 		got, n := read(r.owner, which)
-		if n != 200 || !got.More || got.Hidden != 0 {
-			t.Errorf("%s for the owner: %d rows, more=%v, hidden=%d; want 200 rows and more", which, n, got.More, got.Hidden)
+		if n != 200 || !got.More {
+			t.Errorf("%s for the owner: %d rows, more=%v; want 200 rows and more", which, n, got.More)
 		}
-		svcOnly := userWithGrants(t, r.ctx, r.dsn, "svc-only-"+which, []grant{{role: "viewer", scopeKind: "component", scopeID: r.service}})
-		got, n = read(svcOnly, which)
-		if n != 0 || got.Hidden != 1000 || !got.HiddenCapped {
-			t.Errorf("%s for a reader of the service alone: %d rows, hidden=%d capped=%v; want 0, 1000, capped", which, n, got.Hidden, got.HiddenCapped)
+		mgrOnly := userWithGrants(t, r.ctx, r.dsn, "mgr-only-"+which, []grant{{role: "viewer", scopeKind: "component", scopeID: r.manager}})
+		got, n = read(mgrOnly, which)
+		if n != 0 || got.More {
+			t.Errorf("%s for a reader of the managing component alone: %d rows, more=%v; want none", which, n, got.More)
 		}
 	}
 }
 
-// A pushed value names its service by label in both sentences, so a console
-// can link the label; it was the raw name before, which a label hides (#3739).
-func TestAPushedValueNamesTheServiceByLabelOverHTTP(t *testing.T) {
+// A pushed value names its managing component by label in both sentences, so a
+// console can link the label; it was the raw name before, which a label hides
+// (#3739).
+func TestAPushedValueNamesTheManagerByLabelOverHTTP(t *testing.T) {
 	t.Parallel()
 	r := newRelayedRig(t)
 	conn, err := pgx.Connect(r.ctx, r.dsn)
@@ -186,10 +182,10 @@ func TestAPushedValueNamesTheServiceByLabelOverHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close(r.ctx)
-	if _, err := conn.Exec(r.ctx, `update component set label = 'UCC Platform' where id = $1`, r.service); err != nil {
+	if _, err := conn.Exec(r.ctx, `update component set label = 'UCC Platform' where id = $1`, r.manager); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.gw.InsertMetricSamples(r.ctx, storage.FanoutWriter(r.service), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.codec,
+	if err := r.gw.InsertMetricSamples(r.ctx, storage.FanoutWriter(r.manager), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.codec,
 		Key: "participant-count", Value: 5, Source: "meetings-cloud/push", TS: time.Now().UTC().Add(time.Second)}}); err != nil {
 		t.Fatal(err)
 	}
@@ -199,11 +195,11 @@ func TestAPushedValueNamesTheServiceByLabelOverHTTP(t *testing.T) {
 	}
 }
 
-// A service's reads take one owner as a filter, so a side panel reads what the
-// service reported on that one thing (#3739). The owner is a component or a
+// A managing component's reads take one owner as a filter, so a side panel
+// reads what it reported on that one thing (#3739). The owner is a component or a
 // system, by name or uuid, held to its own tier's view; one the reader cannot
 // view answers as one that does not exist.
-func TestAServicesReportedReadsTakeOneOwnerOverHTTP(t *testing.T) {
+func TestAManagersReportedReadsTakeOneOwnerOverHTTP(t *testing.T) {
 	t.Parallel()
 	r := newRelayedRig(t)
 	conn, err := pgx.Connect(r.ctx, r.dsn)
@@ -213,11 +209,11 @@ func TestAServicesReportedReadsTakeOneOwnerOverHTTP(t *testing.T) {
 	defer conn.Close(r.ctx)
 	sysID := entityID(t, r.c, r.owner, "/systems", "boardroom")
 	var rel string
-	if err := conn.QueryRow(r.ctx, `select id::text from observation_relationship where downstream_system_id = $1`, sysID).Scan(&rel); err != nil {
+	if err := conn.QueryRow(r.ctx, `select id::text from manages_relationship where downstream_system_id = $1`, sysID).Scan(&rel); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: "own-1", Writer: storage.PushWriter(), Fanned: &storage.FannedRows{
-		Writer: storage.FanoutWriter(r.service), Relationships: []string{rel},
+		Writer: storage.FanoutWriter(r.manager), Relationships: []string{rel},
 		Metrics: []storage.MetricSampleWrite{{OwnerKind: "system", OwnerID: sysID, Key: "participant-count", Value: 7, Source: "meetings-cloud/http"}},
 		Events:  []storage.EventWrite{{OwnerKind: "system", OwnerID: sysID, Key: "call-started", Message: "boardroom call", Source: "meetings-cloud/http"}}}}); err != nil {
 		t.Fatal(err)
@@ -261,9 +257,10 @@ func TestAServicesReportedReadsTakeOneOwnerOverHTTP(t *testing.T) {
 	get(r.owner, "values", "?owner=codec-2", http.StatusUnprocessableEntity)
 	get(r.owner, "values", "?owner_kind=component", http.StatusUnprocessableEntity)
 
-	// A reader of the service alone cannot view codec-2: the same answer as an
-	// owner that does not exist, and the unfiltered read still only counts.
-	svcOnly := userWithGrants(t, r.ctx, r.dsn, "svc-only", []grant{{role: "viewer", scopeKind: "component", scopeID: r.service}})
+	// A reader of the managing component alone cannot view codec-2: the same
+	// answer as an owner that does not exist, and the unfiltered read names
+	// nothing and counts nothing.
+	svcOnly := userWithGrants(t, r.ctx, r.dsn, "svc-only", []grant{{role: "viewer", scopeKind: "component", scopeID: r.manager}})
 	hiddenOne := get(svcOnly, "values", "?owner_kind=component&owner=codec-2", http.StatusNotFound)
 	missing := get(svcOnly, "values", "?owner_kind=component&owner=no-such-thing", http.StatusNotFound)
 	var a, b map[string]any
@@ -277,10 +274,9 @@ func TestAServicesReportedReadsTakeOneOwnerOverHTTP(t *testing.T) {
 	if strings.Contains(string(hiddenOne), "codec-2") && !strings.Contains(string(missing), "codec-2") {
 		t.Errorf("the refusal names the owner it hides: %s", hiddenOne)
 	}
-	var w reportedWire
-	if err := json.Unmarshal(get(svcOnly, "values", "", http.StatusOK), &w); err != nil || w.Hidden == 0 {
-		t.Errorf("the unfiltered read counts what it hides: %+v %v", w, err)
+	if raw := get(svcOnly, "values", "", http.StatusOK); strings.Contains(string(raw), `"hidden`) || strings.Contains(string(raw), "codec-2") {
+		t.Errorf("the unfiltered read names or counts what it hides: %s", raw)
 	}
-	// An owner the service never reported on is a viewable thing with nothing from it.
-	same("values on a thing the service does not observe", owners(get(r.owner, "values", "?owner_kind=component&owner=meetings-cloud", 200)), nil)
+	// An owner the managing component never reported on is a viewable thing with nothing from it.
+	same("values on a thing it does not manage", owners(get(r.owner, "values", "?owner_kind=component&owner=meetings-cloud", 200)), nil)
 }

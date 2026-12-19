@@ -48,7 +48,7 @@ refs: [1659, 1641, 1623, 1625, 1627, 1628, 1644, 1646, 1692, 1712]
      This amends
      [ADR-1641](/developer/architecture/decisions/adr-1641/)
      decision 4, which counted it as loss; refused, orphaned, unidentified and missing stay loss.
-- **Amended (#3633):** identity bindings are now observation relationships, and the unbound inbox is now
+- **Amended (#3633):** identity bindings are now relationships (manages, or schedules for a booking service), and the unbound inbox is now
   the service's unmatched records. The outcome in point 7 is now `unmatched` (`unbound` before): a record
   a service reports that no relationship names is still accounted for, not loss, and is counted in the
   service's unmatched records.

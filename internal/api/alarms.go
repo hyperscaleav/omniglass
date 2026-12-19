@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -67,42 +68,48 @@ type alarmBody struct {
 	// The hold on a rule's alarm whose instance is missing (#2888).
 	InstanceMissingSince *time.Time `json:"instance_missing_since,omitempty" doc:"Since when the instance a rule's open alarm is about, a table row, has been missing from every complete read of its table: the alarm is held, never resolved by the absence, and clears when the instance ends (expired, ended by an operator, or its table or endpoint gone), with that reason on its timeline. Absent while the row is live, and on a cleared or hand-raised alarm"`
 	// The fleet queue's context (#2333): present on GET /alarms only.
-	Location     string           `json:"location,omitempty" doc:"The name of the location the alarm's component sits in (its plane root's location); absent when the component is unplaced or the caller may not read that location (location:read), and on every read but the fleet queue"`
-	LocationPath string           `json:"location_path,omitempty" doc:"That location's dotted ancestor path, root first (for example boi.17c)"`
-	Systems      []string         `json:"systems,omitempty" doc:"The names of the systems the alarm's component is a member of; only on the fleet queue"`
-	LocationID   string           `json:"location_id,omitempty" doc:"That location's uuid, the stable form of location; only on the fleet queue"`
-	SystemIDs    []string         `json:"system_ids,omitempty" doc:"Those systems' uuids, in the same order as systems; only on the fleet queue"`
-	ObservedBy   []observedByBody `json:"observed_by,omitempty" doc:"The services whose values hold the alarm's rule firing (#3633), by current name: the observing components that reported a value the rule read. The last set the firing held, kept once the alarm clears. A service the caller may not read (component:read) is named by its name and label alone, as plain text with no id (ADR-3633), as a value's observed_by is. Absent for a hand-raised alarm and when the values were the component's own"`
+	Location     string                  `json:"location,omitempty" doc:"The name of the location the alarm's component sits in (its plane root's location); absent when the component is unplaced or the caller may not read that location (location:read), and on every read but the fleet queue"`
+	LocationPath string                  `json:"location_path,omitempty" doc:"That location's dotted ancestor path, root first (for example boi.17c)"`
+	Systems      []string                `json:"systems,omitempty" doc:"The names of the systems the alarm's component is a member of; only on the fleet queue"`
+	LocationID   string                  `json:"location_id,omitempty" doc:"That location's uuid, the stable form of location; only on the fleet queue"`
+	SystemIDs    []string                `json:"system_ids,omitempty" doc:"Those systems' uuids, in the same order as systems; only on the fleet queue"`
+	ManagedBy    []upstreamComponentBody `json:"managed_by,omitempty" doc:"The components that manage the alarm's owner and that values holding its rule firing came through (#3633), by current name: each reported a value the rule read. The last set the firing held, kept once the alarm clears. A component the caller may not read (component:read) is named by its name and label alone, as plain text with no id (ADR-3633). Absent for a hand-raised alarm, when the values were the owner's own, and when every such component schedules the owner (scheduled_by)"`
+	ScheduledBy  []upstreamComponentBody `json:"scheduled_by,omitempty" doc:"The components that schedule the alarm's owner and that values holding its rule firing came through (#3633), named as managed_by names its components. A component is in one list or the other, by the relationship its values came through"`
 	// Dependency correlation (#3100, ADR-2895).
 	Caused     bool           `json:"caused,omitempty" doc:"Whether another alarm caused this one. A component's alarm is caused only where the cause is defined: a component it depends on stopped answering, so it stopped answering too or has no signal, or the switch port it is plugged into went dark. A system's is caused by the alarms of its members, or by a rule that explains it. A caused alarm is grouped under root_alarm, and its notifications are written suppressed as caused by an upstream outage while it is one (its clear too, unless its raise was told). False for a root"`
 	PromotedAt *time.Time     `json:"promoted_at,omitempty" doc:"When this alarm stopped being a caused alarm and became a root of its own: its root cleared and it was still failing once its rule's fire sustain had run since. root_alarm still names the outage that once explained it. Absent otherwise"`
 	RootAlarm  *alarmRootBody `json:"root_alarm,omitempty" doc:"The root alarm this one is (or, once promoted, was) caused by: the nearest alarm that caused it, a chain naming one root. When the root's component is outside the caller's component:read, it names that component by component and component_label alone, with no id, message or times (ADR-3633). Absent for a root"`
 }
 
-// observedByBody is a service a value, event, log line or alarm came through
-// (#3633, #3739): the one shape every read uses.
-type observedByBody struct {
+// upstreamComponentBody is a component a value, event, log line or alarm came
+// through (#3633, #3739): the one shape every read names it by.
+type upstreamComponentBody struct {
 	Name  string `json:"name" doc:"The service, by its current name"`
-	Label string `json:"label,omitempty" doc:"What an operator reads for the service; absent when it has no label, and the name stands in"`
-	ID    string `json:"id,omitempty" doc:"The service's uuid, the stable form of name, so a link survives a rename; left out when the caller may not read the service (component:read), who then sees its name and label alone, as plain text (ADR-3633)"`
+	Label string `json:"label,omitempty" doc:"What an operator reads for the managing component; absent when it has no label, and the name stands in"`
+	ID    string `json:"id,omitempty" doc:"The managing component's uuid, the stable form of name, so a link survives a rename; left out when the caller may not read the managing component (component:read), who then sees its name and label alone, as plain text (ADR-3633)"`
 }
 
-func toObservedByBodies(obs []storage.AlarmObserver) []observedByBody {
-	if len(obs) == 0 {
-		return nil
+// splitAlarmServices sorts the components named on an alarm into the list
+// the relationship they relate by says (#3633): a component that schedules
+// the owner is scheduled_by, and any other managed_by, the word a component
+// relates by before schedules routed values.
+func splitAlarmServices(svcs []storage.AlarmService) (managed, scheduled []upstreamComponentBody) {
+	for _, o := range svcs {
+		b := upstreamComponentBody{Name: o.Name, Label: o.Label, ID: o.ID}
+		if o.Through == relationship.TypeSchedules {
+			scheduled = append(scheduled, b)
+		} else {
+			managed = append(managed, b)
+		}
 	}
-	out := make([]observedByBody, len(obs))
-	for i, o := range obs {
-		out[i] = observedByBody{Name: o.Name, Label: o.Label, ID: o.ID}
-	}
-	return out
+	return managed, scheduled
 }
 
-// scrubObservedBy leaves the id off each service the caller may not view
+// scrubUpstreams leaves the id off each component the caller may not read
 // (component:read, in scope), keeping its name and label as plain text
-// (ADR-3633), in one scope read for every reference given (#3739). A nil
-// reference is skipped.
-func (a *authenticator) scrubObservedBy(ctx context.Context, gw storage.Gateway, refs []*observedByBody) error {
+// (ADR-3633), and fills a missing label, in one scope read for every
+// reference given (#3739). A nil reference is skipped.
+func (a *authenticator) scrubUpstreams(ctx context.Context, gw storage.Gateway, refs []*upstreamComponentBody) error {
 	seen := map[string]bool{}
 	var ids []string
 	for _, r := range refs {
@@ -136,17 +143,21 @@ func (a *authenticator) scrubObservedBy(ctx context.Context, gw storage.Gateway,
 	return nil
 }
 
-// scrubObservers leaves the id off each service the caller may not read
-// (component:read, in scope), keeping its name and label (ADR-3633), the rule a
-// value's observed_by follows (redactOrigins). One scope read for the whole response.
-func (a *authenticator) scrubObservers(ctx context.Context, gw storage.Gateway, bodies []alarmBody) error {
-	var refs []*observedByBody
+// scrubServices leaves the id off each component named on an alarm that the
+// caller may not read (component:read, in scope), keeping its name and label
+// as plain text (ADR-3633): a reader of the alarm sees which component its
+// values came through, and cannot open it from here. One scope read for the
+// whole response.
+func (a *authenticator) scrubServices(ctx context.Context, gw storage.Gateway, bodies []alarmBody) error {
+	var refs []*upstreamComponentBody
 	for i := range bodies {
-		for j := range bodies[i].ObservedBy {
-			refs = append(refs, &bodies[i].ObservedBy[j])
+		for _, list := range [][]upstreamComponentBody{bodies[i].ManagedBy, bodies[i].ScheduledBy} {
+			for j := range list {
+				refs = append(refs, &list[j])
+			}
 		}
 	}
-	return a.scrubObservedBy(ctx, gw, refs)
+	return a.scrubUpstreams(ctx, gw, refs)
 }
 
 // alarmSlotBody is one slot a system alarm names (#3204).
@@ -178,11 +189,12 @@ type alarmRootBody struct {
 	ComponentLabel string     `json:"component_label,omitempty" doc:"That component's current label; absent when it has none"`
 	ComponentID    string     `json:"component_id,omitempty" doc:"That component's uuid; absent for a system's own alarm, and when the caller may not read the component (component:read), which is then named by component and component_label alone (ADR-3633)"`
 	Message        string     `json:"message,omitempty" doc:"The root alarm's message; absent when the caller may not read the root's component"`
-	RaisedAt       *time.Time `json:"raised_at,omitempty" doc:"When the root alarm was raised: the outage's start"`
-	ClearedAt      *time.Time `json:"cleared_at,omitempty" doc:"When the root alarm cleared; absent while it is open"`
+	RaisedAt       *time.Time `json:"raised_at,omitempty" doc:"When the root alarm was raised: the outage's start. Absent when the caller may not read the root's component (ADR-3633)"`
+	ClearedAt      *time.Time `json:"cleared_at,omitempty" doc:"When the root alarm cleared; absent while it is open, and when the caller may not read the root's component (ADR-3633), so a root with neither time may be hidden, not open"`
 }
 
 func toAlarmBody(a *storage.Alarm) alarmBody {
+	managed, scheduled := splitAlarmServices(a.Services)
 	return alarmBody{
 		ID:                   a.ID,
 		OwnerKind:            ownerKindOr(a.OwnerKind),
@@ -215,7 +227,8 @@ func toAlarmBody(a *storage.Alarm) alarmBody {
 		Caused:               a.Caused(),
 		PromotedAt:           a.PromotedAt,
 		RootAlarm:            rootBodyOf(a),
-		ObservedBy:           toObservedByBodies(a.ObservedBy),
+		ManagedBy:            managed,
+		ScheduledBy:          scheduled,
 	}
 }
 
@@ -243,7 +256,7 @@ func rootBodyOf(a *storage.Alarm) *alarmRootBody {
 // It does the same for each service the alarm names that the caller may not
 // read.
 func (a *authenticator) scrubRoots(ctx context.Context, gw storage.Gateway, bodies []alarmBody) error {
-	if err := a.scrubObservers(ctx, gw, bodies); err != nil {
+	if err := a.scrubServices(ctx, gw, bodies); err != nil {
 		return err
 	}
 	roots := make([]**alarmRootBody, len(bodies))

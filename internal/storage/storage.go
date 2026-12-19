@@ -289,9 +289,15 @@ type Gateway interface {
 	// gating (one query per action scope answers a whole page).
 	InScopeIDs(ctx context.Context, resource string, ids []string, set scope.Set) (map[string]bool, error)
 	// ComponentNames answers each component id's current name, for a read that
-	// names a service by id (a log line's observed_by, #3739). It does no scope
-	// check: the caller scrubs the id it hands on, as a value's origin does.
+	// names the component a row came through by id (a log line's managed_by,
+	// #3739). It does no scope check: the caller scrubs the id it hands on, as
+	// a value's origin does.
 	ComponentNames(ctx context.Context, ids []string) (map[string]string, error)
+	// UpstreamThroughs answers how each upstream component relates to an owner
+	// it reported on (manages, schedules), for a read that names it managed by
+	// or scheduled by (#3739). A pair is {upstream component id, owner id}, the
+	// owner a component or a system; a pair with no relationship is left out.
+	UpstreamThroughs(ctx context.Context, pairs [][2]string) (map[[2]string]string, error)
 	// EntityLabels answers the label of each component or system id that has
 	// one, for a read that names the other end of a relationship by what an
 	// operator reads (#3739). An id with no label, or that is neither, is left
@@ -820,7 +826,7 @@ type Gateway interface {
 	// relationship names (#1282, #3633), scoped by component read on it.
 	ListUnmatchedRecords(ctx context.Context, serviceRef string, read scope.Set) ([]UnmatchedRecord, error)
 	// ResolveRecordOwners resolves the records one ingest batch names on each
-	// service against that service's live observation relationships, every
+	// service against that service's live manages relationships, every
 	// service in one read (#1282, #1582, #3633), in system mode.
 	ResolveRecordOwners(ctx context.Context, ids map[string][]IdentityKey) (map[string]*IdentityResolution, error)
 	// Relationships (#3632, Epic #3624): the relationship type catalog the
@@ -900,14 +906,14 @@ type Gateway interface {
 	ListSystemLogSources(ctx context.Context, systemID string, window HistoryRange, compRead scope.Set) ([]string, error)
 	ListOutpostLogs(ctx context.Context, outpostName string, window HistoryRange, limit int) ([]LogLine, error)
 
-	// What a service reported on others (#3739): its current values, events and
-	// log lines that landed on the components and systems it observes, the
-	// ended relationships' too. serviceID is a resolved component id; compRead
-	// and sysRead are the reader's view of each tier. What lands on an owner
-	// the reader cannot view is counted in Hidden and never returned.
-	ReportedValues(ctx context.Context, serviceID string, limit int, compRead, sysRead scope.Set, only ...ReportedOwner) (ReportedValues, error)
-	ReportedEvents(ctx context.Context, serviceID string, window HistoryRange, limit int, compRead, sysRead scope.Set, only ...ReportedOwner) (ReportedEvents, error)
-	ReportedLogs(ctx context.Context, serviceID string, window HistoryRange, limit int, filter LogFilter, compRead scope.Set, only ...ReportedOwner) (ReportedLogs, error)
+	// What a managing component reported on others (#3739): its current values, events and
+	// log lines that landed on the components and systems it manages or
+	// schedules, the ended relationships' too. managerID is a resolved component
+	// id; compRead and sysRead are the reader's view of each tier. What lands on
+	// an owner the reader cannot view is left out, with no count of it.
+	ReportedValues(ctx context.Context, managerID string, limit int, compRead, sysRead scope.Set, only ...ReportedOwner) (ReportedValues, error)
+	ReportedEvents(ctx context.Context, managerID string, window HistoryRange, limit int, compRead, sysRead scope.Set, only ...ReportedOwner) (ReportedEvents, error)
+	ReportedLogs(ctx context.Context, managerID string, window HistoryRange, limit int, filter LogFilter, compRead scope.Set, only ...ReportedOwner) (ReportedLogs, error)
 
 	// The outpost tier: the edge runtime's enrollment lifecycle and worklist. An outpost
 	// is fleet-wide (all-scope create/enroll/read, like a user). The claim,

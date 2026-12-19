@@ -38,7 +38,7 @@ type systemBatch struct {
 	values    map[string]map[string]map[string]string  // component -> key -> instance -> value
 	own       map[string]map[string]string             // system -> key -> its own value the rules read
 	vars      map[string]map[string]float64            // system -> number variables the rules read
-	observers *observerSink                            // the observing component behind each value read (#3633)
+	managers  *managerSink                             // the managing component behind each value read (#3633)
 }
 
 // evaluateSystemRulesBatchIn evaluates the rules of systems (sorted, no
@@ -132,9 +132,9 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 	if err != nil {
 		return err
 	}
-	// The values the rules read name the observers behind them (#3633).
-	vctx, sink := withObserverSink(ctx)
-	b.observers = sink
+	// The values the rules read name the managers behind them (#3633).
+	vctx, sink := withManagerSink(ctx)
+	b.managers = sink
 	if err := p.readBatchValues(vctx, tx, live, evaluated, b); err != nil {
 		return err
 	}
@@ -219,7 +219,7 @@ func systemsBindingsReaching(ctx context.Context, tx pgx.Tx, systems []string) (
 // by alarm identity.
 func heldOnSystems(ctx context.Context, tx pgx.Tx, systems []string) (map[string]map[string]heldFill, error) {
 	rows, err := tx.Query(ctx, `
-		select f.system_id::text, f.rule_id::text, f.identity, coalesce(a.id::text, ''), true, `+heldSlotsSQL+`, f.observed_by::text[]
+		select f.system_id::text, f.rule_id::text, f.identity, coalesce(a.id::text, ''), true, `+heldSlotsSQL+`, f.upstream_component_ids::text[]
 		from system_event_rule_firing f
 		left join alarm a on a.system_id = f.system_id and a.cleared_at is null
 			and a.dedup_key = 'standard-rule:' || f.rule_id::text || ':' || f.identity
@@ -239,7 +239,7 @@ func heldOnSystems(ctx context.Context, tx pgx.Tx, systems []string) (map[string
 	for rows.Next() {
 		var sys string
 		var h heldFill
-		if err := rows.Scan(&sys, &h.ruleID, &h.identity, &h.alarmID, &h.firing, &h.slots, &h.observers); err != nil {
+		if err := rows.Scan(&sys, &h.ruleID, &h.identity, &h.alarmID, &h.firing, &h.slots, &h.managers); err != nil {
 			return nil, err
 		}
 		if out[sys] == nil {
@@ -549,7 +549,7 @@ func (p *PG) evaluateOneOfBatch(ctx context.Context, tx pgx.Tx, systemID string,
 				seen[key] = true
 				evalRuleCounted(ctx, r.ID)
 				action := rules.Hold
-				f.observers = b.observers.of(f, r.evaluate, systemID)
+				f.managers = b.managers.of(f, r.evaluate, systemID)
 				if f.missing == "" {
 					a, _, err := r.evaluate.DecideFill(f.fill, vars)
 					if err != nil {

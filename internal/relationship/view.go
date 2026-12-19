@@ -93,3 +93,33 @@ func has(xs []string, x string) bool {
 	}
 	return false
 }
+
+// RecordRowsSQL is every row, live or ended, of the types that route a
+// record's values (routes_values), as one parenthesized set for a FROM
+// clause: each type's own table, read as relationship_type, id,
+// upstream_component_id, downstream_component_id, downstream_system_id,
+// key_id, value, created_at and ended_at, a column the type lacks read as
+// null. The reads that place a record, or name what a value came through, go
+// through it, so a type that routes values is read wherever one is.
+func RecordRowsSQL(types []Type) string {
+	sorted := append([]Type(nil), types...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name })
+	var parts []string
+	for _, t := range sorted {
+		if !t.Has(BehaviorRoutesValues) {
+			continue
+		}
+		cols := []string{fmt.Sprintf("'%s'::text as relationship_type", t.Name), "id", "upstream_component_id"}
+		for _, k := range []string{KindComponent, KindSystem} {
+			col := EndColumn("downstream", k)
+			if has(t.DownstreamKinds, k) {
+				cols = append(cols, col)
+			} else {
+				cols = append(cols, "null::uuid as "+col)
+			}
+		}
+		cols = append(cols, "key_id", "value", "created_at", "ended_at")
+		parts = append(parts, "select "+strings.Join(cols, ", ")+" from public."+t.Table())
+	}
+	return "(" + strings.Join(parts, " union all ") + ")"
+}

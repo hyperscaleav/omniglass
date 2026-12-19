@@ -12,7 +12,7 @@ import (
 
 // A record is one thing a service reports on: a key, which is a registered
 // property type every driver reporting it shares, and a value, the service's
-// own id for it. An observation relationship names the record it places.
+// own id for it. A manages relationship names the record it places.
 
 var (
 	// ErrRecordKeyUnregistered is a record's key that is no registered
@@ -63,14 +63,13 @@ func recordLockKey(upstreamID, keyID, value string) string {
 	return "record/" + upstreamID + "/" + keyID + "/" + value
 }
 
-// recordKeyInUse counts the observation and management relationships whose
-// record has this key, for a property type delete to refuse with (nil when
+// recordKeyInUse counts the relationships of every type that routes a
+// record's values whose record has this key, for a property type delete to refuse with (nil when
 // none do).
 func recordKeyInUse(ctx context.Context, q txQuerier, key string) error {
 	var n int
 	if err := q.QueryRow(ctx, `with k as (select id from property_type_in_effect() pt where pt.name = $1)
-		select (select count(*) from observation_relationship r where r.key_id in (select id from k))
-			+ (select count(*) from management_relationship r where r.key_id in (select id from k))`, key).Scan(&n); err != nil {
+		select count(*) from `+recordRows+` r where r.key_id in (select id from k)`, key).Scan(&n); err != nil {
 		return fmt.Errorf("storage: count the relationships on %q: %w", key, err)
 	}
 	if n > 0 {
@@ -84,7 +83,7 @@ func recordKeyInUse(ctx context.Context, q txQuerier, key string) error {
 func isRecordKeyFK(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) &&
-		(pgErr.ConstraintName == "observation_relationship_key_id_fkey" || pgErr.ConstraintName == "management_relationship_key_id_fkey")
+		(pgErr.ConstraintName == "manages_relationship_key_id_fkey" || pgErr.ConstraintName == "schedules_relationship_key_id_fkey")
 }
 
 // RecordKeyInUseError is a delete of a property type that relationships still

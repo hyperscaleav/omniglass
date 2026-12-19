@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal, createUniqueId } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import { useSearchParams } from "@solidjs/router";
 import type { JSX } from "@solidjs/web";
 
@@ -24,7 +24,8 @@ import { locationsQuery } from "../lib/locations";
 import { componentWithAddress, distinctTexts, systemWithAddress, wherePath } from "../lib/system_name";
 import { confirmAction } from "../lib/confirm";
 import {
-  endPorts,
+  carried,
+  endRecords,
   endSentence,
   groupByEnd,
   matches,
@@ -45,59 +46,69 @@ import {
 import {
   downstreamChoices,
   endRelationship,
-  manage,
   mayUpdateEnd,
-  observe,
   recordRowKey,
+  relate as relateRecord,
   refusalWords,
   unmatchedRecordsQuery,
   type DownstreamKind,
   type UnmatchedRecord,
 } from "../lib/service_records";
 
-// RelationshipsPanel is the one place a component or a system says what it is
-// joined to by observation and management (#3633, Epic #3624). Each live
-// relationship is one row that reads as a sentence from this page's side, in
-// the type's own words, naming the other end and the row it is on:
+// RelationshipsPanel is where a component or a system says what manages or
+// schedules it, and what it manages or schedules (#3633, #3739, Epic #3624).
+// The section is one card per relationship type: a Manages card, and a
+// Schedules card for a booking service and the rooms it books. Each card is the
+// same table on both pages, the managed thing's and the managing component's.
 //
-//   on a codec:    Observed by UCC Platform as dev-42
-//                  Managed by UCC Platform as dev-42
-//   on a platform: Observes Codec as dev-42
+// A card has a search box and a tab for each kind of row it has: Systems,
+// Components, and Unmatched. Each tab says how many rows the reader can view,
+// and a tab with no rows is not drawn; a card with one kind draws its table
+// with no tab bar. A row is one thing, never a sentence: its name, its location,
+// the record the managing component knows it by, what comes through it, and on
+// the right a badge in the type's own words from this page's side ("manages",
+// "managed by"). Two things with one name are told apart by their location.
 //
-// Two facts about one record (observed and managed) are two rows, side by side,
-// each with its own time and its own End. A sentence that joins them ("Observed
-// and managed by") would have to give up either the exact words a reader looks
-// for or the one control that ends one fact and not the other.
+// Rows carry no buttons. A click on a row, or Enter on its name, opens a side
+// panel with what the managing component reported on that one thing, and End.
+// An unmatched record opens its own panel, which holds Manage (or Schedule for
+// a booking service's calendar). Only someone who may update the managing
+// component sees its unmatched records, since matching one is the only thing
+// to do with them.
 //
-// What this page relies on comes first, with no heading: that end is always a
-// component. What it observes or manages is a system or a component, and a
-// name alone does not say which, so each has its own heading and count.
+// A relationship whose other end the caller cannot read is not here at all,
+// and nothing says it was left out: no count, no line (the server never sends
+// it). Making or ending one writes onto both ends, so its controls show only
+// when the caller may update this page and the other end. The server has the
+// last word, and its refusal is shown in plain words.
 //
-// A service also lists here its records with no relationship, under
-// Unmatched, and can relate one in place. A service can hold hundreds of
-// records, so each list shows the first rows and a button of its own for more
-// (many systems never push the components out of sight), and one filter for
-// them all appears once there are enough rows to need it.
-//
-// A relationship whose other end the caller cannot read is counted, never
-// named (the server already leaves it out). Making or ending one writes onto
-// both ends, so its controls show only when the caller may update this page and
-// the other end. The server has the last word, and its refusal is shown in
-// plain words on the panel.
-//
-// A quiet component renders nothing. Rows iterate their relationship's id, so
-// an open picker and its focus survive the next poll.
+// A quiet component renders nothing.
 
 const PAGE = 25;
-const FILTER_FROM = 12;
 // A record can carry a dozen keys; the row names the first few and the tip the rest.
 const KEYS_SHOWN = 4;
+// The cards, in the order they are drawn.
+const CARD_TYPES = ["manages", "schedules"] as const;
+type CardType = (typeof CARD_TYPES)[number];
 
-const stableKeys = { equals: (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]) };
+const capital = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
+// The action that matches an unmatched record, in its type's own word: Manage,
+// Schedule.
+const matchVerb = (type: string) => capital(type.replace(/s$/, ""));
+
+const HINTS: Record<CardType, string> = {
+  manages:
+    "A managing component, such as a meeting platform, reports on the systems and components it manages. Their values land on them, and a managed component's commands can go through it. Each row is one thing, with its location, the record the managing component knows it by, and what comes through. Open a row to see what was reported on that thing, or to end the relationship, which needs update on both ends. Unmatched lists records that are not matched to anything yet, kept for seven days after they were last heard; open one to manage it.",
+  schedules:
+    "A booking service schedules rooms: the bookings it reports land on the system it schedules. Each row is one thing, with its location and the calendar the booking service knows it by. Open a row to see what was reported on that thing, or to end the relationship, which needs update on both ends. Unmatched lists calendars that are not matched to a system yet; open one to schedule it.",
+};
 
 // What a button for more says: how many it shows, and of how many when that is
 // not all of them.
 const moreWords = (left: number) => (left > PAGE ? `Show ${PAGE} more of ${left}` : `Show ${left} more`);
+
+// A thing as a card's row sees it.
+type Thing = { end: PanelEnd; label: string; where: string; record: string; through: string };
 
 export default function RelationshipsPanel(props: { kind: SubjectKind; id: string; canUpdate: boolean; range?: TimeRange }): JSX.Element {
   const [search, setSearch] = useSearchParams();
@@ -109,13 +120,13 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   const [live, setLive] = createSignal(false);
   const poll = { refetchInterval: () => (live() ? LEAF_POLL_MS : false) as number | false };
   const relsQ = useRead(subjectRelationshipsQuery, () => [props.kind, props.id] as const, poll);
-  // Only a component can be a service with records of its own.
-  const unmatchedQ = useRead(unmatchedRecordsQuery, () => props.kind === "component" && ([props.id] as const), poll);
+  // Only a component can have records of its own, and only someone who may
+  // update it, and so match a record, reads them.
+  const unmatchedQ = useRead(unmatchedRecordsQuery, () => props.kind === "component" && props.canUpdate && ([props.id] as const), poll);
 
   const rows = createMemo(() => panelRows(relsQ.data?.relationships, props.kind, props.id));
-  const unmatched = createMemo(() => unmatchedQ.data?.records ?? []);
-  const hidden = () => relsQ.data?.hidden ?? 0;
-  const content = () => rows().length + hidden() + unmatched().length > 0;
+  const unmatched = createMemo(() => (props.canUpdate ? (unmatchedQ.data?.records ?? []) : []));
+  const content = () => rows().length + unmatched().length > 0;
   createEffect(content, (v) => { setLive(v); });
 
   // The lists that name the other ends and fill the picker are read once there
@@ -137,17 +148,9 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   };
   const addressOf = (row: PanelRow) => whereChain(row).join(" ") || undefined;
 
-  // The search and how many rows of each tab show.
-  const [filter, setFilter] = createSignal("");
-  const [limits, setLimits] = createSignal<Record<string, number>>({});
-  const [sort, setSort] = createSignal<SortState>(null);
-  const [tab, setTab] = createSignal("");
-  const filterShown = () => rows().length + unmatched().length > FILTER_FROM;
-  const text = () => filter().trim().toLowerCase();
-  // The rows again, in the order of the locations the lists above gave.
+  // The rows again, in the order of the locations the lists above gave, folded
+  // into one per thing. The side panel opens any of them by its key.
   const ordered = createMemo(() => panelRows(relsQ.data?.relationships, props.kind, props.id, (r) => addressOf(r)));
-  // One row of a table is one thing, holding every relationship with it; the
-  // search keeps a thing when any of them matches.
   const allEnds = createMemo(() => groupByEnd(ordered()));
   // What tells two rows that read the same apart, for each thing; never an ID.
   const details = createMemo(() => endDetails(allEnds(), (r) => addressOf(r)));
@@ -155,29 +158,16 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   const wheres = createMemo(() =>
     wherePaths(allEnds().map((e) => ({ key: e.key, label: otherLabel(e.rows[0]!), name: e.other.name, path: whereChain(e.rows[0]!) }))),
   );
-  type Thing = { end: PanelEnd; label: string; where: string; port: string };
-  const things = createMemo<Thing[]>(() =>
-    allEnds().map((end) => ({ end, label: otherLabel(end.rows[0]!), where: wheres().get(end.key) ?? "", port: endPorts(end).join(", ") })),
-  );
-  const kept = (kind: "system" | "component") =>
-    things().filter((t) => t.end.other.kind === kind && t.end.rows.some((r) => matches(r, filter(), addressOf(r))));
-  const keptUnmatched = createMemo(() => unmatched().filter((u) => !text() || u.value.toLowerCase().includes(text()) || u.key.toLowerCase().includes(text())));
-  const total = (kind: "system" | "component") => things().filter((t) => t.end.other.kind === kind).length;
-  // A tab is drawn when it has rows at all; the count on it is what the search keeps.
-  const tabs = createMemo(() =>
-    [
-      total("system") > 0 && { value: "systems", label: `Systems (${kept("system").length})` },
-      total("component") > 0 && { value: "components", label: `Components (${kept("component").length})` },
-      unmatched().length > 0 && { value: "unmatched", label: `Unmatched (${keptUnmatched().length})` },
-    ].filter((t): t is { value: string; label: string } => !!t),
-  );
-  const activeTab = () => (tabs().some((t) => t.value === tab()) ? tab() : (tabs()[0]?.value ?? ""));
-  const limitOf = (k: string) => limits()[k] ?? PAGE;
-  const typing = (v: string) => {
-    setFilter(v);
-    setLimits({});
-  };
-  const shownUnmatched = createMemo(() => keptUnmatched().slice(0, limitOf("unmatched")).map((u) => recordRowKey(u.key, u.value)), stableKeys);
+  // The things of one card: its type's rows, one per thing.
+  const thingsOf = (type: CardType): Thing[] =>
+    groupByEnd(ordered().filter((r) => r.rel.type === type)).map((end) => ({
+      end,
+      label: otherLabel(end.rows[0]!),
+      where: wheres().get(end.key) ?? "",
+      record: endRecords(end).join(", "),
+      through: carried(end.rows.map((r) => r.rel)),
+    }));
+  const unmatchedOf = (type: CardType) => unmatched().filter((u) => (u.relationship_type ?? "manages") === type);
   const unmatchedByKey = createMemo(() => new Map(unmatched().map((u) => [recordRowKey(u.key, u.value), u])));
 
   // What the caller may write: this page, and the row's other end.
@@ -186,13 +176,6 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
     const hit = (row.other.kind === "system" ? systemById() : componentById()).get(row.other.id);
     return !!hit && mayUpdateEnd(me.data, row.other.kind as DownstreamKind, hit.actions);
   };
-  // A component this service observes on a record can also be managed through
-  // it, once, so the button shows where no management row exists yet.
-  const managedKeys = createMemo(
-    () => new Set(rows().filter((r) => r.side === "upstream" && r.rel.type === "management").map((r) => `${r.other.id}\u0000${r.instance}`)),
-  );
-  const canManage = (row: PanelRow) =>
-    row.side === "upstream" && row.rel.type === "observation" && row.other.kind === "component" && !!row.rel.key && !managedKeys().has(`${row.other.id}\u0000${row.instance}`) && mayWrite(row);
 
   const choices = createMemo(() => {
     const { systems: s, components: c } = downstreamChoices(systems.data ?? [], components.data ?? [], props.id, me.data);
@@ -203,9 +186,9 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
     };
   });
 
-  // One picker open at a time: the row it belongs to, what was picked, and
-  // the server's refusal when it said no.
-  const [open, setOpen] = createSignal<string | null>(null);
+  // The picker in an unmatched record's panel: whether it is open, what was
+  // picked, and the server's refusal when it said no.
+  const [picking, setPicking] = createSignal(false);
   const [picked, setPicked] = createSignal("");
   const [refusal, setRefusal] = createSignal<string | null>(null);
   const [actionRefusal, setActionRefusal] = createSignal<string | null>(null);
@@ -213,8 +196,8 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
 
   const refresh = () => revalidated([subjectRelationshipsQuery.keyFor(props.kind, props.id), unmatchedRecordsQuery.keyFor(props.id)]);
 
-  const openPicker = (row: string) => {
-    setOpen(open() === row ? null : row);
+  const openPicker = () => {
+    setPicking(!picking());
     setPicked("");
     setRefusal(null);
   };
@@ -225,8 +208,8 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
     setBusy(true);
     setRefusal(null);
     try {
-      await observe(props.id, u.key, u.value, kind, downstream);
-      setOpen(null);
+      await relateRecord(props.id, u, kind, downstream);
+      setPicking(false);
       setPicked("");
       await refresh();
     } catch (e) {
@@ -242,24 +225,11 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
     }
   }
 
-  async function makeManaged(row: PanelRow) {
-    setBusy(true);
-    setActionRefusal(null);
-    try {
-      await manage(props.id, row.rel.key!, row.instance, row.other.id);
-      await refresh();
-    } catch (e) {
-      setActionRefusal(`${otherLabel(row)}: ${refusalWords(e)}`);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function endRow(row: PanelRow) {
-    const observation = row.rel.type === "observation";
-    const body = observation
-      ? `Values already there stay. New ones land nowhere until you relate it again, from Unmatched on ${entityLabel({ label: row.rel.upstream_label, name: row.rel.upstream })}'s page.`
-      : "Commands can no longer be sent through it. What was already sent stays in the history.";
+    const upstream = entityLabel({ label: row.rel.upstream_label, name: row.rel.upstream });
+    const body =
+      `Values already there stay. New ones land nowhere until you match it again, from Unmatched on ${upstream}'s page.` +
+      (row.rel.type === "manages" ? " Commands can no longer be sent through it, and what was already sent stays in the history." : "");
     if (!(await confirmAction({ title: `End "${sentence(row, details().get(endKey(row)))}"?`, body, confirmLabel: "End", tone: "danger" }))) return;
     setBusy(true);
     setActionRefusal(null);
@@ -279,18 +249,19 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   }
 
   // How fresh a row is. A row that is fresh says nothing: its time is on its
-  // name's tip. A managed row has no reports of its own to be late with. A
-  // service that has gone quiet can tell nothing about any of its rows, so its
-  // own page says that once, and only the other end's page marks the row.
+  // name's tip. A scheduled row keeps no time of its own to be late with. A
+  // managing component that has gone quiet can tell nothing about any of its
+  // rows, so its own page says that once, and only the other end's page marks
+  // the row.
   const freshness = (row: PanelRow): FreshnessState => {
     const r = row.rel;
     if (r.presence === "missing") return "missing";
     if (r.presence === "never_reported") return "never";
-    if (r.type !== "observation") return "fresh";
+    if (r.type !== "manages") return "fresh";
     if (!r.last_reported_at) return "never";
     return r.presence === "unknown" && row.side === "downstream" ? "late" : "fresh";
   };
-  const notHeard = createMemo(() => rows().some((r) => r.side === "upstream" && r.rel.presence === "unknown"));
+  const notHeard = createMemo(() => rows().some((r) => r.side === "upstream" && r.rel.type === "manages" && r.rel.presence === "unknown"));
   // The last time it reported on anything, for the line that says it has gone quiet.
   const lastOfAll = createMemo(() =>
     rows()
@@ -319,7 +290,11 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
     const v = relatedParam();
     return v?.startsWith("unmatched:") ? unmatchedByKey().get(v.slice("unmatched:".length)) : undefined;
   });
-  const showPanel = (key: string) => setSearch({ related: key });
+  const showPanel = (key: string) => {
+    setPicking(false);
+    setRefusal(null);
+    setSearch({ related: key });
+  };
   // Closing follows the value drawer's way (TelemetryTab.closeDrawer): the
   // drawer plays its exit, then the address drops the key as a step of its own,
   // so Back opens the panel again, and the row it came from takes the focus.
@@ -330,6 +305,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
     setTimeout(() => {
       setSearch({ related: undefined });
       setClosing(false);
+      setPicking(false);
       if (key) document.querySelector<HTMLElement>(`[data-end="${CSS.escape(key)}"] button, [data-unmatched="${CSS.escape(key)}"] button`)?.focus();
     }, 0);
   };
@@ -341,18 +317,186 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
     () => ({
       key: relatedParam(),
       known: !!openEnd() || !!openUnmatched(),
-      ready: !relsQ.isPending && !relsQ.error && (props.kind === "system" || (!unmatchedQ.isPending && !unmatchedQ.error)),
+      ready: !relsQ.isPending && !relsQ.error && (props.kind === "system" || !props.canUpdate || (!unmatchedQ.isPending && !unmatchedQ.error)),
     }),
     (v) => {
       if (v.key && v.ready && !v.known) setSearch({ related: undefined }, { replace: true });
     },
   );
+
+  // The picker that matches a record to what it is about, in its side panel. A
+  // booking service's calendar is about a system, never a component.
+  const relateForm = (u: () => UnmatchedRecord): JSX.Element => {
+    const systemsOnly = () => u().relationship_type === "schedules";
+    return (
+      <div class="flex flex-col gap-1.5">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-xs text-muted">Its values land on</span>
+          <select
+            class="select select-bordered select-sm min-w-0 max-w-xs flex-1"
+            aria-label={`What ${u().value} is about`}
+            onChange={(e) => setPicked(e.currentTarget.value)}
+          >
+            <option value="">{systemsOnly() ? "Pick a system…" : "Pick a system or component…"}</option>
+            <Show when={choices().systems.length > 0}>
+              <optgroup label="Systems">
+                <For each={choices().systems}>{(s) => <option value={`system:${s.id}`}>{s.text}</option>}</For>
+              </optgroup>
+            </Show>
+            <Show when={!systemsOnly() && choices().components.length > 0}>
+              <optgroup label="Components">
+                <For each={choices().components}>{(c) => <option value={`component:${c.id}`}>{c.text}</option>}</For>
+              </optgroup>
+            </Show>
+          </select>
+          <Button
+            size="sm"
+            intent="action"
+            icon={Check}
+            label={`${matchVerb(u().relationship_type)} ${u().value} as the one picked`}
+            loading={busy()}
+            disabled={!picked()}
+            onClick={() => void relate(u())}
+          >
+            {matchVerb(u().relationship_type)}
+          </Button>
+          <Button square size="sm" icon={X} label="Cancel" title="Cancel" disabled={busy()} onClick={() => setPicking(false)} />
+        </div>
+        <Show when={refusal()}>
+          {(r) => <div role="alert" class="rounded-box border border-error/40 bg-error/5 px-3 py-2 text-xs text-error">{r()}</div>}
+        </Show>
+      </div>
+    );
+  };
+
+  const failure = () => relsQ.error ?? unmatchedQ.error;
+  // The cards with anything in them, in order.
+  const cards = createMemo(() => CARD_TYPES.filter((t) => rows().some((r) => r.rel.type === t) || unmatchedOf(t).length > 0));
+
+  return (
+    <Show when={!!failure() || content()}>
+      <div data-testid="relationships" class="flex flex-col gap-3">
+        <Show when={failure()}>
+          {(err) => (
+            <div role="alert" class="flex items-center gap-2 rounded-box border border-error/40 bg-error/5 px-3 py-2 text-xs text-error">
+              <span class="flex-1">Could not read its relationships: {describeError(err())}</span>
+              <Button size="xs" icon={RefreshCw} onClick={() => void refresh()}>Retry</Button>
+            </div>
+          )}
+        </Show>
+        <For each={cards()}>
+          {(type) => (
+            <TypeCard
+              type={type}
+              things={thingsOf(type)}
+              unmatched={unmatchedOf(type)}
+              now={now()}
+              freshness={endFreshness}
+              worstRow={worstRow}
+              quiet={type === "manages" && notHeard() ? lastOfAll() || "quiet" : ""}
+              onOpen={showPanel}
+            />
+          )}
+        </For>
+        <Show when={actionRefusal()}>
+          {(r) => <div role="alert" class="rounded-box border border-error/40 bg-error/5 px-3 py-2 text-xs text-error">{r()}</div>}
+        </Show>
+        <Show when={openEnd()}>
+          {(end) => (
+            <EndPanel
+              end={end()}
+              subject={{ kind: props.kind, id: props.id }}
+              range={props.range ?? DEFAULT_RANGE}
+              now={now()}
+              closing={closing()}
+              onClose={closePanel}
+              actions={{
+                busy: busy(),
+                mayWrite,
+                detail: (r) => details().get(endKey(r)),
+                freshness,
+                onEnd: (r) => void endRow(r),
+                refusal: actionRefusal(),
+              }}
+            />
+          )}
+        </Show>
+        <Show when={openUnmatched()}>
+          {(u) => (
+            <UnmatchedPanel
+              record={u()}
+              now={now()}
+              closing={closing()}
+              onClose={closePanel}
+              relate={
+                <Show when={props.canUpdate}>
+                  <div class="flex flex-col gap-2">
+                    <div>
+                      <Button size="xs" icon={Plus} label={`${matchVerb(u().relationship_type)} ${u().value}`} expanded={picking()} onClick={openPicker}>
+                        {matchVerb(u().relationship_type)}
+                      </Button>
+                    </div>
+                    <Show when={picking()}>{relateForm(u)}</Show>
+                  </div>
+                </Show>
+              }
+            />
+          )}
+        </Show>
+      </div>
+    </Show>
+  );
+}
+
+// TypeCard is one relationship type's card: its search, its tabs and its
+// tables. It holds no action: a row opens the side panel, which does.
+function TypeCard(props: {
+  type: CardType;
+  things: Thing[];
+  unmatched: UnmatchedRecord[];
+  now: number;
+  freshness: (end: PanelEnd) => FreshnessState;
+  worstRow: (end: PanelEnd) => PanelRow;
+  // The last time a quiet managing component reported, or "quiet" when it
+  // never did; empty while it is heard.
+  quiet: string;
+  onOpen: (key: string) => void;
+}): JSX.Element {
+  const [filter, setFilter] = createSignal("");
+  const [limits, setLimits] = createSignal<Record<string, number>>({});
+  const [sort, setSort] = createSignal<SortState>(null);
+  const [tab, setTab] = createSignal("");
+  const text = () => filter().trim().toLowerCase();
+  const limitOf = (k: string) => limits()[k] ?? PAGE;
+  const typing = (v: string) => {
+    setFilter(v);
+    setLimits({});
+  };
+
+  // The search keeps a thing when any of its relationships matches, by name,
+  // label, location or record.
+  const ofKind = (kind: "system" | "component") => props.things.filter((t) => t.end.other.kind === kind);
+  const kept = (kind: "system" | "component") =>
+    ofKind(kind).filter((t) => t.end.rows.some((r) => matches(r, filter(), t.where)));
+  const keptUnmatched = createMemo(() =>
+    props.unmatched.filter((u) => !text() || u.value.toLowerCase().includes(text()) || u.key.toLowerCase().includes(text())),
+  );
+  // A tab is drawn when it has rows at all, and says how many the reader can
+  // view, whatever the search keeps.
+  const tabs = createMemo(() =>
+    [
+      ofKind("system").length > 0 && { value: "systems", label: `Systems (${ofKind("system").length})` },
+      ofKind("component").length > 0 && { value: "components", label: `Components (${ofKind("component").length})` },
+      props.unmatched.length > 0 && { value: "unmatched", label: `Unmatched (${props.unmatched.length})` },
+    ].filter((t): t is { value: string; label: string } => !!t),
+  );
+  const activeTab = () => (tabs().some((t) => t.value === tab()) ? tab() : (tabs()[0]?.value ?? ""));
+
   // What a row says about its own panel to a screen reader.
   const endName = (end: PanelEnd) => `${endSentence(end)}: what it reports`;
   // The name of a row: a button that opens its panel, with the one mark a row
   // wears when something is not fine. A fresh row wears nothing, so a quiet
-  // state takes no space. The mark goes here, beside the name, so later
-  // marks (an outlet that is off) drop in next to it.
+  // state takes no space.
   const nameCell = (t: Thing): JSX.Element => (
     <span class="flex min-w-0 items-baseline gap-2">
       <Show when={endCarriesData(t.end)} fallback={<span class="font-medium">{t.label}</span>}>
@@ -361,22 +505,22 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
           class="min-w-0 truncate rounded-field text-left font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/60"
           aria-label={endName(t.end)}
           aria-haspopup="dialog"
-          onClick={(e) => { e.stopPropagation(); showPanel(t.end.key); }}
+          onClick={(e) => { e.stopPropagation(); props.onOpen(t.end.key); }}
         >
           {t.label}
         </button>
       </Show>
       <Freshness
-        state={endFreshness(t.end)}
-        at={worstRow(t.end).rel.last_reported_at}
-        since={worstRow(t.end).rel.missing_since}
-        why={endFreshness(t.end) === "late" ? `${t.label} has gone quiet, so this may be out of date.` : undefined}
-        now={now()}
+        state={props.freshness(t.end)}
+        at={props.worstRow(t.end).rel.last_reported_at}
+        since={props.worstRow(t.end).rel.missing_since}
+        why={props.freshness(t.end) === "late" ? `${t.label} has gone quiet, so this may be out of date.` : undefined}
+        now={props.now}
       />
     </span>
   );
-  // One badge for each kind of relationship the row has, in the API's words for
-  // this page's side. Two IDs of one kind are one badge: the IDs are in the panel.
+  // The badge, in the API's words for this page's side. Two records of one type
+  // are one badge: the records are in their own column.
   const badgeCell = (t: Thing): JSX.Element => (
     <span class="inline-flex flex-wrap justify-end gap-1">
       <For each={[...new Set(t.end.rows.map((r) => r.verb))]}>
@@ -387,17 +531,20 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
   const tableColumns = (kind: "system" | "component"): FlatColumn<Thing>[] => [
     { key: "name", label: "Name", sortVal: (t) => t.label.toLowerCase(), cell: nameCell },
     {
-      key: "where",
-      label: "Where",
+      key: "location",
+      label: "Location",
       sortVal: (t) => t.where.toLowerCase(),
-      cellClass: "max-w-0 w-1/2",
+      cellClass: "max-w-0 w-2/5",
       // The whole path; when it must be cut, the front goes, so the room stays in sight.
       cell: (t) => <Truncate start class="text-muted" text={t.where} />,
     },
-    ...(things().some((t) => t.end.other.kind === kind && t.port)
-      ? [{ key: "port", label: "Port", sortVal: (t: Thing) => t.port, width: "110px", cell: (t: Thing) => <span class="font-data text-xs">{t.port}</span> }]
+    ...(ofKind(kind).some((t) => t.record)
+      ? [{ key: "record", label: "Record", sortVal: (t: Thing) => t.record, cell: (t: Thing) => <span class="font-data text-xs break-all">{t.record}</span> }]
       : []),
-    { key: "relationships", label: "Relationship", headClass: "text-right", cellClass: "text-right", cell: badgeCell },
+    ...(ofKind(kind).some((t) => t.through)
+      ? [{ key: "through", label: "Comes through", sortVal: (t: Thing) => t.through, cell: (t: Thing) => <span class="text-xs text-base-content/70 whitespace-nowrap">{t.through}</span> }]
+      : []),
+    { key: "relationship", label: "Relationship", headClass: "text-right", cellClass: "text-right", cell: badgeCell },
   ];
   const sorted = (list: Thing[], cols: FlatColumn<Thing>[]) => {
     const by = sort() && cols.find((c) => c.key === sort()!.key)?.sortVal;
@@ -426,7 +573,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
     const cols = createMemo(() => tableColumns(kind));
     const list = createMemo(() => sorted(kept(kind), cols()));
     return (
-      <Show when={list().length > 0} fallback={<p class="mt-2 text-xs text-muted">No relationship matches.</p>}>
+      <Show when={list().length > 0} fallback={<p class="mt-2 text-xs text-muted">Nothing matches.</p>}>
         <div class="overflow-x-auto">
           <FlatTable
             label={label}
@@ -437,7 +584,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
             onSort={onSort}
             rowClass={(t) => (endCarriesData(t.end) ? "cursor-pointer hover:bg-base-200/60" : "")}
             rowProps={(t) => ({ "data-testid": `relationship-${t.end.rows[0]!.rel.id}`, "data-end": t.end.key })}
-            onRowClick={(t) => endCarriesData(t.end) && showPanel(t.end.key)}
+            onRowClick={(t) => endCarriesData(t.end) && props.onOpen(t.end.key)}
           />
         </div>
         {moreButton(kind, list().length - limitOf(kind))}
@@ -445,238 +592,98 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
     );
   };
 
-  // The picker that relates a record to what it is about: in its row, and in
-  // its side panel.
-  const relateForm = (u: () => UnmatchedRecord): JSX.Element => (
-      <div class="flex flex-col gap-1.5">
-        <div class="flex flex-wrap items-center gap-1.5">
-          <span class="text-xs text-muted">Its values land on</span>
-          <select
-            class="select select-bordered select-sm min-w-0 max-w-xs flex-1"
-            aria-label={`What ${u().value} is about`}
-            onChange={(e) => setPicked(e.currentTarget.value)}
-          >
-            <option value="">Pick a system or component…</option>
-            <Show when={choices().systems.length > 0}>
-              <optgroup label="Systems">
-                <For each={choices().systems}>{(s) => <option value={`system:${s.id}`}>{s.text}</option>}</For>
-              </optgroup>
-            </Show>
-            <Show when={choices().components.length > 0}>
-              <optgroup label="Components">
-                <For each={choices().components}>{(c) => <option value={`component:${c.id}`}>{c.text}</option>}</For>
-              </optgroup>
-            </Show>
-          </select>
-          <Button
-            size="sm"
-            intent="action"
-            icon={Check}
-            label={`Relate ${u().value} to the one picked`}
-            loading={busy()}
-            disabled={!picked()}
-            onClick={() => void relate(u())}
-          >
-            Relate
-          </Button>
-          <Button square size="sm" icon={X} label="Cancel" title="Cancel" disabled={busy()} onClick={() => setOpen(null)} />
-        </div>
-        <Show when={refusal()}>
-          {(r) => (
-            <div role="alert" class="rounded-box border border-error/40 bg-error/5 px-3 py-2 text-xs text-error">{r()}</div>
-          )}
-        </Show>
-      </div>
-  );
-
   const unmatchedTable = (): JSX.Element => (
-    <Show when={keptUnmatched().length > 0} fallback={<p class="mt-2 text-xs text-muted">No unmatched ID matches.</p>}>
+    <Show when={keptUnmatched().length > 0} fallback={<p class="mt-2 text-xs text-muted">Nothing matches.</p>}>
       <div class="overflow-x-auto rounded-field border border-base-300">
-              <table data-testid="unmatched-records" class="table table-sm table-fixed">
-                <thead>
-                  <tr class="text-[11px] text-faint">
-                    <th class="w-64">ID</th>
-                    <th class="w-56">Heard</th>
-                    <th>Values</th>
-                    <Show when={props.canUpdate}><th class="w-24"><span class="sr-only">Actions</span></th></Show>
+        <table data-testid="unmatched-records" class="table table-sm table-fixed">
+          <thead>
+            <tr class="text-[11px] text-faint">
+              <th class="w-64">Record</th>
+              <th class="w-56">Heard</th>
+              <th>Values</th>
+            </tr>
+          </thead>
+          <tbody>
+            <For each={keptUnmatched().slice(0, limitOf("unmatched"))}>
+              {(u) => {
+                const key = `unmatched:${recordRowKey(u.key, u.value)}`;
+                return (
+                  <tr data-testid={`unmatched-${u.key}-${u.value}`} data-unmatched={key} class="cursor-pointer hover:bg-base-200/60" onClick={() => props.onOpen(key)}>
+                    <td class="font-data text-xs">
+                      <button
+                        type="button"
+                        class="block max-w-full rounded-field text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/60"
+                        aria-label={`What is known of ${u.value}`}
+                        aria-haspopup="dialog"
+                        onClick={(e) => { e.stopPropagation(); props.onOpen(key); }}
+                      >
+                        <Truncate text={u.value} />
+                        <span class="block text-faint">{u.key}</span>
+                      </button>
+                    </td>
+                    <td class="text-xs text-base-content/70">
+                      <span class="tabular-nums">heard {u.count} {u.count === 1 ? "time" : "times"}</span>
+                      <span class="text-faint"> · last {rel(u.last_heard_at, props.now)}</span>
+                    </td>
+                    <td>
+                      <span class="flex flex-wrap gap-1">
+                        <For each={(u.keys_carried ?? []).slice(0, KEYS_SHOWN)}>
+                          {(k) => <span class="badge badge-ghost badge-sm font-data">{k}</span>}
+                        </For>
+                        <Show when={(u.keys_carried ?? []).length > KEYS_SHOWN}>
+                          <Tooltip as="span" content={(u.keys_carried ?? []).join(", ")} class="badge badge-ghost badge-sm">
+                            +{(u.keys_carried ?? []).length - KEYS_SHOWN} more
+                          </Tooltip>
+                        </Show>
+                      </span>
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  <For each={shownUnmatched()}>
-                    {(key) => (
-                      <Show when={unmatchedByKey().get(key)}>
-                        {(u) => {
-                          const pickerId = createUniqueId();
-                          return (
-                            <>
-                              <tr data-testid={`unmatched-${u().key}-${u().value}`} data-unmatched={`unmatched:${key}`} class="cursor-pointer hover:bg-base-200/60" onClick={() => showPanel(`unmatched:${key}`)}>
-                                <td class="font-data text-xs">
-                                  <button
-                                    type="button"
-                                    class="block max-w-full rounded-field text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/60"
-                                    aria-label={`What is known of ${u().value}`}
-                                    aria-haspopup="dialog"
-                                    onClick={(e) => { e.stopPropagation(); showPanel(`unmatched:${key}`); }}
-                                  >
-                                    <Truncate text={u().value} />
-                                    <span class="block text-faint">{u().key}</span>
-                                  </button>
-                                </td>
-                                <td class="text-xs text-base-content/70">
-                                  <span class="tabular-nums">heard {u().count} {u().count === 1 ? "time" : "times"}</span>
-                                  <span class="text-faint"> · last {rel(u().last_heard_at, now())}</span>
-                                </td>
-                                <td>
-                                  <span class="flex flex-wrap gap-1">
-                                    <For each={(u().keys_carried ?? []).slice(0, KEYS_SHOWN)}>
-                                      {(k) => <span class="badge badge-ghost badge-sm font-data">{k}</span>}
-                                    </For>
-                                    <Show when={(u().keys_carried ?? []).length > KEYS_SHOWN}>
-                                      <Tooltip as="span" content={(u().keys_carried ?? []).join(", ")} class="badge badge-ghost badge-sm">
-                                        +{(u().keys_carried ?? []).length - KEYS_SHOWN} more
-                                      </Tooltip>
-                                    </Show>
-                                  </span>
-                                </td>
-                                <Show when={props.canUpdate}>
-                                  <td class="text-right">
-                                    <Button
-                                      size="xs"
-                                      icon={Plus}
-                                      label={`Relate ${u().value}`}
-                                      expanded={open() === key}
-                                      controls={`relate-picker-${pickerId}`}
-                                      onClick={(e: MouseEvent) => { e.stopPropagation(); openPicker(key); }}
-                                    >
-                                      Relate
-                                    </Button>
-                                  </td>
-                                </Show>
-                              </tr>
-                              <Show when={props.canUpdate && open() === key && relatedParam() !== `unmatched:${key}`}>
-                                <tr id={`relate-picker-${pickerId}`} data-testid={`relate-row-${u().value}`} class="bg-base-200/60">
-                                  <td colspan={4}>
-                                    {relateForm(u)}
-                                  </td>
-                                </tr>
-                              </Show>
-                            </>
-                          );
-                        }}
-                      </Show>
-                    )}
-                  </For>
-                </tbody>
-              </table>
-            </div>
-
+                );
+              }}
+            </For>
+          </tbody>
+        </table>
+      </div>
       {moreButton("unmatched", keptUnmatched().length - limitOf("unmatched"))}
     </Show>
   );
   const tabBody = (v: string): JSX.Element =>
     v === "systems" ? thingsTable("system", "Systems") : v === "components" ? thingsTable("component", "Components") : v === "unmatched" ? unmatchedTable() : null;
 
-  const failure = () => relsQ.error ?? unmatchedQ.error;
-  const shown = () => !!failure() || content();
-
   return (
-    <Show when={shown()}>
-      <section data-testid="relationships" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
-        <Eyebrow
-          label="Relationships"
-          hint="What this is joined to. A service, such as a meeting platform, observes things: it reports on each, and the values land on that component or system. A service can also manage a component: its commands go through the service. Each row is one thing, with a badge for each way it is joined. Open a row to see what the service reports on it, the IDs it uses, and to end or add a relationship, which needs update on both ends. Unmatched lists what a service reported that is not joined to anything yet, kept for seven days after last heard."
-          right={
-            <Show when={filterShown()}>
-              <label class="flex h-8 w-56 items-center gap-1.5 rounded-field border border-[color-mix(in_oklch,var(--color-base-content)_14%,transparent)] bg-base-200 px-2.5 focus-within:border-primary/60">
-                <span class="inline-flex text-faint" aria-hidden="true"><Search size={14} /></span>
-                <input
-                  type="search"
-                  class="w-full bg-transparent px-0.5 py-1 text-sm outline-none placeholder:text-faint"
-                  aria-label="Search relationships"
-                  placeholder="name, location or ID"
-                  value={filter()}
-                  onInput={(e) => typing(e.currentTarget.value)}
-                />
-              </label>
-            </Show>
-          }
-        />
-        <Show when={failure()}>
-          {(err) => (
-            <div role="alert" class="mt-2 flex items-center gap-2 rounded-box border border-error/40 bg-error/5 px-3 py-2 text-xs text-error">
-              <span class="flex-1">Could not read its relationships: {describeError(err())}</span>
-              <Button size="xs" icon={RefreshCw} onClick={() => void refresh()}>Retry</Button>
-            </div>
-          )}
-        </Show>
-
-        <Show when={notHeard()}>
-          <p data-testid="service-quiet" class="mt-3 text-xs text-muted">
-            This service has gone quiet, so what is below may be out of date.
-            <Show when={lastOfAll()}>{(at) => <Freshness class="ml-2" state="late" at={at()} now={now()} />}</Show>
-          </p>
-        </Show>
-
-        <Show when={tabs().length > 0}>
-          <div class="mt-3">
-            <Show when={tabs().length > 1} fallback={tabBody(activeTab())}>
-              <Tabs tabs={tabs()} value={activeTab()} onChange={setTab} label="Relationships" variant="border" panelClass="mt-2 focus:outline-none">
-                {tabBody}
-              </Tabs>
-            </Show>
-          </div>
-        </Show>
-        <Show when={hidden() > 0}>
-          <p class="mt-2 text-xs text-muted">and {hidden()} more you cannot see</p>
-        </Show>
-        <Show when={actionRefusal()}>
-          {(r) => <div role="alert" class="mt-2 rounded-box border border-error/40 bg-error/5 px-3 py-2 text-xs text-error">{r()}</div>}
-        </Show>
-        <Show when={openEnd()}>
-          {(end) => (
-            <EndPanel
-              end={end()}
-              subject={{ kind: props.kind, id: props.id }}
-              range={props.range ?? DEFAULT_RANGE}
-              now={now()}
-              closing={closing()}
-              onClose={closePanel}
-              actions={{
-                busy: busy(),
-                mayWrite,
-                canManage,
-                detail: (r) => details().get(endKey(r)),
-                freshness,
-                onEnd: (r) => void endRow(r),
-                onManage: (r) => void makeManaged(r),
-                refusal: actionRefusal(),
-              }}
+    <section data-testid={`relationships-${props.type}`} class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
+      <Eyebrow
+        label={capital(props.type)}
+        hint={HINTS[props.type]}
+        right={
+          <label class="flex h-8 w-56 items-center gap-1.5 rounded-field border border-[color-mix(in_oklch,var(--color-base-content)_14%,transparent)] bg-base-200 px-2.5 focus-within:border-primary/60">
+            <span class="inline-flex text-faint" aria-hidden="true"><Search size={14} /></span>
+            <input
+              type="search"
+              class="w-full bg-transparent px-0.5 py-1 text-sm outline-none placeholder:text-faint"
+              aria-label={`Search ${capital(props.type)}`}
+              placeholder="name, location or record"
+              value={filter()}
+              onInput={(e) => typing(e.currentTarget.value)}
             />
-          )}
-        </Show>
-        <Show when={openUnmatched()}>
-          {(u) => (
-            <UnmatchedPanel
-              record={u()}
-              now={now()}
-              closing={closing()}
-              onClose={closePanel}
-              relate={
-                <Show when={props.canUpdate}>
-                  <div class="flex flex-col gap-2">
-                    <div>
-                      <Button size="xs" icon={Plus} label={`Relate ${u().value}`} expanded={open() === recordRowKey(u().key, u().value)} onClick={() => openPicker(recordRowKey(u().key, u().value))}>
-                        Relate
-                      </Button>
-                    </div>
-                    <Show when={open() === recordRowKey(u().key, u().value)}>{relateForm(u)}</Show>
-                  </div>
-                </Show>
-              }
-            />
-          )}
-        </Show>
-      </section>
-    </Show>
+          </label>
+        }
+      />
+      <Show when={props.quiet}>
+        <p data-testid="service-quiet" class="mt-3 text-xs text-muted">
+          This component has gone quiet, so what is below may be out of date.
+          <Show when={props.quiet !== "quiet"}><Freshness class="ml-2" state="late" at={props.quiet} now={props.now} /></Show>
+        </p>
+      </Show>
+      <Show when={tabs().length > 0}>
+        <div class="mt-3">
+          <Show when={tabs().length > 1} fallback={tabBody(activeTab())}>
+            <Tabs tabs={tabs()} value={activeTab()} onChange={setTab} label={capital(props.type)} variant="border" panelClass="mt-2 focus:outline-none">
+              {tabBody}
+            </Tabs>
+          </Show>
+        </div>
+      </Show>
+    </section>
   );
 }

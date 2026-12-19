@@ -15,8 +15,8 @@ refs: [422, 1282, 1297, 752, 456, 430]
      system's caught event lands on its own arc and reads in its events. The ingest stamps the arc
      the binding resolved on every lane, never a hardcoded component.
      **Amended (#3633):** a push no longer names a system. What a service knows about a system goes in its
-     `records`, and the service's [observation relationship](/concepts/fleet/relationships/) says which
-     system each lands on ([ADR-3624](/developer/architecture/decisions/adr-3624/)). `owner.kind: system`
+     `records`, and the service's [relationship](/concepts/fleet/relationships/) (manages, or schedules for a
+     booking service) says which system each lands on ([ADR-3624](/developer/architecture/decisions/adr-3624/)). `owner.kind: system`
      is refused with a 422. The calc rule path is unchanged.
   2. **The push fence joins the system tier.** `telemetry` resolves on the component and system tiers
      (ADR-0752's stated condition, with its test): a system owner is resolved through ADR-0116's split

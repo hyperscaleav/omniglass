@@ -11,12 +11,12 @@ import (
 	ogv1 "github.com/hyperscaleav/omniglass/proto/og/v1"
 )
 
-// logsHeld is every log line, as component, message and the service it came
+// logsHeld is every log line, as component, message and the managing component it came
 // through ("-" for none), sorted.
 func (f *fanIngest) logsHeld(t *testing.T) []string {
 	t.Helper()
 	rows, err := f.conn.Query(f.ctx, `select c.name, l.message, coalesce(o.name, '-'), l.instance
-		from log_line l join component c on c.id = l.component_id left join component o on o.id = l.observed_by_id`)
+		from log_line l join component c on c.id = l.component_id left join component o on o.id = l.upstream_component_id`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,21 +33,21 @@ func (f *fanIngest) logsHeld(t *testing.T) []string {
 	return out
 }
 
-// codecFixture adds a component the service reports on, by record zr-c.
+// codecFixture adds a component the managing component reports on, by record zr-c.
 func (f *fanIngest) withCodec(t *testing.T) {
 	t.Helper()
 	all := scope.Set{All: true}
 	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "codec-1"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
-	f.observe(t, "meetings-cloud", "zr-c", "component", "codec-1")
+	f.manage(t, "meetings-cloud", "zr-c", "component", "codec-1")
 }
 
 // TestALogLineLandsOnItsRecordsComponentOnce is #3739's landing: a log line
-// naming a record lands once on the component the record is about, naming the
-// service it came through, on both arrivals. A line naming no record, an
+// naming a record lands once on the component the record is about, naming the managing
+// component it came through, on both arrivals. A line naming no record, an
 // unmatched one, an invalid one, and one about a system (which keeps no log)
-// stay on the service. A batch of log lines alone lands too.
+// stay on the managing component. A batch of log lines alone lands too.
 func TestALogLineLandsOnItsRecordsComponentOnce(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
@@ -85,7 +85,7 @@ func TestALogLineLandsOnItsRecordsComponentOnce(t *testing.T) {
 		f.deliver(t, subject, ev, "")
 		got := f.logsHeld(t)
 		// The task lane stamps its endpoint as the line's instance on the
-		// service's own lines; the placed line names none.
+		// managing component's own lines; the placed line names none.
 		if lane == "outpost" {
 			for i := range got {
 				got[i] = strings.Replace(got[i], "|[http]", "|[]", 1)
@@ -94,8 +94,8 @@ func TestALogLineLandsOnItsRecordsComponentOnce(t *testing.T) {
 		if strings.Join(got, "\n") != strings.Join(want, "\n") {
 			t.Errorf("%s: log lines =\n%s\nwant\n%s", lane, strings.Join(got, "\n"), strings.Join(want, "\n"))
 		}
-		// The unmatched record is heard, so it shows among the service's unmatched records.
-		if n := f.count(t, `select count(*) from unmatched_record where observed_by_id = $1`, f.observedBy); n != 1 {
+		// The unmatched record is heard, so it shows among the managing component's unmatched records.
+		if n := f.count(t, `select count(*) from unmatched_record where upstream_component_id = $1`, f.managedBy); n != 1 {
 			t.Errorf("%s: %d unmatched records, want the one the unmatched line named", lane, n)
 		}
 		// A redelivery of the same batch lands nothing twice.
@@ -107,7 +107,7 @@ func TestALogLineLandsOnItsRecordsComponentOnce(t *testing.T) {
 }
 
 // TestALogLineFollowsTheRelationshipEnd: a relationship that ended places
-// nothing, so a line naming its record stays on the service.
+// nothing, so a line naming its record stays on the managing component.
 func TestALogLineFollowsTheRelationshipEnd(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
@@ -117,11 +117,11 @@ func TestALogLineFollowsTheRelationshipEnd(t *testing.T) {
 	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "codec-1"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
-	rel := f.observe(t, "meetings-cloud", "zr-c", "component", "codec-1")
+	rel := f.manage(t, "meetings-cloud", "zr-c", "component", "codec-1")
 	f.end(t, rel)
 	subject, ev := f.webhookLane(&ogv1.TelemetryBatch{Logs: []*ogv1.LogLine{{Message: "late", Identity: &ogv1.Identity{Key: "ucc-room-id", Value: "zr-c"}}}})
 	f.deliver(t, subject, ev, "")
 	if got := f.logsHeld(t); len(got) != 1 || got[0] != "meetings-cloud|late|-|[]" {
-		t.Errorf("log lines = %v, want the one on the service", got)
+		t.Errorf("log lines = %v, want the one on the managing component", got)
 	}
 }

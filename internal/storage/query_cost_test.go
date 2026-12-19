@@ -129,7 +129,7 @@ func landRecordsPath(name string, matched bool) querycost.Path {
 			db.Exec(t, `insert into component (name, product_id) select 'codec-' || n, (select id from product limit 1) from generate_series(1, $1::int, 2) n`, items)
 			db.Exec(t, `insert into system (name) select 'room-' || n from generate_series(2, $1::int, 2) n`, items)
 			if matched {
-				db.Exec(t, `insert into observation_relationship (upstream_component_id, key_id, value, upstream_instance, downstream_component_id, downstream_system_id, by)
+				db.Exec(t, `insert into manages_relationship (upstream_component_id, key_id, value, upstream_instance, downstream_component_id, downstream_system_id, by)
 					select u.id, (select id from property_type where name = $2), 'R-' || n, 'R-' || n, c.id, s.id, 'seed'
 					from generate_series(1, $1::int) n cross join (select id from component where name = $3) u
 					left join component c on c.name = 'codec-' || n left join system s on s.name = 'room-' || n`, items, key, service)
@@ -153,7 +153,7 @@ func landRecordsPath(name string, matched bool) querycost.Path {
 				for _, k := range keys {
 					o, ok := res[id].Owners[k]
 					if !ok {
-						b.Unmatched = append(b.Unmatched, storage.UnmatchedRecordWrite{ObservedByID: id, Key: k.Key, Value: k.Value, Count: 2, FirstAt: now, LastAt: now, Keys: []string{"participant-count"}})
+						b.Unmatched = append(b.Unmatched, storage.UnmatchedRecordWrite{ManagedByID: id, Key: k.Key, Value: k.Value, Count: 2, FirstAt: now, LastAt: now, Keys: []string{"participant-count"}})
 						continue
 					}
 					f.Relationships = append(f.Relationships, o.RelationshipID)
@@ -172,7 +172,7 @@ func landRecordsPath(name string, matched bool) querycost.Path {
 			if err := land("first", 1); err != nil {
 				t.Fatal(err)
 			}
-			db.Exec(t, `update observation_relationship_live set last_reported_at = now() - interval '1 minute'`)
+			db.Exec(t, `update manages_relationship_live set last_reported_at = now() - interval '1 minute'`)
 			return func() error { return land("second", 2) }
 		},
 		Verify: func(t testing.TB, db *querycost.DB, items int) {
@@ -246,14 +246,14 @@ func managedReboots(t testing.TB, db *querycost.DB, items int) *storage.PG {
 		select 'tcp', 'tcp', c.id, (select user_id from outpost where name = case when c.name = 'ucc' then 'cloud' else 'site' end),
 			(select id from driver where name = case when c.name = 'ucc' then 'ucc-proto' else 'codec-proto' end), '{"target": "10.0.0.1:1"}'
 		from component c where c.name = 'ucc' or c.name like 'codec-%'`)
-	db.Exec(t, `insert into management_relationship (upstream_component_id, upstream_instance, downstream_component_id, key_id, value, by)
+	db.Exec(t, `insert into manages_relationship (upstream_component_id, upstream_instance, downstream_component_id, key_id, value, by)
 		select (select id from component where name = 'ucc'), 'D-' || name, id, (select id from property_type where name = 'ucc-room-id'), 'D-' || name, 'seed'
 		from component where name like 'codec-%'`)
 	db.Exec(t, `insert into command (owner_kind, component_id, command_type_id, instance, status, dispatched_at, first_dispatched_at, delivery_count,
 			relationship_type, relationship_id, target_kind, target_id, via_component_id)
 		select 'component', r.downstream_component_id, (select id from command_type where name = 'reboot'), '', 'issued', now() - interval '1 minute', now() - interval '1 minute', 1,
 			'management', r.id, 'component', r.downstream_component_id, r.upstream_component_id
-		from management_relationship r`)
+		from manages_relationship r`)
 	return gw
 }
 
@@ -361,7 +361,7 @@ func TestQueryCostOfEndingExpiredSnoozes(t *testing.T) {
 }
 
 // A service pushes a record for each system of a large fleet (#3633), each
-// landing through the observation relationship for its record key, as the bus
+// landing through the manages relationship for its record key, as the bus
 // lands it: one read places them all, one transaction lands them.
 func TestQueryCostOfLandingAServicesRecords(t *testing.T) {
 	t.Parallel()
@@ -376,7 +376,7 @@ func TestQueryCostOfLandingAServicesRecords(t *testing.T) {
 			}
 			db.Exec(t, `insert into component (name, product_id) select 'bookings', id from product where name = 'generic-service'`)
 			db.Exec(t, `insert into system (name) select 'sys-' || n from generate_series(1, $1::int) n`, items)
-			db.Exec(t, `insert into observation_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
+			db.Exec(t, `insert into manages_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
 				select c.id, s.name, s.id, k.id, s.name, 'seed' from component c, system s, property_type k
 				where c.name = 'bookings' and s.name like 'sys-%' and k.name = 'ucc-room-id'`)
 			db.Exec(t, `analyze`)
@@ -438,10 +438,10 @@ func TestQueryCostOfACompleteReadOfAServicesList(t *testing.T) {
 			}
 			db.Exec(t, `insert into component (name, product_id) select 'bookings', id from product where name = 'generic-service'`)
 			db.Exec(t, `insert into system (name) select 'sys-' || n from generate_series(1, $1::int) n`, items)
-			db.Exec(t, `insert into observation_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
+			db.Exec(t, `insert into manages_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
 				select c.id, s.name, s.id, k.id, s.name, 'seed' from component c, system s, property_type k
 				where c.name = 'bookings' and s.name like 'sys-%' and k.name = 'ucc-room-id'`)
-			db.Exec(t, `insert into observation_relationship_live (relationship_id, last_reported_at) select id, now() from observation_relationship`)
+			db.Exec(t, `insert into manages_relationship_live (relationship_id, last_reported_at) select id, now() from manages_relationship`)
 			db.Exec(t, `analyze`)
 			var service string
 			if err := db.Conn.QueryRow(ctx, `select id::text from component where name = 'bookings'`).Scan(&service); err != nil {
@@ -461,8 +461,8 @@ func TestQueryCostOfACompleteReadOfAServicesList(t *testing.T) {
 		Verify: func(t testing.TB, db *querycost.DB, items int) {
 			var missing, written int
 			if err := db.Conn.QueryRow(context.Background(), `select
-				(select count(*) from observation_relationship_live where missing_since is not null),
-				(select count(*) from observation_relationship_live where presence_written = 'missing')`).Scan(&missing, &written); err != nil {
+				(select count(*) from manages_relationship_live where missing_since is not null),
+				(select count(*) from manages_relationship_live where presence_written = 'missing')`).Scan(&missing, &written); err != nil {
 				t.Fatal(err)
 			}
 			if want := items / 2; missing != want || written != want {
@@ -485,7 +485,7 @@ func TestQueryCostOfThePassOverRecordsNotReportedInTime(t *testing.T) {
 			if err := seed.Run(ctx, gw); err != nil {
 				t.Fatal(err)
 			}
-			spec := `{"version": 1, "provides": [{"type": "observation", "serves": "booking", "instances": "records", "for": "system",
+			spec := `{"version": 1, "provides": [{"type": "manages", "instances": "records", "for": "system",
 				"values": ["booking-count"], "record_key": {"key": "ucc-room-id", "unique": true}, "record_every": "10m"}]}`
 			if _, err := gw.CreateDriver(ctx, "", storage.Driver{Name: "listing", Label: "Listing", Version: "1.0.0", Spec: []byte(spec)}); err != nil {
 				t.Fatal(err)
@@ -497,11 +497,11 @@ func TestQueryCostOfThePassOverRecordsNotReportedInTime(t *testing.T) {
 			}
 			db.Exec(t, `insert into component (name, product_id) select 'bookings', id from product where name = 'listing'`)
 			db.Exec(t, `insert into system (name) select 'sys-' || n from generate_series(1, $1::int) n`, items)
-			db.Exec(t, `insert into observation_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
+			db.Exec(t, `insert into manages_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
 				select c.id, s.name, s.id, k.id, s.name, 'seed' from component c, system s, property_type k
 				where c.name = 'bookings' and s.name like 'sys-%' and k.name = 'ucc-room-id'`)
-			db.Exec(t, `insert into observation_relationship_live (relationship_id, last_reported_at)
-				select id, now() - interval '1 hour' from observation_relationship`)
+			db.Exec(t, `insert into manages_relationship_live (relationship_id, last_reported_at)
+				select id, now() - interval '1 hour' from manages_relationship`)
 			// Not the first pass, which marks nothing: it gives each record a whole record_every.
 			db.Exec(t, `insert into record_presence_pass (checked_at) values (now())`)
 			db.Exec(t, `analyze`)
@@ -513,8 +513,8 @@ func TestQueryCostOfThePassOverRecordsNotReportedInTime(t *testing.T) {
 		Verify: func(t testing.TB, db *querycost.DB, items int) {
 			var missing, written int
 			if err := db.Conn.QueryRow(context.Background(), `select
-				(select count(*) from observation_relationship_live where missing_since is not null),
-				(select count(*) from observation_relationship_live where presence_written = 'missing')`).Scan(&missing, &written); err != nil {
+				(select count(*) from manages_relationship_live where missing_since is not null),
+				(select count(*) from manages_relationship_live where presence_written = 'missing')`).Scan(&missing, &written); err != nil {
 				t.Fatal(err)
 			}
 			if missing != items || written != items {
@@ -524,10 +524,10 @@ func TestQueryCostOfThePassOverRecordsNotReportedInTime(t *testing.T) {
 	})
 }
 
-// reportedFixture fills db with a service that observes items records, half
+// reportedFixture fills db with a managing component that manages items records, half
 // components and half systems, and lands a metric, a property and an event on
-// each, and a log line on each component, all through the service (#3739).
-// It returns the service's id.
+// each, and a log line on each component, all through the managing component (#3739).
+// It returns the managing component's id.
 func reportedFixture(t testing.TB, db *querycost.DB, items int) (*storage.PG, string) {
 	t.Helper()
 	ctx := context.Background()
@@ -535,16 +535,16 @@ func reportedFixture(t testing.TB, db *querycost.DB, items int) (*storage.PG, st
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatal(err)
 	}
-	const service = "ucc"
-	db.Exec(t, `insert into component (name, product_id) values ($1, (select id from product limit 1))`, service)
+	const manager = "ucc"
+	db.Exec(t, `insert into component (name, product_id) values ($1, (select id from product limit 1))`, manager)
 	db.Exec(t, `insert into component (name, product_id) select 'codec-' || n, (select id from product limit 1) from generate_series(1, $1::int, 2) n`, items)
 	db.Exec(t, `insert into system (name) select 'room-' || n from generate_series(2, $1::int, 2) n`, items)
-	db.Exec(t, `insert into observation_relationship (upstream_component_id, key_id, value, upstream_instance, downstream_component_id, downstream_system_id, by)
+	db.Exec(t, `insert into manages_relationship (upstream_component_id, key_id, value, upstream_instance, downstream_component_id, downstream_system_id, by)
 		select u.id, (select id from property_type where name = 'ucc-room-id'), 'R-' || n, 'R-' || n, c.id, s.id, 'seed'
 		from generate_series(1, $1::int) n cross join (select id from component where name = $2) u
-		left join component c on c.name = 'codec-' || n left join system s on s.name = 'room-' || n`, items, service)
+		left join component c on c.name = 'codec-' || n left join system s on s.name = 'room-' || n`, items, manager)
 	var id string
-	if err := db.Conn.QueryRow(ctx, `select id::text from component where name = $1`, service).Scan(&id); err != nil {
+	if err := db.Conn.QueryRow(ctx, `select id::text from component where name = $1`, manager).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
 	keys := make([]storage.IdentityKey, items)
@@ -560,11 +560,11 @@ func reportedFixture(t testing.TB, db *querycost.DB, items int) (*storage.PG, st
 	for _, k := range keys {
 		o := res[id].Owners[k]
 		f.Relationships = append(f.Relationships, o.RelationshipID)
-		f.Metrics = append(f.Metrics, storage.MetricSampleWrite{OwnerKind: o.Kind, OwnerID: o.ID, Key: "participant-count", Value: 3, TS: at, Source: service + "/http"})
-		f.Properties = append(f.Properties, storage.PropertySampleWrite{OwnerKind: o.Kind, OwnerID: o.ID, Key: "call-state", Value: "active", TS: at, Source: service + "/http"})
-		f.Events = append(f.Events, storage.EventWrite{OwnerKind: o.Kind, OwnerID: o.ID, Key: "call-started", Message: "started", TS: at, Source: service + "/http"})
+		f.Metrics = append(f.Metrics, storage.MetricSampleWrite{OwnerKind: o.Kind, OwnerID: o.ID, Key: "participant-count", Value: 3, TS: at, Source: manager + "/http"})
+		f.Properties = append(f.Properties, storage.PropertySampleWrite{OwnerKind: o.Kind, OwnerID: o.ID, Key: "call-state", Value: "active", TS: at, Source: manager + "/http"})
+		f.Events = append(f.Events, storage.EventWrite{OwnerKind: o.Kind, OwnerID: o.ID, Key: "call-started", Message: "started", TS: at, Source: manager + "/http"})
 		if o.Kind == "component" {
-			f.LogLines = append(f.LogLines, storage.LogLineWrite{OwnerKind: "component", OwnerID: o.ID, ObservedByID: id, Source: "rooms", Message: "joined", TS: at})
+			f.LogLines = append(f.LogLines, storage.LogLineWrite{OwnerKind: "component", OwnerID: o.ID, UpstreamID: id, Source: "rooms", Message: "joined", TS: at})
 		}
 	}
 	if _, err := gw.LandBatch(ctx, storage.IngestBatch{BatchID: "reported-fixture", Writer: storage.PushWriter(), Fanned: f}); err != nil {
@@ -574,15 +574,15 @@ func reportedFixture(t testing.TB, db *querycost.DB, items int) (*storage.PG, st
 	return gw, id
 }
 
-// The service's page reads what it reported on its records (#3739): its
+// The managing component's page reads what it reported on its records (#3739): its
 // current values, then its events, then its log lines, for a reader who may
 // view the components and none of the systems, so half of each is counted and
 // half is read. Each read is a fixed number of statements, whatever the
 // number of records.
-func TestQueryCostOfReadingWhatAServiceReported(t *testing.T) {
+func TestQueryCostOfReadingWhatAManagerReported(t *testing.T) {
 	t.Parallel()
 	querycost.Check(t, querycost.Path{
-		Name: "read the values, events and log lines a service reported",
+		Name: "read the values, events and log lines a managing component reported",
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx, all := context.Background(), scope.Set{All: true}
 			gw, id := reportedFixture(t, db, items)
@@ -591,22 +591,22 @@ func TestQueryCostOfReadingWhatAServiceReported(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				if v.Total != items || v.Hidden != items {
-					return fmt.Errorf("%d values viewable and %d hidden, want %d of each", v.Total, v.Hidden, items)
+				if v.Total != items {
+					return fmt.Errorf("%d values viewable, want %d", v.Total, items)
 				}
 				e, err := gw.ReportedEvents(ctx, id, storage.Trailing(24*time.Hour), 200, all, scope.Set{})
 				if err != nil {
 					return err
 				}
-				if len(e.Rows) != min(200, (items+1)/2) || e.Hidden != min(items/2, storage.ReportedHiddenCap) {
-					return fmt.Errorf("%d events read and %d hidden, want %d and %d", len(e.Rows), e.Hidden, min(200, (items+1)/2), min(items/2, storage.ReportedHiddenCap))
+				if len(e.Rows) != min(200, (items+1)/2) {
+					return fmt.Errorf("%d events read, want %d", len(e.Rows), min(200, (items+1)/2))
 				}
 				l, err := gw.ReportedLogs(ctx, id, storage.Trailing(24*time.Hour), 200, storage.LogFilter{}, all)
 				if err != nil {
 					return err
 				}
-				if len(l.Rows) != min(200, (items+1)/2) || l.Hidden != 0 {
-					return fmt.Errorf("%d lines read and %d hidden, want %d and 0", len(l.Rows), l.Hidden, min(200, (items+1)/2))
+				if len(l.Rows) != min(200, (items+1)/2) {
+					return fmt.Errorf("%d lines read, want %d", len(l.Rows), min(200, (items+1)/2))
 				}
 				return nil
 			}
@@ -614,15 +614,15 @@ func TestQueryCostOfReadingWhatAServiceReported(t *testing.T) {
 	})
 }
 
-// The side panel reads what a service reported on one thing (#3739): its
+// The side panel reads what a managing component reported on one thing (#3739): its
 // values, events and log lines for one component, and its values and events
 // for one system. The filter goes into the SQL, so the read costs one thing's
-// rows and never the service's records: the same statements, and the rows read
+// rows and never the managing component's records: the same statements, and the rows read
 // do not grow with them.
-func TestQueryCostOfReadingWhatAServiceReportedOnOneThing(t *testing.T) {
+func TestQueryCostOfReadingWhatAManagerReportedOnOneThing(t *testing.T) {
 	t.Parallel()
 	r := querycost.Check(t, querycost.Path{
-		Name:         "read what a service reported on one component and on one system",
+		Name:         "read what a managing component reported on one component and on one system",
 		LogEveryPlan: true,
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			// At a few hundred rows a scan is cheaper than any index, so the planner
@@ -649,22 +649,22 @@ func TestQueryCostOfReadingWhatAServiceReportedOnOneThing(t *testing.T) {
 					if err != nil {
 						return err
 					}
-					if len(v.Rows) != 2 || v.Total != 2 || v.Hidden != 0 {
-						return fmt.Errorf("%s: %d values, total %d, hidden %d, want 2, 2, 0", one.Kind, len(v.Rows), v.Total, v.Hidden)
+					if len(v.Rows) != 2 || v.Total != 2 {
+						return fmt.Errorf("%s: %d values, total %d, want 2, 2", one.Kind, len(v.Rows), v.Total)
 					}
 					e, err := gw.ReportedEvents(ctx, id, storage.Trailing(24*time.Hour), 200, all, all, one)
 					if err != nil {
 						return err
 					}
-					if len(e.Rows) != 1 || e.Hidden != 0 {
-						return fmt.Errorf("%s: %d events, hidden %d, want 1, 0", one.Kind, len(e.Rows), e.Hidden)
+					if len(e.Rows) != 1 {
+						return fmt.Errorf("%s: %d events, want 1", one.Kind, len(e.Rows))
 					}
 					l, err := gw.ReportedLogs(ctx, id, storage.Trailing(24*time.Hour), 200, storage.LogFilter{}, all, one)
 					if err != nil {
 						return err
 					}
-					if want := map[string]int{"component": 1, "system": 0}[one.Kind]; len(l.Rows) != want || l.Hidden != 0 {
-						return fmt.Errorf("%s: %d log lines, hidden %d, want %d, 0", one.Kind, len(l.Rows), l.Hidden, want)
+					if want := map[string]int{"component": 1, "system": 0}[one.Kind]; len(l.Rows) != want {
+						return fmt.Errorf("%s: %d log lines, want %d", one.Kind, len(l.Rows), want)
 					}
 				}
 				return nil
@@ -672,9 +672,9 @@ func TestQueryCostOfReadingWhatAServiceReportedOnOneThing(t *testing.T) {
 		},
 	})
 	// The filter is in the SQL, but a filter is only as cheap as the index that
-	// answers it: without one, the read walks every row the service sent in the
+	// answers it: without one, the read walks every row the managing component sent in the
 	// range to return one thing's. So each statement's rows read, and its pages
-	// per call, must stay put as the service's records grow ten times over. Every
+	// per call, must stay put as the managing component's records grow ten times over. Every
 	// plan is logged so a statement that was never planned cannot pass.
 	checked := 0
 	for sql, large := range r.Large.Costs {
@@ -689,7 +689,7 @@ func TestQueryCostOfReadingWhatAServiceReportedOnOneThing(t *testing.T) {
 		}
 		t.Logf("%s\n  rows read %d -> %d, pages per call %d -> %d\n%s", short, small.Read, large.Read, small.Pages/max(small.Calls, 1), large.Pages/max(large.Calls, 1), large.Plan)
 		if grew := large.Read > 2*small.Read && large.Read-small.Read >= 10; grew {
-			t.Errorf("a statement reads %d rows at %d items and %d at %d: it reads what the service reported on others to return one thing's\n%s\n%s", small.Read, r.Small.Items, large.Read, r.Large.Items, short, large.Plan)
+			t.Errorf("a statement reads %d rows at %d items and %d at %d: it reads what the managing component reported on others to return one thing's\n%s\n%s", small.Read, r.Small.Items, large.Read, r.Large.Items, short, large.Plan)
 		}
 		if perSmall, perLarge := small.Pages/max(small.Calls, 1), large.Pages/max(large.Calls, 1); perLarge > 2*perSmall && perLarge-perSmall >= 10 {
 			t.Errorf("a statement reads %d pages a call at %d items and %d at %d\n%s\n%s", perSmall, r.Small.Items, perLarge, r.Large.Items, short, large.Plan)
@@ -705,16 +705,16 @@ func TestQueryCostOfReadingWhatAServiceReportedOnOneThing(t *testing.T) {
 // number of series and never how much history each holds (#3739). The history
 // here is older than the value in force and landed after it, so a read that
 // took the highest id would also give the wrong value; this checks both.
-func TestQueryCostOfReadingWhatAServiceReportedDoesNotReadHistory(t *testing.T) {
+func TestQueryCostOfReadingWhatAManagerReportedDoesNotReadHistory(t *testing.T) {
 	t.Parallel()
 	const deep = 3 // the series given a history, the first the read picks
 	r := querycost.Check(t, querycost.Path{
-		Name:         "read the values a service reported on systems that keep a long history",
+		Name:         "read the values a managing component reported on systems that keep a long history",
 		LogEveryPlan: true,
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx, all := context.Background(), scope.Set{All: true}
 			gw, id := reportedFixture(t, db, items)
-			db.Exec(t, `insert into property (ts, owner_kind, system_id, property_type_id, instance, value, provenance, source, observed_by_id)
+			db.Exec(t, `insert into property (ts, owner_kind, system_id, property_type_id, instance, value, provenance, source, upstream_component_id)
 				select now() - interval '1 hour' - n * interval '1 second', 'system', y.id, (select id from property_type where name = 'call-state'), '',
 					to_jsonb(case when n % 2 = 0 then 'idle' else 'ringing' end), 'observed', 'ucc/http', $2::uuid
 				from (select id from system order by name limit $1) y cross join generate_series(1, $3::int) n`, deep, id, items*10)
@@ -761,13 +761,13 @@ func TestQueryCostOfReadingWhatAServiceReportedDoesNotReadHistory(t *testing.T) 
 	}
 }
 
-// A service's batch lands a log line on each component its records are about,
+// A managing component's batch lands a log line on each component its records are about,
 // beside a metric, a property and an event on every record: the lines add one
 // statement, not one per line (#3739).
 func TestQueryCostOfLandingLogLinesOnTheirRecords(t *testing.T) {
 	t.Parallel()
 	querycost.Check(t, querycost.Path{
-		Name:         "land a service's batch with a log line on each component",
+		Name:         "land a managing component's batch with a log line on each component",
 		LocksPerItem: "a property value is written under its owner's own lock (ADR-1747), and each record here has an owner of its own",
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
@@ -776,7 +776,7 @@ func TestQueryCostOfLandingLogLinesOnTheirRecords(t *testing.T) {
 			for n := range keys {
 				keys[n] = storage.IdentityKey{Key: "ucc-room-id", Value: fmt.Sprintf("R-%d", n+1)}
 			}
-			db.Exec(t, `update observation_relationship_live set last_reported_at = now() - interval '1 minute'`)
+			db.Exec(t, `update manages_relationship_live set last_reported_at = now() - interval '1 minute'`)
 			return func() error {
 				res, err := gw.ResolveRecordOwners(ctx, map[string][]storage.IdentityKey{id: keys})
 				if err != nil {
@@ -787,7 +787,7 @@ func TestQueryCostOfLandingLogLinesOnTheirRecords(t *testing.T) {
 					o := res[id].Owners[k]
 					f.Relationships = append(f.Relationships, o.RelationshipID)
 					if o.Kind == "component" {
-						f.LogLines = append(f.LogLines, storage.LogLineWrite{OwnerKind: "component", OwnerID: o.ID, ObservedByID: id, Source: "rooms", Message: "again"})
+						f.LogLines = append(f.LogLines, storage.LogLineWrite{OwnerKind: "component", OwnerID: o.ID, UpstreamID: id, Source: "rooms", Message: "again"})
 					}
 				}
 				_, err = gw.LandBatch(ctx, storage.IngestBatch{BatchID: "reported-lines", Writer: storage.PushWriter(), Fanned: f})
@@ -796,7 +796,7 @@ func TestQueryCostOfLandingLogLinesOnTheirRecords(t *testing.T) {
 		},
 		Verify: func(t testing.TB, db *querycost.DB, items int) {
 			var n int
-			if err := db.Conn.QueryRow(context.Background(), `select count(*) from log_line where message = 'again' and observed_by_id is not null`).Scan(&n); err != nil {
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from log_line where message = 'again' and upstream_component_id is not null`).Scan(&n); err != nil {
 				t.Fatal(err)
 			}
 			if want := (items + 1) / 2; n != want {
@@ -806,7 +806,7 @@ func TestQueryCostOfLandingLogLinesOnTheirRecords(t *testing.T) {
 	})
 }
 
-// A service reports a value on a system through a relationship, and the landing
+// A managing component reports a value on a system through a relationship, and the landing
 // writes it only when it changes the series' newest row, so each landing reads
 // that one row first (#3739). The read must be a probe of the series' index and
 // cost the same whatever history the series holds: a series on a system with
@@ -816,13 +816,13 @@ func TestQueryCostOfLandingASystemPropertyReadsOneRowOfItsSeries(t *testing.T) {
 	t.Parallel()
 	var landed int
 	r := querycost.Check(t, querycost.Path{
-		Name:         "land a service's value on a system whose series keeps a long history",
+		Name:         "land a managing component's value on a system whose series keeps a long history",
 		LogEveryPlan: true,
 		LocksPerItem: "a property value is written under its owner's own lock (ADR-1747)",
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
 			gw, id := reportedFixture(t, db, items)
-			db.Exec(t, `insert into property (ts, owner_kind, system_id, property_type_id, instance, value, provenance, source, observed_by_id)
+			db.Exec(t, `insert into property (ts, owner_kind, system_id, property_type_id, instance, value, provenance, source, upstream_component_id)
 				select now() - interval '1 hour' - n * interval '1 second', 'system', y.id, (select id from property_type where name = 'call-state'), '',
 					to_jsonb(case when n % 2 = 0 then 'idle' else 'ringing' end), 'observed', 'ucc/http', $2::uuid
 				from (select id from system where name = 'room-2') y cross join generate_series(1, $1::int) n`, items*10, id)
@@ -863,10 +863,10 @@ func TestQueryCostOfLandingASystemPropertyReadsOneRowOfItsSeries(t *testing.T) {
 }
 
 // The components list says of each component whether it is, or was, the
-// service on an observation relationship (#3739). It must be one index search
+// upstream end of a manages relationship (#3739). It must be one index search
 // per listed component, never a scan of the relationships per component, with
-// a few services among the components and thousands of relationships.
-func TestQueryCostOfListingComponentsThatMayBeServices(t *testing.T) {
+// a few managing components among the components and thousands of relationships.
+func TestQueryCostOfListingComponentsThatMayManage(t *testing.T) {
 	t.Parallel()
 	querycost.Check(t, querycost.Path{
 		Name: "list every component with whether it reports on others",
@@ -878,20 +878,20 @@ func TestQueryCostOfListingComponentsThatMayBeServices(t *testing.T) {
 			}
 			db.Exec(t, `insert into component (name, product_id) select 'comp-' || n, id from generate_series(1, $1::int) n, product where name = 'generic-service'`, items)
 			db.Exec(t, `insert into system (name) select 'sys-' || n from generate_series(1, $1::int) n`, items)
-			// Every tenth component is a service holding a share of the relationships.
-			db.Exec(t, `insert into observation_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
+			// Every tenth component is a managing component holding a share of the relationships.
+			db.Exec(t, `insert into manages_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
 				select c.id, s.name, s.id, k.id, s.name, 'seed'
 				from (select id, row_number() over (order by name) rn from component where name like 'comp-%') c
 				join (select id, name, row_number() over (order by name) rn from system where name like 'sys-%') s
 				  on c.rn % 10 = 0 and s.rn % (greatest($1::int, 10) / 10) = c.rn / 10 % (greatest($1::int, 10) / 10)
 				cross join (select id from property_type where name = 'ucc-room-id') k`, items)
 			db.Exec(t, `analyze`)
-			var services int
-			if err := db.Conn.QueryRow(ctx, `select count(distinct upstream_component_id) from observation_relationship`).Scan(&services); err != nil {
+			var managers int
+			if err := db.Conn.QueryRow(ctx, `select count(distinct upstream_component_id) from manages_relationship`).Scan(&managers); err != nil {
 				t.Fatal(err)
 			}
-			if services == 0 {
-				t.Fatal("no services among the components")
+			if managers == 0 {
+				t.Fatal("no managing components among the components")
 			}
 			return func() error {
 				got, err := gw.ListComponents(ctx, all)
@@ -904,8 +904,8 @@ func TestQueryCostOfListingComponentsThatMayBeServices(t *testing.T) {
 						n++
 					}
 				}
-				if len(got) < items || n != services {
-					return fmt.Errorf("%d components listed, %d say they report on others, want at least %d and %d", len(got), n, items, services)
+				if len(got) < items || n != managers {
+					return fmt.Errorf("%d components listed, %d say they report on others, want at least %d and %d", len(got), n, items, managers)
 				}
 				return nil
 			}

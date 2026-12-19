@@ -6,7 +6,7 @@
 //
 // Its push face holds a bearer token for a user who may push as its component and do
 // nothing else, and posts through POST /telemetry:push. Each record names itself by
-// its support-space-id; the observation relationship the lab seeds says which system
+// its support-space-id; the manages relationship the lab seeds says which system
 // that is.
 //
 // Pushed datapoints, per record, when they change:

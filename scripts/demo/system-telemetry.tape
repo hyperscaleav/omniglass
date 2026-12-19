@@ -3,7 +3,7 @@
 # A huddle space in the regional office's Lincoln room is a system staffed by two panels. A calc
 # rule over its members writes the mean sensor temperature on the system itself, and a cloud
 # booking service pushes a record of what it knows about the system: a booking count, an occupancy
-# state and a meeting that started. The service's observation relationship says which system the
+# state and a meeting that started. The service's manages relationship says which system the
 # record is about. Both read back on the system's own surfaces. Nobody pushes as a system, so a push
 # naming one as its owner is refused and says to send a record instead (#422, #3633).
 
@@ -49,7 +49,7 @@ Type `for side in left:21 right:24; do omniglass telemetry push --owner "{\"kind
 Enter
 Wait
 
-Type "# The push path: a booking service is one component, and it observes this system under its own id for it"
+Type "# The push path: a booking service is one component, and it manages this system under its own id for it"
 Enter
 Wait
 Type `omniglass component create --name demo-bookings --product generic-service | jq -c '{name, product}'`

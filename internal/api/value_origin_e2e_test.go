@@ -17,40 +17,45 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// obsRef is the service a value came through: its name, and its id when the
-// caller may view it (#3739).
-type obsRef struct {
+// upRef is the component a value came through: its name and label, and its id
+// when the caller may view it (#3739).
+type upRef struct {
 	Name  string `json:"name"`
 	ID    string `json:"id"`
 	Label string `json:"label"`
 }
 
-// name is the service's name, empty for no service.
-func (o *obsRef) name() string {
-	if o == nil {
+// shown is the component as a reader reads it: its label, else its name;
+// empty for none.
+func (o *upRef) shown() string {
+	switch {
+	case o == nil:
 		return ""
+	case o.Label != "":
+		return o.Label
 	}
 	return o.Name
 }
 
 // originBody is the value_origin block every value read carries (#2864).
 type originBody struct {
-	Kind       string   `json:"kind"`
-	Label      string   `json:"label"`
-	Summary    string   `json:"summary"`
-	Driver     string   `json:"driver"`
-	Polls      []string `json:"polls"`
-	Listeners  []string `json:"listeners"`
-	Endpoint   string   `json:"endpoint"`
-	ObservedBy *obsRef  `json:"observed_by"`
-	Rule       string   `json:"rule"`
-	RuleID     string   `json:"rule_id"`
-	Restricted bool     `json:"restricted"`
+	Kind        string   `json:"kind"`
+	Label       string   `json:"label"`
+	Summary     string   `json:"summary"`
+	Driver      string   `json:"driver"`
+	Polls       []string `json:"polls"`
+	Listeners   []string `json:"listeners"`
+	Endpoint    string   `json:"endpoint"`
+	ManagedBy   *upRef   `json:"managed_by"`
+	ScheduledBy *upRef   `json:"scheduled_by"`
+	Rule        string   `json:"rule"`
+	RuleID      string   `json:"rule_id"`
+	Restricted  bool     `json:"restricted"`
 }
 
 // originSpec is the fixture driver: one poll, rooms, reading the room list and
 // emitting a metric, a property and an event, so one driver shows all three
-// lanes' origins. Its identity makes it an observing component when attached to a component
+// lanes' origins. Its identity makes it a managing component when attached to a component
 // a platform's rooms are observed through.
 var originSpec = []byte(`{"version": 1, "transport": "http",
 	"inputs": [{"name": "host", "kind": "string", "required": true}],
@@ -66,7 +71,7 @@ type originRig struct {
 	dsn    string
 	ctx    context.Context
 	owner  string
-	system string // the system the observing component fans out to
+	system string // the system the managing component fans out to
 	roomPC string // a component with its own endpoint on the fixture driver
 }
 
@@ -90,28 +95,35 @@ func newOriginRig(t *testing.T) *originRig {
 		t.Fatal(err)
 	}
 	all := scope.Set{All: true}
-	for _, n := range []string{"meetings-cloud", "room-pc"} {
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: n}, all, all, all, all, all); err != nil {
+	for n, label := range map[string]string{"meetings-cloud": "Meetings Cloud", "room-pc": "", "bookings-cloud": "Booking Calendar"} {
+		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: n, Label: label}, all, all, all, all, all); err != nil {
 			t.Fatalf("create %s: %v", n, err)
 		}
 	}
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "boardroom"}, all, all, all); err != nil {
-		t.Fatal(err)
+	for _, n := range []string{"boardroom", "huddle"} {
+		if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: n}, all, all, all); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if _, err := gw.CreateDriver(ctx, "", storage.Driver{Name: "origin-rooms", Label: "Origin rooms", Version: "1.0.0", Spec: originSpec}); err != nil {
 		t.Fatalf("create driver: %v", err)
 	}
 	drv := "origin-rooms"
-	for _, n := range []string{"meetings-cloud", "room-pc"} {
+	for _, n := range []string{"meetings-cloud", "room-pc", "bookings-cloud"} {
 		comp := n
 		if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Inputs: map[string]string{"host": "10.0.0.9"}}, all); err != nil {
 			t.Fatalf("attach %s: %v", n, err)
 		}
 	}
-	if _, err := gw.CreateRelationship(ctx, "", storage.RelationshipSpec{Type: "observation", Upstream: "meetings-cloud",
+	if _, err := gw.CreateRelationship(ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: "meetings-cloud",
 		DownstreamKind: "system", Downstream: "boardroom", Key: "ucc-room-id", Value: "zr-1"},
 		storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}); err != nil {
-		t.Fatalf("observe the boardroom: %v", err)
+		t.Fatalf("manage the boardroom: %v", err)
+	}
+	if _, err := gw.CreateRelationship(ctx, "", storage.RelationshipSpec{Type: "schedules", Upstream: "bookings-cloud",
+		DownstreamKind: "system", Downstream: "huddle", Key: "ucc-room-id", Value: "cal-1"},
+		storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}); err != nil {
+		t.Fatalf("schedule the huddle: %v", err)
 	}
 	busSrv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, gw)
 	if err != nil {
@@ -128,12 +140,12 @@ func (r *originRig) componentID(t *testing.T, name string) string {
 	return entityID(t, r.c, r.owner, "/components", name)
 }
 
-// fan lands one fanned sample on the system, through the observing component's own writer.
+// fan lands one fanned sample on the system, through the managing component's own writer.
 func (r *originRig) fan(t *testing.T) {
 	t.Helper()
-	observedBy := r.componentID(t, "meetings-cloud")
+	managedBy := r.componentID(t, "meetings-cloud")
 	sysID := entityID(t, r.c, r.owner, "/systems", r.system)
-	w := storage.FanoutWriter(observedBy)
+	w := storage.FanoutWriter(managedBy)
 	if err := r.gw.InsertMetricSamples(r.ctx, w, []storage.MetricSampleWrite{{OwnerKind: "system", OwnerID: sysID, Key: "participant-count", Value: 7, Source: "meetings-cloud/http"}}); err != nil {
 		t.Fatalf("fan a metric: %v", err)
 	}
@@ -205,7 +217,7 @@ func TestPolledMetricNamesItsDriverAndPoll(t *testing.T) {
 		o = r.metrics(t, r.owner, "/components/room-pc/metrics")["participant-count"].Origin
 		return o != nil
 	})
-	if o.Kind != "polled" || o.Driver != "origin-rooms" || len(o.Polls) != 1 || o.Polls[0] != "rooms" || o.Endpoint != "http" || o.ObservedBy != nil {
+	if o.Kind != "polled" || o.Driver != "origin-rooms" || len(o.Polls) != 1 || o.Polls[0] != "rooms" || o.Endpoint != "http" || o.ManagedBy != nil {
 		t.Fatalf("polled metric origin = %+v", o)
 	}
 	if o.Label != "origin-rooms, poll rooms" || o.Summary != "Read by origin-rooms' rooms poll over http." {
@@ -213,22 +225,55 @@ func TestPolledMetricNamesItsDriverAndPoll(t *testing.T) {
 	}
 }
 
-// A value an observing component fanned out to a system names the observing component it came through,
+// A value a managing component fanned out to a system names the managing component it came through,
 // on the metric and on the property.
-func TestFannedValueNamesTheObserver(t *testing.T) {
+func TestFannedValueNamesTheManager(t *testing.T) {
 	t.Parallel()
 	r := newOriginRig(t)
 	r.fan(t)
 	m := r.metrics(t, r.owner, "/systems/boardroom/metrics")["participant-count"].Origin
-	if m == nil || m.Kind != "polled" || m.ObservedBy.name() != "meetings-cloud" || m.Driver != "origin-rooms" || len(m.Polls) != 1 || m.Polls[0] != "rooms" || m.Restricted {
+	if m == nil || m.Kind != "polled" || m.ManagedBy.shown() != "Meetings Cloud" || m.ScheduledBy != nil || m.Driver != "origin-rooms" || len(m.Polls) != 1 || m.Polls[0] != "rooms" || m.Restricted {
 		t.Fatalf("fanned metric origin = %+v", m)
 	}
-	if m.Label != "origin-rooms, poll rooms, observed by Generic Device" { // the observing component is named by its label
+	if m.Label != "origin-rooms, poll rooms, managed by Meetings Cloud" {
 		t.Errorf("label %q", m.Label)
 	}
+	if m.ManagedBy.Name != "meetings-cloud" || m.ManagedBy.ID != r.componentID(t, "meetings-cloud") {
+		t.Errorf("managed_by = %+v, want its name and its id for a caller who can read it (#3739)", m.ManagedBy)
+	}
 	p := r.props(t, r.owner, "/systems/boardroom/properties")["call-state"]
-	if p.Origin != nil || p.Reconciliation == nil || p.Reconciliation.IsOrigin == nil || p.Reconciliation.IsOrigin.ObservedBy.name() != "meetings-cloud" || p.Reconciliation.IsOrigin.Polls[0] != "rooms" {
+	if p.Origin != nil || p.Reconciliation == nil || p.Reconciliation.IsOrigin == nil || p.Reconciliation.IsOrigin.ManagedBy.shown() != "Meetings Cloud" || p.Reconciliation.IsOrigin.Polls[0] != "rooms" {
 		t.Fatalf("fanned property origin = %+v / %+v", p.Origin, p.Reconciliation)
+	}
+}
+
+// A value that came through a schedules relationship says scheduled by, and
+// names no managing component (#3633): the word follows the relationship.
+func TestAScheduledValueSaysScheduledBy(t *testing.T) {
+	t.Parallel()
+	r := newOriginRig(t)
+	booking := r.componentID(t, "bookings-cloud")
+	sysID := entityID(t, r.c, r.owner, "/systems", "huddle")
+	w := storage.FanoutWriter(booking)
+	if err := r.gw.InsertMetricSamples(r.ctx, w, []storage.MetricSampleWrite{{OwnerKind: "system", OwnerID: sysID, Key: "participant-count", Value: 3, Source: "bookings-cloud/http"}}); err != nil {
+		t.Fatalf("fan a metric: %v", err)
+	}
+	if err := r.gw.InsertPropertySamples(r.ctx, w, []storage.PropertySampleWrite{{OwnerKind: "system", OwnerID: sysID, Key: "call-state", Value: "idle", Source: "bookings-cloud/http"}}); err != nil {
+		t.Fatalf("fan a property: %v", err)
+	}
+	m := r.metrics(t, r.owner, "/systems/huddle/metrics")["participant-count"].Origin
+	if m == nil || m.ScheduledBy.shown() != "Booking Calendar" || m.ManagedBy != nil {
+		t.Fatalf("scheduled metric origin = %+v, want scheduled_by Booking Calendar and no managed_by", m)
+	}
+	if m.Label != "origin-rooms, poll rooms, scheduled by Booking Calendar" {
+		t.Errorf("label %q", m.Label)
+	}
+	if want := "Read by origin-rooms' rooms poll. Scheduled by Booking Calendar, which reports on this as one of its records."; m.Summary != want {
+		t.Errorf("summary %q, want %q", m.Summary, want)
+	}
+	p := r.props(t, r.owner, "/systems/huddle/properties")["call-state"]
+	if p.Reconciliation == nil || p.Reconciliation.IsOrigin == nil || p.Reconciliation.IsOrigin.ScheduledBy.shown() != "Booking Calendar" || p.Reconciliation.IsOrigin.ManagedBy != nil {
+		t.Fatalf("scheduled property origin = %+v", p.Reconciliation)
 	}
 }
 
@@ -299,17 +344,17 @@ func TestEventNamesItsDriverPoll(t *testing.T) {
 	}
 }
 
-// A caller who can read the system but not the observing component sees the observing component's name
+// A caller who can read the system but not the managing component sees the managing component's name
 // and nothing of its driver or endpoint.
-func TestOriginWithholdsAObserverTheCallerCannotRead(t *testing.T) {
+func TestOriginWithholdsAManagerTheCallerCannotRead(t *testing.T) {
 	t.Parallel()
 	r := newOriginRig(t)
 	r.fan(t)
 	sysID := entityID(t, r.c, r.owner, "/systems", r.system)
 	viewer := userWithGrants(t, r.ctx, r.dsn, "system-only", []grant{{role: "viewer", scopeKind: "system", scopeID: sysID}})
 	m := r.metrics(t, viewer, "/systems/boardroom/metrics")["participant-count"].Origin
-	if m == nil || !m.Restricted || m.ObservedBy.name() != "meetings-cloud" || m.ObservedBy.ID != "" || m.Driver != "" || m.Endpoint != "" || len(m.Polls) != 0 {
-		t.Fatalf("restricted origin = %+v, want the observing component's name alone", m)
+	if m == nil || !m.Restricted || m.ManagedBy.shown() != "Meetings Cloud" || m.ManagedBy.ID != "" || m.Driver != "" || m.Endpoint != "" || len(m.Polls) != 0 {
+		t.Fatalf("restricted origin = %+v, want the managing component's name alone", m)
 	}
 }
 

@@ -587,15 +587,15 @@ components:
         location_path:
           description: That location's dotted ancestor path, root first (for example boi.17c)
           type: string
-        message:
-          type: string
-        observed_by:
-          description: "The services whose values hold the alarm's rule firing (#3633), by current name: the observing components that reported a value the rule read. The last set the firing held, kept once the alarm clears. A service the caller may not read (component:read) is named by its name and label alone, as plain text with no id (ADR-3633), as a value's observed_by is. Absent for a hand-raised alarm and when the values were the component's own"
+        managed_by:
+          description: "The components that manage the alarm's owner and that values holding its rule firing came through (#3633), by current name: each reported a value the rule read. The last set the firing held, kept once the alarm clears. A component the caller may not read (component:read) is named by its name and label alone, as plain text with no id (ADR-3633). Absent for a hand-raised alarm, when the values were the owner's own, and when every such component schedules the owner (scheduled_by)"
           items:
-            $ref: "#/components/schemas/ObservedByBody"
+            $ref: "#/components/schemas/UpstreamComponentBody"
           type:
             - array
             - "null"
+        message:
+          type: string
         owner_kind:
           description: "What the alarm is on: a component, or a system for a system event rule's evaluation over its slots together (#3200)"
           enum:
@@ -624,6 +624,13 @@ components:
         root_alarm:
           $ref: "#/components/schemas/AlarmRootBody"
           description: "The root alarm this one is (or, once promoted, was) caused by: the nearest alarm that caused it, a chain naming one root. When the root's component is outside the caller's component:read, it names that component by component and component_label alone, with no id, message or times (ADR-3633). Absent for a root"
+        scheduled_by:
+          description: The components that schedule the alarm's owner and that values holding its rule firing came through (#3633), named as managed_by names its components. A component is in one list or the other, by the relationship its values came through
+          items:
+            $ref: "#/components/schemas/UpstreamComponentBody"
+          type:
+            - array
+            - "null"
         severity:
           description: The severity level the alarm was raised at, by name (see /severity-levels)
           type: string
@@ -689,7 +696,7 @@ components:
       additionalProperties: false
       properties:
         cleared_at:
-          description: When the root alarm cleared; absent while it is open
+          description: When the root alarm cleared; absent while it is open, and when the caller may not read the root's component (ADR-3633), so a root with neither time may be hidden, not open
           format: date-time
           type: string
         component:
@@ -708,7 +715,7 @@ components:
           description: The root alarm's message; absent when the caller may not read the root's component
           type: string
         raised_at:
-          description: "When the root alarm was raised: the outage's start"
+          description: "When the root alarm was raised: the outage's start. Absent when the caller may not read the root's component (ADR-3633)"
           format: date-time
           type: string
       required:
@@ -3095,7 +3102,7 @@ components:
         relationship_type:
           description: The relationship type it goes through
           enum:
-            - management
+            - manages
           type: string
       required:
         - relationship_type
@@ -3173,7 +3180,7 @@ components:
           $ref: "#/components/schemas/RenderBody"
           description: "Two display-only compact forms of path, dash and bare. Neither is accepted back by the resolver: stripping/compacting is lossy."
         reports_on_others:
-          description: True when this component is, or was, the service in an observation relationship, so it may have reported values, events or log lines on others (the reported reads). A relationship that has ended still counts
+          description: True when this component manages or schedules anything, or did, so it may have reported values, events or log lines on others (the reported reads). A relationship that has ended still counts
           type: boolean
         system:
           description: Name of the component's primary system, its default when no system is named. A component may belong to several; read /components/{name}/memberships for each one the caller may read. Absent, with system_id, where the caller may not read the primary system (system:read); system_count still counts it.
@@ -4830,13 +4837,13 @@ components:
           readOnly: true
           type: string
         downstream:
-          description: "Name, uuid or dotted address of the downstream: the system or component the record describes, or the component managed"
+          description: "Name, uuid or dotted address of the downstream: the system or component the record describes"
           examples:
             - hq.west.level-2.boardroom-a.$sys.av
           minLength: 1
           type: string
         downstream_kind:
-          description: "What kind of thing the downstream is: a system or a component for an observation, a component for a management relationship"
+          description: "What kind of thing the downstream is: a system or a component for manages, a system for schedules"
           enum:
             - component
             - system
@@ -4845,21 +4852,22 @@ components:
           description: "The record's key: a registered property type naming what kind of id the value is"
           examples:
             - ucc-room-id
+          minLength: 1
           type: string
         type:
-          description: "The relationship type: observation (a service reports on a system) or management (a component sends another its commands)"
+          description: "The relationship type: manages (a component manages a system or another component: its values come in, and commands go out) or schedules (a booking service schedules a system)"
           examples:
-            - observation
+            - manages
           minLength: 1
           type: string
         upstream:
-          description: "Name, uuid or dotted address of the upstream: the service component that reports the record, or the component that manages"
+          description: "Name, uuid or dotted address of the upstream: the component that reports the record and manages or schedules what it describes"
           examples:
             - ucc-platform
           minLength: 1
           type: string
         upstream_instance:
-          description: "The row of the upstream it is on: a record is its value (the default when omitted); for a management relationship on a port, the port, sent without key and value"
+          description: "The row of the upstream it is on: a record, named by its value (the default when omitted)"
           type: string
         upstream_kind:
           description: What kind of thing the upstream is; component when omitted
@@ -4868,16 +4876,19 @@ components:
             - system
           type: string
         value:
-          description: "The record's value: the service's own id for the system or component, 1 to 256 characters"
+          description: "The record's value: the upstream's own id for the system or component, 1 to 256 characters"
           examples:
             - room-17c-415a
           maxLength: 256
+          minLength: 1
           type: string
       required:
         - type
         - upstream
         - downstream_kind
         - downstream
+        - key
+        - value
       type: object
     CreateSecretInputBody:
       additionalProperties: false
@@ -6088,7 +6099,7 @@ components:
           description: "The effective value: the latest sample, or the contract default until one arrives"
         value_origin:
           $ref: "#/components/schemas/ValueOriginBody"
-          description: "Where the shown value came from (#2864): the calc rule that derived it, the driver, poll and endpoint that read it, the observing component it was fanned out through, or the contract default standing in; absent when the metric has no value"
+          description: "Where the shown value came from (#2864): the calc rule that derived it, the driver, poll and endpoint that read it, the managing component it was fanned out through, or the contract default standing in; absent when the metric has no value"
       required:
         - metric_type_name
         - metric_type_id
@@ -6143,7 +6154,7 @@ components:
           description: The property's human label; omitted when unset
           type: string
         observed_at:
-          description: "When the observed value (reconciliation.is) was last observed: the latest batch that delivered it, from whatever observer delivered it (a poll, the reachability probe, a listener, a push). A property is stored only when it changes, so this advances while the value stands still; a poll that reads only part of what it reads advances it only for what it delivered, and a value an observing component stops reporting for its owner keeps its last time. Absent when nothing observes the property, for a value a calc rule writes, and until a batch delivers the value"
+          description: "When the observed value (reconciliation.is) was last observed: the latest batch that delivered it, from whatever observer delivered it (a poll, the reachability probe, a listener, a push). A property is stored only when it changes, so this advances while the value stands still; a poll that reads only part of what it reads advances it only for what it delivered, and a value a managing component stops reporting for its owner keeps its last time. Absent when nothing observes the property, for a value a calc rule writes, and until a batch delivers the value"
           format: date-time
           type: string
         property_type_id:
@@ -6835,7 +6846,7 @@ components:
           type: string
         value_origin:
           $ref: "#/components/schemas/ValueOriginBody"
-          description: "Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and observing component that caught it"
+          description: "Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and managing component that caught it"
       required:
         - ts
         - key
@@ -8303,7 +8314,7 @@ components:
           description: "Its latest value: the newest live observer's, or a missing row's last"
         value_origin:
           $ref: "#/components/schemas/ValueOriginBody"
-          description: "Where the shown value came from (#2864): for a table's row the driver and the very poll that read the table, with the observing component it was fanned through when it was"
+          description: "Where the shown value came from (#2864): for a table's row the driver and the very poll that read the table, with the managing component it was fanned through when it was"
       required:
         - instance
         - value
@@ -8789,16 +8800,8 @@ components:
         component:
           description: The component, as addressed
           type: string
-        hidden_downstreams:
-          description: "How many more live relationships this component is the upstream of, such as the records it observes, whose downstream is outside the caller's read: counted, never named"
-          format: int64
-          type: integer
-        hidden_upstreams:
-          description: "How many more live relationships this component is the downstream of, such as a service that observes it, whose upstream is outside the caller's read: counted, never named"
-          format: int64
-          type: integer
         relationships:
-          description: The component's live relationships, at either end, whose other end the caller can read
+          description: The component's live relationships, at either end, whose other end the caller can read; the rest are left out, and not counted
           items:
             $ref: "#/components/schemas/RelationshipBody"
           type:
@@ -8807,8 +8810,6 @@ components:
       required:
         - component
         - relationships
-        - hidden_downstreams
-        - hidden_upstreams
       type: object
     ListComponentTypesOutputBody:
       additionalProperties: false
@@ -9555,12 +9556,8 @@ components:
           format: uri
           readOnly: true
           type: string
-        hidden:
-          description: "How many more live relationships there are whose other end is outside the caller's read: counted, never named"
-          format: int64
-          type: integer
         relationships:
-          description: The live relationships whose both ends the caller can read
+          description: The live relationships whose both ends the caller can read; the rest are left out, and not counted
           items:
             $ref: "#/components/schemas/RelationshipBody"
           type:
@@ -9568,7 +9565,6 @@ components:
             - "null"
       required:
         - relationships
-        - hidden
       type: object
     ListSecretTypesOutputBody:
       additionalProperties: false
@@ -9773,12 +9769,8 @@ components:
           format: uri
           readOnly: true
           type: string
-        hidden:
-          description: "How many more live relationships the system has whose other end is outside the caller's read: counted, never named"
-          format: int64
-          type: integer
         relationships:
-          description: The system's live relationships whose other end the caller can read
+          description: The system's live relationships whose other end the caller can read; the rest are left out, and not counted
           items:
             $ref: "#/components/schemas/RelationshipBody"
           type:
@@ -9790,7 +9782,6 @@ components:
       required:
         - system
         - relationships
-        - hidden
       type: object
     ListSystemSlotsOutputBody:
       additionalProperties: false
@@ -10293,16 +10284,19 @@ components:
           type: string
         labels:
           description: Freeform classification labels, when present
+        managed_by:
+          $ref: "#/components/schemas/UpstreamComponentBody"
+          description: "The component that manages this one and the line came through (#3739), by its current name, label and id: the component that reported it for this one. The id is left out when the caller may not read that component. Absent for a line the component reported itself, and when scheduled_by is set"
         message:
           description: The raw log text
           type: string
-        observed_by:
-          $ref: "#/components/schemas/ObservedByBody"
-          description: "The service the line came through (#3739), by its current name and id: the component that reported it for this one. The id is left out when the caller may not view that component. Absent for a line the component reported itself"
         received_at:
           description: When the server received the line, beside the time it claims; absent for a line stored before it was recorded
           format: date-time
           type: string
+        scheduled_by:
+          $ref: "#/components/schemas/UpstreamComponentBody"
+          description: The component that schedules this one and the line came through (#3739), named as managed_by names its component. Absent otherwise
         severity:
           description: The line's severity, when classified
           type: string
@@ -11094,26 +11088,11 @@ components:
         - redirect_uris
         - roles
       type: object
-    ObservedByBody:
-      additionalProperties: false
-      properties:
-        id:
-          description: The service's uuid, the stable form of name, so a link survives a rename; left out when the caller may not read the service (component:read), who then sees its name and label alone, as plain text (ADR-3633)
-          type: string
-        label:
-          description: What an operator reads for the service; absent when it has no label, and the name stands in
-          type: string
-        name:
-          description: The service, by its current name
-          type: string
-      required:
-        - name
-      type: object
     ObserverBody:
       additionalProperties: false
       properties:
         endpoint:
-          description: True when the source names an endpoint the owner has itself; false for a push sender and an observing component's fanned value
+          description: True when the source names an endpoint the owner has itself; false for a push sender and a managing component's fanned value
           type: boolean
         instance:
           description: "The instance observed: which value of the key it is, empty for the owner's own value"
@@ -13254,7 +13233,7 @@ components:
             - "null"
         owner:
           $ref: "#/components/schemas/OwnerStruct"
-          description: The component that sent the batch. Its own values and log lines land on it, and its records on what it observes
+          description: The component that sent the batch. Its own values and log lines land on it, and its records on what it manages
         properties:
           description: Categorical observations, validated against property_type and each type's validation schema
           items:
@@ -13263,7 +13242,7 @@ components:
             - array
             - "null"
         records:
-          description: What a service says about the systems and components it observes, one record each. Only a component whose product is a service may send them. A record that matches no observation relationship lands nowhere and waits in the service's unmatched records
+          description: What a service says about the systems and components it manages, one record each. Only a component whose product is a service may send them. A record that matches no manages relationship lands nowhere and waits in the service's unmatched records
           items:
             $ref: "#/components/schemas/PushRecord"
           type:
@@ -13388,7 +13367,7 @@ components:
             - array
             - "null"
         logs:
-          description: Log lines the record carries. A line lands once, on the component the record is about, and names the service it came through. A record about a system, or one no relationship matches, keeps its lines on the service
+          description: Log lines the record carries. A line lands once, on the component the record is about, and names the managing component it came through. A record about a system, or one no relationship matches, keeps its lines on the managing component
           items:
             $ref: "#/components/schemas/PushLog"
           type:
@@ -13410,7 +13389,7 @@ components:
             - "null"
         record_key:
           $ref: "#/components/schemas/PushRecordKey"
-          description: Which record this is. The service's observation relationship for this key and value says which system or component the values land on. The sender cannot choose one
+          description: Which record this is. The service's manages relationship for this key and value says which system or component the values land on. The sender cannot choose one
       required:
         - record_key
       type: object
@@ -13781,7 +13760,7 @@ components:
           type: string
         is_origin:
           $ref: "#/components/schemas/ValueOriginBody"
-          description: "Where the observed value (is) came from (#2864): the driver, poll or listener and the observing component that read it; absent when is is null"
+          description: "Where the observed value (is) came from (#2864): the driver, poll or listener and the managing component that read it; absent when is is null"
         is_source:
           description: "Who observed the value: the endpoint whose task collected it, the sender a push named, or <component>/<endpoint> for a fanned value; empty when is is null or its observer was not named"
           type: string
@@ -13842,7 +13821,7 @@ components:
       type: object
     RelationshipBody:
       additionalProperties: false
-      description: How two things in the fleet are joined, such as a UCC platform that observes a system.
+      description: How two things in the fleet are joined, such as a UCC platform that manages a system.
       properties:
         $schema:
           description: A URL to the JSON Schema for this object.
@@ -13860,12 +13839,22 @@ components:
             - derived
             - seed
           type: string
+        comes_through:
+          description: "What comes through the relationship, from its type's behaviors (#3739): values (what the upstream reports lands on the downstream), commands (the downstream's commands go through the upstream). Empty for a type that passes on neither"
+          items:
+            enum:
+              - values
+              - commands
+            type: string
+          type:
+            - array
+            - "null"
         created_at:
           description: When the relationship was made
           format: date-time
           type: string
         downstream:
-          description: "Name of the downstream end, the thing the relationship points to: the system or component observed, or the component managed"
+          description: "Name of the downstream end, the thing the relationship points to: the system or component managed, or the system scheduled"
           type: string
         downstream_id:
           description: The downstream's uuid, the address to navigate by
@@ -13883,7 +13872,7 @@ components:
           description: What an operator reads for the downstream; absent when it has no label, and the name stands in
           type: string
         downstream_verb:
-          description: How the type reads from the downstream end, such as observed by
+          description: How the type reads from the downstream end, such as managed by
           type: string
         ended_at:
           description: When the relationship was ended; absent while it is live
@@ -13893,18 +13882,18 @@ components:
           description: "The relationship's uuid, its address: a relationship has no name"
           type: string
         key:
-          description: "The record's key: a registered property type naming what kind of id the value is (e.g. ucc-room-id); absent for a management relationship on a port"
+          description: "The record's key: a registered property type naming what kind of id the value is (e.g. ucc-room-id)"
           type: string
         last_reported_at:
-          description: For an observation, when the service last reported the record; absent until it has
+          description: For a manages relationship, when the managing component last reported the record; absent until it has
           format: date-time
           type: string
         missing_since:
-          description: For an observation, since when the record has been missing; absent while it is not
+          description: For a manages relationship, since when the record has been missing; absent while it is not
           format: date-time
           type: string
         presence:
-          description: "What the service says of the record: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the service has reported it, unknown while the service is not heard"
+          description: "What the upstream says of the record: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the upstream has reported it, unknown while the upstream is not heard. A schedules relationship keeps no presence: unknown while it is live"
           enum:
             - live
             - missing
@@ -13913,16 +13902,16 @@ components:
             - unknown
           type: string
         type:
-          description: The relationship type, such as observation (GET /relationship-types lists them)
+          description: The relationship type, such as manages (GET /relationship-types lists them)
           type: string
         upstream:
-          description: "Name of the upstream end, the thing the relationship starts from: the service that observes, or the component that manages"
+          description: "Name of the upstream end, the thing the relationship starts from: the component that manages, or the booking service that schedules"
           type: string
         upstream_id:
           description: The upstream's uuid, the address to navigate by
           type: string
         upstream_instance:
-          description: "The row of the upstream the relationship is on: a record, named by its value, or for a management relationship a port"
+          description: "The row of the upstream the relationship is on: a record, named by its value"
           type: string
         upstream_kind:
           description: What kind of thing the upstream is
@@ -13934,10 +13923,10 @@ components:
           description: What an operator reads for the upstream; absent when it has no label, and the name stands in
           type: string
         upstream_verb:
-          description: How the type reads from the upstream end, such as observes
+          description: How the type reads from the upstream end, such as manages
           type: string
         value:
-          description: "The record's value: the service's own id for what it observes or manages; absent for a management relationship on a port"
+          description: "The record's value: the upstream's own id for what it manages or schedules"
           type: string
       required:
         - id
@@ -13954,6 +13943,7 @@ components:
         - by
         - created_at
         - presence
+        - comes_through
       type: object
     RelationshipOnDeleteBody:
       additionalProperties: false
@@ -13978,7 +13968,7 @@ components:
       type: object
     RelationshipTypeBody:
       additionalProperties: false
-      description: The kind of a relationship, such as observation, and what it passes on.
+      description: The kind of a relationship, such as manages, and what it passes on.
       properties:
         behaviors:
           description: What the type passes on, each a behavior and its parameters
@@ -14002,7 +13992,7 @@ components:
             - array
             - "null"
         downstream_verb:
-          description: How the downstream reads, such as observed by
+          description: How the downstream reads, such as managed by
           type: string
         extra_columns:
           description: The type's own fields beyond every relationship's, such as key and value
@@ -14018,7 +14008,7 @@ components:
           description: When a downstream counts as fresh again after its upstream recovers
           type: string
         name:
-          description: The type's name, such as observation
+          description: The type's name, such as manages
           type: string
         on_delete:
           $ref: "#/components/schemas/RelationshipOnDeleteBody"
@@ -14058,7 +14048,7 @@ components:
             - update
           type: string
         upstream_verb:
-          description: How the upstream reads, such as observes
+          description: How the upstream reads, such as manages
           type: string
       required:
         - name
@@ -14381,22 +14371,15 @@ components:
           readOnly: true
           type: string
         component:
-          description: The service
+          description: The managing component
           type: string
         events:
-          description: The occurrences the service reported on components and systems the caller may view, newest first, the newest 200
+          description: The occurrences the managing component reported on components and systems the caller may view, newest first, the newest 200
           items:
             $ref: "#/components/schemas/ReportedEventBody"
           type:
             - array
             - "null"
-        hidden:
-          description: How many it reported in the range on components and systems the caller may not view, counted up to 1000. Counted, never named, and by the range alone
-          format: int64
-          type: integer
-        hidden_capped:
-          description: True when hidden stopped counting at 1000 and there are more
-          type: boolean
         more:
           description: True when the caller may view more in the range than events holds; narrow the range to see them
           type: boolean
@@ -14404,7 +14387,6 @@ components:
         - component
         - events
         - more
-        - hidden
       type: object
     ReportedLogBody:
       additionalProperties: false
@@ -14468,17 +14450,10 @@ components:
           readOnly: true
           type: string
         component:
-          description: The service
+          description: The managing component
           type: string
-        hidden:
-          description: "How many it reported in the range on components the caller may not view, counted up to 1000. Counted, never named, and by the range alone: the severity and text filters do not change it"
-          format: int64
-          type: integer
-        hidden_capped:
-          description: True when hidden stopped counting at 1000 and there are more
-          type: boolean
         logs:
-          description: The lines the service reported on components the caller may view, newest first, the newest 200
+          description: The lines the managing component reported on components the caller may view, newest first, the newest 200
           items:
             $ref: "#/components/schemas/ReportedLogBody"
           type:
@@ -14491,13 +14466,12 @@ components:
         - component
         - logs
         - more
-        - hidden
       type: object
     ReportedValueBody:
       additionalProperties: false
       properties:
         endpoint:
-          description: The service's endpoint the value came through. A service that reports one key through two endpoints has two rows, and this tells them apart
+          description: The managing component's endpoint the value came through. One that reports one key through two endpoints has two rows, and this tells them apart
           type: string
         instance:
           description: The row it describes, for a value read per row; empty for the owner's own value
@@ -14515,7 +14489,7 @@ components:
           description: The type's label, when it has one
           type: string
         observed_at:
-          description: When the service last reported the value, the time an operator reads as last reported, the same field the owner's own read carries
+          description: When the managing component last reported the value, the time an operator reads as last reported, the same field the owner's own read carries
           format: date-time
           type: string
         owner:
@@ -14544,7 +14518,7 @@ components:
           description: The metric's unit, when it has one
           type: string
         value:
-          description: The newest value the service reported
+          description: The newest value the managing component reported
       required:
         - kind
         - key
@@ -14566,18 +14540,14 @@ components:
           readOnly: true
           type: string
         component:
-          description: The service
+          description: The managing component
           type: string
-        hidden:
-          description: How many series the service reported on components and systems the caller may not view. Counted, never named
-          format: int64
-          type: integer
         total:
           description: How many series the caller may view in all, which is more than values when the limit cut the list
           format: int64
           type: integer
         values:
-          description: The newest value of each series the service reported on a component or system the caller may view
+          description: The newest value of each series the managing component reported on a component or system the caller may view
           items:
             $ref: "#/components/schemas/ReportedValueBody"
           type:
@@ -14587,7 +14557,6 @@ components:
         - component
         - values
         - total
-        - hidden
       type: object
     RequestTallySnapshot:
       additionalProperties: false
@@ -15303,7 +15272,7 @@ components:
           type: string
         record_key:
           $ref: "#/components/schemas/RunRecordKey"
-          description: The record the sample came from (a key and its value), when its function names one; the sample lands on the system or component the service's observation relationship for that record points at
+          description: The record the sample came from (a key and its value), when its function names one; the sample lands on the system or component the service's manages relationship for that record points at
         text:
           description: A property's value, or an event's or log line's message
           type: string
@@ -17307,7 +17276,7 @@ components:
           type: string
         value_origin:
           $ref: "#/components/schemas/ValueOriginBody"
-          description: "Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and observing component that caught it"
+          description: "Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and managing component that caught it"
       required:
         - ts
         - key
@@ -17768,16 +17737,19 @@ components:
           type: string
         labels:
           description: Freeform classification labels, when present
+        managed_by:
+          $ref: "#/components/schemas/UpstreamComponentBody"
+          description: The component that manages the member and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line the member reported itself, and when scheduled_by is set
         message:
           description: The raw log text
           type: string
-        observed_by:
-          $ref: "#/components/schemas/ObservedByBody"
-          description: The service the line came through (#3739), by its current name and id. The id is left out when the caller may not view that component. Absent for a line the member reported itself
         received_at:
           description: When the server received the line, beside the time it claims; absent for a line stored before it was recorded
           format: date-time
           type: string
+        scheduled_by:
+          $ref: "#/components/schemas/UpstreamComponentBody"
+          description: The component that schedules the member and the line came through (#3739), named as managed_by names its component. Absent otherwise
         severity:
           description: The line's severity, when classified
           type: string
@@ -18809,7 +18781,7 @@ components:
           description: "The record's key: a registered property type naming what kind of id the value is (e.g. ucc-room-id)"
           type: string
         keys_carried:
-          description: The metrics, properties and events its samples carried, which an observation relationship would land on its system or component
+          description: The metrics, properties and events its samples carried, which a relationship would land on its system or component
           items:
             type: string
           type:
@@ -18819,12 +18791,19 @@ components:
           description: When the service last reported the record
           format: date-time
           type: string
+        relationship_type:
+          description: "The relationship that would match it, the type its service's driver provides for its key: manages, or schedules for a booking service's room. Matching it is POST /relationships with this type"
+          enum:
+            - manages
+            - schedules
+          type: string
         value:
           description: "The record's value: the service's own id for what it reported on"
           type: string
       required:
         - key
         - value
+        - relationship_type
         - count
         - first_heard_at
         - last_heard_at
@@ -18841,7 +18820,7 @@ components:
           readOnly: true
           type: string
         component:
-          description: The service component
+          description: The service
           type: string
         records:
           description: The records it reported that no relationship names, most recently heard first
@@ -19850,6 +19829,21 @@ components:
           description: A new website (http or https)
           type: string
       type: object
+    UpstreamComponentBody:
+      additionalProperties: false
+      properties:
+        id:
+          description: The managing component's uuid, the stable form of name, so a link survives a rename; left out when the caller may not read the managing component (component:read), who then sees its name and label alone, as plain text (ADR-3633)
+          type: string
+        label:
+          description: What an operator reads for the managing component; absent when it has no label, and the name stands in
+          type: string
+        name:
+          description: The service, by its current name
+          type: string
+      required:
+        - name
+      type: object
     UserBody:
       additionalProperties: false
       description: Who a role is granted to, a person who signs in or a machine user that holds tokens.
@@ -20082,7 +20076,7 @@ components:
           description: The driver of the endpoint that read it, by name
           type: string
         endpoint:
-          description: "The endpoint that observed it: the owner's own, or the observing component's when fanned"
+          description: "The endpoint that observed it: the owner's own, or the managing component's when fanned"
           type: string
         kind:
           description: "How the value came to be: declared (an operator set it), default (the contract's default stands in), calculated (a calc rule), polled (a driver's poll read it), listened (a driver's listener heard it), collected (an endpoint observed it but no function of its driver declares the key), pushed (a sender wrote it to the push API), probed (an outpost's own probe), platform (Omniglass itself), derived (an event rule), commanded (a command caused it), scheduled or seeded (a demo scene wrote it)"
@@ -20102,7 +20096,7 @@ components:
             - seeded
           type: string
         label:
-          description: "The compact line the console shows beside the value, such as: ucc-rooms, poll rooms, observed by Meeting Platform"
+          description: "The compact line the console shows beside the value, such as: ucc-rooms, poll rooms, managed by Meeting Platform"
           type: string
         listeners:
           description: Every listener of that driver that emits the key
@@ -20111,9 +20105,9 @@ components:
           type:
             - array
             - "null"
-        observed_by:
-          $ref: "#/components/schemas/ObservedByBody"
-          description: "The service the value came through (ADR-1282, #3739), by its current name and id: the component that reported it for the owner. The id is left out when the caller may not view that component. Absent for a value the owner reported itself"
+        managed_by:
+          $ref: "#/components/schemas/UpstreamComponentBody"
+          description: "The component that manages the owner, when the value came through that manages relationship (ADR-1282, #3633, #3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a value read on the owner's own endpoint, and when scheduled_by is set: one of the two names the component, by the relationship the value came through"
         polls:
           description: Every poll of that driver that emits the key. A sample stamps its observer, not the function that produced it, so more than one means the driver has several functions for the key
           items:
@@ -20122,7 +20116,7 @@ components:
             - array
             - "null"
         restricted:
-          description: "True when the value came through an observing component the caller cannot read: the observing component is named and its driver, endpoint and poll are withheld"
+          description: "True when the value came through a component the caller cannot read: that component is named and its driver, endpoint and poll are withheld"
           type: boolean
         rule:
           description: For a calculated value its calc rule, for a derived event its event rule, by the name it was written under
@@ -20130,6 +20124,9 @@ components:
         rule_id:
           description: That rule's uuid while it exists, the stable form of rule
           type: string
+        scheduled_by:
+          $ref: "#/components/schemas/UpstreamComponentBody"
+          description: "The component that schedules the owner, when the value came through that schedules relationship (#3633, #3739), named as managed_by names its component. Absent otherwise"
         sender:
           description: For a pushed value, the name the sender gave itself
           type: string
@@ -20372,17 +20369,20 @@ components:
         key:
           description: The event type's name
           type: string
+        managed_by:
+          $ref: "#/components/schemas/UpstreamComponentBody"
+          description: The component that manages the owner and the occurrence came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for an occurrence the owner reported itself, and when scheduled_by is set
         message:
           type: string
-        observed_by:
-          $ref: "#/components/schemas/ObservedByBody"
-          description: The service the occurrence came through (#3739), by its current name and label and id. The id is left out when the caller may not view that component. Absent for an occurrence the owner reported itself
         origin:
           description: caught, caused, derived or scheduled
           type: string
         provenance:
           description: The occurrence's lineage; history rows only
           type: string
+        scheduled_by:
+          $ref: "#/components/schemas/UpstreamComponentBody"
+          description: The component that schedules the owner and the occurrence came through (#3739), named as managed_by names its component. Absent otherwise
         source:
           description: The transport that produced it; history rows only
           type: string
@@ -20445,15 +20445,18 @@ components:
           type: string
         labels:
           description: History rows only
+        managed_by:
+          $ref: "#/components/schemas/UpstreamComponentBody"
+          description: The component that manages the writer and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line the component reported itself, and when scheduled_by is set
         message:
           type: string
-        observed_by:
-          $ref: "#/components/schemas/ObservedByBody"
-          description: The service the line came through (#3739), by its current name and id. The id is left out when the caller may not view that component. Absent for a line the component reported itself
         received_at:
           description: When the server received the line, the order the read pages in
           format: date-time
           type: string
+        scheduled_by:
+          $ref: "#/components/schemas/UpstreamComponentBody"
+          description: The component that schedules the writer and the line came through (#3739), named as managed_by names its component. Absent otherwise
         severity:
           type: string
         source:
@@ -24687,7 +24690,7 @@ paths:
       x-omniglass-permission: component:read
   /components/{name}/relationships:
     get:
-      description: "This component's live relationships at either end: the records it reports about other systems and components when it is a service, and the services that observe it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted, never named: in hidden_downstreams when this component is its upstream, in hidden_upstreams when it is its downstream. Gated by component:read; a component outside it is a non-disclosing 404."
+      description: "This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, and the components that manage it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by component:read; a component outside it is a non-disclosing 404."
       operationId: list-component-relationships
       parameters:
         - description: Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
@@ -24699,12 +24702,12 @@ paths:
             examples:
               - ucc-platform
             type: string
-        - description: Only relationships of this type, such as observation; the hidden counts then count only these
+        - description: Only relationships of this type, such as manages
           explode: false
           in: query
           name: type
           schema:
-            description: Only relationships of this type, such as observation; the hidden counts then count only these
+            description: Only relationships of this type, such as manages
             type: string
       responses:
         "200":
@@ -24724,15 +24727,15 @@ paths:
       x-omniglass-permission: component:read
   /components/{name}/reported/events:
     get:
-      description: Returns the occurrences the component, a service, reported on the components and systems it observes, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), past relationships that have ended included. Gated by component:read on the service; each owner is held to its own tier's view, and what landed on one the caller cannot view is counted in hidden (up to 1000) and never named. Past the newest 200 it says more.
+      description: Returns the occurrences the component reported on the components and systems it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), past relationships that have ended included. Gated by component:read on the managing component; each owner is held to its own tier's view, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.
       operationId: list-component-reported-events
       parameters:
-        - description: The service's name, or a dotted address
+        - description: The managing component's name, or a dotted address
           in: path
           name: name
           required: true
           schema:
-            description: The service's name, or a dotted address
+            description: The managing component's name, or a dotted address
             type: string
         - description: Only the occurrences at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent
           explode: false
@@ -24754,22 +24757,22 @@ paths:
               - "2026-11-24T00:00:00Z"
             format: date-time
             type: string
-        - description: "Narrow to what the service reported on one thing: its kind. Needs owner"
+        - description: "Narrow to what the component reported on one thing: its kind. Needs owner"
           explode: false
           in: query
           name: owner_kind
           schema:
-            description: "Narrow to what the service reported on one thing: its kind. Needs owner"
+            description: "Narrow to what the component reported on one thing: its kind. Needs owner"
             enum:
               - component
               - system
             type: string
-        - description: "Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist"
+        - description: "Narrow to what the component reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist"
           explode: false
           in: query
           name: owner
           schema:
-            description: "Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist"
+            description: "Narrow to what the component reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist"
             type: string
       responses:
         "200":
@@ -24789,15 +24792,15 @@ paths:
       x-omniglass-permission: component:read
   /components/{name}/reported/logs:
     get:
-      description: Returns the log lines the component, a service, reported on the components it observes, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. A line about a system stays on the service and is not here. Gated by component:read on the service; each component is held to component:read, and what landed on one the caller cannot view is counted in hidden (up to 1000, by the range alone, never by the filter) and never named. Past the newest 200 it says more.
+      description: Returns the log lines the component reported on the components it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. A line about a system stays on the managing component and is not here. Gated by component:read on the managing component; each component is held to component:read, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.
       operationId: list-component-reported-logs
       parameters:
-        - description: The service's name, or a dotted address
+        - description: The managing component's name, or a dotted address
           in: path
           name: name
           required: true
           schema:
-            description: The service's name, or a dotted address
+            description: The managing component's name, or a dotted address
             type: string
         - description: Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out
           explode: false
@@ -24843,22 +24846,22 @@ paths:
               - "2026-11-24T00:00:00Z"
             format: date-time
             type: string
-        - description: "Narrow to what the service reported on one thing: its kind. Needs owner"
+        - description: "Narrow to what the component reported on one thing: its kind. Needs owner"
           explode: false
           in: query
           name: owner_kind
           schema:
-            description: "Narrow to what the service reported on one thing: its kind. Needs owner"
+            description: "Narrow to what the component reported on one thing: its kind. Needs owner"
             enum:
               - component
               - system
             type: string
-        - description: "Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist"
+        - description: "Narrow to what the component reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist"
           explode: false
           in: query
           name: owner
           schema:
-            description: "Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist"
+            description: "Narrow to what the component reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist"
             type: string
       responses:
         "200":
@@ -24878,15 +24881,15 @@ paths:
       x-omniglass-permission: component:read
   /components/{name}/reported/values:
     get:
-      description: Returns the newest value of each metric and property the component, a service, reported on the components and systems it observes, by owner, key and instance, past relationships that have ended included. The value's own page names this component as the service it came through. Gated by component:read on the service; each owner is held to its own tier's view (component:read or system:read), and what landed on one the caller cannot view is counted in hidden and never named.
+      description: Returns the newest value of each metric and property the component reported on the components and systems it manages or schedules, by owner, key and instance, past relationships that have ended included. The value's own page names this component as the one it came through (managed_by or scheduled_by). Gated by component:read on the managing component; each owner is held to its own tier's view (component:read or system:read), and what landed on one the caller cannot view is left out, with no count of it.
       operationId: list-component-reported-values
       parameters:
-        - description: The service's name, or a dotted address
+        - description: The managing component's name, or a dotted address
           in: path
           name: name
           required: true
           schema:
-            description: The service's name, or a dotted address
+            description: The managing component's name, or a dotted address
             type: string
         - description: The most rows to return, by owner, key and instance
           explode: false
@@ -24899,22 +24902,22 @@ paths:
             maximum: 1000
             minimum: 1
             type: integer
-        - description: "Narrow to what the service reported on one thing: its kind. Needs owner"
+        - description: "Narrow to what the component reported on one thing: its kind. Needs owner"
           explode: false
           in: query
           name: owner_kind
           schema:
-            description: "Narrow to what the service reported on one thing: its kind. Needs owner"
+            description: "Narrow to what the component reported on one thing: its kind. Needs owner"
             enum:
               - component
               - system
             type: string
-        - description: "Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist"
+        - description: "Narrow to what the component reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist"
           explode: false
           in: query
           name: owner
           schema:
-            description: "Narrow to what the service reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist"
+            description: "Narrow to what the component reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist"
             type: string
       responses:
         "200":
@@ -24994,15 +24997,15 @@ paths:
       x-omniglass-permission: simulation:update
   /components/{name}/unmatched:
     get:
-      description: A service component reports records about other systems and components. A record's values land on the system or component its observation relationship names. A record with no relationship lands on nothing and is kept here, one row per key and value, with how many samples named it, when it was first and last heard, and what its samples carried. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making an observation relationship for a record (POST /relationships) takes it off this list, and its next values land. Gated by component:read; a service outside it is a non-disclosing 404.
+      description: "A service reports records about other systems and components. A record's values land on the system or component its relationship (manages or schedules) names. A record with no relationship lands on nothing and is kept here, one row per key and value, with how many samples named it, when it was first and last heard, and what its samples carried. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making a relationship for a record (POST /relationships) takes it off this list, and its next values land. Only someone who can match a record sees the list: gated by component:update on the service, the write a match costs there. A service outside the caller's read is a non-disclosing 404, and one it reads but cannot update a 403."
       operationId: list-unmatched-records
       parameters:
-        - description: The service component's name, or a dotted address (e.g. hq.$comp.ucc-platform)
+        - description: The service's name, or a dotted address (e.g. hq.$comp.ucc-platform)
           in: path
           name: name
           required: true
           schema:
-            description: The service component's name, or a dotted address (e.g. hq.$comp.ucc-platform)
+            description: The service's name, or a dotted address (e.g. hq.$comp.ucc-platform)
             examples:
               - hq.$comp.ucc-platform
             type: string
@@ -25021,7 +25024,7 @@ paths:
           description: Error
       summary: List the records a service reported that no relationship names
       x-omniglass-mcp: {}
-      x-omniglass-permission: component:read
+      x-omniglass-permission: component:update
   /components/{name}:listTags:
     get:
       description: Lists the tags bound directly on a component (not the resolved cascade). Gated by component:read.
@@ -30036,15 +30039,15 @@ paths:
       x-omniglass-permission: relationship_type:read
   /relationships:
     get:
-      description: The fleet's live relationships, such as a UCC platform that observes a system, narrowed by type and by either end (name the end and its kind). A row is kept only when the caller can read its downstream; one whose upstream the caller cannot read is counted in hidden, never named. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.
+      description: The fleet's live relationships, such as a UCC platform that manages a system, narrowed by type and by either end (name the end and its kind). A row is listed only when the caller can read both its ends; the rest are left out, and not counted. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.
       operationId: list-relationships
       parameters:
-        - description: Only relationships of this type, such as observation
+        - description: Only relationships of this type, such as manages
           explode: false
           in: query
           name: type
           schema:
-            description: Only relationships of this type, such as observation
+            description: Only relationships of this type, such as manages
             type: string
         - description: The kind of the upstream named in upstream
           explode: false
@@ -30098,7 +30101,7 @@ paths:
       x-omniglass-mcp: {}
       x-omniglass-permission: component:read
     post:
-      description: "Makes one relationship. An observation: a service component (such as a UCC platform) observes a system or another component on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on that system or component. A service does not observe itself (422): its own values already land on it. A management relationship: a component manages another on one record it lists, or on one of its ports (upstream_instance alone), so the managed component's commands can be sent through it. One record has one subject per type: a record or port that already has a live relationship of the type on this upstream is a 409. A management relationship to a system is a 422, since a system takes no command, and one that would close a loop of managers is a 409. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system, component:update for a component) and on the upstream (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new observation takes its record off the service's unmatched records."
+      description: "Makes one relationship on one record the upstream reports, named by its key (a registered property type) and value, so the upstream's values for that record land on the downstream. manages: a component (such as a UCC platform) manages a system or another component; a managed component's commands and declared values can also be sent through it, as its driver allows. schedules: a booking service schedules a system (a room), the value its calendar resource ID. A component does not manage itself (422): its own values already land on it. A record has one subject: one that already has a live relationship of either type on this upstream is a 409. A manages relationship that would close a loop of managing components is a 409. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system, component:update for a component) and on the upstream (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new relationship takes its record off the upstream's unmatched records."
       operationId: create-relationship
       requestBody:
         content:
@@ -30125,7 +30128,7 @@ paths:
       x-omniglass-permission: component:update
   /relationships/{id}:
     delete:
-      description: "Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended observation lands no more of its record's values, and no command goes through an ended management relationship). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs update on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409. Soft delete: the row is kept, marked removed, so its history stays readable."
+      description: "Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended relationship lands no more of its record's values, and no command goes through an ended manages relationship). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs update on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409. Soft delete: the row is kept, marked removed, so its history stays readable."
       operationId: delete-relationship
       parameters:
         - description: The relationship's uuid, as its create or a list answered it
@@ -33361,7 +33364,7 @@ paths:
       x-omniglass-permission: system:read
   /systems/{name}/relationships:
     get:
-      description: This system's live relationships, such as the services that observe it, each read as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted in hidden, never named. Gated by system:read; a system outside it is a non-disclosing 404.
+      description: This system's live relationships, such as the components that manage it and the booking service that schedules it, each read as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by system:read; a system outside it is a non-disclosing 404.
       operationId: list-system-relationships
       parameters:
         - description: Name of the system, or a dotted address (e.g. hq.west.level-2.boardroom-a.$sys.av)
@@ -34372,7 +34375,7 @@ paths:
       x-omniglass-permission: task:read
   /telemetry:push:
     post:
-      description: "Accepts per-lane observations (metrics, properties, events) and raw log lines for one component and publishes them onto the ingest lane. Each lane validates against its own catalog: an unregistered name is rejected and reported in the response rather than silently dropped, and a property or event payload violating its type's schema refuses the batch with a 422. Every key has one writer class, and a push writes only a collected key: a built-in key an outpost writes (a reachability or rung, a probe metric or timing, a held session's state, collection-failed, an endpoint's collection telemetry) is an outpost's own observation and a platform key (health, the webhook receiver's counts) is the platform's, each rejected by name on every lane; a key a calc rule outputs is rejected naming the rule. The owner is the component that sends the batch. A system as the owner is refused with a 422: what a service knows about a system goes in its records. Each record names itself with a record_key, and the service's observation relationship for that key and value says where its values land. A record no relationship matches lands nowhere and waits in the service's unmatched records, and the sender never chooses where a record goes. Only a component whose product is a service may send records. The batch's source is its observer: a source naming a transport claims one of the owner's endpoints, so one naming no endpoint on the owner refuses the batch with a 422 naming it and listing the owner's endpoints, while a sender's own name or no source lands. A batch that carries records may not name an endpoint as its source at all (a 422): a record is observed by the push, not by an endpoint. An observation's instance names which value of the key it is (a port, an outlet), or none for the owner's own value; one naming a transport is read as that endpoint's, so it too must name an endpoint of the owner. Gated by telemetry:push, whose scope must cover the component (one check per batch): the push scope alone is enough to see it (no component:read is needed), a component outside both the push scope and the caller's component:read is a non-disclosing 404, and one the caller can read but may not push to is a 403."
+      description: "Accepts per-lane observations (metrics, properties, events) and raw log lines for one component and publishes them onto the ingest lane. Each lane validates against its own catalog: an unregistered name is rejected and reported in the response rather than silently dropped, and a property or event payload violating its type's schema refuses the batch with a 422. Every key has one writer class, and a push writes only a collected key: a built-in key an outpost writes (a reachability or rung, a probe metric or timing, a held session's state, collection-failed, an endpoint's collection telemetry) is an outpost's own observation and a platform key (health, the webhook receiver's counts) is the platform's, each rejected by name on every lane; a key a calc rule outputs is rejected naming the rule. The owner is the component that sends the batch. A system as the owner is refused with a 422: what a service knows about a system goes in its records. Each record names itself with a record_key, and the service's manages relationship for that key and value says where its values land. A record no relationship matches lands nowhere and waits in the service's unmatched records, and the sender never chooses where a record goes. Only a component whose product is a service may send records. The batch's source is its observer: a source naming a transport claims one of the owner's endpoints, so one naming no endpoint on the owner refuses the batch with a 422 naming it and listing the owner's endpoints, while a sender's own name or no source lands. A batch that carries records may not name an endpoint as its source at all (a 422): a record is observed by the push, not by an endpoint. An observation's instance names which value of the key it is (a port, an outlet), or none for the owner's own value; one naming a transport is read as that endpoint's, so it too must name an endpoint of the owner. Gated by telemetry:push, whose scope must cover the component (one check per batch): the push scope alone is enough to see it (no component:read is needed), a component outside both the push scope and the caller's component:read is a non-disclosing 404, and one the caller can read but may not push to is a 403."
       operationId: push-telemetry
       requestBody:
         content:
@@ -36166,7 +36169,7 @@ paths:
       x-omniglass-permission: component:read
   /views/components/{name}/glance:
     get:
-      description: "The component's At a glance: every key some value of which the driver that produced it stars (its own endpoints' drivers, and an observing component's driver for a value it fanned out here), ordered by that driver's name then its star order, with the component's property, metric and instance rows for those keys exactly as its properties, metrics and instances reads answer them. Starring is worked out from each value's stored provenance, so the caller needs no driver:read. Gated by component:read; an out-of-scope component is a non-disclosing 404."
+      description: "The component's At a glance: every key some value of which the driver that produced it stars (its own endpoints' drivers, and a managing component's driver for a value it fanned out here), ordered by that driver's name then its star order, with the component's property, metric and instance rows for those keys exactly as its properties, metrics and instances reads answer them. Starring is worked out from each value's stored provenance, so the caller needs no driver:read. Gated by component:read; an out-of-scope component is a non-disclosing 404."
       operationId: get-component-glance-view
       parameters:
         - description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
@@ -36642,7 +36645,7 @@ paths:
       x-omniglass-permission: rule:read
   /views/systems/{name}/glance:
     get:
-      description: "The system's At a glance: its own starred values (a value an observing component's driver stars and fanned out to the system, a room's call state say) and, for each member the caller's component:read admits, that member's, each as the component glance view answers it. A member holding no starred value is left out. Gated by system:read; an out-of-scope system is a non-disclosing 404."
+      description: "The system's At a glance: its own starred values (a value a managing component's driver stars and fanned out to the system, a room's call state say) and, for each member the caller's component:read admits, that member's, each as the component glance view answers it. A member holding no starred value is left out. Gated by system:read; an out-of-scope system is a non-disclosing 404."
       operationId: get-system-glance-view
       parameters:
         - description: The system's name, or a dotted address (e.g. boi.17c.$sys.av)

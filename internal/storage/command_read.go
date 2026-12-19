@@ -253,7 +253,7 @@ var commandReadFrom = `from command c
 	` + commandRideSQL + `
 	left join driver drv on drv.id = ride.driver_id
 	left join component via on via.id = c.via_component_id
-	left join management_relationship route on route.id = c.relationship_id
+	left join manages_relationship route on route.id = c.relationship_id
 	left join property_type route_key on route_key.id = route.key_id`
 
 // specCache parses each driver spec once per read.

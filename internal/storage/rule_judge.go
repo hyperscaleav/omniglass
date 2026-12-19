@@ -148,9 +148,9 @@ func (p *PG) decide(r EventRule, o *ruleOwner, instance, source string, value an
 type observerValue struct {
 	source string
 	value  any
-	// observedBy is the observing component that reported the value (its id),
+	// managedBy is the managing component that reported the value (its id),
 	// "" for a value the owner reported itself (#3633).
-	observedBy string
+	managedBy string
 }
 
 // decideObservers judges each observer's newest sample of one instance and
@@ -160,7 +160,7 @@ type observerValue struct {
 // observer's healthy reading never clears what another reports, and the
 // instance clears once every observer does. decided is false when no
 // sample could be judged; value is the sample that decided the action.
-// holders are the observing components whose own sample fires the rule,
+// holders are the managing components whose own sample fires the rule,
 // sorted and with no repeat (#3633): the services that say so. A value the
 // owner reported itself names none.
 func (p *PG) decideObservers(r EventRule, o *ruleOwner, instance string, obs []observerValue, h ruleHistory) (action rules.Action, decided bool, value any, holders []string) {
@@ -173,7 +173,7 @@ func (p *PG) decideObservers(r EventRule, o *ruleOwner, instance string, obs []o
 		}
 		decided = true
 		if a == rules.Fire {
-			holders = addObserver(holders, ov.observedBy)
+			holders = addManager(holders, ov.managedBy)
 		}
 		if n := actionRank(a); n > rank {
 			rank, action, value = n, a, ov.value
@@ -182,9 +182,9 @@ func (p *PG) decideObservers(r EventRule, o *ruleOwner, instance string, obs []o
 	return action, decided, value, holders
 }
 
-// addObserver is a sorted set of observer ids with id in it, once; the set
+// addManager is a sorted set of managing component ids with id in it, once; the set
 // given is not changed. An empty id (an owner's own value) adds nothing.
-func addObserver(set []string, id string) []string {
+func addManager(set []string, id string) []string {
 	i, found := slices.BinarySearch(set, id)
 	if found || id == "" {
 		return set
@@ -192,9 +192,9 @@ func addObserver(set []string, id string) []string {
 	return slices.Insert(slices.Clone(set), i, id)
 }
 
-// dropObserver is a sorted set of observer ids without id; the set given is
+// dropManager is a sorted set of managing component ids without id; the set given is
 // not changed.
-func dropObserver(set []string, id string) []string {
+func dropManager(set []string, id string) []string {
 	i, found := slices.BinarySearch(set, id)
 	if !found {
 		return set

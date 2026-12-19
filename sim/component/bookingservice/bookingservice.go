@@ -3,7 +3,7 @@
 // component with nothing to poll. Its push face holds a bearer token for a user who
 // may push as that component and do nothing else, and posts one record per system
 // the world says it books, through POST /telemetry:push, every 30 seconds. Each
-// record names itself by its booking-room-id; the observation relationship the lab
+// record names itself by its booking-room-id; the manages relationship the lab
 // seeds says which system that is. The lab mints the token per run.
 //
 // Pushed datapoints, per record:

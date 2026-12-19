@@ -45,7 +45,7 @@ refs: [2865, 2790, 1282, 2877, 3063]
   6. **Recorded, not collected.** The reference's booking fields (calendar resource, check-in) and its
      participant lists are committed as fixtures and read by no driver: bookings are their own design,
      and meetings and participants become first-class records in #3063.
-- **Amended (#3633):** a binding is now an observation relationship, and the unbound inbox is now the
+- **Amended (#3633):** a binding is now a manages relationship, and the unbound inbox is now the
   service's unmatched records. A record lands on the owner the relationship names, and a meeting no
   room hosts is counted in the platform's unmatched records, quietly.
 - **Context:** #2865 asked for what a real account reports (room status, health, issues, each

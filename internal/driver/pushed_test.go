@@ -8,7 +8,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/driver"
 )
 
-const pushedOnly = `{"version": 1, "provides": [{"type": "observation", "serves": "booking", "instances": "records", "for": "system",
+const pushedOnly = `{"version": 1, "provides": [{"type": "manages", "serves": "booking", "instances": "records", "for": "system",
 	"values": ["call-state"], "record_key": {"key": "ucc-room-id", "unique": true}, "expect_every": "2m", "record_every": "10m"}]}`
 
 // A driver for a service that only pushes names no transport and no poll,
@@ -42,7 +42,7 @@ func TestAPushedOnlyDriverParsesAndValidates(t *testing.T) {
 func TestExpectEveryIsTheShortestDeclared(t *testing.T) {
 	t.Parallel()
 	s := &driver.Spec{Version: 1, Provides: []driver.Provide{
-		{Type: "observation", ExpectEvery: "10m"}, {Type: "observation", ExpectEvery: "90s"}, {Type: "observation"}}}
+		{Type: "manages", ExpectEvery: "10m"}, {Type: "manages", ExpectEvery: "90s"}, {Type: "manages"}}}
 	if got := s.ExpectEvery(); got != 90*time.Second {
 		t.Errorf("expect every %v, want 90s", got)
 	}
@@ -106,7 +106,7 @@ func TestAHealthCheckNamesADeclaredPoll(t *testing.T) {
 		"polls": [{"name": "api-health", "schedule": {"every": "5m"}, "request": {"line": "GET"},
 			"emits": [{"name": "uptime", "extract": {"regex": "^(\\d+)"}}]}],
 		"health_check": {"poll": "api-health", "every": "5m"},
-		"provides": [{"type": "observation", "instances": "records", "for": "system", "record_key": {"key": "ucc-room-id"}}]}`
+		"provides": [{"type": "manages", "instances": "records", "for": "system", "record_key": {"key": "ucc-room-id"}}]}`
 	s, err := driver.Parse([]byte(raw))
 	if err != nil {
 		t.Fatalf("parse: %v", err)

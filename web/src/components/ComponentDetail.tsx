@@ -567,7 +567,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 </section>
               )}
             </Show>
-            {/* What observes or manages it, and a service's records, observed
+            {/* What manages it, and a service's records, managed
                 and unmatched (#3633). Nothing renders on a quiet component. */}
             <Show when={component()}>
               {(c) => (

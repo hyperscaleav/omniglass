@@ -25,7 +25,7 @@ import (
 
 // The booking service end to end (#1370, #1743, #3633): the simulator runs it
 // beside its outpost with the token the lab minted, its records land on the
-// system its observation relationship names, the fault an operator plants on it
+// system its manages relationship names, the fault an operator plants on it
 // silences it (TestAnOperatorSilencesAPusher), and two minutes of quiet raise
 // one not-heard alarm on it.
 func TestTheBookingServiceLandsItsRecordsAndSaysWhenItGoesQuiet(t *testing.T) {
@@ -58,7 +58,7 @@ func TestTheBookingServiceLandsItsRecordsAndSaysWhenItGoesQuiet(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := gw.CreateRelationship(ctx, "", storage.RelationshipSpec{
-		Type: relationship.TypeObservation, UpstreamKind: relationship.KindComponent, Upstream: comp.ID,
+		Type: relationship.TypeManages, UpstreamKind: relationship.KindComponent, Upstream: comp.ID,
 		DownstreamKind: relationship.KindSystem, Downstream: sys.ID, Key: "booking-room-id", Value: "boardroom", By: relationship.BySeed,
 	}, storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}); err != nil {
 		t.Fatal(err)

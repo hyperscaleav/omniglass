@@ -221,9 +221,9 @@ type SimWebhook struct {
 	Path   string
 	Scheme string
 	Secret string
-	// Identities are the records the component observes a system by, in order
+	// Identities are the records the component manages a system by, in order
 	// (#1747): a platform account's room ids, which the simulator adds to the account
-	// so its reports name every room it observes.
+	// so its reports name every room it manages.
 	Identities []string
 }
 
@@ -304,7 +304,7 @@ func (p *PG) OutpostSimWebhooks(ctx context.Context, name string) (map[string]Si
 	return out, nil
 }
 
-// observedSystemValues reads the distinct record values each service observes
+// observedSystemValues reads the distinct record values each service manages
 // a system by, in order, keyed by the service's id: the room ids a platform
 // account lists. A record that is a component's is a device's id, which the
 // account lists as a device, never as a room (#2757).
@@ -313,7 +313,7 @@ func (p *PG) observedSystemValues(ctx context.Context, observers []string) (map[
 		return nil, nil
 	}
 	rows, err := p.pool.Query(ctx, `
-		select distinct upstream_component_id::text, value from observation_relationship
+		select distinct upstream_component_id::text, value from `+recordRows+` r
 		where upstream_component_id = any($1::uuid[]) and downstream_system_id is not null and ended_at is null order by 1, 2`, observers)
 	if err != nil {
 		return nil, err
