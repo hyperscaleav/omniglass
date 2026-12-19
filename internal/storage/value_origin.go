@@ -97,13 +97,11 @@ func (p *PG) originLookup(ctx context.Context, q querier, ownerKind, arc string,
 	// types on one pair, manages wins: the row a value came through is not
 	// kept on the value.
 	rows, err := q.Query(ctx, `select c.id::text, c.name, coalesce(c.label, ''), coalesce(e.name, ''), coalesce(e.transport, ''), coalesce(d.name, ''), d.spec,
-			coalesce(own.rank, 0) as related, coalesce(own.relationship_type, anywhere.relationship_type, '')
+			coalesce(own.rank, 0) as related, coalesce(own.relationship_type, `+upstreamTypeSQL("c.id")+`, '')
 		from component c
 		left join lateral (select case when r.ended_at is null then 2 else 1 end as rank, r.relationship_type from `+recordRows+` r
 			where r.upstream_component_id = c.id and (r.downstream_component_id = $2::uuid or r.downstream_system_id = $2::uuid)
 			order by r.ended_at is null desc, r.relationship_type limit 1) own on true
-		left join lateral (select r.relationship_type from `+recordRows+` r where own.relationship_type is null and r.upstream_component_id = c.id
-			order by r.ended_at is null desc, r.relationship_type limit 1) anywhere on true
 		left join endpoint e on e.component = c.id
 		left join driver d on d.id = e.driver_id
 		where c.name = any($1::text[])

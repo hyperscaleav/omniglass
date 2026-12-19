@@ -20,36 +20,55 @@ import (
 // An evaluator that read a relationship just before it ended can write the
 // service back for a moment: the next sweep drops it again.
 
+// systemOwnerSQL is the sweep's owner test for a system's firing or alarm,
+// the row aliased x, of the manager u.o: it has a live relationship to the
+// system, or to a member the system's rules read (a component in it or in one
+// of its slots, or a child system in a slot). A system rule names the service
+// behind each value it read (managerSink), and a member's value names the
+// service that manages the member, which has no row to the system: it stays
+// while it still manages the member, as the evaluator would name it again.
+// Each arm starts from the system's few members and reaches the relationship
+// by its downstream end, so a check never reads every row a service of many
+// records has.
+var systemOwnerSQL = `(exists (select 1 from ` + recordRows + ` r where r.ended_at is null and r.upstream_component_id = u.o and r.downstream_system_id = x.system_id)
+	or exists (select 1 from system_member m join ` + recordRows + ` r on r.downstream_component_id = m.component_id
+		where m.system_id = x.system_id and r.ended_at is null and r.upstream_component_id = u.o)
+	or exists (select 1 from system_slot_assignment ra join ` + recordRows + ` r on r.downstream_component_id = ra.component_id
+		where ra.system_id = x.system_id and r.ended_at is null and r.upstream_component_id = u.o)
+	or exists (select 1 from system_slot_assignment ra join ` + recordRows + ` r on r.downstream_system_id = ra.child_system_id
+		where ra.system_id = x.system_id and r.ended_at is null and r.upstream_component_id = u.o))`
+
 // dropManagersWithoutRelationship removes, from every open firing and open
-// alarm, each managing component with no live manages relationship to the
-// component or system that owns it. One statement however many rows it moves,
-// and it moves none when every managing service still has its relationship, which is nearly
-// always: the partial indexes hold only the rows that name a service.
+// alarm, each managing component with no live relationship to the component
+// or system that owns it, or, for a system, to a member its rules read. One
+// statement however many rows it moves, and it moves none when every managing
+// service still has its relationship, which is nearly always: the partial
+// indexes hold only the rows that name a service.
 func (p *PG) dropManagersWithoutRelationship(ctx context.Context) error {
-	live := `exists (select 1 from ` + recordRows + ` r where r.ended_at is null and r.upstream_component_id = u.o and %s)`
-	// owner names the relationship's downstream end for the row aliased x.
-	moved := func(owner string) string {
-		return `array(select u.o from unnest(x.upstream_component_ids) with ordinality as u(o, n) where ` + fmt.Sprintf(live, owner) + ` order by u.n)`
+	// comp is the owner test for a component's firing: a live row to it.
+	comp := `exists (select 1 from ` + recordRows + ` r where r.ended_at is null and r.upstream_component_id = u.o and r.downstream_component_id = x.component_id)`
+	// alarm's owner is a component or a system, never both.
+	alarm := `(` + comp + ` or (x.system_id is not null and ` + systemOwnerSQL + `))`
+	// moved is the managers of the row aliased x that live keeps, in order.
+	moved := func(live string) string {
+		return `array(select u.o from unnest(x.upstream_component_ids) with ordinality as u(o, n) where ` + live + ` order by u.n)`
 	}
 	// pick chooses the rows to change and locks them SKIP LOCKED: a row an
 	// evaluation holds is left for the next sweep, so the sweep never waits on
 	// one and cannot close a lock cycle with a batch that writes its own sets.
-	pick := func(table, extra, owner string) string {
+	pick := func(table, extra, live string) string {
 		return `x.ctid in (select x.ctid from ` + table + ` x where x.upstream_component_ids <> '{}'` + extra + ` and exists (select 1 from unnest(x.upstream_component_ids) as u(o) where not ` +
-			fmt.Sprintf(live, owner) + `) order by x.ctid for no key update skip locked)`
+			live + `) order by x.ctid for no key update skip locked)`
 	}
-	const compOwner = `r.downstream_component_id = x.component_id`
-	const sysOwner = `r.downstream_system_id = x.system_id`
-	const alarmOwner = `(r.downstream_component_id = x.component_id or r.downstream_system_id = x.system_id)`
 	if _, err := p.pool.Exec(ctx, `with c as (
-			update component_event_rule_firing x set upstream_component_ids = `+moved(compOwner)+`
-			where `+pick("component_event_rule_firing", "", compOwner)+`
+			update component_event_rule_firing x set upstream_component_ids = `+moved(comp)+`
+			where `+pick("component_event_rule_firing", "", comp)+`
 		), s as (
-			update system_event_rule_firing x set upstream_component_ids = `+moved(sysOwner)+`
-			where `+pick("system_event_rule_firing", "", sysOwner)+`
+			update system_event_rule_firing x set upstream_component_ids = `+moved(systemOwnerSQL)+`
+			where `+pick("system_event_rule_firing", "", systemOwnerSQL)+`
 		), a as (
-			update alarm x set upstream_component_ids = `+moved(alarmOwner)+`
-			where `+pick("alarm", " and x.cleared_at is null", alarmOwner)+`
+			update alarm x set upstream_component_ids = `+moved(alarm)+`
+			where `+pick("alarm", " and x.cleared_at is null", alarm)+`
 		) select 1`); err != nil {
 		return fmt.Errorf("storage: drop managers that no longer manage: %w", err)
 	}
