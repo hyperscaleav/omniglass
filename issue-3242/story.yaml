@@ -1,0 +1,34 @@
+# Read every metric at one instant (#2424, #3061): a system's Timeline lays
+# each metric you pick on one axis over the page's time range, and every lane
+# shares one cursor, so resting the pointer on one metric draws the crosshair
+# on all of them at that moment and the readout names the reading there. The
+# metrics grid this used to show retired into the Timeline with the entity
+# pages epic (#3061). The headquarters conference room's system,
+# hq-divisible-conference-1, is opened by its own address; `ready` waits off
+# camera until its metrics are listed in the picker.
+# The picker opens with the driver's starred metrics already ticked, so each
+# step ticks the next metric still unticked (a plain nth click would untick one).
+title: Read every metric at one instant
+description: Open a conference room's system Timeline over the last hour, pick two of its metrics, rest the pointer on one, and read the crosshair every lane draws at the same instant.
+ready:
+  goto: /systems/hq-divisible-conference-1?tab=timeline&range=1h
+  wait: { selector: '[aria-label="Pick metrics"]:not([disabled])', timeout: 120000 }
+steps:
+  - goto: /systems/hq-divisible-conference-1?tab=timeline&range=1h
+    caption: The headquarters conference room's system, its Timeline over the last hour.
+  - click: '[aria-label="Pick metrics"]'
+    caption: Pick which metrics to lay on the timeline.
+  - click: '[role=dialog] input[type=checkbox]:not(:checked) >> nth=0'
+    caption: Tick one metric.
+  - click: '[role=dialog] input[type=checkbox]:not(:checked) >> nth=0'
+    caption: And a second, to compare it against.
+  - press: Escape
+    caption: Close the picker.
+  - wait: { selector: '[data-testid=timeline-metric-row] >> nth=1' }
+    caption: Each picked metric is its own lane, on the same axis as health, alarms and events.
+  - hover: '[data-testid=timeline-metric-row] svg >> nth=0'
+    caption: Rest the pointer on one metric's lane.
+  - wait: { selector: '[data-testid=timeline-readout][data-at=cursor]' }
+    caption: Every lane draws its crosshair at the same instant, and the readout names the reading there.
+    hold: 2000
+    poster: true
