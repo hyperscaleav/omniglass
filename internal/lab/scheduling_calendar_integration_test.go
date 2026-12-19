@@ -157,8 +157,16 @@ func TestIntegrationCorporateSchedulingReadsTheCalendar(t *testing.T) {
 			managedBy, covers = svc.Name, svc.Covers
 		}
 	}
-	if managedBy == "" || len(covers) != systems {
-		t.Fatalf("the headquarters' world holds the scheduling service %q covering %d rooms, want it covering all %d", managedBy, len(covers), systems)
+	// The service books every room of every site, each room once: a sign that
+	// shares a conference room's room is not booked again (#3000).
+	rooms := map[string]bool{}
+	for _, st := range plan.Sites {
+		for _, sy := range st.Systems {
+			rooms[sy.Room] = true
+		}
+	}
+	if managedBy == "" || len(covers) != len(rooms) {
+		t.Fatalf("the headquarters' world holds the scheduling service %q covering %d rooms, want it covering all %d", managedBy, len(covers), len(rooms))
 	}
 	pushed := map[string]bool{}
 	for _, svc := range w.Services {
