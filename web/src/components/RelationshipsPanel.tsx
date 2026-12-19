@@ -536,10 +536,12 @@ function TypeCard(props: {
       sortVal: (t) => t.where.toLowerCase(),
       cellClass: "max-w-0 w-2/5",
       // The whole path; when it must be cut, the front goes, so the room stays in sight.
-      cell: (t) => <Truncate start class="text-muted" text={t.where} />,
+      // A floor of width, so on a narrow window two look-alikes still show the
+      // part of the path that tells them apart; the table scrolls sideways past it.
+      cell: (t) => <div class="min-w-48"><Truncate start class="text-muted" text={t.where} /></div>,
     },
     ...(ofKind(kind).some((t) => t.record)
-      ? [{ key: "record", label: "Record", sortVal: (t: Thing) => t.record, cell: (t: Thing) => <span class="font-data text-xs break-all">{t.record}</span> }]
+      ? [{ key: "record", label: "Record", sortVal: (t: Thing) => t.record, cell: (t: Thing) => <span class="font-data text-xs whitespace-nowrap">{t.record}</span> }]
       : []),
     ...(ofKind(kind).some((t) => t.through)
       ? [{ key: "through", label: "Comes through", sortVal: (t: Thing) => t.through, cell: (t: Thing) => <span class="text-xs text-base-content/70 whitespace-nowrap">{t.through}</span> }]
@@ -592,57 +594,67 @@ function TypeCard(props: {
     );
   };
 
+  // The Unmatched tab draws the same table as the other two, so the card reads
+  // as one list whichever tab is open.
+  const unmatchedKey = (u: UnmatchedRecord) => `unmatched:${recordRowKey(u.key, u.value)}`;
+  const unmatchedColumns: FlatColumn<UnmatchedRecord>[] = [
+    {
+      key: "record",
+      label: "Record",
+      cellClass: "font-data text-xs",
+      cell: (u) => (
+        <button
+          type="button"
+          class="block max-w-full rounded-field text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/60"
+          aria-label={`What is known of ${u.value}`}
+          aria-haspopup="dialog"
+          onClick={(e) => { e.stopPropagation(); props.onOpen(unmatchedKey(u)); }}
+        >
+          <span class="block whitespace-nowrap">{u.value}</span>
+          <span class="block text-faint">{u.key}</span>
+        </button>
+      ),
+    },
+    {
+      key: "heard",
+      label: "Heard",
+      cellClass: "text-xs text-base-content/70 whitespace-nowrap",
+      cell: (u) => (
+        <>
+          <span class="tabular-nums">heard {u.count} {u.count === 1 ? "time" : "times"}</span>
+          <span class="text-faint"> · last {rel(u.last_heard_at, props.now)}</span>
+        </>
+      ),
+    },
+    {
+      key: "values",
+      label: "Values",
+      cell: (u) => (
+        <span class="flex flex-wrap gap-1">
+          <For each={(u.keys_carried ?? []).slice(0, KEYS_SHOWN)}>
+            {(k) => <span class="badge badge-ghost badge-sm font-data">{k}</span>}
+          </For>
+          <Show when={(u.keys_carried ?? []).length > KEYS_SHOWN}>
+            <Tooltip as="span" content={(u.keys_carried ?? []).join(", ")} class="badge badge-ghost badge-sm">
+              +{(u.keys_carried ?? []).length - KEYS_SHOWN} more
+            </Tooltip>
+          </Show>
+        </span>
+      ),
+    },
+  ];
   const unmatchedTable = (): JSX.Element => (
     <Show when={keptUnmatched().length > 0} fallback={<p class="mt-2 text-xs text-muted">Nothing matches.</p>}>
-      <div class="overflow-x-auto rounded-field border border-base-300">
-        <table data-testid="unmatched-records" class="table table-sm table-fixed">
-          <thead>
-            <tr class="text-[11px] text-faint">
-              <th class="w-64">Record</th>
-              <th class="w-56">Heard</th>
-              <th>Values</th>
-            </tr>
-          </thead>
-          <tbody>
-            <For each={keptUnmatched().slice(0, limitOf("unmatched"))}>
-              {(u) => {
-                const key = `unmatched:${recordRowKey(u.key, u.value)}`;
-                return (
-                  <tr data-testid={`unmatched-${u.key}-${u.value}`} data-unmatched={key} class="cursor-pointer hover:bg-base-200/60" onClick={() => props.onOpen(key)}>
-                    <td class="font-data text-xs">
-                      <button
-                        type="button"
-                        class="block max-w-full rounded-field text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/60"
-                        aria-label={`What is known of ${u.value}`}
-                        aria-haspopup="dialog"
-                        onClick={(e) => { e.stopPropagation(); props.onOpen(key); }}
-                      >
-                        <Truncate text={u.value} />
-                        <span class="block text-faint">{u.key}</span>
-                      </button>
-                    </td>
-                    <td class="text-xs text-base-content/70">
-                      <span class="tabular-nums">heard {u.count} {u.count === 1 ? "time" : "times"}</span>
-                      <span class="text-faint"> · last {rel(u.last_heard_at, props.now)}</span>
-                    </td>
-                    <td>
-                      <span class="flex flex-wrap gap-1">
-                        <For each={(u.keys_carried ?? []).slice(0, KEYS_SHOWN)}>
-                          {(k) => <span class="badge badge-ghost badge-sm font-data">{k}</span>}
-                        </For>
-                        <Show when={(u.keys_carried ?? []).length > KEYS_SHOWN}>
-                          <Tooltip as="span" content={(u.keys_carried ?? []).join(", ")} class="badge badge-ghost badge-sm">
-                            +{(u.keys_carried ?? []).length - KEYS_SHOWN} more
-                          </Tooltip>
-                        </Show>
-                      </span>
-                    </td>
-                  </tr>
-                );
-              }}
-            </For>
-          </tbody>
-        </table>
+      <div data-testid="unmatched-records" class="overflow-x-auto">
+        <FlatTable
+          label="Unmatched"
+          columns={unmatchedColumns}
+          rows={keptUnmatched().slice(0, limitOf("unmatched"))}
+          rowKey={(u) => unmatchedKey(u)}
+          rowClass={() => "cursor-pointer hover:bg-base-200/60"}
+          rowProps={(u) => ({ "data-testid": `unmatched-${u.key}-${u.value}`, "data-unmatched": unmatchedKey(u) })}
+          onRowClick={(u) => props.onOpen(unmatchedKey(u))}
+        />
       </div>
       {moreButton("unmatched", keptUnmatched().length - limitOf("unmatched"))}
     </Show>
@@ -656,7 +668,7 @@ function TypeCard(props: {
         label={capital(props.type)}
         hint={HINTS[props.type]}
         right={
-          <label class="flex h-8 w-56 items-center gap-1.5 rounded-field border border-[color-mix(in_oklch,var(--color-base-content)_14%,transparent)] bg-base-200 px-2.5 focus-within:border-primary/60">
+          <label class="flex h-8 w-40 items-center sm:w-56 gap-1.5 rounded-field border border-[color-mix(in_oklch,var(--color-base-content)_14%,transparent)] bg-base-200 px-2.5 focus-within:border-primary/60">
             <span class="inline-flex text-faint" aria-hidden="true"><Search size={14} /></span>
             <input
               type="search"
