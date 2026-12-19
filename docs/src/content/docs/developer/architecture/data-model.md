@@ -706,14 +706,7 @@ collection: {
     shape: sql_table
     name: text {constraint: primary_key}
   }
-  management_relationship: {
-    shape: sql_table
-    id: uuid {constraint: primary_key}
-    downstream_component_id: uuid {constraint: foreign_key}
-    key_id: uuid {constraint: foreign_key}
-    upstream_component_id: uuid {constraint: foreign_key}
-  }
-  observation_relationship: {
+  manages_relationship: {
     shape: sql_table
     id: uuid {constraint: primary_key}
     downstream_component_id: uuid {constraint: foreign_key}
@@ -721,7 +714,7 @@ collection: {
     key_id: uuid {constraint: foreign_key}
     upstream_component_id: uuid {constraint: foreign_key}
   }
-  observation_relationship_live: {
+  manages_relationship_live: {
     shape: sql_table
     relationship_id: uuid {constraint: primary_key}
   }
@@ -781,6 +774,13 @@ collection: {
     shape: sql_table
     name: text {constraint: primary_key}
   }
+  schedules_relationship: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    downstream_system_id: uuid {constraint: foreign_key}
+    key_id: uuid {constraint: foreign_key}
+    upstream_component_id: uuid {constraint: foreign_key}
+  }
   sim_impairment: {
     shape: sql_table
     component_id: uuid {constraint: primary_key}
@@ -808,7 +808,7 @@ collection: {
   unmatched_record: {
     shape: sql_table
     key_id: uuid {constraint: primary_key}
-    observed_by_id: uuid {constraint: primary_key}
+    managed_by_id: uuid {constraint: primary_key}
     value: text {constraint: primary_key}
   }
   webhook_token: {
@@ -946,14 +946,11 @@ catalog.standard_property.property_type_id -> telemetry.property_type.id
 catalog.standard_property.standard_id -> catalog.standard.id
 catalog.system_type.parent_id -> catalog.system_type.id
 collection.deleted_endpoint_instance.component_id -> fleet.component.id
-collection.management_relationship.downstream_component_id -> fleet.component.id
-collection.management_relationship.key_id -> telemetry.property_type.id
-collection.management_relationship.upstream_component_id -> fleet.component.id
-collection.observation_relationship.downstream_component_id -> fleet.component.id
-collection.observation_relationship.downstream_system_id -> fleet.system.id
-collection.observation_relationship.key_id -> telemetry.property_type.id
-collection.observation_relationship.upstream_component_id -> fleet.component.id
-collection.observation_relationship_live.relationship_id -> collection.observation_relationship.id
+collection.manages_relationship.downstream_component_id -> fleet.component.id
+collection.manages_relationship.downstream_system_id -> fleet.system.id
+collection.manages_relationship.key_id -> telemetry.property_type.id
+collection.manages_relationship.upstream_component_id -> fleet.component.id
+collection.manages_relationship_live.relationship_id -> collection.manages_relationship.id
 collection.outpost.location_id -> fleet.location.id
 collection.outpost.platform_component_id -> fleet.component.id
 collection.outpost.user_id -> identity.users.id
@@ -968,13 +965,16 @@ collection.property_observed.outpost_id -> collection.outpost.user_id
 collection.property_observed.property_type_id -> telemetry.property_type.id
 collection.property_observed.system_id -> fleet.system.id
 collection.record_presence_watch.component_id -> fleet.component.id
+collection.schedules_relationship.downstream_system_id -> fleet.system.id
+collection.schedules_relationship.key_id -> telemetry.property_type.id
+collection.schedules_relationship.upstream_component_id -> fleet.component.id
 collection.sim_impairment.component_id -> fleet.component.id
 collection.table_instance.endpoint_id -> collection.table_read.endpoint_id
 collection.table_instance.function_name -> collection.table_read.function_name
 collection.table_read.endpoint_id -> fleet.endpoint.id
 collection.task.endpoint_id -> fleet.endpoint.id
 collection.unmatched_record.key_id -> telemetry.property_type.id
-collection.unmatched_record.observed_by_id -> fleet.component.id
+collection.unmatched_record.managed_by_id -> fleet.component.id
 collection.webhook_token.endpoint_id -> fleet.endpoint.id
 collection.webhook_token.secret_id -> config.secret.id
 config.assistant_conversation.user_id -> identity.users.id

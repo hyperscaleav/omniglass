@@ -90,10 +90,15 @@ refs: [3624, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875, 2895,
      root alarm and consequence stay.
   9. **Permission per type:** update on the downstream plus the type's upstream permission; no
      separate relationship permission. Access to a system is access to all its data, including
-     values that arrive through manages rows. A managing component's own page lists only what the
-     viewer can see, with no count of the rest, and its Unmatched list shows only to people who
-     can approve matches. Membership widens no grant until system parents
-     come out (decision 10), when it takes over access scope.
+     values that arrive through manages and schedules rows. Every relationship list (a system's, a
+     component's, the fleet's, and a managing component's own page) holds only what the viewer can
+     read and says nothing of what it leaves out: no name and no count. A service's unmatched records
+     show only to someone who can match one, so they are gated by `component:update` on the service,
+     the write a match costs there (a service outside read is a 404, one readable but not updatable a
+     403). Each unmatched record carries the `relationship_type` that would match it, the type its
+     service's driver provides for that key: manages, or schedules for a booking service's room.
+     Membership widens no grant until system parents come out (decision 10), when it takes over
+     access scope.
   10. **Fields, not relationships.** A field says where or what something is: one value from a
       tree or list the customer keeps. Location is the one tree, from campus to room, with systems
       at its ends. Product, tags and lifecycle are fields. Type parents stay, as true inheritance.
@@ -105,7 +110,11 @@ refs: [3624, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875, 2895,
       **manages** ("manages" / "managed by"); it was briefly named proxy on 2026-12-18. These
       platforms mainly add management; relaying data is secondary. Booking services get a fifth
       type, **schedules**, added bare in phase 1; booking slot fills come with the bookings work
-      ([#3062](https://github.com/hyperscaleav/omniglass/issues/3062)).
+      ([#3062](https://github.com/hyperscaleav/omniglass/issues/3062)). Built in #3633: the
+      `observation` type and its table became `manages`, and its history rows now say manages.
+      The phase 1 migration moved each identity binding to a relationship: a booking binding (key
+      `sched-room-id` or `booking-room-id`, to a system) to a schedules row, every other one to a
+      manages row. Every relationship is on a record; none is on a port.
 - **Rejected:**
   - Keeping the stores apart and adding another for clouds.
   - One generic relationship table: weak constraints, and every hot path filters by type.

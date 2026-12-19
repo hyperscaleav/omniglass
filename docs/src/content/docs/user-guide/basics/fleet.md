@@ -208,8 +208,9 @@ Cause before arithmetic:
 - The build a system did not choose never renders; choices are the standard editor's
   vocabulary, not an operator's.
 - **Relationships** follow the components when the system has any: one line for each service that
-  observes it, such as **Observed by Meeting Platform**, and a count of any you cannot see. The service reads by its label, or its name when it has none, and
-  links to its page. The section is absent when there are none. See
+  manages or schedules it, such as **Managed by Meeting Platform** or **Scheduled by Room Booking**. One
+  you cannot read is left out, with nothing to say it was. The service reads by its label, or its name
+  when it has none, and links to its page. The section is absent when there are none. See
   [relationships](/concepts/fleet/relationships/#the-relationships-panel).
 - **Event rules** and **Calc rules** follow the components: the rules evaluated on the system, each
   reaching it through its standard or bound to the system itself, read and overridden field by field
@@ -501,40 +502,42 @@ udp or snmp endpoint has nothing to send, so it needs a driver). A stale sample 
 healthy outpost points at the component or the network path, not at collection. An offline outpost
 says nothing about the component. This card is the one place an outpost appears on these pages.
 
-**Relationships** lists what observes or manages this component, and, on a **service**, the systems and
-components it reports on. A service is a component that reports on other things, such as a cloud platform
-reporting every system it runs or a controller in front of many components. An
-[observation relationship](/concepts/fleet/relationships/) says which system or component the service is
+**Relationships** lists what manages this component, and, on a **service**, the systems and
+components it manages or schedules. A service is a component that reports on other things, such as a
+cloud platform reporting every system it runs or a controller in front of many components. A
+[manages relationship](/concepts/fleet/relationships/) says which system or component the service is
 reporting on, and the values land there, not on the service
-([shared-API collection](/concepts/collection/#shared-api-collection-one-component-many-owners)). A
-component nothing observes or manages shows no panel.
+([shared-API collection](/concepts/collection/#shared-api-collection-one-component-many-owners)). The same
+relationship lets the service send that component's commands, when its driver says how. A booking
+service **schedules** rooms instead: its bookings land on them, and nothing else goes through it. A
+component nothing manages, that manages or schedules nothing, shows no panel.
 
-Each line is a sentence from this page's side: **Observed by UCC Platform** on a codec, **Observes
+Each line is a sentence from this page's side: **Managed by UCC Platform** on a codec, **Manages
 Codec** on the platform. Point at the name to see when the service last reported it and the ID the
 service uses for it, for when you have to find it in the service's own console. A line shows a time only
 when something is off: **missing 5m** when the service stopped listing it, or a clock and an age when the
 service itself has gone quiet. On a service, **Systems** and **Components** are listed apart, each with how
-many there are.
-A relationship whose other end you cannot read is counted (**and 2 more you cannot see**), never named.
+many there are, and the panel's title counts how many it manages, schedules and has unmatched.
+A relationship whose other end you cannot read is not in the panel, and nothing says it was left out.
 **Unmatched**, on a service, lists what it reports on that is not linked to a system or component yet:
 the ID the service uses, how many times it was heard, when it was last heard and which values it sent.
 Those values land nowhere until you relate it (the raw log line of a webhook post is still kept on the
 service). A row leaves the list seven days after it was last heard. A service that reports on hundreds of
 things shows the first few of each list and a **Show more** button, and a filter appears to find one by
-its name or ID.
+its name or ID. Unmatched shows only when you may update the service, since relating a row is the only
+thing to do with it.
 
 **Relate** on an unmatched row opens a picker in place. Choose the system or component it is
-and confirm. The row moves up to the observed lines, and the next value lands
-there, with the service named as its source. **Manage** on an observed component's line makes a
-management relationship too, so commands for that component go through the service. A
-relationship writes onto both of its ends, so it needs update on both: the buttons show only when you may
-update the service, and the picker offers only what you may update. When the server says no, the panel
+and confirm. The row moves up to a **Manages** or **Schedules** line, and the next value lands
+there, with the service named as its source. A booking service's row offers only systems, since it
+schedules rooms. A relationship writes onto both of its ends, so it needs update on both: the buttons
+show only when you may update the service, and the picker offers only what you may update. When the server says no, the panel
 says why in plain words: **Not allowed** (a permission you lack on one end, named), **Not found** (it is
 gone, or outside what you can see) or **Not a valid relationship** (the rules refuse it).
 
-The X on a line ends that relationship after a confirm. Values already landed stay, and an ended
-observation puts it back under Unmatched when it is next heard. A management relationship on a
-port is made with the CLI or the API, not from this panel. The CLI does the same with
+The X on a line ends that relationship after a confirm. Values already landed stay, and the record goes
+back under Unmatched when it is next heard. Ending a manages line also stops commands going through
+it. The CLI does the same with
 `omniglass component relationship list`, `omniglass relationship create` and `delete`, and
 `omniglass component unmatched list`.
 

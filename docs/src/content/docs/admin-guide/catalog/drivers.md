@@ -199,18 +199,20 @@ A page-number API: `paginate: { style: page, page_param: page, first_page: 1, si
 A record's values land on the system or component the record is **about**, never on the service that
 reported it ([shared-API
 collection](/concepts/collection/#shared-api-collection-one-component-many-owners)). You say what a
-record is about by making an [observation relationship](/concepts/fleet/relationships/) from the
-service, naming the record's key and value:
+record is about by making a [manages relationship](/concepts/fleet/relationships/) from the
+service, naming the record's key and value (a booking service's room record takes a `schedules`
+relationship instead):
 
 ```bash
-omniglass relationship create --type observation \
+omniglass relationship create --type manages \
   --upstream hq-meeting-1 --key ucc-room-id --value hq-huddle-room-1 \
   --downstream-kind system --downstream hq-huddle-room-1
 ```
 
 Until you do, the record is **unmatched**: its values land nowhere. List a service's unmatched
 records with `omniglass component unmatched list hq-meeting-1`. Each row shows the key, the value,
-how often the record was heard and the keys it carried. Once the relationship is made, the next value
+how often the record was heard, the keys it carried and the relationship type that would match it. Only
+someone who may update the service can list them. Once the relationship is made, the next value
 lands. Making one needs update on both ends: the service and the system or component.
 
 Only collected keys land this way. Each value lands on the system or component itself (the empty

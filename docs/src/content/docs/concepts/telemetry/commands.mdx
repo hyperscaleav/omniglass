@@ -137,15 +137,16 @@ Commands are issued by an operator or an agent.
 ## Sent through another component
 
 A component that cannot take a command itself may have another one that can send it. A UCC platform
-can reboot a codec it lists. A [management relationship](/concepts/fleet/relationships/#management-one-component-sends-anothers-commands)
-says so, and the platform's driver says which of its own commands does the job.
+can reboot a codec it lists. The [manages relationship](/concepts/fleet/relationships/#sending-through-a-managing-component)
+that brings the codec's values in says so, and the platform's driver says which of its own commands does
+the job.
 
 You still ask the codec: the route is the same `POST /components/{name}/commands:issue`. The server
 picks the way:
 
 1. **The codec's own command**, when its driver has one and the endpoint that would carry it last read
    up.
-2. **The managing component**, when a live management relationship can send this command. With more
+2. **The managing component**, when a live manages relationship can send this command. With more
    than one, the oldest that can send it now is used.
 3. **The codec's own command again**, when nothing manages it. It waits in the queue as usual.
 

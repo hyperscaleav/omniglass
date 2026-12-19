@@ -115,38 +115,56 @@ terms:
     schema: DependencyProposalBody
   - word: relationship
     plural: relationships
-    definition: How two things in the fleet are joined, such as a UCC platform that observes a system.
+    definition: How two things in the fleet are joined, such as a UCC platform that manages a system.
     audience: operator
     collection: relationships
     schema: RelationshipBody
   - word: relationship type
     plural: relationship types
-    definition: The kind of a relationship, such as observation, and what it passes on.
+    definition: The kind of a relationship, such as manages, and what it passes on.
     audience: admin
     collection: relationship-types
     schema: RelationshipTypeBody
     permission: relationship_type
   - word: upstream
     plural: upstreams
-    definition: The thing a relationship starts from, such as the UCC platform that observes a system.
+    definition: The thing a relationship starts from, such as the UCC platform that manages a system.
     audience: operator
   - word: downstream
     plural: downstreams
-    definition: The thing a relationship points to, such as the system a UCC platform observes.
+    definition: The thing a relationship points to, such as the system a UCC platform manages.
     audience: operator
-  - word: observation
-    plural: observations
-    definition: A relationship type where one component reports the actual state of a system, such as a UCC platform observing a system's call state.
+  - word: manages
+    plural: manages
+    definition: A relationship type where one component reports on a system or another component under one of its records, and can pass commands and values on for it, such as a UCC platform that manages a codec.
     audience: operator
     retired:
-      # The component a value came through is called observed by (the upstream of an observation).
+      # The component a value came through is the one that manages it (the
+      # upstream of a manages relationship).
       - word: conduit
         pattern: '(?i)(?:\b|_)conduit(?:s|_id|Id)?\b'
         origin: ADR-3624
-        replacement: observed by (the component a value was observed by; observed_by and observed_by_id on the wire)
-  - word: management
-    plural: managements
-    definition: A relationship type where one component can send commands and values for another, such as a UCC platform that reboots a codec.
+        replacement: managed by (the component a value came through; managed_by and managed_by_id on the wire)
+      # Observation and management became one type, manages (#3633).
+      - word: observation relationship
+        pattern: '(?i)\bobservation[-_ ]relationships?\b'
+        origin: "#3633"
+        replacement: manages relationship (manages_relationship)
+      - word: management relationship
+        pattern: '(?i)\bmanagement[-_ ]relationships?\b'
+        origin: "#3633"
+        replacement: manages relationship (manages_relationship)
+      - word: observed_by
+        pattern: '(?i)\bobserved_by(?:_id)?\b'
+        origin: "#3633"
+        replacement: managed_by (managed_by_id)
+      - word: service component
+        pattern: '(?i)\bservice[-_ ]components?\b'
+        origin: "#3633"
+        replacement: service, or the managing component
+  - word: schedules
+    plural: schedules
+    definition: A relationship type where a booking service places one of its calendar records on a room's system, so the room's bookings land there.
     audience: operator
   - word: record
     plural: records
@@ -161,7 +179,7 @@ terms:
       - word: identity binding
         pattern: '(?i)\bidentity[-_ ]bindings?\b'
         origin: "#3633"
-        replacement: observation relationship (what says which system or component a service's record is about)
+        replacement: manages or schedules relationship (what says which system or component a service's record is about)
       - word: unbound identity
         pattern: '(?i)\bunbound[-_ ](?:identit(?:y|ies)|inbox(?:es)?)\b'
         origin: "#3633"
