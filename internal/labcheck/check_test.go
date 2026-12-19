@@ -266,7 +266,7 @@ func TestAServiceThatPushesIsHeldToTheServersHeardAgeNotAnEndpoint(t *testing.T)
 	// last heard, so that is what it owes on the built-in tier.
 	s := healthy()
 	s.Components = append(s.Components, labcheck.Component{
-		Name: "Booking", Product: "booking-service",
+		Name: "Booking", Product: "test-pusher-1",
 		Values: []labcheck.Value{
 			{Key: writerclass.HeardAgeRatio, Class: writerclass.Platform},
 			{Key: "service-state", Class: writerclass.Collected},
