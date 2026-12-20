@@ -32,7 +32,7 @@ const ago = (m: number) => agoMs(m * MIN);
 const hour: TimeRange = { kind: "preset", preset: "1h" };
 const ruleMetric = uuidFor("lane-rule-m");
 
-type Opts = { permissions?: string[]; commands?: unknown[]; events?: unknown[]; members?: boolean };
+type Opts = { permissions?: string[]; commands?: unknown[]; events?: unknown[]; members?: boolean; firstRecorded?: Record<string, string> };
 
 function stub(o: Opts = {}) {
   const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { "content-type": "application/json" } });
@@ -44,7 +44,10 @@ function stub(o: Opts = {}) {
       const u = new URL(req.url);
       const path = u.pathname.replace(/^\/api\/v1/, "");
       const body = req.method === "POST" ? await req.clone().json() : undefined;
-      if (path.endsWith("/health")) return json(health);
+      if (path.endsWith("/health")) {
+        const owner = path.split("/")[2];
+        return json({ ...health, first_recorded_at: o.firstRecorded?.[owner] });
+      }
       if (path === "/components/disp/alarms")
         return json({
           component: "disp",
@@ -271,6 +274,22 @@ describe("TimelineOverlay as the one home", () => {
     expect(rows[0].textContent).toContain("Core Switch");
     expect(rows[0].textContent).not.toContain("rack-a.sw-01");
     expect(rows[1].textContent).toContain("rack-a.sw-02");
+  });
+
+  // #3573: a member lane marks only its own first record. A member recorded
+  // before the window draws no band, even inside a newer system, and one
+  // recorded later draws its own, not the system's.
+  it("draws each member's own history band and never the system's on a member lane", async () => {
+    stub({ firstRecorded: { sys: ago(30), [uuidFor("lane-sw")]: ago(90), [uuidFor("lane-sw2")]: ago(15) } });
+    mount({ kind: "systems", id: "sys", commands: false });
+    fireEvent.click(await screen.findByTestId("timeline-lane-members"));
+    await waitFor(() => expect(screen.getAllByTestId("timeline-member-row")).toHaveLength(2));
+    await waitFor(() => expect(within(screen.getAllByTestId("timeline-member-row")[1]).queryByTestId("timeline-history-band")).not.toBeNull());
+    const [older, newer] = screen.getAllByTestId("timeline-member-row");
+    expect(within(older).queryByTestId("timeline-history-band")).toBeNull();
+    const own = within(newer).getByTestId("timeline-history-band");
+    const sysBand = screen.getAllByTestId("timeline-history-band").find((b) => !b.closest("[data-testid=timeline-member-row]"))!;
+    expect(Number(own.getAttribute("width"))).toBeGreaterThan(Number(sysBand.getAttribute("width")));
   });
 
   it("labels a member's alarm by its label and a system's own alarm as this system", async () => {
