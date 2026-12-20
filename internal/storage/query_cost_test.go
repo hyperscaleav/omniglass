@@ -673,9 +673,13 @@ func TestQueryCostOfReadingWhatAManagerReportedOnOneThing(t *testing.T) {
 	})
 	// The filter is in the SQL, but a filter is only as cheap as the index that
 	// answers it: without one, the read walks every row the managing component sent in the
-	// range to return one thing's. So each statement's rows read, and its pages
-	// per call, must stay put as the managing component's records grow ten times over. Every
-	// plan is logged so a statement that was never planned cannot pass.
+	// range to return one thing's. So each statement's rows read must stay put as the
+	// managing component's records grow ten times over. Rows read counts the rows a
+	// filter throws away too, so a walk shows there. Pages per call is logged but not
+	// checked: at 200 items each table here is at most 7 pages, so the count is index
+	// and name-lookup overhead, and it moved between 10 and 20 pages on the same code,
+	// which failed a merge with nothing wrong. Every plan is logged so a statement that
+	// was never planned cannot pass.
 	checked := 0
 	for sql, large := range r.Large.Costs {
 		small := r.Small.Costs[sql]
@@ -690,9 +694,6 @@ func TestQueryCostOfReadingWhatAManagerReportedOnOneThing(t *testing.T) {
 		t.Logf("%s\n  rows read %d -> %d, pages per call %d -> %d\n%s", short, small.Read, large.Read, small.Pages/max(small.Calls, 1), large.Pages/max(large.Calls, 1), large.Plan)
 		if grew := large.Read > 2*small.Read && large.Read-small.Read >= 10; grew {
 			t.Errorf("a statement reads %d rows at %d items and %d at %d: it reads what the managing component reported on others to return one thing's\n%s\n%s", small.Read, r.Small.Items, large.Read, r.Large.Items, short, large.Plan)
-		}
-		if perSmall, perLarge := small.Pages/max(small.Calls, 1), large.Pages/max(large.Calls, 1); perLarge > 2*perSmall && perLarge-perSmall >= 10 {
-			t.Errorf("a statement reads %d pages a call at %d items and %d at %d\n%s\n%s", perSmall, r.Small.Items, perLarge, r.Large.Items, short, large.Plan)
 		}
 	}
 	if checked == 0 {
