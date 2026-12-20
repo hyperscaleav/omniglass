@@ -276,7 +276,9 @@ describe("the component leaf", () => {
 
   it("a component filling no slot renders without error", async () => {
     await mount(`/web/components/${uuidFor("cf-c-bar")}`, []);
-    expect(screen.getByText(/Not in any system yet/)).toBeTruthy();
+    // A quiet state takes no space: no card for systems it is not in (#3790).
+    expect(screen.queryByTestId("leaf-memberships")).toBeNull();
+    expect(screen.queryByText(/Not in any system yet/)).toBeNull();
     expect(screen.getByTestId("leaf-collection")).toBeTruthy();
   });
 

@@ -443,9 +443,10 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                       </dl>
                     </section>
                   </Show>
-                  <section data-testid="leaf-memberships" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
-                    <Eyebrow label="Systems it serves" hint="Each system this component belongs to, and the slot it fills there. The primary is the system answered when a question names none." />
-                    <Show when={rows().length > 0} fallback={<p class="mt-2 text-muted">Not in any system yet.</p>}>
+                  {/* In no system, no card: a quiet state takes no space (#3790). Adding to a system is on Configure. */}
+                  <Show when={rows().length > 0}>
+                    <section data-testid="leaf-memberships" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
+                      <Eyebrow label="Systems it serves" hint="Each system this component belongs to, and the slot it fills there. The primary is the system answered when a question names none." />
                       <ul class="mt-2 divide-y divide-base-300 rounded-field border border-base-300">
                         <For each={rows()}>
                           {(row) => (
@@ -463,9 +464,9 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                             </li>
                           )}
                         </For>
-                      </ul>
-                    </Show>
-                  </section>
+                        </ul>
+                    </section>
+                  </Show>
                 </div>
             <section data-testid="leaf-collection" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
               <Eyebrow label="Collection" hint="How this component is read: each endpoint, the outpost collecting it, and the ladder it climbs bottom up (a ping, informational only; the transport answering, the gate; then the login). A held session's state sits beside it. A stale sample under a healthy outpost points at the component or the path, not at collection." />
