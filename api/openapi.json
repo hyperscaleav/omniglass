@@ -24513,6 +24513,28 @@
         ],
         "type": "object"
       },
+      "SystemSnoozeAlarmInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/SystemSnoozeAlarmInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "duration": {
+            "description": "How long from now the alarm stays snoozed, from 1m to 7d: a duration such as 15m, 1h, 4h or 24h, or whole days such as 7d. Snoozing a snoozed alarm replaces its deadline, shorter or longer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "duration"
+        ],
+        "type": "object"
+      },
       "SystemTypeBody": {
         "additionalProperties": false,
         "description": "What a system is for, such as meeting, teaching or signage, never the space it sits in.",
@@ -46200,12 +46222,12 @@
         "operationId": "acknowledge-system-alarm",
         "parameters": [
           {
-            "description": "The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+            "description": "The system's name, or a dotted address (e.g. boi.17c.$sys.av)",
             "in": "path",
             "name": "name",
             "required": true,
             "schema": {
-              "description": "The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+              "description": "The system's name, or a dotted address (e.g. boi.17c.$sys.av)",
               "type": "string"
             }
           },
@@ -46253,12 +46275,12 @@
         "operationId": "snooze-system-alarm",
         "parameters": [
           {
-            "description": "The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+            "description": "The system's name, or a dotted address (e.g. boi.17c.$sys.av)",
             "in": "path",
             "name": "name",
             "required": true,
             "schema": {
-              "description": "The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+              "description": "The system's name, or a dotted address (e.g. boi.17c.$sys.av)",
               "type": "string"
             }
           },
@@ -46277,7 +46299,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SnoozeAlarmInputBody"
+                "$ref": "#/components/schemas/SystemSnoozeAlarmInputBody"
               }
             }
           },
@@ -46316,12 +46338,12 @@
         "operationId": "unsnooze-system-alarm",
         "parameters": [
           {
-            "description": "The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+            "description": "The system's name, or a dotted address (e.g. boi.17c.$sys.av)",
             "in": "path",
             "name": "name",
             "required": true,
             "schema": {
-              "description": "The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+              "description": "The system's name, or a dotted address (e.g. boi.17c.$sys.av)",
               "type": "string"
             }
           },

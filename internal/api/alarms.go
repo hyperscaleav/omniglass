@@ -380,6 +380,21 @@ type raiseAlarmInput struct {
 	}
 }
 
+// systemAlarmInput and systemSnoozeAlarmInput are the inputs of a system's alarm
+// verbs: the name is a system's, so its doc says system (#3398).
+type systemAlarmInput struct {
+	Name string `path:"name" doc:"The system's name, or a dotted address (e.g. boi.17c.$sys.av)"`
+	ID   string `path:"id" doc:"The alarm id"`
+}
+
+type systemSnoozeAlarmInput struct {
+	Name string `path:"name" doc:"The system's name, or a dotted address (e.g. boi.17c.$sys.av)"`
+	ID   string `path:"id" doc:"The alarm id: any alarm of the dedup key to snooze"`
+	Body struct {
+		Duration string `json:"duration" doc:"How long from now the alarm stays snoozed, from 1m to 7d: a duration such as 15m, 1h, 4h or 24h, or whole days such as 7d. Snoozing a snoozed alarm replaces its deadline, shorter or longer"`
+	}
+}
+
 type alarmOutput struct {
 	Body alarmBody
 }
@@ -648,7 +663,7 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Path:        "/systems/{name}/alarms/{id}:acknowledge",
 		Summary:     "Acknowledge a system's alarm",
 		Description: "Records that a human has seen a system's own alarm (a system event rule's), as acknowledging a component's alarm does: nothing else changes, health is not recomputed, and acknowledging twice keeps the first person and time. Gated by alarm:acknowledge, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, and one it can read but not acknowledge on is a 403.",
-	}, "alarm", "acknowledge"), func(ctx context.Context, in *clearAlarmInput) (*alarmOutput, error) {
+	}, "alarm", "acknowledge"), func(ctx context.Context, in *systemAlarmInput) (*alarmOutput, error) {
 		sysID, err := gw.ResolveActionTarget(ctx, "system", in.Name,
 			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "alarm", "acknowledge"))
 		if err != nil {
@@ -668,7 +683,7 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Path:        "/systems/{name}/alarms/{id}:snooze",
 		Summary:     "Snooze a system's alarm",
 		Description: "Snoozes a system's own alarm (a system event rule's), by its system and dedup_key, for a duration from now (1m to 7d), exactly as snoozing a component's alarm does: its notifications are written suppressed until the snooze ends, and an alarm still raised when it ends is announced again. Gated by alarm:snooze, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, one it can read but not snooze on a 403.",
-	}, "alarm", "snooze"), func(ctx context.Context, in *snoozeAlarmInput) (*alarmOutput, error) {
+	}, "alarm", "snooze"), func(ctx context.Context, in *systemSnoozeAlarmInput) (*alarmOutput, error) {
 		d, err := parseSnoozeDuration(in.Body.Duration)
 		if err != nil {
 			return nil, mapAlarmErr(err)
@@ -691,7 +706,7 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Path:        "/systems/{name}/alarms/{id}:unsnooze",
 		Summary:     "End a system alarm's snooze",
 		Description: "Ends the snooze on a system's own alarm early; an alarm of that dedup key still raised is announced again as raised. A snooze already ended changes nothing. Gated by alarm:snooze on the system tier, as snoozing is.",
-	}, "alarm", "snooze"), func(ctx context.Context, in *clearAlarmInput) (*alarmOutput, error) {
+	}, "alarm", "snooze"), func(ctx context.Context, in *systemAlarmInput) (*alarmOutput, error) {
 		sysID, err := gw.ResolveActionTarget(ctx, "system", in.Name, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "alarm", "snooze"))
 		if err != nil {
 			return nil, mapSystemErr(err)
