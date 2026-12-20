@@ -241,7 +241,7 @@ func (p *PG) preloadArcs(ctx context.Context, bt *batchTx, groups []landGroup, o
 // not refused (ErrFanoutStale): refusing would drop the service's own rows and
 // every other owner's, and keeping a placed record as unmatched would lose its
 // value. The batch fails for now, writing nothing, and its redelivery works
-// out its records afresh. What each service observes is held on a copy of the
+// out its records afresh. What each service manages is held on a copy of the
 // group's fan-out writer (the caller's rows are untouched), and each owner's
 // arc is known without a read of its own (a live relationship's end exists, by
 // its foreign key).
@@ -258,7 +258,7 @@ func fanGroups(ctx context.Context, bt *batchTx, groups []landGroup) error {
 		rows, err := bt.Query(ctx, `select id::text, upstream_component_id::text,
 				case when downstream_system_id is not null then 'system' else 'component' end,
 				coalesce(downstream_component_id, downstream_system_id)::text
-			from observation_relationship where id = any($1::uuid[]) and ended_at is null`, ids)
+			from `+recordRows+` r where id = any($1::uuid[]) and ended_at is null`, ids)
 		if err != nil {
 			return fmt.Errorf("storage: read the batch's relationships: %w", err)
 		}
@@ -308,7 +308,7 @@ func unmatchedStillUnplaced(ctx context.Context, bt *batchTx, groups []landGroup
 	var on, keys, values []string
 	for _, g := range groups {
 		for _, u := range g.Unmatched {
-			on, keys, values = append(on, u.ObservedByID), append(keys, u.Key), append(values, u.Value)
+			on, keys, values = append(on, u.ManagedByID), append(keys, u.Key), append(values, u.Value)
 		}
 	}
 	if len(on) == 0 {
@@ -317,7 +317,7 @@ func unmatchedStillUnplaced(ctx context.Context, bt *batchTx, groups []landGroup
 	var placed bool
 	if err := bt.QueryRow(ctx, `select exists (select 1 from unnest($1::uuid[], $2::text[], $3::text[]) as u(service, key, value)
 		join property_type_in_effect() t on t.name = u.key
-		join observation_relationship r on r.upstream_component_id = u.service and r.key_id = t.id
+		join `+recordRows+` r on r.upstream_component_id = u.service and r.key_id = t.id
 			and r.value = u.value and r.ended_at is null)`, on, keys, values).Scan(&placed); err != nil {
 		return fmt.Errorf("storage: read the unmatched records' relationships: %w", err)
 	}
@@ -466,7 +466,7 @@ func mergeUnmatched(us []UnmatchedRecordWrite) []UnmatchedRecordWrite {
 	at := map[[3]string]int{}
 	out := make([]UnmatchedRecordWrite, 0, len(us))
 	for _, u := range us {
-		k := [3]string{u.ObservedByID, u.Key, u.Value}
+		k := [3]string{u.ManagedByID, u.Key, u.Value}
 		i, ok := at[k]
 		if !ok {
 			at[k] = len(out)

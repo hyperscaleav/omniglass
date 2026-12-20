@@ -94,20 +94,20 @@ func (s *Spec) validateHealthCheck() error {
 }
 
 // RecordDue is how long a record of one key may go unreported before it is
-// missing (#3633): the record_every of the observation that names the key,
+// missing (#3633): the record_every of the manages entry that names the key,
 // for the kind of subject it is about (system or component; empty for either).
 type RecordDue struct {
 	Key, For string
 	Every    time.Duration
 }
 
-// RecordDues is each observation's record_every, in the spec's order. An
-// observation with no record_every, or one that does not parse, has none, and
+// RecordDues is each manages entry's record_every, in the spec's order. An
+// entry with no record_every, or one that does not parse, has none, and
 // its records never go missing for want of a report. Pure.
 func (s *Spec) RecordDues() []RecordDue {
 	var out []RecordDue
 	for _, p := range s.Provides {
-		if p.Type != relationship.TypeObservation || p.RecordKey == nil {
+		if p.Type != relationship.TypeManages || p.RecordKey == nil {
 			continue
 		}
 		if d, err := time.ParseDuration(p.RecordEvery); err == nil && d > 0 {

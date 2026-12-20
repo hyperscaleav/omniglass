@@ -162,14 +162,14 @@ describe("CommandItem", () => {
 
   it("names the component a command was sent via, as a link to it", async () => {
     const id = uuidFor("item-platform");
-    await mount(command({ id: 8, via: { relationship_type: "management", relationship_id: uuidFor("item-rel"), component: "hq-meeting-1", component_id: id } }), { open: true });
+    await mount(command({ id: 8, via: { relationship_type: "manages", relationship_id: uuidFor("item-rel"), component: "hq-meeting-1", component_id: id } }), { open: true });
     const ran = within(screen.getByTestId("command-detail")).getByRole("group", { name: "Where it ran" });
     expect(ran.textContent).toContain("Sent via");
     expect(within(ran).getByRole("link", { name: "hq-meeting-1" }).getAttribute("href")).toContain(`/components/${id}`);
   });
 
   it("says a command was sent via a component the reader cannot see, and names none", async () => {
-    await mount(command({ id: 9, endpoint: undefined, endpoint_id: undefined, outpost: undefined, driver: undefined, via: { relationship_type: "management", hidden: true } }), { open: true });
+    await mount(command({ id: 9, endpoint: undefined, endpoint_id: undefined, outpost: undefined, driver: undefined, via: { relationship_type: "manages", hidden: true } }), { open: true });
     const ran = within(screen.getByTestId("command-detail")).getByRole("group", { name: "Where it ran" });
     expect(ran.textContent).toContain("a component you cannot see");
     expect(within(ran).queryByRole("link")).toBeNull();

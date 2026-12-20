@@ -15,7 +15,7 @@ import (
 
 // A system rule's firing names the services behind the values its fill read
 // (#3633): the values on the system itself, which a service reports through an
-// observation relationship, and on the components that fill its slots.
+// manages relationship, and on the components that fill its slots.
 
 type sysObsRig struct {
 	*healthFixture
@@ -56,12 +56,12 @@ func newSysObsRig(t *testing.T, batch bool, fire string) *sysObsRig {
 	return r
 }
 
-func (r *sysObsRig) observe(t *testing.T, service, record string) {
+func (r *sysObsRig) manage(t *testing.T, service, record string) {
 	t.Helper()
-	rel, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "observation", UpstreamKind: "component", Upstream: service,
+	rel, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", UpstreamKind: "component", Upstream: service,
 		DownstreamKind: "system", Downstream: "hq-huddle", Key: "ucc-room-id", Value: record}, allRelScopes())
 	if err != nil {
-		t.Fatalf("%s observes hq-huddle: %v", service, err)
+		t.Fatalf("%s manages hq-huddle: %v", service, err)
 	}
 	r.rels[service] = rel.ID
 }
@@ -107,7 +107,7 @@ func (r *sysObsRig) names(ids []string) []string {
 func (r *sysObsRig) firingSet(t *testing.T) (set []string, firing bool) {
 	t.Helper()
 	var ids []string
-	err := r.conn.QueryRow(r.ctx, `select observed_by::text[] from system_event_rule_firing where system_id = $1 and rule_id = $2`, r.ids["hq-huddle"], r.rule.ID).Scan(&ids)
+	err := r.conn.QueryRow(r.ctx, `select upstream_component_ids::text[] from system_event_rule_firing where system_id = $1 and rule_id = $2`, r.ids["hq-huddle"], r.rule.ID).Scan(&ids)
 	if err == pgx.ErrNoRows {
 		return nil, false
 	}
@@ -120,7 +120,7 @@ func (r *sysObsRig) firingSet(t *testing.T) (set []string, firing bool) {
 func (r *sysObsRig) alarmSet(t *testing.T) []string {
 	t.Helper()
 	var ids []string
-	if err := r.conn.QueryRow(r.ctx, `select observed_by::text[] from alarm where system_id = $1 and system_event_rule_id = $2 order by raised_at desc limit 1`,
+	if err := r.conn.QueryRow(r.ctx, `select upstream_component_ids::text[] from alarm where system_id = $1 and system_event_rule_id = $2 order by raised_at desc limit 1`,
 		r.ids["hq-huddle"], r.rule.ID).Scan(&ids); err != nil {
 		t.Fatal(err)
 	}
@@ -140,11 +140,11 @@ func eachSystemPath(t *testing.T, fire string, run func(t *testing.T, r *sysObsR
 func TestASystemFiringNamesTheServiceThatReportedItsValue(t *testing.T) {
 	t.Parallel()
 	eachSystemPath(t, `system["participant-count"] > 30`, func(t *testing.T, r *sysObsRig) {
-		r.observe(t, "ucc-a", "rec-a")
+		r.manage(t, "ucc-a", "rec-a")
 		r.report(t, "ucc-a", "participant-count", 40)
 		set, ok := r.firingSet(t)
 		if !ok || !slices.Equal(set, []string{"ucc-a"}) {
-			t.Fatalf("system firing observed_by = %v (firing %v), want [ucc-a]", set, ok)
+			t.Fatalf("system firing managed_by = %v (firing %v), want [ucc-a]", set, ok)
 		}
 		if got := r.alarmSet(t); !slices.Equal(got, []string{"ucc-a"}) {
 			t.Fatalf("the system alarm's copy = %v, want [ucc-a]", got)
@@ -157,13 +157,13 @@ func TestASystemFiringNamesTheServiceThatReportedItsValue(t *testing.T) {
 func TestASystemFiringNamesEveryServiceBehindTheValuesItRead(t *testing.T) {
 	t.Parallel()
 	eachSystemPath(t, `system["participant-count"] > 30 || system["booking-count"] > 30`, func(t *testing.T, r *sysObsRig) {
-		r.observe(t, "ucc-a", "rec-a")
-		r.observe(t, "ucc-b", "rec-b")
+		r.manage(t, "ucc-a", "rec-a")
+		r.manage(t, "ucc-b", "rec-b")
 		r.report(t, "ucc-b", "booking-count", 10)
 		r.report(t, "ucc-a", "participant-count", 40)
 		set, ok := r.firingSet(t)
 		if !ok || !slices.Equal(set, []string{"ucc-a", "ucc-b"}) {
-			t.Fatalf("system firing observed_by = %v (firing %v), want both", set, ok)
+			t.Fatalf("system firing managed_by = %v (firing %v), want both", set, ok)
 		}
 		if err := r.gw.EndRelationship(r.ctx, "", r.rels["ucc-b"], allRelScopes()); err != nil {
 			t.Fatal(err)
@@ -191,8 +191,8 @@ func TestASystemFiringNamesEveryServiceBehindTheValuesItRead(t *testing.T) {
 func TestASystemFiringTakesInAServiceThatStartsReporting(t *testing.T) {
 	t.Parallel()
 	eachSystemPath(t, `system["participant-count"] > 30 || system["booking-count"] > 30`, func(t *testing.T, r *sysObsRig) {
-		r.observe(t, "ucc-a", "rec-a")
-		r.observe(t, "ucc-b", "rec-b")
+		r.manage(t, "ucc-a", "rec-a")
+		r.manage(t, "ucc-b", "rec-b")
 		r.report(t, "ucc-a", "booking-count", 5)
 		r.report(t, "ucc-a", "participant-count", 40)
 		if set, _ := r.firingSet(t); !slices.Equal(set, []string{"ucc-a"}) {
@@ -208,7 +208,7 @@ func TestASystemFiringTakesInAServiceThatStartsReporting(t *testing.T) {
 func TestASystemSetThatDoesNotChangeWritesNothing(t *testing.T) {
 	t.Parallel()
 	r := newSysObsRig(t, true, `system["participant-count"] > 30`)
-	r.observe(t, "ucc-a", "rec-a")
+	r.manage(t, "ucc-a", "rec-a")
 	r.report(t, "ucc-a", "participant-count", 40)
 	tr := &allSQL{}
 	gw, err := storage.NewPG(r.ctx, r.dsn, storage.WithQueryTracer(tr))
@@ -255,4 +255,51 @@ func (a *allSQL) take() []string {
 	out := a.sqls
 	a.sqls = nil
 	return out
+}
+
+// A system rule that reads a slot member's value names the service that
+// manages the member, which has no relationship to the system itself. The
+// sweep keeps it: it still manages what the firing read, so dropping it would
+// only have the next evaluation write it back.
+func TestTheSweepKeepsTheServiceOfASlotMembersValue(t *testing.T) {
+	t.Parallel()
+	eachSystemPath(t, `any(slot["table-mic"].members, #["participant-count"] > 30)`, func(t *testing.T, r *sysObsRig) {
+		var bar string
+		if err := r.conn.QueryRow(r.ctx, `select id::text from component where name = 'bar-1'`).Scan(&bar); err != nil {
+			t.Fatal(err)
+		}
+		r.ids["bar-1"] = bar
+		rel, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", UpstreamKind: "component", Upstream: "ucc-a",
+			DownstreamKind: "component", Downstream: "bar-1", Key: "ucc-room-id", Value: "rec-bar"}, allRelScopes())
+		if err != nil {
+			t.Fatalf("ucc-a manages bar-1: %v", err)
+		}
+		w := []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: bar, Key: "participant-count", Value: 40, Source: "ucc-a/feed", TS: time.Now()}}
+		if err := r.gw.InsertMetricSamples(r.ctx, storage.FanoutWriter(r.ids["ucc-a"]), w); err != nil {
+			t.Fatalf("ucc-a reports on bar-1: %v", err)
+		}
+		r.evaluate(t)
+		if set, ok := r.firingSet(t); !ok || !slices.Equal(set, []string{"ucc-a"}) {
+			t.Fatalf("system firing managed_by = %v (firing %v), want [ucc-a]", set, ok)
+		}
+		if err := r.gw.SweepEventRules(r.ctx, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if set, _ := r.firingSet(t); !slices.Equal(set, []string{"ucc-a"}) {
+			t.Fatalf("after the sweep the firing names %v, want [ucc-a]: it still manages the member", set)
+		}
+		if got := r.alarmSet(t); !slices.Equal(got, []string{"ucc-a"}) {
+			t.Fatalf("after the sweep the alarm names %v, want [ucc-a]", got)
+		}
+		// Once it stops managing the member, the sweep drops it.
+		if err := r.gw.EndRelationship(r.ctx, "", rel.ID, allRelScopes()); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.gw.SweepEventRules(r.ctx, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if set, _ := r.firingSet(t); len(set) != 0 {
+			t.Fatalf("after its relationship to the member ended the firing names %v, want none", set)
+		}
+	})
 }

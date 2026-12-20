@@ -93,7 +93,7 @@ for it: the strictest of the class, the caller's roles and an override on the to
 | [`list-component-property-series`](/reference/mcp/tools/components/#list-component-property-series) | Read one property series' change history | `component:read` | read-only, idempotent |
 | [`get-component-reachability`](/reference/mcp/tools/components/#get-component-reachability) | Read a component's per-endpoint reachability | `component:read` | read-only, idempotent |
 | [`list-component-relationships`](/reference/mcp/tools/components/#list-component-relationships) | List a component's relationships | `component:read` | read-only, idempotent |
-| [`list-unmatched-records`](/reference/mcp/tools/components/#list-unmatched-records) | List the records a service reported that no relationship names | `component:read` | read-only, idempotent |
+| [`list-unmatched-records`](/reference/mcp/tools/components/#list-unmatched-records) | List the records a service reported that no relationship names | `component:update` | read-only, idempotent |
 | [`list-component-tags`](/reference/mcp/tools/components/#list-component-tags) | List tags on a component | `component:read` | read-only, idempotent |
 | [`remove-component-tag`](/reference/mcp/tools/components/#remove-component-tag) | Remove a tag value from a component | `component:update` | destructive |
 | [`set-component-tag`](/reference/mcp/tools/components/#set-component-tag) | Set a tag value on a component | `component:update` | adds |

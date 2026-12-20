@@ -40,7 +40,7 @@ What a client may assume of each tool, and its agent class, are explained on the
 | [`list-component-property-series`](#list-component-property-series) | Read one property series' change history | `component:read` | read-only, idempotent |
 | [`get-component-reachability`](#get-component-reachability) | Read a component's per-endpoint reachability | `component:read` | read-only, idempotent |
 | [`list-component-relationships`](#list-component-relationships) | List a component's relationships | `component:read` | read-only, idempotent |
-| [`list-unmatched-records`](#list-unmatched-records) | List the records a service reported that no relationship names | `component:read` | read-only, idempotent |
+| [`list-unmatched-records`](#list-unmatched-records) | List the records a service reported that no relationship names | `component:update` | read-only, idempotent |
 | [`list-component-tags`](#list-component-tags) | List tags on a component | `component:read` | read-only, idempotent |
 | [`remove-component-tag`](#remove-component-tag) | Remove a tag value from a component | `component:update` | destructive |
 | [`set-component-tag`](#set-component-tag) | Set a tag value on a component | `component:update` | adds |
@@ -505,7 +505,7 @@ Composes, per endpoint, the latest reachability, the probe-layer signals that co
 
 List a component's relationships
 
-This component's live relationships at either end: the records it reports about other systems and components when it is a service, and the services that observe it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted, never named: in hidden_downstreams when this component is its upstream, in hidden_upstreams when it is its downstream. Gated by component:read; a component outside it is a non-disclosing 404.
+This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, and the components that manage it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by component:read; a component outside it is a non-disclosing 404.
 
 - Route: `GET /api/v1/components/{name}/relationships`
 - Gate: `component:read`
@@ -515,22 +515,22 @@ This component's live relationships at either end: the records it reports about 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `name` | string | yes | Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
-| `type` | string | no | Only relationships of this type, such as observation; the hidden counts then count only these |
+| `type` | string | no | Only relationships of this type, such as manages |
 
 ## `list-unmatched-records`
 
 List the records a service reported that no relationship names
 
-A service component reports records about other systems and components. A record's values land on the system or component its observation relationship names. A record with no relationship lands on nothing and is kept here, one row per key and value, with how many samples named it, when it was first and last heard, and what its samples carried. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making an observation relationship for a record (POST /relationships) takes it off this list, and its next values land. Gated by component:read; a service outside it is a non-disclosing 404.
+A service reports records about other systems and components. A record's values land on the system or component its relationship (manages or schedules) names. A record with no relationship lands on nothing and is kept here, one row per key and value, with how many samples named it, when it was first and last heard, and what its samples carried. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making a relationship for a record (POST /relationships) takes it off this list, and its next values land. Only someone who can match a record sees the list: gated by component:update on the service, the write a match costs there. A service outside the caller's read is a non-disclosing 404, and one it reads but cannot update a 403.
 
 - Route: `GET /api/v1/components/{name}/unmatched`
-- Gate: `component:read`
+- Gate: `component:update`
 - Assume: read-only, idempotent
 - Agent class: read
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
-| `name` | string | yes | The service component's name, or a dotted address (e.g. hq.$comp.ucc-platform) |
+| `name` | string | yes | The service's name, or a dotted address (e.g. hq.$comp.ucc-platform) |
 
 ## `list-component-tags`
 

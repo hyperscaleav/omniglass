@@ -21,7 +21,7 @@ import (
 // changed sends nothing, and a restarted component, whose state began again
 // from its profile's defaults, is subscribed afresh.
 //
-// A platform account (#1747) also learns the rooms it observes:
+// A platform account (#1747) also learns the rooms it manages:
 // the simulator adds each identity the list hands it through the profile's
 // provision route, once per instance, so a newly related room is added on the
 // next pull and a restarted component has every room added again.
@@ -118,7 +118,7 @@ func (s *subscriber) provision(d *sim.Component, route string, ids []string) []e
 		return nil
 	}
 	if route == "" {
-		return []error{fmt.Errorf("%s observes %d records, but its profile %q declares no provision route", d.Hostname, len(ids), d.ProfileName)}
+		return []error{fmt.Errorf("%s manages %d records, but its profile %q declares no provision route", d.Hostname, len(ids), d.ProfileName)}
 	}
 	added := s.rooms[d]
 	if added == nil {

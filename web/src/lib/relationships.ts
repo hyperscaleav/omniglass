@@ -7,24 +7,24 @@ import { entityLabel } from "./entities";
 // thin typed wrappers over the generated client, and the pure code that turns
 // them into the rows of the one Relationships panel.
 //
-// A relationship joins an upstream (a service, or a component that manages) to
-// a downstream (what is observed or managed). The panel reads each one from
-// this page's side, in the type's own words: "Observed by UCC Platform as
-// dev-42" on the codec, "Observes Codec as dev-42" on the platform.
+// A relationship joins an upstream (a service, a component that manages or
+// schedules) to a downstream (what is managed or scheduled), on one of the
+// upstream's records. The panel reads each one from this page's side, in the
+// type's own words: "Managed by UCC Platform" on the codec, "Manages Codec" on
+// the platform.
 
 export type Relationship = RelationshipBody;
 export type SubjectKind = "component" | "system";
 
-// What the panel shows. Observation and management are the only types today;
-// a later phase's types belong to the Dependencies panel until phase 2 merges
-// the two, so a row of another type is left out here.
-const PANEL_TYPES = new Set(["observation", "management"]);
+// What the panel shows: the types that place a record on a system or a
+// component. A later phase's types belong to the Dependencies panel until
+// phase 2 merges the two, so a row of another type is left out here.
+const PANEL_TYPES = new Set(["manages", "schedules"]);
 
+// A relationship whose other end the caller cannot read is not in the list at
+// all: the server leaves it out and says nothing of it.
 export type SubjectRelationships = {
   relationships: Relationship[];
-  // Live relationships at either end whose other end the caller cannot read:
-  // counted, never named.
-  hidden: number;
 };
 
 export const subjectRelationshipsQuery = query(listSubjectRelationships, "subject-relationships");
@@ -33,16 +33,11 @@ export async function listSubjectRelationships(kind: SubjectKind, id: string): P
   if (kind === "system") {
     const { data, error } = await api.GET("/systems/{name}/relationships", { params: { path: { name: id } } });
     if (error) throw error;
-    return { relationships: (data?.relationships ?? []).filter((r) => PANEL_TYPES.has(r.type)), hidden: data?.hidden ?? 0 };
+    return { relationships: (data?.relationships ?? []).filter((r) => PANEL_TYPES.has(r.type)) };
   }
-  // No type filter: the panel shows both types, and the two hidden counts
-  // (one per end) are one number here.
   const { data, error } = await api.GET("/components/{name}/relationships", { params: { path: { name: id } } });
   if (error) throw error;
-  return {
-    relationships: (data?.relationships ?? []).filter((r) => PANEL_TYPES.has(r.type)),
-    hidden: (data?.hidden_downstreams ?? 0) + (data?.hidden_upstreams ?? 0),
-  };
+  return { relationships: (data?.relationships ?? []).filter((r) => PANEL_TYPES.has(r.type)) };
 }
 
 // The other end's own page.
@@ -51,24 +46,18 @@ export const endHref = (kind: string, id: string) => (kind === "system" ? `/syst
 // A PanelRow is one relationship seen from this page.
 export type PanelRow = {
   rel: Relationship;
-  // downstream: this page is what is observed or managed (the verb is "observed
-  // by"). upstream: this page is the service or the manager ("observes").
+  // downstream: this page is what is managed or scheduled (the verb is
+  // "managed by"). upstream: this page is the service ("manages").
   side: "downstream" | "upstream";
   verb: string;
   other: { kind: string; id: string; name: string; label?: string };
-  // The port a management relationship is on, which a person knows it by.
-  port?: string;
-  // The ID the service knows the thing by, or the port. An ID is the service's
-  // own bookkeeping, so a line never shows it: it is on the name's tip.
+  // The ID the service knows the thing by. It is the service's own
+  // bookkeeping, so a line never shows it: it is on the name's tip.
   instance: string;
 };
 
-// An observation is always under the service's own ID for the thing. A
-// management relationship is too, or it is on a port, and then has no key.
-const port = (r: Relationship) => (r.key ? undefined : r.upstream_instance);
-
 export function panelRow(r: Relationship, kind: SubjectKind, subjectId: string): PanelRow {
-  // A system is only ever observed, so it is always the downstream.
+  // A system is never an upstream, so it is always the downstream.
   const down = kind === "system" || r.downstream_id === subjectId;
   return down
     ? {
@@ -76,7 +65,6 @@ export function panelRow(r: Relationship, kind: SubjectKind, subjectId: string):
         side: "downstream",
         verb: r.downstream_verb,
         other: { kind: r.upstream_kind, id: r.upstream_id, name: r.upstream, label: r.upstream_label },
-        port: port(r),
         instance: r.value ?? r.upstream_instance,
       }
     : {
@@ -84,7 +72,6 @@ export function panelRow(r: Relationship, kind: SubjectKind, subjectId: string):
         side: "upstream",
         verb: r.upstream_verb,
         other: { kind: r.downstream_kind, id: r.downstream_id, name: r.downstream, label: r.downstream_label },
-        port: port(r),
         instance: r.value ?? r.upstream_instance,
       };
 }
@@ -103,14 +90,13 @@ export const ROW_GROUPS: { key: RowGroup; label?: string }[] = [
 export const rowGroup = (row: PanelRow): RowGroup =>
   row.side === "downstream" ? "upstream" : row.other.kind === "system" ? "systems" : "components";
 
-const TYPE_ORDER: Record<string, number> = { observation: 0, management: 1 };
+const TYPE_ORDER: Record<string, number> = { manages: 0, schedules: 1 };
 const byText = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
-// panelRows lists what this page is the downstream of first (what observes or
-// manages it), then what it is the upstream of. Within each, rows sort by the
-// other end: its label, then the system or location it is in once those are
-// read, so five Conferencing Bars read Huddle 1, Huddle 2 in order. The two
-// facts about one thing (observed, managed) sit next to each other.
+// panelRows lists what this page is the downstream of first (what manages or
+// schedules it), then what it is the upstream of. Within each, rows sort by
+// the other end: its label, then the system or location it is in once those
+// are read, so five Conferencing Bars read Huddle 1, Huddle 2 in order.
 export function panelRows(rels: Relationship[] | undefined, kind: SubjectKind, subjectId: string, address?: (row: PanelRow) => string | undefined): PanelRow[] {
   return (rels ?? [])
     .map((r) => panelRow(r, kind, subjectId))
@@ -129,15 +115,13 @@ export function panelRows(rels: Relationship[] | undefined, kind: SubjectKind, s
 
 const capital = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 
-// sentence is a row in words, for a button's name and a confirm: "Observes
-// Codec", "Managed by Switch 1 on port 3". The detail is rowDetails' for it.
-export const sentence = (row: PanelRow, detail?: string) =>
-  `${capital(row.verb)} ${otherLabel(row)}${row.port ? ` on port ${row.port}` : ""}${detail ? ` (${detail})` : ""}`;
+// sentence is a row in words, for a button's name and a confirm: "Manages
+// Codec", "Scheduled by Booking Calendar". The detail is rowDetails' for it.
+export const sentence = (row: PanelRow, detail?: string) => `${capital(row.verb)} ${otherLabel(row)}${detail ? ` (${detail})` : ""}`;
 
 // instanceTip says the ID the service knows the thing by, for a person who has
 // to find it in the service's own console.
-export function instanceTip(row: PanelRow): { label: string; id: string } | undefined {
-  if (row.port !== undefined) return undefined;
+export function instanceTip(row: PanelRow): { label: string; id: string } {
   const service = entityLabel({ label: row.rel.upstream_label, name: row.rel.upstream });
   return { label: `ID in ${service}:`, id: row.instance };
 }

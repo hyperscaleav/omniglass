@@ -24,18 +24,18 @@ func (f fanFixture) deliver(id string, value float64) (string, error) {
 	var last error
 	tries := 0
 	for giveUp := time.Now().Add(time.Minute); time.Now().Before(giveUp); tries++ {
-		res, err := f.gw.ResolveRecordOwners(ctx, map[string][]storage.IdentityKey{f.observedBy: {key}})
+		res, err := f.gw.ResolveRecordOwners(ctx, map[string][]storage.IdentityKey{f.managedBy: {key}})
 		if err != nil {
 			return "", err
 		}
 		b, on := storage.IngestBatch{BatchID: id, Writer: storage.PushWriter()}, ""
-		if o, ok := res[f.observedBy].Owners[key]; ok {
+		if o, ok := res[f.managedBy].Owners[key]; ok {
 			on = o.ID
-			b.Fanned = &storage.FannedRows{Writer: storage.FanoutWriter(f.observedBy), Relationships: []string{o.RelationshipID},
+			b.Fanned = &storage.FannedRows{Writer: storage.FanoutWriter(f.managedBy), Relationships: []string{o.RelationshipID},
 				Metrics: []storage.MetricSampleWrite{{OwnerKind: o.Kind, OwnerID: o.ID, Key: "participant-count", Value: value, Source: "disp-1/http"}}}
 		} else {
 			now := time.Now().UTC()
-			b.Unmatched = []storage.UnmatchedRecordWrite{{ObservedByID: f.observedBy, Key: key.Key, Value: key.Value, Count: 1, FirstAt: now, LastAt: now}}
+			b.Unmatched = []storage.UnmatchedRecordWrite{{ManagedByID: f.managedBy, Key: key.Key, Value: key.Value, Count: 1, FirstAt: now, LastAt: now}}
 		}
 		if _, err = f.gw.LandBatch(ctx, b); err == nil {
 			return on, nil
@@ -82,7 +82,7 @@ func TestNoValueIsLostOrDoubledWhileItsRelationshipChanges(t *testing.T) {
 	go func() {
 		defer changes.Done()
 		for i := 0; ; i++ {
-			r, err := f.gw.CreateRelationship(context.Background(), f.actor, storage.RelationshipSpec{Type: "observation", Upstream: "disp-1",
+			r, err := f.gw.CreateRelationship(context.Background(), f.actor, storage.RelationshipSpec{Type: "manages", Upstream: "disp-1",
 				DownstreamKind: "system", Downstream: []string{"room-a", "room-b"}[i%2], Key: "ucc-room-id", Value: "zr-race"}, allRelScopes())
 			if err != nil {
 				changeErr = err

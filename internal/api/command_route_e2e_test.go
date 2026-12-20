@@ -55,7 +55,7 @@ func TestRoutedCommandOverHTTP(t *testing.T) {
 		"inputs": [{"name": "host", "kind": "string", "required": true}, {"name": "port", "kind": "number", "default": "4998"}],
 		"polls": [{"name": "status", "schedule": {"every": "30s"}, "request": {"line": "GET"}, "emits": [{"name": "volume", "extract": {"regex": "^VOL (\\S+)$"}}]}],
 		"commands": [{"command_type": "device-reboot", "request": {"line": "REBOOT ${arg.record}"}}, {"command_type": "set-device-volume", "request": {"line": "VOL ${arg.record} ${value}"}}],
-		"provides": [{"type": "management", "instances": "records", "record_key": {"key": "ucc-room-id", "unique": true},
+		"provides": [{"type": "manages", "instances": "records", "for": "component", "record_key": {"key": "ucc-room-id", "unique": true},
 			"operations": {"reboot": {"command": "device-reboot", "record": "$instance"}},
 			"declared_value_writes": {"volume": {"command": "set-device-volume", "record": "$instance"}}}]}`)}); err != nil {
 		t.Fatal(err)
@@ -66,6 +66,10 @@ func TestRoutedCommandOverHTTP(t *testing.T) {
 	}
 	var rel relationshipWire
 	mustJSON(t, f.c.do(f.owner, http.MethodPost, "/relationships", manageBody("ucc-cloud", "D-1", "panel-1"), http.StatusCreated), &rel)
+	// The platform has reported the record, so a command can go through it.
+	if _, err := gw.ResolveRecordOwners(f.ctx, map[string][]storage.IdentityKey{f.ids["ucc-cloud"]: {{Key: "ucc-room-id", Value: "D-1"}}}); err != nil {
+		t.Fatal(err)
+	}
 	reboot := map[string]any{"command_type": "reboot"}
 	const issue = "/components/panel-1/commands:issue"
 	on := func(role, component string) grant {
@@ -93,7 +97,7 @@ func TestRoutedCommandOverHTTP(t *testing.T) {
 	var sent routedWire
 	mustJSON(t, f.c.do(both, http.MethodPost, issue, reboot, http.StatusOK), &sent)
 	if sent.CommandType != "reboot" || sent.Component != "panel-1" || sent.Status != "issued" || sent.Outpost != "edge-cloud" || sent.Driver != "ucc-proto" ||
-		sent.Via == nil || sent.Via.Component != "ucc-cloud" || sent.Via.ComponentID != f.ids["ucc-cloud"] || sent.Via.RelationshipID != rel.ID || sent.Via.RelationshipType != "management" || sent.Via.Hidden {
+		sent.Via == nil || sent.Via.Component != "ucc-cloud" || sent.Via.ComponentID != f.ids["ucc-cloud"] || sent.Via.RelationshipID != rel.ID || sent.Via.RelationshipType != "manages" || sent.Via.Hidden {
 		t.Errorf("the reboot = %+v via %+v", sent, sent.Via)
 	}
 	if _, err := gw.PendingOutpostCommands(f.ctx, "edge-cloud"); err != nil {
@@ -131,6 +135,9 @@ func TestRoutedCommandOverHTTP(t *testing.T) {
 
 	// A value through a new relationship, then a refusal while the platform is out.
 	mustJSON(t, f.c.do(f.owner, http.MethodPost, "/relationships", manageBody("ucc-cloud", "D-1", "panel-1"), http.StatusCreated), &rel)
+	if _, err := gw.ResolveRecordOwners(f.ctx, map[string][]storage.IdentityKey{f.ids["ucc-cloud"]: {{Key: "ucc-room-id", Value: "D-1"}}}); err != nil {
+		t.Fatal(err)
+	}
 	var volume routedWire
 	mustJSON(t, f.c.do(both, http.MethodPost, issue, map[string]any{"command_type": "set-volume", "value": 0.4}, http.StatusOK), &volume)
 	if string(volume.Intended) != "0.4" || volume.Settlement != "pending" || volume.Via == nil || volume.Via.Component != "ucc-cloud" {

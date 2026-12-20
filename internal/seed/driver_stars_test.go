@@ -12,7 +12,7 @@ import (
 // least one key, and its stars hold to the write's rules against the shipped
 // catalog (#3160), so a lab's pages open on headline values from first boot. A
 // driver that only receives pushes stars none (#3633): its records land on the
-// systems its service observes, never on the service's own page.
+// systems its service manages, never on the service's own page.
 func TestShippedDriversStar(t *testing.T) {
 	var doc driversDoc
 	if err := yaml.Unmarshal(driversYAML, &doc); err != nil {

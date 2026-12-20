@@ -110,23 +110,27 @@ export default function AlarmDetail(props: {
           <KVStacked label="Acknowledged" value={<span class="text-xs">{[a().acknowledged_by && `by ${a().acknowledged_by}`, a().acknowledged_at && fmtTime(a().acknowledged_at!)].filter(Boolean).join(", ") || "yes"}</span>} />
         </Show>
         <Show when={a().snoozed_until}><KVStacked label="Snoozed" value={<SnoozedBadge alarm={a()} />} /></Show>
-        {/* What caused it, as far as the reader may see. */}
+        {/* What caused it. A cause the reader may not open has no id: its
+            component's label (its name when it has none), as plain text (ADR-3633). */}
         <Show when={a().caused}>
           <KVStacked label="Caused by" value={
             <span data-testid="alarm-root" class="text-xs">
               <Show when={root()} fallback="an upstream outage">
                 {(r) => (
-                  <>
+                  <Show
+                    when={r().id}
+                    fallback={<>an alarm on {r().component_label || r().component}</>}
+                  >
                     {r().message || "the system's alarm"}
-                    <Show when={r().component_id}>{" on "}<Name href={`/components/${r().component_id}`}>{r().component}</Name></Show>
-                  </>
+                    <Show when={r().component_id}>{" on "}<Name href={`/components/${r().component_id}`}>{r().component_label || r().component}</Name></Show>
+                  </Show>
                 )}
               </Show>
             </span>
           } />
         </Show>
         <Show when={a().promoted_at ? root() : undefined}>
-          {(r) => <KVStacked label="Was caused by" value={<span class="text-xs">{r().component || r().message}, still failing after it cleared</span>} />}
+          {(r) => <KVStacked label="Was caused by" value={<span class="text-xs">{r().component_label || r().component || r().message}, still failing after it cleared</span>} />}
         </Show>
       </div>
       {/* The history route is a component's; a system's alarm has none yet. */}

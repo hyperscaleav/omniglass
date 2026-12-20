@@ -5,7 +5,7 @@
 // all of them. It is the proving sim for the fan-out (ADR-1282): a driver polling GET
 // /api/rooms reads the room list as records, each naming its room by id, and the
 // webhook posts name the room in their body, so each value lands on the system the
-// service observes by that id and any other room stays an unmatched record.
+// service manages by that id and any other room stays an unmatched record.
 //
 // It answers the shapes a real cloud UCC platform's reference documents (#2865,
 // reference/README.md), under our own names: a room list, the dashboard's rooms
@@ -193,8 +193,8 @@ func Spec() spec.Spec {
 		// own admin would. A lab's posts flow from the start. The driver and the
 		// provision route make it a scale lab's webhook sender (#1747): the lab seeds
 		// a ucc-webhook endpoint on its component, and the simulator adds each room
-		// the component observes to the account through the provision route, so the
-		// account's periodic report names every room it observes.
+		// the component manages to the account through the provision route, so the
+		// account's periodic report names every room it manages.
 		Webhook: &wire.WebhookSubscribe{Subscribe: "/api/webhooks", Driver: "ucc-webhook", Provision: "/api/rooms"},
 	}
 }

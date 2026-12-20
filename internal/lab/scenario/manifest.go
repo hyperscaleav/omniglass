@@ -85,7 +85,7 @@ func (m *Manifest) ZoneOf(archetype string) string {
 // itself, as a user the lab seeds, granted telemetry:push on that one
 // component, with a token minted per run; a webhook face (the meeting
 // platform's account, #1747) posts signed webhooks to an endpoint the lab
-// seeds, with a signing secret minted per run. An observation relationship
+// seeds, with a signing secret minted per run. A manages relationship
 // ties each of its records to its system.
 type Pusher struct {
 	Name    Ref  `yaml:"name"`

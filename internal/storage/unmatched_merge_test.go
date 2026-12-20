@@ -21,35 +21,35 @@ func TestMergeUnmatched(t *testing.T) {
 		{"nothing", nil, []UnmatchedRecordWrite{}},
 		{"distinct records stay apart, in order",
 			[]UnmatchedRecordWrite{
-				{ObservedByID: "c1", Key: "serial", Value: "b", Count: 1, FirstAt: at(1), LastAt: at(1), Keys: []string{"k1"}},
-				{ObservedByID: "c1", Key: "serial", Value: "a", Count: 2, FirstAt: at(2), LastAt: at(3)},
-				{ObservedByID: "c2", Key: "serial", Value: "b", Count: 1, FirstAt: at(1), LastAt: at(1)},
-				{ObservedByID: "c1", Key: "mac", Value: "b", Count: 1, FirstAt: at(1), LastAt: at(1)},
+				{ManagedByID: "c1", Key: "serial", Value: "b", Count: 1, FirstAt: at(1), LastAt: at(1), Keys: []string{"k1"}},
+				{ManagedByID: "c1", Key: "serial", Value: "a", Count: 2, FirstAt: at(2), LastAt: at(3)},
+				{ManagedByID: "c2", Key: "serial", Value: "b", Count: 1, FirstAt: at(1), LastAt: at(1)},
+				{ManagedByID: "c1", Key: "mac", Value: "b", Count: 1, FirstAt: at(1), LastAt: at(1)},
 			},
 			[]UnmatchedRecordWrite{
-				{ObservedByID: "c1", Key: "serial", Value: "b", Count: 1, FirstAt: at(1), LastAt: at(1), Keys: []string{"k1"}},
-				{ObservedByID: "c1", Key: "serial", Value: "a", Count: 2, FirstAt: at(2), LastAt: at(3)},
-				{ObservedByID: "c2", Key: "serial", Value: "b", Count: 1, FirstAt: at(1), LastAt: at(1)},
-				{ObservedByID: "c1", Key: "mac", Value: "b", Count: 1, FirstAt: at(1), LastAt: at(1)},
+				{ManagedByID: "c1", Key: "serial", Value: "b", Count: 1, FirstAt: at(1), LastAt: at(1), Keys: []string{"k1"}},
+				{ManagedByID: "c1", Key: "serial", Value: "a", Count: 2, FirstAt: at(2), LastAt: at(3)},
+				{ManagedByID: "c2", Key: "serial", Value: "b", Count: 1, FirstAt: at(1), LastAt: at(1)},
+				{ManagedByID: "c1", Key: "mac", Value: "b", Count: 1, FirstAt: at(1), LastAt: at(1)},
 			}},
 		{"one record folds: counts summed, earliest first, latest last, keys unioned",
 			[]UnmatchedRecordWrite{
-				{ObservedByID: "c1", Key: "serial", Value: "a", Count: 2, FirstAt: at(5), LastAt: at(6), Keys: []string{"k1", "k2"}},
-				{ObservedByID: "c2", Key: "serial", Value: "a", Count: 1, FirstAt: at(0), LastAt: at(0)},
-				{ObservedByID: "c1", Key: "serial", Value: "a", Count: 3, FirstAt: at(1), LastAt: at(9), Keys: []string{"k2", "k3"}},
-				{ObservedByID: "c1", Key: "serial", Value: "a", Count: 1, FirstAt: at(4), LastAt: at(4)},
+				{ManagedByID: "c1", Key: "serial", Value: "a", Count: 2, FirstAt: at(5), LastAt: at(6), Keys: []string{"k1", "k2"}},
+				{ManagedByID: "c2", Key: "serial", Value: "a", Count: 1, FirstAt: at(0), LastAt: at(0)},
+				{ManagedByID: "c1", Key: "serial", Value: "a", Count: 3, FirstAt: at(1), LastAt: at(9), Keys: []string{"k2", "k3"}},
+				{ManagedByID: "c1", Key: "serial", Value: "a", Count: 1, FirstAt: at(4), LastAt: at(4)},
 			},
 			[]UnmatchedRecordWrite{
-				{ObservedByID: "c1", Key: "serial", Value: "a", Count: 6, FirstAt: at(1), LastAt: at(9), Keys: []string{"k1", "k2", "k3"}},
-				{ObservedByID: "c2", Key: "serial", Value: "a", Count: 1, FirstAt: at(0), LastAt: at(0)},
+				{ManagedByID: "c1", Key: "serial", Value: "a", Count: 6, FirstAt: at(1), LastAt: at(9), Keys: []string{"k1", "k2", "k3"}},
+				{ManagedByID: "c2", Key: "serial", Value: "a", Count: 1, FirstAt: at(0), LastAt: at(0)},
 			}},
 		{"a zero first heard stands for none",
 			[]UnmatchedRecordWrite{
-				{ObservedByID: "c1", Key: "serial", Value: "a", Count: 1, LastAt: at(2)},
-				{ObservedByID: "c1", Key: "serial", Value: "a", Count: 1, FirstAt: at(3), LastAt: at(3)},
+				{ManagedByID: "c1", Key: "serial", Value: "a", Count: 1, LastAt: at(2)},
+				{ManagedByID: "c1", Key: "serial", Value: "a", Count: 1, FirstAt: at(3), LastAt: at(3)},
 			},
 			[]UnmatchedRecordWrite{
-				{ObservedByID: "c1", Key: "serial", Value: "a", Count: 2, FirstAt: at(3), LastAt: at(3)},
+				{ManagedByID: "c1", Key: "serial", Value: "a", Count: 2, FirstAt: at(3), LastAt: at(3)},
 			}},
 	}
 	for _, tc := range cases {
@@ -67,8 +67,8 @@ func TestMergeUnmatched(t *testing.T) {
 func TestMergeUnmatchedLeavesItsInput(t *testing.T) {
 	t.Parallel()
 	in := []UnmatchedRecordWrite{
-		{ObservedByID: "c1", Key: "serial", Value: "a", Count: 1, Keys: []string{"k1"}},
-		{ObservedByID: "c1", Key: "serial", Value: "a", Count: 1, Keys: []string{"k2"}},
+		{ManagedByID: "c1", Key: "serial", Value: "a", Count: 1, Keys: []string{"k1"}},
+		{ManagedByID: "c1", Key: "serial", Value: "a", Count: 1, Keys: []string{"k2"}},
 	}
 	mergeUnmatched(in)
 	if !reflect.DeepEqual(in[0].Keys, []string{"k1"}) || in[0].Count != 1 {

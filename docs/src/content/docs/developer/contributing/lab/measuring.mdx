@@ -235,10 +235,10 @@ Below the endpoints block, the delivery table says how much telemetry the lab lo
 /telemetry:push` and the webhook receivers). The scale lab's push lane comes from the services its
 scenario declares ([the manifest format](/developer/contributing/lab/manifest/#the-manifest-format)):
 `corporate` places one booking service a site, each pushing a batch of up to four records, one a system,
-and one meeting platform account for the fleet, posting a signed report of its rooms' meeting state,
+and one meeting platform account for the fleet, posting a signed report of its systems' meeting state,
 both every 30 seconds from the simulator beside the site's outpost. The fleet's support desk pushes too,
 but only when a ticket opens or closes. So every corporate lab reads push rows: metrics and properties
-from the bookings, properties and log lines from the reports. A report names the account's own demo rooms
+from the bookings, properties and log lines from the reports. A report names the account's own demo records
 too, which no relationship names, so the push lane's properties read some `unmatched`, which is not loss.
 Anything else that pushes to the lab's server during the window, as
 `omniglass telemetry push` against it does, reads on the same lane. A healthy lab reads exactly 0

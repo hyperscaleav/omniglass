@@ -18,12 +18,12 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/world"
 )
 
-// The fleet's one meeting platform is an observing component that speaks for every room and
+// The fleet's one meeting platform is a managing component that speaks for every room and
 // lists every device (#2790, ADR-1282): on a corporate lab, one poll of its
 // paged room list lands each room's call state and headcount on the system
-// the service observes by that room's id, and one poll of its paged
+// the service manages by that room's id, and one poll of its paged
 // device list lands each device's platform status and firmware on the component
-// the service observes by its id, all of it the calendar's and the world's own: the plan's
+// the service manages by its id, all of it the calendar's and the world's own: the plan's
 // scenario resolved at the same size, the world of the headquarters, and the
 // calendar it implies. A signed meeting-started post lands on the system its
 // room id names, and a room id and a device id no relationship names stay
@@ -53,23 +53,23 @@ func TestIntegrationCorporateMeetingPlatformFansOut(t *testing.T) {
 	if cal == nil {
 		t.Fatal("the corporate world holds no calendar")
 	}
-	var observedBy string
+	var managedBy string
 	var covers []string
 	for _, svc := range w.Services {
 		if svc.Webhook && svc.Polled {
-			observedBy = svc.Name
+			managedBy = svc.Name
 			for _, c := range svc.Covers {
 				covers = append(covers, c.System)
 			}
 		}
 	}
-	if observedBy == "" || len(covers) != systems {
-		t.Fatalf("the headquarters' world holds the meeting platform %q covering %d rooms, want it covering all %d", observedBy, len(covers), systems)
+	if managedBy == "" || len(covers) != systems {
+		t.Fatalf("the headquarters' world holds the meeting platform %q covering %d rooms, want it covering all %d", managedBy, len(covers), systems)
 	}
 	// The platform lists the components it manages; a camera or a microphone
 	// is a room's peripheral on it (#2865).
 	var listed []world.Listing
-	for _, l := range w.Listed(observedBy) {
+	for _, l := range w.Listed(managedBy) {
 		if scenario.PlatformManages(l.Type) {
 			listed = append(listed, l)
 		}
@@ -220,7 +220,7 @@ func TestIntegrationCorporateMeetingPlatformFansOut(t *testing.T) {
 	var comp struct {
 		ID string `json:"id"`
 	}
-	if err := get("/components/"+url.PathEscape(observedBy), &comp); err != nil {
+	if err := get("/components/"+url.PathEscape(managedBy), &comp); err != nil {
 		t.Fatal(err)
 	}
 	body := fmt.Sprintf(`{"room":%q,"id":"m-lab-2790","participants":3}`, quiet)
@@ -257,7 +257,7 @@ func TestIntegrationCorporateMeetingPlatformFansOut(t *testing.T) {
 	}
 	deadline = time.Now().Add(6 * time.Minute)
 	for {
-		if err := get("/components/"+url.PathEscape(observedBy)+"/unmatched", &unmatched); err == nil {
+		if err := get("/components/"+url.PathEscape(managedBy)+"/unmatched", &unmatched); err == nil {
 			room, device := false, false
 			for _, u := range unmatched.Records {
 				room = room || (u.Key == "ucc-room-id" && strings.HasPrefix(u.Value, "zr-"))
@@ -268,18 +268,18 @@ func TestIntegrationCorporateMeetingPlatformFansOut(t *testing.T) {
 				// observed as a device, so it never waits as a room (#2757).
 				for _, u := range unmatched.Records {
 					if u.Key == "ucc-room-id" && strings.HasPrefix(u.Value, "dev-") {
-						t.Fatalf("the observing component %s holds %q unmatched as a room id, want device ids only as devices", observedBy, u.Value)
+						t.Fatalf("the managing component %s holds %q unmatched as a room id, want device ids only as devices", managedBy, u.Value)
 					}
 				}
 				break
 			}
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("after six minutes the observing component %s holds %v unmatched, want a room and a device no relationship names", observedBy, unmatched.Records)
+			t.Fatalf("after six minutes the managing component %s holds %v unmatched, want a room and a device no relationship names", managedBy, unmatched.Records)
 		}
 		time.Sleep(10 * time.Second)
 	}
-	t.Logf("%s: %d call-state samples agree with the calendar over %d rooms; %d of %d devices judged; a started post landed on %s", observedBy, states, len(judgedRooms), len(judgedDevices), len(listed), quiet)
+	t.Logf("%s: %d call-state samples agree with the calendar over %d rooms; %d of %d devices judged; a started post landed on %s", managedBy, states, len(judgedRooms), len(judgedDevices), len(listed), quiet)
 }
 
 func idsOf(ls []world.Listing) []string {

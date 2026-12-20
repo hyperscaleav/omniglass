@@ -100,7 +100,7 @@ type Store interface {
 	// the ids ResolveTaskOwners left out.
 	GoneTasks(ctx context.Context, taskIDs []string) (map[string]bool, error)
 	// ResolveRecordOwners resolves the records one batch names on each service
-	// against that service's live observation relationships, every service in
+	// against that service's live manages relationships, every service in
 	// one read (#1282, #1582, #3633), in system mode.
 	ResolveRecordOwners(ctx context.Context, ids map[string][]storage.IdentityKey) (map[string]*storage.IdentityResolution, error)
 	ListMetricTypes(ctx context.Context) ([]storage.MetricType, error)

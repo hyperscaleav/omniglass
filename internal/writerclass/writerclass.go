@@ -63,9 +63,9 @@ const (
 	// Push is the telemetry push lane, observed.
 	Push Writer = "push"
 	// Fanout is a service's value landed on the system or component an
-	// observation relationship names (#1282, #3633), on the outpost lane or the
+	// manages relationship names (#1282, #3633), on the outpost lane or the
 	// webhook lane, observed. It speaks only for a collected key, held to what
-	// the service observes.
+	// the service manages.
 	Fanout Writer = "fan-out"
 	// CalcRule is a calc rule's tick writing its own output, calculated.
 	CalcRule Writer = "calc-rule"
@@ -785,7 +785,7 @@ var classDoc = map[Class]string{
 var writerDoc = map[Writer]string{
 	Outpost:      "the outpost lane, under the endpoint whose task the outpost ran",
 	Push:         "the telemetry push lane",
-	Fanout:       "a value a service reports, landed on the system or component its observation relationship names (ADR-1282)",
+	Fanout:       "a value a service reports, landed on the system or component its manages relationship names (ADR-1282)",
 	CalcRule:     "the calc rule's tick",
 	Process:      "the Omniglass process: the health rollup, the webhook receiver, and the platform's self-monitoring, an outpost's self-report landed on its platform component",
 	Command:      "a command's intended value and caused event",

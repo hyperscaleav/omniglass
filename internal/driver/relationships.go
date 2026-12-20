@@ -14,21 +14,21 @@ import (
 
 // A driver declares the relationships its component takes part in (#3624):
 // provides, the types its component can be the upstream of (a UCC platform
-// observes systems on the records it lists), and uses, the types its
-// component expects as a downstream (a display powered by a PDU). Each
-// entry names a type of the relationship type catalog, and each field is
+// manages the systems and components on the records it lists), and uses, the
+// types its component expects as a downstream (a display powered by a PDU).
+// Each entry names a type of the relationship type catalog, and each field is
 // held to that type's row: a driver can name the types the catalog holds,
-// observation and management (#3633).
+// manages and schedules (#3633).
 
 // Provide is one relationship type a driver's component can be the upstream of.
 type Provide struct {
-	// Type is a relationship type of the catalog, such as observation.
+	// Type is a relationship type of the catalog, such as manages.
 	Type string `json:"type"`
 	// Serves is what a service's record is for: meeting, booking or
 	// recording. Only on a type that routes values.
 	Serves string `json:"serves,omitempty"`
 	// Instances is the row noun the relationship is on, one of the type's
-	// upstream instances (records for an observation).
+	// upstream instances (records for manages).
 	Instances string `json:"instances,omitempty"`
 	// For is the kind of downstream, when the type allows more than one.
 	For string `json:"for,omitempty"`
@@ -48,13 +48,14 @@ type Provide struct {
 	// manages, by the command type asked of that component (reboot), and
 	// DeclaredValueWrites the ones that set a value on it, by the property or
 	// metric they set (volume). Each names one of this driver's own commands.
-	// Management only.
+	// Only on a type that passes commands on, for a component: a system takes
+	// no command.
 	Operations          map[string]ManagedCommand `json:"operations,omitempty"`
 	DeclaredValueWrites map[string]ManagedCommand `json:"declared_value_writes,omitempty"`
 }
 
 // InstancePlaceholder is the argument value that becomes the relationship's
-// upstream instance: the record, or the port, the managed component is on.
+// upstream instance: the record the managed component is on.
 const InstancePlaceholder = "$instance"
 
 // ManagedCommand is one of a driver's own commands as it is sent for a
@@ -113,7 +114,7 @@ func argText(raw json.RawMessage) (string, bool) {
 
 // Managed is how this driver sends a command type to a component it manages:
 // its own command and that command's binding. recordKey is the key of the
-// management relationship (empty on a port), which picks the provides entry.
+// manages relationship, which picks the provides entry.
 // The command is the entry's operation for the type or, for a type that sets
 // target, its declared value write of that key. Both nil when the driver has
 // neither.
@@ -123,7 +124,7 @@ func (s *Spec) Managed(recordKey, commandType, target string) (*ManagedCommand, 
 		if p.RecordKey != nil {
 			key = p.RecordKey.Key
 		}
-		if p.Type != relationship.TypeManagement || key != recordKey {
+		if p.Type != relationship.TypeManages || p.For != relationship.KindComponent || key != recordKey {
 			continue
 		}
 		m, ok := p.Operations[commandType]
@@ -245,6 +246,9 @@ func (s *Spec) validateRelationships(cat Catalog) error {
 			if !records {
 				return fmt.Errorf("driver: %s %s applies to records only", where, name)
 			}
+			if name == "record_every" && t.Name != relationship.TypeManages {
+				return fmt.Errorf("driver: %s record_every applies to manages only: a %s relationship keeps no record of when each record was last reported", where, t.Name)
+			}
 			d, err := time.ParseDuration(every)
 			if err != nil || d <= 0 {
 				return fmt.Errorf("driver: %s %s %q is not a duration above zero", where, name, every)
@@ -313,8 +317,8 @@ func (s *Spec) validateManaged(where string, t relationship.Type, p Provide, cat
 	if len(p.DeclaredValueWrites) > 0 && !t.Has(relationship.BehaviorRoutesDeclaredValues) {
 		return fmt.Errorf("driver: %s names declared_value_writes, but a %s relationship passes no declared values on", where, t.Name)
 	}
-	if t.Has(relationship.BehaviorRoutesCommands) && len(p.Operations)+len(p.DeclaredValueWrites) == 0 {
-		return fmt.Errorf("driver: %s names no operations and no declared_value_writes, so nothing can be sent through it", where)
+	if len(p.Operations)+len(p.DeclaredValueWrites) > 0 && p.For != relationship.KindComponent {
+		return fmt.Errorf("driver: %s for %q names operations or declared_value_writes, but only a component takes a command", where, p.For)
 	}
 	for _, name := range slices.Sorted(maps.Keys(p.Operations)) {
 		if cat != nil && !cat.CommandTypeExists(name) {

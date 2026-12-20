@@ -247,29 +247,29 @@ func TestTheRoutedCommandMigrationsRunTwiceChangeNothing(t *testing.T) {
 	if err := conn.QueryRow(ctx, `insert into component (name, product_id) select 'manager', product_id from component where id = $1 returning id`, f.compID).Scan(&manager); err != nil {
 		t.Fatal(err)
 	}
-	mustExec(t, conn, `with r as (insert into management_relationship (upstream_component_id, upstream_instance, downstream_component_id, by)
-			values ($1, 'com-1', $2, 'hand') returning id),
+	mustExec(t, conn, `with r as (insert into manages_relationship (upstream_component_id, upstream_instance, downstream_component_id, key_id, value, by)
+			values ($1, 'com-1', $2, $5, 'com-1', 'hand') returning id),
 		c as (insert into command (owner_kind, component_id, command_type_id, caused_event_id, relationship_type, relationship_id, target_kind, target_id, via_component_id)
-			select 'component', $2, $3, $4, 'management', r.id, 'component', $2, $1 from r returning id)
-		insert into command_hold (command_id, component_id) select c.id, $2 from c`, manager, f.compID, f.ctID, f.evID)
+			select 'component', $2, $3, $4, 'manages', r.id, 'component', $2, $1 from r returning id)
+		insert into command_hold (command_id, component_id) select c.id, $2 from c`, manager, f.compID, f.ctID, f.evID, f.ptID)
 	snapshot := func() string {
 		t.Helper()
 		var s string
-		if err := conn.QueryRow(ctx, `select (select string_agg(r::text, '|' order by r.id) from management_relationship r)
+		if err := conn.QueryRow(ctx, `select (select string_agg(r::text, '|' order by r.id) from manages_relationship r)
 			|| (select string_agg(h::text, '|' order by h.id) from relationship_history h)
 			|| (select string_agg(c::text, '|' order by c.id) from command c)
 			|| (select string_agg(h::text, '|' order by h.id) from command_hold h)
 			|| (select string_agg(conrelid::regclass || conname || pg_get_constraintdef(oid), '|' order by conrelid::regclass::text, conname) from pg_constraint
-				where conrelid::regclass::text in ('command', 'command_hold', 'management_relationship', 'property', 'metric_declared'))
+				where conrelid::regclass::text in ('command', 'command_hold', 'manages_relationship', 'property', 'metric_declared'))
 			|| (select string_agg(indexdef, '|' order by indexdef) from pg_indexes
-				where tablename in ('command', 'command_hold', 'management_relationship', 'property', 'metric_declared'))
+				where tablename in ('command', 'command_hold', 'manages_relationship', 'schedules_relationship', 'property', 'metric_declared'))
 			|| pg_get_viewdef('relationship'::regclass)`).Scan(&s); err != nil {
 			t.Fatal(err)
 		}
 		return s
 	}
 	before := snapshot()
-	for _, name := range []string{"20261217140002_relationship_management.sql", "20261217140003_relationship_view_management.sql", "20261217140004_routed_command.sql"} {
+	for _, name := range []string{"20261217140000_manages_relationship.sql", "20261217140002_relationship_schedules.sql", "20261217140003_relationship_view_schedules.sql", "20261217140004_routed_command.sql"} {
 		raw, err := fs.ReadFile(db.FS, "migrations/"+name)
 		if err != nil {
 			t.Fatal(err)

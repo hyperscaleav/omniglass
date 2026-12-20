@@ -3,7 +3,7 @@
 # A corporate lab declares one booking service a site (#1743, #3633), a component nothing polls. Each
 # run mints it a token, the seed grants its user telemetry:push on that one component and nothing
 # else, and the simulator on the site's outpost posts a record of each system's bookings to
-# POST /telemetry:push every 30 seconds. An observation relationship lands each record on its system. It also declares one meeting platform a site (#1747): a component with a signed
+# POST /telemetry:push every 30 seconds. A manages relationship lands each record on its system. It also declares one meeting platform a site (#1747): a component with a signed
 # webhook endpoint, a signing key minted for the run and never shown, and the site's systems bound
 # as its rooms, which the simulator adds and reports on every 30 seconds. Nobody pushes by hand
 # here, yet lab measure reads the push lane, bookings and webhook posts both, at a loss of 0.
@@ -62,7 +62,7 @@ Wait
 Type `omniglass secret list | jq -c '.secrets[] | select(.name | endswith("-signing")) | {name, secret_type, owner_kind}'`
 Enter
 Wait
-Type "# The platform observes each site's systems by room id, so each room's post lands on its system"
+Type "# The platform manages each site's systems by room id, so each room's post lands on its system"
 Enter
 Wait
 Type `for id in $(omniglass endpoint list | jq -r '.endpoints[] | select(.driver == "ucc-webhook") | .component_id'); do omniglass component relationship list "$id" | jq -c '[.relationships[] | {room: .value, system: .downstream}]'; done`

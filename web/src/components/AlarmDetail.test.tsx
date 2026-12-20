@@ -100,7 +100,13 @@ describe("an alarm in the side panel", () => {
     expect(server.calls.some((c) => c.path.includes("/components/"))).toBe(false);
   });
 
-  it("says an alarm was caused by something the reader may not see, without naming it", async () => {
+  it("names a cause the reader may not open as plain text, with no link", async () => {
+    await mount({ ...onComponent, caused: true, root_alarm: { component: "pdu-1", component_label: "Main PDU" } } as Alarm);
+    expect(screen.getByTestId("alarm-root").textContent).toBe("an alarm on Main PDU");
+    expect(screen.queryByRole("link", { name: /pdu-1/ })).toBeNull();
+  });
+
+  it("says an alarm was caused by an upstream outage when no cause is named", async () => {
     await mount({ ...onComponent, caused: true } as Alarm);
     expect(screen.getByTestId("alarm-root").textContent).toBe("an upstream outage");
   });

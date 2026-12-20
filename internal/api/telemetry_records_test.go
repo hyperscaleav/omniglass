@@ -20,7 +20,7 @@ import (
 
 // A service that pushes its data (#3633): it is one component, and what it
 // knows about systems goes in records. Each record lands on the system the
-// service's observation relationship names, or nowhere. These tests drive the
+// service's manages relationship names, or nowhere. These tests drive the
 // real route over a real bus into a real database.
 
 type recordsE2E struct {
@@ -41,8 +41,14 @@ func newRecordsE2E(t *testing.T) *recordsE2E {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres + nats-server")
 	}
+	return newRecordsE2EOn(t, seededDSN(t))
+}
+
+// newRecordsE2EOn is newRecordsE2E on a database the caller seeded.
+func newRecordsE2EOn(t *testing.T, dsn string) *recordsE2E {
+	t.Helper()
 	ctx := context.Background()
-	f := &recordsE2E{t: t, ctx: ctx, dsn: seededDSN(t), ids: map[string]string{}}
+	f := &recordsE2E{t: t, ctx: ctx, dsn: dsn, ids: map[string]string{}}
 	gw, err := storage.NewPG(ctx, f.dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -89,12 +95,12 @@ func newRecordsE2E(t *testing.T) *recordsE2E {
 	return f
 }
 
-// observe makes service observe system on the record value, by hand, and
+// manage makes service manage system on the record value, by hand, and
 // returns the relationship's id.
-func (f *recordsE2E) observe(service, value, system string) string {
+func (f *recordsE2E) manage(service, value, system string) string {
 	f.t.Helper()
 	var r relationshipWire
-	mustJSON(f.t, f.c.do(f.owner, http.MethodPost, "/relationships", observeBody(service, value, system), http.StatusCreated), &r)
+	mustJSON(f.t, f.c.do(f.owner, http.MethodPost, "/relationships", manageSystemBody(service, value, system), http.StatusCreated), &r)
 	return r.ID
 }
 
@@ -171,11 +177,11 @@ func wantLanded(t *testing.T, got map[string]int, want ...string) {
 // value lands on the service, and a record nothing matches lands nowhere and
 // waits in the service's unmatched records. The system's page shows the value and says it
 // was pushed.
-func TestAServicesRecordsLandOnTheSystemsItObserves(t *testing.T) {
+func TestAServicesRecordsLandOnTheSystemsItManages(t *testing.T) {
 	t.Parallel()
 	f := newRecordsE2E(t)
-	f.observe("bookings", "R-1", "sys-a")
-	f.observe("bookings", "R-2", "sys-b")
+	f.manage("bookings", "R-1", "sys-a")
+	f.manage("bookings", "R-2", "sys-b")
 	tok := f.pusher("bookings")
 
 	var r struct {
@@ -223,14 +229,43 @@ func TestAServicesRecordsLandOnTheSystemsItObserves(t *testing.T) {
 	}
 }
 
+// A booking service schedules a room (#3633): its records are keyed by
+// booking-room-id, and each one lands on the system its schedules row names,
+// the same way a manages row routes a record.
+func TestABookingServicesRecordsLandOnTheRoomsItSchedules(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres + nats-server")
+	}
+	f := newRecordsE2EOn(t, labSeededDSN(t))
+	var rel relationshipWire
+	mustJSON(t, f.c.do(f.owner, http.MethodPost, "/relationships", map[string]any{"type": "schedules", "upstream": "bookings",
+		"downstream_kind": "system", "downstream": "sys-c", "key": "booking-room-id", "value": "B-1"}, http.StatusCreated), &rel)
+	if rel.Type != "schedules" {
+		t.Fatalf("made a %q relationship, want schedules", rel.Type)
+	}
+	booking := func(value string, count float64) map[string]any {
+		return map[string]any{"record_key": map[string]any{"key": "booking-room-id", "value": value},
+			"metrics": []map[string]any{{"name": "booking-count", "value": count}}}
+	}
+	r := f.push(f.pusher("bookings"), "bookings", booking("B-1", 4), booking("B-2", 5))
+	if r.Accepted.Metrics != 2 || len(r.Rejected) != 0 {
+		t.Fatalf("push = %+v, want both records' metrics taken", r)
+	}
+	wantLanded(t, f.landed(), "system sys-c=4")
+	if got := f.unmatched("bookings"); !reflect.DeepEqual(got, map[string]bool{"B-2": true}) {
+		t.Errorf("unmatched = %v, want B-2 alone", got)
+	}
+}
+
 // The fence (#3633): a push token names one component and can never choose
 // where a record lands. Every way of naming another service's record, or
-// another owner, lands nothing on a system the service does not observe.
+// another owner, lands nothing on a system the service does not manage.
 func TestAPushTokenNeverDecidesWhereARecordLands(t *testing.T) {
 	t.Parallel()
 	f := newRecordsE2E(t)
-	f.observe("bookings", "R-1", "sys-a")
-	f.observe("other-bookings", "R-9", "sys-b")
+	f.manage("bookings", "R-1", "sys-a")
+	f.manage("other-bookings", "R-9", "sys-b")
 	tok := f.pusher("bookings")
 
 	// Another service's record, named exactly as that service names it.
@@ -259,12 +294,12 @@ func TestAPushTokenNeverDecidesWhereARecordLands(t *testing.T) {
 			"owner": map[string]any{"kind": "component", "ref": "bookings"}, "records": []map[string]any{r}}, http.StatusUnprocessableEntity)
 	}
 	// Nor can the token make or end a relationship, or see one.
-	f.c.do(tok, http.MethodPost, "/relationships", observeBody("bookings", "R-9", "sys-b"), http.StatusForbidden)
+	f.c.do(tok, http.MethodPost, "/relationships", manageSystemBody("bookings", "R-9", "sys-b"), http.StatusForbidden)
 	f.c.do(tok, http.MethodGet, "/components/bookings/unmatched", nil, http.StatusForbidden)
 	wantLanded(t, f.landed())
 
 	// The answer to a matched record and to an unmatched one is the same, so
-	// a token learns nothing about what its service observes.
+	// a token learns nothing about what its service manages.
 	if matched, not := f.push(tok, "bookings", record("R-1", 1)), f.push(tok, "bookings", record("R-404", 1)); !reflect.DeepEqual(matched, not) {
 		t.Errorf("a matched record answers %+v and an unmatched one %+v, want the same", matched, not)
 	}
@@ -282,7 +317,7 @@ func TestARecordLandsOnlyWhileItsRelationshipIsLive(t *testing.T) {
 	// Pushed first, then matched: the early value stays in no system.
 	f.push(tok, "bookings", record("R-1", 1))
 	wantLanded(t, f.landed())
-	id := f.observe("bookings", "R-1", "sys-a")
+	id := f.manage("bookings", "R-1", "sys-a")
 	wantLanded(t, f.landed())
 	if got := f.unmatched("bookings"); len(got) != 0 {
 		t.Errorf("unmatched after the relationship was made = %v, want nothing", got)
@@ -299,7 +334,7 @@ func TestARecordLandsOnlyWhileItsRelationshipIsLive(t *testing.T) {
 	}
 
 	// Matched to another system: only what is pushed from now on lands there.
-	f.observe("bookings", "R-1", "sys-c")
+	f.manage("bookings", "R-1", "sys-c")
 	f.push(tok, "bookings", record("R-1", 4))
 	wantLanded(t, f.landed(), "system sys-a=2", "system sys-c=4")
 }
@@ -345,7 +380,7 @@ func TestASystemCannotOwnAPush(t *testing.T) {
 func TestARecordIsHeldToItsShape(t *testing.T) {
 	t.Parallel()
 	f := newRecordsE2E(t)
-	f.observe("bookings", "R-1", "sys-a")
+	f.manage("bookings", "R-1", "sys-a")
 	refuse := func(name, component string, records []map[string]any, want string) {
 		t.Helper()
 		resp := string(f.c.do(f.owner, http.MethodPost, "/telemetry:push", map[string]any{

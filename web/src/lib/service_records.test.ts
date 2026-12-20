@@ -50,8 +50,8 @@ describe("refusalWords", () => {
     );
   });
   it("says a 422 is a relationship the rules refuse, then why", () => {
-    expect(refusalWords({ status: 422, detail: "a service does not observe itself" })).toBe(
-      "Not a valid relationship: a service does not observe itself",
+    expect(refusalWords({ status: 422, detail: "a service does not manage itself" })).toBe(
+      "Not a valid relationship: a service does not manage itself",
     );
   });
   it("falls back to the server's words for anything else", () => {
