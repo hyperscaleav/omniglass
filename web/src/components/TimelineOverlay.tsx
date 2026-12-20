@@ -12,7 +12,7 @@ import { ChevronDown, ChevronRight, Sliders } from "./icons";
 import { useCursor } from "../lib/cursor";
 import { addAll, createLanePicks, laneDefault, ownedPicks, starredKeys } from "../lib/lane_picks";
 import type { StarredKey } from "../lib/glance";
-import { createClock } from "../lib/clock";
+import { CLOCK_TICK_MS, createClock, createMinuteClock } from "../lib/clock";
 import { fmtClock, fmtDay, fmtTime } from "../lib/format";
 import { durationText } from "../lib/timeline";
 import { nearestByTime } from "../lib/chart";
@@ -145,9 +145,11 @@ export default function TimelineOverlay(props: {
   // each lane re-reads once a minute without a poll of its own; an absolute
   // range holds still and is read once. A preset ends at the next whole
   // minute, not the last one, so what happened seconds ago (the command just
-  // sent, the alarm it cleared) is inside the window the moment it opens.
-  const now = createClock(60_000);
-  const win = createMemo<TimeWindow>(() => resolveRange(props.range, Math.ceil(now() / 60_000) * 60_000), {
+  // sent, the alarm it cleared) is inside the window. The clock ticks when the
+  // minute turns, so the window moves before anything can fall outside it. The
+  // end is always after now, so a tick on the exact minute still looks ahead.
+  const now = createMinuteClock();
+  const win = createMemo<TimeWindow>(() => resolveRange(props.range, (Math.floor(now() / 60_000) + 1) * 60_000), {
     equals: (a, b) => a.from === b.from && a.to === b.to,
   });
   const isComponent = () => props.kind === "components";
@@ -802,7 +804,6 @@ export default function TimelineOverlay(props: {
             sel={sel()}
             onClose={() => setSelected(undefined)}
             fmt={fmt}
-            now={now()}
             command={(id) => commands().find((c) => c.id === id)}
             opened={opened()}
             toggleOpen={toggleOpen}
@@ -883,12 +884,15 @@ function Detail(props: {
   sel: Selected;
   onClose: () => void;
   fmt: (iso: string) => string;
-  now: number;
   command: (id: number) => Command | undefined;
   opened: ReadonlySet<number>;
   toggleOpen: (id: number) => void;
 }): JSX.Element {
   const s = () => props.sel;
+  // The ages in the opened list read a clock of their own, a second grain, so
+  // a command sent seconds ago says how long ago. The range's clock only moves
+  // once a minute and would put a fresh command in the future.
+  const ageNow = createClock(CLOCK_TICK_MS);
   return (
     <div data-testid="timeline-detail" class="mt-2 flex flex-col gap-1.5 rounded-box border border-base-300 bg-base-100 p-2.5">
       <div class="flex items-center gap-2">
@@ -948,7 +952,7 @@ function Detail(props: {
                   {(c) => (
                     <CommandItem
                       c={c()}
-                      now={props.now}
+                      now={ageNow()}
                       open={props.opened.has(id)}
                       onToggle={() => props.toggleOpen(id)}
                       id={`timeline-command-${id}`}

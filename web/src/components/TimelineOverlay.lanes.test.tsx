@@ -178,6 +178,35 @@ describe("TimelineOverlay as the one home", () => {
     expect(link.getAttribute("href")).toBe("/components/disp?tab=timeline&command=7");
   });
 
+  it("lists a command sent after the minute turned, without a reload (#3762)", async () => {
+    // Open the page 100 ms before a whole minute, then let the minute pass.
+    const turn = FROZEN_NOW + 60_000;
+    vi.setSystemTime(turn - 100);
+    stub({ commands: [issued({ id: 9, issued_at: new Date(turn + 3_000).toISOString() })] });
+    mount();
+    await screen.findByTestId("timeline-lane-commands");
+    expect(screen.queryByTestId("timeline-commands-row")?.querySelector("[role=button]") ?? null).toBeNull();
+    vi.setSystemTime(turn + 5_000);
+    // The clock's own timer fires when the minute turns, a moment later.
+    await waitFor(() => expect(screen.getByTestId("timeline-commands-row").querySelector("[role=button]")).toBeTruthy());
+  });
+
+  it("says a command sent seconds ago was sent ago, not in the future (#3747)", async () => {
+    // The page opens at :30 and its range clock stays there; 21 s later a command sent at :40 is opened.
+    const open = FROZEN_NOW + 30_000;
+    vi.setSystemTime(open);
+    stub({ commands: [issued({ id: 10, issued_at: new Date(open + 10_000).toISOString() })] });
+    mount();
+    await screen.findByTestId("timeline-commands-row");
+    vi.setSystemTime(open + 21_000);
+    const row = screen.getByTestId("timeline-commands-row");
+    await waitFor(() => expect(row.querySelector("[role=button]")).toBeTruthy());
+    fireEvent.click(row.querySelector("[role=button]")!);
+    const item = within(screen.getByTestId("timeline-detail")).getByTestId("command-10");
+    expect(item.textContent).not.toMatch(/\bin \d+s/);
+    expect(item.textContent).toMatch(/11s ago/);
+  });
+
   it("opens the command it is asked for", async () => {
     stub({ commands: [issued(), issued({ id: 8, issued_at: ago(10) })] });
     mount({ open: 7 });

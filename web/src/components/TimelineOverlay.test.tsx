@@ -190,7 +190,8 @@ describe("TimelineOverlay", () => {
   it("reads a preset through now, so what happened seconds ago is on it", async () => {
     const reads: Read[] = [];
     stub(reads);
-    const opened = FROZEN_NOW;
+    // The window ends at the next whole minute after now; on the exact minute, the one after.
+    const opened = FROZEN_NOW + 60_000;
     mount(() => hour);
     await waitFor(() => expect(reads.some((r) => r.path === "/components/disp/commands")).toBe(true));
     for (const r of reads.filter((r) => r.path === "/components/disp/commands" || r.path === "/components/disp/health")) {
