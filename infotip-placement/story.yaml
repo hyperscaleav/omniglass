@@ -1,0 +1,13 @@
+title: A tip opens below its (i), not over its label
+description: On a rule's panel, the help tip next to Last evaluated used to cover its own label. It now opens below.
+steps:
+  - goto: /event-rules?open=builtin%2Fdisk-nearly-full
+    caption: Open a rule's panel
+  - wait: { text: 'Last evaluated' }
+    caption: Last evaluated has an (i) beside its value
+  - hover: { role: button, name: 'More about last evaluated' }
+    caption: The tip opens below, so the label and the rows above stay readable
+  - wait: { text: 'When the rule last evaluated a sample' }
+    caption: Same for every (i) in the console
+    hold: 3000
+    poster: true
