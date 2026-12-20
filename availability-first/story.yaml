@@ -1,0 +1,11 @@
+title: Uptime comes first on a system
+description: Open a system and see its uptime at the top of the Overview, before anything else.
+ready:
+  goto: /systems/branch-01-huddle-room-1
+  wait: { selector: '[data-testid=uptime-kpi]', timeout: 60000 }
+steps:
+  - goto: /systems/branch-01-huddle-room-1
+    caption: A system's page opens on Overview.
+  - wait: { selector: '[data-testid=uptime-kpi]' }
+    caption: The first thing on it is whether the system is up, with its 30 day history beside it.
+    poster: true
