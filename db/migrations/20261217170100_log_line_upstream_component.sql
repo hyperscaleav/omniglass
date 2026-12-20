@@ -11,6 +11,13 @@ ALTER TABLE public.log_line ADD COLUMN IF NOT EXISTS upstream_component_id uuid;
 -- The upstream component's page lists the lines it reported for others, newest
 -- first. Partial on the lines that name one, so a line a component reported
 -- itself pays nothing for it.
+-- Deliberately NOT concurrently, for the reasons
+-- 20260813100000_property_system_owner_index.sql gives (dbmate's transaction,
+-- and no INVALID index left behind on a failed build). The cost: each build
+-- reads the whole table under a SHARE lock, so inserts into it wait until the
+-- build ends, which grows with the table's history even though the partial
+-- index holds only the rows that name an upstream component. A new migration
+-- moves to a concurrent build once that wait is seconds, not milliseconds.
 CREATE INDEX IF NOT EXISTS log_line_upstream_arrival_idx
     ON public.log_line (upstream_component_id, (coalesce(received_at, ts)) DESC)
     WHERE upstream_component_id IS NOT NULL;
