@@ -62,8 +62,9 @@ import { useNavigate } from "../lib/base";
 // pieces of systems. So this one view is what an operator lands on from a
 // room: the location as a card of context, then the system itself (health,
 // since-when, standard, slots only while something is missing) with its
-// four tabs (#3097), a component's: Overview reads top-down: the alarms (cause
-// before arithmetic), the components as rows, the standard's map, Uptime.
+// four tabs (#3097), a component's: Overview reads top-down: Uptime first
+// (#3401), then the alarms (cause before arithmetic), the components as rows,
+// the standard's map.
 // Telemetry lists the system's own values; the Timeline is the history, the
 // events and the logs on one axis; Configure is the one form.
 //

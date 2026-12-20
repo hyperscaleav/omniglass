@@ -291,7 +291,7 @@ over the system's members or its own values; its alarm sits on the system and na
 members behind it.
 
 **The system's view is the answer to "why".** A bare "degraded" gives you nothing to do, so the
-view names the chain instead: **Alarms** leads its Overview, each alarm naming its slot and the down
+view names the chain instead: under its Uptime, **Alarms** opens its Overview, each alarm naming its slot and the down
 component behind it, and the component rows beneath carry the arithmetic. Read together they are this
 chain:
 
