@@ -1,8 +1,8 @@
-# The lab's UCC platform manages the headquarters' rooms and codecs, and its
-# booking service schedules the rooms. Off camera the conference system's
+# The lab's UCC platform manages the headquarters' systems and codecs, and its
+# booking service schedules the systems. Off camera the conference system's
 # codec locks up, so only the platform can reach it.
-title: One platform manages many rooms and devices
-description: A UCC platform manages rooms and the devices in them. When one codec locks up, a reboot sent to it goes through the platform. A booking service schedules rooms.
+title: One platform manages many systems and components
+description: A UCC platform manages systems and the components in them. When one codec locks up, a reboot sent to it goes through the platform. A booking service schedules systems.
 setup:
   - until: { get: /components/hq-divisible-conference-1-codec-1/relationships, contains: last_reported_at, timeout: 120000 }
   - put: /components/hq-divisible-conference-1-codec-1/impairment
@@ -10,9 +10,9 @@ setup:
   - until: { get: /components/hq-divisible-conference-1-codec-1/alarms, contains: raised_at, timeout: 180000 }
 steps:
   - goto: /components/hq-meeting-1
-    caption: A UCC platform manages many rooms and devices. Here is its own page.
+    caption: A UCC platform manages many systems and components. Here is its own page.
   - hover: '[data-testid=relationships] li:has-text("Manages") a >> nth=0'
-    caption: It lists what it manages, rooms first, then devices.
+    caption: It lists what it manages, systems first, then components.
   - goto: /components/hq-divisible-conference-1-codec-1
     caption: This codec has locked up. It no longer answers us.
   - hover: '[data-testid=relationships] li:has-text("Managed by") a'
@@ -39,9 +39,9 @@ steps:
   - wait: { selector: '.badge-healthy >> nth=0', timeout: 20000 }
     caption: The codec answers again, and its alarm is gone.
   - goto: /components/hq-booking-1
-    caption: A booking service is different. It schedules rooms.
+    caption: A booking service is different. It schedules systems.
   - hover: '[data-testid=relationships] li:has-text("Schedules") a >> nth=0'
-    caption: Each room it schedules gets its bookings. It manages nothing and sends no commands.
+    caption: Each system it schedules gets its bookings. It manages nothing and sends no commands.
   - wait: { selector: '[data-testid=relationships]:has-text("scheduled")', timeout: 20000 }
-    caption: The count says how many rooms it schedules.
+    caption: The count says how many systems it schedules.
     hold: 2500
