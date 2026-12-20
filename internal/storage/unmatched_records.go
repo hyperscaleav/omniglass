@@ -58,6 +58,12 @@ type UnmatchedRecord struct {
 // its aged rows. A key no property type holds any longer is skipped by the
 // join: the list names only a key a relationship could name.
 func writeUnmatchedRecords(ctx context.Context, tx pgx.Tx, us []UnmatchedRecordWrite) error {
+	// Postgres prices the insert below (its join on the types in effect) far
+	// above what it costs and, with JIT on, compiles it on every landing: about
+	// 100 ms of a 250 ms statement at 5,000 records (#3760).
+	if err := noJIT(ctx, tx); err != nil {
+		return err
+	}
 	managers := []string{}
 	ids, keys, values, firsts, lasts := make([]string, 0, len(us)), make([]string, 0, len(us)), make([]string, 0, len(us)), make([]time.Time, 0, len(us)), make([]time.Time, 0, len(us))
 	counts, carried := make([]int64, 0, len(us)), make([]string, 0, len(us))
