@@ -1,0 +1,27 @@
+title: A command you just sent shows on the Timeline at once
+description: Send a command from a Timeline that has been open a while, open it, and read how long ago it was sent.
+steps:
+  - goto: /locations/hq-tower-9-01
+    caption: The Bardeen room's system.
+  - click: 'button:has([data-label]:text-is("Video Bar"))'
+    caption: Open the video bar.
+  - click: 'aside[data-blade] button[aria-label=Expand]'
+    caption: Expand it.
+  - click: { role: tab, name: Timeline }
+    caption: Its Timeline has been open for a while.
+  - click: { role: button, name: Issue a command }
+    caption: Issue a command.
+  - select: { target: 'form select', value: set-volume }
+    caption: Set its volume.
+  - type: { target: 'form input', text: '0.35' }
+    caption: To a new value.
+  - click: { role: button, name: Issue, exact: true }
+    caption: Send it.
+  - wait: { selector: '[data-testid=command-toast]:has-text("settled")', timeout: 20000 }
+    caption: It settled.
+  - click: { role: button, name: Open }
+    caption: Open the command.
+  - wait: { selector: '[data-testid=timeline-detail]:has-text("s ago")', timeout: 15000 }
+    caption: It is listed at once, and says how long ago it was sent.
+    poster: true
+    hold: 2000
