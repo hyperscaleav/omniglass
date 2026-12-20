@@ -495,7 +495,7 @@ polls.
 ## Shared-API collection: one component, many owners
 
 Some sources describe **many things at once**: a UCC platform, a controller in front of many
-devices, an amplifier feeding many loudspeakers. The API is **one component** with one endpoint and
+components, an amplifier feeding many loudspeakers. The API is **one component** with one endpoint and
 one credential. We call it a **service**. Its data lands on the systems and components it describes:
 
 - **The service reports; it does not own.** Each thing it reports on is a **record**. Its driver
@@ -504,8 +504,8 @@ one credential. We call it a **service**. Its data lands on the systems and comp
   one name) and a **value** (the service's own id, such as `R-415A`).
 - **A relationship says what a record is about.** A
   [manages relationship](/concepts/fleet/relationships/#manages-a-component-manages-a-system-or-another-component)
-  goes from the service, on that record, to one system or component. A booking service's room record
-  takes a [schedules relationship](/concepts/fleet/relationships/#schedules-a-booking-service-schedules-a-room)
+  goes from the service, on that record, to one system or component. A booking service's record
+  takes a [schedules relationship](/concepts/fleet/relationships/#schedules-a-booking-service-schedules-a-system)
   to a system instead. The same value on another service is another record.
 - **One read per batch.** Ingest looks up every record a batch names in one read, before the batch's
   transaction starts. Inside the transaction, the landing checks that those relationships still say
@@ -524,7 +524,7 @@ one credential. We call it a **service**. Its data lands on the systems and comp
   for a `collected` key. It lands at the empty instance, and its `source` names the service and how
   the value came in: `<component>/<endpoint>` for a poll, `<component>/<sender>` for a push that names
   its sender, or `<component>/push` for one that names none. A value that names no record lands on the service as before.
-- **The owner can be a system.** What a platform says *about a room* belongs to the system. Make a
+- **The owner can be a system.** What a platform says *about a system* belongs to the system. Make a
   virtual component only for a real member of it.
 - **Unmatched records are kept**, never dropped and never put on the service by mistake. A record with
   no relationship waits in the service's **unmatched records**
@@ -593,4 +593,4 @@ the list is on [transports](/concepts/collection/transports/). The physical layo
 
 - **Fixed transforms.** A spec cannot compute with an expression, guard a function or share functions across drivers. Tracked in [#1331](https://github.com/hyperscaleav/omniglass/issues/1331).
 - **No cadence cascade.** A poll's interval is its driver spec's and every endpoint shares one report window, so an operator cannot override a cadence per entity. Tracked in [#1373](https://github.com/hyperscaleav/omniglass/issues/1373).
-- **No discovery rule.** A service's unmatched records are not turned into proposed relationships or new systems for you, so a platform that reports many rooms needs each one related by hand. Tracked in [#1395](https://github.com/hyperscaleav/omniglass/issues/1395).
+- **No discovery rule.** A service's unmatched records are not turned into proposed relationships or new systems for you, so a platform that reports many systems needs each one related by hand. Tracked in [#1395](https://github.com/hyperscaleav/omniglass/issues/1395).

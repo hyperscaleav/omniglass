@@ -145,7 +145,7 @@ extract the transport cannot read, and `records` on anything but a JSON body. A
 When a poll returns the service's whole list, add `lists_records: true`. A read that gets every page
 without error then tells Omniglass which records the service no longer lists, and each one is marked
 [missing](/concepts/fleet/relationships/#when-a-service-stops-listing-something). Use it on the poll
-that lists every room or every component, and not on one that lists only some, such as a list of
+that lists every system or every component, and not on one that lists only some, such as a list of
 volumes.
 
 ### Paged lists
@@ -189,8 +189,8 @@ polls:
 
 One driver may carry several such polls on its one endpoint (an endpoint is named for its transport, so
 a component holds one `https` endpoint): the UCC platform's `ucc-rooms` polls its rooms, its dashboard
-and its managed devices, each identifying its own records by its own key (`ucc-room-id` for the rooms
-and the dashboard, `ucc-device-id` for the devices), so one relationship
+and its managed components, each identifying its own records by its own key (`ucc-room-id` for the rooms
+and the dashboard, `ucc-device-id` for the components), so one relationship
 says which system a room id is, and another which component a device id is.
 
 A page-number API: `paginate: { style: page, page_param: page, first_page: 1, size_param: per_page, size: 100, pages_from: meta.total_pages }`.
@@ -200,7 +200,7 @@ A record's values land on the system or component the record is **about**, never
 reported it ([shared-API
 collection](/concepts/collection/#shared-api-collection-one-component-many-owners)). You say what a
 record is about by making a [manages relationship](/concepts/fleet/relationships/) from the
-service, naming the record's key and value (a booking service's room record takes a `schedules`
+service, naming the record's key and value (a booking service's record takes a `schedules`
 relationship instead):
 
 ```bash

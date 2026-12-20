@@ -208,7 +208,7 @@ Cause before arithmetic:
 - The build a system did not choose never renders; choices are the standard editor's
   vocabulary, not an operator's.
 - **Relationships** follow the components when the system has any: one line for each service that
-  manages or schedules it, such as **Managed by Meeting Platform** or **Scheduled by Room Booking**. One
+  manages or schedules it, such as **Managed by Meeting Platform** or **Scheduled by Booking Calendar**. One
   you cannot read is left out, with nothing to say it was. The service reads by its label, or its name
   when it has none, and links to its page. The section is absent when there are none. See
   [relationships](/concepts/fleet/relationships/#the-relationships-panel).
@@ -509,7 +509,7 @@ cloud platform reporting every system it runs or a controller in front of many c
 reporting on, and the values land there, not on the service
 ([shared-API collection](/concepts/collection/#shared-api-collection-one-component-many-owners)). The same
 relationship lets the service send that component's commands, when its driver says how. A booking
-service **schedules** rooms instead: its bookings land on them, and nothing else goes through it. A
+service **schedules** systems instead: its bookings land on them, and nothing else goes through it. A
 component nothing manages, that manages or schedules nothing, shows no panel.
 
 Each line is a sentence from this page's side: **Managed by UCC Platform** on a codec, **Manages
@@ -531,7 +531,7 @@ thing to do with it.
 **Relate** on an unmatched row opens a picker in place. Choose the system or component it is
 and confirm. The row moves up to a **Manages** or **Schedules** line, and the next value lands
 there, with the service named as its source. A booking service's row offers only systems, since it
-schedules rooms. A relationship writes onto both of its ends, so it needs update on both: the buttons
+schedules systems. A relationship writes onto both of its ends, so it needs update on both: the buttons
 show only when you may update the service, and the picker offers only what you may update. When the server says no, the panel
 says why in plain words: **Not allowed** (a permission you lack on one end, named), **Not found** (it is
 gone, or outside what you can see) or **Not a valid relationship** (the rules refuse it).

@@ -53,7 +53,7 @@ import {
 //
 //   on a codec:    Managed by UCC Platform
 //   on a platform: Manages Codec
-//   on a room:     Scheduled by Room Booking
+//   on a system:   Scheduled by Booking Calendar
 //
 // What this page relies on comes first, with no heading: that end is always a
 // component. What it manages or schedules is a system or a component, and a
@@ -305,7 +305,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
       <section data-testid="relationships" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
         <Eyebrow
           label="Relationships"
-          hint="What this is joined to. A service, such as a meeting platform, manages things: it reports on each, the values land on that component or system, and a component's commands can go through the service. A booking service schedules rooms: their bookings land on them. A row says nothing about time while it is fresh. Point at a name for when it was last reported and the ID the service uses. Making or ending one needs update on both ends."
+          hint="What this is joined to. A service, such as a meeting platform, manages things: it reports on each, the values land on that component or system, and a component's commands can go through the service. A booking service schedules systems: their bookings land on them. A row says nothing about time while it is fresh. Point at a name for when it was last reported and the ID the service uses. Making or ending one needs update on both ends."
           right={
             <Show when={isService()}>
               <span class="text-xs tabular-nums text-muted">{counts()}</span>

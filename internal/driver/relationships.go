@@ -14,7 +14,7 @@ import (
 
 // A driver declares the relationships its component takes part in (#3624):
 // provides, the types its component can be the upstream of (a UCC platform
-// manages the systems and devices on the records it lists), and uses, the
+// manages the systems and components on the records it lists), and uses, the
 // types its component expects as a downstream (a display powered by a PDU).
 // Each entry names a type of the relationship type catalog, and each field is
 // held to that type's row: a driver can name the types the catalog holds,

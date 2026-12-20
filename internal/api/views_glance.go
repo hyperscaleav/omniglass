@@ -126,7 +126,7 @@ func registerGlanceViewRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		Method:      http.MethodGet,
 		Path:        "/views/systems/{name}/glance",
 		Summary:     "Read a system's values worth seeing first, and each member's",
-		Description: "The system's At a glance: its own starred values (a value a managing component's driver stars and fanned out to the system, a room's call state say) and, for each member the caller's component:read admits, that member's, each as the component glance view answers it. A member holding no starred value is left out. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
+		Description: "The system's At a glance: its own starred values (a value a managing component's driver stars and fanned out to the system, a system's call state say) and, for each member the caller's component:read admits, that member's, each as the component glance view answers it. A member holding no starred value is left out. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
 	}, "system", "read"), func(ctx context.Context, in *systemPathInput) (*systemGlanceOutput, error) {
 		own, err := a.glanceOf(ctx, gw, "system", in.Name, "system")
 		if errors.Is(err, errRedact) {

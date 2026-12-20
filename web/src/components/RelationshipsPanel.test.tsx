@@ -50,7 +50,7 @@ const rel = (value: string, over: Partial<Relationship> = {}): Relationship =>
   }) as Relationship;
 const onSystemScheduled = (value: string, name: string, label?: string, over: Partial<Relationship> = {}) =>
   rel(value, {
-    type: "schedules", upstream: "room-booking", upstream_label: "Room Booking", upstream_id: uuidFor("room-booking"), upstream_verb: "schedules", downstream_verb: "scheduled by",
+    type: "schedules", upstream: "booking-calendar", upstream_label: "Booking Calendar", upstream_id: uuidFor("booking-calendar"), upstream_verb: "schedules", downstream_verb: "scheduled by",
     key: "sched-room-id", downstream_kind: "system", downstream: name, downstream_id: uuidFor(name), downstream_label: label, ...over,
   });
 const onSystem = (value: string, name: string, label?: string, over: Partial<Relationship> = {}) =>
@@ -265,9 +265,9 @@ describe("RelationshipsPanel", () => {
 
     it("reads Scheduled by a booking service, with no time of its own", async () => {
       const booked = onSystemScheduled("cal-415a", "boardroom-a");
-      const q = await mount({ kind: "system", id: SYS, systemRels: { relationships: [booked] }, components: [...components, { id: uuidFor("room-booking"), name: "room-booking", label: "Room Booking", system_count: 0, actions: ["update"] }] });
-      expect(flat(row(q, booked))).toBe("Scheduled by Room Booking");
-      expect(q.getByRole("button", { name: "End: Scheduled by Room Booking" })).toBeTruthy();
+      const q = await mount({ kind: "system", id: SYS, systemRels: { relationships: [booked] }, components: [...components, { id: uuidFor("booking-calendar"), name: "booking-calendar", label: "Booking Calendar", system_count: 0, actions: ["update"] }] });
+      expect(flat(row(q, booked))).toBe("Scheduled by Booking Calendar");
+      expect(q.getByRole("button", { name: "End: Scheduled by Booking Calendar" })).toBeTruthy();
     });
 
     it("never asks for a service's unmatched records", async () => {
@@ -293,10 +293,10 @@ describe("RelationshipsPanel", () => {
       expect(q.container.textContent).toContain("2 managed · 1 unmatched");
     });
 
-    it("counts a booking service's rooms as scheduled", async () => {
-      const rooms = [onSystemScheduled("cal-a", "boardroom-a", "Boardroom A"), onSystemScheduled("cal-b", "annex", "Annex")];
-      const q = await mount({ id: uuidFor("room-booking"), rels: { relationships: rooms }, unmatched: inbox() });
-      expect(flat(row(q, rooms[0]!))).toContain("Schedules Boardroom A");
+    it("counts a booking service's systems as scheduled", async () => {
+      const booked = [onSystemScheduled("cal-a", "boardroom-a", "Boardroom A"), onSystemScheduled("cal-b", "annex", "Annex")];
+      const q = await mount({ id: uuidFor("booking-calendar"), rels: { relationships: booked }, unmatched: inbox() });
+      expect(flat(row(q, booked[0]!))).toContain("Schedules Boardroom A");
       expect(q.container.textContent).toContain("2 scheduled");
       // A quiet state takes no space: no unmatched records, no count of them.
       expect(q.container.textContent).not.toContain("unmatched");
@@ -522,7 +522,7 @@ describe("RelationshipsPanel", () => {
       let made: Req | undefined;
       const room = { ...annex, key: "sched-room-id", value: "cal-annex", relationship_type: "schedules" as const };
       const q = await mount({
-        id: uuidFor("room-booking"),
+        id: uuidFor("booking-calendar"),
         unmatched: inbox(room),
         routes: {
           [MAKE]: (req: Req) => {
@@ -540,7 +540,7 @@ describe("RelationshipsPanel", () => {
       fireEvent.change(picker, { target: { value: `system:${uuidFor("annex")}` } });
       fireEvent.click(q.getByRole("button", { name: "Relate cal-annex to the one picked" }));
       await waitFor(() => expect(made).toBeTruthy());
-      expect(made!.body).toEqual({ type: "schedules", upstream: uuidFor("room-booking"), key: "sched-room-id", value: "cal-annex", downstream_kind: "system", downstream: uuidFor("annex") });
+      expect(made!.body).toEqual({ type: "schedules", upstream: uuidFor("booking-calendar"), key: "sched-room-id", value: "cal-annex", downstream_kind: "system", downstream: uuidFor("annex") });
     });
 
     describe("a service with many records", () => {

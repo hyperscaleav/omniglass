@@ -1,6 +1,6 @@
 ---
 title: Relationships
-description: "How components and systems are tied together: a relationship has two ends and a type, and the two types built so far are a component managing a system or another component, and a booking service scheduling a room."
+description: "How components and systems are tied together: a relationship has two ends and a type, and the two types built so far are a component managing a system or another component, and a booking service scheduling a system."
 sidebar:
   order: 104
 ---
@@ -69,7 +69,7 @@ ended it stay where they are.
 
 ### Sending through a managing component
 
-Some devices can be controlled through something else. A UCC platform can reboot a codec it lists,
+Some components can be controlled through something else. A UCC platform can reboot a codec it lists,
 even when nothing else can reach that codec. The same manages relationship that brings the codec's
 values in carries this too, so there is nothing more to make:
 
@@ -83,15 +83,15 @@ What can be sent is what the managing component's driver says it can send
 ([relationships in a driver](#relationships-in-a-driver)). A system takes no command, so a manages
 relationship to a system only brings values in.
 
-## Schedules: a booking service schedules a room
+## Schedules: a booking service schedules a system
 
-A booking service knows when a room is booked. It does not control the room, so it does not manage it:
-it **schedules** it, and the room is **scheduled by** it. A **schedules relationship** ties one of the
-service's records to a system. Its key is the service's room key (such as `booking-room-id`) and its
-value is the room's calendar resource ID.
+A booking service knows when a system is booked. It does not control the system, so it does not manage it:
+it **schedules** it, and the system is **scheduled by** it. A **schedules relationship** ties one of the
+service's records to a system. Its key is the service's resource key (such as `booking-room-id`) and its
+value is the system's calendar resource ID.
 
 A schedules relationship does one thing: it lands the service's values for that record, such as
-`booking-count`, on the room. Its rows and their history are kept like any other relationship's. It
+`booking-count`, on the system. Its rows and their history are kept like any other relationship's. It
 does nothing else:
 
 - Its downstream is always a system (422 otherwise).
@@ -101,7 +101,7 @@ does nothing else:
 
 Both lab booking services use it: the one that sends its own records and the polled
 `scheduling-service`. When the one that sends its own records goes quiet, the
-[Not heard](#when-a-service-goes-quiet) rule raises on the service itself, not on its rooms.
+[Not heard](#when-a-service-goes-quiet) rule raises on the service itself, not on its systems.
 
 ## A service that sends its own records
 
@@ -143,7 +143,7 @@ for what it manages or schedules, and for nothing else.
 A service keeps each record it reports that no relationship names, so you can match it: one row for
 each key and value, with how many times it was heard, when it was first and last heard, and which
 values it carried. Each row also says which type would match it, in `relationship_type`: `manages`, or
-`schedules` for a booking service's room. That is the type its driver gives for the record's key, and
+`schedules` for a booking service's records. That is the type its driver gives for the record's key, and
 the type to make with `POST /relationships`. A service keeps at most 1,024 of them, dropping the one
 heard least recently first, and one not heard for seven days goes.
 
@@ -270,7 +270,7 @@ line that reads from that page's side, in the type's own words, and names the ot
 
 - On a codec: **Managed by UCC Platform**.
 - On the platform: **Manages Codec**.
-- On a room: **Managed by Meeting Platform** and **Scheduled by Room Booking**.
+- On a system: **Managed by Meeting Platform** and **Scheduled by Booking Calendar**.
 
 The other end reads by its label (its name when it has none) and links to its page. On a service's page a
 system also reads with its location and a component with the system it is in, so five components called
@@ -310,7 +310,7 @@ You can make and end relationships from a service's page, with the same two upda
 asks for (update on this page and on the other end):
 
 - **Relate** on an unmatched row opens a picker in place. Choose the system or component it is and
-  confirm. The picker makes the type the row names: a booking service's room record offers systems only,
+  confirm. The picker makes the type the row names: a booking service's record offers systems only,
   since a schedules relationship points at a system. The row moves up to a **Manages** or **Schedules**
   line.
 - The X on any line ends that one fact after a confirm. Values already landed stay, and the record goes
@@ -353,7 +353,7 @@ A `manages` entry for components can also say what can be sent through it, and h
 - **`declared_value_writes`** lists the values it can set, by the property or metric each one sets.
 - **`command`** must be a command in the same driver. Every other field is an argument sent with it.
 - **`$instance`** becomes the record of the relationship. Each entry needs it, or the platform would not
-  know which device is meant.
+  know which component is meant.
 
 A `schedules` entry names only its record key and the values it carries.
 
@@ -419,9 +419,9 @@ there ([ADR-3633](/developer/architecture/decisions/adr-3633/)).
   notes={{
     upstream_component_id: 'The booking service that reports the record',
     upstream_instance: 'The record, named by its value',
-    downstream_system_id: 'The room the record describes',
+    downstream_system_id: 'The system the record describes',
     key_id: 'The record key, a registered property type',
-    value: "The room's calendar resource ID in the booking service, 1 to 256 characters",
+    value: "The system's calendar resource ID in the booking service, 1 to 256 characters",
     by: 'How the relationship was made: hand, proposal, match, derived or seed',
     ended_at: 'When it was ended; empty while it is live',
   }}
