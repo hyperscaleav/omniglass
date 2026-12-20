@@ -37,6 +37,22 @@ func TestCheckinAgesReadTheTimeSinceEachOutpostSpoke(t *testing.T) {
 	}
 }
 
+// TestCheckinAgeIgnoresAServerClockOffTheDatabases pins #3738 with the skew the
+// issue names: the database's clock two minutes ahead of or behind the server's.
+// An outpost that spoke 10 seconds ago by the database's clock reads 10 either
+// way, stamped at the database's time, never the server's (which read 130 or 0).
+func TestCheckinAgeIgnoresAServerClockOffTheDatabases(t *testing.T) {
+	t.Parallel()
+	for _, skew := range []time.Duration{2 * time.Minute, -2 * time.Minute} {
+		db := time.Now().Add(skew)
+		got := checkinAges([]storage.OutpostCheckin{{Outpost: "a", ComponentID: "ca", Since: db.Add(-10 * time.Second), Now: db}})
+		want := storage.PlatformMetric{ComponentID: "ca", Key: writerclass.CheckinAge, Value: 10, TS: db}
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("database clock %s off the server's: checkin ages = %+v, want [%+v]", skew, got, want)
+		}
+	}
+}
+
 // TestCheckinAgeGrowsWhileTheOutpostIsSilent writes outpost-a's check-in age on
 // two passes with no heartbeat between: the second reads the first plus the
 // time between them, the series an outpost-silent rule reads.
