@@ -297,6 +297,11 @@ func TestQueryCostOfMatchingRecords(t *testing.T) {
 func matchCostPath(name string, shared bool) querycost.Path {
 	return querycost.Path{
 		Name: name,
+		// A round is up to matchMarksAtOnce records, so its locks are taken once
+		// a round, not once a record: more items are more rounds.
+		PerItem: map[string]string{
+			"select pg_advisory_xact_lock": "each round takes the pass's lock and, when it links a component, the manages lock a person's link takes too (#3760), so the loop check reads a settled set; a round is up to a thousand records",
+		},
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
 			gw := db.Gateway(t)
