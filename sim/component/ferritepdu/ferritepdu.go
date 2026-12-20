@@ -86,12 +86,15 @@ type outlet struct {
 	Name      string
 	On        bool
 	CurrentMA int
+	// DrawMA is what the outlet's gear would draw if it were on, the load
+	// model's last answer. A switch on reads it at once.
+	DrawMA int
 }
 
 // outlets are the four of the PDU, numbered by id 1 to 4. The spare is off, so the
 // rack reads a mix; the total is what the three on draw (310 + 180 + 650).
 var outlets = []outlet{
-	{1, "Video switcher", true, 310}, {2, "Audio DSP", true, 180}, {3, "Amplifier", true, 650}, {4, "Spare", false, 0},
+	{1, "Video switcher", true, 310, 310}, {2, "Audio DSP", true, 180, 180}, {3, "Amplifier", true, 650, 650}, {4, "Spare", false, 0, 100},
 }
 
 // outletParams is what each outlet's gear draws, in milliamps, by the room's
@@ -118,7 +121,7 @@ func stateFor(r Row) map[string]any {
 		if o.On {
 			state = "on"
 		}
-		list[i] = map[string]any{"id": o.ID, "name": o.Name, "state": state, "current_ma": o.CurrentMA, "reboot_until": 0, "on_at": 0, "off_at": 0}
+		list[i] = map[string]any{"id": o.ID, "name": o.Name, "state": state, "current_ma": o.CurrentMA, "draw_ma": o.DrawMA, "reboot_until": 0, "on_at": 0, "off_at": 0}
 	}
 	return map[string]any{
 		"status": map[string]any{
@@ -300,10 +303,34 @@ func switchRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	if fmt.Sprint(d.Read(path)) != next {
 		changes = append(changes, surface.Change{Path: field(next + "_at"), Value: now.Unix()})
 	}
+	// The current follows the switch at once, not on the next load tick: an
+	// outlet cut reads nothing, an outlet switched back on reads what its gear
+	// draws (the load model's last answer).
+	if next == "off" || (next == "on" && fmt.Sprint(d.Read(path)) != "on") {
+		current := int64(0)
+		if next == "on" {
+			current = spec.Int64(d, field("draw_ma"))
+		}
+		changes = append(changes, surface.Change{Path: field("current_ma"), Value: current}, surface.Change{Path: pathTotal, Value: totalWith(d, index, current)})
+	}
 	if err := d.WriteMany(changes...); err != nil {
 		return spec.Failure(500, err.Error())
 	}
 	return spec.HTTPResponse{ContentType: "application/json", Body: httpapi.Spaced(ack{true, r.Body["outlet"], state})}
+}
+
+// totalWith is the total current if the outlet at index (its position in
+// state, as text) read current and the others read what they hold now.
+func totalWith(d spec.Component, index string, current int64) int64 {
+	var total int64
+	for i := range outletsOf(d) {
+		if fmt.Sprint(i) == index {
+			total += current
+		} else {
+			total += spec.Int64(d, outletPath(i, "current_ma"))
+		}
+	}
+	return total
 }
 
 // loadTick is what the rack draws and what it has drawn: each outlet a level from
@@ -313,7 +340,7 @@ func switchRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 func loadTick() spec.Tick {
 	writes := []string{pathTotal, pathEnergy}
 	for i := range outletParams {
-		writes = append(writes, outletPath(i, "current_ma"))
+		writes = append(writes, outletPath(i, "current_ma"), outletPath(i, "draw_ma"))
 	}
 	return spec.Tick{
 		Name: "load_drift", Interval: bind.Seconds(30), Writes: writes,
@@ -324,8 +351,19 @@ func loadTick() spec.Tick {
 				on := o["state"] == "on"
 				prev := int(spec.Int64(d, outletPath(i, "current_ma")))
 				n := int64(behave.OutletCurrent(prev, on, c.Room, outletParams[i], c.Rand))
+				// What the gear would draw, kept so a switch on reads it at once.
+				draw := n
+				switch {
+				case on:
+				case c.Room.HasCalendar:
+					// The room's day, which draws no randomness.
+					draw = int64(behave.OutletCurrent(0, true, c.Room, outletParams[i], nil))
+				default:
+					// A walk only moves while the outlet is on; an off outlet keeps its last level.
+					draw = spec.Int64(d, outletPath(i, "draw_ma"))
+				}
 				total += n
-				out = append(out, surface.Change{Path: outletPath(i, "current_ma"), Value: n})
+				out = append(out, surface.Change{Path: outletPath(i, "current_ma"), Value: n}, surface.Change{Path: outletPath(i, "draw_ma"), Value: draw})
 			}
 			energy := spec.Int64(d, pathEnergy) + int64(behave.Round(0, float64(total*spec.Int64(d, pathVoltage))/energyDivisor))
 			return append(out, surface.Change{Path: pathTotal, Value: total}, surface.Change{Path: pathEnergy, Value: energy})
@@ -338,8 +376,9 @@ func loadTick() spec.Tick {
 func rebootTick() spec.Tick {
 	var writes []string
 	for i := range outletParams {
-		writes = append(writes, outletPath(i, "state"), outletPath(i, "reboot_until"), outletPath(i, "on_at"))
+		writes = append(writes, outletPath(i, "state"), outletPath(i, "reboot_until"), outletPath(i, "on_at"), outletPath(i, "current_ma"))
 	}
+	writes = append(writes, pathTotal)
 	return spec.Tick{
 		Name: "outlet_reboot", Interval: bind.Seconds(1), Writes: writes,
 		Run: func(d spec.Component, c spec.TickContext) []surface.Change {
@@ -349,7 +388,9 @@ func rebootTick() spec.Tick {
 				if until > 0 && c.Now.Unix() >= until {
 					out = append(out, surface.Change{Path: outletPath(i, "state"), Value: "on"},
 						surface.Change{Path: outletPath(i, "reboot_until"), Value: int64(0)},
-						surface.Change{Path: outletPath(i, "on_at"), Value: c.Now.Unix()})
+						surface.Change{Path: outletPath(i, "on_at"), Value: c.Now.Unix()},
+						surface.Change{Path: outletPath(i, "current_ma"), Value: spec.Int64(d, outletPath(i, "draw_ma"))},
+						surface.Change{Path: pathTotal, Value: totalWith(d, fmt.Sprint(i), spec.Int64(d, outletPath(i, "draw_ma")))})
 				}
 			}
 			return out
