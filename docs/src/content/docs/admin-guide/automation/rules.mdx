@@ -418,8 +418,8 @@ to the server and outpost products, and `reachability-lost` to every transport w
 `endpoint-reachable` (udp included, which is not dialed). `not-heard` comes bound to the built-in and lab
 products whose driver only receives pushes and says how often (`expect_every`); bind it to your own by hand. `not-listed-by-service` comes bound to every
 built-in and lab product.
-A shipped rule on a device key no shipped
-product reports (`lamp-out`, `battery-low`) comes bound nowhere, since no device product ships; bind it
+A shipped rule on a key no shipped
+product reports (`lamp-out`, `battery-low`) comes bound nowhere, since no such product ships; bind it
 to your products that report the key (the lab binds it to its own). A shipped rule
 is never edited, but it is overridden: a shipped binding cannot be deleted, so to turn a shipped rule
 off on one product or transport, override it there with **enabled** off, and to turn it off on one

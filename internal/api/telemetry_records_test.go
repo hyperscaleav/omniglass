@@ -230,7 +230,7 @@ func TestAServicesRecordsLandOnTheSystemsItManages(t *testing.T) {
 	}
 }
 
-// A booking service schedules a room (#3633): its records are keyed by
+// A booking service schedules a system (#3633): its records are keyed by
 // booking-room-id, and each one lands on the system its schedules row names,
 // the same way a manages row routes a record.
 func TestABookingServicesRecordsLandOnTheRoomsItSchedules(t *testing.T) {

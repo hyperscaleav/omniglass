@@ -64,7 +64,7 @@ import {
 // RelationshipsPanel is where a component or a system says what manages or
 // schedules it, and what it manages or schedules (#3633, #3739, Epic #3624).
 // The section is one card per relationship type: a Manages card, and a
-// Schedules card for a booking service and the rooms it books. Each card is the
+// Schedules card for a booking service and the systems it books. Each card is the
 // same table on both pages, the managed thing's and the managing component's.
 //
 // A card has a search box and a tab for each kind of row it has: Systems,
@@ -106,7 +106,7 @@ const HINTS: Record<CardType, string> = {
   manages:
     "A managing component, such as a meeting platform, reports on the systems and components it manages. Their values land on them, and a managed component's commands can go through it. Each row is one thing, with its location, the record the managing component knows it by, and what comes through. Open a row to see what was reported on that thing, or to end the relationship, which needs update on both ends. Unmatched lists records that are not matched to anything yet, kept for seven days after they were last heard; open one to manage it.",
   schedules:
-    "A booking service schedules rooms: the bookings it reports land on the system it schedules. Each row is one thing, with its location and the calendar the booking service knows it by. Open a row to see what was reported on that thing, or to end the relationship, which needs update on both ends. Unmatched lists calendars that are not matched to a system yet; open one to schedule it.",
+    "A booking service schedules systems: the bookings it reports land on the system it schedules. Each row is one thing, with its location and the calendar the booking service knows it by. Open a row to see what was reported on that thing, or to end the relationship, which needs update on both ends. Unmatched lists calendars that are not matched to a system yet; open one to schedule it.",
 };
 
 // What a button for more says: how many it shows, and of how many when that is
@@ -594,7 +594,7 @@ function TypeCard(props: {
       // A floor of width, so on a narrow window two look-alikes still show the
       // part of the path that tells them apart; the table scrolls sideways past it.
       cellClass: "max-w-0 min-w-48 w-2/5",
-      // The whole path; when it must be cut, the front goes, so the room stays in sight.
+      // The whole path; when it must be cut, the front goes, so the system stays in sight.
       cell: (t) => <Truncate start class="text-muted" text={t.where} />,
     },
     ...(ofKind(kind).some((t) => t.record)

@@ -145,7 +145,7 @@ func TestUnmatchedRecordsNameKeysAcrossARename(t *testing.T) {
 
 // TestAnUnmatchedRecordSaysWhichRelationshipWouldMatchIt: matching a record
 // makes the relationship its service's driver provides for that key (#3633):
-// schedules for a booking service's room id, and manages for a key the driver
+// schedules for a booking service's record id, and manages for a key the driver
 // says nothing of, or for a service with no driver.
 func TestAnUnmatchedRecordSaysWhichRelationshipWouldMatchIt(t *testing.T) {
 	t.Parallel()

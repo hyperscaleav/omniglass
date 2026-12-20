@@ -20,7 +20,7 @@ import (
 )
 
 // A plan's webhook sender (#1747) is a service that speaks for systems, a
-// component of its own: a meeting platform account whose rooms are the
+// component of its own: a meeting platform account whose records are the
 // systems it covers (the whole fleet's, #2790). It seeds as that component,
 // one webhook endpoint of the driver its simulator profile names (server
 // hosted, so on no outpost), a signing secret minted for this seed alone, and
@@ -38,7 +38,7 @@ type senderRow struct {
 	Comp    int
 	Systems []string
 	// Service is a sender that is also a polled service (#2790): the
-	// service's seed relates its records (rooms and devices), so the sender seeds
+	// service's seed relates its records (systems and components), so the sender seeds
 	// only its endpoint and signing secret.
 	Service bool
 }
@@ -196,14 +196,14 @@ type serviceRow struct {
 }
 
 // seedPlanServices makes the relationships of each polled service as an
-// installer would, one per room its drivers' polls report (#3633), named by
-// the system's name, the id the simulator's world gives the room, of the type
-// its driver provides on that record (a booking service schedules its rooms;
+// installer would, one per system its drivers' polls report (#3633), named by
+// the system's name, the id the simulator's world gives it, of the type
+// its driver provides on that record (a booking service schedules its systems;
 // anything else manages what it reports on). A record the service's driver
-// matches gets none (#3760): the meeting platform's devices and rooms link
+// matches gets none (#3760): the meeting platform's components and systems link
 // themselves, by the serial number each device says, each by a manages
 // relationship. The booking, scheduling, recording and support services keep
-// theirs, since they name a room by an id of their own and say nothing else of
+// theirs, since they name a system by an id of their own and say nothing else of
 // it that a system could be told by. The service's own endpoints are the
 // ordinary polled ones. It returns how many services it seeded.
 func seedPlanServices(ctx context.Context, gw storage.Gateway, actorID string, rows planRows, compIDs []string, sysIDs map[string]string) (int, error) {

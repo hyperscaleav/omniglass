@@ -38,8 +38,8 @@ var TierGaps = map[Tier]map[string]TierGap{
 		"lyra-gn-12":      {Issue: "#1367"}, // passive gear: lands its feeder's per-channel telemetry through the fan-out
 		"polaris-sky-c6":  {Issue: "#1367"},
 		"generic-device":  {Issue: "#1514"}, // the unclassified device: identity and uptime only
-		"ucc-platform":    {Issue: "#1515"}, // the managing component: its room values fan out to the systems
-		"booking-service": {Issue: "#1515"}, // the same for a service that pushes: each value lands on the room it books
+		"ucc-platform":    {Issue: "#1515"}, // the managing component: its system values fan out to the systems
+		"booking-service": {Issue: "#1515"}, // the same for a service that pushes: each value lands on the system it books
 	},
 	TierSystem: {
 		AllSystems: {Issue: "#1361"}, // a system rolls up its members' telemetry

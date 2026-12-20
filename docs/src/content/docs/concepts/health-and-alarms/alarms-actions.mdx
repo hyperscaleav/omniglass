@@ -301,7 +301,7 @@ reading or sweep, its sustain already served. The server bounds the hold by its 
 command's last delivery plus its type's `hold_seconds`, so an outpost gone silent mid-hold never holds
 an alarm past the backstop. A command [sent through another
 component](/concepts/telemetry/commands/#what-it-holds) is held from the server's own record, so it
-holds whichever outpost reads the endpoint. Nothing else is held: a refusal beside the disruption (the device answered
+holds whichever outpost reads the endpoint. Nothing else is held: a refusal beside the disruption (the component answered
 and refused), every other key, every other endpoint, and a clear.
 
 Only a **material** edit (key, criteria, sustains) restarts a rule's streaks. Creating,

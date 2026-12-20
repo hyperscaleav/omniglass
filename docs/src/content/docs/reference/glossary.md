@@ -39,7 +39,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **presence** | Whether a reported row, such as an outlet, a port or a record, is still reported (live, missing, ended, never reported or unknown). |  |  |  |
 | **relationship** | How two things in the fleet are joined, such as a UCC platform that manages a system. | `/relationships` |  |  |
 | **root alarm** | An alarm that caused others on the components that depend on its own; it pages for them. |  |  |  |
-| **schedules** | A relationship type where a booking service places one of its calendar records on a room's system, so the room's bookings land there. |  |  |  |
+| **schedules** | A relationship type where a booking service places one of its calendar records on a system, so the system's bookings land there. |  |  |  |
 | **secret** | An encrypted credential set at one level of the fleet and inherited below it. | `/secrets` | `secret` |  |
 | **system** | The unit Omniglass monitors, a set of components in one location that works as one, with one health of its own. | `/systems` | `system` |  |
 | **tag** | An operator's key and value on a location, system or component, its key governed install-wide. | `/tags` | `tag` |  |

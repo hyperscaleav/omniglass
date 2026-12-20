@@ -530,7 +530,7 @@ a required one cannot be cleared.
 
 A service that sends its own data needs no endpoint, since nothing connects to it. Its driver names no
 `transport`, and no polls, listeners or commands. It says only what the service reports, under
-`provides`. The lab's booking service is one. It schedules rooms, so its entry is a `schedules` one:
+`provides`. The lab's booking service is one. It schedules systems, so its entry is a `schedules` one:
 
 ```yaml
 version: 1
@@ -546,7 +546,7 @@ provides:
 
 | Field | What it says |
 |---|---|
-| `type` | The relationship type: `manages` (the service manages what each record describes, and can send its commands when the entry says how) or `schedules` (a booking service and the rooms it books) |
+| `type` | The relationship type: `manages` (the service manages what each record describes, and can send its commands when the entry says how) or `schedules` (a booking service and the systems it books) |
 | `serves` | What the records are about. One of three: `meeting`, `booking` or `recording` |
 | `record_key` | The key the service names its records by: a registered property type |
 | `values` | The catalog names a record carries |
@@ -614,10 +614,10 @@ The lines are tried in order, and the first that finds anything settles it. What
 - **The driver must emit what it compares.** A line that reads a `record` key that no function with that
   `record_key` emits is refused at save, as is a key that is not a property type, and a name: names are never compared.
 - **Quote the line.** In YAML, a `#` after a space starts a comment, so an unquoted `any(members, #[...])` is cut short.
-- **A value lands once it is linked.** In the example, each device's record also says its room, so once a
-  codec is linked it holds its room's ID, and the room can be matched through it.
+- **A value lands once it is linked.** In the example, each device's record also says its room's ID (the platform's own words), so once a
+  codec is linked it holds that ID, and the system can be matched through it.
 - **Only a `manages` entry has lines.** A match makes a manages relationship and nothing else, so a
-  `schedules` entry with `match` is refused at save: a booking service's rooms are related by a person.
+  `schedules` entry with `match` is refused at save: a booking service's records are related by a person.
 
 ## A poll that lists every record
 
@@ -740,7 +740,7 @@ out. Stars change nothing about collection: they decide only what a page shows f
 
 A value is starred when the driver that produced it stars its key, read off the value's own
 source: the endpoint that observed it, or the service's endpoint for a value a service reported.
-So a service's stars show on the systems and components its records land on (a room's call state
+So a service's stars show on the systems and components its records land on (a system's call state
 from a meeting platform), never on the service itself unless it holds the value too. The
 view reads `omniglass component glance <name>` (`GET /views/components/{name}/glance`) and
 `omniglass system glance <name>` (`GET /views/systems/{name}/glance`) answer an owner's starred

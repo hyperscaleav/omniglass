@@ -6,7 +6,7 @@ import { endHref, upstreamOf, type UpstreamRefs } from "../lib/relationships";
 
 // UpstreamLink (#3739) says which component a log line or an event came
 // through, in the words of the relationship it came through: "managed by UCC
-// Platform", "scheduled by Room Booking". The component's label (its name when
+// Platform", "scheduled by Booking Calendar". The component's label (its name when
 // it has none) links to its page when the reader may view it (the id is
 // there), and is plain text when not. It draws nothing for a line the
 // component reported itself.

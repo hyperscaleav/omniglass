@@ -63,7 +63,7 @@ func recordKeysOf(sp *driver.Spec) []string {
 // seedPlanPushers seeds each service that sends its own data as an installer
 // would: a user of the component's name that may push as that component and do
 // nothing else (GrantPusher), and a relationship for each system it speaks
-// for, of the type its driver provides (a booking service schedules its rooms),
+// for, of the type its driver provides (a booking service schedules its systems),
 // on the record key its driver declares, whose value is the
 // system's name, the id the simulator's world gives the place. Its token is
 // the lab's to mint per run, so none is set here. It returns how many it

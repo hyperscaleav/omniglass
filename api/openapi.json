@@ -25408,7 +25408,7 @@
             "description": "Why the driver's match did not link it; absent when its driver does not match records of this key, or it has not been looked at yet"
           },
           "relationship_type": {
-            "description": "The relationship that would match it, the type its service's driver provides for its key: manages, or schedules for a booking service's room. Matching it is POST /relationships with this type",
+            "description": "The relationship that would match it, the type its service's driver provides for its key: manages, or schedules for a booking service's record. Matching it is POST /relationships with this type",
             "enum": [
               "manages",
               "schedules"
@@ -42336,7 +42336,7 @@
         "x-omniglass-permission": "component:read"
       },
       "post": {
-        "description": "Makes one relationship on one record the upstream reports, named by its key (a registered property type) and value, so the upstream's values for that record land on the downstream. manages: a component (such as a UCC platform) manages a system or another component; a managed component's commands and declared values can also be sent through it, as its driver allows. schedules: a booking service schedules a system (a room), the value its calendar resource ID. A component does not manage itself (422): its own values already land on it. A record has one subject: one that already has a live relationship of either type on this upstream is a 409. A manages relationship that would close a loop of managing components is a 409. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system, component:update for a component) and on the upstream (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new relationship takes its record off the upstream's unmatched records.",
+        "description": "Makes one relationship on one record the upstream reports, named by its key (a registered property type) and value, so the upstream's values for that record land on the downstream. manages: a component (such as a UCC platform) manages a system or another component; a managed component's commands and declared values can also be sent through it, as its driver allows. schedules: a booking service schedules a system, the value its calendar resource ID. A component does not manage itself (422): its own values already land on it. A record has one subject: one that already has a live relationship of either type on this upstream is a 409. A manages relationship that would close a loop of managing components is a 409. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system, component:update for a component) and on the upstream (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new relationship takes its record off the upstream's unmatched records.",
         "operationId": "create-relationship",
         "requestBody": {
           "content": {
@@ -52305,7 +52305,7 @@
     },
     "/views/systems/{name}/glance": {
       "get": {
-        "description": "The system's At a glance: its own starred values (a value a managing component's driver stars and fanned out to the system, a room's call state say) and, for each member the caller's component:read admits, that member's, each as the component glance view answers it. A member holding no starred value is left out. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
+        "description": "The system's At a glance: its own starred values (a value a managing component's driver stars and fanned out to the system, a system's call state say) and, for each member the caller's component:read admits, that member's, each as the component glance view answers it. A member holding no starred value is left out. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
         "operationId": "get-system-glance-view",
         "parameters": [
           {

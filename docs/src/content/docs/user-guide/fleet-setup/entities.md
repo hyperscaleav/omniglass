@@ -363,13 +363,13 @@ the origin is in the reconciliation, beside it.
 | ***driver*, poll *name*** | a driver's poll read it over the component's own endpoint | *Read by ucc-rooms' rooms poll over https.* |
 | ***driver*, listener *name*** | a driver's listener heard it (a webhook or a held session) | *Heard by ucc-webhook's meeting-started listener over webhook.* |
 | ***driver*, poll *name*, managed by *component*** | a [service](/concepts/collection/#shared-api-collection-one-component-many-owners)'s poll read it, and the service manages this one | *Read by ucc-rooms' rooms poll. Managed by Meeting Platform, which reports on this as one of its records.* |
-| ***driver*, poll *name*, scheduled by *component*** | a booking service's poll read it, and the service schedules this room | *Read by scheduling-service-api's rooms poll. Scheduled by Booking Calendar, which reports on this as one of its records.* |
+| ***driver*, poll *name*, scheduled by *component*** | a booking service's poll read it, and the service schedules this system | *Read by scheduling-service-api's rooms poll. Scheduled by Booking Calendar, which reports on this as one of its records.* |
 | **pushed by *sender*** | a sender wrote it to the push API | |
 | **seeded by the training scene** | a demo scene wrote it; no device observed it | *Seeded by the training scene, not observed by a device.* |
 | **outpost, *endpoint*** | the outpost itself reported it (a probe, a failed collection), not a driver's function | *Reported by the outpost itself over https, not by a driver's function.* |
 
 A booking count on a system names the booking service it came through, because the system
-has no endpoint of its own: the service's one poll read every room, and each room's values landed on
+has no endpoint of its own: the service's one poll read every record, and each record's values landed on
 the system the service schedules by that room id. The word follows the relationship the value came
 through: **managed by** for a service that manages this one, **scheduled by** for one that schedules
 it. The service is named by its label, as on the Manages card, or by its name when it has no

@@ -169,8 +169,8 @@ describe("UpstreamLink", () => {
     expect(b.queryByRole("link")).toBeNull();
     expect(b.getByTestId("upstream-link").textContent).toBe("managed by ucc-platform");
     b.unmount();
-    const s = render(() => <UpstreamLink of={{ scheduled_by: { name: "room-booking", label: "Room Booking" } }} />);
-    expect(s.getByTestId("upstream-link").textContent).toBe("scheduled by Room Booking");
+    const s = render(() => <UpstreamLink of={{ scheduled_by: { name: "booking-calendar", label: "Booking Calendar" } }} />);
+    expect(s.getByTestId("upstream-link").textContent).toBe("scheduled by Booking Calendar");
     s.unmount();
     const c = render(() => <UpstreamLink of={{}} />);
     expect(c.queryByTestId("upstream-link")).toBeNull();

@@ -23,7 +23,7 @@ const ago = (s: number) => agoMs(s * 1000);
 
 const PLATFORM = uuidFor("ucc-platform");
 const CODEC = uuidFor("codec-1");
-const BOOKING = uuidFor("room-booking");
+const BOOKING = uuidFor("booking-calendar");
 
 type Body = { relationships: Relationship[] };
 
@@ -50,12 +50,12 @@ const rel = (value: string, over: Partial<Relationship> = {}): Relationship =>
   }) as Relationship;
 const onSystem = (value: string, name: string, label?: string, over: Partial<Relationship> = {}) =>
   rel(value, { key: "ucc-room-id", downstream_kind: "system", downstream: name, downstream_id: uuidFor(name), downstream_label: label, upstream_label: undefined, ...over });
-// A booking service's calendar for a room: a schedules row, values only.
+// A booking service's calendar for a system: a schedules row, values only.
 const booked = (value: string, name: string, label?: string, over: Partial<Relationship> = {}) =>
   rel(value, {
     type: "schedules",
-    upstream: "room-booking",
-    upstream_label: "Room Booking",
+    upstream: "booking-calendar",
+    upstream_label: "Booking Calendar",
     upstream_id: BOOKING,
     upstream_verb: "schedules",
     downstream_verb: "scheduled by",
@@ -79,7 +79,7 @@ const components: Comp[] = [
   { id: PLATFORM, name: "ucc-platform", label: "UCC Platform", system_count: 0, actions: ["update"] },
   { id: CODEC, name: "codec-1", label: "Codec 1", system_count: 1, actions: ["update"] },
   { id: uuidFor("panel-1"), name: "panel-1", label: "Panel 1", system_count: 1, actions: ["update"] },
-  { id: BOOKING, name: "room-booking", label: "Room Booking", system_count: 0, actions: ["update"] },
+  { id: BOOKING, name: "booking-calendar", label: "Booking Calendar", system_count: 0, actions: ["update"] },
 ];
 const admin: Me = { user: { id: "p", kind: "person" }, permissions: [">"], grants: [] };
 

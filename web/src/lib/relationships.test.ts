@@ -182,7 +182,7 @@ describe("endRecords", () => {
 describe("upstreamOf", () => {
   it("says managed by for managed_by and scheduled by for scheduled_by", () => {
     expect(upstreamOf({ managed_by: { name: "ucc-platform" } })).toEqual({ verb: "managed by", by: { name: "ucc-platform" } });
-    expect(upstreamOf({ scheduled_by: { name: "room-booking", label: "Room Booking" } })).toEqual({ verb: "scheduled by", by: { name: "room-booking", label: "Room Booking" } });
+    expect(upstreamOf({ scheduled_by: { name: "booking-calendar", label: "Booking Calendar" } })).toEqual({ verb: "scheduled by", by: { name: "booking-calendar", label: "Booking Calendar" } });
   });
 
   it("is nothing for what its owner reported itself", () => {

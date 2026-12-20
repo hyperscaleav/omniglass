@@ -1,6 +1,6 @@
 ---
 title: Relationships
-description: "How components and systems are tied together: a relationship has two ends and a type, and the two types built so far are a component managing a system or another component, and a booking service scheduling a room."
+description: "How components and systems are tied together: a relationship has two ends and a type, and the two types built so far are a component managing a system or another component, and a booking service scheduling a system."
 sidebar:
   order: 104
 ---
@@ -78,16 +78,16 @@ The service's driver says how to tell. Its **match lines** each compare somethin
 something a component or a system says. When exactly one thing fits, Omniglass makes the manages
 relationship itself, marked `by: match`, and values land from the next report on. Commands go through the
 same relationship, when the driver says how. A match makes only manages relationships: a booking
-service's room is never matched, so its schedules relationship is always made by a person (or the lab
+service's records are never matched, so its schedules relationship is always made by a person (or the lab
 seed). A match to a system makes only the relationship; it never puts the service in one of the system's
 slots.
 
-The lab's UCC platform has two lines for a codec or a panel, and one for a meeting room:
+The lab's UCC platform has two lines for a codec or a panel, and one for a system:
 
 | What the platform lists | Linked to |
 |---|---|
-| A device | The component with the same serial number. If no component has it, the one with the same MAC address |
-| A room | The system that a linked device of that room is in |
+| A device the platform lists | The component with the same serial number. If no component has it, the one with the same MAC address |
+| A room the platform lists | The system that a linked device of that room is in |
 
 - **The lines are tried in order.** The first one that finds anything settles it. A line is skipped when
   the service does not say the value it needs.
@@ -160,7 +160,7 @@ and its values land on the component from then on.
 
 ### Sending through a managing component
 
-Some devices can be controlled through something else. A UCC platform can reboot a codec it lists,
+Some components can be controlled through something else. A UCC platform can reboot a codec it lists,
 even when nothing else can reach that codec. The same manages relationship that brings the codec's
 values in carries this too, so there is nothing more to make:
 
@@ -174,15 +174,15 @@ What can be sent is what the managing component's driver says it can send
 ([relationships in a driver](#relationships-in-a-driver)). A system takes no command, so a manages
 relationship to a system only brings values in.
 
-## Schedules: a booking service schedules a room
+## Schedules: a booking service schedules a system
 
-A booking service knows when a room is booked. It does not control the room, so it does not manage it:
-it **schedules** it, and the room is **scheduled by** it. A **schedules relationship** ties one of the
-service's records to a system. Its key is the service's room key (such as `booking-room-id`) and its
-value is the room's calendar resource ID.
+A booking service knows when a system is booked. It does not control the system, so it does not manage it:
+it **schedules** it, and the system is **scheduled by** it. A **schedules relationship** ties one of the
+service's records to a system. Its key is the service's resource key (such as `booking-room-id`) and its
+value is the system's calendar resource ID.
 
 A schedules relationship does one thing: it lands the service's values for that record, such as
-`booking-count`, on the room. Its rows and their history are kept like any other relationship's. It
+`booking-count`, on the system. Its rows and their history are kept like any other relationship's. It
 does nothing else:
 
 - Its downstream is always a system (422 otherwise).
@@ -192,7 +192,7 @@ does nothing else:
 
 Both lab booking services use it: the one that sends its own records and the polled
 `scheduling-service`. When the one that sends its own records goes quiet, the
-[Not heard](#when-a-service-goes-quiet) rule raises on the service itself, not on its rooms.
+[Not heard](#when-a-service-goes-quiet) rule raises on the service itself, not on its systems.
 
 ## A service that sends its own records
 
@@ -234,7 +234,7 @@ for what it manages or schedules, and for nothing else.
 A service keeps each record it reports that no relationship names, so you can match it: one row for
 each key and value, with how many times it was heard, when it was first and last heard, and which
 values it carried. Each row also says which type would match it, in `relationship_type`: `manages`, or
-`schedules` for a booking service's room. That is the type its driver gives for the record's key, and
+`schedules` for a booking service's records. That is the type its driver gives for the record's key, and
 the type to make with `POST /relationships`. A service keeps at most 1,024 of them, dropping the one
 heard least recently first, and one not heard for seven days goes.
 
@@ -357,7 +357,7 @@ about it: no name and no count.
 ## The Manages card
 
 A component's or a system's page lists its live relationships in one card for each type: a **Manages**
-card, and a **Schedules** card for a booking service and the rooms it books. A card is the same table on
+card, and a **Schedules** card for a booking service and the systems it books. A card is the same table on
 both pages, the managed thing's and the managing component's. A page with none shows no card.
 
 A card has a search box and a tab for each kind of row: **Systems (n)**, **Components (n)** and
@@ -371,7 +371,7 @@ Each row is **one thing**:
 - **Name**: the thing's label (its name when it has none).
 - **Location**: the whole path to it, the same trail the page's header shows, from the top down:
   **Headquarters / Tower / Floor 12 / Auditorium**. A component's path ends with the system it is in. When
-  the path is too long for the column, the front is cut and the end stays, so the room stays in sight. Hover
+  the path is too long for the column, the front is cut and the end stays, so the system stays in sight. Hover
   to read all of it. It sorts by the whole path. Only if two things have the same name and the same location
   does the row add the component's name, so no two rows read alike.
 - **Record**: the ID the managing component knows the thing by, such as `dev-42`. A thing known by two
@@ -379,7 +379,7 @@ Each row is **one thing**:
 - **Comes through**: what the relationship passes on, from the type's behaviors: **Values and commands**
   for manages, **Values** for schedules. The API gives it as `comes_through`.
 - On the right, **a badge** in the type's own words from this page's side: **managed by** on a codec,
-  **manages** on the platform, **scheduled by** on a room. A row never starts with a verb.
+  **manages** on the platform, **scheduled by** on a system. A row never starts with a verb.
 
 A relationship whose other end you cannot read is not in the card, and nothing says it was left out: no
 name and no count.
@@ -448,7 +448,7 @@ You can make and end relationships from the side panel, with the same two update
 asks for (update on this page and on the other end):
 
 - **Manage** in an unmatched record's panel opens a picker. Choose the system or component it is and
-  confirm. The picker makes the type the record names: a booking service's room record says
+  confirm. The picker makes the type the record names: a booking service's record says
   **Schedule** and offers systems only, since a schedules relationship points at a system. The row moves
   into its Systems or Components table.
 - **End** in a row's panel ends one relationship after a confirm. Values already landed stay, and the
@@ -496,7 +496,7 @@ A `manages` entry for components can also say what can be sent through it, and h
 - **`declared_value_writes`** lists the values it can set, by the property or metric each one sets.
 - **`command`** must be a command in the same driver. Every other field is an argument sent with it.
 - **`$instance`** becomes the record of the relationship. Each entry needs it, or the platform would not
-  know which device is meant.
+  know which component is meant.
 
 A `schedules` entry names only its record key and the values it carries.
 
@@ -551,7 +551,7 @@ is about. The managing component's own page shows it too, so you can read it fro
 - **Where it landed.** Every value, event and log line read says which component it came through, by the
   relationship it came through: `managed_by` for a manages relationship, `scheduled_by` for a schedules
   one, each a name, a label and an id. The console reads it the same way everywhere: "managed by UCC
-  Platform" or "scheduled by Room Booking", the label (the name when it has none) as a link to that
+  Platform" or "scheduled by Booking Calendar", the label (the name when it has none) as a link to that
   component, on a value's origin, the Telemetry list's **Source** column, an alarm, and an event or a log
   line in the Timeline. A value the component read itself leaves Source blank. A reader who may not read
   the managing component (`component:read`) sees the name and label and no id, so there is no link.
@@ -609,9 +609,9 @@ generated from them.
   notes={{
     upstream_component_id: 'The booking service that reports the record',
     upstream_instance: 'The record, named by its value',
-    downstream_system_id: 'The room the record describes',
+    downstream_system_id: 'The system the record describes',
     key_id: 'The record key, a registered property type',
-    value: "The room's calendar resource ID in the booking service, 1 to 256 characters",
+    value: "The system's calendar resource ID in the booking service, 1 to 256 characters",
     by: 'How the relationship was made: hand, proposal, match, derived or seed',
     ended_at: 'When it was ended; empty while it is live',
   }}

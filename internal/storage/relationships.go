@@ -17,7 +17,7 @@ import (
 // Each type keeps its own table (<type>_relationship): manages, a component
 // (a UCC platform, a control processor) managing a system or another
 // component on one record it reports, and schedules (#3633), a booking service
-// scheduling a system (a room) on one record it reports. A relationship is made, listed, ended (its
+// scheduling a system on one record it reports. A relationship is made, listed, ended (its
 // row stays, ended_at set, and its history with it) and, once ended, purged
 // (the row and its history go, an audit row remains). Every write a person or
 // token makes writes one audit row under resource "relationship"; a seed

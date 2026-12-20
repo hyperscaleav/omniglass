@@ -386,7 +386,7 @@ probed.
 
 When a value came in through a [service](/concepts/collection/#shared-api-collection-one-component-many-owners)
 that manages or schedules this component, a **Source** column says so: **managed by UCC Platform**, or
-**scheduled by Room Booking** for a booking service. The name is a link to the service's page when you
+**scheduled by Booking Calendar** for a booking service. The name is a link to the service's page when you
 may view it, and plain text when you may not. A value the component's own polls read leaves the cell
 blank, and a list where every value is its own has no Source column at all.
 
@@ -515,11 +515,11 @@ cloud platform reporting every system it runs or a controller in front of many c
 reporting on, and the values land there, not on the service
 ([shared-API collection](/concepts/collection/#shared-api-collection-one-component-many-owners)). The same
 relationship lets the service send that component's commands, when its driver says how. A booking
-service **schedules** rooms instead: its bookings land on them, and only values come through it. A
+service **schedules** systems instead: its bookings land on them, and only values come through it. A
 component nothing manages, that manages or schedules nothing, shows no card.
 
 The section has one card for each kind of relationship: **Manages**, and **Schedules** for a booking
-service and the rooms it books. A card is the same table on both pages, the managed thing's and the
+service and the systems it books. A card is the same table on both pages, the managed thing's and the
 service's. It has a search box and a tab for each kind of row: **Systems**, **Components** and
 **Unmatched**, each with how many rows you can view. A tab with no rows does not show, and a card with
 one kind shows its table with no tab bar. Each row is one thing: its name, its location (the whole
@@ -551,7 +551,7 @@ Click an unmatched row to open its side panel: what the service last said, each 
 value and when it was last observed, in the same table a matched thing shows. Then **Manage** (or **Schedule**, for a booking service's
 calendar). Choose the system or component it is and confirm. The row moves into its Systems or
 Components table, and the next value lands there, with the service named as its source. A booking
-service's record offers only systems, since it schedules rooms. A relationship writes onto both of its
+service's record offers only systems, since it schedules systems. A relationship writes onto both of its
 ends, so it needs update on both: the buttons show only when you may update the service, and the picker
 offers only what you may update. When the server says no, the panel says why in plain words: **Not
 allowed** (a permission you lack on one end, named), **Not found** (it is gone, or outside what you can

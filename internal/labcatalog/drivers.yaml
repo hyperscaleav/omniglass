@@ -1838,9 +1838,9 @@ drivers:
             - peripheral-name
             - peripheral-kind
             - peripheral-connection
-          # A room is the system its devices are in: each device's record says
-          # which room it is in, and once the device is matched its component
-          # holds that room's id (#3760).
+          # A system is matched through its components: each device's record says
+          # which room id it is in, and once the device is matched its component
+          # holds that id (#3760).
           match:
             - 'any(members, #["ucc-room-id"] == record["ucc-room-id"])'
         - type: manages
@@ -1848,7 +1848,7 @@ drivers:
           for: component
           record_key: { key: ucc-device-id, unique: true }
           values: [platform-state, model-number, manufacturer, software-version, volume, serial-number, mac-address, ucc-room-id]
-          # A device is the component with its serial number, or with its MAC
+          # A device record is the component with its serial number, or with its MAC
           # address where the platform has no serial number for it (#3760).
           match:
             - 'record["serial-number"] == component["serial-number"]'

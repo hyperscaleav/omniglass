@@ -498,7 +498,7 @@ polls.
 ## Shared-API collection: one component, many owners
 
 Some sources describe **many things at once**: a UCC platform, a controller in front of many
-devices, an amplifier feeding many loudspeakers. The API is **one component** with one endpoint and
+components, an amplifier feeding many loudspeakers. The API is **one component** with one endpoint and
 one credential. We call it a **service**. Its data lands on the systems and components it describes:
 
 - **The service reports; it does not own.** Each thing it reports on is a **record**. Its driver
@@ -530,7 +530,7 @@ one credential. We call it a **service**. Its data lands on the systems and comp
   for a `collected` key. It lands at the empty instance, and its `source` names the service and how
   the value came in: `<component>/<endpoint>` for a poll, `<component>/<sender>` for a push that names
   its sender, or `<component>/push` for one that names none. A value that names no record lands on the service as before.
-- **The owner can be a system.** What a platform says *about a room* belongs to the system. Make a
+- **The owner can be a system.** What a platform says *about a system* belongs to the system. Make a
   virtual component only for a real member of it.
 - **Unmatched records are kept**, never dropped and never put on the service by mistake. A record with
   no relationship waits in the service's **unmatched records**

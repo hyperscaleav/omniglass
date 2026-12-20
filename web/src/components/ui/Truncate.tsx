@@ -6,7 +6,7 @@ import Tooltip from "./Tooltip";
 // row or control around the cell is the focus stop. The one helper for every truncated value, so no cell
 // leans on the native title attribute. The tip only exists when there is text.
 // start cuts the front instead of the end, for a path whose last step matters most
-// (the room, not the campus); the text still reads left to right.
+// (the system, not the campus); the text still reads left to right.
 export default function Truncate(props: { text: string | undefined; class?: string; as?: keyof JSX.IntrinsicElements; start?: boolean }) {
   return (
     <Tooltip as={props.as ?? "span"} content={props.text} class={`block truncate ${props.start ? "text-left [direction:rtl]" : ""} ${props.class ?? ""}`}>

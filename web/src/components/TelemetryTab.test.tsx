@@ -348,8 +348,8 @@ describe("TelemetryTab", () => {
     });
 
     it("says scheduled by for a value that came through a schedules relationship", async () => {
-      await mount({ over: through([relayed("room-booked", "Room Booked", { scheduled_by: { name: "room-booking", label: "Room Booking", id: PID } }), ...properties()]) });
-      expect((await within(await screen.findByTestId("key-row-room-booked")).findByTestId("upstream-link")).textContent).toBe("scheduled by Room Booking");
+      await mount({ over: through([relayed("room-booked", "Room Booked", { scheduled_by: { name: "booking-calendar", label: "Booking Calendar", id: PID } }), ...properties()]) });
+      expect((await within(await screen.findByTestId("key-row-room-booked")).findByTestId("upstream-link")).textContent).toBe("scheduled by Booking Calendar");
     });
 
     it("has no Source column when every value is the component's own", async () => {

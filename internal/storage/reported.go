@@ -21,7 +21,7 @@ import (
 //
 // A reader needs view on both ends: the managing component (the route's check)
 // and the owner. An owner the reader cannot view is left out, with no count of
-// it (revised 2026-12-18: a count would tell one tenant how many rooms another
+// it (revised 2026-12-18: a count would tell one tenant how many systems another
 // has).
 
 // reportedOwners are the components and systems a managing component has ever
