@@ -370,7 +370,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                   onTimeline={() => tabState.select("timeline")}
                   range={range()}
                 />
-                <div class="grid grid-cols-1 gap-3 @3xl:grid-cols-2">
+                <div class="grid grid-cols-1 gap-3 @3xl:grid-cols-2 @3xl:[&>:last-child:nth-child(odd)]:col-span-2">
               <section data-testid="leaf-identity" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
                 <Eyebrow label="What it is" />
                 {/* Rows align on their first baseline (#1379): a
@@ -464,7 +464,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                             </li>
                           )}
                         </For>
-                        </ul>
+                      </ul>
                     </section>
                   </Show>
                 </div>
