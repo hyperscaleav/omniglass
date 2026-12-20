@@ -80,9 +80,13 @@ type Origin struct {
 	Listeners []string // every listener of that driver that emits the key
 	Endpoint  string   // the endpoint that observed it
 	// Upstream is the component the value came through (a service that
-	// manages or schedules the owner), by its label, else its name.
-	Upstream   string
-	UpstreamID string // its uuid; internal, for the caller's scope check
+	// manages or schedules the owner), by its label, else its name: what the
+	// sentences read. UpstreamName and UpstreamLabel are its name and label
+	// apart, for the API's link (#3739).
+	Upstream      string
+	UpstreamName  string
+	UpstreamLabel string
+	UpstreamID    string // its uuid; the API keeps it only for a caller who can read it
 	// Through is the type of the relationship the value came through
 	// (manages, schedules): the word the value says it by (#3633).
 	Through string
@@ -244,8 +248,10 @@ func (l Lookup) Observed(key, source, instance string, class writerclass.Class) 
 		}
 		if _, isEndpoint := c.Endpoints[epName]; !isEndpoint && !slices.Contains(l.Transports, epName) {
 			// No endpoint read it: the component pushed it, as a record about
-			// this owner (#3633).
-			return Origin{Kind: KindPushed, Sender: name}
+			// this owner (#3633). It is still the component it came through.
+			o := Origin{Kind: KindPushed, Sender: name}
+			c.stamp(&o)
+			return o
 		}
 		return c.endpointOrigin(key, epName)
 	}
@@ -275,8 +281,13 @@ func (c Manager) endpointOrigin(key, epName string) Origin {
 	if ep, ok := c.Endpoints[epName]; ok {
 		o = endpointOrigin(ep, key)
 	}
-	o.Upstream, o.UpstreamID, o.Through = c.shown(), c.ID, c.Through
+	c.stamp(&o)
 	return o
+}
+
+// stamp names the component on an origin that came through it.
+func (c Manager) stamp(o *Origin) {
+	o.Upstream, o.UpstreamName, o.UpstreamLabel, o.UpstreamID, o.Through = c.shown(), c.Name, c.Label, c.ID, c.Through
 }
 
 func endpointOrigin(ep Endpoint, key string) Origin {
@@ -300,7 +311,7 @@ func (o Origin) Restrict() Origin {
 	}
 	// The star stays (it only selects a value the caller may read); the
 	// cadence goes with the driver it would describe.
-	return Origin{Kind: o.Kind, Upstream: o.Upstream, Through: o.Through, Restricted: true, Star: o.Star}
+	return Origin{Kind: o.Kind, Upstream: o.Upstream, UpstreamName: o.UpstreamName, UpstreamLabel: o.UpstreamLabel, Through: o.Through, Sender: o.Sender, Restricted: true, Star: o.Star}
 }
 
 // throughWords is how a value says the component it came through relates to
@@ -318,6 +329,16 @@ func (o Origin) throughWords() string {
 func (o Origin) throughSentence() string {
 	w := o.throughWords()
 	return strings.ToUpper(w[:1]) + w[1:]
+}
+
+// pusher is how a pushed value's sentences name who sent it: the component it
+// came through by its label when it has one (the console links that), else the
+// sender's own name (#3739).
+func (o Origin) pusher() string {
+	if o.Upstream != "" {
+		return o.Upstream
+	}
+	return o.Sender
 }
 
 // poss is a name's possessive: an apostrophe after an s, else 's.
@@ -384,7 +405,7 @@ func (o Origin) Label() string {
 		return "outpost"
 	case KindPushed:
 		if o.Sender != "" {
-			return "pushed by " + o.Sender
+			return "pushed by " + o.pusher()
 		}
 		return "pushed"
 	}
@@ -434,7 +455,7 @@ func (o Origin) Summary() string {
 		return "Reported by an outpost itself, not by a driver's function."
 	case KindPushed:
 		if o.Sender != "" {
-			return "Pushed to the API by " + o.Sender + "."
+			return "Pushed to the API by " + o.pusher() + "."
 		}
 		return "Pushed to the API."
 	}

@@ -6,6 +6,7 @@ import { formatAttributes } from "../lib/events";
 import { arrivedApart, messageParts, type Occurrence } from "../lib/occurrence";
 import AlarmTimeline, { createTimelineToggles } from "./AlarmTimeline";
 import RuleLink from "./RuleLink";
+import UpstreamLink from "./UpstreamLink";
 import ValueOrigin, { ValueOriginLine } from "./ValueOrigin";
 import Tooltip from "./ui/Tooltip";
 
@@ -97,6 +98,7 @@ export default function OccurrenceRow(p: { o: Occurrence; showSource?: boolean }
             caught it, and the managing component when fanned. A rule's event is named by
             its RuleLink above, so the mark would say it twice. */}
         <Show when={!p.o.rule}><ValueOrigin quiet origin={p.o.valueOrigin} /></Show>
+        <UpstreamLink of={p.o.upstream} />
         <Show when={p.o.alarm}>{(a) => timelines.button(a().id, p.o.message)}</Show>
       </div>
       <Show when={open()}>

@@ -688,10 +688,10 @@ export const AlarmBodyRaisedByRuleKind = {
   system_event_rule: 'system_event_rule',
 } as const;
 
-export type AlarmServiceBody = {
-  /** The service's uuid, the stable form of name; absent when the caller may not read the service (component:read), which is then named by name and label alone (ADR-3633) */
+export type UpstreamComponentBody = {
+  /** The managing component's uuid, the stable form of name, so a link survives a rename; left out when the caller may not read the managing component (component:read), who then sees its name and label alone, as plain text (ADR-3633) */
   id?: string;
-  /** The service's current label; absent when it has none */
+  /** What an operator reads for the managing component; absent when it has no label, and the name stands in */
   label?: string;
   /** The service, by its current name */
   name: string;
@@ -765,7 +765,7 @@ export type AlarmBody = {
      * The components that manage the alarm's owner and that values holding its rule firing came through (#3633), by current name: each reported a value the rule read. The last set the firing held, kept once the alarm clears. A component the caller may not read (component:read) is named by its name and label alone, as plain text with no id (ADR-3633). Absent for a hand-raised alarm, when the values were the owner's own, and when every such component schedules the owner (scheduled_by)
      * @nullable
      */
-  managed_by?: AlarmServiceBody[] | null;
+  managed_by?: UpstreamComponentBody[] | null;
   message: string;
   /** What the alarm is on: a component, or a system for a system event rule's evaluation over its slots together (#3200) */
   owner_kind: AlarmBodyOwnerKind;
@@ -784,7 +784,7 @@ export type AlarmBody = {
      * The components that schedule the alarm's owner and that values holding its rule firing came through (#3633), named as managed_by names its components. A component is in one list or the other, by the relationship its values came through
      * @nullable
      */
-  scheduled_by?: AlarmServiceBody[] | null;
+  scheduled_by?: UpstreamComponentBody[] | null;
   /** The severity level the alarm was raised at, by name (see /severity-levels) */
   severity: string;
   /**
@@ -1281,6 +1281,8 @@ export type ComponentBody = {
   product_id?: string;
   /** Two display-only compact forms of path, dash and bare. Neither is accepted back by the resolver: stripping/compacting is lossy. */
   renders?: RenderBody;
+  /** True when this component manages or schedules anything, or did, so it may have reported values, events or log lines on others (the reported reads). A relationship that has ended still counts */
+  reports_on_others: boolean;
   /** Name of the component's primary system, its default when no system is named. A component may belong to several; read /components/{name}/memberships for each one the caller may read. Absent, with system_id, where the caller may not read the primary system (system:read); system_count still counts it. */
   system?: string;
   /** How many systems this component belongs to; more than one means it is shared. */
@@ -2794,8 +2796,8 @@ export type ValueOriginBody = {
      * @nullable
      */
   listeners?: string[] | null;
-  /** The component that manages the owner, when the value came through that manages relationship (ADR-1282, #3633), by its current label, else its name. Absent for a value read on the owner's own endpoint, and when scheduled_by is set: one of the two names the component, by the relationship the value came through */
-  managed_by?: string;
+  /** The component that manages the owner, when the value came through that manages relationship (ADR-1282, #3633, #3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a value read on the owner's own endpoint, and when scheduled_by is set: one of the two names the component, by the relationship the value came through */
+  managed_by?: UpstreamComponentBody;
   /**
      * Every poll of that driver that emits the key. A sample stamps its observer, not the function that produced it, so more than one means the driver has several functions for the key
      * @nullable
@@ -2807,8 +2809,8 @@ export type ValueOriginBody = {
   rule?: string;
   /** That rule's uuid while it exists, the stable form of rule */
   rule_id?: string;
-  /** The component that schedules the owner, when the value came through that schedules relationship (#3633), by its current label, else its name. Absent otherwise */
-  scheduled_by?: string;
+  /** The component that schedules the owner, when the value came through that schedules relationship (#3633, #3739), named as managed_by names its component. Absent otherwise */
+  scheduled_by?: UpstreamComponentBody;
   /** For a pushed value, the name the sender gave itself */
   sender?: string;
   /** One sentence of what collection did to produce the value, the line the console teaches from */
@@ -6760,6 +6762,14 @@ export const RelationshipBodyBy = {
   seed: 'seed',
 } as const;
 
+export type RelationshipBodyComesThroughItem = typeof RelationshipBodyComesThroughItem[keyof typeof RelationshipBodyComesThroughItem];
+
+
+export const RelationshipBodyComesThroughItem = {
+  values: 'values',
+  commands: 'commands',
+} as const;
+
 /**
  * What kind of thing the downstream is
  */
@@ -6804,6 +6814,11 @@ export type RelationshipBody = {
   readonly $schema?: string;
   /** How the relationship was made: by hand (a person or a token), an accepted proposal, a match, derived from another, or the lab seed */
   by: RelationshipBodyBy;
+  /**
+     * What comes through the relationship, from its type's behaviors (#3739): values (what the upstream reports lands on the downstream), commands (the downstream's commands go through the upstream). Empty for a type that passes on neither
+     * @nullable
+     */
+  comes_through: RelationshipBodyComesThroughItem[] | null;
   /** When the relationship was made */
   created_at: string;
   /** Name of the downstream end, the thing the relationship points to: the system or component managed, or the system scheduled */
@@ -8802,10 +8817,14 @@ export type LogBody = {
   instance?: string;
   /** Freeform classification labels, when present */
   labels?: unknown;
+  /** The component that manages this one and the line came through (#3739), by its current name, label and id: the component that reported it for this one. The id is left out when the caller may not read that component. Absent for a line the component reported itself, and when scheduled_by is set */
+  managed_by?: UpstreamComponentBody;
   /** The raw log text */
   message: string;
   /** When the server received the line, beside the time it claims; absent for a line stored before it was recorded */
   received_at?: string;
+  /** The component that schedules this one and the line came through (#3739), named as managed_by names its component. Absent otherwise */
+  scheduled_by?: UpstreamComponentBody;
   /** The line's severity, when classified */
   severity?: string;
   /** The channel the line arrived on (e.g. syslog) */
@@ -10107,6 +10126,11 @@ export type PushRecord = {
      */
   events?: PushEvent[] | null;
   /**
+     * Log lines the record carries. A line lands once, on the component the record is about, and names the managing component it came through. A record about a system, or one no relationship matches, keeps its lines on the managing component
+     * @nullable
+     */
+  logs?: PushLog[] | null;
+  /**
      * Numeric observations the record carries
      * @nullable
      */
@@ -10522,6 +10546,172 @@ export type RenderSystemLabelInputBody = {
   standard_id?: string;
   /** The system_type this system is classified by, by name or uuid. Required to render a generated name's label: the stem lives on that catalog row. */
   system_type_id?: string;
+};
+
+/**
+ * What the occurrence landed on
+ */
+export type ReportedEventBodyOwnerKind = typeof ReportedEventBodyOwnerKind[keyof typeof ReportedEventBodyOwnerKind];
+
+
+export const ReportedEventBodyOwnerKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+export type ReportedEventBody = {
+  /** Structured fields it carried, when present */
+  attributes?: unknown;
+  /** The row it describes, when it describes one */
+  instance?: string;
+  /** The event type's name */
+  key: string;
+  /** The occurrence's message */
+  message?: string;
+  /** The component or system it landed on, by its current name */
+  owner: string;
+  /** Its uuid, the stable form of owner */
+  owner_id: string;
+  /** What the occurrence landed on */
+  owner_kind: ReportedEventBodyOwnerKind;
+  /** What an operator reads for it; absent when it has no label, and owner stands in */
+  owner_label?: string;
+  /** When the occurrence happened */
+  ts: string;
+};
+
+export type ReportedEventsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The managing component */
+  component: string;
+  /**
+     * The occurrences the managing component reported on components and systems the caller may view, newest first, the newest 200
+     * @nullable
+     */
+  events: ReportedEventBody[] | null;
+  /** True when the caller may view more in the range than events holds; narrow the range to see them */
+  more: boolean;
+};
+
+/**
+ * What the line landed on: always a component, since a system keeps no log of its own
+ */
+export type ReportedLogBodyOwnerKind = typeof ReportedLogBodyOwnerKind[keyof typeof ReportedLogBodyOwnerKind];
+
+
+export const ReportedLogBodyOwnerKind = {
+  component: 'component',
+} as const;
+
+export type ReportedLogBody = {
+  /** Structured fields parsed from the line, when present */
+  attributes?: unknown;
+  /** Threads related lines and their derived events */
+  correlation_id?: string;
+  /** The line's facility, when classified */
+  facility?: string;
+  /** Freeform classification labels, when present */
+  labels?: unknown;
+  /** The raw log text */
+  message: string;
+  /** The component it landed on, by its current name */
+  owner: string;
+  /** Its uuid, the stable form of owner */
+  owner_id: string;
+  /** What the line landed on: always a component, since a system keeps no log of its own */
+  owner_kind: ReportedLogBodyOwnerKind;
+  /** What an operator reads for it; absent when it has no label, and owner stands in */
+  owner_label?: string;
+  /** When the server received the line, beside the time it claims */
+  received_at?: string;
+  /** The line's severity, when classified */
+  severity?: string;
+  /** The channel the line arrived on */
+  source?: string;
+  /** The line's time: the one it carried when its collector read it from the line, else when it arrived */
+  ts: string;
+};
+
+export type ReportedLogsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The managing component */
+  component: string;
+  /**
+     * The lines the managing component reported on components the caller may view, newest first, the newest 200
+     * @nullable
+     */
+  logs: ReportedLogBody[] | null;
+  /** True when the caller may view more matching lines in the range than logs holds; narrow the range or the filter to see them */
+  more: boolean;
+};
+
+/**
+ * Whether the value is a metric or a property
+ */
+export type ReportedValueBodyKind = typeof ReportedValueBodyKind[keyof typeof ReportedValueBodyKind];
+
+
+export const ReportedValueBodyKind = {
+  metric: 'metric',
+  property: 'property',
+} as const;
+
+/**
+ * What the value landed on
+ */
+export type ReportedValueBodyOwnerKind = typeof ReportedValueBodyOwnerKind[keyof typeof ReportedValueBodyOwnerKind];
+
+
+export const ReportedValueBodyOwnerKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+export type ReportedValueBody = {
+  /** The managing component's endpoint the value came through. One that reports one key through two endpoints has two rows, and this tells them apart */
+  endpoint?: string;
+  /** The row it describes, for a value read per row; empty for the owner's own value */
+  instance?: string;
+  /** The metric or property type's name */
+  key: string;
+  /** Whether the value is a metric or a property */
+  kind: ReportedValueBodyKind;
+  /** The type's label, when it has one */
+  label?: string;
+  /** When the managing component last reported the value, the time an operator reads as last reported, the same field the owner's own read carries */
+  observed_at: string;
+  /** The component or system it landed on, by its current name */
+  owner: string;
+  /** Its uuid, the stable form of owner */
+  owner_id: string;
+  /** What the value landed on */
+  owner_kind: ReportedValueBodyOwnerKind;
+  /** What an operator reads for it; absent when it has no label, and owner stands in */
+  owner_label?: string;
+  /** True when every relationship that placed the value on its owner has ended, so it is history and not current */
+  relationship_ended?: boolean;
+  /** When that value last changed. A property is stored only when it changes, so this is older than observed_at for one that stood still; for a metric it is the newest sample's time */
+  ts: string;
+  /** The metric's unit, when it has one */
+  unit?: string;
+  /** The newest value the managing component reported */
+  value: unknown;
+};
+
+export type ReportedValuesOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The managing component */
+  component: string;
+  /** How many series the caller may view in all, which is more than values when the limit cut the list */
+  total: number;
+  /**
+     * The newest value of each series the managing component reported on a component or system the caller may view
+     * @nullable
+     */
+  values: ReportedValueBody[] | null;
 };
 
 export type ResetPasswordInputBody = {
@@ -10943,11 +11133,15 @@ export type ViewEventBody = {
   instance?: string;
   /** The event type's name */
   key: string;
+  /** The component that manages the owner and the occurrence came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for an occurrence the owner reported itself, and when scheduled_by is set */
+  managed_by?: UpstreamComponentBody;
   message: string;
   /** caught, caused, derived or scheduled */
   origin: string;
   /** The occurrence's lineage; history rows only */
   provenance?: string;
+  /** The component that schedules the owner and the occurrence came through (#3739), named as managed_by names its component. Absent otherwise */
+  scheduled_by?: UpstreamComponentBody;
   /** The transport that produced it; history rows only */
   source?: string;
   ts: string;
@@ -10964,9 +11158,13 @@ export type ViewLogBody = {
   instance?: string;
   /** History rows only */
   labels?: unknown;
+  /** The component that manages the writer and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line the component reported itself, and when scheduled_by is set */
+  managed_by?: UpstreamComponentBody;
   message: string;
   /** When the server received the line, the order the read pages in */
   received_at?: string;
+  /** The component that schedules the writer and the line came through (#3739), named as managed_by names its component. Absent otherwise */
+  scheduled_by?: UpstreamComponentBody;
   severity?: string;
   /** The channel it arrived on */
   source?: string;
@@ -11821,7 +12019,7 @@ export type SystemHealthListOutputBody = {
 export type SystemLogBody = {
   /** Structured fields parsed from the line, when present */
   attributes?: unknown;
-  /** The member component that wrote the line */
+  /** The member component the line is about */
   component: string;
   /** Threads related lines and their derived events */
   correlation_id?: string;
@@ -11831,10 +12029,14 @@ export type SystemLogBody = {
   instance?: string;
   /** Freeform classification labels, when present */
   labels?: unknown;
+  /** The component that manages the member and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line the member reported itself, and when scheduled_by is set */
+  managed_by?: UpstreamComponentBody;
   /** The raw log text */
   message: string;
   /** When the server received the line, beside the time it claims; absent for a line stored before it was recorded */
   received_at?: string;
+  /** The component that schedules the member and the line came through (#3739), named as managed_by names its component. Absent otherwise */
+  scheduled_by?: UpstreamComponentBody;
   /** The line's severity, when classified */
   severity?: string;
   /** The channel the line arrived on (e.g. syslog) */
@@ -13225,6 +13427,86 @@ export type ListComponentRelationshipsParams = {
   /** Only relationships of this type, such as manages */
   type?: string;
 };
+
+export type ListComponentReportedEventsParams = {
+  /** Only the occurrences at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent */
+  since?: string;
+  /** Only the occurrences at or before this RFC 3339 time. Defaults to now; must not be earlier than since */
+  until?: string;
+  /** Narrow to what the component reported on one thing: its kind. Needs owner */
+  owner_kind?: ListComponentReportedEventsOwnerKind;
+  /** Narrow to what the component reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist */
+  owner?: string;
+};
+
+export type ListComponentReportedEventsOwnerKind = typeof ListComponentReportedEventsOwnerKind[keyof typeof ListComponentReportedEventsOwnerKind];
+
+
+export const ListComponentReportedEventsOwnerKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+export type ListComponentReportedLogsParams = {
+  /** Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out */
+  severity?: ListComponentReportedLogsSeverity;
+  /**
+   * Only lines whose message contains this text, case-insensitively
+   * @maxLength 200
+   */
+  q?: string;
+  /** Only the lines at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent */
+  since?: string;
+  /** Only the lines at or before this RFC 3339 time. Defaults to now; must not be earlier than since */
+  until?: string;
+  /** Narrow to what the component reported on one thing: its kind. Needs owner */
+  owner_kind?: ListComponentReportedLogsOwnerKind;
+  /** Narrow to what the component reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist */
+  owner?: string;
+};
+
+export type ListComponentReportedLogsSeverity = typeof ListComponentReportedLogsSeverity[keyof typeof ListComponentReportedLogsSeverity];
+
+
+export const ListComponentReportedLogsSeverity = {
+  emergency: 'emergency',
+  alert: 'alert',
+  critical: 'critical',
+  error: 'error',
+  warning: 'warning',
+  notice: 'notice',
+  info: 'info',
+  debug: 'debug',
+} as const;
+
+export type ListComponentReportedLogsOwnerKind = typeof ListComponentReportedLogsOwnerKind[keyof typeof ListComponentReportedLogsOwnerKind];
+
+
+export const ListComponentReportedLogsOwnerKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+export type ListComponentReportedValuesParams = {
+  /**
+   * The most rows to return, by owner, key and instance
+   * @minimum 1
+   * @maximum 1000
+   */
+  limit?: number;
+  /** Narrow to what the component reported on one thing: its kind. Needs owner */
+  owner_kind?: ListComponentReportedValuesOwnerKind;
+  /** Narrow to what the component reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist */
+  owner?: string;
+};
+
+export type ListComponentReportedValuesOwnerKind = typeof ListComponentReportedValuesOwnerKind[keyof typeof ListComponentReportedValuesOwnerKind];
+
+
+export const ListComponentReportedValuesOwnerKind = {
+  component: 'component',
+  system: 'system',
+} as const;
 
 export type ListDependencyProposalsParams = {
   /** Only proposals in this state; absent, every state (open first) */
@@ -19262,6 +19544,165 @@ export const listComponentRelationships = async (name: string,
     params?: ListComponentRelationshipsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentRelationshipsResponse> => {
 
   return ogFetch<listComponentRelationshipsResponse>(getListComponentRelationshipsUrl(name,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type listComponentReportedEventsResponse200 = {
+  data: ReportedEventsOutputBody
+  status: 200
+}
+
+export type listComponentReportedEventsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listComponentReportedEventsResponseSuccess = (listComponentReportedEventsResponse200) & {
+  headers: Headers;
+};
+export type listComponentReportedEventsResponseError = (listComponentReportedEventsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listComponentReportedEventsResponse = (listComponentReportedEventsResponseSuccess | listComponentReportedEventsResponseError)
+
+export const getListComponentReportedEventsUrl = (name: string,
+    params?: ListComponentReportedEventsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/components/${name}/reported/events?${stringifiedParams}` : `/components/${name}/reported/events`
+}
+
+/**
+ * Returns the occurrences the component reported on the components and systems it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), past relationships that have ended included. Gated by component:read on the managing component; each owner is held to its own tier's view, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.
+ * @summary List the events a component reported on others
+ */
+export const listComponentReportedEvents = async (name: string,
+    params?: ListComponentReportedEventsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentReportedEventsResponse> => {
+
+  return ogFetch<listComponentReportedEventsResponse>(getListComponentReportedEventsUrl(name,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type listComponentReportedLogsResponse200 = {
+  data: ReportedLogsOutputBody
+  status: 200
+}
+
+export type listComponentReportedLogsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listComponentReportedLogsResponseSuccess = (listComponentReportedLogsResponse200) & {
+  headers: Headers;
+};
+export type listComponentReportedLogsResponseError = (listComponentReportedLogsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listComponentReportedLogsResponse = (listComponentReportedLogsResponseSuccess | listComponentReportedLogsResponseError)
+
+export const getListComponentReportedLogsUrl = (name: string,
+    params?: ListComponentReportedLogsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/components/${name}/reported/logs?${stringifiedParams}` : `/components/${name}/reported/logs`
+}
+
+/**
+ * Returns the log lines the component reported on the components it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. A line about a system stays on the managing component and is not here. Gated by component:read on the managing component; each component is held to component:read, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.
+ * @summary List the log lines a component reported on others
+ */
+export const listComponentReportedLogs = async (name: string,
+    params?: ListComponentReportedLogsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentReportedLogsResponse> => {
+
+  return ogFetch<listComponentReportedLogsResponse>(getListComponentReportedLogsUrl(name,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type listComponentReportedValuesResponse200 = {
+  data: ReportedValuesOutputBody
+  status: 200
+}
+
+export type listComponentReportedValuesResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listComponentReportedValuesResponseSuccess = (listComponentReportedValuesResponse200) & {
+  headers: Headers;
+};
+export type listComponentReportedValuesResponseError = (listComponentReportedValuesResponseDefault) & {
+  headers: Headers;
+};
+
+export type listComponentReportedValuesResponse = (listComponentReportedValuesResponseSuccess | listComponentReportedValuesResponseError)
+
+export const getListComponentReportedValuesUrl = (name: string,
+    params?: ListComponentReportedValuesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/components/${name}/reported/values?${stringifiedParams}` : `/components/${name}/reported/values`
+}
+
+/**
+ * Returns the newest value of each metric and property the component reported on the components and systems it manages or schedules, by owner, key and instance, past relationships that have ended included. The value's own page names this component as the one it came through (managed_by or scheduled_by). Gated by component:read on the managing component; each owner is held to its own tier's view (component:read or system:read), and what landed on one the caller cannot view is left out, with no count of it.
+ * @summary List the values a component reported on others
+ */
+export const listComponentReportedValues = async (name: string,
+    params?: ListComponentReportedValuesParams, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentReportedValuesResponse> => {
+
+  return ogFetch<listComponentReportedValuesResponse>(getListComponentReportedValuesUrl(name,params),
   {
     ...options,
     method: 'GET'

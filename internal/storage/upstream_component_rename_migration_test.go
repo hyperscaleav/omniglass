@@ -159,7 +159,8 @@ func TestUpstreamRenameKeepsEveryRow(t *testing.T) {
 			t.Errorf("columns still named %s: %v", old, got)
 		}
 	}
-	want := []string{"event.upstream_component_id", "metric_series.upstream_component_id", "property.upstream_component_id", "unmatched_record.upstream_component_id"}
+	// log_line.upstream_component_id comes later (#3739), so a log line says which component it came through.
+	want := []string{"event.upstream_component_id", "log_line.upstream_component_id", "metric_series.upstream_component_id", "property.upstream_component_id", "unmatched_record.upstream_component_id"}
 	if got := valueColumns(columnsNamed(t, o.conn, "upstream_component_id")); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("columns named upstream_component_id = %v, want %v", got, want)
 	}

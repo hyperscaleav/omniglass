@@ -7495,6 +7495,11 @@
       "type": "timestamp with time zone",
       "nullable": true,
       "default": "now()"
+     },
+     {
+      "name": "upstream_component_id",
+      "type": "uuid",
+      "nullable": true
      }
     ]
    },

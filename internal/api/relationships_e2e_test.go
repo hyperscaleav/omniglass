@@ -28,21 +28,22 @@ import (
 // audited under resource relationship.
 
 type relationshipWire struct {
-	ID               string  `json:"id"`
-	Type             string  `json:"type"`
-	UpstreamVerb     string  `json:"upstream_verb"`
-	DownstreamVerb   string  `json:"downstream_verb"`
-	Upstream         string  `json:"upstream"`
-	UpstreamKind     string  `json:"upstream_kind"`
-	UpstreamID       string  `json:"upstream_id"`
-	UpstreamInstance string  `json:"upstream_instance"`
-	Downstream       string  `json:"downstream"`
-	DownstreamKind   string  `json:"downstream_kind"`
-	DownstreamID     string  `json:"downstream_id"`
-	Key              string  `json:"key"`
-	Value            string  `json:"value"`
-	By               string  `json:"by"`
-	EndedAt          *string `json:"ended_at"`
+	ID               string   `json:"id"`
+	Type             string   `json:"type"`
+	UpstreamVerb     string   `json:"upstream_verb"`
+	DownstreamVerb   string   `json:"downstream_verb"`
+	ComesThrough     []string `json:"comes_through"`
+	Upstream         string   `json:"upstream"`
+	UpstreamKind     string   `json:"upstream_kind"`
+	UpstreamID       string   `json:"upstream_id"`
+	UpstreamInstance string   `json:"upstream_instance"`
+	Downstream       string   `json:"downstream"`
+	DownstreamKind   string   `json:"downstream_kind"`
+	DownstreamID     string   `json:"downstream_id"`
+	Key              string   `json:"key"`
+	Value            string   `json:"value"`
+	By               string   `json:"by"`
+	EndedAt          *string  `json:"ended_at"`
 }
 
 type relationshipListWire struct {
@@ -127,6 +128,11 @@ func TestRelationshipRoundTripsOverHTTP(t *testing.T) {
 	// Every row carries its type's verbs, so a reader needs no read of the type list.
 	if r.UpstreamVerb != "manages" || r.DownstreamVerb != "managed by" {
 		t.Fatalf("create verbs = %q / %q, want manages / managed by", r.UpstreamVerb, r.DownstreamVerb)
+	}
+	// And what comes through it, so the card needs no read of the type list
+	// (relationship_type:read is fleet-wide, a scoped reader has none) (#3739).
+	if !slices.Equal(r.ComesThrough, []string{"values", "commands"}) {
+		t.Fatalf("comes_through = %v, want [values commands]", r.ComesThrough)
 	}
 	if l := f.relationships(f.owner, "/systems/room-a/relationships"); len(l.Relationships) != 1 || l.Relationships[0].ID != r.ID ||
 		l.Relationships[0].UpstreamVerb != "manages" || l.Relationships[0].DownstreamVerb != "managed by" {

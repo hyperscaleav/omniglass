@@ -172,6 +172,37 @@ func TestViewTailRowsFoldsEachBinding(t *testing.T) {
 	}
 }
 
+// A live log line carries the managing component it came through to the body that is sent,
+// where fillViewUpstreams names it and checks the reader's view (#3739).
+func TestViewTailRowsCarryTheManagerALogLineCameThrough(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	matches := []viewMatch{newViewMatch(storage.ViewBinding{Primitive: tail.LaneLog, Kind: "component", Window: time.Hour}, []storage.ViewEntity{{ID: "c1"}}, 0)}
+	commits := []tail.Commit{{Rows: []tail.Row{
+		{Lane: tail.LaneLog, OwnerKind: "component", OwnerID: "c1", TS: now, ID: 1, Message: "relayed", UpstreamID: "svc"},
+		{Lane: tail.LaneLog, OwnerKind: "component", OwnerID: "c1", TS: now, ID: 2, Message: "own"},
+	}}}
+	out := viewTailRows(matches, commits, []uint64{1}, now)
+	if len(out) != 1 || len(out[0].Logs) != 2 || out[0].Logs[0].upstreamID != "svc" || out[0].Logs[1].upstreamID != "" {
+		t.Fatalf("log rows: %+v", out)
+	}
+}
+
+// A live event carries the managing component it came through the same way (#3739).
+func TestViewTailRowsCarryTheManagerAnEventCameThrough(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	matches := []viewMatch{newViewMatch(storage.ViewBinding{Primitive: tail.LaneEvent, Kind: "component", Window: time.Hour}, []storage.ViewEntity{{ID: "c1"}}, 0)}
+	commits := []tail.Commit{{Rows: []tail.Row{
+		{Lane: tail.LaneEvent, OwnerKind: "component", OwnerID: "c1", TS: now, ID: 1, Key: "call-started", UpstreamID: "svc"},
+		{Lane: tail.LaneEvent, OwnerKind: "component", OwnerID: "c1", TS: now, ID: 2, Key: "own"},
+	}}}
+	out := viewTailRows(matches, commits, []uint64{1}, now)
+	if len(out) != 1 || len(out[0].Events) != 2 || out[0].Events[0].upstreamID != "svc" || out[0].Events[1].upstreamID != "" {
+		t.Fatalf("event rows: %+v", out)
+	}
+}
+
 // TestViewLimitTagsMatchTheirConstants holds the struct-tag limits (which a
 // tag cannot derive) to the constants they restate (#2258).
 func TestViewLimitTagsMatchTheirConstants(t *testing.T) {

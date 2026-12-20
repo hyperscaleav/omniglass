@@ -910,7 +910,7 @@ func (p *PG) viewEvents(ctx context.Context, q querier, b ViewBinding, ids []str
 	rows, err := q.Query(ctx, fmt.Sprintf(`
 		select id, ts, owner_kind, %[1]s::text,
 			(select et.name from event_type et where et.id = event.event_type_id), event.event_type_id, instance, origin, message, attributes, provenance, `+sourceRendered("event")+`,
-			`+eventLineageCols+`
+			`+eventLineageCols+`, coalesce(upstream_component_id::text, '')
 		from event
 		where %[1]s = any($1::uuid[]) and ts >= $2 and ts < $3%[2]s%[3]s
 		order by ts desc, id desc
@@ -923,7 +923,7 @@ func (p *PG) viewEvents(ctx context.Context, q querier, b ViewBinding, ids []str
 		var e Event
 		var rule *string
 		if err := rows.Scan(&e.ID, &e.TS, &e.OwnerKind, &e.OwnerID, &e.Key, &e.EventTypeID, &e.Instance, &e.Origin, &e.Message, &e.Attributes, &e.Provenance, &e.Source,
-			&rule, &e.DerivedByRuleID, &e.AlarmID); err != nil {
+			&rule, &e.DerivedByRuleID, &e.AlarmID, &e.UpstreamID); err != nil {
 			return fmt.Errorf("storage: scan view event: %w", err)
 		}
 		if rule != nil {
@@ -964,7 +964,7 @@ func (p *PG) viewLogs(ctx context.Context, q querier, b ViewBinding, ids []strin
 	args = append(args, limit+1)
 	rows, err := q.Query(ctx, fmt.Sprintf(`
 		select id, ts, component_id::text, instance, source,
-			coalesce(severity, ''), coalesce(facility, ''), message, attributes, labels, coalesce(correlation_id, ''), received_at
+			coalesce(severity, ''), coalesce(facility, ''), message, attributes, labels, coalesce(correlation_id, ''), received_at, coalesce(upstream_component_id::text, '')
 		from log_line
 		where component_id = any($1::uuid[]) and %[1]s >= $2 and %[1]s < $3%[2]s%[3]s
 		order by %[1]s desc, id desc
@@ -975,7 +975,7 @@ func (p *PG) viewLogs(ctx context.Context, q querier, b ViewBinding, ids []strin
 	defer rows.Close()
 	for rows.Next() {
 		var l LogLine
-		if err := rows.Scan(&l.ID, &l.TS, &l.Component, &l.Instance, &l.Source, &l.Severity, &l.Facility, &l.Message, &l.Attributes, &l.Labels, &l.CorrelationID, &l.ReceivedAt); err != nil {
+		if err := rows.Scan(&l.ID, &l.TS, &l.Component, &l.Instance, &l.Source, &l.Severity, &l.Facility, &l.Message, &l.Attributes, &l.Labels, &l.CorrelationID, &l.ReceivedAt, &l.UpstreamID); err != nil {
 			return fmt.Errorf("storage: scan view log: %w", err)
 		}
 		r.Logs = append(r.Logs, l)

@@ -54,6 +54,25 @@ describe("an alarm in the side panel", () => {
     expect(screen.queryByText("Cleared")).toBeNull();
   });
 
+  it("names the components its rule read through, by the relationship each came through, linked when the reader may view them (#3739)", async () => {
+    const PID = "33333333-3333-4333-8333-333333333333";
+    const BID = "44444444-4444-4444-8444-444444444444";
+    await mount({
+      ...onComponent,
+      managed_by: [{ name: "ucc-platform", label: "UCC Platform", id: PID }, { name: "hidden-platform", label: "Hidden Platform" }],
+      scheduled_by: [{ name: "booking-calendar", label: "Booking Calendar", id: BID }],
+    } as Alarm);
+    const box = screen.getByTestId("alarm-managed-by");
+    expect(screen.getByText("Managed by")).toBeTruthy();
+    expect(box.querySelectorAll("a")).toHaveLength(1);
+    expect(box.querySelector("a")!.getAttribute("href")).toMatch(new RegExp(`/components/${PID}$`));
+    expect(box.textContent).toContain("Hidden Platform");
+    expect(box.textContent).toContain("UCC Platform");
+    expect(box.textContent).not.toContain("ucc-platform");
+    expect(screen.getByText("Scheduled by")).toBeTruthy();
+    expect(screen.getByTestId("alarm-scheduled-by").querySelector("a")!.getAttribute("href")).toMatch(new RegExp(`/components/${BID}$`));
+  });
+
   it("keeps what the row knew when the record cannot be read", async () => {
     const { server } = await mount({ ...onComponent, location_path: "HQ / Floor 2" } as Alarm);
     server.set("/components/{name}/alarms", () => new Response("{}", { status: 502 }));

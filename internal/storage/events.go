@@ -64,6 +64,9 @@ type Event struct {
 	// once it is deleted (the name above stays), and for any other event.
 	DerivedByRuleID *string
 	AlarmID         *string
+	// UpstreamID is the managing component the occurrence came through (#3739), its
+	// component uuid; "" for one the owner reported itself. Set by the view read.
+	UpstreamID string
 	// OwnerID is the owning row's uuid, populated beside Owner by the
 	// system-scoped read, where names repeat across one list's owners.
 	OwnerID string
@@ -217,7 +220,7 @@ func (p *PG) writeEventSets(ctx context.Context, tx pgx.Tx, sets []eventSet) err
 			attributes = []byte(*attrs[i])
 		}
 		landedRows(ctx, tail.Row{Lane: tail.LaneEvent, OwnerKind: kinds[i], OwnerID: arcs[i], Key: keys[i], Instance: instances[i],
-			TS: ts[i], ID: id, Origin: origins[i], Message: messages[i], Attributes: attributes})
+			TS: ts[i], ID: id, Origin: origins[i], Message: messages[i], Attributes: attributes, UpstreamID: managedByID(w)})
 	}
 	return nil
 }

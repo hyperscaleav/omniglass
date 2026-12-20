@@ -372,12 +372,24 @@ A booking count on a system names the booking service it came through, because t
 has no endpoint of its own: the service's one poll read every record, and each record's values landed on
 the system the service schedules by that room id. The word follows the relationship the value came
 through: **managed by** for a service that manages this one, **scheduled by** for one that schedules
-it. The service is named by its label, as on the Relationships card, or by its name when it has no
+it. The service is named by its label, as on the Manages card, or by its name when it has no
 label. An event row names the same way; one an event rule derived is
 named by its rule, as before. A sample records who observed it, not which function of the driver
 produced the value, so when several functions of one driver emit the same key the line names each of
 them. A value that came through a component you cannot read names that component and nothing of its
 driver, endpoint or poll, as its own page does for you.
+
+The service's name in that line is a link, when you may view the service. It takes you to the
+service's page. There, the Telemetry tab lists what the service reported on others, and the
+Timeline lists the events and log lines it reported, each linked to the component or system it
+landed on. A row you may not view is left out, and nothing counts it. A service that reported nothing
+on others shows no list.
+
+On the Manages card, each thing a service manages is one row, in a Systems or a Components tab, with
+its location, its record, what comes through it and a **manages** badge. Click a row, or press Enter on
+it, to open a side panel with the values, events and log lines the service reported on that thing and
+the records it uses. The button to end the relationship is at its foot. The same panel opens from the
+thing's own page. See [Relationships](/concepts/fleet/relationships/#the-side-panel).
 
 The line is not worked out in the browser: every read that returns a value carries a `value_origin`
 block (kind, label, summary, driver, polls, listeners, endpoint, managed by or scheduled by, rule) generated on the server from

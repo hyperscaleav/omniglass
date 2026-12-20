@@ -96,6 +96,10 @@ function world(w: World = {}): Table {
     "/components/{name}/health": { health: "healthy", transitions: [] },
     "/components/{name}/simulation": { component: "videobar-1", surfaces: [] },
     "/components/{name}/instances": { keys: w.instances ?? [] },
+    // What a service reported on others (#3739): a component that is no service answers none.
+    "/components/{name}/reported/values": { component: "x", values: null, total: 0 },
+    "/components/{name}/reported/events": { component: "x", events: null },
+    "/components/{name}/reported/logs": { component: "x", logs: null },
     "/views/components/{name}/glance": w.glance ?? noGlance,
     "/endpoints": { endpoints: w.endpoints ?? [] },
     "/drivers": { drivers: [] },
@@ -921,5 +925,31 @@ describe("the component's outpost", () => {
     await screen.findByTestId("placement-panel");
     await server.settle();
     expect(screen.queryByLabelText("Outpost")).toBeNull();
+  });
+});
+
+describe("what a service reported on others (#3739)", () => {
+  const reportedCalls = (server: { calls: { path: string }[] }) => server.calls.filter((c) => c.path.includes("/reported/"));
+
+  it("is never asked of a component that is not a service, on either tab", async () => {
+    for (const tab of ["telemetry", "timeline"]) {
+      const { server } = await mountPage(`/web/components/${CID}?tab=${tab}`);
+      await screen.findByTestId(tab === "telemetry" ? "telemetry-tab" : "timeline-tab");
+      await server.settle();
+      expect(reportedCalls(server)).toEqual([]);
+      cleanup();
+    }
+  });
+
+  it("is asked of a component that is, or was, a service: values on Telemetry, events and lines on the Timeline", async () => {
+    const telemetry = await mountPage(`/web/components/${CID}?tab=telemetry`, { component: { reports_on_others: true } });
+    await screen.findByTestId("telemetry-tab");
+    await telemetry.server.settle();
+    expect(reportedCalls(telemetry.server).map((c) => c.path)).toEqual([`/components/${CID}/reported/values`]);
+    cleanup();
+    const timeline = await mountPage(`/web/components/${CID}?tab=timeline`, { component: { reports_on_others: true } });
+    await screen.findByTestId("timeline-tab");
+    await timeline.server.settle();
+    expect(reportedCalls(timeline.server).map((c) => c.path).sort()).toEqual([`/components/${CID}/reported/events`, `/components/${CID}/reported/logs`]);
   });
 });

@@ -1,11 +1,14 @@
-import { Show, createMemo } from "solid-js";
+import { entityLabel } from "../lib/entities";
+import { For, Show, createMemo } from "solid-js";
 import type { JSX } from "@solidjs/web";
+import type { UpstreamComponentBody } from "../api/api.gen";
 import { componentAlarmsLive, isSystemAlarm, slotWords, systemAlarmsLive, type Alarm } from "../lib/alarms";
 import { withBase } from "../lib/base";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { drawerHref } from "../lib/drawer_address";
 import { fmtTime } from "../lib/format";
 import { useRead } from "../lib/read";
+import { endHref } from "../lib/relationships";
 import { useSeverity } from "../lib/severity";
 import AlarmActions from "./AlarmActions";
 import AlarmDuration from "./AlarmDuration";
@@ -44,6 +47,14 @@ const Name = (p: { href?: string; children: JSX.Element }) => (
   <Show when={p.href} fallback={<span class="font-data text-xs">{p.children}</span>}>
     {(href) => <a href={withBase(href())} class="link font-data text-xs">{p.children}</a>}
   </Show>
+);
+
+// upstreams names the components the alarm's rule read through, each linked
+// when the reader may view it (it has an id then), plain text when not.
+const upstreams = (list: UpstreamComponentBody[] | null | undefined, testid: string): JSX.Element => (
+  <span data-testid={testid} class="flex flex-wrap gap-x-3 gap-y-1">
+    <For each={list ?? []}>{(r) => <Name href={r.id ? endHref("component", r.id) : undefined}>{entityLabel({ label: r.label, name: r.name })}</Name>}</For>
+  </span>
 );
 
 export default function AlarmDetail(props: {
@@ -95,6 +106,16 @@ export default function AlarmDetail(props: {
         >
           <div class="col-span-2"><KVStacked label="System" value={<Name href={a().system_id ? `/systems/${a().system_id}` : undefined}>{a().system}</Name>} /></div>
           <Show when={(a().slots ?? []).length > 0}><KVStacked label="Slots" value={<span class="font-data text-xs">{slotWords(a().slots)}</span>} /></Show>
+        </Show>
+        <Show when={(a().managed_by ?? []).length > 0}>
+          <div class="col-span-2">
+            <KVStacked label="Managed by" value={upstreams(a().managed_by, "alarm-managed-by")} />
+          </div>
+        </Show>
+        <Show when={(a().scheduled_by ?? []).length > 0}>
+          <div class="col-span-2">
+            <KVStacked label="Scheduled by" value={upstreams(a().scheduled_by, "alarm-scheduled-by")} />
+          </div>
         </Show>
         <Show when={props.where}>{(w) => <KVStacked label="Slot" value={<span class="text-xs">{w()}</span>} />}</Show>
         <Show when={!sys() && (a().systems ?? []).length > 0}>

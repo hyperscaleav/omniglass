@@ -325,3 +325,65 @@ func TestTheProducingDriversStarRidesTheOrigin(t *testing.T) {
 		t.Errorf("a restricted origin keeps its star, which only selects, and drops its driver's cadence: %+v", o)
 	}
 }
+
+// A value the managing component pushed as a record about its owner (no
+// endpoint read it) is still a value that came through it: it names the
+// component by name and id, keeps the sender's name when restricted, and says
+// pushed (#3739).
+func TestAPushedRecordNamesTheComponentItCameThrough(t *testing.T) {
+	o := lookup(t).Observed("call-state", "Meeting Platform/push", "", writerclass.Collected)
+	if o.Kind != valueorigin.KindPushed || o.Sender != "Meeting Platform" || o.Upstream != "Meeting Platform" || o.UpstreamName != "Meeting Platform" || o.UpstreamID != "c-1" || o.Through != "manages" {
+		t.Fatalf("pushed record: %+v", o)
+	}
+	r := o.Restrict()
+	if r.UpstreamID != "" || r.Upstream != "Meeting Platform" || r.Label() != "pushed by Meeting Platform" {
+		t.Errorf("restricted pushed record: %+v (label %q)", r, r.Label())
+	}
+}
+
+// labelled is the lookup with the managing component given a label.
+func labelled(t *testing.T, label string) valueorigin.Lookup {
+	lk := lookup(t)
+	m := lk.Managers["Meeting Platform"]
+	m.Label = label
+	lk.Managers["Meeting Platform"] = m
+	return lk
+}
+
+// A pushed value names the managing component by its label in both
+// sentences, so the console can find the label in the words and link it
+// (#3739).
+func TestAPushedValueNamesTheComponentByLabelInBothSentences(t *testing.T) {
+	o := labelled(t, "UCC Platform").Observed("call-state", "Meeting Platform/push", "", writerclass.Collected)
+	if got, want := o.Summary(), "Pushed to the API by UCC Platform."; got != want {
+		t.Errorf("summary = %q, want %q", got, want)
+	}
+	if got, want := o.Label(), "pushed by UCC Platform"; got != want {
+		t.Errorf("label = %q, want %q", got, want)
+	}
+	if got, want := o.Restrict().Summary(), "Pushed to the API by UCC Platform."; got != want {
+		t.Errorf("restricted summary = %q, want %q", got, want)
+	}
+	if o.UpstreamName != "Meeting Platform" || o.UpstreamLabel != "UCC Platform" {
+		t.Errorf("name and label apart = %q, %q", o.UpstreamName, o.UpstreamLabel)
+	}
+}
+
+// The sentence and the label name the managing component by its label when
+// it has one, and by its name when it has none (#3739).
+func TestOriginNamesTheManagingComponentByLabel(t *testing.T) {
+	o := lookup(t).Observed("participant-count", "Meeting Platform/https", "", writerclass.Collected)
+	if got := o.Summary(); got != "Read by ucc-rooms' rooms poll. Managed by Meeting Platform, which reports on this as one of its records." {
+		t.Errorf("without a label: %q", got)
+	}
+	o = labelled(t, "UCC Platform").Observed("participant-count", "Meeting Platform/https", "", writerclass.Collected)
+	if got := o.Summary(); got != "Read by ucc-rooms' rooms poll. Managed by UCC Platform, which reports on this as one of its records." {
+		t.Errorf("with a label: %q", got)
+	}
+	if got := o.Label(); !strings.HasSuffix(got, "managed by UCC Platform") {
+		t.Errorf("label = %q, want it to end with managed by UCC Platform", got)
+	}
+	if got := o.Restrict().Summary(); got != "Managed by UCC Platform, a component outside your scope." {
+		t.Errorf("restricted: %q", got)
+	}
+}

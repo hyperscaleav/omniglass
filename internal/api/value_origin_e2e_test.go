@@ -17,6 +17,26 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
+// upRef is the component a value came through: its name and label, and its id
+// when the caller may view it (#3739).
+type upRef struct {
+	Name  string `json:"name"`
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+// shown is the component as a reader reads it: its label, else its name;
+// empty for none.
+func (o *upRef) shown() string {
+	switch {
+	case o == nil:
+		return ""
+	case o.Label != "":
+		return o.Label
+	}
+	return o.Name
+}
+
 // originBody is the value_origin block every value read carries (#2864).
 type originBody struct {
 	Kind        string   `json:"kind"`
@@ -26,8 +46,8 @@ type originBody struct {
 	Polls       []string `json:"polls"`
 	Listeners   []string `json:"listeners"`
 	Endpoint    string   `json:"endpoint"`
-	ManagedBy   string   `json:"managed_by"`
-	ScheduledBy string   `json:"scheduled_by"`
+	ManagedBy   *upRef   `json:"managed_by"`
+	ScheduledBy *upRef   `json:"scheduled_by"`
 	Rule        string   `json:"rule"`
 	RuleID      string   `json:"rule_id"`
 	Restricted  bool     `json:"restricted"`
@@ -197,7 +217,7 @@ func TestPolledMetricNamesItsDriverAndPoll(t *testing.T) {
 		o = r.metrics(t, r.owner, "/components/room-pc/metrics")["participant-count"].Origin
 		return o != nil
 	})
-	if o.Kind != "polled" || o.Driver != "origin-rooms" || len(o.Polls) != 1 || o.Polls[0] != "rooms" || o.Endpoint != "http" || o.ManagedBy != "" {
+	if o.Kind != "polled" || o.Driver != "origin-rooms" || len(o.Polls) != 1 || o.Polls[0] != "rooms" || o.Endpoint != "http" || o.ManagedBy != nil {
 		t.Fatalf("polled metric origin = %+v", o)
 	}
 	if o.Label != "origin-rooms, poll rooms" || o.Summary != "Read by origin-rooms' rooms poll over http." {
@@ -212,14 +232,17 @@ func TestFannedValueNamesTheManager(t *testing.T) {
 	r := newOriginRig(t)
 	r.fan(t)
 	m := r.metrics(t, r.owner, "/systems/boardroom/metrics")["participant-count"].Origin
-	if m == nil || m.Kind != "polled" || m.ManagedBy != "Meetings Cloud" || m.ScheduledBy != "" || m.Driver != "origin-rooms" || len(m.Polls) != 1 || m.Polls[0] != "rooms" || m.Restricted {
+	if m == nil || m.Kind != "polled" || m.ManagedBy.shown() != "Meetings Cloud" || m.ScheduledBy != nil || m.Driver != "origin-rooms" || len(m.Polls) != 1 || m.Polls[0] != "rooms" || m.Restricted {
 		t.Fatalf("fanned metric origin = %+v", m)
 	}
 	if m.Label != "origin-rooms, poll rooms, managed by Meetings Cloud" {
 		t.Errorf("label %q", m.Label)
 	}
+	if m.ManagedBy.Name != "meetings-cloud" || m.ManagedBy.ID != r.componentID(t, "meetings-cloud") {
+		t.Errorf("managed_by = %+v, want its name and its id for a caller who can read it (#3739)", m.ManagedBy)
+	}
 	p := r.props(t, r.owner, "/systems/boardroom/properties")["call-state"]
-	if p.Origin != nil || p.Reconciliation == nil || p.Reconciliation.IsOrigin == nil || p.Reconciliation.IsOrigin.ManagedBy != "Meetings Cloud" || p.Reconciliation.IsOrigin.Polls[0] != "rooms" {
+	if p.Origin != nil || p.Reconciliation == nil || p.Reconciliation.IsOrigin == nil || p.Reconciliation.IsOrigin.ManagedBy.shown() != "Meetings Cloud" || p.Reconciliation.IsOrigin.Polls[0] != "rooms" {
 		t.Fatalf("fanned property origin = %+v / %+v", p.Origin, p.Reconciliation)
 	}
 }
@@ -239,7 +262,7 @@ func TestAScheduledValueSaysScheduledBy(t *testing.T) {
 		t.Fatalf("fan a property: %v", err)
 	}
 	m := r.metrics(t, r.owner, "/systems/huddle/metrics")["participant-count"].Origin
-	if m == nil || m.ScheduledBy != "Booking Calendar" || m.ManagedBy != "" {
+	if m == nil || m.ScheduledBy.shown() != "Booking Calendar" || m.ManagedBy != nil {
 		t.Fatalf("scheduled metric origin = %+v, want scheduled_by Booking Calendar and no managed_by", m)
 	}
 	if m.Label != "origin-rooms, poll rooms, scheduled by Booking Calendar" {
@@ -249,7 +272,7 @@ func TestAScheduledValueSaysScheduledBy(t *testing.T) {
 		t.Errorf("summary %q, want %q", m.Summary, want)
 	}
 	p := r.props(t, r.owner, "/systems/huddle/properties")["call-state"]
-	if p.Reconciliation == nil || p.Reconciliation.IsOrigin == nil || p.Reconciliation.IsOrigin.ScheduledBy != "Booking Calendar" || p.Reconciliation.IsOrigin.ManagedBy != "" {
+	if p.Reconciliation == nil || p.Reconciliation.IsOrigin == nil || p.Reconciliation.IsOrigin.ScheduledBy.shown() != "Booking Calendar" || p.Reconciliation.IsOrigin.ManagedBy != nil {
 		t.Fatalf("scheduled property origin = %+v", p.Reconciliation)
 	}
 }
@@ -330,7 +353,7 @@ func TestOriginWithholdsAManagerTheCallerCannotRead(t *testing.T) {
 	sysID := entityID(t, r.c, r.owner, "/systems", r.system)
 	viewer := userWithGrants(t, r.ctx, r.dsn, "system-only", []grant{{role: "viewer", scopeKind: "system", scopeID: sysID}})
 	m := r.metrics(t, viewer, "/systems/boardroom/metrics")["participant-count"].Origin
-	if m == nil || !m.Restricted || m.ManagedBy != "Meetings Cloud" || m.Driver != "" || m.Endpoint != "" || len(m.Polls) != 0 {
+	if m == nil || !m.Restricted || m.ManagedBy.shown() != "Meetings Cloud" || m.ManagedBy.ID != "" || m.Driver != "" || m.Endpoint != "" || len(m.Polls) != 0 {
 		t.Fatalf("restricted origin = %+v, want the managing component's name alone", m)
 	}
 }

@@ -39,6 +39,20 @@ type relationshipBody struct {
 	LastReportedAt     *time.Time `json:"last_reported_at,omitempty" doc:"For a manages relationship, when the managing component last reported the record; absent until it has"`
 	Presence           string     `json:"presence" enum:"live,missing,ended,never_reported,unknown" doc:"What the upstream says of the record: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the upstream has reported it, unknown while the upstream is not heard. A schedules relationship keeps no presence: unknown while it is live"`
 	MissingSince       *time.Time `json:"missing_since,omitempty" doc:"For a manages relationship, since when the record has been missing; absent while it is not"`
+	ComesThrough       []string   `json:"comes_through" enum:"values,commands" doc:"What comes through the relationship, from its type's behaviors (#3739): values (what the upstream reports lands on the downstream), commands (the downstream's commands go through the upstream). Empty for a type that passes on neither"`
+}
+
+// comesThrough is what a type's relationships pass on, in the words the card
+// shows (#3739): values when it routes values, commands when it routes them.
+func comesThrough(t relationship.Type) []string {
+	out := []string{}
+	if t.Has(relationship.BehaviorRoutesValues) {
+		out = append(out, "values")
+	}
+	if t.Has(relationship.BehaviorRoutesCommands) {
+		out = append(out, "commands")
+	}
+	return out
 }
 
 func toRelationshipBody(r storage.Relationship) relationshipBody {
@@ -48,6 +62,7 @@ func toRelationshipBody(r storage.Relationship) relationshipBody {
 		Upstream: r.UpstreamName, UpstreamLabel: r.UpstreamLabel, UpstreamKind: r.UpstreamKind, UpstreamID: r.UpstreamID, UpstreamInstance: r.UpstreamInstance,
 		Downstream: r.DownstreamName, DownstreamLabel: r.DownstreamLabel, DownstreamKind: r.DownstreamKind, DownstreamID: r.DownstreamID, DownstreamInstance: r.DownstreamInstance,
 		Key: r.Key, Value: r.Value, By: r.By, CreatedAt: r.CreatedAt, EndedAt: r.EndedAt, LastReportedAt: r.LastReportedAt, Presence: r.Presence, MissingSince: r.MissingSince,
+		ComesThrough: comesThrough(t),
 	}
 }
 

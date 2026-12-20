@@ -947,11 +947,13 @@ describe("a system's Relationships panel (#3632)", () => {
     ],
   };
 
-  it("reads the system's relationships as sentences on its page", async () => {
+  it("reads the system's relationships as a row and a badge on its page", async () => {
     await mountPage(`/web/systems/${SID}`, world({ relationships: observed }));
     const panel = await screen.findByTestId("relationships");
-    expect(panel.textContent).toContain("Managed by ucc-platform");
-    expect(panel.textContent).not.toContain("R-415A");
+    expect(panel.textContent).toContain("ucc-platform");
+    expect(panel.querySelector("[data-testid=relationship-badge]")!.textContent).toBe("managed by");
+    // The record the managing component knows the system by is a column of its own.
+    expect(panel.textContent).toContain("R-415A");
     expect(panel.textContent).toContain("not reported yet");
   });
 
