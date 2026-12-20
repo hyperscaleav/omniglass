@@ -277,7 +277,7 @@ var IdentityShapes = map[string]TableIdentity{
 	"match_ended":                       {Shape: ShapeIDOnly, Reason: "a link a person ended that a match must never make again (#3760), one row per service, record and target; read by the pass, never named"},
 	"service_record":                    {Shape: ShapeIDOnly, Reason: "a record a service reported and what its driver's match found for it (#3760), one row per service, key and value; read through the service, never addressed by name"},
 	"service_record_field":              {Shape: ShapeIDOnly, Reason: "one field a service's record said (#3760), keyed by the record and the field; looked up by value, never addressed by name"},
-	"manages_match":                 {Shape: ShapeIDOnly, Reason: "what a link made by a match stands on (#3760), keyed by the link; read through it, never addressed by name"},
+	"manages_match":                     {Shape: ShapeIDOnly, Reason: "what a link made by a match stands on (#3760), keyed by the link; read through it, never addressed by name"},
 	"system_slot_product":               {Shape: ShapeIDOnly}, "system_slot_type": {Shape: ShapeIDOnly},
 	"system_slot_standard":               {Shape: ShapeIDOnly, Reason: "a standard a slot that holds systems accepts (#3657), keyed by the slot and the standard; written and read through the slot"},
 	"alarm_slot":                         {Shape: ShapeIDOnly, Reason: "what a system's alarm names (#3204, #3655): a slot, a member of it, or a member in no slot (#3696), once per member; keyed by its own id, read through its alarm, never addressed on its own"},

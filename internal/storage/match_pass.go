@@ -1174,4 +1174,3 @@ func linkMatched(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, erro
 	}
 	return len(ids), nil
 }
-

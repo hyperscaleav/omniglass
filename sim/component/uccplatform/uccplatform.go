@@ -38,7 +38,7 @@
 // platform manages. The ids are the world's (a room is its system's name, a component
 // has the stable id the world gives it); the driver's match makes the manages
 // relationship from each id to its system or component, by the serial number each
-// device says (#3760), and an id it cannot place stays an unmatched record. The rooms the world places read off the lab calendar: a room is in a
+// component says (#3760), and an id it cannot place stays an unmatched record. The rooms the world places read off the lab calendar: a room is in a
 // call exactly when its meeting has somebody in it, a booked meeting nobody came to
 // leaves the room available but still booked, and the platform posts
 // room.meeting.started and room.meeting.ended at each boundary. A room or a component the

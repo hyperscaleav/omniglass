@@ -587,7 +587,6 @@ func keepEnded(ctx context.Context, tx pgx.Tx, r *Relationship) error {
 	return nil
 }
 
-
 // PurgeRelationship removes an ended relationship and every history row of
 // it, in one transaction with an audit row naming who purged it: a
 // relationship that was never true goes with its history. It deletes the row
