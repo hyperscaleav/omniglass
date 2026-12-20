@@ -51,6 +51,7 @@ import {
   clusterMarkers,
   cursorStep,
   healthSpans,
+  historyBegins,
   markersInRange,
   metricLine,
   propertyBands,
@@ -219,9 +220,15 @@ export default function TimelineOverlay(props: {
   const memberRows = createMemo(() =>
     members().map((m, i) => {
       const d = memberHealthQ()[i]?.data;
-      return { name: m.component, label: memberLabel(m.component_id, m.component), id: m.component_id, spans: healthSpans(d?.transitions ?? [], win(), { carriedIn: d?.carriedIn, current: d?.health ?? m.component_health, now: now() }) };
+      return { name: m.component, begins: historyBegins(d?.firstRecordedAt, win()) ?? null, label: memberLabel(m.component_id, m.component), id: m.component_id, spans: healthSpans(d?.transitions ?? [], win(), { carriedIn: d?.carriedIn, current: d?.health ?? m.component_health, now: now() }) };
     }),
   );
+  // Where the owner's history begins, when that is inside the window (#3573):
+  // the time before it is "before recording", not missing data. A member
+  // lane marks its own first record: null there means no band (an older
+  // member, or its read not back yet), never the system's band. Only the
+  // owner's own rows leave begins unset and fall back to the owner's start.
+  const firstAt = createMemo(() => historyBegins(healthQ.data?.firstRecordedAt, win()));
   const alarms = createMemo(() => alarmSpans(alarmsQ.data?.alarms ?? [], win(), now()));
   const [allAlarms, setAllAlarms] = createSignal(false);
   const shownAlarms = () => (allAlarms() ? alarms() : alarms().slice(-ALARM_ROWS_SHOWN));
@@ -377,6 +384,8 @@ export default function TimelineOverlay(props: {
     const t = cursor.at();
     if (t === undefined || t < win().from || t > win().to) return undefined;
     const parts = [fmt(new Date(t).toISOString())];
+    const begins = firstAt();
+    if (begins !== undefined && t < begins) return `${parts[0]} · before this ${isComponent() ? "component" : "system"}'s history began`;
     const h = spanAt(health(), t);
     if (h) parts.push(`health ${h.value}`);
     const up = alarms().filter((a) => t >= a.from && t <= a.to);
@@ -399,12 +408,23 @@ export default function TimelineOverlay(props: {
 
   // ---- drawing helpers -----------------------------------------------------
   // A lane row: its label, and a plot strip that carries the crosshair.
-  const Row = (p: { label: JSX.Element; height: number; testid?: string; children?: JSX.Element; title?: string }) => (
+  const Row = (p: { label: JSX.Element; height: number; testid?: string; children?: JSX.Element; title?: string; begins?: number | null }) => (
     <div class="flex items-stretch" data-testid={p.testid}>
       <Tooltip as="div" class="flex w-24 shrink-0 @lg:w-36 items-center gap-1 truncate pr-2 text-[11px] text-base-content/70" content={p.title} style={{ height: `${p.height}px` }}>
         {p.label}
       </Tooltip>
       <svg class="block min-w-0 flex-1 overflow-visible" height={p.height} viewBox={`0 0 ${width()} ${p.height}`} preserveAspectRatio="none" onMouseMove={onMove}>
+        <Show when={p.begins === undefined ? firstAt() : p.begins}>
+          {(b) => (
+            <>
+              <rect data-testid="timeline-history-band" x={0} y={0} width={x(b())} height={p.height} class="fill-base-content/10">
+                <title>History begins {fmt(new Date(b()).toISOString())}</title>
+              </rect>
+              <rect x={0} y={0} width={x(b())} height={p.height} fill="url(#og-before-history)" pointer-events="none" />
+              <line x1={x(b())} x2={x(b())} y1="0" y2={p.height} class="stroke-base-content/50" stroke-width="1" pointer-events="none" />
+            </>
+          )}
+        </Show>
         {p.children}
         <Show when={cursorX() !== undefined}>
           <line data-testid="timeline-cursor" x1={cursorX()} x2={cursorX()} y1="0" y2={p.height} class="stroke-base-content/45" stroke-width="1" stroke-dasharray="3 2" pointer-events="none" />
@@ -578,7 +598,7 @@ export default function TimelineOverlay(props: {
           <Show when={isOpen("members")}>
             <For each={memberRows()} keyed={(m) => m.id}>
               {(m) => (
-                <Row label={<a href={withBase(`/components/${m().id}`)} class="link-hover truncate">{m().label}</a>} height={11} title={m().name} testid="timeline-member-row">
+                <Row label={<a href={withBase(`/components/${m().id}`)} class="link-hover truncate">{m().label}</a>} height={11} title={m().name} begins={m().begins} testid="timeline-member-row">
                   <Spans spans={m().spans} height={11} fill={healthFill} />
                 </Row>
               )}
@@ -784,6 +804,11 @@ export default function TimelineOverlay(props: {
         <div class="mt-1 flex">
           <div class="w-24 shrink-0 @lg:w-36" />
           <svg class="block min-w-0 flex-1 overflow-visible" height="14" viewBox={`0 0 ${width()} 14`} preserveAspectRatio="none">
+            <defs>
+              <pattern id="og-before-history" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                <line x1="0" y1="0" x2="0" y2="6" class="stroke-base-content/25" stroke-width="2" />
+              </pattern>
+            </defs>
             <line x1="0" x2={width()} y1="0.5" y2="0.5" class="stroke-base-content/15" />
             <For each={axisTicks()}>
               {(t) => (
