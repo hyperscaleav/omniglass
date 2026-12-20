@@ -3,7 +3,10 @@ package storage_test
 import (
 	"errors"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -243,5 +246,74 @@ func TestADriversMatchLinesTakeUpdateWhereItsServicesAre(t *testing.T) {
 	}
 	if _, err := r.gw.UpdateProduct(r.ctx, "", product("plain-2"), storage.ProductPatch{DriverID: &to, Match: anyMatch}); err != nil {
 		t.Errorf("with update everywhere: %v", err)
+	}
+}
+
+// A driver edit that gives its services match lines waits for a move of one of
+// those services, so it judges where the service ends up, not where it was
+// (#3760). The move runs first with no update anywhere: its service matches
+// nothing yet, so it asks for none. It is held open after it has moved, and
+// the driver edit, with update only where the service started, runs into it.
+// Without one lock between them the edit reads the old location and passes,
+// and the service matches where nobody holds update.
+func TestADriverEditWaitsForAMoveOfItsService(t *testing.T) {
+	t.Parallel()
+	r := newMatchRig(t)
+	plain := strings.ReplaceAll(strings.ReplaceAll(matchingSpec, `, "match": [
+			"record[\"serial-number\"] == component[\"serial-number\"]",
+			"record[\"mac-address\"] == component[\"mac-address\"]"]`, ""), `, "match": [
+			"any(members, #[\"ucc-room-id\"] == record[\"ucc-room-id\"])"]`, "")
+	r.product("plain", plain)
+	r.location("north", "")
+	r.location("south", "")
+	r.at("cloud", "plain", "north")
+	northern := storage.MatchUse{ComponentUpdate: scope.Set{LocationIDs: []string{r.ids["north"]}}, SystemUpdate: scope.Set{LocationIDs: []string{r.ids["north"]}}}
+	var driver string
+	r.must(r.conn.QueryRow(r.ctx, `select id::text from driver where name = 'plain'`).Scan(&driver))
+
+	// The first placement guard to run, the move's, holds there until released.
+	reached, release := make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	free := func() { releaseOnce.Do(func() { close(release) }) }
+	defer free() // a failed check below must not leave the held move open
+	var calls atomic.Int32
+	r.gw.SetPlacementHook(func() {
+		if calls.Add(1) == 1 {
+			close(reached)
+			<-release
+		}
+	})
+
+	var moveErr, editErr error
+	moveDone := make(chan struct{})
+	go func() {
+		defer close(moveDone)
+		south := "south"
+		_, moveErr = r.gw.MoveComponent(r.ctx, "", "cloud", storage.ComponentMove{LocationName: &south}, all, all, all)
+	}()
+	<-reached // the move holds its uncommitted new location
+
+	editDone := make(chan struct{})
+	go func() {
+		defer close(editDone)
+		_, editErr = r.gw.UpdateDriver(r.ctx, "", driver, storage.DriverPatch{Spec: []byte(matchingSpec), Match: northern})
+	}()
+	select {
+	case <-editDone:
+		t.Fatalf("the driver edit finished while the move was still open (err %v): the two writes do not serialize", editErr)
+	case <-time.After(400 * time.Millisecond):
+	}
+	free()
+	<-moveDone
+	<-editDone
+
+	if moveErr != nil {
+		t.Fatalf("the move, first in, failed: %v", moveErr)
+	}
+	if !errors.Is(editErr, storage.ErrMatchScopeForbidden) {
+		t.Fatalf("match lines given to a service just moved out of the caller's reach: err = %v, want refused", editErr)
+	}
+	if n := r.count(`select count(*) from driver where name = 'plain' and spec @? '$.provides[*].match[*]'`); n != 0 {
+		t.Error("the refused edit left the driver with match lines")
 	}
 }
