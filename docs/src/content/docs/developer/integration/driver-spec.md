@@ -530,7 +530,7 @@ a required one cannot be cleared.
 
 A service that sends its own data needs no endpoint, since nothing connects to it. Its driver names no
 `transport`, and no polls, listeners or commands. It says only what the service reports, under
-`provides`. The lab's booking service is one. It schedules rooms, so its entry is a `schedules` one:
+`provides`. The lab's booking service is one. It schedules systems, so its entry is a `schedules` one:
 
 ```yaml
 version: 1
@@ -546,7 +546,7 @@ provides:
 
 | Field | What it says |
 |---|---|
-| `type` | The relationship type: `manages` (the service manages what each record describes, and can send its commands when the entry says how) or `schedules` (a booking service and the rooms it books) |
+| `type` | The relationship type: `manages` (the service manages what each record describes, and can send its commands when the entry says how) or `schedules` (a booking service and the systems it books) |
 | `serves` | What the records are about. One of three: `meeting`, `booking` or `recording` |
 | `record_key` | The key the service names its records by: a registered property type |
 | `values` | The catalog names a record carries |
@@ -697,7 +697,7 @@ out. Stars change nothing about collection: they decide only what a page shows f
 
 A value is starred when the driver that produced it stars its key, read off the value's own
 source: the endpoint that observed it, or the service's endpoint for a value a service reported.
-So a service's stars show on the systems and components its records land on (a room's call state
+So a service's stars show on the systems and components its records land on (a system's call state
 from a meeting platform), never on the service itself unless it holds the value too. The
 view reads `omniglass component glance <name>` (`GET /views/components/{name}/glance`) and
 `omniglass system glance <name>` (`GET /views/systems/{name}/glance`) answer an owner's starred

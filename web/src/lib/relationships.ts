@@ -153,7 +153,7 @@ export function panelRows(rels: Relationship[] | undefined, kind: SubjectKind, s
 const capital = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 
 // sentence is a row in words, for a button's name and a confirm: "Manages
-// Codec", "Scheduled by Room Booking". The detail is endDetails' for it.
+// Codec", "Scheduled by Booking Calendar". The detail is endDetails' for it.
 export const sentence = (row: PanelRow, detail?: string) => `${capital(row.verb)} ${otherLabel(row)}${detail ? ` (${detail})` : ""}`;
 
 // instanceTip says the ID the service knows the thing by, for a person who has

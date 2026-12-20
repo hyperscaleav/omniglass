@@ -209,7 +209,7 @@ func planFanOut(fanned *ogv1.TelemetryBatch, managedByID, managedByName, endpoin
 	unmatched := map[storage.IdentityKey]*heard{}
 	var order []storage.IdentityKey
 	// hear counts one sample of an unmatched record, dated by the server's
-	// clock (a device's or payload's time would let an old record age out the
+	// clock (a component's or payload's time would let an old record age out the
 	// moment it lands, or a future one outlive the window), and remembers its
 	// key only when the lane's catalog holds it, at most maxKeysCarried, so
 	// the row names only keys a relationship would land.

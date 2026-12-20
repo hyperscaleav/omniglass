@@ -17,7 +17,7 @@ import (
 )
 
 // A plan's webhook sender (#1747) is a service that speaks for systems, a
-// component of its own: a meeting platform account whose rooms are the
+// component of its own: a meeting platform account whose records are the
 // systems it covers (the whole fleet's, #2790). It seeds as that component,
 // one webhook endpoint of the driver its simulator profile names (server
 // hosted, so on no outpost), a signing secret minted for this seed alone, and
@@ -35,7 +35,7 @@ type senderRow struct {
 	Comp    int
 	Systems []string
 	// Service is a sender that is also a polled service (#2790): the
-	// service's seed relates its records (rooms and devices), so the sender seeds
+	// service's seed relates its records (systems and components), so the sender seeds
 	// only its endpoint and signing secret.
 	Service bool
 }
@@ -202,7 +202,7 @@ var componentKeys = map[string]bool{"ucc-device-id": true}
 // seedPlanServices makes the relationships of each polled service as an
 // installer would, one per record its drivers' polls report (#3633), of the
 // type its driver provides on that record (a booking service schedules its
-// rooms; anything else manages what it reports on): a
+// systems; anything else manages what it reports on): a
 // room record (named by the system's name, the id the simulator's world gives
 // the room) to its system, and a device record (named by the world's id for it,
 // scenario.DeviceID) to the component the plan seeded for it, for each system

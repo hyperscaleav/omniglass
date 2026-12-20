@@ -19,7 +19,7 @@ import (
 // data still shows. It needs component:read on the managing component, and on
 // each owner the view of that owner's tier (component:read or system:read);
 // what landed on an owner the caller cannot view is left out, with no count of
-// it (a count would tell one tenant how many rooms another has).
+// it (a count would tell one tenant how many systems another has).
 
 const reportedValuesLimit = 200
 

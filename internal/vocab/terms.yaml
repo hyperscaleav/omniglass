@@ -164,7 +164,7 @@ terms:
         replacement: service, or the managing component
   - word: schedules
     plural: schedules
-    definition: A relationship type where a booking service places one of its calendar records on a room's system, so the room's bookings land there.
+    definition: A relationship type where a booking service places one of its calendar records on a system, so the system's bookings land there.
     audience: operator
   - word: record
     plural: records

@@ -30,7 +30,7 @@
 #   behaviors             what the type passes on, each a behavior and its parameters
 relationship_types:
   # One component manages another component or a system, on one record it
-  # reports (ADR-3624 decision 2): a cloud platform and the rooms and devices
+  # reports (ADR-3624 decision 2): a cloud platform and the systems and components
   # it manages, or a control processor and a sensor on its bus (the record's
   # key the bus address). Its values come in through the row, and commands and
   # declared values for a managed component go out through it; what can be
@@ -58,9 +58,9 @@ relationship_types:
       - name: routes_values
       - name: routes_commands
       - name: routes_declared_values
-  # A booking service schedules a room (a system) on one record it reports,
+  # A booking service schedules a system on one record it reports,
   # its calendar resource ID (ADR-3624 decision 2). Added bare in phase 1: its
-  # rows place the service's records on rooms and keep their history. It
+  # rows place the service's records on systems and keep their history. It
   # explains nothing, and booking slot fills come with the bookings work
   # (#3062).
   - name: schedules
