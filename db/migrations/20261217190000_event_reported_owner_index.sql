@@ -11,6 +11,13 @@
 -- event_upstream_ts_idx is, so an event a component reported itself pays
 -- nothing for them. An event has one owner, so each row is in at most one of
 -- the two.
+-- Deliberately NOT concurrently, for the reasons
+-- 20260813100000_property_system_owner_index.sql gives (dbmate's transaction,
+-- and no INVALID index left behind on a failed build). The cost: each build
+-- reads the whole table under a SHARE lock, so inserts into it wait until the
+-- build ends, which grows with the table's history even though the partial
+-- index holds only the rows that name an upstream component. A new migration
+-- moves to a concurrent build once that wait is seconds, not milliseconds.
 CREATE INDEX IF NOT EXISTS event_component_upstream_ts_idx
     ON public.event (component_id, upstream_component_id, ts DESC)
     WHERE upstream_component_id IS NOT NULL;
