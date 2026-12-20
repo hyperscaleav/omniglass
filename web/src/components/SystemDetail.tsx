@@ -427,6 +427,41 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
         <Show when={tab() === "overview" && vm()}>
               {(z) => (
                 <div data-testid="overview-tab" class="flex flex-col gap-5 p-4">
+                  {/* Uptime stays the availability KPI over a fixed 30 days
+                      (#2607): not a troubleshooting readout, so it does not
+                      follow the range picker the Timeline reads. The strip
+                      beside it is the record behind the number, drawn from
+                      the same current report. */}
+                  <section data-testid="uptime-section" class="flex flex-col gap-2">
+                    <div class="flex flex-wrap items-stretch gap-3">
+                      <div data-testid="uptime-kpi" class="flex min-w-36 flex-col justify-between gap-1 rounded-box border border-base-300 bg-base-100 p-3.5">
+                        <Eyebrow label="Uptime" hint="The healthy share of the last 30 days (or of the system's life, if younger): the availability KPI a status page leads with. It keeps its own fixed window; the Timeline's Health lane draws the same record over the page's time range." />
+                        <span
+                          class={["font-mono text-3xl tabular-nums", {
+                            "text-healthy": uptimeTone() === "good",
+                            "text-warning": uptimeTone() === "warn",
+                            "text-error": uptimeTone() === "bad",
+                          }]}
+                        >
+                          <Show when={uptime() !== null} fallback="–">
+                            {uptime()}<span class="text-lg">%</span>
+                          </Show>
+                        </span>
+                        <span class="text-[10px] text-faint">{health.data ? uptimeKpi().label : "reading"}</span>
+                      </div>
+                      <div class="flex min-w-60 flex-1 flex-col justify-center rounded-box border border-base-300 bg-base-100 p-3.5" data-testid="health-history-30d">
+                        <HealthHistory
+                          compact
+                          now={kpiNow()}
+                          from={kpiNow() - UPTIME_WINDOW_MS}
+                          carriedIn={health.data?.carried_in}
+                          window="the recorded transitions over the last 30 days"
+                          transitions={health.data?.transitions ?? []}
+                          health={health.data?.health}
+                        />
+                      </div>
+                    </div>
+                  </section>
                   {/* Cause before arithmetic (#785): what is wrong, on which
                       component, in which slot, since when. */}
                   <AlarmsBox alarms={alarms()} health={recorded()} now={now()} on={alarmOn} where={(a) => (a.owner === "system" ? undefined : a.where.replace(/^in /, ""))} />
@@ -520,41 +555,6 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                       </div>
                     )}
                   </Show>
-                  {/* Uptime stays the availability KPI over a fixed 30 days
-                      (#2607): not a troubleshooting readout, so it does not
-                      follow the range picker the Timeline reads. The strip
-                      beside it is the record behind the number, drawn from
-                      the same current report. */}
-                  <section data-testid="uptime-section" class="flex flex-col gap-2">
-                    <div class="flex flex-wrap items-stretch gap-3">
-                      <div data-testid="uptime-kpi" class="flex min-w-36 flex-col justify-between gap-1 rounded-box border border-base-300 bg-base-100 p-3.5">
-                        <Eyebrow label="Uptime" hint="The healthy share of the last 30 days (or of the system's life, if younger): the availability KPI a status page leads with. It keeps its own fixed window; the Timeline's Health lane draws the same record over the page's time range." />
-                        <span
-                          class={["font-mono text-3xl tabular-nums", {
-                            "text-healthy": uptimeTone() === "good",
-                            "text-warning": uptimeTone() === "warn",
-                            "text-error": uptimeTone() === "bad",
-                          }]}
-                        >
-                          <Show when={uptime() !== null} fallback="–">
-                            {uptime()}<span class="text-lg">%</span>
-                          </Show>
-                        </span>
-                        <span class="text-[10px] text-faint">{health.data ? uptimeKpi().label : "reading"}</span>
-                      </div>
-                      <div class="flex min-w-60 flex-1 flex-col justify-center rounded-box border border-base-300 bg-base-100 p-3.5" data-testid="health-history-30d">
-                        <HealthHistory
-                          compact
-                          now={kpiNow()}
-                          from={kpiNow() - UPTIME_WINDOW_MS}
-                          carriedIn={health.data?.carried_in}
-                          window="the recorded transitions over the last 30 days"
-                          transitions={health.data?.transitions ?? []}
-                          health={health.data?.health}
-                        />
-                      </div>
-                    </div>
-                  </section>
                 </div>
               )}
             </Show>

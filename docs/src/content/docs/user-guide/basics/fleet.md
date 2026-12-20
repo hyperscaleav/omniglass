@@ -272,7 +272,7 @@ the page's, and a pick in the panel leaves the page's address alone.
 
 ## Uptime
 
-**Uptime** sits at the end of Overview: the availability KPI, the number a status page leads with,
+**Uptime** is the first thing on Overview, so you see whether the system is up before anything else: the availability KPI, the number a status page leads with,
 beside the strip of recorded health changes it is measured from. It keeps its own fixed window, the
 healthy share of the last 30 days, never of time the system did not exist for, so it does **not**
 follow the page's time range. A system younger than that reads over its own life and the card says so
