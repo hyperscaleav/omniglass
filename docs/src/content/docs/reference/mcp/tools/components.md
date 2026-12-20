@@ -9,7 +9,7 @@ sidebar:
 
 What a client may assume of each tool, and its agent class, are explained on the [MCP tools overview](/reference/mcp/).
 
-34 tools.
+35 tools.
 
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
@@ -33,16 +33,17 @@ What a client may assume of each tool, and its agent class, are explained on the
 | [`list-component-event-rules`](#list-component-event-rules) | List the event rules bound to a component | `component:read` | read-only, idempotent |
 | [`list-component-events`](#list-component-events) | List a component's recent events | `component:read` | read-only, idempotent |
 | [`get-component-health`](#get-component-health) | Read a component's health | `component:read` | read-only, idempotent |
-| [`list-identity-bindings`](#list-identity-bindings) | List the identities a conduit component fans out | `component:read` | read-only, idempotent |
-| [`put-identity-binding`](#put-identity-binding) | Bind an identity a conduit reports to its owner | `component:update` | destructive, idempotent |
-| [`delete-identity-binding`](#delete-identity-binding) | Unbind an identity a conduit reports | `component:update` | destructive, idempotent |
 | [`list-component-logs`](#list-component-logs) | List a component's recent log lines | `component:read` | read-only, idempotent |
 | [`list-component-metrics`](#list-component-metrics) | List a component's effective metrics | `component:read` | read-only, idempotent |
 | [`list-component-metric-series`](#list-component-metric-series) | Read one metric series' samples | `component:read` | read-only, idempotent |
 | [`list-component-properties`](#list-component-properties) | List a component's properties and where each stands | `component:read` | read-only, idempotent |
 | [`list-component-property-series`](#list-component-property-series) | Read one property series' change history | `component:read` | read-only, idempotent |
 | [`get-component-reachability`](#get-component-reachability) | Read a component's per-endpoint reachability | `component:read` | read-only, idempotent |
-| [`list-unbound-identities`](#list-unbound-identities) | List the identities a conduit reported that no binding places | `component:read` | read-only, idempotent |
+| [`list-component-relationships`](#list-component-relationships) | List a component's relationships | `component:read` | read-only, idempotent |
+| [`list-component-reported-events`](#list-component-reported-events) | List the events a component reported on others | `component:read` | read-only, idempotent |
+| [`list-component-reported-logs`](#list-component-reported-logs) | List the log lines a component reported on others | `component:read` | read-only, idempotent |
+| [`list-component-reported-values`](#list-component-reported-values) | List the values a component reported on others | `component:read` | read-only, idempotent |
+| [`list-unmatched-records`](#list-unmatched-records) | List the records a service reported that no relationship names | `component:update` | read-only, idempotent |
 | [`list-component-tags`](#list-component-tags) | List tags on a component | `component:read` | read-only, idempotent |
 | [`remove-component-tag`](#remove-component-tag) | Remove a tag value from a component | `component:update` | destructive |
 | [`set-component-tag`](#set-component-tag) | Set a tag value on a component | `component:update` | adds |
@@ -258,7 +259,7 @@ One command, whole: what it was told and the value it set, its recorded status w
 
 Issue a command to a component
 
-Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403.
+Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer), which needs command:issue on that component too (else a 403). A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component.
 
 - Route: `POST /api/v1/components/{name}/commands:issue`
 - Gate: `command:issue`
@@ -395,57 +396,6 @@ The component's own current health (healthy, degraded or outage from its active 
 | `since` | string | no | Only the transitions recorded at or after this RFC 3339 time. Defaults to 30 days before until, or before now when until is absent |
 | `until` | string | no | Only the transitions recorded at or before this RFC 3339 time. Defaults to now; must not be earlier than since |
 
-## `list-identity-bindings`
-
-List the identities a conduit component fans out
-
-The identity bindings of this conduit component: each value it reports under a match key (a registered property type, such as ucc-room-id) and the one system or component that value's samples land on. A component that speaks for many owners (a cloud service, a controller fronting many components) is the conduit, the path rather than the owner. Each binding is named only when its owner is inside the caller's read on its tier (system:read for a system owner, component:read for a component owner); the rest are counted in hidden, never named. Gated by component:read; a conduit outside it is a non-disclosing 404.
-
-- Route: `GET /api/v1/components/{name}/identity-bindings`
-- Gate: `component:read`
-- Assume: read-only, idempotent
-- Agent class: read
-
-| Argument | Type | Required | Description |
-|---|---|---|---|
-| `name` | string | yes | Name of the conduit component, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
-
-## `put-identity-binding`
-
-Bind an identity a conduit reports to its owner
-
-Ties this value, reported by the conduit component under this match key, to one owner, a system or a component, so the conduit's samples naming it land on that owner. One identity on one conduit has exactly one owner: a put naming the owner it is already bound to changes nothing, and one naming a different owner moves it. The match key must be a registered property type (422 otherwise), and the owner a component or a system other than the conduit itself (a location or an outpost owns no observed sample, and a value with no identity already lands on the conduit: each a 422). The value rides the path as one percent-encoded segment, so a value carrying a slash, a space or another reserved character is escaped (room%2F1) and round-trips. A binding writes onto both of its ends, so it costs a write on both: gated by component:update on the conduit, and it also needs the owner's update (component:update, or system:update for a system, refused with a 403 naming it before anything resolves). Each end resolves in its own tier's read scope and must be inside its update scope: an end outside the read scope is a non-disclosing 404, one readable but not writable a 403. A move also needs update on the owner it leaves; refused, it says the identity is bound to another owner but never which one.
-
-- Route: `PUT /api/v1/components/{name}/identity-bindings/{key}/{value}`
-- Gate: `component:update`
-- Assume: destructive, idempotent
-- Agent class: destructive
-
-| Argument | Type | Required | Description |
-|---|---|---|---|
-| `key` | string | yes | The match key, a registered property type |
-| `name` | string | yes | Name of the conduit component, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
-| `owner` | string | yes | Name or uuid of the owner the identity's values land on, or a dotted address |
-| `owner_kind` | string | yes | What kind of owner the identity names. A component or a system; a location or an outpost owns no observed sample, so neither is an owner here |
-| `value` | string | yes | The identity value the conduit reports, 1 to 256 characters |
-
-## `delete-identity-binding`
-
-Unbind an identity a conduit reports
-
-Removes the binding of this value, reported by the conduit component under this match key, so its samples no longer land on the owner it named. Unbinding writes onto both ends, so it costs a write on both: gated by component:update on the conduit, and it also needs update on the binding's owner (component:update, or system:update for a system), a 403 naming it when the caller reads the owner but cannot write it. A binding whose owner the caller cannot read is a 404, as one that does not exist is: the list does not name it either. Hard delete: the row is removed.
-
-- Route: `DELETE /api/v1/components/{name}/identity-bindings/{key}/{value}`
-- Gate: `component:update`
-- Assume: destructive, idempotent
-- Agent class: destructive
-
-| Argument | Type | Required | Description |
-|---|---|---|---|
-| `key` | string | yes | The match key, a registered property type |
-| `name` | string | yes | Name of the conduit component, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
-| `value` | string | yes | The identity value the conduit reports, 1 to 256 characters |
-
 ## `list-component-logs`
 
 List a component's recent log lines
@@ -554,20 +504,94 @@ Composes, per endpoint, the latest reachability, the probe-layer signals that co
 |---|---|---|---|
 | `name` | string | yes | The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
 
-## `list-unbound-identities`
+## `list-component-relationships`
 
-List the identities a conduit reported that no binding places
+List a component's relationships
 
-A component that speaks for many owners (a conduit) lands each value its driver identifies on the owner an identity binding names; a value naming an identity it has no binding for lands on no owner and is kept here, one row per match key and value (a count, first and last heard, the keys it carried), bounded at 1024 per conduit with the least recently heard evicted, and aged out after seven days. Binding one (PUT .../identity-bindings/{key}/{value}) makes the next value naming it land on its owner. Gated by component:read; an out-of-scope conduit is a non-disclosing 404.
+This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, and the components that manage it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by component:read; a component outside it is a non-disclosing 404.
 
-- Route: `GET /api/v1/components/{name}/unbound-identities`
+- Route: `GET /api/v1/components/{name}/relationships`
 - Gate: `component:read`
 - Assume: read-only, idempotent
 - Agent class: read
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
-| `name` | string | yes | The conduit component's name, or a dotted address (e.g. hq.$comp.ucc-platform) |
+| `name` | string | yes | Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
+| `type` | string | no | Only relationships of this type, such as manages |
+
+## `list-component-reported-events`
+
+List the events a component reported on others
+
+Returns the occurrences the component reported on the components and systems it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), past relationships that have ended included. Gated by component:read on the managing component; each owner is held to its own tier's view, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.
+
+- Route: `GET /api/v1/components/{name}/reported/events`
+- Gate: `component:read`
+- Assume: read-only, idempotent
+- Agent class: read
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes | The managing component's name, or a dotted address |
+| `owner` | string | no | Narrow to what the component reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist |
+| `owner_kind` | string | no | Narrow to what the component reported on one thing: its kind. Needs owner |
+| `since` | string | no | Only the occurrences at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent |
+| `until` | string | no | Only the occurrences at or before this RFC 3339 time. Defaults to now; must not be earlier than since |
+
+## `list-component-reported-logs`
+
+List the log lines a component reported on others
+
+Returns the log lines the component reported on the components it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. A line about a system stays on the managing component and is not here. Gated by component:read on the managing component; each component is held to component:read, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.
+
+- Route: `GET /api/v1/components/{name}/reported/logs`
+- Gate: `component:read`
+- Assume: read-only, idempotent
+- Agent class: read
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes | The managing component's name, or a dotted address |
+| `owner` | string | no | Narrow to what the component reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist |
+| `owner_kind` | string | no | Narrow to what the component reported on one thing: its kind. Needs owner |
+| `q` | string | no | Only lines whose message contains this text, case-insensitively |
+| `severity` | string | no | Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out |
+| `since` | string | no | Only the lines at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent |
+| `until` | string | no | Only the lines at or before this RFC 3339 time. Defaults to now; must not be earlier than since |
+
+## `list-component-reported-values`
+
+List the values a component reported on others
+
+Returns the newest value of each metric and property the component reported on the components and systems it manages or schedules, by owner, key and instance, past relationships that have ended included. The value's own page names this component as the one it came through (managed_by or scheduled_by). Gated by component:read on the managing component; each owner is held to its own tier's view (component:read or system:read), and what landed on one the caller cannot view is left out, with no count of it.
+
+- Route: `GET /api/v1/components/{name}/reported/values`
+- Gate: `component:read`
+- Assume: read-only, idempotent
+- Agent class: read
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `limit` | integer | no | The most rows to return, by owner, key and instance |
+| `name` | string | yes | The managing component's name, or a dotted address |
+| `owner` | string | no | Narrow to what the component reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist |
+| `owner_kind` | string | no | Narrow to what the component reported on one thing: its kind. Needs owner |
+
+## `list-unmatched-records`
+
+List the records a service reported that no relationship names
+
+A service reports records about other systems and components. A record's values land on the system or component its relationship (manages or schedules) names. A record with no relationship lands on nothing and is kept here, one row per key and value, with how many samples named it, when it was first and last heard, and what its samples carried. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making a relationship for a record (POST /relationships) takes it off this list, and its next values land. Only someone who can match a record sees the list: gated by component:update on the service, the write a match costs there. A service outside the caller's read is a non-disclosing 404, and one it reads but cannot update a 403.
+
+- Route: `GET /api/v1/components/{name}/unmatched`
+- Gate: `component:update`
+- Assume: read-only, idempotent
+- Agent class: read
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes | The service's name, or a dotted address (e.g. hq.$comp.ucc-platform) |
 
 ## `list-component-tags`
 

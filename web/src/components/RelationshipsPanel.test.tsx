@@ -1,85 +1,1189 @@
-import { describe, it, expect } from "vitest";
-import { render, within } from "../testing/render";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { cleanup, render, fireEvent, screen, waitFor, within } from "../testing/render";
 import RelationshipsPanel from "./RelationshipsPanel";
-import { type SystemRelationships, type Relationship } from "../lib/relationships";
+import { type Relationship, subjectRelationshipsQuery } from "../lib/relationships";
+import { type UnmatchedRecords } from "../lib/service_records";
+import { type Component as Comp } from "../lib/components";
+import { type System } from "../lib/systems";
+import { type Location } from "../lib/locations";
+import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
-import { serve } from "../testing/server";
-import { ago, freezeClock } from "../testing/clock";
+import { revalidated } from "../lib/read";
+import { answerConfirms } from "../lib/confirm.testkit";
+import { reply, serve, type Req, type Table } from "../testing/server";
+import { ago as agoMs, freezeClock } from "../testing/clock";
 
-// The Relationships panel on a system's page (#3632): one sentence per live
-// relationship from the system's side, the ones the caller cannot read
-// counted and never named, and nothing at all when there are none.
+// The Manages and Schedules cards on a component's or a system's page (#3633,
+// #3739, Epic #3624): one card per relationship type, the same table on both
+// pages, one row per thing, End and Manage in the side panel a row opens, and
+// nothing at all on a quiet page. A fake API server answers the reads and the
+// writes, and a write's refetch answers with the server's state after it, so a
+// test sees the row move the way an operator does.
 freezeClock();
+const ago = (s: number) => agoMs(s * 1000);
 
-const UCC = uuidFor("ucc-platform");
+const PLATFORM = uuidFor("ucc-platform");
+const CODEC = uuidFor("codec-1");
+const BOOKING = uuidFor("booking-calendar");
 
-const obs = (over: Partial<Relationship> = {}): Relationship =>
+type Body = { relationships: Relationship[] };
+
+const rel = (value: string, over: Partial<Relationship> = {}): Relationship =>
   ({
-    id: uuidFor("rel-1"),
-    type: "observation",
-    upstream: "ucc-platform",
-    upstream_id: UCC,
-    upstream_kind: "component",
-    upstream_instance: "R-415A",
-    downstream: "boardroom",
-    downstream_id: uuidFor("boardroom"),
-    downstream_kind: "system",
-    key: "ucc-room-id",
-    value: "R-415A",
-    upstream_verb: "observes",
-    downstream_verb: "observed by",
+    id: uuidFor(`rel-${over.type ?? "manages"}-${over.downstream ?? "codec-1"}-${value}`),
+    type: "manages",
     by: "hand",
-    created_at: ago(3600_000),
-    last_reported_at: ago(120_000),
+    upstream_kind: "component",
+    upstream: "ucc-platform",
+    upstream_label: "UCC Platform",
+    upstream_id: PLATFORM,
+    upstream_instance: value,
+    upstream_verb: "manages",
+    downstream_kind: "component",
+    downstream: "codec-1",
+    downstream_id: CODEC,
+    downstream_verb: "managed by",
+    key: "ucc-device-id",
+    value,
+    comes_through: ["values", "commands"],
+    created_at: ago(3600),
     ...over,
   }) as Relationship;
-
-async function mount(body: Partial<SystemRelationships>) {
-  const server = serve({
-    "/systems/{name}/relationships": { system: "boardroom", relationships: [], hidden: 0, ...body },
+const onSystem = (value: string, name: string, label?: string, over: Partial<Relationship> = {}) =>
+  rel(value, { key: "ucc-room-id", downstream_kind: "system", downstream: name, downstream_id: uuidFor(name), downstream_label: label, upstream_label: undefined, ...over });
+// A booking service's calendar for a system: a schedules row, values only.
+const booked = (value: string, name: string, label?: string, over: Partial<Relationship> = {}) =>
+  rel(value, {
+    type: "schedules",
+    upstream: "booking-calendar",
+    upstream_label: "Booking Calendar",
+    upstream_id: BOOKING,
+    upstream_verb: "schedules",
+    downstream_verb: "scheduled by",
+    key: "room-calendar-id",
+    downstream_kind: "system",
+    downstream: name,
+    downstream_id: uuidFor(name),
+    downstream_label: label,
+    comes_through: ["values"],
+    ...over,
   });
-  const result = render(() => <RelationshipsPanel system="boardroom" />);
-  await server.settle();
+
+const annex = { relationship_type: "manages", key: "ucc-room-id", value: "zr-annex-1", count: 12, first_heard_at: ago(600), last_heard_at: ago(40), keys_carried: ["meeting-active", "participant-count"] };
+const inbox = (...records: object[]): UnmatchedRecords => ({ component: PLATFORM, records: records as UnmatchedRecords["records"] });
+
+const systems: System[] = [
+  { id: uuidFor("boardroom-a"), name: "boardroom-a", label: "Boardroom A", member_count: 2, actions: ["update"] },
+  { id: uuidFor("annex"), name: "annex", label: "Annex", member_count: 1, actions: ["update"] },
+];
+const components: Comp[] = [
+  { id: PLATFORM, name: "ucc-platform", label: "UCC Platform", system_count: 0, actions: ["update"] },
+  { id: CODEC, name: "codec-1", label: "Codec 1", system_count: 1, actions: ["update"] },
+  { id: uuidFor("panel-1"), name: "panel-1", label: "Panel 1", system_count: 1, actions: ["update"] },
+  { id: BOOKING, name: "booking-calendar", label: "Booking Calendar", system_count: 0, actions: ["update"] },
+];
+const admin: Me = { user: { id: "p", kind: "person" }, permissions: [">"], grants: [] };
+
+const COMPONENT_RELS = "/components/{name}/relationships";
+const SYSTEM_RELS = "/systems/{name}/relationships";
+const UNMATCHED = "/components/{name}/unmatched";
+const MAKE = "POST /relationships";
+const END = "DELETE /relationships/{id}";
+
+async function mount(opts: {
+  kind?: "component" | "system";
+  id?: string;
+  rels?: Body;
+  systemRels?: Body;
+  unmatched?: UnmatchedRecords;
+  canUpdate?: boolean;
+  settle?: boolean;
+  systems?: System[];
+  components?: Comp[];
+  locations?: Location[];
+  routes?: Table;
+} = {}) {
+  const kind = opts.kind ?? "component";
+  const server = serve({
+    [COMPONENT_RELS]: { component: "x", ...(opts.rels ?? { relationships: [] }) },
+    [SYSTEM_RELS]: { system: "x", ...(opts.systemRels ?? { relationships: [] }) },
+    [UNMATCHED]: opts.unmatched ?? inbox(),
+    "/systems": { systems: opts.systems ?? systems },
+    "/locations": { locations: opts.locations ?? [] },
+    "/components": { components: opts.components ?? components },
+    "/auth/me": admin,
+    // The side panel's reads: nothing reported unless a test says otherwise.
+    "/components/{name}/reported/values": { component: "x", values: [], total: 0 },
+    "/components/{name}/reported/events": { component: "x", events: [], more: false },
+    "/components/{name}/reported/logs": { component: "x", logs: [], more: false },
+    ...opts.routes,
+  });
+  const result = render(() => <RelationshipsPanel kind={kind} id={opts.id ?? (kind === "system" ? uuidFor("boardroom-a") : PLATFORM)} canUpdate={opts.canUpdate ?? true} />);
+  if (opts.settle ?? true) await server.settle();
   return { ...result, server };
 }
 
+type Mounted = Awaited<ReturnType<typeof mount>>;
+const row = (q: Mounted, r: Relationship) => q.getByTestId(`relationship-${r.id}`);
+const flat = (el: Element) => el.textContent!.replace(/\s+/g, " ").trim();
+const badges = (el: Element) => [...el.querySelectorAll("[data-testid=relationship-badge]")].map(flat);
+const cells = (el: Element) => [...el.querySelectorAll("td")].map(flat);
+const heads = (q: Mounted) => q.getAllByRole("columnheader").map(flat);
+// The Unmatched tab is drawn only when there are unmatched records, and is a
+// tab to open, as Systems and Components are.
+const showUnmatched = async (q: { queryByRole: (r: string, o: object) => HTMLElement | null }) => {
+  const tab = q.queryByRole("tab", { name: /^Unmatched/ });
+  if (tab) fireEvent.click(tab);
+  await waitFor(() => expect(document.querySelector("[data-testid=unmatched-records]")).toBeTruthy());
+};
+const things = (q: { getByTestId: (id: string) => HTMLElement }) => [...q.getByTestId("relationships").querySelectorAll("tbody tr")];
+const search = (q: Mounted, card = "Manages") => q.getByRole("searchbox", { name: `Search ${card}` });
+// A row opens its side panel: by its button here, and by the whole row in the
+// tests of the click itself. The panel is portaled, so it is read from screen.
+const openPanel = async (q: Mounted, r: Relationship) => {
+  fireEvent.click(within(row(q, r)).getByRole("button", { name: /: what it reports$/ }));
+  return await screen.findByTestId("related-panel");
+};
+// An unmatched record opens its own panel, which holds Manage.
+const openUnmatched = async (q: Mounted, value = "zr-annex-1", key = "ucc-room-id") => {
+  await showUnmatched(q);
+  fireEvent.click(q.getByTestId(`unmatched-${key}-${value}`));
+  return await screen.findByTestId("related-panel");
+};
+
 describe("RelationshipsPanel", () => {
-  it("reads a row as a sentence with a link to the service and when it last reported", async () => {
-    const { container, server } = await mount({ relationships: [obs()] });
-    const row = within(container).getByTestId(`relationship-${uuidFor("rel-1")}`);
-    expect(row.textContent).toContain("Observed by ucc-platform as R-415A");
-    expect(row.textContent).toContain("last reported 2m ago");
-    expect(within(row).getByRole("link", { name: "ucc-platform" }).getAttribute("href")).toContain(`/components/${UCC}`);
-    expect(within(container).getByText("Relationships")).toBeTruthy();
-    // The verb rides on the row: no read of the type list is made.
-    expect(server.calls.some((c) => c.path === "/relationship-types")).toBe(false);
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    window.history.replaceState(null, "", "/");
   });
 
-  it("names each end by its label when it has one, as the other panels do", async () => {
-    const { container } = await mount({ relationships: [obs({ upstream_label: "Meeting Platform" })] });
-    const row = within(container).getByTestId(`relationship-${uuidFor("rel-1")}`);
-    expect(row.textContent).toContain("Observed by Meeting Platform as R-415A");
-    expect(within(row).getByRole("link", { name: "Meeting Platform" }).getAttribute("href")).toContain(`/components/${UCC}`);
+  // The card (#3739): one card per type, tabs for Systems, Components and
+  // Unmatched, a table of one row per thing with its name, location, record, what
+  // comes through, and a badge.
+  describe("the card", () => {
+    const boardroom = onSystem("zr-boardroom-a", "boardroom-a", "Boardroom A");
+    const codec = rel("dev-42", { downstream_label: "Codec 1" });
+
+    it("is titled by its type, one row per thing, a badge each, and a row never starts with a verb", async () => {
+      const q = await mount({ rels: { relationships: [codec, boardroom] } });
+      expect(within(q.getByTestId("relationships-manages")).getByText("Manages")).toBeTruthy();
+      const rows = things(q);
+      expect(rows).toHaveLength(1); // the Systems tab; the Components tab is the other
+      expect(flat(rows[0]!)).toMatch(/^Boardroom A/);
+      expect(badges(rows[0]!)).toEqual(["manages"]);
+      fireEvent.click(q.getByRole("tab", { name: /^Components/ }));
+      expect(flat(row(q, codec))).toMatch(/^Codec 1/);
+      expect(badges(row(q, codec))).toEqual(["manages"]);
+    });
+
+    it("words the badges from this page's side, as the API does", async () => {
+      const q = await mount({ id: CODEC, rels: { relationships: [codec] } });
+      expect(badges(row(q, codec))).toEqual(["managed by"]);
+    });
+
+    it("has columns for the name, the place, the record and what comes through it, then the badge", async () => {
+      const live = { ...codec, presence: "live", last_reported_at: ago(5) } as Relationship;
+      const q = await mount({ id: CODEC, rels: { relationships: [live] } });
+      expect(heads(q)).toEqual(["Name", "Location", "Record", "Comes through", "Relationship"]);
+      const [name, , record, through, badge] = cells(row(q, live));
+      expect(name).toBe("UCC Platform");
+      expect(record).toBe("dev-42");
+      expect(through).toBe("Values and commands");
+      expect(badge).toBe("managed by");
+    });
+
+    it("keeps its tabs and panel in place when the card refreshes, and the count still updates", async () => {
+      let rels = [codec, boardroom];
+      const q = await mount({ routes: { [COMPONENT_RELS]: () => ({ component: "x", relationships: rels }) } });
+      const tab = q.getByRole("tab", { name: /^Components/ });
+      const other = q.getByRole("tab", { name: /^Systems/ });
+      fireEvent.click(tab);
+      const table = await waitFor(() => {
+        const t = q.getByTestId("relationships").querySelector("table")!;
+        expect(t).toBeTruthy();
+        return t;
+      });
+      tab.focus();
+      // A refresh with the same counts: the same elements, focus kept.
+      await revalidated([subjectRelationshipsQuery.keyFor("component", PLATFORM)]);
+      expect(q.getByRole("tab", { name: /^Components/ })).toBe(tab);
+      expect(q.getByRole("tab", { name: /^Systems/ })).toBe(other);
+      expect(document.activeElement).toBe(tab);
+      expect(q.getByTestId("relationships").querySelector("table")).toBe(table);
+      // A refresh where a count changes: the tab stays, its label updates.
+      rels = [codec, rel("dev-43", { downstream: "panel-1", downstream_id: uuidFor("panel-1"), downstream_label: "Panel 1" }), boardroom];
+      await revalidated([subjectRelationshipsQuery.keyFor("component", PLATFORM)]);
+      await waitFor(() => expect(tab.textContent).toBe("Components (2)"));
+      expect(q.getByRole("tab", { name: /^Components/ })).toBe(tab);
+      expect(document.activeElement).toBe(tab);
+    });
+
+    it("has tabs that count every row the reader can view, draws a tab only when it has rows, and no bar for one kind", async () => {
+      const both = await mount({ rels: { relationships: [codec, boardroom] } });
+      expect(both.getByRole("tab", { name: "Systems (1)" })).toBeTruthy();
+      expect(both.getByRole("tab", { name: "Components (1)" })).toBeTruthy();
+      expect(both.queryByRole("tab", { name: /^Unmatched/ })).toBeNull();
+      // The search narrows the table, never the count on a tab.
+      fireEvent.input(search(both), { target: { value: "boardroom" } });
+      expect(both.getByRole("tab", { name: "Components (1)" })).toBeTruthy();
+      cleanup();
+      const one = await mount({ rels: { relationships: [boardroom] } });
+      expect(one.queryByRole("tablist")).toBeNull();
+      expect(flat(one.getByTestId("relationships").querySelector("tbody")!)).toContain("Boardroom A");
+    });
+
+    it("has an Unmatched tab only when there are unmatched records, with their count", async () => {
+      const none = await mount({ rels: { relationships: [boardroom, codec] } });
+      expect(none.queryByRole("tab", { name: /^Unmatched/ })).toBeNull();
+      cleanup();
+      const some = await mount({ rels: { relationships: [boardroom, codec] }, unmatched: inbox(annex) });
+      expect(some.getByRole("tab", { name: "Unmatched (1)" })).toBeTruthy();
+      fireEvent.click(some.getByRole("tab", { name: /^Unmatched/ }));
+      expect(await some.findByTestId("unmatched-ucc-room-id-zr-annex-1")).toBeTruthy();
+    });
+
+    it("shows Unmatched only to someone who may update the managing component, and never reads it for anyone else", async () => {
+      const q = await mount({ canUpdate: false, rels: { relationships: [boardroom] }, unmatched: inbox(annex) });
+      expect(q.queryByRole("tab", { name: /^Unmatched/ })).toBeNull();
+      expect(q.queryByTestId("unmatched-records")).toBeNull();
+      expect(q.server.calls.some((c) => c.path.endsWith("/unmatched"))).toBe(false);
+      cleanup();
+      const only = await mount({ canUpdate: false, unmatched: inbox(annex) });
+      expect(only.container.textContent).toBe("");
+    });
+
+    it("has no count line, and says nothing of what the reader cannot see", async () => {
+      const q = await mount({ rels: { relationships: [boardroom] }, unmatched: inbox(annex) });
+      expect(q.container.textContent).not.toMatch(/\d+ managed|\d+ unmatched|more you cannot see|hidden/);
+    });
+
+    it("has a search over name, label, location and record, and over the unmatched record", async () => {
+      const room = { id: uuidFor("hq"), name: "hq", label: "Hq Tower" } as unknown as Location;
+      const placed = systems.map((s) => (s.name === "annex" ? { ...s, location_id: room.id } : s));
+      const annexRel = onSystem("zr-annex-1", "annex", "Annex");
+      const q = await mount({ rels: { relationships: [boardroom, annexRel] }, systems: placed, locations: [room], unmatched: inbox(annex) });
+      const names = () => things(q).map((r) => flat(r));
+      fireEvent.input(search(q), { target: { value: "hq tower" } });
+      expect(names()).toHaveLength(1);
+      expect(names()[0]).toMatch(/^Annex/);
+      fireEvent.input(search(q), { target: { value: "zr-boardroom-a" } });
+      expect(names()[0]).toMatch(/^Boardroom A/);
+      fireEvent.input(search(q), { target: { value: "ucc-room-id" } });
+      fireEvent.click(q.getByRole("tab", { name: /^Unmatched/ }));
+      expect(await q.findByTestId("unmatched-ucc-room-id-zr-annex-1")).toBeTruthy();
+      fireEvent.input(search(q), { target: { value: "nothing like it" } });
+      expect(q.getByTestId("relationships").textContent).toContain("Nothing matches.");
+    });
+
+    it("tells two things with one label apart by their full paths, root first", async () => {
+      const campus = { id: uuidFor("campus"), name: "campus", label: "Campus" } as unknown as Location;
+      const sites = ["Hq", "Regional 01"].map((label) => ({ id: uuidFor(label), name: label.toLowerCase().replace(" ", "-"), label, parent_id: campus.id }) as unknown as Location);
+      const huddles = sites.map((site) => ({ ...systems[0]!, id: uuidFor(`h-${site.name}`), name: `h-${site.name}`, label: "Huddle 1", location_id: site.id }));
+      const bars: Comp[] = huddles.map((s) => ({ id: uuidFor(`bar-${s.name}`), name: `bar-${s.name}`, label: "Conferencing Bar", system: s.name, system_id: s.id, system_count: 1, actions: ["update"] }));
+      const rels = bars.map((b, i) => rel(`dev-${i}`, { downstream: b.name, downstream_id: b.id, downstream_label: b.label }));
+      const q = await mount({ rels: { relationships: rels }, systems: [...systems, ...huddles], components: [...components, ...bars], locations: [campus, ...sites] });
+      expect(flat(row(q, rels[0]!))).toContain("Campus / Hq / Huddle 1");
+      expect(flat(row(q, rels[1]!))).toContain("Campus / Regional 01 / Huddle 1");
+      expect(flat(row(q, rels[0]!))).not.toMatch(/bar-h-/);
+    });
+
+    it("says the whole path of a system, searches any step of it, and sorts on it", async () => {
+      const campus = { id: uuidFor("campus"), name: "campus", label: "Campus" } as unknown as Location;
+      const tower = { id: uuidFor("tower"), name: "tower", label: "Tower", parent_id: campus.id } as unknown as Location;
+      const annexSite = { id: uuidFor("annex-site"), name: "annex-site", label: "Annex Site", parent_id: campus.id } as unknown as Location;
+      const placed = systems.map((s) => ({ ...s, location_id: s.name === "annex" ? annexSite.id : tower.id }));
+      const q = await mount({ rels: { relationships: [boardroom, onSystem("zr-annex-1", "annex", "Annex")] }, systems: placed, locations: [campus, tower, annexSite] });
+      expect(flat(row(q, boardroom))).toContain("Campus / Tower");
+      fireEvent.input(search(q), { target: { value: "campus" } });
+      expect(things(q).map(flat).join(" ")).toContain("Boardroom A");
+      fireEvent.input(search(q), { target: { value: "annex site" } });
+      expect(things(q)).toHaveLength(1);
+      fireEvent.input(search(q), { target: { value: "" } });
+      // The column sorts by the whole path: "Campus / Annex Site" before "Campus / Tower".
+      fireEvent.click(q.getByRole("button", { name: "Location" }));
+      const order = things(q).map(flat);
+      expect(order.findIndex((l) => l.includes("Campus / Annex Site"))).toBeLessThan(order.findIndex((l) => l.includes("Campus / Tower")));
+    });
+
+    it("tells the path in the side panel, where there is room for all of it", async () => {
+      const campus = { id: uuidFor("campus"), name: "campus", label: "Campus" } as unknown as Location;
+      const placed = systems.map((s) => ({ ...s, location_id: campus.id }));
+      const q = await mount({ rels: { relationships: [boardroom] }, systems: placed, locations: [campus] });
+      await openPanel(q, boardroom);
+      expect(screen.getByTestId("related-where").textContent).toBe("Campus");
+    });
+
+    it("puts a schedules row in a Schedules card of its own, worded for its side, with only values coming through", async () => {
+      const room = booked("cal-boardroom-a", "boardroom-a", "Boardroom A");
+      const q = await mount({ id: BOOKING, rels: { relationships: [room] } });
+      expect(q.queryByTestId("relationships-manages")).toBeNull();
+      const card = q.getByTestId("relationships-schedules");
+      expect(within(card).getByText("Schedules")).toBeTruthy();
+      expect(search(q, "Schedules")).toBeTruthy();
+      expect(badges(row(q, room))).toEqual(["schedules"]);
+      expect(cells(row(q, room))).toContain("Values");
+      cleanup();
+      const onRoom = await mount({ kind: "system", systemRels: { relationships: [room, onSystem("zr-boardroom-a", "boardroom-a")] } });
+      expect(badges(onRoom.getByTestId("relationships-schedules"))).toEqual(["scheduled by"]);
+      expect(badges(onRoom.getByTestId("relationships-manages"))).toEqual(["managed by"]);
+    });
+
+    it("has no End or Manage on a row: End is in the side panel, at its foot", async () => {
+      const panelRel = rel("dev-42", { downstream: "panel-1", downstream_id: uuidFor("panel-1"), downstream_label: "Panel 1" });
+      const q = await mount({ rels: { relationships: [panelRel] }, unmatched: inbox(annex) });
+      expect(q.queryByRole("button", { name: /^(End|Manage|Relate)\b/ })).toBeNull();
+      await showUnmatched(q);
+      expect(q.queryByRole("button", { name: /^(End|Manage|Relate)\b/ })).toBeNull();
+      fireEvent.click(q.getByRole("tab", { name: /^Components/ }));
+      const panel = await openPanel(q, panelRel);
+      const rail = screen.getByRole("dialog").querySelector("footer")!;
+      expect(within(rail as HTMLElement).getByRole("button", { name: "End: Manages Panel 1" })).toBeTruthy();
+      expect(within(panel).queryByRole("button", { name: /^(End|Manage)\b/ })).toBeNull();
+    });
+
+    it("gives a viewer's panel no End and no empty rail", async () => {
+      const q = await mount({ canUpdate: false, rels: { relationships: [codec] } });
+      await openPanel(q, codec);
+      expect(screen.queryByRole("button", { name: /^(End|Manage)\b/ })).toBeNull();
+      expect(screen.getByRole("dialog").querySelector("footer")).toBeNull();
+    });
   });
 
-  it("says not reported yet when the service has not reported", async () => {
-    const { container } = await mount({ relationships: [obs({ last_reported_at: undefined })] });
-    expect(container.textContent).toContain("not reported yet");
+  describe("on a codec", () => {
+    const managed = rel("dev-42", { last_reported_at: ago(120) });
+
+    it("is one row for the managing component, and the panel says how they are joined and links the thing's page", async () => {
+      const q = await mount({ id: CODEC, rels: { relationships: [managed] } });
+      expect(things(q)).toHaveLength(1);
+      expect(badges(row(q, managed))).toEqual(["managed by"]);
+      // The name is not a second target: the link to its page is in the panel.
+      expect(within(row(q, managed)).queryByRole("link")).toBeNull();
+      const panel = await openPanel(q, managed);
+      expect(within(panel).getByTestId("related-line").textContent).toBe("Managed by UCC Platform");
+      expect(screen.getByTestId("related-open-page").getAttribute("href")).toBe(`/components/${CODEC}`);
+    });
+
+    it("shows the record in its column and in the panel", async () => {
+      const q = await mount({ id: CODEC, rels: { relationships: [managed] } });
+      expect(cells(row(q, managed))[2]).toBe("dev-42");
+      const panel = await openPanel(q, managed);
+      expect(within(panel).getByTestId(`related-rel-${managed.id}`).textContent).toContain("ID in UCC Platform: dev-42");
+    });
+
+    it("keeps one row for a thing known by two records, both in the record column, a line each in the panel", async () => {
+      const byRoom = rel("zr-9", { key: "ucc-room-id" });
+      const q = await mount({ id: CODEC, rels: { relationships: [managed, byRoom] } });
+      expect(things(q)).toHaveLength(1);
+      expect(cells(row(q, managed))[2]).toBe("dev-42, zr-9");
+      const section = within(await openPanel(q, managed)).getByTestId("related-relationships");
+      const lines = [...section.querySelectorAll("li")].map(flat);
+      expect(lines).toHaveLength(2);
+      expect(lines.find((l) => l.includes("dev-42"))).toBeTruthy();
+      expect(lines.find((l) => l.includes("zr-9"))).toBeTruthy();
+    });
+
+    it("says nothing about time on a row that is fresh, nor in its panel", async () => {
+      const live = rel("dev-42", { last_reported_at: ago(7), presence: "live" });
+      const q = await mount({ id: CODEC, rels: { relationships: [live] } });
+      expect(within(row(q, live)).queryByTestId("freshness")).toBeNull();
+      const panel = await openPanel(q, live);
+      expect(within(panel).queryByTestId("freshness")).toBeNull();
+      expect(panel.textContent).not.toMatch(/7s|last reported/i);
+    });
+
+    it("wears the worst of the relationships it holds", async () => {
+      const gone = rel("dev-42", { last_reported_at: ago(900), presence: "missing", missing_since: ago(300) });
+      const fine = rel("zr-9", { key: "ucc-room-id", presence: "live", last_reported_at: ago(5) });
+      const q = await mount({ id: CODEC, rels: { relationships: [gone, fine] } });
+      expect(things(q)).toHaveLength(1);
+      expect(within(row(q, gone)).getByTestId("freshness").textContent).toBe("missing 5m");
+    });
+
+    it("says how long a record has been missing, in the warning tone", async () => {
+      const gone = rel("dev-42", { last_reported_at: ago(900), presence: "missing", missing_since: ago(300) });
+      const q = await mount({ id: CODEC, rels: { relationships: [gone] } });
+      expect(within(row(q, gone)).getByTestId("freshness").textContent).toBe("missing 5m");
+      expect(within(row(q, gone)).getByTestId("freshness").className).toContain("text-warning");
+    });
+
+    it("says not reported yet for one never reported", async () => {
+      const never = rel("dev-43", { presence: "never_reported" });
+      const n = await mount({ id: CODEC, rels: { relationships: [never] } });
+      expect(flat(row(n, never))).toContain("not reported yet");
+    });
+
+    it("marks a row late when its managing component has gone quiet, and says so", async () => {
+      const unknown = rel("dev-42", { last_reported_at: ago(120), presence: "unknown" });
+      const q = await mount({ id: CODEC, rels: { relationships: [unknown] } });
+      const mark = within(row(q, unknown)).getByTestId("freshness");
+      expect(mark.textContent).toBe("2m");
+      expect(mark.getAttribute("aria-label")).toContain("UCC Platform has gone quiet");
+      cleanup();
+      const none = rel("dev-43", { presence: "unknown" });
+      const n = await mount({ id: CODEC, rels: { relationships: [none] } });
+      expect(flat(row(n, none))).toContain("not reported yet");
+    });
+
+    it("says once on the managing component's own page that it has gone quiet, not on every row", async () => {
+      const a = rel("dev-42", { last_reported_at: ago(300), presence: "unknown" });
+      const b = onSystem("R-1", "annex", "Annex", { last_reported_at: ago(240), presence: "unknown" });
+      const q = await mount({ rels: { relationships: [a, b] } });
+      const panel = within(q.getByTestId("relationships"));
+      expect(panel.getAllByTestId("freshness")).toHaveLength(1);
+      expect(panel.getByTestId("service-quiet").textContent).toContain("This component has gone quiet");
+      expect(panel.getByTestId("freshness").textContent).toBe("4m");
+      cleanup();
+      const ok = await mount({ rels: { relationships: [rel("dev-42", { last_reported_at: ago(7), presence: "live" })] } });
+      expect(ok.queryByTestId("service-quiet")).toBeNull();
+    });
+
+    it("says nothing about time on a schedules row unless it is missing or never reported", async () => {
+      const live = booked("cal-1", "boardroom-a", "Boardroom A", { presence: "unknown" });
+      const q = await mount({ kind: "system", systemRels: { relationships: [live] } });
+      expect(flat(row(q, live))).not.toMatch(/reported|missing|heard|\d+m/);
+      cleanup();
+      const gone = booked("cal-1", "boardroom-a", "Boardroom A", { presence: "missing" });
+      const m = await mount({ kind: "system", systemRels: { relationships: [gone] } });
+      expect(within(row(m, gone)).getByText("missing").className).toContain("text-warning");
+    });
+
+    it("asks for every type at once, not one", async () => {
+      const q = await mount({ id: CODEC, rels: { relationships: [managed] } });
+      for (const call of q.server.callsTo("GET", `/components/${CODEC}/relationships`)) expect(call.query).toBe("");
+    });
+
+    it("leaves out a relationship of a type that is not its own", async () => {
+      const q = await mount({ id: CODEC, rels: { relationships: [managed, rel("x", { type: "power" })] } });
+      expect(things(q)).toHaveLength(1);
+    });
+
+    it("ends one of two records after a confirm, and the other stays", async () => {
+      const asked = answerConfirms(true);
+      const byRoom = rel("zr-9", { key: "ucc-room-id" });
+      let del: string | undefined;
+      const q = await mount({
+        id: CODEC,
+        rels: { relationships: [managed, byRoom] },
+        routes: {
+          [END]: (req: Req) => {
+            del = req.path;
+            return reply(null, 204);
+          },
+          [COMPONENT_RELS]: () => ({ component: "x", relationships: del ? [managed] : [managed, byRoom] }),
+        },
+      });
+      expect(q.queryByRole("button", { name: /^End/ })).toBeNull();
+      await openPanel(q, managed);
+      fireEvent.click(screen.getByRole("button", { name: "End: Managed by UCC Platform, record zr-9" }));
+      await waitFor(() => expect(del).toBe(`/relationships/${byRoom.id}`));
+      expect(asked.mock.calls[0]![0]).toContain('End "Managed by UCC Platform"?');
+      expect(asked.mock.calls[0]![0]).toContain("Commands can no longer be sent through it");
+      await waitFor(() => expect(cells(row(q, managed))[2]).toBe("dev-42"));
+      expect(screen.getByTestId(`related-rel-${managed.id}`)).toBeTruthy();
+    });
   });
 
-  it("counts relationships it cannot see and names none", async () => {
-    const { container } = await mount({ relationships: [obs()], hidden: 2 });
-    expect(container.textContent).toContain("and 2 more you cannot see");
+  describe("on a system", () => {
+    const SYS = uuidFor("boardroom-a");
+    const managed = onSystem("R-415A", "boardroom-a", undefined, { last_reported_at: ago(120) });
+
+    it("names the managing component first, with a badge for how it is joined", async () => {
+      const q = await mount({ kind: "system", id: SYS, systemRels: { relationships: [managed] } });
+      expect(flat(row(q, managed))).toMatch(/^ucc-platform/);
+      expect(badges(row(q, managed))).toEqual(["managed by"]);
+      // The managing component is a link in the panel, beside the thing this page is.
+      await openPanel(q, managed);
+      expect(screen.getByTestId("related-manager").getAttribute("href")).toBe(`/components/${PLATFORM}`);
+    });
+
+    it("names the managing component by its label when it has one", async () => {
+      const q = await mount({ kind: "system", id: SYS, systemRels: { relationships: [{ ...managed, upstream_label: "Meeting Platform" }] } });
+      expect(flat(row(q, managed))).toMatch(/^Meeting Platform/);
+    });
+
+    it("never asks for unmatched records", async () => {
+      const q = await mount({ kind: "system", id: SYS, systemRels: { relationships: [managed] } });
+      expect(q.server.calls.some((c) => c.path.endsWith("/unmatched"))).toBe(false);
+    });
+
+    it("can end one when the caller may update the system and the managing component", async () => {
+      const q = await mount({ kind: "system", id: SYS, systemRels: { relationships: [managed] } });
+      await openPanel(q, managed);
+      expect(screen.getByRole("button", { name: "End: Managed by ucc-platform" })).toBeTruthy();
+    });
   });
 
-  it("shows the count alone when every relationship is hidden", async () => {
-    const { container } = await mount({ relationships: [], hidden: 1 });
-    expect(container.textContent).toContain("and 1 more you cannot see");
+  describe("on a managing component", () => {
+    const boardroom = onSystem("zr-boardroom-a", "boardroom-a", "Boardroom A");
+    const annexRel = onSystem("zr-annex-1", "annex", "Annex");
+    const bound: Body = { relationships: [boardroom, onSystem("zr-huddle-north", "huddle-north", "Huddle North")] };
+
+    it("lists each thing with a badge, and counts on the tabs", async () => {
+      const q = await mount({ rels: bound, unmatched: inbox(annex) });
+      expect(flat(row(q, boardroom))).toMatch(/^Boardroom A/);
+      expect(badges(row(q, boardroom))).toEqual(["manages"]);
+      expect(q.getByRole("tab", { name: "Systems (2)" })).toBeTruthy();
+      expect(q.getByRole("tab", { name: "Unmatched (1)" })).toBeTruthy();
+      await openPanel(q, boardroom);
+      expect(screen.getByTestId("related-open-page").getAttribute("href")).toBe(`/systems/${uuidFor("boardroom-a")}`);
+    });
+
+    it("lists systems and components in a tab each, one not mixed into the other", async () => {
+      const codec = rel("dev-42", { downstream_label: "Codec 1" });
+      const q = await mount({ rels: { relationships: [codec, onSystem("zr-huddle-north", "huddle-north", "Huddle North"), rel("zr-9", { key: "ucc-room-id", downstream_label: "Codec 1" }), boardroom] } });
+      const lines = () => things(q).map(flat);
+      expect(lines()).toEqual([expect.stringMatching(/^Boardroom A/), expect.stringMatching(/^Huddle North/)]);
+      // Two records of one component are one row, and one is counted.
+      fireEvent.click(q.getByRole("tab", { name: "Components (1)" }));
+      await waitFor(() => expect(lines()).toEqual([expect.stringMatching(/^Codec 1/)]));
+      expect(badges(things(q)[0]!)).toEqual(["manages"]);
+      expect(q.getByRole("tab", { name: "Systems (2)" })).toBeTruthy();
+    });
+
+    it("lists components that share a label in the order of the systems they are in", async () => {
+      const huddles = ["Huddle 2", "Huddle 10", "Huddle 1"].map((label) => ({ ...systems[0]!, id: uuidFor(label), name: label.toLowerCase().replace(" ", "-"), label }));
+      const bars: Comp[] = huddles.map((s) => ({
+        id: uuidFor(`bar-${s.name}`), name: `bar-${s.name}`, label: "Conferencing Bar", system: s.name, system_id: s.id, system_count: 1, actions: ["update"],
+      }));
+      const rels = bars.map((b, i) => rel(`dev-${i}`, { downstream: b.name, downstream_id: b.id, downstream_label: b.label }));
+      const q = await mount({ rels: { relationships: rels }, systems: [...systems, ...huddles], components: [...components, ...bars] });
+      const lines = things(q).map(flat);
+      expect(lines.map((l) => /Huddle \d+/.exec(l)?.[0])).toEqual(["Huddle 1", "Huddle 2", "Huddle 10"]);
+    });
+
+    it("draws no tab with nothing under it, and no tab bar for one kind", async () => {
+      const q = await mount({ rels: { relationships: [boardroom] } });
+      expect(q.queryByRole("tab")).toBeNull();
+      expect(things(q)).toHaveLength(1);
+      cleanup();
+      const codec = await mount({ id: CODEC, rels: { relationships: [rel("dev-42")] } });
+      expect(codec.queryByRole("tab")).toBeNull();
+    });
+
+    it("names a system with the address of the place it sits at", async () => {
+      const room = { id: uuidFor("room-12-01"), name: "hq-tower-12-01", label: "Hq Tower 12 01" } as unknown as Location;
+      const placed = systems.map((s) => (s.name === "boardroom-a" ? { ...s, label: "Curie", location_id: room.id, location: room.name } : s));
+      const q = await mount({ systems: placed, locations: [room], rels: { relationships: [onSystem("zr-boardroom-a", "boardroom-a", "Curie")] } });
+      const line = within(q.getByTestId("relationships")).getByText("Curie").closest("tr")!;
+      expect(within(line as HTMLElement).getByText("Hq Tower 12 01")).toBeTruthy();
+    });
+
+    it("tells components that share a label apart by the system each is in, on a row, in the picker and in the search", async () => {
+      const bars: Comp[] = ["boardroom-a", "annex"].map((system) => ({
+        id: uuidFor(`bar-${system}`), name: `bar-${system}`, label: "Conferencing Bar", system, system_id: uuidFor(system), system_count: 1, actions: ["update"],
+      }));
+      const rels = bars.map((b, i) => rel(`dev-${i}`, { downstream: b.name, downstream_id: b.id, downstream_label: b.label }));
+      const q = await mount({ rels: { relationships: rels }, unmatched: inbox(annex), components: [...components, ...bars] });
+      expect(flat(row(q, rels[0]!))).toContain("Boardroom A");
+      expect(flat(row(q, rels[1]!))).toContain("Annex");
+      const panel = await openUnmatched(q);
+      fireEvent.click(within(panel).getByRole("button", { name: "Manage zr-annex-1" }));
+      const options = [...within(panel).getByRole("combobox").querySelectorAll("option")].map((o) => o.textContent);
+      expect(options).toContain("Conferencing Bar · Annex");
+      expect(options).toContain("Conferencing Bar · Boardroom A");
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      await waitFor(() => expect(screen.queryByTestId("related-panel")).toBeNull());
+      fireEvent.input(search(q), { target: { value: "boardroom" } });
+      fireEvent.click(q.getByRole("tab", { name: /^Components/ }));
+      expect(q.queryByTestId(`relationship-${rels[1]!.id}`)).toBeNull();
+      expect(row(q, rels[0]!)).toBeTruthy();
+    });
+
+    it("adds the name in the picker where a label and its system both repeat, as two sites' Huddle 1 do", async () => {
+      const huddles = ["hq", "regional"].map((site) => ({ ...systems[0]!, id: uuidFor(`${site}-huddle`), name: `${site}-huddle`, label: "Huddle 1" }));
+      const bars: Comp[] = huddles.map((s) => ({
+        id: uuidFor(`bar-${s.name}`), name: `bar-${s.name}`, label: "Conferencing Bar", system: s.name, system_id: s.id, system_count: 1, actions: ["update"],
+      }));
+      const q = await mount({ unmatched: inbox(annex), systems: [...systems, ...huddles], components: [...components, ...bars] });
+      const panel = await openUnmatched(q);
+      fireEvent.click(within(panel).getByRole("button", { name: "Manage zr-annex-1" }));
+      const options = [...within(panel).getByRole("combobox").querySelectorAll("option")].map((o) => o.textContent);
+      expect(options).toContain("Conferencing Bar · Huddle 1 (bar-hq-huddle)");
+      expect(options).toContain("Conferencing Bar · Huddle 1 (bar-regional-huddle)");
+      expect(options).toContain("Huddle 1 (hq-huddle)");
+      expect(options).toContain("Huddle 1 (regional-huddle)");
+      expect(new Set(options).size).toBe(options.length);
+    });
+
+    it("links a component to its page", async () => {
+      const panel = rel("amp-ch-1", { downstream: "panel-1", downstream_id: uuidFor("panel-1"), downstream_label: "Panel 1" });
+      const q = await mount({ rels: { relationships: [panel] } });
+      await openPanel(q, panel);
+      expect(screen.getByTestId("related-open-page").getAttribute("href")).toBe(`/components/${uuidFor("panel-1")}`);
+    });
+
+    it("shows an unmatched record with its count, last heard and the keys it carried, and no empty Unmatched when there are none", async () => {
+      const q = await mount({ rels: bound, unmatched: inbox(annex) });
+      await showUnmatched(q);
+      const unmatched = q.getByTestId("unmatched-ucc-room-id-zr-annex-1");
+      expect(flat(unmatched)).toContain("heard 12 times");
+      expect(flat(unmatched)).toContain("last 40s ago");
+      expect(within(unmatched).getByText("participant-count")).toBeTruthy();
+      cleanup();
+      const wide = await mount({ rels: bound, unmatched: inbox({ ...annex, keys_carried: ["a", "b", "c", "d", "e", "f"] }) });
+      await showUnmatched(wide);
+      const line = wide.getByTestId("unmatched-ucc-room-id-zr-annex-1");
+      expect(within(line).getByText("d")).toBeTruthy();
+      expect(within(line).queryByText("e")).toBeNull();
+      expect(within(line).getByText("+2 more")).toBeTruthy();
+      cleanup();
+      const none = await mount({ rels: bound, unmatched: inbox() });
+      expect(none.queryByTestId("unmatched-records")).toBeNull();
+      expect(none.container.textContent).not.toContain("Unmatched");
+    });
+
+    it("shows a managing component whose records are all unmatched", async () => {
+      const q = await mount({ unmatched: inbox(annex) });
+      expect(q.queryByRole("tab")).toBeNull();
+      expect(q.getByTestId("unmatched-ucc-room-id-zr-annex-1")).toBeTruthy();
+    });
+
+    it("manages an unmatched record from its panel, and the row moves into Systems", async () => {
+      let made: Req | undefined;
+      const q = await mount({
+        rels: bound,
+        unmatched: inbox(annex),
+        routes: {
+          [MAKE]: (req: Req) => {
+            made = req;
+            return annexRel;
+          },
+          [COMPONENT_RELS]: () => ({ component: "x", relationships: made ? [...bound.relationships, annexRel] : bound.relationships }),
+          [UNMATCHED]: () => (made ? inbox() : inbox(annex)),
+        },
+      });
+      const panel = await openUnmatched(q);
+      fireEvent.click(within(panel).getByRole("button", { name: "Manage zr-annex-1" }));
+      const picker = within(panel).getByLabelText("What zr-annex-1 is about") as HTMLSelectElement;
+      // Only what the caller may update, never the managing component itself.
+      const values = Array.from(picker.options).map((o) => o.value);
+      expect(values).toContain(`system:${uuidFor("annex")}`);
+      expect(values).toContain(`component:${uuidFor("panel-1")}`);
+      expect(values).not.toContain(`component:${PLATFORM}`);
+      fireEvent.change(picker, { target: { value: `system:${uuidFor("annex")}` } });
+      fireEvent.click(within(panel).getByRole("button", { name: "Manage zr-annex-1 as the one picked" }));
+      await waitFor(() => expect(made).toBeTruthy());
+      expect(made!.body).toEqual({ type: "manages", upstream: PLATFORM, key: "ucc-room-id", value: "zr-annex-1", downstream_kind: "system", downstream: uuidFor("annex") });
+      await waitFor(() => expect(flat(row(q, annexRel))).toContain("Annex"));
+      expect(badges(row(q, annexRel))).toEqual(["manages"]);
+      expect(q.queryByTestId("unmatched-ucc-room-id-zr-annex-1")).toBeNull();
+    });
+
+    it("schedules a booking service's unmatched calendar to a system, never a component", async () => {
+      let made: Req | undefined;
+      const calendar = { ...annex, relationship_type: "schedules", key: "room-calendar-id", value: "cal-annex" };
+      const q = await mount({
+        id: BOOKING,
+        unmatched: inbox(calendar),
+        routes: { [MAKE]: (req: Req) => ((made = req), booked("cal-annex", "annex", "Annex")) },
+      });
+      expect(q.getByTestId("relationships-schedules")).toBeTruthy();
+      const panel = await openUnmatched(q, "cal-annex", "room-calendar-id");
+      fireEvent.click(within(panel).getByRole("button", { name: "Schedule cal-annex" }));
+      const picker = within(panel).getByLabelText("What cal-annex is about") as HTMLSelectElement;
+      expect(picker.options[0]!.textContent).toBe("Pick a system…");
+      expect(Array.from(picker.options).some((o) => o.value.startsWith("component:"))).toBe(false);
+      fireEvent.change(picker, { target: { value: `system:${uuidFor("annex")}` } });
+      fireEvent.click(within(panel).getByRole("button", { name: "Schedule cal-annex as the one picked" }));
+      await waitFor(() => expect(made).toBeTruthy());
+      expect(made!.body).toMatchObject({ type: "schedules", upstream: BOOKING, key: "room-calendar-id", value: "cal-annex" });
+    });
+
+    it("shows a refusal in plain words and keeps the row where it was", async () => {
+      const q = await mount({
+        rels: bound,
+        unmatched: inbox(annex),
+        routes: { [MAKE]: () => reply({ status: 403, title: "Forbidden", detail: "Ask for system:update over the system." }, 403) },
+      });
+      const panel = await openUnmatched(q);
+      fireEvent.click(within(panel).getByRole("button", { name: "Manage zr-annex-1" }));
+      fireEvent.change(within(panel).getByLabelText("What zr-annex-1 is about"), { target: { value: `system:${uuidFor("annex")}` } });
+      fireEvent.click(within(panel).getByRole("button", { name: "Manage zr-annex-1 as the one picked" }));
+      expect((await within(panel).findByRole("alert")).textContent).toContain("Not allowed: Ask for system:update over the system.");
+      expect(q.getByTestId("unmatched-ucc-room-id-zr-annex-1")).toBeTruthy();
+    });
+
+    it("reads the lists again when the one picked is gone", async () => {
+      let refused = false;
+      const q = await mount({
+        rels: bound,
+        unmatched: inbox(annex),
+        routes: {
+          [MAKE]: () => {
+            refused = true;
+            return reply({ status: 404, title: "Not Found", detail: "system not found" }, 404);
+          },
+          "/systems": () => ({ systems: refused ? systems.slice(0, 1) : systems }),
+        },
+      });
+      const panel = await openUnmatched(q);
+      fireEvent.click(within(panel).getByRole("button", { name: "Manage zr-annex-1" }));
+      fireEvent.change(within(panel).getByLabelText("What zr-annex-1 is about"), { target: { value: `system:${uuidFor("annex")}` } });
+      fireEvent.click(within(panel).getByRole("button", { name: "Manage zr-annex-1 as the one picked" }));
+      expect((await within(panel).findByRole("alert")).textContent).toContain("Not found: it is gone, or outside what you can see.");
+      await waitFor(() => expect(q.server.callsTo("GET", "/systems").length).toBe(2));
+    });
+
+    it("ends one after a confirm, and the record reads as unmatched again", async () => {
+      const asked = answerConfirms(true);
+      let del: string | undefined;
+      const q = await mount({
+        rels: bound,
+        unmatched: inbox(annex),
+        routes: {
+          [END]: (req: Req) => {
+            del = req.path;
+            return reply(null, 204);
+          },
+          [COMPONENT_RELS]: () => ({ component: "x", relationships: del ? [bound.relationships[1]] : bound.relationships }),
+          [UNMATCHED]: () => (del ? inbox(annex, { ...annex, value: "zr-boardroom-a", count: 1 }) : inbox(annex)),
+        },
+      });
+      await openPanel(q, boardroom);
+      fireEvent.click(screen.getByRole("button", { name: "End: Manages Boardroom A" }));
+      expect(asked).toHaveBeenCalled();
+      expect(asked.mock.calls[0]![0]).toContain("from Unmatched on ucc-platform's page");
+      await waitFor(() => expect(del).toBe(`/relationships/${boardroom.id}`));
+      await waitFor(() => expect(q.queryByRole("tab", { name: /^Unmatched/ })).toBeTruthy());
+      await showUnmatched(q);
+      await waitFor(() => expect(q.getByTestId("unmatched-ucc-room-id-zr-boardroom-a")).toBeTruthy());
+      expect(q.queryByTestId(`relationship-${boardroom.id}`)).toBeNull();
+    });
+
+    it("does nothing when the end is not confirmed", async () => {
+      answerConfirms(false);
+      const q = await mount({ rels: bound });
+      await openPanel(q, boardroom);
+      await q.server.settle();
+      const reads = q.server.calls.length;
+      fireEvent.click(screen.getByRole("button", { name: "End: Manages Boardroom A" }));
+      await q.server.settle();
+      expect(q.server.calls.length).toBe(reads);
+    });
+
+    it("says one already gone in its own words, and reads the lists again", async () => {
+      answerConfirms(true);
+      const q = await mount({
+        rels: bound,
+        routes: { [END]: () => reply({ status: 404, title: "Not Found", detail: "relationship not found" }, 404) },
+      });
+      await openPanel(q, boardroom);
+      fireEvent.click(screen.getByRole("button", { name: "End: Manages Boardroom A" }));
+      expect((await screen.findByRole("alert")).textContent).toContain("This relationship is already gone, or its other end is outside what you can see.");
+      await waitFor(() => expect(q.server.callsTo("GET", `/components/${PLATFORM}/relationships`).length).toBe(2));
+    });
+
+    it("offers no end on a relationship whose other end the caller cannot update, or cannot see listed", async () => {
+      const mine = onSystem("zr-boardroom-a", "boardroom-a");
+      const q = await mount({
+        rels: { relationships: [mine, onSystem("zr-x", "elsewhere")] },
+        systems: [{ ...systems[0]!, actions: ["read"] }, systems[1]!],
+      });
+      await openPanel(q, mine);
+      expect(screen.queryByRole("button", { name: /^End/ })).toBeNull();
+    });
+
+    describe("with many records", () => {
+      const many = Array.from({ length: 60 }, (_, i) => onSystem(`zr-room-${String(i + 1).padStart(3, "0")}`, `room-${i + 1}`, `Room ${i + 1}`));
+      const lost = Array.from({ length: 40 }, (_, i) => ({ ...annex, value: `zr-lost-${String(i + 1).padStart(3, "0")}` }));
+      const manySystems: System[] = many.map((r) => ({ id: r.downstream_id, name: r.downstream, label: r.downstream_label, member_count: 1, actions: ["update"] }));
+
+      it("shows the first 25 of each tab, then more on request, and counts them all on the tabs", async () => {
+        const q = await mount({ rels: { relationships: many }, unmatched: inbox(...lost), systems: manySystems });
+        expect(things(q)).toHaveLength(25);
+        expect(q.getByRole("tab", { name: "Systems (60)" })).toBeTruthy();
+        expect(q.getByRole("tab", { name: "Unmatched (40)" })).toBeTruthy();
+        fireEvent.click(q.getByRole("button", { name: "Show 25 more of 35" }));
+        expect(things(q)).toHaveLength(50);
+        fireEvent.click(q.getByRole("button", { name: "Show 10 more" }));
+        expect(things(q)).toHaveLength(60);
+        expect(q.queryByRole("button", { name: /^Show \d+ more/ })).toBeNull();
+        await showUnmatched(q);
+        expect(within(q.getByTestId("unmatched-records")).getAllByText(/^zr-lost-/).length).toBe(25);
+        fireEvent.click(q.getByRole("button", { name: "Show 15 more" }));
+        expect(within(q.getByTestId("unmatched-records")).getAllByText(/^zr-lost-/).length).toBe(40);
+        expect(q.queryByRole("button", { name: /^Show \d+ more/ })).toBeNull();
+      });
+
+      it("keeps the components one tab away from many systems", async () => {
+        const codecs = Array.from({ length: 12 }, (_, i) => rel(`dev-${i + 10}`, { downstream: `codec-${i + 10}`, downstream_id: uuidFor(`codec-${i + 10}`), downstream_label: `Codec ${i + 10}` }));
+        const q = await mount({ rels: { relationships: [...many, ...codecs] }, systems: manySystems });
+        expect(things(q)).toHaveLength(25);
+        fireEvent.click(q.getByRole("tab", { name: "Components (12)" }));
+        await waitFor(() => expect(things(q)).toHaveLength(12));
+        // The search narrows the table; the tab still counts every row.
+        fireEvent.input(search(q), { target: { value: "codec 1" } });
+        expect(things(q)).toHaveLength(10);
+        expect(q.getByRole("tab", { name: "Components (12)" })).toBeTruthy();
+      });
+
+      it("searches the record or the name, and says when nothing matches", async () => {
+        const q = await mount({ rels: { relationships: many }, unmatched: inbox(...lost), systems: manySystems });
+        fireEvent.input(search(q), { target: { value: "zr-room-060" } });
+        expect(things(q)).toHaveLength(1);
+        fireEvent.input(search(q), { target: { value: "room 7" } });
+        expect(things(q).map(flat)[0]).toMatch(/^Room 7/);
+        fireEvent.input(search(q), { target: { value: "no such thing" } });
+        expect(q.container.textContent).toContain("Nothing matches.");
+      });
+
+      it("has the search box like the other lists, even when the list is short", async () => {
+        const q = await mount({ rels: { relationships: many.slice(0, 2) }, systems: manySystems });
+        expect(search(q)).toBeTruthy();
+        expect(q.queryByRole("button", { name: /^Show \d+ more/ })).toBeNull();
+      });
+    });
+
+    // Both reads keep polling whichever answers first: the poll decision is
+    // one reactive fact over both reads, so the read that landed while the
+    // other was still out learns when the other lands.
+    const pollsBoth = async (first: "relationships" | "unmatched", b: Body, u: UnmatchedRecords) => {
+      vi.useFakeTimers();
+      const hits = { relationships: 0, unmatched: 0 };
+      let releaseSecond: (() => void) | undefined;
+      const second = new Promise<void>((r) => (releaseSecond = r));
+      const read = (which: "relationships" | "unmatched", body: unknown) => async () => {
+        hits[which]++;
+        if (which !== first && hits[which] === 1) await second;
+        return body;
+      };
+      await mount({ settle: false, routes: { [COMPONENT_RELS]: read("relationships", { component: "x", ...b }), [UNMATCHED]: read("unmatched", u) } });
+      await vi.advanceTimersByTimeAsync(50);
+      releaseSecond!();
+      await vi.advanceTimersByTimeAsync(50);
+      expect(hits).toEqual({ relationships: 1, unmatched: 1 });
+      await vi.advanceTimersByTimeAsync(5_100);
+      expect(hits.relationships).toBeGreaterThanOrEqual(2);
+      expect(hits.unmatched).toBeGreaterThanOrEqual(2);
+    };
+    it("keeps polling the unmatched records when they answered before the relationships did", () => pollsBoth("unmatched", { relationships: [] }, inbox(annex)));
+    it("keeps polling the relationships when they answered before the unmatched records did", () => pollsBoth("relationships", bound, inbox()));
   });
 
-  it("renders nothing when there is nothing to show", async () => {
-    const { container } = await mount({ relationships: [], hidden: 0 });
-    expect(container.querySelector('[data-testid="system-relationships"]')).toBeNull();
-    expect(container.textContent).not.toContain("Relationships");
+  describe("the side panel", () => {
+    const managed = rel("dev-42", { last_reported_at: ago(120) });
+    const REPORTED = (read: string, id: string) => `/components/${id}/reported/${read}`;
+    const reportedBody = {
+      "/components/{name}/reported/values": {
+        component: "x",
+        values: [{ kind: "metric", key: "participant-count", label: "Participants", value: 7, unit: "people", ts: ago(30), observed_at: ago(30), owner_kind: "component", owner: "codec-1", owner_id: CODEC }],
+        total: 1,
+      },
+      "/components/{name}/reported/events": { component: "x", events: [{ key: "call-started", message: "Weekly sync", ts: ago(60), owner_kind: "component", owner: "codec-1", owner_id: CODEC }], more: false },
+      "/components/{name}/reported/logs": { component: "x", logs: [{ message: "codec rebooted", ts: ago(50), owner_kind: "component", owner: "codec-1", owner_id: CODEC }], more: false },
+    };
+
+    it("opens from anywhere on the row, and puts itself in the address so Back closes it", async () => {
+      const q = await mount({ id: CODEC, rels: { relationships: [managed] } });
+      const tr = row(q, managed);
+      expect(within(tr).getByRole("button", { name: /: what it reports$/ }).tagName).toBe("BUTTON");
+      fireEvent.click(tr);
+      expect(await screen.findByTestId("related-panel")).toBeTruthy();
+      expect(window.location.search).toContain(`related=${encodeURIComponent(`downstream:component:${PLATFORM}`)}`);
+    });
+
+    it("reads what the managing component reported on this one thing, from the thing's page", async () => {
+      const q = await mount({ id: CODEC, rels: { relationships: [managed] }, routes: reportedBody });
+      const panel = await openPanel(q, managed);
+      await q.server.settle();
+      for (const read of ["values", "events", "logs"]) {
+        const calls = q.server.callsTo("GET", REPORTED(read, PLATFORM));
+        expect(calls.length).toBeGreaterThan(0);
+        expect(calls[0]!.query).toContain("owner_kind=component");
+        expect(calls[0]!.query).toContain(`owner=${CODEC}`);
+      }
+      expect(within(panel).getByText("Participants")).toBeTruthy();
+      expect(within(panel).getByText("call-started: Weekly sync")).toBeTruthy();
+      expect(within(panel).getByText("codec rebooted")).toBeTruthy();
+      // The panel is about one thing, so no row names where it landed.
+      expect(within(panel).queryByText("Landed on")).toBeNull();
+      expect(within(panel).queryByRole("columnheader", { name: "Landed on" })).toBeNull();
+    });
+
+    it("reads the same from the managing component's page, that component being this page", async () => {
+      const q = await mount({ rels: { relationships: [managed] }, routes: reportedBody });
+      const panel = await openPanel(q, managed);
+      await q.server.settle();
+      const calls = q.server.callsTo("GET", REPORTED("values", PLATFORM));
+      expect(calls[0]!.query).toContain(`owner=${CODEC}`);
+      expect(within(panel).getByTestId("related-line").textContent).toBe("Managed by UCC Platform");
+    });
+
+    it("titles the panel the same from both ends, the thing with its address", async () => {
+      const inSystem = components.map((c) => (c.id === CODEC ? { ...c, system_id: uuidFor("boardroom-a") } : c));
+      const fromThing = await mount({ id: CODEC, rels: { relationships: [managed] }, components: inSystem });
+      await openPanel(fromThing, managed);
+      const a = flat(screen.getByRole("dialog"));
+      expect(a).toContain("codec-1");
+      expect(a).toContain("Boardroom A");
+      fromThing.unmount();
+      cleanup();
+      window.history.replaceState(null, "", "/");
+      const fromManager = await mount({ rels: { relationships: [managed] }, components: inSystem });
+      await openPanel(fromManager, managed);
+      const b = flat(screen.getByRole("dialog"));
+      expect(b).toContain("Boardroom A");
+      expect(b.indexOf("Codec 1")).toBe(a.indexOf("Codec 1"));
+    });
+
+    it("draws values reported per row as one line per key with its rows folded, and says Last observed", async () => {
+      const peripherals = ["dev-1", "dev-2", "dev-3", "dev-4", "dev-5"].map((instance) => ({
+        kind: "property", key: "peripheral-kind", label: "Peripheral Kind", instance, value: "camera", ts: ago(30), observed_at: ago(7), owner_kind: "component", owner: "codec-1", owner_id: CODEC,
+      }));
+      const routes = { ...reportedBody, "/components/{name}/reported/values": { component: "x", values: [...peripherals, ...reportedBody["/components/{name}/reported/values"].values], total: 6 } };
+      const q = await mount({ id: CODEC, rels: { relationships: [managed] }, routes });
+      const panel = await openPanel(q, managed);
+      await q.server.settle();
+      const keyRows = within(panel).getAllByTestId(/^key-row-/);
+      expect(keyRows).toHaveLength(2);
+      const folded = within(panel).getByTestId("key-row-peripheral-kind");
+      expect(flat(folded)).toContain("Peripheral Kind");
+      expect(within(folded).getByTestId("instance-tag").textContent).toBe("5 instances");
+      expect(panel.textContent).not.toContain("(dev-1)");
+      expect(within(panel).getByRole("columnheader", { name: "Last observed" })).toBeTruthy();
+      expect(within(panel).queryByRole("columnheader", { name: "Last reported" })).toBeNull();
+      expect(flat(folded)).toContain("7s ago");
+    });
+
+    it("says nothing reported yet in one plain line, and takes no space for a part with nothing", async () => {
+      const q = await mount({ id: CODEC, rels: { relationships: [managed] } });
+      const panel = await openPanel(q, managed);
+      expect((await within(panel).findByTestId("related-nothing")).textContent).toBe("Nothing reported yet.");
+      expect(within(panel).queryByText("Values")).toBeNull();
+      expect(within(panel).queryByText("Events and logs")).toBeNull();
+    });
+
+    describe("a read that failed", () => {
+      const boom = () => reply({ status: 500, title: "Internal Server Error", detail: "the read broke" }, 500);
+      const VALUES = "/components/{name}/reported/values";
+      const EVENTS = "/components/{name}/reported/events";
+      const LOGS = "/components/{name}/reported/logs";
+
+      it("shows the console's alert with the error, not 'nothing reported yet', when one read fails", async () => {
+        const q = await mount({ id: CODEC, rels: { relationships: [managed] }, routes: { [VALUES]: boom } });
+        const panel = await openPanel(q, managed);
+        const alert = await within(panel).findByRole("alert");
+        expect(alert.textContent).toContain("the read broke");
+        expect(within(alert).getByRole("button", { name: "Retry" })).toBeTruthy();
+        expect(within(panel).queryByTestId("related-nothing")).toBeNull();
+        expect(within(panel).queryByText("You may not view what this component reports.")).toBeNull();
+      });
+
+      it("does not call a server error on every read a permission refusal, and Retry reads again and recovers", async () => {
+        let fail = true;
+        const read = (ok: unknown) => () => (fail ? boom() : ok);
+        const q = await mount({
+          id: CODEC,
+          rels: { relationships: [managed] },
+          routes: {
+            [VALUES]: read(reportedBody[VALUES]),
+            [EVENTS]: read(reportedBody[EVENTS]),
+            [LOGS]: read(reportedBody[LOGS]),
+          },
+        });
+        const panel = await openPanel(q, managed);
+        const alert = await within(panel).findByRole("alert");
+        expect(within(panel).queryByText("You may not view what this component reports.")).toBeNull();
+        fail = false;
+        fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+        expect(await within(panel).findByText("Participants")).toBeTruthy();
+        expect(within(panel).queryByRole("alert")).toBeNull();
+      });
+
+      it("says the permission sentence for a 403 on every read", async () => {
+        const refuse = () => reply({ status: 403, title: "Forbidden", detail: "no" }, 403);
+        const q = await mount({ id: CODEC, rels: { relationships: [managed] }, routes: { [VALUES]: refuse, [EVENTS]: refuse, [LOGS]: refuse } });
+        const panel = await openPanel(q, managed);
+        expect(await within(panel).findByText("You may not view what this component reports.")).toBeTruthy();
+        expect(within(panel).queryByRole("alert")).toBeNull();
+      });
+    });
+
+    describe("the address", () => {
+      const relatedKey = (r: Relationship) => `downstream:component:${r.upstream_id}`;
+      const stale = (key: string) => window.history.replaceState(null, "", `/?related=${encodeURIComponent(key)}`);
+
+      it("drops a ?related= that names nothing, by replacing, once the relationships have been read", async () => {
+        stale(`downstream:component:${uuidFor("gone")}`);
+        const before = window.history.length;
+        const q = await mount({ id: CODEC, rels: { relationships: [managed] } });
+        await waitFor(() => expect(window.location.search).not.toContain("related="));
+        expect(screen.queryByTestId("related-panel")).toBeNull();
+        expect(window.history.length).toBe(before);
+        expect(q.getByTestId("relationships")).toBeTruthy();
+      });
+
+      it("keeps a ?related= that names a row, and opens its panel", async () => {
+        stale(relatedKey(managed));
+        await mount({ id: CODEC, rels: { relationships: [managed] } });
+        expect(await screen.findByTestId("related-panel")).toBeTruthy();
+        expect(window.location.search).toContain("related=");
+      });
+
+      it("keeps the address when the relationships could not be read, since it cannot tell", async () => {
+        stale(`downstream:component:${uuidFor("gone")}`);
+        const q = await mount({ id: CODEC, routes: { [COMPONENT_RELS]: () => reply({ status: 500, title: "Internal Server Error", detail: "boom" }, 500) } });
+        await q.findByRole("alert");
+        expect(window.location.search).toContain("related=");
+      });
+
+      it("drops the address when the only relationship is ended from inside its panel", async () => {
+        answerConfirms(true);
+        let gone = false;
+        const q = await mount({
+          id: CODEC,
+          rels: { relationships: [managed] },
+          routes: {
+            [END]: () => {
+              gone = true;
+              return reply(null, 204);
+            },
+            [COMPONENT_RELS]: () => ({ component: "x", relationships: gone ? [] : [managed] }),
+          },
+        });
+        await openPanel(q, managed);
+        expect(window.location.search).toContain("related=");
+        fireEvent.click(screen.getByRole("button", { name: "End: Managed by UCC Platform" }));
+        await waitFor(() => expect(window.location.search).not.toContain("related="));
+        await waitFor(() => expect(screen.queryByTestId("related-panel")).toBeNull());
+      });
+
+      it("closes as its own step, so Back opens the panel again, and gives the focus back to its row", async () => {
+        const q = await mount({ id: CODEC, rels: { relationships: [managed] } });
+        const start = window.history.length;
+        await openPanel(q, managed);
+        expect(window.history.length).toBe(start + 1);
+        fireEvent.click(screen.getByRole("button", { name: "Close" }));
+        await waitFor(() => expect(window.location.search).not.toContain("related="));
+        expect(window.history.length).toBe(start + 2);
+        await waitFor(() => expect(document.activeElement).toBe(within(row(q, managed)).getByRole("button", { name: /: what it reports$/ })));
+      });
+    });
+
+    it("says a reader may not view what the component reports, when every read refuses", async () => {
+      const refuse = () => reply({ status: 404, title: "Not Found", detail: "component not found" }, 404);
+      const q = await mount({
+        id: CODEC,
+        rels: { relationships: [managed] },
+        routes: { "/components/{name}/reported/values": refuse, "/components/{name}/reported/events": refuse, "/components/{name}/reported/logs": refuse },
+      });
+      const panel = await openPanel(q, managed);
+      expect(await within(panel).findByText("You may not view what this component reports.")).toBeTruthy();
+      expect(within(panel).queryByTestId("related-nothing")).toBeNull();
+    });
+
+    it("holds a thing known by two records as one row, with each record and each End in the panel", async () => {
+      const byRoom = rel("zr-9", { key: "ucc-room-id", last_reported_at: ago(90) });
+      const q = await mount({ id: CODEC, rels: { relationships: [managed, byRoom] } });
+      expect(things(q)).toHaveLength(1);
+      expect(badges(row(q, managed))).toEqual(["managed by"]);
+      const panel = await openPanel(q, managed);
+      expect(within(panel).getByTestId(`related-rel-${managed.id}`).textContent).toContain("dev-42");
+      expect(within(panel).getByTestId(`related-rel-${byRoom.id}`).textContent).toContain("zr-9");
+      expect(within(screen.getByRole("dialog").querySelector("footer") as HTMLElement).getAllByRole("button", { name: /^End/ })).toHaveLength(2);
+    });
+
+    it("tells two things with one label and no place apart by name, never by a record", async () => {
+      const label = { downstream_label: "Codec 1", last_reported_at: ago(60) };
+      const first = rel("dev-42", label);
+      const byRoom = rel("zr-9", { key: "ucc-room-id", ...label });
+      const other = rel("dev-77", { downstream: "codec-2", downstream_id: uuidFor("codec-2"), ...label });
+      const q = await mount({
+        rels: { relationships: [first, byRoom, other] },
+        components: [...components, { id: uuidFor("codec-2"), name: "codec-2", label: "Codec 1", system_count: 1, actions: ["update"] }],
+      });
+      const lines = things(q);
+      expect(lines).toHaveLength(2);
+      // The location column tells them apart; the name column stays the name.
+      expect(cells(lines[0]!)[1]).toContain("codec-1");
+      expect(cells(lines[1]!)[1]).toContain("codec-2");
+      for (const l of lines) expect(cells(l)[0]).toBe("Codec 1");
+    });
+
+    it("keeps the search finding any record of a thing, and counts things", async () => {
+      const byRoom = rel("zr-9", { key: "ucc-room-id" });
+      const many = Array.from({ length: 12 }, (_, i) => rel(`other-${i}`, { downstream: `bar-${i}`, downstream_id: uuidFor(`bar-${i}`), downstream_label: `Bar ${i}` }));
+      const q = await mount({ rels: { relationships: [managed, byRoom, ...many] } });
+      // Two relationships with one codec, and twelve with bars: thirteen things.
+      expect(things(q)).toHaveLength(13);
+      fireEvent.input(search(q), { target: { value: "zr-9" } });
+      expect(things(q).map(flat)).toEqual([expect.stringMatching(/^codec-1/)]);
+      expect(badges(things(q)[0]!)).toEqual(["manages"]);
+    });
+
+    it("opens an unmatched row with its record, count, first and last heard and the value names, and manages from it", async () => {
+      let made: Req | undefined;
+      const q = await mount({
+        rels: { relationships: [managed] },
+        unmatched: inbox(annex),
+        routes: {
+          [MAKE]: (req: Req) => {
+            made = req;
+            return rel("zr-annex-1", { key: "ucc-room-id", downstream_kind: "system", downstream: "annex", downstream_id: uuidFor("annex") });
+          },
+        },
+      });
+      const panel = await openUnmatched(q);
+      expect(flat(panel)).toContain("zr-annex-1");
+      expect(flat(panel)).toContain("Heard12 times");
+      expect(flat(panel)).toContain("First heard10m ago");
+      expect(flat(panel)).toContain("Last heard40s ago");
+      expect(within(panel).getByText("participant-count")).toBeTruthy();
+      fireEvent.click(within(panel).getByRole("button", { name: "Manage zr-annex-1" }));
+      fireEvent.change(within(panel).getByRole("combobox"), { target: { value: `system:${uuidFor("annex")}` } });
+      fireEvent.click(within(panel).getByRole("button", { name: "Manage zr-annex-1 as the one picked" }));
+      await waitFor(() => expect(made).toBeTruthy());
+      expect(made!.body).toMatchObject({ key: "ucc-room-id", value: "zr-annex-1", downstream_kind: "system", downstream: uuidFor("annex") });
+    });
+  });
+
+  describe("read only", () => {
+    it("shows every row and offers no way to make or end one to a caller who cannot update this page", async () => {
+      const boardroom = onSystem("zr-boardroom-a", "boardroom-a", "Boardroom A");
+      const panel = rel("dev-42", { downstream: "panel-1", downstream_id: uuidFor("panel-1") });
+      const q = await mount({ canUpdate: false, rels: { relationships: [boardroom, panel] }, unmatched: inbox(annex) });
+      expect(flat(row(q, boardroom))).toContain("Boardroom A");
+      expect(q.queryByRole("tab", { name: /^Unmatched/ })).toBeNull();
+      await openPanel(q, boardroom);
+      expect(screen.queryByRole("button", { name: /^(End|Manage|Schedule)\b/ })).toBeNull();
+    });
+  });
+
+  describe("states", () => {
+    it("draws nothing while it loads, and no empty box", async () => {
+      const q = await mount({ settle: false, rels: { relationships: [rel("dev-42")] } });
+      expect(q.container.textContent).toBe("");
+      await q.server.settle();
+      expect(q.getByTestId("relationships")).toBeTruthy();
+    });
+
+    it("renders nothing on a quiet component, and reads no list for it", async () => {
+      const q = await mount({ rels: { relationships: [] }, unmatched: inbox() });
+      expect(q.queryByTestId("relationships")).toBeNull();
+      expect(q.container.textContent).toBe("");
+      expect(q.server.calls.filter((c) => ["/systems", "/components", "/locations"].includes(c.path))).toEqual([]);
+    });
+
+    it("renders nothing on a quiet system", async () => {
+      const q = await mount({ kind: "system", systemRels: { relationships: [] } });
+      expect(q.container.textContent).toBe("");
+    });
+
+    it("says it could not read, and Retry reads again and recovers", async () => {
+      let fail = true;
+      const q = await mount({
+        id: CODEC,
+        routes: {
+          [COMPONENT_RELS]: () => (fail ? reply({ status: 500, title: "Internal Server Error", detail: "boom" }, 500) : { component: "x", relationships: [rel("dev-42")] }),
+        },
+      });
+      const alert = await q.findByRole("alert");
+      expect(alert.textContent).toContain("Could not read its relationships");
+      fail = false;
+      fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+      await waitFor(() => expect(badges(q.getByTestId("relationships"))).toEqual(["managed by"]));
+      expect(q.queryByRole("alert")).toBeNull();
+    });
   });
 });

@@ -98,8 +98,8 @@ const panelReads: Table = {
   "/event-rules": gone,
   "/views/components/{id}/calc-rules": gone,
   "/calc-rules": gone,
-  "/components/{id}/identity-bindings": gone,
-  "/components/{id}/unbound-identities": gone,
+  "/components/{id}/relationships": gone,
+  "/components/{id}/unmatched": gone,
 };
 
 async function mount(path = "/web/explore", me: Me = owner, fleet: FleetView | "unread" = view, keepOpen = false, comps: unknown[] = components, over: Table = {}) {

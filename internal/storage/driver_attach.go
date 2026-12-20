@@ -38,7 +38,7 @@ type catalogMaps struct {
 	commands map[string]bool
 	// commandTargets holds which commands have a target (target_property_type
 	// or target_metric_type), false for fire-and-forget commands.
-	commandTargets map[string]bool
+	commandTargets map[string]string
 	secrets        map[string]bool
 	// calcOwned are the metric and property names a calc rule outputs: keys
 	// of the calc writer class, which a driver may not emit (ADR-0161).
@@ -55,7 +55,7 @@ func (c catalogMaps) ResolveKey(name string) (string, string, bool) {
 }
 func (c catalogMaps) EventPayloadSchema(name string) []byte { return c.schemas[name] }
 func (c catalogMaps) CommandTypeExists(name string) bool    { return c.commands[name] }
-func (c catalogMaps) CommandHasTarget(name string) bool     { return c.commandTargets[name] }
+func (c catalogMaps) CommandTarget(name string) string      { return c.commandTargets[name] }
 func (c catalogMaps) SecretTypeExists(name string) bool     { return c.secrets[name] }
 func (c catalogMaps) WriterClass(name string) writerclass.Class {
 	return writerclass.Of(name, c.calcOwned[name])
@@ -77,7 +77,7 @@ func loadDriverCatalogIn(ctx context.Context, q querier, namespace string) (cata
 		namespaces:     map[string]string{},
 		schemas:        map[string][]byte{},
 		commands:       map[string]bool{},
-		commandTargets: map[string]bool{},
+		commandTargets: map[string]string{},
 		secrets:        map[string]bool{},
 		calcOwned:      map[string]bool{},
 	}
@@ -151,18 +151,20 @@ func loadDriverCatalogIn(ctx context.Context, q querier, namespace string) (cata
 		}
 	}
 	targetRows, err := q.Query(ctx, `
-		select name from `+catalogRows("command_type", namespace)+` t
-		where target_property_type_id is not null or target_metric_type_id is not null`)
+		select t.name, coalesce(pt.name, mt.name) from `+catalogRows("command_type", namespace)+` t
+		left join property_type pt on pt.id = t.target_property_type_id
+		left join metric_type mt on mt.id = t.target_metric_type_id
+		where pt.id is not null or mt.id is not null`)
 	if err != nil {
 		return cat, fmt.Errorf("storage: load command targets: %w", err)
 	}
 	for targetRows.Next() {
-		var name string
-		if err := targetRows.Scan(&name); err != nil {
+		var name, target string
+		if err := targetRows.Scan(&name, &target); err != nil {
 			targetRows.Close()
 			return cat, fmt.Errorf("storage: scan command target: %w", err)
 		}
-		cat.commandTargets[name] = true
+		cat.commandTargets[name] = target
 	}
 	targetRows.Close()
 	if err := targetRows.Err(); err != nil {
@@ -232,6 +234,9 @@ func (p *PG) resolveAttach(ctx context.Context, q querier, es EndpointSpec) (*at
 	if err != nil {
 		// A stored spec is validated at write, so this is corruption, not input.
 		return nil, fmt.Errorf("storage: stored spec for driver %q does not parse: %w", d.Name, err)
+	}
+	if sp.PushedOnly() {
+		return nil, fmt.Errorf("%w: driver %q only receives what its service pushes, so it takes no endpoint; send the values to POST /telemetry:push", ErrAttachInvalid, d.Name)
 	}
 
 	effective, err := p.resolveInputs(ctx, q, d, sp, es.Inputs, SecretUse{Read: es.SecretRead, Bind: es.SecretBind, CanAdmin: es.CanAdmin})
@@ -504,12 +509,12 @@ func bakeEmits(emits []driver.Emit, cat catalogMaps) ([]driver.BakedEmit, error)
 // a registered property type at spec write, and a catalog row deleted since
 // is the one path here, so attaching refuses naming it rather than baking a
 // key no binding can be made for.
-func bakeIdentity(id *driver.IdentitySpec, cat catalogMaps) error {
+func bakeIdentity(id *driver.RecordKeySpec, cat catalogMaps) error {
 	if id == nil {
 		return nil
 	}
 	if lane, ok := cat.LaneOf(id.Key); !ok || lane != driver.LaneProperty {
-		return fmt.Errorf("%w: identity key %q is no longer a registered property type", ErrAttachInvalid, id.Key)
+		return fmt.Errorf("%w: record key %q is no longer a registered property type", ErrAttachInvalid, id.Key)
 	}
 	return nil
 }
@@ -541,14 +546,14 @@ func derivedDriverTasks(endpointID string, d *Driver, sp *driver.Spec, cat catal
 		if err != nil {
 			return nil, err
 		}
-		if err := bakeIdentity(p.Identity, cat); err != nil {
+		if err := bakeIdentity(p.RecordKey, cat); err != nil {
 			return nil, err
 		}
 		sched, req := p.Schedule, p.Request
 		if err := add("poll", driver.BakedFunction{
 			Driver: d.Name, Version: d.Version, Function: p.Name,
 			Schedule: &sched, Request: &req, Emits: emits,
-			Records: p.Records, Identity: p.Identity, Instance: p.Instance,
+			Records: p.Records, RecordKey: p.RecordKey, Instance: p.Instance, ListsRecords: p.ListsRecords,
 		}); err != nil {
 			return nil, err
 		}
@@ -558,14 +563,14 @@ func derivedDriverTasks(endpointID string, d *Driver, sp *driver.Spec, cat catal
 		if err != nil {
 			return nil, err
 		}
-		if err := bakeIdentity(l.Identity, cat); err != nil {
+		if err := bakeIdentity(l.RecordKey, cat); err != nil {
 			return nil, err
 		}
 		match := l.Match
 		if err := add("listen", driver.BakedFunction{
 			Driver: d.Name, Version: d.Version, Function: l.Name,
 			Arm: l.Arm, Match: &match, Emits: emits, Unmatched: sp.Unmatched, Log: l.Log,
-			Records: l.Records, Identity: l.Identity,
+			Records: l.Records, RecordKey: l.RecordKey,
 		}); err != nil {
 			return nil, err
 		}

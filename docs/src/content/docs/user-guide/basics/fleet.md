@@ -207,11 +207,11 @@ Cause before arithmetic:
   than its quorum. Same arithmetic, different cause.
 - The build a system did not choose never renders; choices are the standard editor's
   vocabulary, not an operator's.
-- **Relationships** follow the components when the system has any: one line for each service that
-  observes it, such as **Observed by Meeting Platform as R-415A** with when it **last reported**, and a
-  count of any you cannot see. The service reads by its label, or its name when it has none, and
-  links to its page. The section is absent when there are none. See
-  [relationships](/concepts/fleet/relationships/#the-relationships-panel).
+- **Manages** and **Schedules** cards follow the components when the system has any: a row for each
+  component that manages or schedules it, with a **managed by** or **scheduled by** badge. One you
+  cannot read is left out, with nothing to say it was. A component reads by its label, or its name when
+  it has none. The cards are absent when there are none. See
+  [relationships](/concepts/fleet/relationships/#the-manages-card).
 - **Event rules** and **Calc rules** follow the components: the rules evaluated on the system, each
   reaching it through its standard or bound to the system itself, read and overridden field by field
   on this system alone with update on it, the same editor a
@@ -384,6 +384,12 @@ not a measurement, so it is listed as a property beside the timings it explains:
 Reachable** (`up` or `down`) and **TCP Port Open** (`open` or `closed`) for each endpoint that is
 probed.
 
+When a value came in through a [service](/concepts/collection/#shared-api-collection-one-component-many-owners)
+that manages or schedules this component, a **Source** column says so: **managed by UCC Platform**, or
+**scheduled by Booking Calendar** for a booking service. The name is a link to the service's page when you
+may view it, and plain text when you may not. A value the component's own polls read leaves the cell
+blank, and a list where every value is its own has no Source column at all.
+
 Freshness shows only by exception, and every marker follows its value. A fresh value carries
 nothing. A value collection has not seen for three of its poll's intervals (the interval its
 driver declares; ten minutes where none is known) shows its age in the warning colour with a
@@ -502,31 +508,51 @@ udp or snmp endpoint has nothing to send, so it needs a driver). A stale sample 
 healthy outpost points at the component or the network path, not at collection. An offline outpost
 says nothing about the component. This card is the one place an outpost appears on these pages.
 
-**Identities** appears only on a component that speaks for many owners, a **conduit** (a cloud
-service reporting every meeting space it runs, a controller fronting many components). Each value it reports
-names an identity, a match key and its value (`ucc-room-id` `hq-mr86-1`), and an identity
-binding ties that identity to the system or component it is about, so its values land there and
-not on the conduit
-([shared-API collection](/concepts/collection/#shared-api-collection-one-component-many-owners)).
-The card lists the two halves, with a count of each beside its label. **Fans out to** is every
-binding: the key, the value, and the owner as a link to its page; an owner you cannot read is
-counted (**and 2 more you cannot see**) and never named. A system the conduit observes through an
-[observation relationship](/concepts/fleet/relationships/) is not on this card: it shows on that
-system's **Relationships** panel. **Heard, not bound** is every identity the
-conduit reported that no binding places, with how many times it was heard, when it was last heard
-and the keys its values carried. Those values land on no owner until a binding is made (the raw log
-line of a webhook post still lands on the conduit), and the list keeps an identity for seven days
-after it was last heard.
+**Relationships** lists what manages this component, and, on a **service**, the systems and
+components it manages or schedules. A service is a component that reports on other things, such as a
+cloud platform reporting every system it runs or a controller in front of many components. A
+[manages relationship](/concepts/fleet/relationships/) says which system or component the service is
+reporting on, and the values land there, not on the service
+([shared-API collection](/concepts/collection/#shared-api-collection-one-component-many-owners)). The same
+relationship lets the service send that component's commands, when its driver says how. A booking
+service **schedules** systems instead: its bookings land on them, and only values come through it. A
+component nothing manages, that manages or schedules nothing, shows no card.
 
-**Bind** on an unbound row opens a picker in place: choose the system or component its values land
-on and confirm, and the row moves up to Fans out to; the next value naming it lands on that owner,
-observed, with the conduit named as its source. The picker offers only owners you may update, and
-the button shows only when you may update the conduit, because a binding writes onto both of its
-ends and costs update on both. When the server refuses, the row says why in plain words: **Not
-allowed** (a permission one end lacks, named), **Not found** (the owner is gone, or outside what you
-can see) or **Not a valid binding** (the rules refuse it, such as a location or an outpost as the owner).
-The X on a bound row unbinds it after a confirm, and its next value waits under Heard, not bound
-again. The CLI does the same with `omniglass component identity-binding` (`list`, `update`, `delete`) and `omniglass component unbound-identity list`.
+The section has one card for each kind of relationship: **Manages**, and **Schedules** for a booking
+service and the systems it books. A card is the same table on both pages, the managed thing's and the
+service's. It has a search box and a tab for each kind of row: **Systems**, **Components** and
+**Unmatched**, each with how many rows you can view. A tab with no rows does not show, and a card with
+one kind shows its table with no tab bar. Each row is one thing: its name, its location (the whole
+path), the record (the ID the service knows it by), what comes through it (**Values and commands**, or
+**Values** for a booking service) and, on the right, a badge in this page's words: **managed by** on a
+codec, **manages** on the platform. Two things with one name are told apart by their location. A row shows a
+time only when something is off: **missing 5m** when the service stopped listing it, or a clock and an
+age when the service itself has gone quiet. A relationship whose other end you cannot read is not in the
+card, and nothing says it was left out.
+
+Click a row, or press Enter on its name, to open a side panel with what the service reported on that one
+thing: its values, events and log lines, each record it knows the thing by, and a link to the thing's own
+page. **End**, at the foot of the panel, ends a relationship after a confirm. Values already landed stay,
+and the record goes back under Unmatched when it is next heard. Ending a manages relationship also stops
+commands going through it.
+
+The **Unmatched** tab lists what the service reports on that is not matched to a system or component
+yet: the record, how many times it was heard, when it was last heard and which values it sent. Those
+values land nowhere until it is matched (the raw log line of a webhook post is still kept on the
+service). A row leaves the list seven days after it was last heard. Unmatched shows only when you may
+update the service, since matching a row is the only thing to do with it. A service that reports on
+hundreds of things shows the first 25 of each table and a **Show more** button.
+
+Click an unmatched row to open its side panel, then **Manage** (or **Schedule**, for a booking service's
+calendar). Choose the system or component it is and confirm. The row moves into its Systems or
+Components table, and the next value lands there, with the service named as its source. A booking
+service's record offers only systems, since it schedules systems. A relationship writes onto both of its
+ends, so it needs update on both: the buttons show only when you may update the service, and the picker
+offers only what you may update. When the server says no, the panel says why in plain words: **Not
+allowed** (a permission you lack on one end, named), **Not found** (it is gone, or outside what you can
+see) or **Not a valid relationship** (the rules refuse it). The CLI does the same with
+`omniglass component relationship list`, `omniglass relationship create` and `delete`, and
+`omniglass component unmatched list`.
 
 **Dependencies** says what this component needs and what needs it, apart from where it sits. A
 dependency edge is one of four kinds: **power** (fed from an outlet of the upstream, a PDU),

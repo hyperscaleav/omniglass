@@ -6,14 +6,15 @@ import (
 	"strings"
 
 	"github.com/hyperscaleav/omniglass/sim"
+	"github.com/hyperscaleav/omniglass/sim/impair"
 	"github.com/hyperscaleav/omniglass/sim/spec"
 	"github.com/hyperscaleav/omniglass/sim/world"
 )
 
-// Pusher is one outside actor the emulator runs beside its outpost (#1743): a
-// pusher the lab's scenario declared, as a component of a profile with a push
-// face, holding the bearer token the lab minted for its user this run.
-// Name is the user's; the emulator never logs Token.
+// Pusher is one service the emulator runs beside its outpost that sends its data
+// itself (#1743, #3633): a component of a profile with a push face, holding the
+// bearer token the lab minted for its user this run. Name is the component's and
+// its user's alike; the emulator never logs Token.
 type Pusher struct {
 	Name, Profile, Token string
 }
@@ -61,15 +62,26 @@ func ParsePushers(s string) ([]Pusher, error) {
 	return out, nil
 }
 
-// startPushers runs each pusher as an emulator component of its profile, apart
-// from the outpost's simulated fleet (a pusher is no component the server lists
-// for it), and hands each its token: its push face then pushes for every
-// system its grant names, on its profile's cadence. A pusher whose profile
-// the catalog lacks or has no push face is refused, since it would never
-// push. The caller stops the engine.
-func startPushers(cat *spec.Catalog, server string, ps []Pusher, w *world.World, clock sim.Clock) (*sim.Engine, error) {
-	snaps := make([]sim.ComponentSnapshot, len(ps))
-	for i, p := range ps {
+// pushers is the services that send their data themselves, each with the token
+// minted for its user. One that only pushes answers on no address, so the
+// server's list of components to serve never names it: it runs here, in an engine
+// of its own. One that also answers (the support desk's health check) is served
+// from that list like any component and is handed its token there.
+type pushers struct {
+	server string
+	tokens map[string]string
+	own    *sim.Engine
+}
+
+// startPushers runs each pusher that only pushes as an emulator component of its
+// profile and hands it its token: its push face then pushes a record for every
+// system the world says it speaks for, on its family's cadence. A pusher whose
+// profile the catalog lacks or has no push face is refused, since it would never
+// push. The caller stops it.
+func startPushers(cat *spec.Catalog, server string, ps []Pusher, w *world.World, clock sim.Clock) (*pushers, error) {
+	run := &pushers{server: server, tokens: map[string]string{}}
+	var snaps []sim.ComponentSnapshot
+	for _, p := range ps {
 		def, ok := cat.Lookup(p.Profile)
 		if !ok {
 			return nil, fmt.Errorf("sim: pusher %s names profile %s, which the catalog lacks", p.Name, p.Profile)
@@ -77,7 +89,10 @@ func startPushers(cat *spec.Catalog, server string, ps []Pusher, w *world.World,
 		if def.PushFace() == nil {
 			return nil, fmt.Errorf("sim: pusher %s names profile %s, which has no push face", p.Name, p.Profile)
 		}
-		snaps[i] = sim.ComponentSnapshot{ComponentID: p.Name, Hostname: p.Name, LoopbackIP: "127.0.0.1", ProfileName: p.Profile, Version: 1}
+		run.tokens[p.Name] = p.Token
+		if len(def.Surfaces()) == 0 {
+			snaps = append(snaps, sim.ComponentSnapshot{ComponentID: p.Name, Hostname: p.Name, LoopbackIP: "127.0.0.1", ProfileName: p.Profile, Version: 1})
+		}
 	}
 	e := sim.NewEngineOver(cat)
 	installWorld(e, w)
@@ -85,20 +100,56 @@ func startPushers(cat *spec.Catalog, server string, ps []Pusher, w *world.World,
 	if err := e.LoadComponents(snaps); err != nil {
 		return nil, err
 	}
-	devs := e.Components()
-	if len(devs) != len(ps) {
+	if len(e.Components()) != len(snaps) {
 		return nil, errors.New("sim: not every pusher loaded")
 	}
 	if err := e.StartAll(); err != nil {
 		e.StopAll()
 		return nil, err
 	}
-	tokens := map[string]string{}
-	for _, p := range ps {
-		tokens[p.Name] = p.Token
-	}
-	for _, d := range devs {
-		d.SetPushCredential(server, tokens[d.ComponentID])
-	}
-	return e, nil
+	run.own = e
+	run.credential(e.Components())
+	return run, nil
 }
+
+// credential hands each component that is a pusher its token, by name. One that
+// holds it already is left alone.
+func (p *pushers) credential(components []*sim.Component) {
+	for _, d := range components {
+		if tok, ok := p.tokens[d.Hostname]; ok {
+			d.SetPushCredential(p.server, tok)
+		}
+	}
+}
+
+// names is the pushers that run here, so the server can say what an operator has
+// broken on each.
+func (p *pushers) names() []string {
+	var out []string
+	for _, d := range p.own.Components() {
+		out = append(out, d.Hostname)
+	}
+	return out
+}
+
+// impair holds what an operator has broken on the pushers that run here, by name:
+// a named fault inside one, or a cut link, which nothing it sends gets through.
+// Whatever is left out is put right. A fault that holds nothing is returned.
+func (p *pushers) impair(stored map[string]impair.Impairment) []error {
+	components := p.own.Components()
+	wants, errs := operatorWants(components, stored)
+	arb := p.own.Arbiter()
+	arb.Set(operatorSource, wants)
+	net, settled := arb.Settle(components)
+	cutPushes(components, net)
+	return append(errs, settled...)
+}
+
+// cutPushes stops what each component sends while its link is cut.
+func cutPushes(components []*sim.Component, net map[string]impair.Impairment) {
+	for _, d := range components {
+		d.CutPush(net[d.ComponentID].Unplugged)
+	}
+}
+
+func (p *pushers) stop() { p.own.StopAll() }

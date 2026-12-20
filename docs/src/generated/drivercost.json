@@ -141,6 +141,7 @@
         "recording-service-api",
         "scheduling-service-api",
         "shinra-capture-api",
+        "support-desk-api",
         "ucc-rooms"
       ],
       "drivers": [
@@ -857,6 +858,16 @@
       "reason": "snmp-generic warm: the loaded line starts 19.2 MiB below the idle outpost, so the first tasks filled heap it already held and no jump shows"
     },
     {
+      "driver": "support-desk-api",
+      "kind": "https",
+      "product": "support-desk",
+      "polls": [
+        "30s"
+      ],
+      "measured": false,
+      "reason": "not yet measured"
+    },
+    {
       "driver": "tessellate-census-feed",
       "kind": "tcp",
       "measured": false,
@@ -885,6 +896,7 @@
       "kind": "https",
       "product": "ucc-platform",
       "polls": [
+        "30s",
         "30s",
         "30s",
         "30s",

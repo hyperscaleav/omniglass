@@ -22,16 +22,18 @@ const (
 )
 
 type logBody struct {
-	TS            time.Time       `json:"ts" doc:"The line's time: the one it carried when its collector read it from the line, else when it arrived"`
-	ReceivedAt    *time.Time      `json:"received_at,omitempty" doc:"When the server received the line, beside the time it claims; absent for a line stored before it was recorded"`
-	Source        string          `json:"source,omitempty" doc:"The channel the line arrived on (e.g. syslog)"`
-	Severity      string          `json:"severity,omitempty" doc:"The line's severity, when classified"`
-	Facility      string          `json:"facility,omitempty" doc:"The line's facility, when classified"`
-	Instance      string          `json:"instance,omitempty" doc:"The endpoint that collected the line, when an outpost collected it"`
-	Message       string          `json:"message" doc:"The raw log text"`
-	Attributes    json.RawMessage `json:"attributes,omitempty" doc:"Structured fields parsed from the line, when present"`
-	Labels        json.RawMessage `json:"labels,omitempty" doc:"Freeform classification labels, when present"`
-	CorrelationID string          `json:"correlation_id,omitempty" doc:"Threads related lines and their derived events"`
+	TS            time.Time              `json:"ts" doc:"The line's time: the one it carried when its collector read it from the line, else when it arrived"`
+	ReceivedAt    *time.Time             `json:"received_at,omitempty" doc:"When the server received the line, beside the time it claims; absent for a line stored before it was recorded"`
+	Source        string                 `json:"source,omitempty" doc:"The channel the line arrived on (e.g. syslog)"`
+	Severity      string                 `json:"severity,omitempty" doc:"The line's severity, when classified"`
+	Facility      string                 `json:"facility,omitempty" doc:"The line's facility, when classified"`
+	Instance      string                 `json:"instance,omitempty" doc:"The endpoint that collected the line, when an outpost collected it"`
+	Message       string                 `json:"message" doc:"The raw log text"`
+	Attributes    json.RawMessage        `json:"attributes,omitempty" doc:"Structured fields parsed from the line, when present"`
+	Labels        json.RawMessage        `json:"labels,omitempty" doc:"Freeform classification labels, when present"`
+	CorrelationID string                 `json:"correlation_id,omitempty" doc:"Threads related lines and their derived events"`
+	ManagedBy     *upstreamComponentBody `json:"managed_by,omitempty" doc:"The component that manages this one and the line came through (#3739), by its current name, label and id: the component that reported it for this one. The id is left out when the caller may not read that component. Absent for a line the component reported itself, and when scheduled_by is set"`
+	ScheduledBy   *upstreamComponentBody `json:"scheduled_by,omitempty" doc:"The component that schedules this one and the line came through (#3739), named as managed_by names its component. Absent otherwise"`
 }
 
 type logsOutput struct {
@@ -83,6 +85,7 @@ type outpostLogsOutput struct {
 func logBodies(rows []storage.LogLine) []logBody {
 	out := make([]logBody, 0, len(rows))
 	for _, l := range rows {
+		managed, scheduled := lineUpstream(l)
 		out = append(out, logBody{
 			TS:            l.TS,
 			ReceivedAt:    l.ReceivedAt,
@@ -94,9 +97,31 @@ func logBodies(rows []storage.LogLine) []logBody {
 			Attributes:    json.RawMessage(l.Attributes),
 			Labels:        json.RawMessage(l.Labels),
 			CorrelationID: l.CorrelationID,
+			ManagedBy:     managed,
+			ScheduledBy:   scheduled,
 		})
 	}
 	return out
+}
+
+// lineUpstream is the component a stored line came through, in the field its
+// relationship says; neither for a line its component reported itself or one
+// whose upstream component is deleted (no name left).
+func lineUpstream(l storage.LogLine) (managed, scheduled *upstreamComponentBody) {
+	if l.Upstream == "" {
+		return nil, nil
+	}
+	return upstreamFields(&upstreamComponentBody{Name: l.Upstream, ID: l.UpstreamID}, l.UpstreamThrough)
+}
+
+// logUpstreamRefs is every upstream component a page of lines names, for
+// scrubUpstreams.
+func logUpstreamRefs(managed, scheduled func(i int) *upstreamComponentBody, n int) []*upstreamComponentBody {
+	var refs []*upstreamComponentBody
+	for i := 0; i < n; i++ {
+		refs = append(refs, managed(i), scheduled(i))
+	}
+	return refs
 }
 
 // registerLogRoutes wires the per-component raw-log read, the operator-facing
@@ -138,6 +163,11 @@ func registerLogRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		out := &logsOutput{}
 		out.Body.Component = comp.Name
 		out.Body.Logs = logBodies(rows)
+		ls := out.Body.Logs
+		refs := logUpstreamRefs(func(i int) *upstreamComponentBody { return ls[i].ManagedBy }, func(i int) *upstreamComponentBody { return ls[i].ScheduledBy }, len(ls))
+		if err := a.scrubUpstreams(ctx, gw, refs); err != nil {
+			return nil, huma.Error500InternalServerError("read logs")
+		}
 		out.Body.Sources = nonNilStrings(sources)
 		return out, nil
 	})
@@ -173,17 +203,19 @@ func registerLogRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 // Spelled out for the same reason systemEventBody is: Huma does not flatten
 // an embedded struct into the schema.
 type systemLogBody struct {
-	TS            time.Time       `json:"ts" doc:"The line's time: the one it carried when its collector read it from the line, else when it arrived"`
-	ReceivedAt    *time.Time      `json:"received_at,omitempty" doc:"When the server received the line, beside the time it claims; absent for a line stored before it was recorded"`
-	Source        string          `json:"source,omitempty" doc:"The channel the line arrived on (e.g. syslog)"`
-	Severity      string          `json:"severity,omitempty" doc:"The line's severity, when classified"`
-	Facility      string          `json:"facility,omitempty" doc:"The line's facility, when classified"`
-	Instance      string          `json:"instance,omitempty" doc:"The endpoint that collected the line, when an outpost collected it"`
-	Message       string          `json:"message" doc:"The raw log text"`
-	Attributes    json.RawMessage `json:"attributes,omitempty" doc:"Structured fields parsed from the line, when present"`
-	Labels        json.RawMessage `json:"labels,omitempty" doc:"Freeform classification labels, when present"`
-	CorrelationID string          `json:"correlation_id,omitempty" doc:"Threads related lines and their derived events"`
-	Component     string          `json:"component" doc:"The member component that wrote the line"`
+	TS            time.Time              `json:"ts" doc:"The line's time: the one it carried when its collector read it from the line, else when it arrived"`
+	ReceivedAt    *time.Time             `json:"received_at,omitempty" doc:"When the server received the line, beside the time it claims; absent for a line stored before it was recorded"`
+	Source        string                 `json:"source,omitempty" doc:"The channel the line arrived on (e.g. syslog)"`
+	Severity      string                 `json:"severity,omitempty" doc:"The line's severity, when classified"`
+	Facility      string                 `json:"facility,omitempty" doc:"The line's facility, when classified"`
+	Instance      string                 `json:"instance,omitempty" doc:"The endpoint that collected the line, when an outpost collected it"`
+	Message       string                 `json:"message" doc:"The raw log text"`
+	Attributes    json.RawMessage        `json:"attributes,omitempty" doc:"Structured fields parsed from the line, when present"`
+	Labels        json.RawMessage        `json:"labels,omitempty" doc:"Freeform classification labels, when present"`
+	CorrelationID string                 `json:"correlation_id,omitempty" doc:"Threads related lines and their derived events"`
+	Component     string                 `json:"component" doc:"The member component the line is about"`
+	ManagedBy     *upstreamComponentBody `json:"managed_by,omitempty" doc:"The component that manages the member and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line the member reported itself, and when scheduled_by is set"`
+	ScheduledBy   *upstreamComponentBody `json:"scheduled_by,omitempty" doc:"The component that schedules the member and the line came through (#3739), named as managed_by names its component. Absent otherwise"`
 }
 
 type systemLogsOutput struct {
@@ -224,11 +256,17 @@ func registerSystemLogRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		out.Body.Sources = nonNilStrings(sources)
 		out.Body.Logs = make([]systemLogBody, 0, len(rows))
 		for _, l := range rows {
+			managed, scheduled := lineUpstream(l)
 			out.Body.Logs = append(out.Body.Logs, systemLogBody{
 				TS: l.TS, ReceivedAt: l.ReceivedAt, Source: l.Source, Severity: l.Severity, Facility: l.Facility, Instance: l.Instance,
 				Message: l.Message, Attributes: l.Attributes, Labels: l.Labels, CorrelationID: l.CorrelationID,
-				Component: l.Component,
+				Component: l.Component, ManagedBy: managed, ScheduledBy: scheduled,
 			})
+		}
+		ls := out.Body.Logs
+		refs := logUpstreamRefs(func(i int) *upstreamComponentBody { return ls[i].ManagedBy }, func(i int) *upstreamComponentBody { return ls[i].ScheduledBy }, len(ls))
+		if err := a.scrubUpstreams(ctx, gw, refs); err != nil {
+			return nil, huma.Error500InternalServerError("read system logs")
 		}
 		return out, nil
 	})

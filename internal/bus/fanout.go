@@ -1,6 +1,7 @@
 package bus
 
 import (
+	"cmp"
 	"log/slog"
 	"slices"
 	"sync"
@@ -13,22 +14,41 @@ import (
 	ogv1 "github.com/hyperscaleav/omniglass/proto/og/v1"
 )
 
-// The fan-out (#1282, ADR-1282): one owner-resolution step the outpost lane and
-// the webhook lane both pass. A sample naming an identity (a match key and
-// its value) is the conduit's report about another owner: it lands on the
-// one owner the conduit's identity binding for it names, or on no owner at
-// all, kept in the conduit's inbox. Nothing in the payload names an owner:
-// the identity is resolved only against the bindings of the conduit the
-// batch is already confined to (the task's component on the outpost lane, the
-// webhook token's component on the push lane).
+// The fan-out (#1282, ADR-1282, #3633): one step the outpost lane and the
+// webhook lane both pass, which works out what each record a service reports
+// is about. A sample naming a record (a key and its value) lands on the one
+// system or component the service's live manages relationship for that
+// record names, or on nothing at all, kept as an unmatched record. Nothing in
+// the payload names an owner: the record is resolved only against the
+// relationships of the service the batch is already confined to (the task's
+// component on the outpost lane, the webhook token's component on the push
+// lane).
+
+// identifiedLogs is how many log lines of a batch name a record (#3739).
+func identifiedLogs(ev *ogv1.TelemetryBatch) int {
+	n := 0
+	for _, l := range ev.GetLogs() {
+		if l.GetIdentity() != nil {
+			n++
+		}
+	}
+	for _, l := range ev.GetTaskLogs() {
+		if l.GetIdentity() != nil {
+			n++
+		}
+	}
+	return n
+}
 
 // splitIdentified takes a batch's identified samples out for the fan-out:
-// own is the batch with only the conduit's own samples (its log lines kept),
-// and fanned holds every identified metric, property and event, nil when
-// the batch names no identity, so a batch that names none costs nothing
-// more than before.
+// own is the batch with only the managing component's own samples, and
+// fanned holds every identified metric, property, event and log line, nil
+// when the batch names no identity, so a batch that names none costs nothing
+// more than before. A log line that names a record rides in fanned too; the
+// log writes skip it (a line the fan-out cannot place comes back as its
+// managing component's own, #3739).
 func splitIdentified(ev *ogv1.TelemetryBatch) (own, fanned *ogv1.TelemetryBatch) {
-	n := 0
+	n := identifiedLogs(ev)
 	for _, m := range ev.GetMetrics() {
 		if m.GetIdentity() != nil {
 			n++
@@ -49,7 +69,17 @@ func splitIdentified(ev *ogv1.TelemetryBatch) (own, fanned *ogv1.TelemetryBatch)
 	}
 	own = &ogv1.TelemetryBatch{TaskId: ev.GetTaskId(), OutpostId: ev.GetOutpostId(), Ts: ev.GetTs(), Labels: ev.GetLabels(),
 		Owner: ev.GetOwner(), Source: ev.GetSource(), Logs: ev.GetLogs(), TaskLogs: ev.GetTaskLogs()}
-	fanned = &ogv1.TelemetryBatch{Ts: ev.GetTs()}
+	fanned = &ogv1.TelemetryBatch{Ts: ev.GetTs(), Source: ev.GetSource()}
+	for _, l := range ev.GetLogs() {
+		if l.GetIdentity() != nil {
+			fanned.Logs = append(fanned.Logs, l)
+		}
+	}
+	for _, l := range ev.GetTaskLogs() {
+		if l.GetIdentity() != nil {
+			fanned.TaskLogs = append(fanned.TaskLogs, l)
+		}
+	}
 	for _, m := range ev.GetMetrics() {
 		if m.GetIdentity() != nil {
 			fanned.Metrics = append(fanned.Metrics, m)
@@ -95,6 +125,31 @@ func identityKeys(fanned *ogv1.TelemetryBatch) []storage.IdentityKey {
 	for _, e := range fanned.GetEvents() {
 		add(e.GetIdentity())
 	}
+	for _, l := range fanned.GetLogs() {
+		add(l.GetIdentity())
+	}
+	for _, l := range fanned.GetTaskLogs() {
+		add(l.GetIdentity())
+	}
+	return out
+}
+
+// fanStray is a log line that named a record and stays on its managing component: task
+// says it rode the task lane (a collected line), else the push lane.
+type fanStray struct {
+	line *ogv1.LogLine
+	task bool
+}
+
+// fanStrays is every log line of a fanned batch, as strays.
+func fanStrays(fanned *ogv1.TelemetryBatch) []fanStray {
+	var out []fanStray
+	for _, l := range fanned.GetLogs() {
+		out = append(out, fanStray{line: l})
+	}
+	for _, l := range fanned.GetTaskLogs() {
+		out = append(out, fanStray{line: l, task: true})
+	}
 	return out
 }
 
@@ -103,7 +158,7 @@ func identityKeys(fanned *ogv1.TelemetryBatch) []storage.IdentityKey {
 // engine's own bounds (driver.ValidIdentity: a key and a value each
 // non-empty, at most 256 bytes, valid UTF-8, free of control characters, a
 // NUL among them, which would fail the batch's one transaction) before it
-// reaches a read or the inbox.
+// reaches a read or the unmatched records.
 func identityKey(id *ogv1.Identity) (storage.IdentityKey, bool) {
 	k := storage.IdentityKey{Key: id.GetKey(), Value: id.GetValue()}
 	if driver.ValidIdentity(driver.Identity{Key: k.Key, Value: k.Value}) != nil {
@@ -112,50 +167,57 @@ func identityKey(id *ogv1.Identity) (storage.IdentityKey, bool) {
 	return k, true
 }
 
-// maxKeysCarried bounds the keys one inbox row remembers.
+// maxKeysCarried bounds the keys one unmatched record remembers.
 const maxKeysCarried = 32
 
 // fanPlan is what the fan-out derives from one batch's identified samples:
-// the rows that land on their bound owners, what the conduit heard that no
-// binding places, and how many samples named no valid identity.
+// the rows that land on what their records are about, the unmatched records
+// no relationship names, and how many samples named no valid record.
 type fanPlan struct {
-	rows    storage.FannedRows
-	unbound []storage.UnboundIdentityWrite
-	invalid int
+	rows      storage.FannedRows
+	unmatched []storage.UnmatchedRecordWrite
+	invalid   int
+	// strays are the log lines that named a record no relationship places on a
+	// component: they stay on the managing component (#3739).
+	strays []fanStray
 }
 
-// planFanOut derives the fanned rows (pure). Each sample whose identity is
-// bound lands on its owner's arc through the lane's own derivation, with the
+// pushedRecordSource names the observer of a record pushed with no source of
+// its own (#3633), so its rows still read <service>/<observer>.
+const pushedRecordSource = "push"
+
+// planFanOut derives the fanned rows (pure). Each sample whose record is
+// placed lands on its owner's arc through the lane's own derivation, with the
 // fan-out writer (collected keys only), at the instance the sample names (an
-// identified table's row, ADR-2865, else empty: the conduit's endpoint is no
+// identified table's row, ADR-2865, else empty: the service's endpoint is no
 // endpoint of the owner, ADR-1282 point 6) and naming its observer in source
-// as <conduit>/<endpoint>. Each unbound
-// identity is aggregated for the inbox: how many samples named it, first
-// and last, and the keys they carried. now dates a sample that carries no
-// time. t counts each sample that lands no row under its outcome (#1641):
-// unidentified, unbound, or its lane's refusal.
-func planFanOut(fanned *ogv1.TelemetryBatch, conduitID, conduitName, endpoint string,
+// as <component>/<endpoint>. The rows carry the id of every relationship that
+// placed one, for the landing to check. Each unmatched record is counted: how
+// many samples named it, first and last, and the keys they carried. now dates
+// a sample that carries no time. t counts each sample that lands no row under
+// its outcome (#1641): unidentified, unmatched, or its lane's refusal.
+func planFanOut(fanned *ogv1.TelemetryBatch, managedByID, managedByName, endpoint string,
 	owners map[storage.IdentityKey]storage.IdentityOwner, reg collection.Catalog, now time.Time, t *delivery.Tally) fanPlan {
-	w := storage.FanoutWriter(conduitID)
+	w := storage.FanoutWriter(managedByID)
 	p := fanPlan{rows: storage.FannedRows{Writer: w}}
-	source := conduitName + "/" + endpoint
+	source := managedByName + "/" + cmp.Or(endpoint, pushedRecordSource)
 	type heard struct {
 		count       int64
 		first, last time.Time
 		keys        []string
 	}
-	unbound := map[storage.IdentityKey]*heard{}
+	unmatched := map[storage.IdentityKey]*heard{}
 	var order []storage.IdentityKey
-	// hear records one unbound sample, dated by the server's clock (a
-	// device's or payload's time would let an old record age out the moment
-	// it lands, or a future one outlive the inbox's window), and remembers
-	// its key only when the lane's catalog holds it, at most
-	// maxKeysCarried, so the row names only keys a binding would land.
+	// hear counts one sample of an unmatched record, dated by the server's
+	// clock (a component's or payload's time would let an old record age out the
+	// moment it lands, or a future one outlive the window), and remembers its
+	// key only when the lane's catalog holds it, at most maxKeysCarried, so
+	// the row names only keys a relationship would land.
 	hear := func(k storage.IdentityKey, key string, known bool) {
-		h, ok := unbound[k]
+		h, ok := unmatched[k]
 		if !ok {
 			h = &heard{first: now, last: now}
-			unbound[k] = h
+			unmatched[k] = h
 			order = append(order, k)
 		}
 		h.count++
@@ -163,11 +225,18 @@ func planFanOut(fanned *ogv1.TelemetryBatch, conduitID, conduitName, endpoint st
 			h.keys = append(h.keys, key)
 		}
 	}
-	// route sorts one sample: its owner's sub-batch when bound, the inbox
-	// when not, nothing when its identity is no valid identity.
-	byOwner := map[storage.IdentityOwner]*ogv1.TelemetryBatch{}
-	var owned []storage.IdentityOwner
-	sub := func(o storage.IdentityOwner) *ogv1.TelemetryBatch {
+	// route sorts one sample: its owner's sub-batch when its record is
+	// placed, the unmatched records when not, nothing when it names no valid
+	// record. Two records about one owner share its sub-batch.
+	byOwner := map[sampleArc]*ogv1.TelemetryBatch{}
+	var owned []sampleArc
+	used := map[string]bool{}
+	sub := func(placed storage.IdentityOwner) *ogv1.TelemetryBatch {
+		if !used[placed.RelationshipID] {
+			used[placed.RelationshipID] = true
+			p.rows.Relationships = append(p.rows.Relationships, placed.RelationshipID)
+		}
+		o := sampleArc{Kind: placed.Kind, ID: placed.ID}
 		b, ok := byOwner[o]
 		if !ok {
 			b = &ogv1.TelemetryBatch{Ts: fanned.GetTs(), Source: source}
@@ -186,7 +255,7 @@ func planFanOut(fanned *ogv1.TelemetryBatch, conduitID, conduitName, endpoint st
 		o, ok := owners[k]
 		if !ok {
 			hear(k, name, known)
-			t.Add(kind, delivery.Unbound, 1)
+			t.Add(kind, delivery.Unmatched, 1)
 			return storage.IdentityOwner{}, false
 		}
 		return o, true
@@ -216,59 +285,98 @@ func planFanOut(fanned *ogv1.TelemetryBatch, conduitID, conduitName, endpoint st
 	// endpoint as an instance: a sample's own (an identified row) stands.
 	none := storage.TaskOwner{}
 	for _, o := range owned {
-		b, arc := byOwner[o], sampleArc{Kind: o.Kind, ID: o.ID}
-		p.rows.Metrics = append(p.rows.Metrics, deriveMetrics(b, arc, none, reg, w, t)...)
-		p.rows.Properties = append(p.rows.Properties, deriveProperties(b, arc, none, reg, w, t)...)
-		p.rows.Events = append(p.rows.Events, deriveEvents(b, arc, none, reg, w, t)...)
+		b := byOwner[o]
+		p.rows.Metrics = append(p.rows.Metrics, deriveMetrics(b, o, none, reg, w, t)...)
+		p.rows.Properties = append(p.rows.Properties, deriveProperties(b, o, none, reg, w, t)...)
+		p.rows.Events = append(p.rows.Events, deriveEvents(b, o, none, reg, w, t)...)
+	}
+	// A log line names a record as a value does (#3739). One placed on a
+	// component lands there once, naming the managing component in upstream_component_id; a line
+	// about a system, an unmatched or an invalid record stays on the managing component
+	// (a system keeps no log of its own). Its record is heard when no
+	// relationship places it, so it shows among the unmatched records.
+	placeLine := func(l *ogv1.LogLine, task bool) {
+		k, ok := identityKey(l.GetIdentity())
+		if ok {
+			o, found := owners[k]
+			if !found {
+				hear(k, "", false)
+			} else if o.Kind == "component" {
+				if !used[o.RelationshipID] {
+					used[o.RelationshipID] = true
+					p.rows.Relationships = append(p.rows.Relationships, o.RelationshipID)
+				}
+				w := storage.LogLineWrite{OwnerKind: "component", OwnerID: o.ID, UpstreamID: managedByID,
+					Severity: l.GetSeverity(), Facility: l.GetFacility(), Message: l.GetMessage(),
+					Attributes: l.GetAttributes(), Labels: l.GetLabels(), CorrelationID: l.GetCorrelationId(), TS: lineTime(fanned, l)}
+				// The managing component's endpoint is no endpoint of the component the line
+				// is about, so the line names none as its instance (ADR-1282
+				// point 6).
+				if task {
+					w.Source = cmp.Or(l.GetSource(), endpoint)
+				} else {
+					w.Source = lineSource(fanned, l)
+				}
+				p.rows.LogLines = append(p.rows.LogLines, w)
+				return
+			}
+		}
+		p.strays = append(p.strays, fanStray{line: l, task: task})
+	}
+	for _, l := range fanned.GetLogs() {
+		placeLine(l, false)
+	}
+	for _, l := range fanned.GetTaskLogs() {
+		placeLine(l, true)
 	}
 	for _, k := range order {
-		h := unbound[k]
+		h := unmatched[k]
 		keys := slices.Clone(h.keys)
 		slices.Sort(keys)
-		p.unbound = append(p.unbound, storage.UnboundIdentityWrite{ConduitID: conduitID, Key: k.Key, Value: k.Value,
+		p.unmatched = append(p.unmatched, storage.UnmatchedRecordWrite{ManagedByID: managedByID, Key: k.Key, Value: k.Value,
 			Count: h.count, FirstAt: h.first, LastAt: h.last, Keys: keys})
 	}
 	return p
 }
 
-// unboundWarnWindow is how often the ingest warns about one conduit's
-// unbound identities: once per conduit per window, never per sample (#1200's
-// discipline); the inbox holds the detail.
-const unboundWarnWindow = 5 * time.Minute
+// unmatchedWarnWindow is how often the ingest warns about one service's
+// unmatched records: once per service per window, never per sample (#1200's
+// discipline); the service's unmatched records hold the detail.
+const unmatchedWarnWindow = 5 * time.Minute
 
-// unboundWarner remembers, per conduit, when it last warned and how many
-// unbound samples it has heard since.
-type unboundWarner struct {
+// unmatchedWarner remembers, per service, when it last warned and how many
+// samples of unmatched records it has heard since.
+type unmatchedWarner struct {
 	mu    sync.Mutex
 	last  map[string]time.Time
 	quiet map[string]int
 }
 
-// note records n unbound samples on a conduit and warns when the conduit's
-// window has closed, naming what the window held. Entries whose window
-// closed long ago are forgotten, so the map is bounded by the conduits heard
-// recently.
-func (u *unboundWarner) note(conduit, name string, n, identities int, now time.Time) {
+// note counts n samples of unmatched records on a service and warns when the
+// service's window has closed, naming what the window held. Entries whose
+// window closed long ago are forgotten, so the map is bounded by the services
+// heard recently.
+func (u *unmatchedWarner) note(managedBy, name string, n, records int, now time.Time) {
 	u.mu.Lock()
 	if u.last == nil {
 		u.last, u.quiet = map[string]time.Time{}, map[string]int{}
 	}
-	at, seen := u.last[conduit]
-	if seen && now.Sub(at) < unboundWarnWindow {
-		u.quiet[conduit] += n
+	at, seen := u.last[managedBy]
+	if seen && now.Sub(at) < unmatchedWarnWindow {
+		u.quiet[managedBy] += n
 		u.mu.Unlock()
 		return
 	}
-	suppressed := u.quiet[conduit]
-	u.last[conduit], u.quiet[conduit] = now, 0
+	suppressed := u.quiet[managedBy]
+	u.last[managedBy], u.quiet[managedBy] = now, 0
 	for c, t := range u.last {
-		if now.Sub(t) > 2*unboundWarnWindow {
+		if now.Sub(t) > 2*unmatchedWarnWindow {
 			delete(u.last, c)
 			delete(u.quiet, c)
 		}
 	}
 	u.mu.Unlock()
-	slog.Warn("conduit reported identities no binding places, kept in its unbound inbox",
-		"facility", "ingest", "conduit", name, "samples", n, "identities", identities,
-		"suppressed_since_last_warning", suppressed, "window", unboundWarnWindow.String())
+	slog.Warn("a service reported records no relationship names, kept as its unmatched records",
+		"facility", "ingest", "managed_by", name, "samples", n, "records", records,
+		"suppressed_since_last_warning", suppressed, "window", unmatchedWarnWindow.String())
 }

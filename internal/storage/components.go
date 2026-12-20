@@ -86,6 +86,9 @@ type Component struct {
 	PrimarySystem   *string
 	PrimarySystemID *string
 	SystemCount     int
+	// ReportsOnOthers is whether the component is, or was, the upstream end of a
+	// manages or schedules relationship (#3739).
+	ReportsOnOthers bool
 	// ParentName and LocationName are how the API addresses this component's
 	// placement. The *ID fields beside them are internal: a uuid is identity, never
 	// a reference that leaves the process.
@@ -212,12 +215,17 @@ const componentCols = `id, name, coalesce(label, ''), parent_id,
 	(select l.name from location l where l.id = component.location_id) as location_name,
 	(select pr.name from product pr where pr.id = component.product_id) as product_handle,
 	name_generated, ordinal, label_generated,
-	created_at, updated_at`
+	created_at, updated_at,
+	-- Whether it manages or schedules anything, or did, ended relationships too:
+	-- the fact a page needs to ask what it reported on others (#3739). One probe
+	-- on each table's upstream index; these are the types that route values.
+	(exists (select 1 from manages_relationship o where o.upstream_component_id = component.id)
+	  or exists (select 1 from schedules_relationship o where o.upstream_component_id = component.id)) as reports_on_others`
 
 func scanComponent(row pgx.Row) (*Component, error) {
 	var c Component
 	if err := row.Scan(&c.ID, &c.Name, &c.Label, &c.ParentID, &c.PrimarySystem, &c.PrimarySystemID, &c.SystemCount,
-		&c.LocationID, &c.ProductID, &c.ParentName, &c.LocationName, &c.ProductHandle, &c.NameGenerated, &c.Ordinal, &c.LabelGenerated, &c.CreatedAt, &c.UpdatedAt); err != nil {
+		&c.LocationID, &c.ProductID, &c.ParentName, &c.LocationName, &c.ProductHandle, &c.NameGenerated, &c.Ordinal, &c.LabelGenerated, &c.CreatedAt, &c.UpdatedAt, &c.ReportsOnOthers); err != nil {
 		return nil, err
 	}
 	return &c, nil

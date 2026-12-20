@@ -69,6 +69,11 @@ type SimCapabilities struct {
 // simulator's current capabilities.
 type SimlistRequest struct {
 	Capabilities SimCapabilities `json:"capabilities"`
+	// Pushers are the services the simulator runs that only push their data
+	// (#3633), by component name. They hold no endpoint, so the list of
+	// components to serve never names them; the server answers what is broken
+	// on each.
+	Pushers []string `json:"pushers,omitempty"`
 }
 
 // SimComponent is one component the simulator may serve: a component with an
@@ -151,6 +156,9 @@ type SimImpairmentStatus struct {
 // The simulator serves those it has a profile and a local address for.
 type SimlistReply struct {
 	Components []SimComponent `json:"devices"`
+	// Pushers is what an operator has broken on the services the request
+	// named, by component name; a healthy one is left out.
+	Pushers map[string]SimImpairment `json:"pushers,omitempty"`
 }
 
 // simProtocols are the protocols a simulated device reports a hit by: the

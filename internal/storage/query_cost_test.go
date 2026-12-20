@@ -2,10 +2,19 @@ package storage_test
 
 import (
 	"context"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
+	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest/querycost"
 )
 
@@ -100,6 +109,208 @@ func TestQueryCostOfAnOutageMovingTheAlarmsBelowIt(t *testing.T) {
 	})
 }
 
+// landRecordsPath lands one batch of a service's records, one value of each
+// lane per record: the ingest path every UCC platform poll and webhook takes
+// (#3633). Half the records are about components and half about systems. With
+// matched false no record has a relationship, so all of them are kept as
+// unmatched records.
+func landRecordsPath(name string, matched bool) querycost.Path {
+	const service, key = "ucc", "ucc-room-id"
+	return querycost.Path{
+		Name:         name,
+		LocksPerItem: "a property value is written under its owner's own lock (ADR-1747), and each record here has an owner of its own",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) values ($1, (select id from product limit 1))`, service)
+			db.Exec(t, `insert into component (name, product_id) select 'codec-' || n, (select id from product limit 1) from generate_series(1, $1::int, 2) n`, items)
+			db.Exec(t, `insert into system (name) select 'room-' || n from generate_series(2, $1::int, 2) n`, items)
+			if matched {
+				db.Exec(t, `insert into manages_relationship (upstream_component_id, key_id, value, upstream_instance, downstream_component_id, downstream_system_id, by)
+					select u.id, (select id from property_type where name = $2), 'R-' || n, 'R-' || n, c.id, s.id, 'seed'
+					from generate_series(1, $1::int) n cross join (select id from component where name = $3) u
+					left join component c on c.name = 'codec-' || n left join system s on s.name = 'room-' || n`, items, key, service)
+			}
+			var id string
+			if err := db.Conn.QueryRow(ctx, `select id::text from component where name = $1`, service).Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			keys := make([]storage.IdentityKey, items)
+			for n := range keys {
+				keys[n] = storage.IdentityKey{Key: key, Value: fmt.Sprintf("R-%d", n+1)}
+			}
+			land := func(batch string, v float64) error {
+				res, err := gw.ResolveRecordOwners(ctx, map[string][]storage.IdentityKey{id: keys})
+				if err != nil {
+					return err
+				}
+				b := storage.IngestBatch{BatchID: batch, Writer: storage.PushWriter()}
+				f := &storage.FannedRows{Writer: storage.FanoutWriter(id)}
+				now := time.Now().UTC()
+				for _, k := range keys {
+					o, ok := res[id].Owners[k]
+					if !ok {
+						b.Unmatched = append(b.Unmatched, storage.UnmatchedRecordWrite{ManagedByID: id, Key: k.Key, Value: k.Value, Count: 2, FirstAt: now, LastAt: now, Keys: []string{"participant-count"}})
+						continue
+					}
+					f.Relationships = append(f.Relationships, o.RelationshipID)
+					f.Metrics = append(f.Metrics, storage.MetricSampleWrite{OwnerKind: o.Kind, OwnerID: o.ID, Key: "participant-count", Value: v, Source: service + "/http"})
+					f.Properties = append(f.Properties, storage.PropertySampleWrite{OwnerKind: o.Kind, OwnerID: o.ID, Key: "call-state", Value: fmt.Sprintf("s%v", v), Source: service + "/http"})
+				}
+				if len(f.Metrics) > 0 {
+					b.Fanned = f
+				}
+				_, err = gw.LandBatch(ctx, b)
+				return err
+			}
+			// The first batch makes the series, so the one measured is an
+			// ordinary later one. Its stamps are put back a minute, as they are
+			// between two polls.
+			if err := land("first", 1); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `update manages_relationship_live set last_reported_at = now() - interval '1 minute'`)
+			return func() error { return land("second", 2) }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			ctx := context.Background()
+			var landed, unmatched int
+			if err := db.Conn.QueryRow(ctx, `select count(*) from property where value = '"s2"'`).Scan(&landed); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Conn.QueryRow(ctx, `select count(*) from unmatched_record`).Scan(&unmatched); err != nil {
+				t.Fatal(err)
+			}
+			wantLanded, wantUnmatched := items, 0
+			if !matched {
+				wantLanded, wantUnmatched = 0, min(items, storage.UnmatchedBound)
+			}
+			if landed != wantLanded || unmatched != wantUnmatched {
+				t.Errorf("%d values landed and %d records are unmatched, want %d and %d", landed, unmatched, wantLanded, wantUnmatched)
+			}
+		},
+	}
+}
+
+// A service's poll lands on what its records are about, half of them
+// components.
+func TestQueryCostOfLandingMatchedRecords(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, landRecordsPath("land a service's batch, every record with a relationship", true))
+}
+
+// A service's batch of records no relationship names.
+func TestQueryCostOfLandingUnmatchedRecords(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, landRecordsPath("land a service's batch, every record unmatched", false))
+}
+
+// managedReboots fills db with items codecs, each managed by one platform as
+// its own record and read by another outpost, and a reboot of each sent
+// through the platform, its first delivery gone silent.
+func managedReboots(t testing.TB, db *querycost.DB, items int) *storage.PG {
+	ctx, all := context.Background(), scope.Set{All: true}
+	gw := db.Gateway(t)
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range []string{"cloud", "site"} {
+		if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: o}, all, all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"rig-reboot", "rig-set-volume", "set-device-mute"} {
+		spec := storage.CommandTypeSpec{Name: name}
+		switch name {
+		case "rig-set-volume":
+			spec.TargetMetricType, spec.SettleWindowSeconds, spec.ValueParam = "volume", 15, "level"
+			spec.ParamsSchema = []byte(`{"type":"object","required":["level"],"properties":{"level":{"type":"number"}}}`)
+		case "set-device-mute":
+			spec.TargetPropertyType, spec.SettleWindowSeconds = "mute", 15
+		}
+		if _, err := gw.CreateCommandType(ctx, "", spec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, spec := range map[string]string{"ucc-proto": uccSpec, "codec-proto": codecSpec} {
+		if _, err := gw.CreateDriver(ctx, "", storage.Driver{Name: name, Label: name, Version: "1.0.0", Spec: []byte(spec)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Exec(t, `insert into component (name, product_id) select 'ucc', (select id from product limit 1)`)
+	db.Exec(t, `insert into component (name, product_id) select 'codec-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+	db.Exec(t, `insert into endpoint (name, transport, component, outpost_id, driver_id, params)
+		select 'tcp', 'tcp', c.id, (select user_id from outpost where name = case when c.name = 'ucc' then 'cloud' else 'site' end),
+			(select id from driver where name = case when c.name = 'ucc' then 'ucc-proto' else 'codec-proto' end), '{"target": "10.0.0.1:1"}'
+		from component c where c.name = 'ucc' or c.name like 'codec-%'`)
+	db.Exec(t, `insert into manages_relationship (upstream_component_id, upstream_instance, downstream_component_id, key_id, value, by)
+		select (select id from component where name = 'ucc'), 'D-' || name, id, (select id from property_type where name = 'ucc-room-id'), 'D-' || name, 'seed'
+		from component where name like 'codec-%'`)
+	db.Exec(t, `insert into command (owner_kind, component_id, command_type_id, instance, status, dispatched_at, first_dispatched_at, delivery_count,
+			relationship_type, relationship_id, target_kind, target_id, via_component_id)
+		select 'component', r.downstream_component_id, (select id from command_type where name = 'reboot'), '', 'issued', now() - interval '1 minute', now() - interval '1 minute', 1,
+			'management', r.id, 'component', r.downstream_component_id, r.upstream_component_id
+		from manages_relationship r`)
+	return gw
+}
+
+// A platform's outpost pulls a reboot of every codec the platform manages
+// (#3633), each held by the server as it goes.
+func TestQueryCostOfPullingManagedReboots(t *testing.T) {
+	t.Parallel()
+	var pulled int
+	querycost.Check(t, querycost.Path{
+		Name: "pull a reboot of every component a platform manages",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw := managedReboots(t, db, items)
+			return func() error {
+				got, err := gw.PendingOutpostCommands(context.Background(), "cloud")
+				pulled = len(got)
+				return err
+			}
+		},
+		LocksPerItem: "each command delivered is claimed by a row lock, so no second pull delivers it",
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var held int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from command_hold`).Scan(&held); err != nil {
+				t.Fatal(err)
+			}
+			if pulled != items || held != items {
+				t.Errorf("pulled %d and held %d, want %d of each", pulled, held, items)
+			}
+		},
+	})
+}
+
+// The settlement sweep ends the hold of every codec that is back.
+func TestQueryCostOfEndingCommandHolds(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "end the holds of every component that is back up",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw := managedReboots(t, db, items)
+			db.Exec(t, `insert into command_hold (command_id, component_id) select id, component_id from command`)
+			db.Exec(t, `update command set executed_at = now() - interval '30 seconds'`)
+			db.Exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, instance, value, provenance, source)
+				select now() - s.ago, 'component', c.id, (select id from property_type where name = 'endpoint-reachable'), 'tcp', to_jsonb(s.v), 'observed', 'tcp'
+				from component c cross join (values ('down', interval '20 seconds'), ('up', interval '5 seconds')) s(v, ago) where c.name like 'codec-%'`)
+			return func() error { return gw.ExportEndCommandHolds(context.Background()) }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var ended int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from command_hold where ended_at is not null`).Scan(&ended); err != nil {
+				t.Fatal(err)
+			}
+			if ended != items {
+				t.Errorf("ended %d holds, want %d", ended, items)
+			}
+		},
+	})
+}
+
 // Many snoozes run out at the same moment: the sweep ends each in its own
 // transaction and names the systems whose pages list the alarm (#3722).
 func TestQueryCostOfEndingExpiredSnoozes(t *testing.T) {
@@ -147,4 +358,734 @@ func TestQueryCostOfEndingExpiredSnoozes(t *testing.T) {
 			}
 		},
 	})
+}
+
+// A service pushes a record for each system of a large fleet (#3633), each
+// landing through the manages relationship for its record key, as the bus
+// lands it: one read places them all, one transaction lands them.
+func TestQueryCostOfLandingAServicesRecords(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name:         "land a push of one record per system",
+		LocksPerItem: "the first report of a record writes its presence (live) as a property value under its owner's own lock (ADR-1747), and each record here has an owner of its own",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'bookings', id from product where name = 'generic-service'`)
+			db.Exec(t, `insert into system (name) select 'sys-' || n from generate_series(1, $1::int) n`, items)
+			db.Exec(t, `insert into manages_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
+				select c.id, s.name, s.id, k.id, s.name, 'seed' from component c, system s, property_type k
+				where c.name = 'bookings' and s.name like 'sys-%' and k.name = 'ucc-room-id'`)
+			db.Exec(t, `analyze`)
+			var service string
+			if err := db.Conn.QueryRow(ctx, `select id::text from component where name = 'bookings'`).Scan(&service); err != nil {
+				t.Fatal(err)
+			}
+			keys := make([]storage.IdentityKey, items)
+			for i := range keys {
+				keys[i] = storage.IdentityKey{Key: "ucc-room-id", Value: fmt.Sprintf("sys-%d", i+1)}
+			}
+			at := time.Now().UTC()
+			return func() error {
+				found, err := gw.ResolveRecordOwners(ctx, map[string][]storage.IdentityKey{service: keys})
+				if err != nil {
+					return err
+				}
+				fanned := storage.FannedRows{Writer: storage.FanoutWriter(service)}
+				for i, k := range keys {
+					o, ok := found[service].Owners[k]
+					if !ok {
+						return fmt.Errorf("record %s matched no relationship", k.Value)
+					}
+					fanned.Relationships = append(fanned.Relationships, o.RelationshipID)
+					fanned.Metrics = append(fanned.Metrics, storage.MetricSampleWrite{OwnerKind: o.Kind, OwnerID: o.ID,
+						Key: "booking-count", Value: float64(i % 7), TS: at, Source: "bookings/push"})
+				}
+				_, err = gw.LandBatch(ctx, storage.IngestBatch{BatchID: "og.push.records.1", Writer: storage.PushWriter(),
+					Fanned: &fanned, PushedBy: service})
+				return err
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var landed, heard int
+			if err := db.Conn.QueryRow(context.Background(), `select (select count(*) from `+storagetest.MetricRows+` m where m.system_id is not null),
+				(select count(*) from component_push_live)`).Scan(&landed, &heard); err != nil {
+				t.Fatal(err)
+			}
+			if landed != items || heard != 1 {
+				t.Errorf("landed %d values and stamped %d services heard, want %d and 1", landed, heard, items)
+			}
+		},
+	})
+}
+
+// A service lists its records of a large fleet, and half of them are gone from
+// the list (#3633). One complete read marks every record it left out, and
+// writes the presence of each, in sets and not one record at a time.
+func TestQueryCostOfACompleteReadOfAServicesList(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name:         "land a complete read that leaves half the records out",
+		LocksPerItem: "the presence of a record is written as a property value under its owner's own lock (ADR-1747), and each record here has an owner of its own",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'bookings', id from product where name = 'generic-service'`)
+			db.Exec(t, `insert into system (name) select 'sys-' || n from generate_series(1, $1::int) n`, items)
+			db.Exec(t, `insert into manages_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
+				select c.id, s.name, s.id, k.id, s.name, 'seed' from component c, system s, property_type k
+				where c.name = 'bookings' and s.name like 'sys-%' and k.name = 'ucc-room-id'`)
+			db.Exec(t, `insert into manages_relationship_live (relationship_id, last_reported_at) select id, now() from manages_relationship`)
+			db.Exec(t, `analyze`)
+			var service string
+			if err := db.Conn.QueryRow(ctx, `select id::text from component where name = 'bookings'`).Scan(&service); err != nil {
+				t.Fatal(err)
+			}
+			listed := make([]string, 0, items/2)
+			for i := 1; i <= items; i += 2 {
+				listed = append(listed, fmt.Sprintf("sys-%d", i))
+			}
+			return func() error {
+				_, err := gw.LandBatch(ctx, storage.IngestBatch{BatchID: "og.read.records.1",
+					Groups: []storage.IngestGroup{{Writer: storage.OutpostWriter(service, "ep"),
+						RecordRead: &storage.RecordReadWrite{Key: "ucc-room-id", Values: listed}}}})
+				return err
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var missing, written int
+			if err := db.Conn.QueryRow(context.Background(), `select
+				(select count(*) from manages_relationship_live where missing_since is not null),
+				(select count(*) from manages_relationship_live where presence_written = 'missing')`).Scan(&missing, &written); err != nil {
+				t.Fatal(err)
+			}
+			if want := items / 2; missing != want || written != want {
+				t.Errorf("%d records marked missing and %d written, want %d of %d", missing, written, want, items)
+			}
+		},
+	})
+}
+
+// The server clock's pass finds the records not reported for their record_every
+// across a large fleet (#3633): one set of statements, however many records.
+func TestQueryCostOfThePassOverRecordsNotReportedInTime(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name:         "mark the records not reported in time",
+		LocksPerItem: "the presence of a record is written as a property value under its owner's own lock (ADR-1747), and each record here has an owner of its own",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			spec := `{"version": 1, "provides": [{"type": "manages", "instances": "records", "for": "system",
+				"values": ["booking-count"], "record_key": {"key": "ucc-room-id", "unique": true}, "record_every": "10m"}]}`
+			if _, err := gw.CreateDriver(ctx, "", storage.Driver{Name: "listing", Label: "Listing", Version: "1.0.0", Spec: []byte(spec)}); err != nil {
+				t.Fatal(err)
+			}
+			driver := "listing"
+			if _, err := gw.CreateProduct(ctx, "", storage.Product{Name: "listing", Label: "Listing", Kind: string(storage.ProductService),
+				DriverID: &driver, ComponentType: "display"}); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'bookings', id from product where name = 'listing'`)
+			db.Exec(t, `insert into system (name) select 'sys-' || n from generate_series(1, $1::int) n`, items)
+			db.Exec(t, `insert into manages_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
+				select c.id, s.name, s.id, k.id, s.name, 'seed' from component c, system s, property_type k
+				where c.name = 'bookings' and s.name like 'sys-%' and k.name = 'ucc-room-id'`)
+			db.Exec(t, `insert into manages_relationship_live (relationship_id, last_reported_at)
+				select id, now() - interval '1 hour' from manages_relationship`)
+			// Not the first pass, which marks nothing: it gives each record a whole record_every.
+			db.Exec(t, `insert into record_presence_pass (checked_at) values (now())`)
+			db.Exec(t, `analyze`)
+			return func() error {
+				_, err := gw.RecordPresencePass(ctx)
+				return err
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var missing, written int
+			if err := db.Conn.QueryRow(context.Background(), `select
+				(select count(*) from manages_relationship_live where missing_since is not null),
+				(select count(*) from manages_relationship_live where presence_written = 'missing')`).Scan(&missing, &written); err != nil {
+				t.Fatal(err)
+			}
+			if missing != items || written != items {
+				t.Errorf("%d records marked missing and %d written, want %d", missing, written, items)
+			}
+		},
+	})
+}
+
+// reportedFixture fills db with a managing component that manages items records, half
+// components and half systems, and lands a metric, a property and an event on
+// each, and a log line on each component, all through the managing component (#3739).
+// It returns the managing component's id.
+func reportedFixture(t testing.TB, db *querycost.DB, items int) (*storage.PG, string) {
+	t.Helper()
+	ctx := context.Background()
+	gw := db.Gateway(t)
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatal(err)
+	}
+	const manager = "ucc"
+	db.Exec(t, `insert into component (name, product_id) values ($1, (select id from product limit 1))`, manager)
+	db.Exec(t, `insert into component (name, product_id) select 'codec-' || n, (select id from product limit 1) from generate_series(1, $1::int, 2) n`, items)
+	db.Exec(t, `insert into system (name) select 'room-' || n from generate_series(2, $1::int, 2) n`, items)
+	db.Exec(t, `insert into manages_relationship (upstream_component_id, key_id, value, upstream_instance, downstream_component_id, downstream_system_id, by)
+		select u.id, (select id from property_type where name = 'ucc-room-id'), 'R-' || n, 'R-' || n, c.id, s.id, 'seed'
+		from generate_series(1, $1::int) n cross join (select id from component where name = $2) u
+		left join component c on c.name = 'codec-' || n left join system s on s.name = 'room-' || n`, items, manager)
+	var id string
+	if err := db.Conn.QueryRow(ctx, `select id::text from component where name = $1`, manager).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	keys := make([]storage.IdentityKey, items)
+	for n := range keys {
+		keys[n] = storage.IdentityKey{Key: "ucc-room-id", Value: fmt.Sprintf("R-%d", n+1)}
+	}
+	res, err := gw.ResolveRecordOwners(ctx, map[string][]storage.IdentityKey{id: keys})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &storage.FannedRows{Writer: storage.FanoutWriter(id)}
+	at := time.Now().UTC().Add(-time.Minute)
+	for _, k := range keys {
+		o := res[id].Owners[k]
+		f.Relationships = append(f.Relationships, o.RelationshipID)
+		f.Metrics = append(f.Metrics, storage.MetricSampleWrite{OwnerKind: o.Kind, OwnerID: o.ID, Key: "participant-count", Value: 3, TS: at, Source: manager + "/http"})
+		f.Properties = append(f.Properties, storage.PropertySampleWrite{OwnerKind: o.Kind, OwnerID: o.ID, Key: "call-state", Value: "active", TS: at, Source: manager + "/http"})
+		f.Events = append(f.Events, storage.EventWrite{OwnerKind: o.Kind, OwnerID: o.ID, Key: "call-started", Message: "started", TS: at, Source: manager + "/http"})
+		if o.Kind == "component" {
+			f.LogLines = append(f.LogLines, storage.LogLineWrite{OwnerKind: "component", OwnerID: o.ID, UpstreamID: id, Source: "rooms", Message: "joined", TS: at})
+		}
+	}
+	if _, err := gw.LandBatch(ctx, storage.IngestBatch{BatchID: "reported-fixture", Writer: storage.PushWriter(), Fanned: f}); err != nil {
+		t.Fatal(err)
+	}
+	db.Exec(t, `analyze`)
+	return gw, id
+}
+
+// The managing component's page reads what it reported on its records (#3739): its
+// current values, then its events, then its log lines, for a reader who may
+// view the components and none of the systems, so half of each is counted and
+// half is read. Each read is a fixed number of statements, whatever the
+// number of records.
+func TestQueryCostOfReadingWhatAManagerReported(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "read the values, events and log lines a managing component reported",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw, id := reportedFixture(t, db, items)
+			return func() error {
+				v, err := gw.ReportedValues(ctx, id, 200, all, scope.Set{})
+				if err != nil {
+					return err
+				}
+				if v.Total != items {
+					return fmt.Errorf("%d values viewable, want %d", v.Total, items)
+				}
+				e, err := gw.ReportedEvents(ctx, id, storage.Trailing(24*time.Hour), 200, all, scope.Set{})
+				if err != nil {
+					return err
+				}
+				if len(e.Rows) != min(200, (items+1)/2) {
+					return fmt.Errorf("%d events read, want %d", len(e.Rows), min(200, (items+1)/2))
+				}
+				l, err := gw.ReportedLogs(ctx, id, storage.Trailing(24*time.Hour), 200, storage.LogFilter{}, all)
+				if err != nil {
+					return err
+				}
+				if len(l.Rows) != min(200, (items+1)/2) {
+					return fmt.Errorf("%d lines read, want %d", len(l.Rows), min(200, (items+1)/2))
+				}
+				return nil
+			}
+		},
+	})
+}
+
+// The side panel reads what a managing component reported on one thing (#3739): its
+// values, events and log lines for one component, and its values and events
+// for one system. The filter goes into the SQL, so the read costs one thing's
+// rows and never the managing component's records: the same statements, and the rows read
+// do not grow with them.
+func TestQueryCostOfReadingWhatAManagerReportedOnOneThing(t *testing.T) {
+	t.Parallel()
+	r := querycost.Check(t, querycost.Path{
+		Name:         "read what a managing component reported on one component and on one system",
+		LogEveryPlan: true,
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			// At a few hundred rows a scan is cheaper than any index, so the planner
+			// takes it whatever indexes there are. With scans off, the read is cheap
+			// only when an index can serve it, which is what this proves; the
+			// setting is for connections opened after it, which are the gateway's.
+			var database string
+			if err := db.Conn.QueryRow(context.Background(), `select current_database()`).Scan(&database); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `alter database `+pgx.Identifier{database}.Sanitize()+` set enable_seqscan = off`)
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw, id := reportedFixture(t, db, items)
+			var codec, room string
+			if err := db.Conn.QueryRow(ctx, `select id::text from component where name = 'codec-1'`).Scan(&codec); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Conn.QueryRow(ctx, `select id::text from system where name = 'room-2'`).Scan(&room); err != nil {
+				t.Fatal(err)
+			}
+			return func() error {
+				for _, one := range []storage.ReportedOwner{{Kind: "component", ID: codec}, {Kind: "system", ID: room}} {
+					v, err := gw.ReportedValues(ctx, id, 200, all, all, one)
+					if err != nil {
+						return err
+					}
+					if len(v.Rows) != 2 || v.Total != 2 {
+						return fmt.Errorf("%s: %d values, total %d, want 2, 2", one.Kind, len(v.Rows), v.Total)
+					}
+					e, err := gw.ReportedEvents(ctx, id, storage.Trailing(24*time.Hour), 200, all, all, one)
+					if err != nil {
+						return err
+					}
+					if len(e.Rows) != 1 {
+						return fmt.Errorf("%s: %d events, want 1", one.Kind, len(e.Rows))
+					}
+					l, err := gw.ReportedLogs(ctx, id, storage.Trailing(24*time.Hour), 200, storage.LogFilter{}, all, one)
+					if err != nil {
+						return err
+					}
+					if want := map[string]int{"component": 1, "system": 0}[one.Kind]; len(l.Rows) != want {
+						return fmt.Errorf("%s: %d log lines, want %d", one.Kind, len(l.Rows), want)
+					}
+				}
+				return nil
+			}
+		},
+	})
+	// The filter is in the SQL, but a filter is only as cheap as the index that
+	// answers it: without one, the read walks every row the managing component sent in the
+	// range to return one thing's. So each statement's rows read, and its pages
+	// per call, must stay put as the managing component's records grow ten times over. Every
+	// plan is logged so a statement that was never planned cannot pass.
+	checked := 0
+	for sql, large := range r.Large.Costs {
+		small := r.Small.Costs[sql]
+		if large.Plan == "" || large.Read < 0 {
+			continue
+		}
+		checked++
+		short := strings.Join(strings.Fields(sql), " ")
+		if len(short) > 120 {
+			short = short[:120]
+		}
+		t.Logf("%s\n  rows read %d -> %d, pages per call %d -> %d\n%s", short, small.Read, large.Read, small.Pages/max(small.Calls, 1), large.Pages/max(large.Calls, 1), large.Plan)
+		if grew := large.Read > 2*small.Read && large.Read-small.Read >= 10; grew {
+			t.Errorf("a statement reads %d rows at %d items and %d at %d: it reads what the managing component reported on others to return one thing's\n%s\n%s", small.Read, r.Small.Items, large.Read, r.Large.Items, short, large.Plan)
+		}
+		if perSmall, perLarge := small.Pages/max(small.Calls, 1), large.Pages/max(large.Calls, 1); perLarge > 2*perSmall && perLarge-perSmall >= 10 {
+			t.Errorf("a statement reads %d pages a call at %d items and %d at %d\n%s\n%s", perSmall, r.Small.Items, perLarge, r.Large.Items, short, large.Plan)
+		}
+	}
+	if checked == 0 {
+		t.Error("no statement had a plan logged, so nothing was checked")
+	}
+}
+
+// A system's property keeps its past values, and a long-lived series has many.
+// The values read picks each series' newest one by an index, so its cost is the
+// number of series and never how much history each holds (#3739). The history
+// here is older than the value in force and landed after it, so a read that
+// took the highest id would also give the wrong value; this checks both.
+func TestQueryCostOfReadingWhatAManagerReportedDoesNotReadHistory(t *testing.T) {
+	t.Parallel()
+	const deep = 3 // the series given a history, the first the read picks
+	r := querycost.Check(t, querycost.Path{
+		Name:         "read the values a managing component reported on systems that keep a long history",
+		LogEveryPlan: true,
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw, id := reportedFixture(t, db, items)
+			db.Exec(t, `insert into property (ts, owner_kind, system_id, property_type_id, instance, value, provenance, source, upstream_component_id)
+				select now() - interval '1 hour' - n * interval '1 second', 'system', y.id, (select id from property_type where name = 'call-state'), '',
+					to_jsonb(case when n % 2 = 0 then 'idle' else 'ringing' end), 'observed', 'ucc/http', $2::uuid
+				from (select id from system order by name limit $1) y cross join generate_series(1, $3::int) n`, deep, id, items*10)
+			db.Exec(t, `analyze property`)
+			return func() error {
+				v, err := gw.ReportedValues(ctx, id, 200, all, all)
+				if err != nil {
+					return err
+				}
+				for _, row := range v.Rows {
+					if row.Kind == "property" && row.OwnerKind == "system" && string(row.Value) != `"active"` {
+						return fmt.Errorf("%s %s reads %s, want the value in force, active", row.Owner, row.Key, row.Value)
+					}
+				}
+				return nil
+			}
+		},
+	})
+	// The rows the read takes from the property table itself: one per series it
+	// returns when each series' newest row is an index probe, and a series'
+	// whole history when it is not. The plan also reads the small owner tables
+	// for names, which this leaves out.
+	propertyScan := regexp.MustCompile(`on public\.property pr .*\(actual rows=([0-9.]+) loops=(\d+)\)`)
+	checked := false
+	for _, c := range r.Large.Costs {
+		if !strings.Contains(c.SQL, "from property pr") || !strings.Contains(c.SQL, "pr.system_id") || c.Plan == "" {
+			continue
+		}
+		checked = true
+		var read float64
+		for _, line := range strings.Split(c.Plan, "\n") {
+			if m := propertyScan.FindStringSubmatch(line); m != nil {
+				rows, _ := strconv.ParseFloat(m[1], 64)
+				loops, _ := strconv.ParseFloat(m[2], 64)
+				read += rows * loops
+			}
+		}
+		if limit := float64(3 * c.Returned); read > limit {
+			t.Errorf("the system properties read takes %.0f rows from the property table to return %d, over %.0f: it reads each series' history\n%s", read, c.Returned, limit, c.Plan)
+		}
+	}
+	if !checked {
+		t.Error("no plan was logged for the system properties read, so its rows read were not checked")
+	}
+}
+
+// A managing component's batch lands a log line on each component its records are about,
+// beside a metric, a property and an event on every record: the lines add one
+// statement, not one per line (#3739).
+func TestQueryCostOfLandingLogLinesOnTheirRecords(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name:         "land a managing component's batch with a log line on each component",
+		LocksPerItem: "a property value is written under its owner's own lock (ADR-1747), and each record here has an owner of its own",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw, id := reportedFixture(t, db, items)
+			keys := make([]storage.IdentityKey, items)
+			for n := range keys {
+				keys[n] = storage.IdentityKey{Key: "ucc-room-id", Value: fmt.Sprintf("R-%d", n+1)}
+			}
+			db.Exec(t, `update manages_relationship_live set last_reported_at = now() - interval '1 minute'`)
+			return func() error {
+				res, err := gw.ResolveRecordOwners(ctx, map[string][]storage.IdentityKey{id: keys})
+				if err != nil {
+					return err
+				}
+				f := &storage.FannedRows{Writer: storage.FanoutWriter(id)}
+				for _, k := range keys {
+					o := res[id].Owners[k]
+					f.Relationships = append(f.Relationships, o.RelationshipID)
+					if o.Kind == "component" {
+						f.LogLines = append(f.LogLines, storage.LogLineWrite{OwnerKind: "component", OwnerID: o.ID, UpstreamID: id, Source: "rooms", Message: "again"})
+					}
+				}
+				_, err = gw.LandBatch(ctx, storage.IngestBatch{BatchID: "reported-lines", Writer: storage.PushWriter(), Fanned: f})
+				return err
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var n int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from log_line where message = 'again' and upstream_component_id is not null`).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if want := (items + 1) / 2; n != want {
+				t.Errorf("%d lines landed, want %d", n, want)
+			}
+		},
+	})
+}
+
+// A managing component reports a value on a system through a relationship, and the landing
+// writes it only when it changes the series' newest row, so each landing reads
+// that one row first (#3739). The read must be a probe of the series' index and
+// cost the same whatever history the series holds: a series on a system with
+// months of samples must land as fast as a new one. The history here is older
+// than the value in force, and the landed value alternates so a row is written.
+func TestQueryCostOfLandingASystemPropertyReadsOneRowOfItsSeries(t *testing.T) {
+	t.Parallel()
+	var landed int
+	r := querycost.Check(t, querycost.Path{
+		Name:         "land a managing component's value on a system whose series keeps a long history",
+		LogEveryPlan: true,
+		LocksPerItem: "a property value is written under its owner's own lock (ADR-1747)",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw, id := reportedFixture(t, db, items)
+			db.Exec(t, `insert into property (ts, owner_kind, system_id, property_type_id, instance, value, provenance, source, upstream_component_id)
+				select now() - interval '1 hour' - n * interval '1 second', 'system', y.id, (select id from property_type where name = 'call-state'), '',
+					to_jsonb(case when n % 2 = 0 then 'idle' else 'ringing' end), 'observed', 'ucc/http', $2::uuid
+				from (select id from system where name = 'room-2') y cross join generate_series(1, $1::int) n`, items*10, id)
+			db.Exec(t, `analyze property`)
+			key := storage.IdentityKey{Key: "ucc-room-id", Value: "R-2"}
+			return func() error {
+				res, err := gw.ResolveRecordOwners(ctx, map[string][]storage.IdentityKey{id: {key}})
+				if err != nil {
+					return err
+				}
+				o := res[id].Owners[key]
+				landed++
+				f := &storage.FannedRows{Writer: storage.FanoutWriter(id), Relationships: []string{o.RelationshipID}}
+				f.Properties = append(f.Properties, storage.PropertySampleWrite{OwnerKind: o.Kind, OwnerID: o.ID, Key: "call-state", Value: fmt.Sprintf("state-%d", landed), TS: time.Now().UTC(), Source: "ucc/http"})
+				_, err = gw.LandBatch(ctx, storage.IngestBatch{BatchID: fmt.Sprintf("system-guard-%d", landed), Writer: storage.PushWriter(), Fanned: f})
+				return err
+			}
+		},
+	})
+	checked := false
+	for _, c := range r.Large.Costs {
+		if !strings.Contains(c.SQL, "insert into property") || !strings.Contains(c.SQL, "not exists") || c.Plan == "" {
+			continue
+		}
+		checked = true
+		small := r.Small.Costs[c.SQL]
+		t.Logf("the landing's rows read: %d at %d items, %d at %d\n%s", small.Read, r.Small.Items, c.Read, r.Large.Items, c.Plan)
+		if !strings.Contains(c.Plan, "property_system_series_idx") {
+			t.Errorf("the landing guard does not read the system series index\n%s", c.Plan)
+		}
+		if c.Read > 2*small.Read+10 {
+			t.Errorf("the landing reads %d rows at %d items and %d at %d: it reads the series' history\n%s", small.Read, r.Small.Items, c.Read, r.Large.Items, c.Plan)
+		}
+	}
+	if !checked {
+		t.Error("no landing statement had a plan logged, so nothing was checked")
+	}
+}
+
+// The components list says of each component whether it is, or was, the
+// upstream end of a manages relationship (#3739). It must be one index search
+// per listed component, never a scan of the relationships per component, with
+// a few managing components among the components and thousands of relationships.
+func TestQueryCostOfListingComponentsThatMayManage(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "list every component with whether it reports on others",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'comp-' || n, id from generate_series(1, $1::int) n, product where name = 'generic-service'`, items)
+			db.Exec(t, `insert into system (name) select 'sys-' || n from generate_series(1, $1::int) n`, items)
+			// Every tenth component is a managing component holding a share of the relationships.
+			db.Exec(t, `insert into manages_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
+				select c.id, s.name, s.id, k.id, s.name, 'seed'
+				from (select id, row_number() over (order by name) rn from component where name like 'comp-%') c
+				join (select id, name, row_number() over (order by name) rn from system where name like 'sys-%') s
+				  on c.rn % 10 = 0 and s.rn % (greatest($1::int, 10) / 10) = c.rn / 10 % (greatest($1::int, 10) / 10)
+				cross join (select id from property_type where name = 'ucc-room-id') k`, items)
+			db.Exec(t, `analyze`)
+			var managers int
+			if err := db.Conn.QueryRow(ctx, `select count(distinct upstream_component_id) from manages_relationship`).Scan(&managers); err != nil {
+				t.Fatal(err)
+			}
+			if managers == 0 {
+				t.Fatal("no managing components among the components")
+			}
+			return func() error {
+				got, err := gw.ListComponents(ctx, all)
+				if err != nil {
+					return err
+				}
+				n := 0
+				for _, c := range got {
+					if c.ReportsOnOthers {
+						n++
+					}
+				}
+				if len(got) < items || n != managers {
+					return fmt.Errorf("%d components listed, %d say they report on others, want at least %d and %d", len(got), n, items, managers)
+				}
+				return nil
+			}
+		},
+	})
+}
+
+// The fleet queue lists the system alarms a service's values hold, from a
+// service that manages a large fleet of records but none of these systems
+// (#3633). How it relates is read by a probe per type that stops at its first
+// row, not a sort of every row it has, so the page costs the same however many
+// records the service has.
+func TestQueryCostOfListingAlarmsHeldByAServiceOfManyRecords(t *testing.T) {
+	t.Parallel()
+	const alarms = 5
+	r := querycost.Check(t, querycost.Path{
+		Name: "list the system alarms a service of many records holds",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'ucc', id from product where name = 'generic-service'`)
+			// The service's records are rooms, so the list's own read of the
+			// components stays the same size; fifteen to an item, so the
+			// default sizes already reach a service of thousands.
+			db.Exec(t, `insert into system (name) select 'room-' || n from generate_series(1, $1::int) n`, 15*items)
+			db.Exec(t, `insert into manages_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
+				select u.id, s.name, s.id, k.id, s.name, 'seed' from component u, system s, property_type k
+				where u.name = 'ucc' and s.name like 'room-%' and k.name = 'ucc-room-id'`)
+			db.Exec(t, `insert into system (name) select 'sys-' || n from generate_series(1, $1::int) n`, alarms)
+			db.Exec(t, `insert into alarm (owner_kind, system_id, severity, message, dedup_key, upstream_component_ids)
+				select 'system', s.id, 'high', 'down', 'down', array[(select id from component where name = 'ucc')] from system s where s.name like 'sys-%'`)
+			return func() error {
+				got, _, err := gw.ListFleetAlarms(ctx, all, all, storage.AlarmFilter{}, alarms)
+				if err != nil {
+					return err
+				}
+				if len(got) != alarms {
+					return fmt.Errorf("listed %d alarms, want %d", len(got), alarms)
+				}
+				for _, a := range got {
+					if len(a.Services) != 1 || a.Services[0].Name != "ucc" || a.Services[0].Through != "manages" {
+						return fmt.Errorf("alarm %s services = %+v, want ucc through manages", a.ID, a.Services)
+					}
+				}
+				return nil
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {},
+	})
+	// One statement reads the page, so its calls do not grow with the
+	// records; what it reads must not either.
+	for sql, large := range r.Large.Costs {
+		if !strings.Contains(sql, "upstream_component_ids") {
+			continue
+		}
+		if small := r.Small.Costs[sql]; large.Pages > 2*max(small.Pages, 1) {
+			t.Errorf("the alarm read of %d alarms reads %d pages with %d records, %d with %d: it grows with the records",
+				alarms, small.Pages, 15*r.Small.Items, large.Pages, 15*r.Large.Items)
+		}
+	}
+}
+
+// The rule sweep checks the services named on system firings and alarms, each
+// held by a member's value from a service that manages a large fleet of
+// records (#3633). Each check starts from the system's few members, so the
+// sweep costs the same however many records the service has, and keeps the
+// service, which still manages the members.
+func TestQueryCostOfSweepingTheServicesOnSystemFirings(t *testing.T) {
+	t.Parallel()
+	const systems = 5
+	r := querycost.Check(t, querycost.Path{
+		Name: "sweep the services on system firings held by members' values",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'ucc', id from product where name = 'generic-service'`)
+			db.Exec(t, `insert into system (name) select 'sys-' || n from generate_series(1, $1::int) n`, systems)
+			db.Exec(t, `insert into component (name, product_id) select 'bar-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, systems)
+			db.Exec(t, `insert into system_member (system_id, component_id) select s.id, c.id from system s join component c on c.name = 'bar-' || substr(s.name, 5)`)
+			db.Exec(t, `insert into manages_relationship (upstream_component_id, upstream_instance, downstream_component_id, key_id, value, by)
+				select u.id, c.name, c.id, k.id, c.name, 'seed' from component u, component c, property_type k
+				where u.name = 'ucc' and c.name like 'bar-%' and k.name = 'ucc-room-id'`)
+			// The service's other records, fifteen to an item.
+			db.Exec(t, `insert into system (name) select 'room-' || n from generate_series(1, $1::int) n`, 15*items)
+			db.Exec(t, `insert into manages_relationship (upstream_component_id, upstream_instance, downstream_system_id, key_id, value, by)
+				select u.id, s.name, s.id, k.id, s.name, 'seed' from component u, system s, property_type k
+				where u.name = 'ucc' and s.name like 'room-%' and k.name = 'ucc-room-id'`)
+			db.Exec(t, `insert into system_event_rule_firing (rule_id, system_id, identity, upstream_component_ids)
+				select (select id from system_event_rule order by id limit 1), s.id, '', array[(select id from component where name = 'ucc')]
+				from system s where s.name like 'sys-%'`)
+			db.Exec(t, `insert into alarm (owner_kind, system_id, severity, message, dedup_key, upstream_component_ids)
+				select 'system', s.id, 'high', 'down', 'down', array[(select id from component where name = 'ucc')] from system s where s.name like 'sys-%'`)
+			return func() error { return gw.SweepEventRules(ctx, time.Now()) }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var firings, alarms int
+			if err := db.Conn.QueryRow(context.Background(), `select
+				(select count(*) from system_event_rule_firing where upstream_component_ids <> '{}'),
+				(select count(*) from alarm where upstream_component_ids <> '{}')`).Scan(&firings, &alarms); err != nil {
+				t.Fatal(err)
+			}
+			if firings != systems || alarms != systems {
+				t.Errorf("after the sweep %d firings and %d alarms name the service, want %d of each", firings, alarms, systems)
+			}
+		},
+	})
+	for sql, large := range r.Large.Costs {
+		if !strings.Contains(sql, "upstream_component_ids = array(") {
+			continue
+		}
+		if small := r.Small.Costs[sql]; large.Pages > 2*max(small.Pages, 1) {
+			t.Errorf("the sweep reads %d pages with %d records, %d with %d: it grows with the records",
+				small.Pages, 15*r.Small.Items, large.Pages, 15*r.Large.Items)
+		}
+	}
+}
+
+// The rule sweep checks the services on many system firings, each held by a
+// member's value from a service that manages only those few members (#3633).
+// The check is one statement Postgres prices far above what it costs, by the
+// firings it reads, and it runs on every sweep, so it must not be compiled
+// (JIT) first: that took about 2 s a sweep, for a check of a millisecond.
+func TestQueryCostOfSweepingManySystemFiringsWithFewRelationships(t *testing.T) {
+	t.Parallel()
+	r := querycost.Check(t, querycost.Path{
+		Name: "sweep the services on many system firings with few relationships",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'ucc', id from product where name = 'generic-service'`)
+			db.Exec(t, `insert into system (name) select 'sys-' || n from generate_series(1, $1::int) n`, items)
+			db.Exec(t, `insert into component (name, product_id) select 'bar-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+			db.Exec(t, `insert into system_member (system_id, component_id) select s.id, c.id from system s join component c on c.name = 'bar-' || substr(s.name, 5)`)
+			db.Exec(t, `insert into manages_relationship (upstream_component_id, upstream_instance, downstream_component_id, key_id, value, by)
+				select u.id, c.name, c.id, k.id, c.name, 'seed' from component u, component c, property_type k
+				where u.name = 'ucc' and c.name like 'bar-%' and k.name = 'ucc-room-id'`)
+			db.Exec(t, `insert into system_event_rule_firing (rule_id, system_id, identity, upstream_component_ids)
+				select (select id from system_event_rule order by id limit 1), s.id, '', array[(select id from component where name = 'ucc')]
+				from system s where s.name like 'sys-%'`)
+			db.Exec(t, `insert into alarm (owner_kind, system_id, severity, message, dedup_key, upstream_component_ids)
+				select 'system', s.id, 'high', 'down', 'down', array[(select id from component where name = 'ucc')] from system s where s.name like 'sys-%'`)
+			return func() error { return gw.SweepEventRules(ctx, time.Now()) }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var firings, alarms int
+			if err := db.Conn.QueryRow(context.Background(), `select
+				(select count(*) from system_event_rule_firing where upstream_component_ids <> '{}'),
+				(select count(*) from alarm where upstream_component_ids <> '{}')`).Scan(&firings, &alarms); err != nil {
+				t.Fatal(err)
+			}
+			if firings != items || alarms != items {
+				t.Errorf("after the sweep %d firings and %d alarms name the service, want %d of each", firings, alarms, items)
+			}
+		},
+	})
+	found := false
+	for sql, large := range r.Large.Costs {
+		if !strings.Contains(sql, "upstream_component_ids = array(") {
+			continue
+		}
+		found = true
+		for _, run := range []struct {
+			items int
+			c     querycost.Cost
+		}{{r.Small.Items, r.Small.Costs[sql]}, {r.Large.Items, large}} {
+			if run.c.JIT > 0 {
+				t.Errorf("with %d firings the sweep spent %s compiling its check: it must not be compiled", run.items, run.c.JIT)
+			}
+		}
+	}
+	if !found {
+		t.Error("the sweep's check did not run")
+	}
 }

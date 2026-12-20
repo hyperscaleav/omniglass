@@ -107,7 +107,7 @@ Where the reference is silent, and what the simulator does there:
 - **Meeting and participant webhooks name no room.** The reference's `meeting.*` bodies describe
   the meeting (`payload.object.id`, `uuid`, `topic`, `host_id`, `start_time`), not the room it is
   held in. The simulated posts are that envelope; the room is the meeting's host, the room's own
-  account, whose user id the simulator makes the room's id, so the room's identity binding places
+  account, whose user id the simulator makes the room's id, so the room's observation relationship places
   it. A participant post names the participant (`participant.user_name`), not the headcount.
 - **Device status changes post nothing.** The reference has no device-status event; a
   disconnected controller or scheduling display is a room issue post. The simulated

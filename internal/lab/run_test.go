@@ -762,11 +762,11 @@ func TestRunNamesAPusherTheServerRefuses(t *testing.T) {
 	eng := newFakeEngine(strings.TrimPrefix(srv.URL, "http://"))
 	var out bytes.Buffer
 	cfg := testConfig()
-	cfg.Pushers = []Pusher{{Name: "sim-booking-service", Outpost: OutpostName, Token: "stale"}}
+	cfg.Pushers = []Pusher{{Name: "sim-bookings", Outpost: OutpostName, Token: "stale"}}
 	if _, err := testRunner(eng, &out).Run(context.Background(), cfg); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
-	if !strings.Contains(out.String(), "sim-booking-service cannot authenticate") {
+	if !strings.Contains(out.String(), "sim-bookings cannot authenticate") {
 		t.Fatalf("the console does not name the pusher:\n%s", out.String())
 	}
 }
@@ -790,10 +790,10 @@ func TestRunTimeoutNamesAPusherTheServerRefused(t *testing.T) {
 	r := testRunner(eng, &bytes.Buffer{})
 	r.ReadyTimeout = 200 * time.Millisecond
 	cfg := testConfig()
-	cfg.Pushers = []Pusher{{Name: "sim-booking-service", Outpost: OutpostName, Token: "stale"}}
+	cfg.Pushers = []Pusher{{Name: "sim-bookings", Outpost: OutpostName, Token: "stale"}}
 	_, err := r.Run(context.Background(), cfg)
-	if err == nil || !strings.Contains(err.Error(), "sim-booking-service") || !errors.Is(err, errTimedOut) {
-		t.Fatalf("the timeout = %v, want it to name sim-booking-service and still be a timeout", err)
+	if err == nil || !strings.Contains(err.Error(), "sim-bookings") || !errors.Is(err, errTimedOut) {
+		t.Fatalf("the timeout = %v, want it to name sim-bookings and still be a timeout", err)
 	}
 }
 
