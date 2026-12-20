@@ -8,3 +8,5 @@
 ALTER TABLE public.service_record_field ADD COLUMN IF NOT EXISTS said_at timestamp with time zone NOT NULL DEFAULT now();
 
 -- migrate:down
+
+ALTER TABLE public.service_record_field DROP COLUMN IF EXISTS said_at;
