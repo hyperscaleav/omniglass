@@ -2,9 +2,9 @@ title: A service's data finds its own component
 description: The driver's match links what a service reports to the right component by serial number, and shows the cases it could not link.
 steps:
   - goto: /components/hq-meeting-1
-    caption: Open the UCC Platform service
+    caption: Open the UCC Platform, which manages rooms and devices
   - wait: { selector: '[data-testid=relationships] tbody tr' }
-    caption: It reports on many systems and components
+    caption: It manages many systems and components
     hold: 1500
   - click: '[data-testid=relationships] [role=tab] >> nth=1'
     caption: Nobody linked these by hand
