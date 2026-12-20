@@ -2,7 +2,7 @@ title: See what a managing component reports on other components
 description: The Manages card lists the systems and components a managing component reports on, with their locations and records, and the values it reported show on both sides, named by where they came from.
 steps:
   - goto: /components/hq-meeting-1
-    caption: Open UCC Platform, which manages rooms and devices
+    caption: Open UCC Platform, which manages systems and components
   - wait: { selector: '[data-testid=relationships-manages] tbody tr' }
     caption: Its Manages card lists the systems it manages, with each one's location and record
     hold: 2000
