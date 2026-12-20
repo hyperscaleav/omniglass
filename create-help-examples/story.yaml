@@ -1,0 +1,13 @@
+title: Create examples in help run as written
+description: The example in each create help is a command that works.
+steps:
+  - goto: /
+    caption: The console is up on a fresh lab
+  - cli: { run: "omniglass component create --help | grep -A1 Examples", shows: generic-device }
+    caption: The component example now names a product
+  - cli: { run: "omniglass component create --product generic-device --name lobby-display", shows: lobby-display }
+    caption: Copied as written, it works
+  - cli: { run: "omniglass location create --help | grep -A1 Examples", shows: campus }
+    caption: The location example names a real type
+  - cli: { run: "omniglass location create --location-type campus --name main-campus", shows: main-campus }
+    caption: It works as written too
