@@ -310,7 +310,7 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway, ad
 
 	huma.Register(api, a.conditionalGated(a.gated(withPlanLimitRefusal(api, huma.Operation{
 		OperationID:   "create-system",
-		Extensions:    mcpExposed(),
+		Extensions:    cliExample(mcpExposed(), "omniglass system create --name boardroom-a"),
 		Method:        http.MethodPost,
 		Path:          "/systems",
 		DefaultStatus: http.StatusCreated,

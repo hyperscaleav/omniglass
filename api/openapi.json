@@ -31715,6 +31715,7 @@
           }
         },
         "summary": "Create a component",
+        "x-cli-example": "omniglass component create --product generic-device --name lobby-display",
         "x-omniglass-conditional-permission": "system:update",
         "x-omniglass-mcp": {},
         "x-omniglass-permission": "component:create"
@@ -38037,6 +38038,7 @@
           }
         },
         "summary": "Create a location",
+        "x-cli-example": "omniglass location create --location-type campus --name main-campus",
         "x-omniglass-mcp": {},
         "x-omniglass-permission": "location:create"
       }
@@ -45970,6 +45972,7 @@
           }
         },
         "summary": "Create a system",
+        "x-cli-example": "omniglass system create --name boardroom-a",
         "x-omniglass-conditional-permission": "secret:bind",
         "x-omniglass-mcp": {},
         "x-omniglass-permission": "system:create"

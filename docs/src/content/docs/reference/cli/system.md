@@ -168,7 +168,7 @@ Creates a system, optionally with a component for each slot it is given a produc
 Example:
 
 ```sh
-omniglass system create
+omniglass system create --name boardroom-a
 ```
 
 ### `omniglass system delete`

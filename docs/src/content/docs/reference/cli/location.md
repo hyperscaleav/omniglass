@@ -75,7 +75,7 @@ Creates a location, optionally under a parent (a root needs an all-scoped grant)
 Example:
 
 ```sh
-omniglass location create --location-type location_type
+omniglass location create --location-type campus --name main-campus
 ```
 
 ### `omniglass location delete`

@@ -331,7 +331,7 @@ Creates a component, optionally under a parent (a root needs an all-scoped grant
 Example:
 
 ```sh
-omniglass component create
+omniglass component create --product generic-device --name lobby-display
 ```
 
 ### `omniglass component delete`

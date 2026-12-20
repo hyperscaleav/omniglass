@@ -31,3 +31,14 @@ func mcpExposed(hints ...tooldef.Hints) map[string]any {
 func plaintext() map[string]any {
 	return map[string]any{tooldef.PlaintextExtension: true}
 }
+
+// cliExample adds a worked command to an operation's extensions, which the
+// generated CLI prints as the command's Example line in place of the line it
+// would build from the schema (cmd/cligen, #3545). Use it for a create whose
+// generated line would not run: a field the server needs that the schema does
+// not mark required, or a flag whose placeholder is not a real value. The
+// command must run as written on a fresh install.
+func cliExample(ext map[string]any, command string) map[string]any {
+	ext["x-cli-example"] = command
+	return ext
+}
