@@ -60,7 +60,7 @@ describe("an alarm in the side panel", () => {
     await mount({
       ...onComponent,
       managed_by: [{ name: "ucc-platform", label: "UCC Platform", id: PID }, { name: "hidden-platform", label: "Hidden Platform" }],
-      scheduled_by: [{ name: "room-booking", label: "Room Booking", id: BID }],
+      scheduled_by: [{ name: "booking-calendar", label: "Booking Calendar", id: BID }],
     } as Alarm);
     const box = screen.getByTestId("alarm-managed-by");
     expect(screen.getByText("Managed by")).toBeTruthy();
