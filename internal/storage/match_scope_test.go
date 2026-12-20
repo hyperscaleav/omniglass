@@ -253,7 +253,8 @@ func TestADriversMatchLinesTakeUpdateWhereItsServicesAre(t *testing.T) {
 // those services, so it judges where the service ends up, not where it was
 // (#3760). The move runs first with no update anywhere: its service matches
 // nothing yet, so it asks for none. It is held open after it has moved, and
-// the driver edit, with update only where the service started, runs into it.
+// the driver edit, with update only where the service started, runs into it
+// and must wait there.
 // Without one lock between them the edit reads the old location and passes,
 // and the service matches where nobody holds update.
 func TestADriverEditWaitsForAMoveOfItsService(t *testing.T) {
@@ -298,10 +299,22 @@ func TestADriverEditWaitsForAMoveOfItsService(t *testing.T) {
 		defer close(editDone)
 		_, editErr = r.gw.UpdateDriver(r.ctx, "", driver, storage.DriverPatch{Spec: []byte(matchingSpec), Match: northern})
 	}()
-	select {
-	case <-editDone:
-		t.Fatalf("the driver edit finished while the move was still open (err %v): the two writes do not serialize", editErr)
-	case <-time.After(400 * time.Millisecond):
+	// The edit must be seen waiting on the lock the move holds, not merely be
+	// slow: Postgres shows it as an advisory lock not yet granted.
+	for deadline := time.Now().Add(30 * time.Second); ; {
+		select {
+		case <-editDone:
+			t.Fatalf("the driver edit finished while the move was still open (err %v): the two writes do not serialize", editErr)
+		default:
+		}
+		if r.count(`select count(*) from pg_locks where locktype = 'advisory' and not granted
+			and database = (select oid from pg_database where datname = current_database())`) > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the driver edit never waited on the move's lock")
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 	free()
 	<-moveDone
