@@ -1,0 +1,12 @@
+title: A component in no system shows no Systems it serves card
+description: A booking service is in no system, so its page no longer shows an empty Systems it serves card. A component that is in a system still shows it.
+steps:
+  - goto: /components/branch-01-booking-1
+    caption: The booking service is in no system.
+  - wait: { text: What it is, exact: true }
+    caption: Its page shows no empty Systems it serves card.
+    poster: true
+  - goto: /components/hq-mr86-1-touch-control-1
+    caption: A touch panel is in the Hubble system.
+  - wait: { selector: '[data-testid="leaf-memberships"]' }
+    caption: Its Systems it serves card is still here.
