@@ -71,7 +71,7 @@ func (r *recordingRunner) RunTaskNow(_ context.Context, outpost, taskID string, 
 	// the answer must come back masked of it, as a preview's does.
 	return collection.RunReply{Results: []collection.RunResult{{TaskID: taskID, Function: "identity",
 		Samples: []collection.RunSample{{Name: "model-number", Text: "Edge 86"}, {Name: "serial-number", Text: "echo " + outpostRunSecret, Labels: map[string]string{"echo": outpostRunSecret},
-			Identity: &collection.RunIdentity{Key: "serial-number", Value: "echo " + outpostRunSecret}}},
+			RecordKey: &collection.RunRecordKey{Key: "serial-number", Value: "echo " + outpostRunSecret}}},
 		Faults:  []string{"emit firmware-version did not locate in " + outpostRunSecret},
 		Excerpt: `{"echo":"` + outpostRunSecret + `"}`}}}, nil
 }

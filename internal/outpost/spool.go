@@ -399,7 +399,7 @@ func splitGroup(g *ogv1.TaskGroup, budget int) []*ogv1.TaskGroup {
 		return []*ogv1.TaskGroup{g}
 	}
 	base := func() *ogv1.TaskGroup {
-		return &ogv1.TaskGroup{TaskId: g.GetTaskId(), Ts: g.GetTs(), TableRead: g.GetTableRead()}
+		return &ogv1.TaskGroup{TaskId: g.GetTaskId(), Ts: g.GetTs(), TableRead: g.GetTableRead(), RecordRead: g.GetRecordRead()}
 	}
 	baseSize := proto.Size(base())
 	room := max(budget-fieldSize(baseSize), budget/2)

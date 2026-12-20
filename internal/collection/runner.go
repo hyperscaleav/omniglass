@@ -92,7 +92,7 @@ func FromEmitted(e driver.Emitted) Sample {
 	if e.Lane == driver.LaneEvent || e.Lane == driver.LaneLog {
 		s.Lane, s.Attributes, s.Severity, s.Facility, s.Source = e.Lane, e.Attributes, e.Severity, e.Facility, e.Source
 	}
-	if e.Lane == driver.LaneTable {
+	if e.Lane == driver.LaneTable || e.Lane == driver.LaneRecordRead {
 		s.Lane, s.Rows = e.Lane, e.Rows
 	}
 	return s

@@ -235,6 +235,21 @@ message TaskGroup {
   // the task reads no table, or its read failed or was capped, which says
   // nothing of which rows exist; present and empty for an empty table.
   TableRead table_read = 7;
+
+  // record_read is a complete read of the list a service gives of its
+  // records (#3633): the value of every record it listed, under the key that
+  // names them. Absent when the task lists no records, or its read failed,
+  // was capped or left a record unnamed, which says nothing of which records
+  // exist; present and empty for an empty list.
+  RecordRead record_read = 8;
+}
+
+// RecordRead names the records one complete read of a service's list saw,
+// each by its value under one key. The server marks a record the service
+// reported before and the read left out as missing.
+message RecordRead {
+  string key = 1;
+  repeated string values = 2;
 }
 
 // TableRead names the rows one complete read of a table saw, each by the
@@ -281,11 +296,11 @@ message MetricSample {
 
   // identity is the record's identity a driver function read (#1386,
   // ADR-1282): a match key and its value, naming the owner the sample is
-  // about rather than the conduit component that collected it. It is a
+  // about rather than the observing component that collected it. It is a
   // claim, never an owner: the server resolves it only against the identity
-  // bindings of the conduit the batch is already confined to (the outpost lane's
+  // bindings of the observing component the batch is already confined to (the outpost lane's
   // task, the webhook's endpoint). The push route never sets it. Unset, the
-  // sample lands on the conduit as before.
+  // sample lands on the observing component as before.
   Identity identity = 6;
 
   // namespace is the catalog namespace the name is read in (#318, #1433):
@@ -357,7 +372,7 @@ message EventSample {
 
 // Identity is a record's identity (#1386): the match key, a registered
 // property_type name (e.g. "ucc-room-id"), and the value the record carried
-// for it. Owner-side resolution reads it against the conduit's identity
+// for it. Owner-side resolution reads it against the observing component's identity
 // bindings alone.
 message Identity {
   string key = 1;

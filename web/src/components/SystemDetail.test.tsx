@@ -120,8 +120,8 @@ function world(over: { actions?: string[]; health?: unknown; slots?: unknown[]; 
     "/components/{name}/alarms": { alarms: [] },
     "/components/{name}/alarms/{id}:timeline": { entries: [{ at: "2026-08-15T14:00:00Z", kind: "event", what: "icmp-unreachable", alarm: "al-1" }] },
     "/components/{name}/dependencies": { upstream: [], downstream: [] },
-    "/components/{name}/identity-bindings": { bindings: [] },
-    "/components/{name}/unbound-identities": { identities: [] },
+    "/components/{name}/relationships": { relationships: [], hidden_upstreams: 0, hidden_downstreams: 0 },
+    "/components/{name}/unmatched": { records: [] },
     "/components/{name}/instances": { keys: [] },
     "/components/{name}/memberships": { memberships: [] },
     "/components/{name}/metrics": { metrics: [] },
@@ -863,7 +863,7 @@ describe("a system's At a glance", () => {
     expect(within(outer).getByText("At a glance")).toBeTruthy();
   });
 
-  // A conduit's driver stars a value it fans out to the room (a meeting
+  // A managing component's driver stars a value it fans out to the system (a meeting
   // platform's call state): the system's own card, first.
   it("leads with the system's own starred values", async () => {
     await mountPage(`/web/systems/${SID}`, glancing({ own: true, member: true }));
@@ -942,24 +942,23 @@ describe("a system's At a glance", () => {
 describe("a system's Relationships panel (#3632)", () => {
   const observed = {
     system: "boardroom",
-    hidden: 1,
     relationships: [
-      { id: uuidFor("sd-rel"), type: "observation", upstream: "ucc-platform", upstream_id: uuidFor("sd-ucc"), upstream_kind: "component", upstream_instance: "R-415A", downstream: "boardroom", downstream_id: SID, downstream_kind: "system", key: "ucc-room-id", value: "R-415A", upstream_verb: "observes", downstream_verb: "observed by", by: "hand", created_at: ago(3600_000) },
+      { id: uuidFor("sd-rel"), type: "manages", upstream: "ucc-platform", upstream_id: uuidFor("sd-ucc"), upstream_kind: "component", upstream_instance: "R-415A", downstream: "boardroom", downstream_id: SID, downstream_kind: "system", key: "ucc-room-id", value: "R-415A", upstream_verb: "manages", downstream_verb: "managed by", by: "hand", created_at: ago(3600_000) },
     ],
   };
 
   it("reads the system's relationships as sentences on its page", async () => {
     await mountPage(`/web/systems/${SID}`, world({ relationships: observed }));
-    const panel = await screen.findByTestId("system-relationships");
-    expect(panel.textContent).toContain("Observed by ucc-platform as R-415A");
+    const panel = await screen.findByTestId("relationships");
+    expect(panel.textContent).toContain("Managed by ucc-platform");
+    expect(panel.textContent).not.toContain("R-415A");
     expect(panel.textContent).toContain("not reported yet");
-    expect(panel.textContent).toContain("and 1 more you cannot see");
   });
 
   it("takes no space on a system with none", async () => {
     await mountPage();
     await screen.findByTestId("at-a-glance").catch(() => undefined);
-    expect(screen.queryByTestId("system-relationships")).toBeNull();
+    expect(screen.queryByTestId("relationships")).toBeNull();
   });
 });
 

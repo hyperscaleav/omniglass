@@ -23,3 +23,33 @@ export function systemWithAddress(system: Labelled, location: Labelled | null | 
   const address = systemAddress(system, location);
   return address ? `${entityLabel(system)} · ${address}` : entityLabel(system);
 }
+
+// componentAddress is the same idea for a component in a list of them (#3633).
+// A product's generated label repeats across a fleet (five "Conferencing Bar"),
+// and what tells two apart is the system each one is in. One in no system the
+// reader sees reads with its location instead. The two lists come as maps by id,
+// since a list asks this once a row.
+type ById = ReadonlyMap<string, Labelled>;
+export function componentAddress(
+  component: Labelled & { system_id?: string; location_id?: string },
+  systems: ById,
+  locations: ById,
+): string | undefined {
+  const system = component.system_id ? systems.get(component.system_id) : undefined;
+  const place = system ?? (component.location_id ? locations.get(component.location_id) : undefined);
+  return systemAddress(component, place);
+}
+
+export function componentWithAddress(component: Labelled & { system_id?: string; location_id?: string }, systems: ById, locations: ById): string {
+  const address = componentAddress(component, systems, locations);
+  return address ? `${entityLabel(component)} · ${address}` : entityLabel(component);
+}
+
+// distinctTexts keeps a picker's choices apart (#3633). Two sites can each have
+// a "Huddle 1" with a "Conferencing Bar" in it, and then the label and its
+// address are the same for both; each one that repeats also says its name.
+export function distinctTexts<T extends { name: string; text: string }>(choices: readonly T[]): T[] {
+  const seen = new Map<string, number>();
+  for (const c of choices) seen.set(c.text, (seen.get(c.text) ?? 0) + 1);
+  return choices.map((c) => (seen.get(c.text)! > 1 ? { ...c, text: `${c.text} (${c.name})` } : c));
+}

@@ -79,6 +79,12 @@ metric_types:
     data_type: int
     label: Release Skew
     description: How far an outpost's release is from the server's, written by the server every platform tick. 0 is the same version, 1 is a patch apart (it still works), 2 means it needs an upgrade and its collection is paused. Not written for an outpost that has not checked in or names no version.
+  - name: heard-age-ratio
+    data_type: float
+    unit: ratio
+    precision: 2
+    label: Heard Age
+    description: How long since a service that only pushes its data was last heard, as a multiple of how often its driver says something must arrive (expect_every). 0 is just heard, 1 is due now, above 1 is late. Written by the server every 15 seconds.
   - name: rule-sweep-age
     data_type: float
     unit: s

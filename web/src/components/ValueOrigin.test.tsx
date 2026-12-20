@@ -5,12 +5,12 @@ import type { ValueOriginBody } from "../api/api.gen";
 
 const fanned: ValueOriginBody = {
   kind: "polled",
-  label: "ucc-rooms, poll rooms, via Meeting Platform",
-  summary: "Read by ucc-rooms' rooms poll, via Meeting Platform, which fans each record out to the owner bound to it.",
+  label: "ucc-rooms, poll rooms, managed by Meeting Platform",
+  summary: "Read by ucc-rooms' rooms poll. Managed by Meeting Platform, which reports on this as one of its records.",
   driver: "ucc-rooms",
   polls: ["rooms"],
   endpoint: "https",
-  conduit: "Meeting Platform",
+  managed_by: "Meeting Platform",
 };
 
 const inRouter = (ui: () => any) => render(() => ui());
@@ -53,10 +53,10 @@ describe("ValueOrigin", () => {
     expect(screen.getByText(/calc rule/)).toBeTruthy();
   });
 
-  it("names a conduit the caller cannot read and nothing else of it", () => {
-    inRouter(() => <ValueOrigin origin={{ kind: "polled", label: "via Meeting Platform", summary: "Fanned out through Meeting Platform, a component outside your scope, to the owner bound to it.", conduit: "Meeting Platform", restricted: true }} />);
+  it("names a managing component the caller cannot read and nothing else of it", () => {
+    inRouter(() => <ValueOrigin origin={{ kind: "polled", label: "managed by Meeting Platform", summary: "Managed by Meeting Platform, a component outside your scope.", managed_by: "Meeting Platform", restricted: true }} />);
     const el = screen.getByTestId("value-origin");
-    expect(el.textContent).toBe("via Meeting Platform");
+    expect(el.textContent).toBe("managed by Meeting Platform");
     expect(el.textContent).not.toContain("ucc-rooms");
   });
 

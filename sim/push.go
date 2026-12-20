@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -16,13 +18,13 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/spec"
 )
 
-// The push face (#1743): a component that is an outside actor, not a component on
-// the network, reporting by pushing. It holds a bearer token for a user
-// granted telemetry:push on the systems it reports for, reads those systems
-// off its own grant (GET /auth/me), and posts each one's batch through
-// POST /telemetry:push on its family's cadence. The batch is the family's Go
-// func over the component's state and clock: the booking service is the first,
-// and reads the lab calendar for what it reports.
+// The push face (#1743, #3633): a service that sends its data itself. It
+// holds a bearer token for a user who may push as its one component, and posts
+// its records through POST /telemetry:push on its family's cadence, one record
+// per system the world says it speaks for, each named by its record key. The
+// service never says where a record lands. The booking service pushes every
+// record on a cadence; the support desk pushes a record only when it
+// changes.
 
 // pushTimeout bounds one call to the server, so a server that accepts and
 // never answers does not stall the face past its next tick.
@@ -30,18 +32,26 @@ const pushTimeout = 10 * time.Second
 
 var pushClient = &http.Client{Timeout: pushTimeout}
 
+// pushSystems is how many records one push carries, so a service that speaks
+// for a whole fleet stays inside the route's limit of 1000 values.
+const pushSystems = 200
+
 // pushFace is a component's compiled push face and its live credential.
 type pushFace struct {
-	every time.Duration
-	// goBody is the batch the family renders for one system, read from the
-	// component and its clock.
-	goBody func(d spec.Component, owner string) ([]byte, error)
+	spec.PushFace
+
+	// sending holds one push at a time, so what was accepted is kept in
+	// order.
+	sending sync.Mutex
 
 	mu     sync.Mutex
 	server string
 	token  string
-	// owners is the systems the last grant read named; nil reads it again.
-	owners []string
+	// cut is whether the service's link is cut, so nothing it sends arrives.
+	cut bool
+	// accepted is each system's record as the server last accepted it, kept
+	// for a face that pushes on change.
+	accepted map[string]string
 
 	// kick wakes the loop when the credential arrives, so a pusher pushes
 	// as soon as it can rather than a cadence later.
@@ -58,24 +68,53 @@ func compilePush(p *spec.PushFace) *pushFace {
 	if p == nil {
 		return nil
 	}
-	return &pushFace{every: p.Every, goBody: p.Body, kick: make(chan struct{}, 1)}
+	return &pushFace{PushFace: *p, accepted: map[string]string{}, kick: make(chan struct{}, 1)}
 }
 
-var errNoPushFace = errors.New("the device's profile declares no push face")
+var errNoPushFace = errors.New("the component's family declares no push face")
 
-// RenderPush renders the batch the component pushes for one system now.
-func (d *Component) RenderPush(owner string) ([]byte, error) {
+// The body of POST /telemetry:push, as a service writes it.
+type (
+	pushBody struct {
+		Owner   pushOwner         `json:"owner"`
+		Records []json.RawMessage `json:"records"`
+	}
+	pushOwner struct {
+		Kind string `json:"kind"`
+		Ref  string `json:"ref"`
+	}
+	pushRecord struct {
+		RecordKey  pushKey   `json:"record_key"`
+		Metrics    []pushVal `json:"metrics,omitempty"`
+		Properties []pushVal `json:"properties,omitempty"`
+	}
+	pushKey struct {
+		Key   string `json:"key"`
+		Value string `json:"value"`
+	}
+	pushVal struct {
+		Name  string `json:"name"`
+		Value any    `json:"value"`
+	}
+)
+
+// RenderRecord is the record the component pushes for one system now.
+func (d *Component) RenderRecord(system string) ([]byte, error) {
 	if d.push == nil {
 		return nil, errNoPushFace
 	}
-	b, err := d.push.goBody(goComponent{d}, owner)
+	r, err := d.push.Record(goComponent{d}, system)
 	if err != nil {
-		return nil, fmt.Errorf("rendering the push for %s: %w", owner, err)
+		return nil, fmt.Errorf("rendering the record for %s: %w", system, err)
 	}
-	if !json.Valid(b) {
-		return nil, fmt.Errorf("the push rendered for %s is not JSON: %s", owner, b)
+	out := pushRecord{RecordKey: pushKey{Key: d.push.Key, Value: system}}
+	for _, name := range slices.Sorted(maps.Keys(r.Metrics)) {
+		out.Metrics = append(out.Metrics, pushVal{Name: name, Value: r.Metrics[name]})
 	}
-	return b, nil
+	for _, name := range slices.Sorted(maps.Keys(r.Properties)) {
+		out.Properties = append(out.Properties, pushVal{Name: name, Value: r.Properties[name]})
+	}
+	return json.Marshal(out)
 }
 
 // PushEvery is the component's push cadence, zero when it has no push face.
@@ -83,91 +122,92 @@ func (d *Component) PushEvery() time.Duration {
 	if d.push == nil {
 		return 0
 	}
-	return d.push.every
+	return d.push.Every
 }
 
 // SetPushCredential hands the push face the server it pushes to and its
-// bearer token, and wakes a running loop to push now. The token is held
-// for the calls and never logged. A component with no push face ignores it.
+// bearer token, and wakes a running loop to push now. One it holds already
+// changes nothing. The token is held for the calls and never logged. A
+// component with no push face ignores it.
 func (d *Component) SetPushCredential(server, token string) {
 	if d.push == nil {
 		return
 	}
+	server = strings.TrimRight(server, "/")
 	d.push.mu.Lock()
-	d.push.server, d.push.token, d.push.owners = strings.TrimRight(server, "/"), token, nil
+	same := d.push.server == server && d.push.token == token
+	d.push.server, d.push.token = server, token
 	d.push.mu.Unlock()
+	if same {
+		return
+	}
 	select {
 	case d.push.kick <- struct{}{}:
 	default:
 	}
 }
 
-// PushOnce pushes every system the component's grant names its batch now. It
-// reads the grant first when it holds none, and drops what it read on any
-// failure, so the next push reads it again (a server still coming up, a
-// grant that changed).
+// CutPush says whether the service's link is cut, as an unplugged component's
+// is: nothing it pushes arrives until it is not. A component with no push face
+// ignores it.
+func (d *Component) CutPush(cut bool) {
+	if d.push == nil {
+		return
+	}
+	d.push.mu.Lock()
+	d.push.cut = cut
+	d.push.mu.Unlock()
+}
+
+// PushOnce pushes the component's records now: one for each system the world
+// says it speaks for, or only those that changed for a face that pushes on
+// change. It sends nothing, and that is no error, when none did or when the
+// service has stopped pushing.
 func (d *Component) PushOnce(ctx context.Context) error {
 	if d.push == nil {
 		return errNoPushFace
 	}
+	d.push.sending.Lock()
+	defer d.push.sending.Unlock()
 	d.push.mu.Lock()
-	server, token, owners := d.push.server, d.push.token, d.push.owners
+	server, token, cut := d.push.server, d.push.token, d.push.cut
 	d.push.mu.Unlock()
 	if server == "" || token == "" {
 		return errors.New("the push face holds no credential yet")
 	}
-	err := d.pushOwners(ctx, server, token, owners)
-	if err != nil {
-		d.push.mu.Lock()
-		d.push.owners = nil
-		d.push.mu.Unlock()
-	}
-	return err
-}
-
-func (d *Component) pushOwners(ctx context.Context, server, token string, owners []string) error {
-	if owners == nil {
-		read := d.worldSystems()
-		if len(read) == 0 {
-			var err error
-			if read, err = grantedSystems(ctx, server, token); err != nil {
-				return err
-			}
-		}
-		owners = read
-		d.push.mu.Lock()
-		d.push.owners = owners
-		d.push.mu.Unlock()
-	}
-	// Each system is pushed for on its own: a grant outlives the system it
-	// names, so one refused system must not cost the others their push. The
-	// failures collapse to one error, the first named and the rest counted.
-	var first error
-	failed := 0
-	for _, owner := range owners {
-		if err := d.pushOwner(ctx, server, token, owner); err != nil {
-			if first == nil {
-				first = err
-			}
-			failed++
-		}
-	}
-	switch {
-	case failed == 0:
+	if cut || (d.push.Holds != nil && d.push.Holds(goComponent{d})) {
 		return nil
-	case failed == 1:
-		return first
-	default:
-		return fmt.Errorf("%w (and %d more of %d systems)", first, failed-1, len(owners))
 	}
+	var systems []string
+	var records []json.RawMessage
+	for _, sys := range d.worldSystems() {
+		rec, err := d.RenderRecord(sys)
+		if err != nil {
+			return err
+		}
+		if d.push.OnChange && d.push.accepted[sys] == string(rec) {
+			continue
+		}
+		systems, records = append(systems, sys), append(records, rec)
+	}
+	for at := 0; at < len(records); at += pushSystems {
+		end := min(at+pushSystems, len(records))
+		if err := d.pushRecords(ctx, server, token, records[at:end]); err != nil {
+			return err
+		}
+		if d.push.OnChange {
+			for i := at; i < end; i++ {
+				d.push.accepted[systems[i]] = string(records[i])
+			}
+		}
+	}
+	return nil
 }
 
-// worldSystems is the systems the world says this component speaks for, by name.
-// A grant names a system by its uuid, which the simulator does not hold (the
-// sim is; Omniglass learns), so a pusher the world covers pushes for the
-// names the world gives and lets the server resolve each inside its grant, and
-// a body can resolve its owner to a room (ownerBookings). With no world, or
-// one that does not name the component, it is empty and the grant says.
+// worldSystems is the systems the world says this component speaks for, by
+// name: the same name its records carry as their key, as a platform's own id
+// for a place would be. None with no world, or one that does not name the
+// component.
 func (d *Component) worldSystems() []string {
 	w := d.world()
 	if w == nil {
@@ -185,11 +225,11 @@ func (d *Component) worldSystems() []string {
 	return out
 }
 
-// pushOwner renders and pushes one system's batch.
-func (d *Component) pushOwner(ctx context.Context, server, token, owner string) error {
-	body, err := d.RenderPush(owner)
+// pushRecords pushes one batch of records as the component.
+func (d *Component) pushRecords(ctx context.Context, server, token string, records []json.RawMessage) error {
+	body, err := json.Marshal(pushBody{Owner: pushOwner{Kind: "component", Ref: d.Hostname}, Records: records})
 	if err != nil {
-		return fmt.Errorf("render for %s: %w", owner, err)
+		return err
 	}
 	var out struct {
 		Rejected []struct {
@@ -198,44 +238,16 @@ func (d *Component) pushOwner(ctx context.Context, server, token, owner string) 
 		} `json:"rejected"`
 	}
 	if err := pushCall(ctx, server, token, http.MethodPost, "/api/v1/telemetry:push", body, &out); err != nil {
-		return fmt.Errorf("push for %s: %w", owner, err)
+		return fmt.Errorf("push as %s: %w", d.Hostname, err)
 	}
 	if len(out.Rejected) > 0 {
-		return fmt.Errorf("the server rejected %s for %s: %s", out.Rejected[0].Name, owner, out.Rejected[0].Reason)
+		return fmt.Errorf("the server rejected %s from %s: %s", out.Rejected[0].Name, d.Hostname, out.Rejected[0].Reason)
 	}
 	return nil
 }
 
-// grantedSystems is every system the user's grants name, off GET
-// /auth/me: the places it may push for, and nothing else.
-func grantedSystems(ctx context.Context, server, token string) ([]string, error) {
-	var me struct {
-		Grants []struct {
-			ScopeKind string `json:"scope_kind"`
-			ScopeID   string `json:"scope_id"`
-		} `json:"grants"`
-	}
-	if err := pushCall(ctx, server, token, http.MethodGet, "/api/v1/auth/me", nil, &me); err != nil {
-		return nil, err
-	}
-	owners := []string{}
-	for _, g := range me.Grants {
-		if g.ScopeKind == "system" && g.ScopeID != "" {
-			owners = append(owners, g.ScopeID)
-		}
-	}
-	if len(owners) == 0 {
-		return nil, errors.New("the pusher holds no grant on a system")
-	}
-	return owners, nil
-}
-
 func pushCall(ctx context.Context, server, token, method, path string, in []byte, out any) error {
-	var rd io.Reader
-	if in != nil {
-		rd = bytes.NewReader(in)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, server+path, rd)
+	req, err := http.NewRequestWithContext(ctx, method, server+path, bytes.NewReader(in))
 	if err != nil {
 		return err
 	}
@@ -283,7 +295,7 @@ func (d *Component) pushLoop(stop, done chan struct{}) {
 		case <-ctx.Done():
 		}
 	}()
-	t := time.NewTicker(d.push.every)
+	t := time.NewTicker(d.push.Every)
 	defer t.Stop()
 	tick := func() {
 		d.push.mu.Lock()
@@ -293,7 +305,7 @@ func (d *Component) pushLoop(stop, done chan struct{}) {
 			return
 		}
 		if err := d.PushOnce(ctx); err != nil && ctx.Err() == nil {
-			slog.Warn("sim: push failed", "device", d.ComponentID, "error", err)
+			slog.Warn("sim: push failed", "component", d.ComponentID, "error", err)
 		}
 	}
 	// A credential set before the loop started left a wake the first tick

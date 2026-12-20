@@ -85,7 +85,7 @@ func PlatformDeviceType(cat Catalog, product string) string {
 // SiteWorld is the world one site's simulator holds, resolved from the plan
 // (#2773): the site's rooms with their standard and capacity, each room's
 // planned devices by name and the simulator profile that serves them, the
-// services (webhook senders and token pushers) with the rooms each speaks
+// services (polled, posting webhooks or pushing) with the rooms each speaks
 // for, the meeting knobs per standard and the calendar seed. Pure: the same
 // manifest, catalog and plan give the same world, and it reads nothing from a
 // server or a database.
@@ -195,12 +195,9 @@ func siteWorld(m *Manifest, cat Catalog, plan *Plan, sp SitePlan) (*world.World,
 		break
 	}
 	for _, p := range sp.Pushers {
-		// A sender is a component named for its pusher; a token pusher is a
-		// device of its own name apart from the fleet.
-		if p.IsComponent() {
-			if err := claim(p.Name); err != nil {
-				return nil, err
-			}
+		// Each is a component named for its pusher.
+		if err := claim(p.Name); err != nil {
+			return nil, err
 		}
 		svc := world.Service{Name: p.Name, Profile: p.Profile, Webhook: p.Webhook, Polled: p.Service}
 		for _, s := range p.Systems {

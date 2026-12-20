@@ -280,7 +280,7 @@ func parseValidate(raw string) error {
 
 func pagedSpec(p *driver.Pagination) string {
 	pj, _ := json.Marshal(p)
-	return `{"version":1,"transport":"http","polls":[{"name":"rooms","schedule":{"every":"30s"},"request":{"path":"/r","paginate":` + string(pj) + `},"records":"rooms","identity":{"key":"ucc-room-id","extract":{"jsonpath":"id"}},"emits":[{"name":"call-state","extract":{"jsonpath":"state"}}]}]}`
+	return `{"version":1,"transport":"http","polls":[{"name":"rooms","schedule":{"every":"30s"},"request":{"path":"/r","paginate":` + string(pj) + `},"records":"rooms","record_key":{"key":"ucc-room-id","extract":{"jsonpath":"id"}},"emits":[{"name":"call-state","extract":{"jsonpath":"state"}}]}]}`
 }
 
 // A walk of large records is bounded by the bytes it holds, not only their

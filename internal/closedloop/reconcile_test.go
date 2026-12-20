@@ -255,7 +255,7 @@ func find(gs []ClosedLoopGap, gap, protocol string) *ClosedLoopGap {
 
 // The kernel answers icmp, so the sim never sees it: an icmp target is named
 // as not observed, never as unhit.
-func TestReconcileIcmpIsNotObservedBySim(t *testing.T) {
+func TestReconcileIcmpIsNotManagedBySim(t *testing.T) {
 	b := balanced()
 	b.Targets = append(b.Targets, PollTarget{ComponentID: "c-ping", Transport: "icmp", Interval: 2 * time.Second},
 		PollTarget{ComponentID: "c-ping2", Transport: "icmp", Interval: 2 * time.Second})

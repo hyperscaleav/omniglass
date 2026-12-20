@@ -726,6 +726,12 @@ drivers:
           request: { path: /api/peripherals }
           emits:
             - { name: peripheral-count, extract: { jsonpath: connected } }
+      commands:
+        # The codec restarts on its own admin route. While its own polls are
+        # up the reboot goes here; when they are not, the UCC platform that
+        # manages it can send the reboot instead (#3633).
+        - command_type: reboot
+          request: { method: POST, path: /api/admin/reboot }
   - id: kestrel-gaze-api
     label: Kestrel Gaze API
     version: "1.0.0"
@@ -1291,7 +1297,7 @@ drivers:
       # feed names it. The account is one component for the whole fleet
       # (#2757): its recordings list names every room it covers as a record
       # (ADR-1282), so each room's recordings in progress and queue depth land
-      # on the system bound to that room id on this component (the conduit).
+      # on the system this component manages under that room id.
       transport: https
       stars: [service-state, active-recording-count, queue-depth]
       inputs:
@@ -1347,7 +1353,7 @@ drivers:
               cursor_param: next_page_token
               max_pages: 400
           records: recordings
-          identity: { key: recording-room-id, extract: { jsonpath: id } }
+          record_key: { key: recording-room-id, extract: { jsonpath: id } }
           emits:
             - { name: active-recording-count, extract: { jsonpath: in_progress } }
             - { name: queue-depth, extract: { jsonpath: queue_depth } }
@@ -1593,12 +1599,12 @@ drivers:
         # {account_id, object}}, the object the meeting. It names no room: the
         # room is the meeting's host, the room's own account, so the driver
         # reads payload.object.host_id as the room's identity and the ingest
-        # lands the call on the system bound to it on this component (the
-        # conduit). A host no binding places (a meeting no room hosts) lands on
-        # no system, counted in the conduit's unbound inbox.
+        # lands the call on the system this service manages under that id. A host
+        # no relationship names (a meeting no room hosts) lands on no
+        # system, counted as an unmatched record.
         - name: room-meeting-started
           match: { header: { name: X-UCC-Event, equals: room.meeting.started } }
-          identity: { key: ucc-room-id, extract: { jsonpath: payload.object.host_id } }
+          record_key: { key: ucc-room-id, extract: { jsonpath: payload.object.host_id } }
           emits:
             - name: call-started
               message: { value: "Meeting started" }
@@ -1608,7 +1614,7 @@ drivers:
             - { name: call-state, extract: { jsonpath: event }, transform: { map: { meeting.started: active } } }
         - name: room-meeting-ended
           match: { header: { name: X-UCC-Event, equals: room.meeting.ended } }
-          identity: { key: ucc-room-id, extract: { jsonpath: payload.object.host_id } }
+          record_key: { key: ucc-room-id, extract: { jsonpath: payload.object.host_id } }
           emits:
             - name: call-ended
               message: { value: "Meeting ended" }
@@ -1619,7 +1625,7 @@ drivers:
         # participant, not the headcount (the dashboard poll reads that).
         - name: room-participant-joined
           match: { header: { name: X-UCC-Event, equals: room.participant.joined } }
-          identity: { key: ucc-room-id, extract: { jsonpath: payload.object.host_id } }
+          record_key: { key: ucc-room-id, extract: { jsonpath: payload.object.host_id } }
           emits:
             - name: participant-joined
               message: { extract: { jsonpath: payload.object.participant.user_name } }
@@ -1627,7 +1633,7 @@ drivers:
                 meeting: { extract: { jsonpath: payload.object.uuid } }
         - name: room-participant-left
           match: { header: { name: X-UCC-Event, equals: room.participant.left } }
-          identity: { key: ucc-room-id, extract: { jsonpath: payload.object.host_id } }
+          record_key: { key: ucc-room-id, extract: { jsonpath: payload.object.host_id } }
           emits:
             - name: participant-left
               message: { extract: { jsonpath: payload.object.participant.user_name } }
@@ -1637,7 +1643,7 @@ drivers:
         # device by its id, which lands on the component bound to it.
         - name: device-status-changed
           match: { header: { name: X-UCC-Event, equals: device.status.changed } }
-          identity: { key: ucc-device-id, extract: { jsonpath: device_id } }
+          record_key: { key: ucc-device-id, extract: { jsonpath: device_id } }
           emits:
             - { name: platform-state, extract: { jsonpath: status } }
         # A room issue post (#2865), in the shape a real platform's reference
@@ -1646,7 +1652,7 @@ drivers:
         # the room it concerns as attributes.
         - name: room-issue
           match: { header: { name: X-UCC-Event, equals: room.issue } }
-          identity: { key: ucc-room-id, extract: { jsonpath: payload.object.id } }
+          record_key: { key: ucc-room-id, extract: { jsonpath: payload.object.id } }
           emits:
             - name: room-issue
               message: { extract: { jsonpath: payload.object.issue } }
@@ -1657,7 +1663,7 @@ drivers:
         - name: rooms-state
           match: { header: { name: X-UCC-Event, equals: rooms.state } }
           records: rooms
-          identity: { key: ucc-room-id, extract: { jsonpath: room_id } }
+          record_key: { key: ucc-room-id, extract: { jsonpath: room_id } }
           emits:
             - { name: call-state, extract: { jsonpath: state }, transform: { map: { in-call: active, idle: idle } } }
   - id: scheduling-service-api
@@ -1668,9 +1674,9 @@ drivers:
       # The room-booking platform's room list (#2765, ADR-1282): one poll of
       # GET /api/rooms reads every room the account serves, one record per
       # room, each naming its room by id, so each room's booking state and the
-      # bookings left in its day land on the system or component bound to that
-      # id on this component (the conduit). The platform answers over https on
-      # 443, its key pinned on first use, every request carrying its token.
+      # bookings left in its day land on the system this component schedules
+      # under that id (#3633). The platform answers over https on 443, its key
+      # pinned on first use, every request carrying its token.
       transport: https
       stars: [booking-state, booking-count]
       inputs:
@@ -1682,6 +1688,13 @@ drivers:
         credential: token
         scheme: api-key
         api_key: { in: header, name: X-Sched-Token }
+      provides:
+        - type: schedules
+          serves: booking
+          instances: records
+          for: system
+          record_key: { key: sched-room-id, unique: true }
+          values: [booking-state, booking-count]
       polls:
         - name: rooms
           schedule: { every: 30s }
@@ -1700,10 +1713,65 @@ drivers:
               cursor_param: next_page_token
               max_pages: 400
           records: rooms
-          identity: { key: sched-room-id, extract: { jsonpath: id } }
+          record_key: { key: sched-room-id, extract: { jsonpath: id } }
           emits:
             - { name: booking-state, extract: { jsonpath: state } }
             - { name: booking-count, extract: { jsonpath: remaining } }
+  - id: booking-service-push
+    label: Booking Service Push
+    version: "1.0.0"
+    spec:
+      version: 1
+      # The booking platform sends its data itself (#3633), so nothing is
+      # dialed: no transport, no polls, no endpoint. Each record names itself
+      # by its booking-room-id and lands on the system the service's
+      # schedules relationship names. It pushes every 30 s, so two minutes
+      # with nothing is three lost pushes: then it counts as not heard.
+      provides:
+        - type: schedules
+          serves: booking
+          instances: records
+          for: system
+          record_key: { key: booking-room-id, unique: true }
+          values: [booking-state, booking-count]
+          expect_every: 2m
+  - id: support-desk-api
+    label: Support Desk
+    version: "1.0.0"
+    spec:
+      version: 1
+      # The support desk pushes a ticket's state only when it changes (#3633),
+      # so it may say nothing for hours and silence proves nothing. The health
+      # check does: its answer shows the desk is up, and when it stops
+      # answering the component's reachability alarm says so. The API answers
+      # over https on 443, its key pinned on first use, every request carrying
+      # its key in the X-Support-Key header.
+      transport: https
+      stars: [service-state]
+      inputs:
+        - { name: host, kind: string, required: true }
+        - { name: port, kind: number, default: "443" }
+        - { name: tls-mode, kind: string, default: pin }
+        - { name: key, kind: secret, secret_type: api-key, required: true }
+      session:
+        credential: key
+        scheme: api-key
+        api_key: { in: header, name: X-Support-Key }
+      provides:
+        - type: manages
+          instances: records
+          for: system
+          record_key: { key: support-space-id, unique: true }
+          values: [support-ticket-state]
+      health_check: { poll: health, every: 30s }
+      polls:
+        - name: health
+          schedule: { every: 30s }
+          request: { path: /api/health }
+          emits:
+            - { name: service-state, extract: { jsonpath: status } }
+            - { name: software-version, extract: { jsonpath: version } }
+            - { name: uptime, extract: { jsonpath: uptime } }
   - id: ucc-rooms
     label: UCC Rooms and Devices
     version: "1.0.0"
@@ -1712,9 +1780,9 @@ drivers:
       # The account-wide UCC platform's room admin plane (#1282, #2790), in
       # the shapes a real platform's reference documents (#2865; the reference
       # fixtures sit beside the simulated platform, sim/component/uccplatform/
-      # reference). Four polls of one https endpoint, each walking a
+      # reference). Five polls of one https endpoint, each walking a
       # token-paged list and fanning each record out by its id to the system or
-      # component bound to it on this component (the conduit):
+      # component this component manages under that id:
       #   rooms        GET /api/rooms: each room's status and call state
       #   dashboard    GET /api/metrics/rooms: each room's health, its first
       #                issue, and the meeting it holds (topic, host, headcount)
@@ -1724,6 +1792,12 @@ drivers:
       #   devices      GET /api/devices: each managed component's status,
       #                model, manufacturer and app version; a camera or a
       #                microphone is a room's peripheral, not a managed device
+      #   volumes      GET /api/devices/volumes: the output volume of each
+      #                managed component the platform can set it on
+      # It also sends two commands for the components it manages (#3633): it
+      # reboots one and sets its volume, each named by the id the platform
+      # knows the component by. The manages entry for components below says
+      # which commands a managed component can be asked for through it.
       # The platform answers over https on 443, its key pinned on first use,
       # every request carrying its token.
       transport: https
@@ -1737,6 +1811,42 @@ drivers:
         credential: token
         scheme: api-key
         api_key: { in: header, name: X-UCC-Token }
+      provides:
+        - type: manages
+          instances: records
+          for: system
+          record_key: { key: ucc-room-id, unique: true }
+          values:
+            - room-status
+            - call-state
+            - platform-health
+            - platform-issue
+            - participant-count
+            - meeting-topic
+            - meeting-host
+            - peripheral-name
+            - peripheral-kind
+            - peripheral-connection
+        - type: manages
+          instances: records
+          for: component
+          record_key: { key: ucc-device-id, unique: true }
+          values: [platform-state, model-number, manufacturer, software-version, volume]
+          operations:
+            reboot: { command: device-reboot, record: $instance }
+          declared_value_writes:
+            volume: { command: set-device-volume, record: $instance }
+      commands:
+        # A reboot asks for nothing back: the platform's reply is its execution report.
+        - command_type: device-reboot
+          request: { method: POST, path: "/api/devices/${arg.record}/reboot" }
+        # The platform takes a volume in percent and answers with the one it
+        # now holds, which settles the command; a later read of the devices
+        # list confirms it again.
+        - command_type: set-device-volume
+          transform: { scale: 100 }
+          request: { method: POST, path: "/api/devices/${arg.record}/volume", body: { volume: "${value}" } }
+          settle: { from: response, extract: { jsonpath: volume } }
       polls:
         - name: rooms
           schedule: { every: 30s }
@@ -1754,7 +1864,9 @@ drivers:
               cursor_param: next_page_token
               max_pages: 400
           records: rooms
-          identity: { key: ucc-room-id, extract: { jsonpath: id } }
+          record_key: { key: ucc-room-id, extract: { jsonpath: id } }
+          # This poll lists every record the service holds, so a record a full read leaves out is missing.
+          lists_records: true
           emits:
             - { name: room-status, extract: { jsonpath: status }, transform: { map: { Available: available, InMeeting: in-meeting, Offline: offline, UnderConstruction: under-construction } } }
             - { name: call-state, extract: { jsonpath: status }, transform: { map: { InMeeting: active, Available: idle, Offline: idle, UnderConstruction: idle } } }
@@ -1770,7 +1882,7 @@ drivers:
               cursor_param: next_page_token
               max_pages: 400
           records: rooms
-          identity: { key: ucc-room-id, extract: { jsonpath: id } }
+          record_key: { key: ucc-room-id, extract: { jsonpath: id } }
           emits:
             - { name: platform-health, extract: { jsonpath: health } }
             # The issues are a list; the path reads scalars, so a regex over the
@@ -1800,7 +1912,7 @@ drivers:
               # dedicated ones): sized past the 4,000 rooms the pages hold.
               max_records: 50000
           records: peripherals
-          identity: { key: ucc-room-id, extract: { jsonpath: room_id } }
+          record_key: { key: ucc-room-id, extract: { jsonpath: room_id } }
           instance: { jsonpath: id }
           row: peripheral
           emits:
@@ -1820,9 +1932,30 @@ drivers:
               max_pages: 600
               max_records: 50000
           records: devices
-          identity: { key: ucc-device-id, extract: { jsonpath: device_id } }
+          record_key: { key: ucc-device-id, extract: { jsonpath: device_id } }
+          # This poll lists every record the service holds, so a record a full read leaves out is missing.
+          lists_records: true
           emits:
             - { name: platform-state, extract: { jsonpath: device_status }, transform: { map: { "1": online, "0": offline, "-1": offline } } }
             - { name: model-number, extract: { jsonpath: model } }
             - { name: manufacturer, extract: { jsonpath: vendor } }
             - { name: software-version, extract: { jsonpath: app_version } }
+        # The volume of each component the platform can set one on (#3633),
+        # read in percent as the platform holds it and landed as a ratio. Only
+        # those components are listed, so a bar or a panel is no fault here.
+        - name: volumes
+          schedule: { every: 30s }
+          request:
+            path: /api/devices/volumes
+            paginate:
+              style: cursor
+              size_param: page_size
+              size: 20
+              cursor_from: next_page_token
+              cursor_param: next_page_token
+              max_pages: 600
+              max_records: 50000
+          records: volumes
+          record_key: { key: ucc-device-id, extract: { jsonpath: device_id } }
+          emits:
+            - { name: volume, extract: { jsonpath: volume }, transform: { scale: 0.01 } }

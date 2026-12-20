@@ -2,11 +2,11 @@
 title: "What a component or system relies on is one graph of typed relationships"
 date: 2026-12-14
 status: "Accepted"
-summary: "Components and systems form one graph joined by typed relationships. Each type is a catalog row with a closed set of behaviors, stored in its own table (containment is a column), declared by drivers through provides and uses. A system slot is filled by a component, a child system or a service's record. It replaces dependencies, identity bindings, system members and slot assignments, and renames both parent columns inside_id"
-refs: [3624, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875, 2895, 2910, 2927, 3200, 3249, 3556, 3601, 3605, 3607, 3625]
+summary: "Components and systems form one graph joined by typed relationships: manages, schedules, membership, runtime and connection. Each type is a catalog row with a closed set of behaviors, stored in its own table and declared by drivers through provides and uses. A system slot is filled by a component or child system through membership, or by a service's record through its manages row. Placement, product, tags and lifecycle stay fields; location is the one tree. It replaces dependencies, identity bindings, system members, slot assignments and the instance parent columns"
+refs: [3624, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875, 2895, 2910, 2927, 3062, 3200, 3249, 3556, 3601, 3605, 3607, 3625]
 ---
 
-- **Date:** 2026-12-14 | **Status:** Accepted | **Pages:** [relationships](/concepts/fleet/relationships/), [core entities](/concepts/fleet/core-entities/), [collection](/concepts/collection/), [alarms and actions](/concepts/health-and-alarms/alarms-actions/), [commands](/concepts/telemetry/commands/), [identity and access](/concepts/access/identity-access/), [health](/concepts/health-and-alarms/health/), [outposts](/concepts/collection/outposts/)
+- **Date:** 2026-12-14, revised 2026-12-18 and 2026-12-19 | **Status:** Accepted | **Pages:** [relationships](/concepts/fleet/relationships/), [core entities](/concepts/fleet/core-entities/), [collection](/concepts/collection/), [alarms and actions](/concepts/health-and-alarms/alarms-actions/), [commands](/concepts/telemetry/commands/), [identity and access](/concepts/access/identity-access/), [health](/concepts/health-and-alarms/health/), [outposts](/concepts/collection/outposts/)
 - **Context:** Omniglass manages systems, and a system works only when what it relies on works.
   Today those facts live in stores that do not read each other: dependencies and their
   proposals, the component and system parent columns, system members, slot assignments, and
@@ -14,7 +14,7 @@ refs: [3624, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875, 2895,
   ([ADR-1282](/developer/architecture/decisions/adr-1282/)). One PDU outlet is
   written four times; health cannot see dependencies and correlation cannot see slots;
   component and system alarms group two ways
-  ([ADR-3200](/developer/architecture/decisions/adr-3200/)); the fact that a cloud observes a
+  ([ADR-3200](/developer/architecture/decisions/adr-3200/)); that a cloud reports on a
   system is invisible to alarms.
 - **Decision:** the [relationships page](/concepts/fleet/relationships/) holds the detail as each phase builds it;
   these are the choices.
@@ -22,59 +22,129 @@ refs: [3624, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875, 2895,
      the console and the docs. A recorded state change, once also called an "edge", is a
      transition (the shipped word). "Edge outpost" and "at the edge" keep their network meaning.
   2. **One catalog row per relationship type**, rendered into the generated
-     relationship type catalog on the [relationships page](/concepts/fleet/relationships/): power, connection, host, signal, observation,
-     management, containment and assignment. Behaviors are a closed set the code owns.
-  3. **One table per type**, except a type with one upstream per downstream and no instance,
-     which is a column: containment is `inside_id`, so scope checks stay join-free and the
-     component table gains no other column. A card's card slot lives on its host relationship.
+     relationship type catalog on the [relationships page](/concepts/fleet/relationships/). A row
+     has an upstream and a downstream and can name an instance on either end. Each type says how
+     many upstreams it allows and which behaviors it has (explains, routes values, commands,
+     inherits); behaviors are a closed set the code owns. Five types:
+     - **Manages** ("manages", "managed by"): one thing adds management to another, and Omniglass
+       often reaches it that way, such as a cloud platform and the displays and codecs it manages
+       (XiO Cloud, SageVue, SystemOn, ZDM), a control system and the sensors on its bus, or a DSP
+       server and its DSP children. Relaying data is secondary. The instance is a record on the
+       managing component, with its key and value. It carries values in, and commands and declared
+       values out.
+     - **Schedules** ("schedules", "scheduled by"): a booking service describes how a room is
+       used rather than managing it. The instance is a calendar resource ID. Added bare in phase 1
+       (one table and a type catalog entry, rows and history only) to hold the booking services'
+       records on rooms; both lab booking services use it, the pushed booking service and the
+       polled `scheduling-service`. Booking slot fills come with the bookings work
+       ([#3062](https://github.com/hyperscaleav/omniglass/issues/3062)). In 0.3.0 its only
+       behavior is routes values; it explains nothing and is not a grid row until #3062.
+     - **Membership** ("member of", "has member"): a component or child system sits in a system,
+       on one of its slots.
+     - **Runtime** ("runs on", "runs"): it stops running when the upstream stops, such as a card
+       in a frame's bay. Built with bays.
+     - **Connection** ("connected to"): port to port, with one medium from a medium catalog and one
+       or more protocols from a protocol catalog, each protocol with its own direction. Power,
+       network, signal and control are protocols, not types; behaviors such as explains, takes
+       down and gates live on the protocol catalog. Built after the connection design.
+  3. **One table per type.** There is no containment type: where a thing sits is a field (decision 10).
   4. **Drivers declare relationships** with `provides` and `uses`; each function's `identity:` block becomes its `record_key`, keeping its
      own extract path. A
      record is stored on what it describes; a part of an upstream stays on it and is read
      through. A push token never decides where a record lands: only a component can own a push,
-     and a service component's keyed records land through its observation relationships.
+     and a managing component's keyed records land through its manages rows (a booking service's
+     through its schedules rows). A collection path, such as a sensor on a processor's bus, is an
+     explicit manages row with the bus address as its record key; when the managing component is
+     down, what it manages reads as unreachable, not failed.
      Amends [ADR-0422](/developer/architecture/decisions/adr-0422/) (a system's values arrive
      through a relationship, not a push naming it),
      [ADR-0752](/developer/architecture/decisions/adr-0752/) (the fence is unchanged and now
      covers a service's records) and [ADR-1743](/developer/architecture/decisions/adr-1743/)
      (the push face renders keyed records under the service).
-  5. **Observation and management are separate types.** Values coming in and commands and
-     declared values going out are two relationships, often from two upstreams, so a booking service
-     never reads as control, and observed values and declared values each have a path for config
-     work ([#1248](https://github.com/hyperscaleav/omniglass/issues/1248)).
+  5. **One manages type for values in and commands out.** What a managing component can do is what
+     its driver exposes: its commands come from the driver's own command listing, with no flag on
+     the row. A manages row is logical and carries no protocol; a managed thing also has its own
+     connections for how it is wired, and the two records coexist. An application protocol such as
+     HTTPS may be added to a manages row later as an optional field.
   6. **Instances are the rows an upstream reports**, named on a relationship by `upstream_instance` and
      `downstream_instance`, and a form labels that input by its row
      noun; [#2910](https://github.com/hyperscaleav/omniglass/issues/2910) stands, so products
      declare no counts.
-  7. **A system reads its slots.** A slot is filled by a component, a child system or a
-     service's record, through a relationship; how a system turns its slots into health is the health
-     model (#3331's ADR). One service component
-     serves the whole fleet, with one relationship per record. Assignment widens no grant.
-  8. **An alarm is a consequence of a root only in each type's scope**, through components that
-     are dark or unseen whether or not they alarm, with gates winning loops, held commands as
-     roots and one root chooser for component and system alarms. The shipped words root alarm
-     and consequence stay.
+  7. **A system reads its slots.** A slot is filled by a component or a child system through
+     membership, or, for a `serves` slot, by a service's record through its manages row (a booking
+     service's through its schedules row, with the bookings work); how a system turns its slots
+     into health is the health model (#3331's ADR). Membership is for things that sit in a system;
+     manages and schedules are for things that describe it. One managing component serves the whole
+     fleet, with one manages or schedules row per record. A system may fill a slot on any system
+     the caller may write; there is no "inside" rule.
+  8. **An alarm is a consequence of a root only in each type's scope**, as the per-type
+     consequence scope table on the [relationships page](/concepts/fleet/relationships/) says, and
+     only along the relationship types its own rule's consequence grid allows. The grid sits on the
+     downstream rule, defaults from what the rule reads, and may narrow a type to named upstream
+     rules; it never links one rule to another, and the upstream's open alarm is the root. The
+     built-in connection-loss and unknown-data rules ship with manages allowed, narrowed to the
+     managing component's own offline and unreachable rules, so a down managing component explains
+     the lost data of what it manages but not a fault the thing reports about itself. Held commands
+     are roots, and one root chooser serves component and system alarms. An alarm that reads
+     several sources is a consequence only when every failing source has a root. The shipped words
+     root alarm and consequence stay.
   9. **Permission per type:** update on the downstream plus the type's upstream permission; no
-     separate relationship permission.
+     separate relationship permission. Access to a system is access to all its data, including
+     values that arrive through manages and schedules rows. Every relationship list (a system's, a
+     component's, the fleet's, and a managing component's own page) holds only what the viewer can
+     read and says nothing of what it leaves out: no name and no count. A service's unmatched records
+     show only to someone who can match one, so they are gated by `component:update` on the service,
+     the write a match costs there (a service outside read is a 404, one readable but not updatable a
+     403). Each unmatched record carries the `relationship_type` that would match it, the type its
+     service's driver provides for that key: manages, or schedules for a booking service's room.
+     Membership widens no grant until system parents come out (decision 10), when it takes over
+     access scope.
+  10. **Fields, not relationships.** A field says where or what something is: one value from a
+      tree or list the customer keeps. Location is the one tree, from campus to room, with systems
+      at its ends. Product, tags and lifecycle are fields. Type parents stay, as true inheritance.
+      Instance parents come out: system parents once membership carries access scope, the tag and
+      variable cascade and notification batching; component parents once runtime bays are built.
+  11. **One cycle check.** The relationship engine refuses a cycle in any type that inherits or
+      explains, so a system cannot be a member of a system that is a member of it.
+  12. **Manages and schedules** (decided 2026-12-19). Observation and management are one type,
+      **manages** ("manages" / "managed by"); it was briefly named proxy on 2026-12-18. These
+      platforms mainly add management; relaying data is secondary. Booking services get a fifth
+      type, **schedules**, added bare in phase 1; booking slot fills come with the bookings work
+      ([#3062](https://github.com/hyperscaleav/omniglass/issues/3062)). Built in #3633: the
+      `observation` type and its table became `manages`, and its history rows now say manages.
+      The phase 1 migration moved each identity binding to a relationship: a booking binding (key
+      `sched-room-id` or `booking-room-id`, to a system) to a schedules row, every other one to a
+      manages row. Every relationship is on a record; none is on a port. The word follows the
+      type: a value, firing or alarm names the service it came through as "managed by" over a
+      manages row and "scheduled by" over a schedules row, by the service's label.
 - **Rejected:**
   - Keeping the stores apart and adding another for clouds.
   - One generic relationship table: weak constraints, and every hot path filters by type.
-  - A containment table: a join on every scope check, and a name store to keep in step.
+  - Containment as a type or a column: where a thing sits is its location, and a frame's card is a
+    runtime bay.
+  - Observation and management as two types: what a managing component can do is what its driver
+    exposes, so a second type or a flag on the row adds nothing.
+  - A booking service as a manages row: it describes how a room is used rather than managing it.
   - The names edge (a graph word an operator would have to learn; it also clashed with the
-    outpost and state-change senses), link (port link state), relation (reads as a database
-    term), report (KPI and SLA reports), path (renamed connection), membership (renamed
-    assignment), `at` (a time), setting (a platform preference), and any other console label
-    that differs from its API field.
+    outpost and state-change senses), relation (reads as a database term), report (KPI and SLA
+    reports), `at` (a time), setting (a platform preference), platform (it means Omniglass's own
+    install), access (clashes with permissions), proxy (these platforms mainly add management,
+    not relay data), assignment and link, and any other console label that differs from its
+    API field.
+  - Network, power and signal as types: one cable often carries several, so they are protocols
+    on one connection.
+  - A service record filling a slot through membership: the whole service would become a member
+    of every room it serves.
   - Storing a cloud's records on the cloud: wider read scope, the instance cap, lost history,
     one root for every system.
-  - One type for observation and management: a booking service would read as control, and
-    values and declared values often come from different upstreams.
   - Product outlet and port counts: they reverse #2910.
   - Listing a standard's expected services beside its slots: a second way for a system to need
     things.
   - A component per system for each service (a placeholder in every system): thousands of made-up
     components, each with its own credentials and polling.
-  - A slot's count as a quorum, and the route as a signal relationship: system alarms name one component,
-    and the route names no controller.
+  - A slot's count as a quorum.
+  - Routes and paths as stored relationships: a route is live configuration a driver reports as a
+    value, and a path is worked out by chaining connections and routes when someone asks.
 - **Reverses and amends:**
   - Reverses [ADR-3556](/developer/architecture/decisions/adr-3556/)'s rejection of a stored
     feed relationship.
@@ -84,10 +154,12 @@ refs: [3624, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875, 2895,
     "raising the alarm and marking it consequential"; its rule that probe samples land in
     history stands.
   - Amends [ADR-2036](/developer/architecture/decisions/adr-2036/) ("parent system" retires
-    for "inside"; "subsystem" stays), #1248 (its levels and the `drift` rename, on the Relationships page),
+    for membership; "subsystem" stays), #1248 (its levels and the `drift` rename, on the Relationships page),
     [ADR-1282](/developer/architecture/decisions/adr-1282/),
     [ADR-2875](/developer/architecture/decisions/adr-2875/) and
     [ADR-3200](/developer/architecture/decisions/adr-3200/).
 - **Consequences:** the move is planned in
   [#3624](https://github.com/hyperscaleav/omniglass/issues/3624), one PR per phase, each green on
-  `main`. History is carried forward.
+  `main`. History is carried forward. In 0.3.0 the old dependency table keeps grouping power,
+  host, path and signal alarms beside the new tables; the consequence grid lists those kinds under
+  their future names, so rules written against it survive the move to connections and runtime.

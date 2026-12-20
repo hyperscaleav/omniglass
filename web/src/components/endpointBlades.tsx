@@ -19,7 +19,7 @@ import {
 } from "../lib/endpoints";
 import { reachabilityQuery } from "../lib/reachability";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
-import { driversQuery, type Driver } from "../lib/drivers";
+import { attachable, driversQuery, type Driver } from "../lib/drivers";
 import { componentsQuery } from "../lib/components";
 import { outpostsQuery, SERVER_PIN, outpostPlacement } from "../lib/outposts";
 import { effectivePlacementQuery, inheritedLabel, type Placement } from "../lib/placement";
@@ -349,14 +349,13 @@ export function CreateEndpointForm(props: { onCreated: (i: Endpoint) => void; co
   // a check no outpost can run yet.
   const transports = useRead(transportsQuery);
   const builtTransports = () => (transports.data ?? []).filter((t) => t.built);
-  // The attachable drivers: the catalog rows that carry a spec (#813). A
-  // stub cannot be attached, so the picker never offers one.
+  // Only the drivers an endpoint can take (#813, #3633) are offered.
   const drivers = useRead(driversQuery);
-  const attachable = () => (drivers.data ?? []).filter((d) => !!d.spec);
+  const offered = () => (drivers.data ?? []).filter(attachable);
   const [mode, setMode] = createSignal<"attach" | "probe">("probe");
   const [driverName, setDriverName] = createSignal("");
   const [inputs, setInputs] = createSignal<Record<string, string>>({});
-  const chosenDriver = createMemo<Driver | undefined>(() => attachable().find((d) => d.name === driverName()));
+  const chosenDriver = createMemo<Driver | undefined>(() => offered().find((d) => d.name === driverName()));
   const [type, setType] = createSignal<string>("icmp");
   const [label, setLabel] = createSignal("");
   const [component, setComponent] = createSignal(props.component ?? "");
@@ -449,9 +448,9 @@ export function CreateEndpointForm(props: { onCreated: (i: Endpoint) => void; co
         <div>
           <label class="eyebrow mb-1.5 block" for="new-iface-driver">Driver</label>
           {/* Same async-select rule as the transport picker (ADR-0133). */}
-          <select id="new-iface-driver" ref={bindSelectValue(driverName, attachable)} class="select select-bordered w-full" onChange={(e) => { setDriverName(e.currentTarget.value); setInputs({}); }} disabled={busy()}>
+          <select id="new-iface-driver" ref={bindSelectValue(driverName, offered)} class="select select-bordered w-full" onChange={(e) => { setDriverName(e.currentTarget.value); setInputs({}); }} disabled={busy()}>
             <option value="">Pick a driver…</option>
-            <For each={attachable()}>{(d) => <option value={d.name}>{entityLabel(d)}</option>}</For>
+            <For each={offered()}>{(d) => <option value={d.name}>{entityLabel(d)}</option>}</For>
           </select>
           <p class="mt-1 text-[11px] text-faint">The spec derives the transport and the endpoint's tasks; you supply only its inputs.</p>
         </div>

@@ -381,6 +381,12 @@
    "description": "The health of a component, system or location. A component's and a system's is the worst of its own open alarms; a location's is the worst of the systems under it. Recorded transition-only, so the series is the transitions: when it broke and when it came back, not a sample per check. incomplete is written no more: it stays readable in the history an older release recorded, where it meant a slot short of parts never put in. The system-incomplete rule's alarm says that now."
   },
   {
+   "name": "listed-by-service",
+   "data_type": "string",
+   "label": "Listed By Service",
+   "description": "Whether a service still reports on this component or system, one value for each service (the instance). live means it does, missing means a complete read of its list left it out or it was not reported for as long as its driver allows, ended means the relationship to the service ended. Written by the server only when this changes."
+  },
+  {
    "name": "server-version",
    "data_type": "string",
    "label": "Server Version",
@@ -744,25 +750,25 @@
    "name": "ucc-room-id",
    "data_type": "string",
    "label": "UCC room id",
-   "description": "The id a unified-communications service gives one of the rooms it reports on. A driver on the service's component reads it off each record, and an identity binding on that component ties each id to the system or component it names."
+   "description": "The id a unified-communications service gives one of the rooms it reports on. A driver on the service's component reads it off each record, and a manages relationship from that component says which system or component each id is."
   },
   {
    "name": "ucc-device-id",
    "data_type": "string",
    "label": "UCC device id",
-   "description": "The id a unified-communications service gives one of the devices it lists. A driver on the service's component reads it off each record, and an identity binding on that component ties each id to the component it names."
+   "description": "The id a unified-communications service gives one of the devices it lists. A driver on the service's component reads it off each record, and a manages relationship from that component says which component each id is."
   },
   {
    "name": "sched-room-id",
    "data_type": "string",
    "label": "Scheduling room id",
-   "description": "The id a room-booking platform gives one of the rooms it serves. A driver on the service's component reads it off each record, and an identity binding on that component ties each id to the system or component it names."
+   "description": "The id a room-booking platform gives one of the rooms it serves. A driver on the service's component reads it off each record, and a schedules relationship from that component says which system each id is."
   },
   {
    "name": "recording-room-id",
    "data_type": "string",
    "label": "Recording room id",
-   "description": "The id a recording service gives one of the rooms it records. A driver on the service's component reads it off each record, and an identity binding on that component ties each id to the system it names."
+   "description": "The id a recording service gives one of the rooms it records. A driver on the service's component reads it off each record, and a manages relationship from that component says which system each id is."
   }
  ],
  "metric_types": [
@@ -861,6 +867,14 @@
    "data_type": "int",
    "label": "Release Skew",
    "description": "How far an outpost's release is from the server's, written by the server every platform tick. 0 is the same version, 1 is a patch apart (it still works), 2 means it needs an upgrade and its collection is paused. Not written for an outpost that has not checked in or names no version."
+  },
+  {
+   "name": "heard-age-ratio",
+   "data_type": "float",
+   "unit": "ratio",
+   "precision": 2,
+   "label": "Heard Age",
+   "description": "How long since a service that only pushes its data was last heard, as a multiple of how often its driver says something must arrive (expect_every). 0 is just heard, 1 is due now, above 1 is late. Written by the server every 15 seconds."
   },
   {
    "name": "rule-sweep-age",
@@ -2044,6 +2058,16 @@
    "name": "set-power",
    "label": "Set Power",
    "description": "Tell a component to turn on, turn off, or enter standby. A settleable command against the power state."
+  },
+  {
+   "name": "device-reboot",
+   "label": "Reboot Managed Component",
+   "description": "Tell a management platform to restart one component it manages, named by the record the platform knows it as. A fire-and-forget command: it opens no intended value, and its outpost's execution report settles it."
+  },
+  {
+   "name": "set-device-volume",
+   "label": "Set Managed Volume",
+   "description": "Tell a management platform to set the output volume of one component it manages, as a fraction of its range (0 to 1). A settleable command: it opens an intended volume and settles when a later reading of that component's volume agrees."
   }
  ],
  "notification_types": [
@@ -4732,6 +4756,7 @@
    "version": "1.0.0",
    "transport": "https",
    "polls": 4,
+   "commands": 1,
    "stars": [
     "call-state",
     "participant-count",
@@ -4987,11 +5012,27 @@
    ]
   },
   {
+   "id": "booking-service-push",
+   "label": "Booking Service Push",
+   "version": "1.0.0"
+  },
+  {
+   "id": "support-desk-api",
+   "label": "Support Desk",
+   "version": "1.0.0",
+   "transport": "https",
+   "polls": 1,
+   "stars": [
+    "service-state"
+   ]
+  },
+  {
    "id": "ucc-rooms",
    "label": "UCC Rooms and Devices",
    "version": "1.0.0",
    "transport": "https",
-   "polls": 4,
+   "polls": 5,
+   "commands": 2,
    "stars": [
     "room-status",
     "call-state",
@@ -5315,6 +5356,22 @@
    "label": "Shinra Scheduling Platform",
    "vendor_id": "shinra-cloud",
    "driver_id": "scheduling-service-api",
+   "component_type": "generic-service",
+   "kind": "service"
+  },
+  {
+   "id": "booking-service",
+   "label": "Shinra Booking Service",
+   "vendor_id": "shinra-cloud",
+   "driver_id": "booking-service-push",
+   "component_type": "generic-service",
+   "kind": "service"
+  },
+  {
+   "id": "support-desk",
+   "label": "Shinra Support Desk",
+   "vendor_id": "shinra-cloud",
+   "driver_id": "support-desk-api",
    "component_type": "generic-service",
    "kind": "service"
   },
@@ -6181,6 +6238,28 @@
    "fire": "value \u003e 90",
    "clear": "value \u003c= 90",
    "severity": "high",
+   "fire_event_type": "rule-fired",
+   "clear_event_type": "rule-cleared"
+  },
+  {
+   "name": "not-heard",
+   "label": "Not heard",
+   "description": "A service that pushes its data has sent nothing for longer than its driver says it should, so it may be down or cut off.",
+   "sample_key": "heard-age-ratio",
+   "fire": "value \u003e 1",
+   "clear": "value \u003c= 1",
+   "severity": "high",
+   "fire_event_type": "rule-fired",
+   "clear_event_type": "rule-cleared"
+  },
+  {
+   "name": "not-listed-by-service",
+   "label": "Not listed by its service",
+   "description": "A service that reports on this component has stopped listing it. The alarm's instance names the service. The component may have been removed there, or its ID there may have changed.",
+   "sample_key": "listed-by-service",
+   "fire": "value == \"missing\"",
+   "clear": "value == \"live\" || value == \"ended\"",
+   "severity": "warning",
    "fire_event_type": "rule-fired",
    "clear_event_type": "rule-cleared"
   },
