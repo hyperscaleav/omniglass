@@ -1,8 +1,8 @@
 import type { JSX } from "@solidjs/web";
-import { Box, Network } from "./icons";
+import { Box, Boxes } from "./icons";
 
 // SubjectIcon (#3745) is the one mark for what an alarm, a list row or a header
-// is about: a single box for a component, three boxes joined by lines for a
+// is about: a single box for a component, three boxes for a
 // system. Each has its own color too, but the shape works alone for people who
 // cannot tell the colors apart. Draw it here, never inline.
 export type SubjectKind = "system" | "component";
@@ -12,7 +12,7 @@ const LABEL: Record<SubjectKind, string> = { system: "System", component: "Compo
 export default function SubjectIcon(props: { kind: SubjectKind; size?: number }): JSX.Element {
   return (
     <span role="img" aria-label={LABEL[props.kind]} data-subject={props.kind} class="inline-flex shrink-0" style={{ color: `var(--og-subject-${props.kind})` }}>
-      {props.kind === "system" ? <Network size={props.size ?? 14} /> : <Box size={props.size ?? 14} />}
+      {props.kind === "system" ? <Boxes size={props.size ?? 14} /> : <Box size={props.size ?? 14} />}
     </span>
   );
 }

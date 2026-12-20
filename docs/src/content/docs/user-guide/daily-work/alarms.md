@@ -66,7 +66,7 @@ timeline. On a phone an alarm takes two lines and has no buttons of its own: tap
 panel. A button you may not use is not there.
 
 On the Alarms page, the name of what an alarm is on has a small icon before it. A single box (in amber)
-means a **component**. Three boxes joined by lines (in blue) means a **system**. The shapes differ, so
+means a **component**. Three boxes stacked together (in blue) means a **system**, a group of components. The shapes differ, so
 you can tell them apart without the color. A screen reader says "System" or "Component".
 
 The **Acknowledge** button beside an active alarm acknowledges it. Unlike raising and clearing, it is
