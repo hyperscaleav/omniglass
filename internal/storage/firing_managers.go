@@ -44,6 +44,11 @@ var systemOwnerSQL = `(exists (select 1 from ` + recordRows + ` r where r.ended_
 // statement however many rows it moves, and it moves none when every managing
 // service still has its relationship, which is nearly always: the partial
 // indexes hold only the rows that name a service.
+//
+// Postgres prices the statement by every open firing and alarm it may check,
+// far above what it costs, and with its default on it compiles (JIT) it first
+// on every sweep: about 2 s on a small database, for a check that runs in a
+// millisecond. So the statement runs with that off (noJIT).
 func (p *PG) dropManagersWithoutRelationship(ctx context.Context) error {
 	// comp is the owner test for a component's firing: a live row to it.
 	comp := `exists (select 1 from ` + recordRows + ` r where r.ended_at is null and r.upstream_component_id = u.o and r.downstream_component_id = x.component_id)`
@@ -60,7 +65,11 @@ func (p *PG) dropManagersWithoutRelationship(ctx context.Context) error {
 		return `x.ctid in (select x.ctid from ` + table + ` x where x.upstream_component_ids <> '{}'` + extra + ` and exists (select 1 from unnest(x.upstream_component_ids) as u(o) where not ` +
 			live + `) order by x.ctid for no key update skip locked)`
 	}
-	if _, err := p.pool.Exec(ctx, `with c as (
+	err := pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
+		if err := noJIT(ctx, tx); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `with c as (
 			update component_event_rule_firing x set upstream_component_ids = `+moved(comp)+`
 			where `+pick("component_event_rule_firing", "", comp)+`
 		), s as (
@@ -69,7 +78,10 @@ func (p *PG) dropManagersWithoutRelationship(ctx context.Context) error {
 		), a as (
 			update alarm x set upstream_component_ids = `+moved(alarm)+`
 			where `+pick("alarm", " and x.cleared_at is null", alarm)+`
-		) select 1`); err != nil {
+		) select 1`)
+		return err
+	})
+	if err != nil {
 		return fmt.Errorf("storage: drop managers that no longer manage: %w", err)
 	}
 	return nil

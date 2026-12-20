@@ -635,3 +635,64 @@ func TestQueryCostOfSweepingTheServicesOnSystemFirings(t *testing.T) {
 		}
 	}
 }
+
+// The rule sweep checks the services on many system firings, each held by a
+// member's value from a service that manages only those few members (#3633).
+// The check is one statement Postgres prices far above what it costs, by the
+// firings it reads, and it runs on every sweep, so it must not be compiled
+// (JIT) first: that took about 2 s a sweep, for a check of a millisecond.
+func TestQueryCostOfSweepingManySystemFiringsWithFewRelationships(t *testing.T) {
+	t.Parallel()
+	r := querycost.Check(t, querycost.Path{
+		Name: "sweep the services on many system firings with few relationships",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'ucc', id from product where name = 'generic-service'`)
+			db.Exec(t, `insert into system (name) select 'sys-' || n from generate_series(1, $1::int) n`, items)
+			db.Exec(t, `insert into component (name, product_id) select 'bar-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+			db.Exec(t, `insert into system_member (system_id, component_id) select s.id, c.id from system s join component c on c.name = 'bar-' || substr(s.name, 5)`)
+			db.Exec(t, `insert into manages_relationship (upstream_component_id, upstream_instance, downstream_component_id, key_id, value, by)
+				select u.id, c.name, c.id, k.id, c.name, 'seed' from component u, component c, property_type k
+				where u.name = 'ucc' and c.name like 'bar-%' and k.name = 'ucc-room-id'`)
+			db.Exec(t, `insert into system_event_rule_firing (rule_id, system_id, identity, upstream_component_ids)
+				select (select id from system_event_rule order by id limit 1), s.id, '', array[(select id from component where name = 'ucc')]
+				from system s where s.name like 'sys-%'`)
+			db.Exec(t, `insert into alarm (owner_kind, system_id, severity, message, dedup_key, upstream_component_ids)
+				select 'system', s.id, 'high', 'down', 'down', array[(select id from component where name = 'ucc')] from system s where s.name like 'sys-%'`)
+			return func() error { return gw.SweepEventRules(ctx, time.Now()) }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var firings, alarms int
+			if err := db.Conn.QueryRow(context.Background(), `select
+				(select count(*) from system_event_rule_firing where upstream_component_ids <> '{}'),
+				(select count(*) from alarm where upstream_component_ids <> '{}')`).Scan(&firings, &alarms); err != nil {
+				t.Fatal(err)
+			}
+			if firings != items || alarms != items {
+				t.Errorf("after the sweep %d firings and %d alarms name the service, want %d of each", firings, alarms, items)
+			}
+		},
+	})
+	found := false
+	for sql, large := range r.Large.Costs {
+		if !strings.Contains(sql, "upstream_component_ids = array(") {
+			continue
+		}
+		found = true
+		for _, run := range []struct {
+			items int
+			c     querycost.Cost
+		}{{r.Small.Items, r.Small.Costs[sql]}, {r.Large.Items, large}} {
+			if run.c.JIT > 0 {
+				t.Errorf("with %d firings the sweep spent %s compiling its check: it must not be compiled", run.items, run.c.JIT)
+			}
+		}
+	}
+	if !found {
+		t.Error("the sweep's check did not run")
+	}
+}
