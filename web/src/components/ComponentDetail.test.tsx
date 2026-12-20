@@ -783,7 +783,8 @@ describe("the Timeline follows the page's range (#2750, #3096)", () => {
     for (const primitive of ["event", "log"]) {
       await waitFor(() => expect(reads.some((r) => r.primitive === primitive)).toBe(true));
       const since = Date.parse(reads.find((r) => r.primitive === primitive)!.from);
-      expect(since).toBe(FROZEN_NOW - 3600_000);
+      // The window ends at the next whole minute after now, so on the exact minute it ends a minute on.
+      expect(since).toBe(FROZEN_NOW + 60_000 - 3600_000);
     }
   });
 });
