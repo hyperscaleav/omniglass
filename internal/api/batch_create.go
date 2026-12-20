@@ -258,7 +258,7 @@ func registerBatchCreateRoutes(api huma.API, a *authenticator, gw storage.Gatewa
 				return nil, atRow(i, huma.Error403Forbidden(ErrSystemBindNeedsUpdate))
 			}
 			specs[i] = storage.ComponentSpec{Name: r.Name, Label: r.Label, ParentName: r.Parent, SystemName: r.System,
-				LocationName: r.Location, ProductName: r.Product, ExpectedName: r.ExpectedName}
+				LocationName: r.Location, ProductName: r.Product, ExpectedName: r.ExpectedName, Match: a.matchUse(ctx)}
 		}
 		made, err := gw.BatchCreateComponents(ctx, actorID(ctx), specs, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "create"), a.scopeFor(ctx, "location", "read"),
 			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update"), in.Body.ValidateOnly)

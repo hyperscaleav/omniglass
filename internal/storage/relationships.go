@@ -115,6 +115,10 @@ type Relationship struct {
 	// never_reported, or unknown while the upstream is not heard (#3633). A
 	// schedules row keeps no presence: live, it reads unknown.
 	Presence string
+	// Match is what the driver's match says of a live relationship on a
+	// record: the line that made it, and whether the match now disagrees. Nil
+	// for one no match made and none speaks against (#3760). A list fills it.
+	Match *MatchFinding
 }
 
 // RelationshipList is relationships as the caller may see them: those whose
@@ -520,6 +524,12 @@ func insertRecordRelationship(ctx context.Context, tx pgx.Tx, t relationship.Typ
 		upID, keyID, spec.Value); err != nil {
 		return "", fmt.Errorf("storage: let go of the unmatched record: %w", err)
 	}
+	// Its values land on what it is linked to now, so those kept for a person
+	// to read go, as they do when the match links it.
+	if _, err := tx.Exec(ctx, `delete from service_record_field where service_id = $1 and key_id = $2 and value = $3 and not compared`,
+		upID, keyID, spec.Value); err != nil {
+		return "", fmt.Errorf("storage: let go of the values kept to read: %w", err)
+	}
 	return id, nil
 }
 
@@ -544,6 +554,9 @@ func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc Relatio
 	if _, err := tx.Exec(ctx, `update `+relationshipTable(before.Type)+` set ended_at = greatest(now(), created_at) where id = $1`, before.ID); err != nil {
 		return fmt.Errorf("storage: end relationship: %w", err)
 	}
+	if err := keepEnded(ctx, tx, before); err != nil {
+		return err
+	}
 	after, err := readRelationship(ctx, tx, before.Type, before.ID)
 	if err != nil {
 		return fmt.Errorf("storage: read ended relationship: %w", err)
@@ -553,6 +566,23 @@ func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc Relatio
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("storage: commit end relationship: %w", err)
+	}
+	return nil
+}
+
+// keepEnded remembers a manages relationship a person ended, whoever made it,
+// so the driver's match never makes it again, even once the ended row is
+// purged (#3760). A match makes nothing else, so a schedules relationship has
+// nothing to remember.
+func keepEnded(ctx context.Context, tx pgx.Tx, r *Relationship) error {
+	if r.Type != relationship.TypeManages {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `insert into match_ended (service_id, key_id, value, component_id, system_id)
+		select upstream_component_id, key_id, value, downstream_component_id, downstream_system_id from manages_relationship
+		where id = $1
+		on conflict do nothing`, r.ID); err != nil {
+		return fmt.Errorf("storage: remember what a person ended: %w", err)
 	}
 	return nil
 }
@@ -737,7 +767,7 @@ func (p *PG) ListRelationships(ctx context.Context, f RelationshipFilter, sc Rel
 	if !ok {
 		return &RelationshipList{Relationships: []Relationship{}}, nil
 	}
-	return p.runRelationshipList(ctx, q)
+	return p.runRelationshipList(ctx, q, sc)
 }
 
 // ListSystemRelationships is one system's relationships: the system resolves
@@ -749,7 +779,7 @@ func (p *PG) ListSystemRelationships(ctx context.Context, system string, sc Rela
 	if err != nil {
 		return nil, err
 	}
-	return p.runRelationshipList(ctx, systemRelationshipsQuery(s.ID, sc))
+	return p.runRelationshipList(ctx, systemRelationshipsQuery(s.ID, sc), sc)
 }
 
 // ListComponentRelationships is one component's relationships, at either end,
@@ -770,7 +800,7 @@ func (p *PG) ListComponentRelationships(ctx context.Context, component, relType 
 	if !ok {
 		return &RelationshipList{Relationships: []Relationship{}}, nil
 	}
-	return p.runRelationshipList(ctx, q)
+	return p.runRelationshipList(ctx, q, sc)
 }
 
 // relationshipListQuery is a relationship list's statement over the types'
@@ -903,8 +933,9 @@ func relationshipTable(relType string) string {
 	return t.Table()
 }
 
-// runRelationshipList runs a list's statement.
-func (p *PG) runRelationshipList(ctx context.Context, q relationshipListQuery) (*RelationshipList, error) {
+// runRelationshipList runs a list's statement, then fills what the match
+// says of its rows.
+func (p *PG) runRelationshipList(ctx context.Context, q relationshipListQuery, sc RelationshipScopes) (*RelationshipList, error) {
 	out := &RelationshipList{Relationships: []Relationship{}}
 	rows, err := p.pool.Query(ctx, q.Rows, q.Args...)
 	if err != nil {
@@ -927,6 +958,9 @@ func (p *PG) runRelationshipList(ctx context.Context, q relationshipListQuery) (
 		ptrs[i] = &out.Relationships[i]
 	}
 	if err := readUnheardPresence(ctx, p.pool, ptrs); err != nil {
+		return nil, err
+	}
+	if err := fillRelationshipFindings(ctx, p.pool, ptrs, sc.ComponentRead, sc.SystemRead); err != nil {
 		return nil, err
 	}
 	return out, nil

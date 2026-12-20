@@ -13,6 +13,7 @@ import Tabs from "./ui/Tabs";
 import Truncate from "./ui/Truncate";
 import Tooltip from "./ui/Tooltip";
 import { entityLabel } from "../lib/entities";
+import { withBase } from "../lib/base";
 import { Check, Plus, RefreshCw, Search, X } from "./icons";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { describeError, rel } from "../lib/format";
@@ -25,10 +26,12 @@ import { componentWithAddress, distinctTexts, systemWithAddress, wherePath } fro
 import { confirmAction } from "../lib/confirm";
 import {
   carried,
+  endHref,
   endRecords,
   endSentence,
   groupByEnd,
   matches,
+  matchTip,
   otherLabel,
   panelRows,
   wherePaths,
@@ -50,8 +53,11 @@ import {
   recordRowKey,
   relate as relateRecord,
   refusalWords,
+  unmatchedHas,
   unmatchedRecordsQuery,
+  whatItIs,
   type DownstreamKind,
+  type RecordMatch,
   type UnmatchedRecord,
 } from "../lib/service_records";
 
@@ -106,6 +112,33 @@ const HINTS: Record<CardType, string> = {
 // What a button for more says: how many it shows, and of how many when that is
 // not all of them.
 const moreWords = (left: number) => (left > PAGE ? `Show ${PAGE} more of ${left}` : `Show ${left} more`);
+
+// A browser breaks a line at a hyphen, which would cut a serial number in two.
+// A longer word than this may break, since it would not fit its column.
+const WHOLE_WORD_MAX = 32;
+const whole = (word: string) => word.includes("-") && word.length <= WHOLE_WORD_MAX;
+
+// MatchReason is what the driver's match found, in the server's words, with a
+// link to each thing it found that the caller can read (#3760). The server
+// stops counting at two, so the rest are said to be there, never counted.
+function MatchReason(props: { match: RecordMatch }): JSX.Element {
+  const found = () => props.match.candidates ?? [];
+  const others = () => props.match.found - found().length;
+  return (
+    <>
+      <For each={(props.match.reason ?? "").split(" ")}>
+        {(word, i) => <>{i() > 0 ? " " : ""}<Show when={whole(word)} fallback={word}><span class="whitespace-nowrap">{word}</span></Show></>}
+      </For>
+      <Show when={found().length > 0}>
+        {": "}
+        <For each={found()}>
+          {(c, i) => <>{i() > 0 ? ", " : ""}<a href={withBase(endHref(c.kind, c.id))} class="font-medium hover:underline">{entityLabel(c)}</a></>}
+        </For>
+        <Show when={others() > 0}>{" "}and more</Show>
+      </Show>
+    </>
+  );
+}
 
 // A thing as a card's row sees it.
 type Thing = { end: PanelEnd; label: string; where: string; record: string; through: string };
@@ -227,9 +260,14 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
 
   async function endRow(row: PanelRow) {
     const upstream = entityLabel({ label: row.rel.upstream_label, name: row.rel.upstream });
+    // A match is not allowed to undo what a person did (#3760).
+    const matched = row.rel.by === "match"
+      ? ` The driver's match will not link it to ${entityLabel({ label: row.rel.downstream_label, name: row.rel.downstream })} again.`
+      : "";
     const body =
       `Values already there stay. New ones land nowhere until you match it again, from Unmatched on ${upstream}'s page.` +
-      (row.rel.type === "manages" ? " Commands can no longer be sent through it, and what was already sent stays in the history." : "");
+      (row.rel.type === "manages" ? " Commands can no longer be sent through it, and what was already sent stays in the history." : "") +
+      matched;
     if (!(await confirmAction({ title: `End "${sentence(row, details().get(endKey(row)))}"?`, body, confirmLabel: "End", tone: "danger" }))) return;
     setBusy(true);
     setActionRefusal(null);
@@ -466,7 +504,6 @@ function TypeCard(props: {
   const [limits, setLimits] = createSignal<Record<string, number>>({});
   const [sort, setSort] = createSignal<SortState>(null);
   const [tab, setTab] = createSignal("");
-  const text = () => filter().trim().toLowerCase();
   const limitOf = (k: string) => limits()[k] ?? PAGE;
   const typing = (v: string) => {
     setFilter(v);
@@ -478,9 +515,11 @@ function TypeCard(props: {
   const ofKind = (kind: "system" | "component") => props.things.filter((t) => t.end.other.kind === kind);
   const kept = (kind: "system" | "component") =>
     ofKind(kind).filter((t) => t.end.rows.some((r) => matches(r, filter(), t.where)));
-  const keptUnmatched = createMemo(() =>
-    props.unmatched.filter((u) => !text() || u.value.toLowerCase().includes(text()) || u.key.toLowerCase().includes(text())),
-  );
+  const keptUnmatched = createMemo(() => props.unmatched.filter((u) => unmatchedHas(u, filter())));
+  // What a managing component says a thing is, and why its driver did not link
+  // it (#3760): one whose driver matches nothing has neither, and then no column.
+  const described = () => props.unmatched.some((u) => whatItIs(u).length > 0);
+  const explained = () => props.unmatched.some((u) => u.match?.reason);
   // A tab is drawn when it has rows at all, and says how many the reader can
   // view, whatever the search keeps.
   const tabs = createMemo(() =>
@@ -496,29 +535,47 @@ function TypeCard(props: {
   const endName = (end: PanelEnd) => `${endSentence(end)}: what it reports`;
   // The name of a row: a button that opens its panel, with the one mark a row
   // wears when something is not fine. A fresh row wears nothing, so a quiet
-  // state takes no space.
-  const nameCell = (t: Thing): JSX.Element => (
-    <span class="flex min-w-0 items-baseline gap-2">
-      <Show when={endCarriesData(t.end)} fallback={<span class="font-medium">{t.label}</span>}>
-        <button
-          type="button"
-          class="min-w-0 truncate rounded-field text-left font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/60"
-          aria-label={endName(t.end)}
-          aria-haspopup="dialog"
-          onClick={(e) => { e.stopPropagation(); props.onOpen(t.end.key); }}
-        >
-          {t.label}
-        </button>
-      </Show>
-      <Freshness
-        state={props.freshness(t.end)}
-        at={props.worstRow(t.end).rel.last_reported_at}
-        since={props.worstRow(t.end).rel.missing_since}
-        why={props.freshness(t.end) === "late" ? `${t.label} has gone quiet, so this may be out of date.` : undefined}
-        now={props.now}
-      />
-    </span>
-  );
+  // state takes no space. A link the driver's match made says so on the name's
+  // tip, and one the match now disagrees with says what it finds instead, under
+  // the name (#3760).
+  const matchedBy = (t: Thing) => t.end.rows.find((r) => r.rel.by === "match");
+  const differs = (t: Thing) => t.end.rows.find((r) => r.rel.match?.differs_from_link)?.rel.match;
+  const nameCell = (t: Thing): JSX.Element => {
+    const open = (e: MouseEvent) => { e.stopPropagation(); props.onOpen(t.end.key); };
+    const buttonClass = "min-w-0 truncate rounded-field text-left font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/60";
+    return (
+      <span class="flex min-w-0 flex-col">
+        <span class="flex min-w-0 items-baseline gap-2">
+          <Show when={endCarriesData(t.end)} fallback={<span class="font-medium">{t.label}</span>}>
+            <Show
+              when={matchedBy(t)}
+              fallback={
+                <button type="button" class={buttonClass} aria-label={endName(t.end)} aria-haspopup="dialog" onClick={open}>
+                  {t.label}
+                </button>
+              }
+            >
+              {(m) => (
+                <Tooltip content={matchTip(m().rel)} class={buttonClass} aria-label={endName(t.end)} aria-haspopup="dialog" onClick={open}>
+                  {t.label}
+                </Tooltip>
+              )}
+            </Show>
+          </Show>
+          <Freshness
+            state={props.freshness(t.end)}
+            at={props.worstRow(t.end).rel.last_reported_at}
+            since={props.worstRow(t.end).rel.missing_since}
+            why={props.freshness(t.end) === "late" ? `${t.label} has gone quiet, so this may be out of date.` : undefined}
+            now={props.now}
+          />
+        </span>
+        <Show when={differs(t)}>
+          {(m) => <span data-testid="match-differs" class="block whitespace-normal text-xs text-warning"><MatchReason match={m()} /></span>}
+        </Show>
+      </span>
+    );
+  };
   // The badge, in the API's words for this page's side. Two records of one type
   // are one badge: the records are in their own column.
   const badgeCell = (t: Thing): JSX.Element => (
@@ -597,7 +654,21 @@ function TypeCard(props: {
   // The Unmatched tab draws the same table as the other two, so the card reads
   // as one list whichever tab is open.
   const unmatchedKey = (u: UnmatchedRecord) => `unmatched:${recordRowKey(u.key, u.value)}`;
-  const unmatchedColumns: FlatColumn<UnmatchedRecord>[] = [
+  const valuesCell = (u: UnmatchedRecord): JSX.Element => (
+    <span class="flex flex-wrap gap-1">
+      <For each={(u.keys_carried ?? []).slice(0, KEYS_SHOWN)}>
+        {(k) => <span class="badge badge-ghost badge-sm font-data">{k}</span>}
+      </For>
+      <Show when={(u.keys_carried ?? []).length > KEYS_SHOWN}>
+        <Tooltip as="span" content={(u.keys_carried ?? []).join(", ")} class="badge badge-ghost badge-sm">
+          +{(u.keys_carried ?? []).length - KEYS_SHOWN} more
+        </Tooltip>
+      </Show>
+    </span>
+  );
+  // With a reason to show, the Heard cell takes the count of values too, so the
+  // reason has the room.
+  const unmatchedColumns = createMemo((): FlatColumn<UnmatchedRecord>[] => [
     {
       key: "record",
       label: "Record",
@@ -615,40 +686,53 @@ function TypeCard(props: {
         </button>
       ),
     },
+    ...(described()
+      ? [{
+          key: "what",
+          label: "What it is",
+          headClass: "w-56",
+          cellClass: "text-xs text-base-content/70",
+          cell: (u: UnmatchedRecord) => <For each={whatItIs(u)}>{(line) => <Truncate text={line} />}</For>,
+        }]
+      : []),
+    ...(explained()
+      ? [{
+          key: "why",
+          label: "Not linked because",
+          cellClass: "text-xs min-w-56",
+          cell: (u: UnmatchedRecord) => <Show when={u.match}>{(m) => <MatchReason match={m()} />}</Show>,
+        }]
+      : []),
     {
       key: "heard",
       label: "Heard",
       cellClass: "text-xs text-base-content/70 whitespace-nowrap",
-      cell: (u) => (
-        <>
-          <span class="tabular-nums">heard {u.count} {u.count === 1 ? "time" : "times"}</span>
-          <span class="text-faint"> · last {rel(u.last_heard_at, props.now)}</span>
-        </>
-      ),
+      cell: (u) =>
+        explained() ? (
+          <>
+            <span class="block tabular-nums">{u.count} {u.count === 1 ? "time" : "times"}</span>
+            <span class="block text-faint">last {rel(u.last_heard_at, props.now)}</span>
+            <Show when={(u.keys_carried ?? []).length > 0}>
+              <Tooltip as="span" tabIndex={0} content={(u.keys_carried ?? []).join(", ")} class="text-faint underline decoration-dotted">
+                {(u.keys_carried ?? []).length} {(u.keys_carried ?? []).length === 1 ? "value" : "values"}
+              </Tooltip>
+            </Show>
+          </>
+        ) : (
+          <>
+            <span class="tabular-nums">{u.count} {u.count === 1 ? "time" : "times"}</span>
+            <span class="text-faint"> · last {rel(u.last_heard_at, props.now)}</span>
+          </>
+        ),
     },
-    {
-      key: "values",
-      label: "Values",
-      cell: (u) => (
-        <span class="flex flex-wrap gap-1">
-          <For each={(u.keys_carried ?? []).slice(0, KEYS_SHOWN)}>
-            {(k) => <span class="badge badge-ghost badge-sm font-data">{k}</span>}
-          </For>
-          <Show when={(u.keys_carried ?? []).length > KEYS_SHOWN}>
-            <Tooltip as="span" content={(u.keys_carried ?? []).join(", ")} class="badge badge-ghost badge-sm">
-              +{(u.keys_carried ?? []).length - KEYS_SHOWN} more
-            </Tooltip>
-          </Show>
-        </span>
-      ),
-    },
-  ];
+    ...(explained() ? [] : [{ key: "values", label: "Values", cell: valuesCell }]),
+  ]);
   const unmatchedTable = (): JSX.Element => (
     <Show when={keptUnmatched().length > 0} fallback={<p class="mt-2 text-xs text-muted">Nothing matches.</p>}>
       <div data-testid="unmatched-records" class="overflow-x-auto">
         <FlatTable
           label="Unmatched"
-          columns={unmatchedColumns}
+          columns={unmatchedColumns()}
           rows={keptUnmatched().slice(0, limitOf("unmatched"))}
           rowKey={(u) => unmatchedKey(u)}
           rowClass={() => "cursor-pointer hover:bg-base-200/60"}
@@ -668,13 +752,13 @@ function TypeCard(props: {
         label={capital(props.type)}
         hint={HINTS[props.type]}
         right={
-          <label class="flex h-8 w-40 items-center sm:w-56 gap-1.5 rounded-field border border-[color-mix(in_oklch,var(--color-base-content)_14%,transparent)] bg-base-200 px-2.5 focus-within:border-primary/60">
+          <label class="flex h-8 w-40 items-center sm:w-72 gap-1.5 rounded-field border border-[color-mix(in_oklch,var(--color-base-content)_14%,transparent)] bg-base-200 px-2.5 focus-within:border-primary/60">
             <span class="inline-flex text-faint" aria-hidden="true"><Search size={14} /></span>
             <input
               type="search"
               class="w-full bg-transparent px-0.5 py-1 text-sm outline-none placeholder:text-faint"
               aria-label={`Search ${capital(props.type)}`}
-              placeholder="name, location or record"
+              placeholder="name, location, record, serial"
               value={filter()}
               onInput={(e) => typing(e.currentTarget.value)}
             />

@@ -22,7 +22,8 @@ Every relationship has the same parts:
   those facts; the code holds the list, so it is the same on every install.
 - **A record**: the row of the upstream the relationship is on, named by a key and a value. Every
   relationship built so far is on a record.
-- **How it was made**, in `by`: by hand, from a proposal, by a match, derived, or by a seed.
+- **How it was made**, in `by`: by hand, from a proposal, by a [match](#when-a-driver-links-things-by-itself),
+  derived, or by a seed.
 
 The words are the same everywhere: a field in the API, a label in the console and a word in these
 pages name the same thing.
@@ -62,10 +63,100 @@ live relationship on the same record, of either type, is refused (409). To move 
 relationship and make a new one. A component does not manage itself (422): its own values already land
 on it. A chain of managing components that comes back to where it started is refused too (409).
 
-**A record with no relationship is unmatched.** Its values land nowhere, and the service keeps it in
+**A record with no relationship is unmatched.** A driver can say how to link it, and then nobody has to:
+see [when a driver links things by itself](#when-a-driver-links-things-by-itself). Until it is linked, its values land nowhere, and the service keeps it in
 its [unmatched records](#unmatched-records). Making the relationship takes the record off that list, and
 ending it lets the record show up there again when it is next heard. Values that landed before you
 ended it stay where they are.
+
+## When a driver links things by itself
+
+A UCC platform lists a codec by an ID of its own, but it also says the codec's serial number. The codec
+says the same serial number of itself. So nobody should have to tell Omniglass that the two are one thing.
+
+The service's driver says how to tell. Its **match lines** each compare something the service says with
+something a component or a system says. When exactly one thing fits, Omniglass makes the manages
+relationship itself, marked `by: match`, and values land from the next report on. Commands go through the
+same relationship, when the driver says how. A match makes only manages relationships: a booking
+service's records are never matched, so its schedules relationship is always made by a person (or the lab
+seed). A match to a system makes only the relationship; it never puts the service in one of the system's
+slots.
+
+The lab's UCC platform has two lines for a codec or a panel, and one for a system:
+
+| What the platform lists | Linked to |
+|---|---|
+| A device the platform lists | The component with the same serial number. If no component has it, the one with the same MAC address |
+| A room the platform lists | The system that a linked device of that room is in |
+
+- **The lines are tried in order.** The first one that finds anything settles it. A line is skipped when
+  the service does not say the value it needs.
+- **One fits: it is linked.** Two or more fit: nothing is linked, since a guess could put one codec's
+  values on another. None fits: it waits in Unmatched. It is tried again when something changes: what
+  the service says, what a component says, who is in a system, or where the service is.
+- **Two of the service's records cannot share one thing.** If two records say the serial number of one
+  codec, neither is linked, and both wait in Unmatched saying why. Linking both would make the codec's
+  values flip between the two on every report. When one of them goes, the other is tried again and links.
+- **A match never closes a loop.** If the component it finds already manages the service, through any
+  chain, nothing is linked and the record says so. Once that chain is gone, it is tried again.
+- **A value many things share costs no more.** When hundreds of records and components all say `N/A`, the
+  match looks the value up once, stops counting at two, and moves on.
+- **Either side can be typed.** A component's own value counts whether the component reported it or a person
+  typed it. When the two differ, the component is not linked until they agree. A name is never compared:
+  two things can share one, and anyone can change it.
+- **A linked value proves nothing about its own link.** A serial number that the platform put on a
+  component cannot be the reason that same link is right.
+- **It writes no audit row.** The relationship's history still says when it was made, and that a match
+  made it.
+
+**A person's choice wins.** A link made by hand is never moved or ended by a match. A link made by a match
+stays too, even if the values later stop agreeing. The link then says what the match would do now, and a
+person decides. When a person ends a link, whoever made it, the match never makes that same link again,
+even after the ended link is removed.
+
+### A service only matches where it is
+
+A match looks for components and systems **at the managing component's location and below it**, and
+nowhere else. That is often the top location, so the whole fleet; a location below it matters when one
+install holds several customers or colleges. A
+platform placed at one campus never links to a component at another, whatever it says. This is a safety
+line: whoever holds a service's token chooses every word it sends, so nothing it sends can widen where its
+values land.
+
+- **A service with no location, and inside no other component, matches the whole fleet.**
+- **A component with no location of its own** counts as being where its system is. This is for what the service is
+  looking for, never for the service.
+- **A service inside another component** takes the nearest location above it. If there is none, it matches
+  nothing.
+
+Moving a service to a wider location lets it link to more, so it takes more than the right to move it. It
+takes update on every component and every system at the new location and below (`component:update` and
+`system:update`), and you are refused (403) without it. The same goes for making a service there, and for
+giving a component a product whose driver has match lines. Moving it to a smaller location asks for nothing
+more. Links already made stay.
+
+Other changes can widen a match too, so they ask for the same update over what the service would newly reach:
+
+- **Moving a location** under a service's location brings in everything at that location.
+- **Moving a system** brings in the system, the systems inside it, and its members that have no location of
+  their own.
+- **Adding or changing a driver's match lines**, or giving a product a driver that has them, changes what every
+  service of that driver matches. This takes update wherever those services are.
+
+Admin and Owner hold update over the whole fleet, so for them these checks ask nothing more.
+
+### What is compared
+
+Omniglass keeps the compared values of each record beside it, with its make and model so a person can tell
+what the thing is. It keeps them for every record the service reports, however many. A record the service
+has not reported for seven days goes, unless it is linked. This is checked when the service next reports a
+record that is not linked, a thousand old records at a time. A poll that says the same values again writes
+none of them again.
+
+Until a record is linked, Omniglass also keeps the latest value of each metric and property it sent, so a
+person who can match it can tell what the thing is doing. Only the latest is kept: no history, and no
+events or logs. `GET /components/{name}/unmatched` returns them as `values`, to someone with `component:update` on the service, as it does the rest of the list. Once the record links, they go,
+and its values land on the component from then on.
 
 ### Sending through a managing component
 
@@ -247,7 +338,7 @@ on a record, so making one needs its `key` and `value` (422 without them).
 | End one | `DELETE /relationships/{id}` | Sets when it ended. It stops routing values, and it stays in history. |
 | Remove one | `POST /relationships/{id}:purge` | Only for one already ended. Removes it and its history, and writes an audit row naming who removed it. Refused (409) while a command sent through it has no outcome yet; the refusal names that command. |
 
-A relationship the seed makes writes no audit row. Deleting either end removes the relationship, and
+A relationship that the seed or a match makes writes no audit row. Deleting either end removes the relationship, and
 its history records that it went.
 
 **History.** Every write to a relationship leaves a row in its history: made, changed, ended or
@@ -335,7 +426,23 @@ record shows here because it is all Omniglass knows about the thing. Kept for se
 heard. Unmatched shows only to someone who may update the managing component (`component:update`), since
 matching a record is the only thing to do with it, in the console, the API and the CLI. An unmatched row
 opens its own side panel, with its record, how many times it was heard, when it was first and last heard,
-the names of the values it sent, and **Manage** (or **Schedule**).
+and **Manage** (or **Schedule**). Under them is **Values it carried**: each value the service sent, with
+its latest value and when it was last observed (to within a minute), in the same table as **Values**
+above. What its driver compares, such as the serial number, is in the table too. Only the latest of each
+is kept, with no history. A name the service sent that is not a value, such as an event, is listed
+beneath. The values go when the thing is linked, since they then land on it, and when it leaves the list.
+
+When its driver has match lines, each unmatched row also says **what it is** (its make and model, serial
+number and so on, as the service says them) and why it is **not linked**, such as "No component has
+serial number SN1" or "More than one component has serial number SN2", with a link to each one you can
+see. When two of the service's things say one serial number, each says "Something else this service
+reports has serial number SN2 too, so neither links by itself"; both stay in the tab until a person
+matches them. A service can report on hundreds of things, so each table starts with 25 rows and has its
+own **Show more** button.
+
+Point at the name of a thing the driver linked and the tip says that its match made the link, and on which
+value. When the match now says something else of a link that stands, such as another component, a note
+under the name says so and links what it found. Nothing moves or ends the link: a person decides.
 
 You can make and end relationships from the side panel, with the same two update permissions the API
 asks for (update on this page and on the other end):
@@ -347,6 +454,10 @@ asks for (update on this page and on the other end):
 - **End** in a row's panel ends one relationship after a confirm. Values already landed stay, and the
   record goes back under Unmatched when it is next heard. Ending a manages relationship also stops
   commands going through it.
+
+When a match made the link, pointing at the name also says so, and on which value. If the match would no
+longer make that link, the line says so in the warning tone, with the component it finds now. Ending a
+relationship a match made also stops commands going through it, and the match will not link the two again.
 
 When the server says no, the panel says why in plain words: **Not allowed** (a permission you lack on one
 end), **Not found** (it is gone, or outside what you can see) or **Not a valid relationship** (the rules
@@ -507,6 +618,31 @@ generated from them.
 />
 
 <SchemaTable
+  table="service_record"
+  notes={{
+    service_id: 'The service that reports the record',
+    key_id: 'The record key, a registered property type',
+    value: "The service's own id for the record",
+    outcome: 'What the last match found; empty until it has looked',
+    line: 'The match line that settled it',
+    field_key_id: 'The value that line compares',
+    said_value: 'What the service said for it',
+    found: 'How many components or systems fit',
+    candidate_ids: 'Which ones',
+  }}
+/>
+
+<SchemaTable
+  table="manages_match"
+  notes={{
+    relationship_id: 'The manages relationship a match made',
+    line: 'The match line that made it',
+    proof_relationship_id:
+      'The link the proving value came through; empty when the component, the system or a person said it',
+  }}
+/>
+
+<SchemaTable
   table="relationship_history"
   notes={{
     change: 'created, updated, ended or deleted',
@@ -523,10 +659,31 @@ generated from them.
   [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
 - **Moving a record takes two steps.** You end its relationship, then make the new one. Values that
   arrive in between do not land, and they are not kept to land later. A single step that moves a
-  record comes with [#3639](https://github.com/hyperscaleav/omniglass/issues/3639).
+  record, and choosing between two components a match found, come with
+  [#3761](https://github.com/hyperscaleav/omniglass/issues/3761). Moving one without the match comes with
+  [#3639](https://github.com/hyperscaleav/omniglass/issues/3639).
 - **A service that both manages and schedules the same thing is always named as managing it.** A value
   does not keep which of the two relationships it came through, so its origin, its Source and an alarm's
   lists say **managed by** for both ([#3785](https://github.com/hyperscaleav/omniglass/issues/3785)).
+- **The match trusts the serial number a component reports or is given.** Someone who can type a serial number
+  on a component, or who holds the component's own push token, can draw a service's values onto it. They still
+  cannot reach outside the service's location.
+- **Only someone with update over the whole fleet can widen where a service matches.** A grant at one location
+  does not yet cover updating what is placed there
+  ([#10](https://github.com/hyperscaleav/omniglass/issues/10)).
+- **Only the driver says how to match.** A site cannot change a driver's match lines for itself. To change
+  them, make your own copy of the driver.
+- **A match line cannot read a variable.** So it cannot use an IP address that means something in one
+  location only ([#3294](https://github.com/hyperscaleav/omniglass/issues/3294)).
+- **No match is suggested from a name.** A component called Boardroom Codec is never offered for a record of
+  that name.
+- **Both sides must write a value the same way.** The match does not turn `01-23-45` into `01:23:45`. The MAC
+  address property only takes lowercase pairs with colons.
+- **An old record goes only when its service reports something not linked.** A service that stops sending,
+  or that sends only records that are linked, keeps the records it no longer reports
+  ([#3773](https://github.com/hyperscaleav/omniglass/issues/3773)).
+- **Unmatched shows a service's 1,024 most recently heard records.** Every record is still matched, but
+  only those keep their latest values to read.
 - **A property reported before its stamp was kept is not on the managing component's list.** The list
   finds a property through the stamp each landing writes ([#3091](https://github.com/hyperscaleav/omniglass/issues/3091)).
   An older one is on its owner and not on the managing component's list.

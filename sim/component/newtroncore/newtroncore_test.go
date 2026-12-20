@@ -83,7 +83,7 @@ func TestTheProcessorListsAndPublishesWhatItAnswers(t *testing.T) {
 	for _, c := range sf.Commanders {
 		lines = append(lines, c.Commands()...)
 	}
-	if len(lines) != 25 || lines[0] != "GET INPUT" || lines[14] != "GET PROGRAM" || lines[len(lines)-1] != "UNSUBSCRIBE PROGRAM" {
+	if len(lines) != 26 || lines[0] != "GET INPUT" || lines[15] != "GET PROGRAM" || lines[len(lines)-1] != "UNSUBSCRIBE PROGRAM" {
 		t.Fatalf("help lists %d lines, from %q to %q", len(lines), lines[0], lines[len(lines)-1])
 	}
 	var subjects []string

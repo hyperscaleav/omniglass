@@ -4,8 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
@@ -13,6 +15,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/sim/component"
+	"github.com/hyperscaleav/omniglass/sim/fleet"
 	"github.com/hyperscaleav/omniglass/sim/spec"
 )
 
@@ -192,41 +195,23 @@ type serviceRow struct {
 	Systems []string
 }
 
-// componentKeys are the identity keys a service's poll reads that name a
-// component, not a system: the meeting platform's device id (#2790). Every
-// other key a service reads names a room, which is a system. An installer
-// knows which of a platform's ids are rooms and which are devices; this is
-// where the seed is told.
-var componentKeys = map[string]bool{"ucc-device-id": true}
-
 // seedPlanServices makes the relationships of each polled service as an
-// installer would, one per record its drivers' polls report (#3633), of the
-// type its driver provides on that record (a booking service schedules its
-// systems; anything else manages what it reports on): a
-// room record (named by the system's name, the id the simulator's world gives
-// the room) to its system, and a device record (named by the world's id for it,
-// scenario.DeviceID) to the component the plan seeded for it, for each system
-// the service covers. Omniglass learns
-// which id is which from this configuration; the simulator names its rooms and
-// devices by the same ids from its world. The service's own endpoints are the
+// installer would, one per system its drivers' polls report (#3633), named by
+// the system's name, the id the simulator's world gives it, of the type
+// its driver provides on that record (a booking service schedules its systems;
+// anything else manages what it reports on). A record the service's driver
+// matches gets none (#3760): the meeting platform's components and systems link
+// themselves, by the serial number each device says, each by a manages
+// relationship. The booking, scheduling, recording and support services keep
+// theirs, since they name a system by an id of their own and say nothing else of
+// it that a system could be told by. The service's own endpoints are the
 // ordinary polled ones. It returns how many services it seeded.
 func seedPlanServices(ctx context.Context, gw storage.Gateway, actorID string, rows planRows, compIDs []string, sysIDs map[string]string) (int, error) {
-	if len(rows.Services) == 0 {
-		return 0, nil
-	}
 	all := scope.Set{All: true}
 	sc := storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
-	drivers := map[string]string{}
-	for _, p := range fleetProducts() {
-		drivers[p.Name] = p.Driver
-	}
 	for _, sr := range rows.Services {
 		c := rows.Components[sr.Comp]
-		covers := map[string]bool{}
-		for _, sys := range sr.Systems {
-			covers[sys] = true
-		}
-		sp, err := fleetDriverSpec(drivers[c.Product])
+		sp, err := productDriverSpec(c.Product)
 		if err != nil {
 			return 0, fmt.Errorf("devseed: service %s: %w", c.Key, err)
 		}
@@ -240,23 +225,14 @@ func seedPlanServices(ctx context.Context, gw storage.Gateway, actorID string, r
 			continue // it sends its records itself (seedPlanPushers); its polls are its health check
 		}
 		if len(keys) == 0 {
-			return 0, fmt.Errorf("devseed: service %s: driver %s has no poll reading records by an identity", c.Key, drivers[c.Product])
+			return 0, fmt.Errorf("devseed: service %s: driver of %s has no poll reading records by an identity", c.Key, c.Product)
 		}
+		matched := sp.MatchRecordKeys()
 		for _, key := range keys {
-			relType := recordTypeOf(sp, key)
-			if componentKeys[key] {
-				for i, row := range rows.Components {
-					// A camera or a microphone is the room's peripheral,
-					// not a device the platform lists (#2865).
-					if !scenario.PlatformManages(row.Platform) || !covers[row.System] {
-						continue
-					}
-					if err := seedRecord(ctx, gw, actorID, relType, compIDs[sr.Comp], key, scenario.DeviceID(row.Name), relationship.KindComponent, compIDs[i], sc); err != nil {
-						return 0, fmt.Errorf("devseed: relate the component of %s %s=%s: %w", c.Key, key, row.Name, err)
-					}
-				}
+			if slices.Contains(matched, key) {
 				continue
 			}
+			relType := recordTypeOf(sp, key)
 			for _, sys := range sr.Systems {
 				id, ok := sysIDs[sys]
 				if !ok {
@@ -269,6 +245,77 @@ func seedPlanServices(ctx context.Context, gw storage.Gateway, actorID string, r
 		}
 	}
 	return len(rows.Services), nil
+}
+
+// productDriverSpec is the spec of the driver that reads a product, an error
+// for a product with none.
+func productDriverSpec(product string) (*driver.Spec, error) {
+	for _, p := range fleetProducts() {
+		if p.Name == product {
+			return fleetDriverSpec(p.Driver)
+		}
+	}
+	return nil, fmt.Errorf("no product %s", product)
+}
+
+// matchesRecords says whether a product's driver matches the records it lists to
+// components and systems (#3760).
+func matchesRecords(product string) bool {
+	sp, err := productDriverSpec(product)
+	return err == nil && len(sp.MatchRecordKeys()) > 0
+}
+
+// mistyped is a serial number typed on the wrong component: the one at On holds
+// the number the one at Of says of itself, each an index into planRows.Components.
+type mistyped struct{ On, Of int }
+
+// mistypedSerial picks the one wrong serial number a seeded lab holds (#3760), so
+// a learner meets a record that matches two components: a component that reports
+// nothing of itself holds the serial number of the scheduling panel in the same
+// system, as when a person reads the wrong label. The panel's system has another
+// component the platform manages, so the system itself still matches. False for a
+// plan with no such pair. Pure: silent says a product has no driver.
+func mistypedSerial(rows planRows, silent func(product string) bool) (mistyped, bool) {
+	managed, on := map[string]int{}, map[string]int{}
+	for i, c := range rows.Components {
+		if c.System == "" {
+			continue
+		}
+		if scenario.PlatformManages(c.Platform) {
+			managed[c.System]++
+		}
+		if _, ok := on[c.System]; !ok && silent(c.Product) {
+			on[c.System] = i
+		}
+	}
+	for i, c := range rows.Components {
+		if at, ok := on[c.System]; ok && c.Platform == "scheduling-panel" && managed[c.System] > 1 {
+			return mistyped{On: at, Of: i}, true
+		}
+	}
+	return mistyped{}, false
+}
+
+// seedMistypedSerial types it, once: on a component an earlier seed made it is
+// the operator's to keep, clear or correct.
+func seedMistypedSerial(ctx context.Context, gw storage.Gateway, actorID string, rows planRows, compIDs []string, created []bool) error {
+	silent := map[string]bool{}
+	for _, p := range fleetProducts() {
+		silent[p.Name] = p.Driver == ""
+	}
+	m, ok := mistypedSerial(rows, func(product string) bool { return silent[product] })
+	if !ok || !created[m.On] {
+		return nil
+	}
+	value, err := json.Marshal(fleet.Serial(scenario.DeviceID(rows.Components[m.Of].Name)))
+	if err != nil {
+		return err
+	}
+	all := scope.Set{All: true}
+	if _, err := gw.SetProperty(ctx, actorID, relationship.KindComponent, compIDs[m.On], "serial-number", "", value, all, all); err != nil {
+		return fmt.Errorf("devseed: type a serial number on %s: %w", rows.Components[m.On].Key, err)
+	}
+	return nil
 }
 
 // recordTypeOf is the relationship type a driver provides on records keyed by

@@ -276,6 +276,7 @@ func (p *PG) BatchCreatePlannedSystems(ctx context.Context, actorID string, syst
 // createPlannedComponentTx creates one planned component, its endpoints and
 // its declared values.
 func (p *PG) createPlannedComponentTx(ctx context.Context, tx pgx.Tx, actorID string, pc PlannedComponent, sc PlanScopes) (*Component, error) {
+	pc.Component.Match = MatchUse{ComponentUpdate: sc.ComponentUpdate, SystemUpdate: sc.SystemUpdate}
 	c, err := p.createComponentTx(ctx, tx, actorID, pc.Component, sc.ComponentRead, sc.ComponentCreate, sc.LocationRead, sc.SystemRead, sc.SystemUpdate)
 	if err != nil {
 		return nil, &PlanError{Stage: "component", Slot: pc.Slot, Err: err}

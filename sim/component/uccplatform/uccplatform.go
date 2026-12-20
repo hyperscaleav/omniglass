@@ -36,9 +36,9 @@
 // The account is one component for the whole fleet and speaks for every room the
 // world covers, and lists every component of those rooms the world says a meeting
 // platform manages. The ids are the world's (a room is its system's name, a component
-// has the stable id the world gives it); the lab seed makes the observation
-// relationship from each id to its system or component as an installer would, and an id
-// with none stays an unmatched record. The rooms the world places read off the lab calendar: a room is in a
+// has the stable id the world gives it); the driver's match makes the manages
+// relationship from each id to its system or component, by the serial number each
+// component says (#3760), and an id it cannot place stays an unmatched record. The rooms the world places read off the lab calendar: a room is in a
 // call exactly when its meeting has somebody in it, a booked meeting nobody came to
 // leaves the room available but still booked, and the platform posts
 // room.meeting.started and room.meeting.ended at each boundary. A room or a component the
@@ -123,11 +123,17 @@ func fixtureComponent(id string) bool {
 	return ok
 }
 
-// Components the platform lists that no room of the world places: zd-spare-bar has
-// no relationship, so it stays an unmatched record until an operator makes one.
+// spareComponent is a bar in a drawer that somebody enrolled on the account and
+// nobody added to Omniglass. The platform lists it in every world, in no room, so
+// a lab always has one record whose serial number nothing has (#3760).
+const spareComponent = "zd-spare-bar"
+
+// Components the platform lists that no room of the world places. Nothing matches
+// either of them, so each stays unmatched until an operator relates it.
 func seedComponents() map[string]any {
 	return map[string]any{
-		"zd-spare-bar":   map[string]any{"name": "Spare video bar", "room_id": "zr-boardroom-b", "type": "bar", "status": "online", "firmware": "2.6.1", "last_seen": 0},
+		spareComponent: map[string]any{"name": "Spare video bar", "room_id": "zr-boardroom-b", "type": "bar", "status": "online", "firmware": "2.6.1", "last_seen": 0,
+			"vendor": "Kestrel", "model": "Vroom", "serial": "SN-0000SPARE1", "mac": "02:00:5e:00:53:01"},
 		"zd-annex-codec": map[string]any{"name": "Annex codec", "room_id": "zr-annex-2", "type": "codec", "status": "offline", "firmware": "2.6.1", "last_seen": 0},
 	}
 }

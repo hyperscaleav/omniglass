@@ -50,6 +50,11 @@ func setBlankLeaf(m map[string]any, dotted, value string) {
 	}
 }
 
+// Serial is the serial number derived from a component's id, the one it reports
+// of itself where its family declares a blank one, so a platform that lists it
+// says the same (#3760).
+func Serial(hostID string) string { return generateSerial(hostID) }
+
 // generateSerial produces a stable, realistic-looking serial number from
 // the component's HostID. 10 uppercase hex digits behind an "SN-" prefix.
 func generateSerial(hostID string) string {

@@ -326,6 +326,12 @@
       "no_label": "the identifier IS what every surface shows: userIdent resolves a service user to service.name, and it cannot resolve to a label, which is optional and not unique"
     },
     {
+      "table": "manages_match",
+      "shape": "id only",
+      "reason": "what a link made by a match stands on (#3760), keyed by the link; read through it, never addressed by name",
+      "labelled": false
+    },
+    {
       "table": "manages_relationship",
       "shape": "id only",
       "reason": "a component managing a system or another component on one record (#3632, #3633); a relationship has no name, so it is addressed by its uuid",
@@ -335,6 +341,30 @@
       "table": "manages_relationship_live",
       "shape": "id only",
       "reason": "when a managing component last reported a manages relationship's record, keyed by the relationship's uuid; nothing addresses it by name",
+      "labelled": false
+    },
+    {
+      "table": "match_due",
+      "shape": "id only",
+      "reason": "one mark per write the matching pass has to look at again (#3760); its work list, never named",
+      "labelled": false
+    },
+    {
+      "table": "match_ended",
+      "shape": "id only",
+      "reason": "a link a person ended that a match must never make again (#3760), one row per service, record and target; read by the pass, never named",
+      "labelled": false
+    },
+    {
+      "table": "match_key",
+      "shape": "id only",
+      "reason": "a property type some driver matches records by (#3760), keyed by its uuid; nothing addresses it by name",
+      "labelled": false
+    },
+    {
+      "table": "match_value",
+      "shape": "id only",
+      "reason": "what a component or system says of itself for a field drivers compare (#3760), keyed by owner, field and who said it; looked up by value, never addressed by name",
       "labelled": false
     },
     {
@@ -595,6 +625,18 @@
       "shape": "key-bearing",
       "proved_elsewhere": "seeded only, no create path on the gateway",
       "labelled": true
+    },
+    {
+      "table": "service_record",
+      "shape": "id only",
+      "reason": "a record a service reported and what its driver's match found for it (#3760), one row per service, key and value; read through the service, never addressed by name",
+      "labelled": false
+    },
+    {
+      "table": "service_record_field",
+      "shape": "id only",
+      "reason": "one field a service's record said (#3760), keyed by the record and the field; looked up by value, never addressed by name",
+      "labelled": false
     },
     {
       "table": "setting_binding",

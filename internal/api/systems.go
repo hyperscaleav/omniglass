@@ -405,6 +405,7 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway, ad
 		s, err := gw.MoveSystem(ctx, actorID(ctx), in.Name, storage.SystemMove{
 			LocationName: in.Body.Location,
 			ParentName:   in.Body.Parent,
+			Match:        a.matchUse(ctx),
 		}, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "move"), a.scopeFor(ctx, "location", "read"))
 		if err != nil {
 			switch {
@@ -524,6 +525,10 @@ const (
 // mapSystemErr translates the gateway's system sentinels into HTTP status,
 // mirroring locations.
 func mapSystemErr(err error) error {
+	// More for a service to match takes update over what is added (#3760).
+	if errors.Is(err, storage.ErrMatchScopeForbidden) {
+		return huma.Error403Forbidden(err.Error())
+	}
 	if platErr, ok := mapPlatformErr(err); ok {
 		return platErr
 	}

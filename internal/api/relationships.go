@@ -17,29 +17,30 @@ import (
 // type, each end as a name, a kind and a uuid, and the row of the upstream it
 // is on. A relationship has no name, so it is addressed by its uuid.
 type relationshipBody struct {
-	ID                 string     `json:"id" doc:"The relationship's uuid, its address: a relationship has no name"`
-	Type               string     `json:"type" doc:"The relationship type, such as manages (GET /relationship-types lists them)"`
-	UpstreamVerb       string     `json:"upstream_verb" doc:"How the type reads from the upstream end, such as manages"`
-	DownstreamVerb     string     `json:"downstream_verb" doc:"How the type reads from the downstream end, such as managed by"`
-	Upstream           string     `json:"upstream" doc:"Name of the upstream end, the thing the relationship starts from: the component that manages, or the booking service that schedules"`
-	UpstreamLabel      string     `json:"upstream_label,omitempty" doc:"What an operator reads for the upstream; absent when it has no label, and the name stands in"`
-	UpstreamKind       string     `json:"upstream_kind" enum:"component,system" doc:"What kind of thing the upstream is"`
-	UpstreamID         string     `json:"upstream_id" doc:"The upstream's uuid, the address to navigate by"`
-	UpstreamInstance   string     `json:"upstream_instance" doc:"The row of the upstream the relationship is on: a record, named by its value"`
-	Downstream         string     `json:"downstream" doc:"Name of the downstream end, the thing the relationship points to: the system or component managed, or the system scheduled"`
-	DownstreamLabel    string     `json:"downstream_label,omitempty" doc:"What an operator reads for the downstream; absent when it has no label, and the name stands in"`
-	DownstreamKind     string     `json:"downstream_kind" enum:"component,system" doc:"What kind of thing the downstream is"`
-	DownstreamID       string     `json:"downstream_id" doc:"The downstream's uuid, the address to navigate by"`
-	DownstreamInstance *string    `json:"downstream_instance,omitempty" doc:"The row of the downstream the relationship is on, when its type names one"`
-	Key                string     `json:"key,omitempty" doc:"The record's key: a registered property type naming what kind of id the value is (e.g. ucc-room-id)"`
-	Value              string     `json:"value,omitempty" doc:"The record's value: the upstream's own id for what it manages or schedules"`
-	By                 string     `json:"by" enum:"hand,proposal,match,derived,seed" doc:"How the relationship was made: by hand (a person or a token), an accepted proposal, a match, derived from another, or the lab seed"`
-	CreatedAt          time.Time  `json:"created_at" doc:"When the relationship was made"`
-	EndedAt            *time.Time `json:"ended_at,omitempty" doc:"When the relationship was ended; absent while it is live"`
-	LastReportedAt     *time.Time `json:"last_reported_at,omitempty" doc:"For a manages relationship, when the managing component last reported the record; absent until it has"`
-	Presence           string     `json:"presence" enum:"live,missing,ended,never_reported,unknown" doc:"What the upstream says of the record: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the upstream has reported it, unknown while the upstream is not heard. A schedules relationship keeps no presence: unknown while it is live"`
-	MissingSince       *time.Time `json:"missing_since,omitempty" doc:"For a manages relationship, since when the record has been missing; absent while it is not"`
-	ComesThrough       []string   `json:"comes_through" enum:"values,commands" doc:"What comes through the relationship, from its type's behaviors (#3739): values (what the upstream reports lands on the downstream), commands (the downstream's commands go through the upstream). Empty for a type that passes on neither"`
+	ID                 string           `json:"id" doc:"The relationship's uuid, its address: a relationship has no name"`
+	Type               string           `json:"type" doc:"The relationship type, such as manages (GET /relationship-types lists them)"`
+	UpstreamVerb       string           `json:"upstream_verb" doc:"How the type reads from the upstream end, such as manages"`
+	DownstreamVerb     string           `json:"downstream_verb" doc:"How the type reads from the downstream end, such as managed by"`
+	Upstream           string           `json:"upstream" doc:"Name of the upstream end, the thing the relationship starts from: the component that manages, or the booking service that schedules"`
+	UpstreamLabel      string           `json:"upstream_label,omitempty" doc:"What an operator reads for the upstream; absent when it has no label, and the name stands in"`
+	UpstreamKind       string           `json:"upstream_kind" enum:"component,system" doc:"What kind of thing the upstream is"`
+	UpstreamID         string           `json:"upstream_id" doc:"The upstream's uuid, the address to navigate by"`
+	UpstreamInstance   string           `json:"upstream_instance" doc:"The row of the upstream the relationship is on: a record, named by its value"`
+	Downstream         string           `json:"downstream" doc:"Name of the downstream end, the thing the relationship points to: the system or component managed, or the system scheduled"`
+	DownstreamLabel    string           `json:"downstream_label,omitempty" doc:"What an operator reads for the downstream; absent when it has no label, and the name stands in"`
+	DownstreamKind     string           `json:"downstream_kind" enum:"component,system" doc:"What kind of thing the downstream is"`
+	DownstreamID       string           `json:"downstream_id" doc:"The downstream's uuid, the address to navigate by"`
+	DownstreamInstance *string          `json:"downstream_instance,omitempty" doc:"The row of the downstream the relationship is on, when its type names one"`
+	Key                string           `json:"key,omitempty" doc:"The record's key: a registered property type naming what kind of id the value is (e.g. ucc-room-id)"`
+	Value              string           `json:"value,omitempty" doc:"The record's value: the upstream's own id for what it manages or schedules"`
+	By                 string           `json:"by" enum:"hand,proposal,match,derived,seed" doc:"How the relationship was made: by hand (a person or a token), an accepted proposal, a match, derived from another, or the lab seed"`
+	CreatedAt          time.Time        `json:"created_at" doc:"When the relationship was made"`
+	EndedAt            *time.Time       `json:"ended_at,omitempty" doc:"When the relationship was ended; absent while it is live"`
+	LastReportedAt     *time.Time       `json:"last_reported_at,omitempty" doc:"For a manages relationship, when the managing component last reported the record; absent until it has"`
+	Presence           string           `json:"presence" enum:"live,missing,ended,never_reported,unknown" doc:"What the upstream says of the record: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the upstream has reported it, unknown while the upstream is not heard. A schedules relationship keeps no presence: unknown while it is live"`
+	MissingSince       *time.Time       `json:"missing_since,omitempty" doc:"For a manages relationship, since when the record has been missing; absent while it is not"`
+	Match              *recordMatchBody `json:"match,omitempty" doc:"What the managing component's driver matches the record to: on a relationship a match made, the line that made it; on any, a reason when the match no longer agrees. Absent when the driver's match says nothing of it. The lists answer it"`
+	ComesThrough       []string         `json:"comes_through" enum:"values,commands" doc:"What comes through the relationship, from its type's behaviors (#3739): values (what the upstream reports lands on the downstream), commands (the downstream's commands go through the upstream). Empty for a type that passes on neither"`
 }
 
 // comesThrough is what a type's relationships pass on, in the words the card
@@ -62,7 +63,7 @@ func toRelationshipBody(r storage.Relationship) relationshipBody {
 		Upstream: r.UpstreamName, UpstreamLabel: r.UpstreamLabel, UpstreamKind: r.UpstreamKind, UpstreamID: r.UpstreamID, UpstreamInstance: r.UpstreamInstance,
 		Downstream: r.DownstreamName, DownstreamLabel: r.DownstreamLabel, DownstreamKind: r.DownstreamKind, DownstreamID: r.DownstreamID, DownstreamInstance: r.DownstreamInstance,
 		Key: r.Key, Value: r.Value, By: r.By, CreatedAt: r.CreatedAt, EndedAt: r.EndedAt, LastReportedAt: r.LastReportedAt, Presence: r.Presence, MissingSince: r.MissingSince,
-		ComesThrough: comesThrough(t),
+		ComesThrough: comesThrough(t), Match: toRecordMatchBody(r.Match),
 	}
 }
 

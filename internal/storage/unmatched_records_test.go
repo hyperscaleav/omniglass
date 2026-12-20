@@ -44,7 +44,7 @@ func TestUnmatchedRecords(t *testing.T) {
 	land("b1", heard("r-9", 2, t0, "call-state"))
 	land("b2", heard("r-9", 3, t0.Add(10*time.Second), "call-started", "call-state"))
 	land("b2", heard("r-9", 3, t0.Add(10*time.Second), "call-started")) // a redelivery
-	got, err := f.gw.ListUnmatchedRecords(f.ctx, "disp-1", all)
+	got, err := f.gw.ListUnmatchedRecords(f.ctx, "disp-1", all, all)
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
@@ -83,7 +83,7 @@ func TestUnmatchedRecords(t *testing.T) {
 	if _, err := f.conn.Exec(f.ctx, `update unmatched_record set last_heard_at = now() - interval '8 days' where value = 'v-0010'`); err != nil {
 		t.Fatalf("age a row: %v", err)
 	}
-	got, err = f.gw.ListUnmatchedRecords(f.ctx, comp.ID, all)
+	got, err = f.gw.ListUnmatchedRecords(f.ctx, comp.ID, all, all)
 	if err != nil {
 		t.Fatalf("list by id: %v", err)
 	}
@@ -99,7 +99,7 @@ func TestUnmatchedRecords(t *testing.T) {
 
 	// Scope: a service outside the caller's read is the non-disclosing miss.
 	none := scope.Set{}
-	if _, err := f.gw.ListUnmatchedRecords(f.ctx, "disp-1", none); !errors.Is(err, storage.ErrComponentNotFound) {
+	if _, err := f.gw.ListUnmatchedRecords(f.ctx, "disp-1", none, none); !errors.Is(err, storage.ErrComponentNotFound) {
 		t.Errorf("a service outside read scope: err = %v, want ErrComponentNotFound", err)
 	}
 }
@@ -134,7 +134,7 @@ func TestUnmatchedRecordsNameKeysAcrossARename(t *testing.T) {
 	if _, err := f.conn.Exec(f.ctx, `update property_type set name = 'room-feeling' where name = 'room-mood'`); err != nil {
 		t.Fatalf("rename the key's type: %v", err)
 	}
-	got, err := f.gw.ListUnmatchedRecords(f.ctx, "disp-1", all)
+	got, err := f.gw.ListUnmatchedRecords(f.ctx, "disp-1", all, all)
 	if err != nil || len(got) != 1 {
 		t.Fatalf("unmatched = %+v (%v)", got, err)
 	}
@@ -145,7 +145,7 @@ func TestUnmatchedRecordsNameKeysAcrossARename(t *testing.T) {
 
 // TestAnUnmatchedRecordSaysWhichRelationshipWouldMatchIt: matching a record
 // makes the relationship its service's driver provides for that key (#3633):
-// schedules for a booking service's room id, and manages for a key the driver
+// schedules for a booking service's record id, and manages for a key the driver
 // says nothing of, or for a service with no driver.
 func TestAnUnmatchedRecordSaysWhichRelationshipWouldMatchIt(t *testing.T) {
 	t.Parallel()
@@ -169,7 +169,7 @@ func TestAnUnmatchedRecordSaysWhichRelationshipWouldMatchIt(t *testing.T) {
 	}
 	types := func() map[string]string {
 		t.Helper()
-		got, err := f.gw.ListUnmatchedRecords(f.ctx, "disp-1", all)
+		got, err := f.gw.ListUnmatchedRecords(f.ctx, "disp-1", all, all)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -18,7 +18,11 @@ import { describeError } from "../lib/format";
 import { reportedEventsQuery, reportedLogsQuery, reportedValuesQuery } from "../lib/reported";
 import { endHref, instanceTip, joinVerbs, otherLabel, sentence, worstFreshness, type PanelEnd, type PanelRow, type SubjectKind } from "../lib/relationships";
 import type { TimeRange } from "../lib/time_range";
-import type { UnmatchedRecord } from "../lib/service_records";
+import type { RecordValue, UnmatchedRecord } from "../lib/service_records";
+import FlatTable, { type FlatColumn } from "./FlatTable";
+import Time from "./Time";
+import Tooltip from "./ui/Tooltip";
+import { displayUnit } from "../lib/value_format";
 
 // The side panel a row of a Manages or Schedules card opens (#3739). It says
 // what one managing component reports on one thing: its values, its events and
@@ -229,14 +233,49 @@ function Rail(props: { end: PanelEnd; actions: RelatedActions }): JSX.Element {
 }
 
 // The panel of a record the managing component heard of that is not matched to
-// anything: its ID, how often and when it was heard, the value names it carried,
-// and Manage (or Schedule).
-// The seam for what it carried is the section below the facts: a later change
-// (#3760) puts the values there.
-export function UnmatchedPanel(props: { record: UnmatchedRecord; now: number; relate: JSX.Element; closing?: boolean; onClose: () => void; values?: JSX.Element }): JSX.Element {
+// anything: its ID, how often and when it was heard, what it last said, and
+// Manage (or Schedule). What it said is the same table the matched panel draws:
+// each value's name, its latest value and when it was last observed (#3760). A
+// name that is not a value (an event) is listed below it, since no value is
+// kept for it.
+export function UnmatchedPanel(props: { record: UnmatchedRecord; now: number; relate: JSX.Element; closing?: boolean; onClose: () => void }): JSX.Element {
   const u = () => props.record;
+  const values = () => u().values ?? [];
+  const others = () => {
+    const seen = new Set(values().map((v) => v.key));
+    return (u().keys_carried ?? []).filter((k) => !seen.has(k));
+  };
+  const columns: FlatColumn<RecordValue>[] = [
+    {
+      key: "name",
+      label: "Name",
+      headClass: "min-w-40 whitespace-nowrap",
+      cellClass: "whitespace-nowrap",
+      cell: (v) => (
+        <span class="inline-flex items-baseline gap-2">
+          <Show when={v.key !== v.label} fallback={<span>{v.label}</span>}>
+            <Tooltip as="span" content={v.key}>{v.label}</Tooltip>
+          </Show>
+          <Show when={displayUnit(v.unit)}>{(unit) => <span class="text-xs text-faint">{unit()}</span>}</Show>
+        </span>
+      ),
+    },
+    {
+      key: "value",
+      label: "Value",
+      headClass: "w-44 whitespace-nowrap",
+      cell: (v) => <span data-testid="value" class="block w-44 truncate font-data text-xs tabular-nums">{v.value}</span>,
+    },
+    {
+      key: "observed",
+      label: "Last observed",
+      headClass: "whitespace-nowrap",
+      cellClass: "whitespace-nowrap text-xs text-muted",
+      cell: (v) => <Time iso={v.last_observed_at} now={props.now} />,
+    },
+  ];
   return (
-    <Drawer open={!props.closing} onClose={props.onClose} title={<span class="font-data text-sm">{u().value}</span>}>
+    <Drawer open={!props.closing} wide onClose={props.onClose} title={<span class="font-data text-sm">{u().value}</span>}>
       <div data-testid="related-panel" class="flex flex-col gap-4 text-sm">
         <p class="text-base-content/80">Not matched to a system or component yet. Its values land nowhere until it is matched.</p>
         <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-xs">
@@ -251,15 +290,22 @@ export function UnmatchedPanel(props: { record: UnmatchedRecord; now: number; re
           <dt class="text-faint">Last heard</dt>
           <dd>{rel(u().last_heard_at, props.now)}</dd>
         </dl>
-        <Show when={(u().keys_carried ?? []).length > 0}>
+        <Show when={values().length > 0}>
+          <section data-testid="unmatched-values" class="flex min-w-0 flex-col gap-1">
+            <Eyebrow label="Values it carried" hint="The latest value of each thing it sent, with no history. They land on a system or component once it is matched." />
+            <div class="overflow-x-auto">
+              <FlatTable label="Values it carried" class="w-full" columns={columns} rows={values()} rowKey={(v) => `${v.kind}/${v.key}`} rowProps={(v) => ({ "data-testid": `unmatched-value-${v.key}` })} />
+            </div>
+          </section>
+        </Show>
+        <Show when={others().length > 0}>
           <section class="flex flex-col gap-1.5">
-            <Eyebrow label="Values it carried" />
+            <Eyebrow label={values().length > 0 ? "Also sent" : "Values it carried"} />
             <span class="flex flex-wrap gap-1">
-              <For each={u().keys_carried ?? []}>{(k) => <span class="badge badge-ghost badge-sm font-data">{k}</span>}</For>
+              <For each={others()}>{(k) => <span class="badge badge-ghost badge-sm font-data">{k}</span>}</For>
             </span>
           </section>
         </Show>
-        {props.values}
         {props.relate}
       </div>
     </Drawer>

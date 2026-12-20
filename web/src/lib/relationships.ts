@@ -273,3 +273,14 @@ export function wherePaths(things: WhereThing[]): Map<string, string> {
     }),
   );
 }
+
+// matchTip says what made a matched link: the driver's match, and the property
+// it looks things up by.
+export function matchTip(r: Relationship): string {
+  const field = r.match?.field;
+  return `Linked by the driver's match${field ? `, on ${inSentence(field)}` : ""}`;
+}
+
+// inSentence lowers a label's first letter inside a sentence, and leaves one
+// that starts with an abbreviation: "serial number", "MAC address".
+export const inSentence = (label: string) => (label.slice(0, 2).toUpperCase() === label.slice(0, 2) ? label : label[0]!.toLowerCase() + label.slice(1));

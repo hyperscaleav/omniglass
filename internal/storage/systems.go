@@ -265,6 +265,10 @@ type SystemPatch struct {
 type SystemMove struct {
 	LocationName *string
 	ParentName   *string
+	// Match is the caller's update scopes: a move under a service's location
+	// gives it more to match, with the members that have no location of their
+	// own (guardMatchedMove, #3760).
+	Match MatchUse
 }
 
 // --- standard catalog -------------------------------------------------------
@@ -1314,8 +1318,18 @@ func (p *PG) moveSystemOnce(ctx context.Context, actorID, name string, move Syst
 		return nil, fmt.Errorf("storage: begin move system: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// A move under a service that matches gives it this system and the
+	// components in it with no location of their own (#3760): the placement
+	// lock holds every other move still until this one has been checked.
+	if err := lockPlacementWrite(ctx, tx); err != nil {
+		return nil, err
+	}
 
 	before, err := p.resolveSystemForAction(ctx, tx, name, read, action)
+	if err != nil {
+		return nil, err
+	}
+	matchedBefore, err := servicesOverSystem(ctx, tx, before.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -1467,6 +1481,15 @@ func (p *PG) moveSystemOnce(ctx context.Context, actorID, name string, move Syst
 		before.ID, locationPatch, parentPatch, namePatch, ordinalPatch))
 	if err != nil {
 		return nil, mapSystemWriteErr(err)
+	}
+	matchedAfter, err := servicesOverSystem(ctx, tx, after.ID)
+	if err != nil {
+		return nil, err
+	}
+	if err := guardMatchedMove(ctx, tx, matchedBefore, matchedAfter, func() ([]string, []string, error) {
+		return systemBrings(ctx, tx, after.ID)
+	}, move.Match); err != nil {
+		return nil, err
 	}
 	// A child filling a slot on its parent cannot leave it (#3657). Checked
 	// after the update holds the row, so an assignment racing the move is

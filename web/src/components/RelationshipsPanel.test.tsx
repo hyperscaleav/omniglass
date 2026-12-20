@@ -617,7 +617,8 @@ describe("RelationshipsPanel", () => {
       const q = await mount({ rels: bound, unmatched: inbox(annex) });
       await showUnmatched(q);
       const unmatched = q.getByTestId("unmatched-ucc-room-id-zr-annex-1");
-      expect(flat(unmatched)).toContain("heard 12 times");
+      expect(flat(unmatched)).toContain("12 times");
+      expect(flat(unmatched)).not.toContain("heard 12");
       expect(flat(unmatched)).toContain("last 40s ago");
       expect(within(unmatched).getByText("participant-count")).toBeTruthy();
       cleanup();
@@ -631,6 +632,76 @@ describe("RelationshipsPanel", () => {
       const none = await mount({ rels: bound, unmatched: inbox() });
       expect(none.queryByTestId("unmatched-records")).toBeNull();
       expect(none.container.textContent).not.toContain("Unmatched");
+    });
+
+    describe("what the driver's match says", () => {
+      const codec9 = { ...annex, key: "ucc-device-id", value: "dev-9",
+        says: [{ key: "manufacturer", label: "Manufacturer", value: "Acme" }, { key: "model-number", label: "Model number", value: "Kit 5" }, { key: "serial-number", label: "Serial number", value: "SN1" }],
+        match: { outcome: "several", found: 2, differs_from_link: false, field: "Serial number", reason: "More than one component has serial number SN1",
+          candidates: [{ kind: "component", id: CODEC, name: "codec-1", label: "Codec 1" }] } };
+
+      it("says what an unmatched thing is, and why it is not linked, naming only those the server named", async () => {
+        const q = await mount({ rels: bound, unmatched: inbox(codec9) });
+        await showUnmatched(q);
+        const u = q.getByTestId("unmatched-ucc-device-id-dev-9");
+        expect(flat(u)).toContain("Acme Kit 5");
+        expect(flat(u)).toContain("Serial number SN1");
+        expect(flat(u)).toContain("More than one component has serial number SN1");
+        expect(within(u).getByRole("link", { name: "Codec 1" }).getAttribute("href")).toBe(`/components/${CODEC}`);
+        // The server stops counting at two, so the rest are never counted.
+        expect(flat(u)).toContain("Codec 1 and more");
+      });
+
+      it("keeps a serial number on one line, so it can be read and compared whole", async () => {
+        const reason = "More than one component has serial number SN-4BE6B5B0E6";
+        const q = await mount({ rels: bound, unmatched: inbox({ ...codec9, match: { ...codec9.match, reason } }) });
+        await showUnmatched(q);
+        const u = q.getByTestId("unmatched-ucc-device-id-dev-9");
+        expect(flat(u)).toContain(reason);
+        expect(within(u).getByText("SN-4BE6B5B0E6").className).toContain("whitespace-nowrap");
+      });
+
+      it("finds an unmatched thing by its serial number", async () => {
+        const many = Array.from({ length: 13 }, (_, i) => ({ ...annex, value: `zr-${i}` }));
+        const q = await mount({ rels: bound, unmatched: inbox(codec9, ...many) });
+        await showUnmatched(q);
+        fireEvent.input(q.getByLabelText("Search Manages"), { target: { value: "sn1" } });
+        expect(q.getByTestId("unmatched-ucc-device-id-dev-9")).toBeTruthy();
+        expect(q.queryByTestId("unmatched-ucc-room-id-zr-3")).toBeNull();
+      });
+
+      const matched = (over: object = {}, r: Partial<Relationship> = {}) =>
+        rel("dev-42", { by: "match", last_reported_at: ago(5), ...r, match: { outcome: "matched", found: 1, candidates: [], differs_from_link: false, field: "Serial number", ...over } } as Partial<Relationship>);
+
+      it("says a link was made by the driver's match, and by which field", async () => {
+        const r = matched();
+        const other = rel("dev-43", { downstream: "panel-2", downstream_id: uuidFor("panel-2"), downstream_label: "Panel 2" });
+        const q = await mount({ rels: { relationships: [r, other] } });
+        expect(flat(row(q, r))).not.toMatch(/match/i);
+        fireEvent.keyDown(document.body, { key: "Tab" });
+        within(row(q, r)).getByRole("button").focus();
+        expect((await screen.findByRole("tooltip")).textContent).toContain("Linked by the driver's match, on serial number");
+        within(row(q, other)).getByRole("button").focus();
+        await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+      });
+
+      it("says when the match no longer agrees, and links what it finds instead", async () => {
+        const r = matched({ differs_from_link: true, reason: "The driver matches it to another component, by serial number SN1", candidates: [{ kind: "component", id: uuidFor("panel-1"), name: "panel-1" }] });
+        const q = await mount({ rels: { relationships: [r] } });
+        const note = within(row(q, r)).getByTestId("match-differs");
+        expect(flat(note)).toBe("The driver matches it to another component, by serial number SN1: panel-1");
+        expect(within(note).getByRole("link", { name: "panel-1" })).toBeTruthy();
+      });
+
+      it("says that ending a matched link keeps it from linking there again", async () => {
+        const r = matched();
+        const q = await mount({ rels: { relationships: [r] } });
+        const asked = answerConfirms(false);
+        fireEvent.click(within(row(q, r)).getByRole("button", { name: /what it reports/ }));
+        await screen.findByTestId("related-panel");
+        fireEvent.click(screen.getByRole("button", { name: /^End/ }));
+        await waitFor(() => expect(asked).toHaveBeenCalledWith(expect.stringContaining("The driver's match will not link it to codec-1 again")));
+      });
     });
 
     it("shows a managing component whose records are all unmatched", async () => {
@@ -1135,6 +1206,61 @@ describe("RelationshipsPanel", () => {
       fireEvent.click(within(panel).getByRole("button", { name: "Manage zr-annex-1 as the one picked" }));
       await waitFor(() => expect(made).toBeTruthy());
       expect(made!.body).toMatchObject({ key: "ucc-room-id", value: "zr-annex-1", downstream_kind: "system", downstream: uuidFor("annex") });
+    });
+  });
+
+  describe("what an unmatched thing last said", () => {
+    const withValues = {
+      ...annex,
+      keys_carried: ["meeting-active", "participant-count", "room-opened"],
+      values: [
+        { key: "participant-count", label: "Participant count", kind: "metric", value: "7", unit: "people", last_observed_at: ago(40) },
+        { key: "meeting-active", label: "Meeting active", kind: "property", value: "true", last_observed_at: ago(3000) },
+      ],
+    };
+
+    it("shows each value with its latest value and when it was last observed, in the Values table", async () => {
+      const q = await mount({ rels: { relationships: [rel("dev-42")] }, unmatched: inbox(withValues) });
+      await showUnmatched(q);
+      fireEvent.click(q.getByTestId("unmatched-ucc-room-id-zr-annex-1"));
+      const panel = await screen.findByTestId("related-panel");
+      const table = within(panel).getByRole("table", { name: "Values it carried" });
+      expect(["Name", "Value", "Last observed"].every((h) => within(table).getByRole("columnheader", { name: h }))).toBe(true);
+      const rows = [...table.querySelectorAll("tbody tr")].map(flat);
+      expect(rows).toHaveLength(2);
+      expect(rows[0]).toContain("Participant count");
+      expect(rows[0]).toContain("7");
+      expect(rows[0]).toContain("people");
+      expect(rows[0]).toContain("40s ago");
+      expect(rows[1]).toContain("Meeting active");
+      expect(rows[1]).toContain("true");
+      expect(rows[1]).toContain("50m ago");
+      // A name that is not a value (an event) is still said.
+      expect(flat(panel)).toContain("room-opened");
+      expect(flat(panel)).not.toMatch(/record/i);
+    });
+
+    it("keeps the names as badges when the service sent no value", async () => {
+      const q = await mount({ rels: { relationships: [rel("dev-42")] }, unmatched: inbox({ ...annex, values: [] }) });
+      await showUnmatched(q);
+      fireEvent.click(q.getByTestId("unmatched-ucc-room-id-zr-annex-1"));
+      const panel = await screen.findByTestId("related-panel");
+      expect(within(panel).queryByRole("table")).toBeNull();
+      expect(within(panel).getByText("participant-count")).toBeTruthy();
+    });
+
+    it("says why two things with one serial number link to neither", async () => {
+      const twin = (value: string) => ({
+        ...annex, key: "ucc-device-id", value, values: [],
+        says: [{ key: "serial-number", label: "Serial number", value: "SN2" }],
+        match: { outcome: "shared", found: 1, differs_from_link: false, field: "Serial number",
+          reason: "Something else this service reports has serial number SN2 too, so neither links by itself", candidates: [] },
+      });
+      const q = await mount({ rels: { relationships: [rel("dev-42")] }, unmatched: inbox(twin("dev-7"), twin("dev-8")) });
+      await showUnmatched(q);
+      for (const id of ["dev-7", "dev-8"]) {
+        expect(flat(q.getByTestId(`unmatched-ucc-device-id-${id}`))).toContain("so neither links by itself");
+      }
     });
   });
 

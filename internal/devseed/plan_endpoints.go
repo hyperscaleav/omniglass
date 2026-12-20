@@ -142,7 +142,7 @@ func seedPlanEndpoints(ctx context.Context, gw storage.Gateway, actorID string, 
 			continue
 		}
 		created++
-		outpost := opts.pinOf(rows.Components[e.Comp].Site)
+		outpost := opts.pinOf(rows.Components[e.Comp])
 		spec := storage.EndpointSpec{Component: &comp, Outpost: outpost, SecretRead: all, SecretBind: all, CanAdmin: true}
 		if e.Driver != "" {
 			drv := e.Driver
@@ -191,13 +191,15 @@ func (o PlanOptions) outpostOf(site string) *string {
 	return &n
 }
 
-// pinOf is the outpost an endpoint of the site is pinned to: outpostOf's
-// answer, or nil when the plan leaves its endpoints unpinned (#3514).
-func (o PlanOptions) pinOf(site string) *string {
-	if o.Unpinned {
+// pinOf is the outpost an endpoint of the component is pinned to: outpostOf's
+// answer for its site, or nil when the plan leaves its endpoints unpinned
+// (#3514). One at no location is always pinned, having none to take an outpost
+// from (#3760).
+func (o PlanOptions) pinOf(c componentRow) *string {
+	if o.Unpinned && c.Room != "" {
 		return nil
 	}
-	return o.outpostOf(site)
+	return o.outpostOf(c.Site)
 }
 
 // bindSiteOutposts binds each site's location to its outpost (#3514), before

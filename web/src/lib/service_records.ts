@@ -1,5 +1,5 @@
 import { api } from "../api/client";
-import type { CreateRelationshipInputBody, UnmatchedRecordBody, UnmatchedRecordsOutputBody } from "../api/api.gen";
+import type { CreateRelationshipInputBody, RecordMatchBody, RecordValueBody, UnmatchedRecordBody, UnmatchedRecordsOutputBody } from "../api/api.gen";
 import { can, type Me } from "./auth";
 import { entityLabel } from "./entities";
 import type { Component } from "./components";
@@ -22,7 +22,9 @@ import { query } from "@solidjs/router";
 
 export type { Relationship };
 export type UnmatchedRecord = UnmatchedRecordBody;
+export type RecordValue = RecordValueBody;
 export type UnmatchedRecords = UnmatchedRecordsOutputBody;
+export type RecordMatch = RecordMatchBody;
 export type DownstreamKind = CreateRelationshipInputBody["downstream_kind"];
 
 export const unmatchedRecordsQuery = query(listUnmatchedRecords, "unmatched-records");
@@ -91,4 +93,20 @@ export function refusalWords(e: unknown): string {
     default:
       return why;
   }
+}
+
+// whatItIs is what a service says an unmatched thing is, as lines: its make
+// and model together, then each other property with its label.
+export function whatItIs(u: UnmatchedRecord): string[] {
+  const says = u.says ?? [];
+  const make = says.filter((s) => s.key === "manufacturer" || s.key === "model-number").map((s) => s.value).join(" ");
+  const rest = says.filter((s) => s.key !== "manufacturer" && s.key !== "model-number").map((s) => `${s.label} ${s.value}`);
+  return make ? [make, ...rest] : rest;
+}
+
+// unmatchedHas is the filter on an unmatched thing: the text is looked for in
+// its ID, its key and what the service says it is.
+export function unmatchedHas(u: UnmatchedRecord, text: string): boolean {
+  const t = text.trim().toLowerCase();
+  return !t || [u.value, u.key, ...whatItIs(u)].some((s) => s.toLowerCase().includes(t));
 }

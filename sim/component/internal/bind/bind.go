@@ -113,7 +113,8 @@ func NVPRoom(d spec.Component) nvp.Room {
 	read := func(path string) func() string { return func() string { return spec.String(d, path) } }
 	return nvp.Room{
 		Inputs: nvp.DefaultInputs, Scenes: nvp.DefaultScenes,
-		Input: nvp.Field[string]{Get: read(nvp.PathInput), Set: func(string) {}},
-		Scene: nvp.Field[string]{Get: read(nvp.PathScene), Set: func(string) {}},
+		Input:  nvp.Field[string]{Get: read(nvp.PathInput), Set: func(string) {}},
+		Scene:  nvp.Field[string]{Get: read(nvp.PathScene), Set: func(string) {}},
+		Serial: read("configuration.device.serial"),
 	}
 }
