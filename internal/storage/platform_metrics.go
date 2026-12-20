@@ -113,17 +113,22 @@ type OutpostCheckin struct {
 	// named none; Heard is whether it has sent a heartbeat at all (#3421).
 	Release string
 	Heard   bool
+	// Now is the database's clock when the row was read. Since is stamped by the
+	// database, so the age is Now minus Since, both from one clock, whatever the
+	// server's own clock says (#3738).
+	Now time.Time
 }
 
 // OutpostCheckins reads every claimed outpost that has a platform component, in
 // name order: the check-in age timer's input. An outpost never claimed has not
 // begun to speak, so its silence has not begun either, and is absent; an outpost
 // with no platform component (registered before the boot seed made the
-// platform) has nowhere to land its age until the next boot adopts it.
+// platform) has nowhere to land its age until the next boot adopts it. Each row
+// carries the database's now(), the clock that stamped Since (#3738).
 func (p *PG) OutpostCheckins(ctx context.Context) ([]OutpostCheckin, error) {
 	rows, err := p.pool.Query(ctx, `
 		select name, platform_component_id::text, coalesce(last_heartbeat_at, enrolled_at),
-			coalesce(release_version, ''), last_heartbeat_at is not null
+			coalesce(release_version, ''), last_heartbeat_at is not null, now()
 		from outpost
 		where enrolled_at is not null and platform_component_id is not null
 		order by name`)
@@ -132,7 +137,7 @@ func (p *PG) OutpostCheckins(ctx context.Context) ([]OutpostCheckin, error) {
 	}
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (OutpostCheckin, error) {
 		var c OutpostCheckin
-		err := r.Scan(&c.Outpost, &c.ComponentID, &c.Since, &c.Release, &c.Heard)
+		err := r.Scan(&c.Outpost, &c.ComponentID, &c.Since, &c.Release, &c.Heard, &c.Now)
 		return c, err
 	})
 	if err != nil {
