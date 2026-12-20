@@ -752,7 +752,7 @@ function TypeCard(props: {
         label={capital(props.type)}
         hint={HINTS[props.type]}
         right={
-          <label class="flex h-8 w-40 items-center sm:w-56 gap-1.5 rounded-field border border-[color-mix(in_oklch,var(--color-base-content)_14%,transparent)] bg-base-200 px-2.5 focus-within:border-primary/60">
+          <label class="flex h-8 w-40 items-center sm:w-72 gap-1.5 rounded-field border border-[color-mix(in_oklch,var(--color-base-content)_14%,transparent)] bg-base-200 px-2.5 focus-within:border-primary/60">
             <span class="inline-flex text-faint" aria-hidden="true"><Search size={14} /></span>
             <input
               type="search"
