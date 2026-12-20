@@ -24,16 +24,16 @@ Enter
 Wait
 Show
 
-Type "# A corporate scale lab of 3 systems is up. Push to one of its rooms, as a booking service would"
+Type "# A corporate scale lab of 3 systems is up. Push a record of one system, as its booking service does"
 Enter
 Wait
-Type `omniglass telemetry push --owner '{"kind":"system","ref":"hq-huddle-room-1"}' --source room-booking-cloud --metrics '[{"name":"occupancy-count","value":3}]' --properties '[{"name":"occupancy-state","value":"occupied"}]' --events '[{"name":"call-started","message":"standup started"}]' | jq -c .accepted`
+Type `omniglass telemetry push --owner '{"kind":"component","ref":"hq-booking-1"}' --records '[{"record_key":{"key":"booking-room-id","value":"hq-huddle-room-1"},"metrics":[{"name":"occupancy-count","value":3}],"properties":[{"name":"occupancy-state","value":"occupied"}],"events":[{"name":"call-started","message":"standup started"}]}]' | jq -c .accepted`
 Enter
 Wait
 Type "# Keep pushing every 5 seconds while the lab is measured, so a later push settles the window's last"
 Enter
 Wait
-Type `(while :; do omniglass telemetry push --owner '{"kind":"system","ref":"hq-huddle-room-1"}' --metrics '[{"name":"occupancy-count","value":3}]' --properties '[{"name":"occupancy-state","value":"occupied"}]' >/dev/null 2>&1; sleep 5; done) & pusher=$!`
+Type `(while :; do omniglass telemetry push --owner '{"kind":"component","ref":"hq-booking-1"}' --records '[{"record_key":{"key":"booking-room-id","value":"hq-huddle-room-1"},"metrics":[{"name":"occupancy-count","value":3}],"properties":[{"name":"occupancy-state","value":"occupied"}]}]' >/dev/null 2>&1; sleep 5; done) & pusher=$!`
 Enter
 Wait
 Hide

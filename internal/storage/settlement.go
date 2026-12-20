@@ -158,15 +158,16 @@ func (p *PG) settleCheck(ctx context.Context, q txQuerier, ct *CommandType, owne
 // to carry it (the endpoint commandRideSQL and PendingOutpostCommands pick: the
 // first by name whose driver binds the type); else the empty string, an
 // owner-level intent no endpoint can carry, judged on every observed instance
-// of its target (agreeingValue).
-const commandSeriesSQL = `coalesce(nullif(c.instance, ''),
+// of its target (agreeingValue). A command sent through a managing component
+// has a series of its own (routedSeriesSQL).
+const commandSeriesSQL = `case when c.relationship_id is not null then ` + routedSeriesSQL + ` else coalesce(nullif(c.instance, ''),
 	(select '@' || e.name from endpoint e where e.id = c.dispatched_endpoint_id),
 	(select '@' || e.name from endpoint e join driver dr on dr.id = e.driver_id
 		where c.dispatched_endpoint_id is null and c.owner_kind = 'component' and e.component = c.component_id
 		  and jsonb_path_exists(dr.spec, '$.commands[*] ? (@.command_type == $ct)',
 			jsonb_build_object('ct', (select ct.name from command_type ct where ct.id = c.command_type_id)))
 		order by e.name limit 1),
-	'')`
+	'') end`
 
 // pendingCommand is an issued command and the series instance its target is
 // observed on (empty for every instance, commandSeriesSQL).
@@ -221,6 +222,9 @@ func (p *PG) judgeCommands(ctx context.Context, q txQuerier, ct *CommandType, ow
 			}
 			o = settlementOutcome{status: "timed-out", by: SettledByWindow,
 				reason: deliveryTimeoutWords(ct.Name, stop.delivered, stop.carried, stop.endpoint, stop.outpost)}
+			if why := stop.stranded(); why != "" {
+				o.reason = why
+			}
 		} else {
 			observed, err := p.judgedObservation(ctx, q, ct, ownerKind, arc, pc.instance, intended, reads)
 			if err != nil {
@@ -328,7 +332,13 @@ func (p *PG) judgedObservation(ctx context.Context, q querier, ct *CommandType, 
 			return observed, nil
 		}
 		var observed *CurrentValue
-		if instance, source := observerSeries(series); source == "" {
+		if via, instance, ok := routedSeries(series); ok {
+			if err := reads.readLive(ctx, p, q, ct, ownerKind, arc); err != nil {
+				return nil, err
+			}
+			// Never shared: it is the value that agrees with this intent.
+			return confirmingValue(intended, reads.every, via, instance), nil
+		} else if instance, source := observerSeries(series); source == "" {
 			if err := reads.readLive(ctx, p, q, ct, ownerKind, arc); err != nil {
 				return nil, err
 			}
@@ -424,8 +434,11 @@ func absentInstanceWords(instance, state string, at time.Time) string {
 // observerSeries splits a series commandSeriesSQL names into the instance
 // and the source it reads: `@<endpoint>` is the endpoint's own observation
 // of the component's value (the empty instance, that source); any other is
-// an instance, from any source.
+// an instance, from any source, a managed command's (routedSeriesSQL) too.
 func observerSeries(series string) (instance, source string) {
+	if _, instance, ok := routedSeries(series); ok {
+		return instance, ""
+	}
 	if ep, ok := strings.CutPrefix(series, "@"); ok {
 		return "", ep
 	}
@@ -507,7 +520,8 @@ func (p *PG) settleOnObservation(ctx context.Context, q txQuerier, ownerKind, ar
 		// one, and never a command on another series.
 		sql := fmt.Sprintf(`select c.id, `+commandSeriesSQL+` from command c
 			where c.status = 'issued' and c.owner_kind = $1 and c.%s = $2 and c.command_type_id = $3
-			  and (`+commandSeriesSQL+` in ($4::text, '') or ($4::text = '' and `+commandSeriesSQL+` like '@%%'))
+			  and (`+commandSeriesSQL+` in ($4::text, '') or ($4::text = '' and `+commandSeriesSQL+` like '@%%')
+				or (c.relationship_id is not null and c.instance = $4::text))
 			order by c.id`, col)
 		pending, err := p.pendingCommands(ctx, q, sql, ownerKind, arc, ct.ID, instance)
 		if err != nil {
@@ -525,7 +539,8 @@ func (p *PG) settleOnObservation(ctx context.Context, q txQuerier, ownerKind, ar
 // without waiting for another command or read: a settleable command past its
 // settle window, a fire-and-forget one (which only its execution report
 // settles) past the delivery window the pending query shares (deliveryTTL,
-// #1630). The server runs it on a short interval.
+// #1630). It ends the command holds that are over (endCommandHolds) too. The
+// server runs it on a short interval.
 func (p *PG) SweepCommandSettlements(ctx context.Context) error {
 	rows, err := p.pool.Query(ctx, `select distinct c.owner_kind,
 			coalesce(c.component_id, c.system_id, c.location_id, c.outpost_id)::text, ct.name, c.instance
@@ -556,6 +571,9 @@ func (p *PG) SweepCommandSettlements(ctx context.Context) error {
 	// One series failing does not starve the rest: each is its own
 	// transaction, and the failures come back together.
 	var errs []error
+	if err := p.endCommandHolds(ctx); err != nil {
+		errs = append(errs, err)
+	}
 	for _, s := range due {
 		if err := p.sweepSeries(ctx, s.ownerKind, s.arc, s.commandType, s.instance); err != nil {
 			errs = append(errs, fmt.Errorf("storage: sweep %s %s: %w", s.commandType, s.arc, err))

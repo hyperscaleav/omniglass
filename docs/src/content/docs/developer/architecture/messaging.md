@@ -53,9 +53,11 @@ semantics (how a sample is landed is [metrics and properties](/concepts/telemetr
 - **An outpost** sends one `TelemetryBatch` per tick as a request on `og.v1.telemetry.<outpost>`,
   carrying a task group for each task it ran. The server binds each group's owner from its task's
   endpoint; the outpost names no owner ([collection](/concepts/collection/)).
-- **A push**: `POST /telemetry:push` lets a scoped caller name the owner, and the API lands the batch
+- **A push**: `POST /telemetry:push` lets a scoped caller push as one component, and the API lands the batch
   in the request, through the landing function and pool an outpost's batch uses, and answers after
-  the commit, so a pushed sample lands exactly as a collected one does.
+  the commit, so a pushed sample lands exactly as a collected one does. A service's `records` are
+  placed by [its relationships](/concepts/fleet/relationships/#a-service-that-sends-its-own-records),
+  all of a batch in one read.
 - **A webhook**: `POST /webhooks/{token}`, whose token names one endpoint, is authenticated by its
   driver's scheme and mapped by its listeners, then landed in the request as a push is, with the
   endpoint's component as owner.
@@ -240,9 +242,9 @@ A hole the outpost does not account for was shipped and never landed, and reads 
 outcome on the batch's receipt, so the accounting commits exactly when the data does. The outcomes:
 
 - **out**: `stored`; `coalesced` (an unchanged property value the transition guard skipped on
-  purpose); `unbound` (an identity no binding places, which is the operator's configuration and shows
-  in the conduit's
-  [unbound inbox](/concepts/collection/#shared-api-collection-one-component-many-owners)); `task-gone`
+  purpose); `unmatched` (a value whose record no relationship names, which is the operator's configuration and
+  shows in the service's
+  [unmatched records](/concepts/collection/#shared-api-collection-one-component-many-owners)); `task-gone`
   (the batch's task no longer exists: the operator deleted what it measured, so there is nothing to
   store it for and nothing lost).
 - **lost**: the refusals (`refused-unregistered`, `refused-writer`, `refused-instance`,

@@ -50,7 +50,7 @@
       ],
       "publish": "",
       "runs_once": false,
-      "role": "The edge outpost edge-hq with the simulator in its own process, serving its site's 84 simulated components on its loopback.",
+      "role": "The edge outpost edge-hq with the simulator in its own process, serving its site's 85 simulated components on its loopback.",
       "limits": "1 CPU, 512 MiB"
     },
     {
@@ -319,7 +319,7 @@
     {
       "id": "pick-a-time-range",
       "title": "Pick the time range a system page charts",
-      "description": "Open the headquarters Huddle 1 room, open the time range on its tab rail, pick the last 7 days, and read the metrics grid redrawn over the week.",
+      "description": "Open the headquarters Huddle 1 room, open the time range on its tab rail, pick the last 7 days, and read Telemetry's trends redrawn over the week.",
       "lab": [],
       "setup": []
     },

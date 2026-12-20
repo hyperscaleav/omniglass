@@ -147,6 +147,10 @@ func validProductKind(kind string) bool {
 // kind are 422s; everything else falls through to the shared type-catalog
 // mapping (not-found 404, duplicate 409, official read-only 422, in-use 409).
 func mapProductErr(err error) error {
+	// More for a service to match takes update over what is added (#3760).
+	if errors.Is(err, storage.ErrMatchScopeForbidden) {
+		return huma.Error403Forbidden(err.Error())
+	}
 	switch {
 	case errors.Is(err, storage.ErrProductRefNotFound):
 		return huma.Error422UnprocessableEntity("product references an unknown vendor, driver, parent, or component_type")
@@ -247,6 +251,7 @@ func registerProductRoutes(api huma.API, a *authenticator, gw storage.Gateway, a
 				Kind: in.Body.Kind, ComponentType: in.Body.ComponentType, Icon: in.Body.Icon,
 				LabelRule:       in.Body.LabelRule,
 				ParentProductID: in.Body.ParentProductID,
+				Match:           a.matchUse(ctx),
 			})
 			if err != nil {
 				return nil, mapProductErr(err)

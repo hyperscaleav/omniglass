@@ -80,7 +80,8 @@ export function listenerClaim(transport: string, m: DriverMatch): string {
 
 export type DriverSpec = {
   version: number;
-  transport: string;
+  // Left out by a driver that only receives what its service pushes (#3633).
+  transport?: string;
   inputs?: DriverSpecInput[];
   polls?: { name: string; schedule: { every: string }; request: Record<string, unknown>; emits: DriverEmit[] }[];
   listeners?: { name: string; arm?: string[]; match: DriverMatch; emits: DriverEmit[] }[];
@@ -100,6 +101,14 @@ export type Driver = {
   // The keys the spec stars, resolved on read (#3069), in declared order.
   stars?: DriverStarBody[] | null;
 };
+
+// attachable: whether a driver can be attached to an endpoint. A stub has no
+// spec, and one that only receives what its service pushes (#3633) names no
+// transport, so the server refuses both.
+export const attachable = (d: Driver): boolean => !!d.spec?.transport;
+
+// onlyReceives: whether a driver only receives what its service pushes.
+export const onlyReceives = (d: Driver): boolean => !!d.spec && !d.spec.transport;
 
 export const driversQuery = query(listDrivers, "drivers");
 

@@ -68,6 +68,9 @@ type Row struct {
 	Facility   string
 	// Channel is a log line's source channel (syslog, journal).
 	Channel string
+	// UpstreamID is the component a log line came through, its component uuid;
+	// empty for a line the component reported itself (#3739).
+	UpstreamID string
 }
 
 // Commit is one transaction's landed rows and the cursor just after them.

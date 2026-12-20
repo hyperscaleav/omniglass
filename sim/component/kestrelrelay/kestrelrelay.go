@@ -63,6 +63,9 @@ const (
 	pathCall         = "status.sim.call"
 	pathSkip         = "status.sim.skip"
 	pathHungup       = "status.sim.hungup"
+	pathHang         = "status.sim.hang"
+	pathRecovered    = "status.sim.recovered"
+	pathVolume       = "status.audio.volume"
 	pathDialed       = "status.sim.dialed"
 	pathSharePrev    = "status.sim.share_prev"
 	pathModel        = "configuration.device.model"
@@ -93,6 +96,7 @@ func stateFor(r Row) map[string]any {
 			"call":        map[string]any{"active": false, "participants": 0},
 			"content":     map[string]any{"sharing": false, "source": ""},
 			"peripherals": map[string]any{"connected": 3},
+			"audio":       map[string]any{"volume": 0.5},
 			// The call cycle's bookkeeping: what this tick did, the call the
 			// room's meeting says it should be in and how many came, the call
 			// it is in, the start of a meeting a dial overtook or a hang-up
@@ -102,6 +106,9 @@ func stateFor(r Row) map[string]any {
 			"sim": map[string]any{
 				"event": "", "want": "", "want_n": 0, "call": "", "skip": 0,
 				"hungup": false, "dialed": false, "share_prev": false,
+				// The hang fault holds hang at stuck; a reboot sets recovered,
+				// which the hang_latch tick drops once the fault is cleared.
+				"hang": "", "recovered": false,
 			},
 			"network": map[string]any{"ipv4": map[string]any{"address": "", "mac": ""}},
 		},
@@ -136,7 +143,60 @@ func Spec() spec.Spec {
 		State:   stateFor(Rows[0]),
 		HTTP:    routes(),
 		Elapsed: []spec.Elapsed{{Path: pathUptime, Since: pathBootEpoch}},
-		Ticks:   []spec.Tick{callCycle()},
+		// The hang latch comes first: the call cycle is the last tick.
+		Ticks: []spec.Tick{hangLatch(), callCycle()},
+		// The codec can lock up (#3633). While it has, it answers nothing on
+		// the network, and a reboot, its own or one a platform that manages it
+		// sends, brings it back.
+		Faults: []spec.Fault{{
+			Name:    "hangs",
+			Summary: "The codec has locked up: its own API stops answering until it is rebooted, and the platform that manages it can still send the reboot",
+			Pins:    []spec.FaultPin{{Path: pathHang, Value: stuck}},
+		}},
+		Hung: hung,
+		// What a platform that manages the codec can do to it (#3633).
+		Managed: &spec.ManagedFace{
+			Volume: func(d spec.Component) (float64, bool) { return spec.Float(d, pathVolume), true },
+			SetVolume: func(_ spec.Component, ratio float64) []surface.Change {
+				return []surface.Change{{Path: pathVolume, Value: ratio}}
+			},
+			Reboot: rebootChanges,
+		},
+	}
+}
+
+// stuck is what the hang fault holds the hang path at.
+const stuck = "stuck"
+
+// hung says the codec has locked up: the fault holds it, and nobody has
+// rebooted it since.
+func hung(d spec.Component) bool {
+	return spec.String(d, pathHang) == stuck && !spec.Bool(d, pathRecovered)
+}
+
+// hangLatch drops the reboot's mark once nothing holds the hang fault, so a
+// fault planted again hangs the codec again. The mark is what keeps a codec
+// that has been rebooted up while its fault is still planted.
+func hangLatch() spec.Tick {
+	return spec.Tick{
+		Name: "hang_latch", Interval: bind.Seconds(5), OnStart: true,
+		Writes: []string{pathRecovered},
+		Run: func(d spec.Component, _ spec.TickContext) []surface.Change {
+			if spec.String(d, pathHang) != stuck && spec.Bool(d, pathRecovered) {
+				return []surface.Change{{Path: pathRecovered, Value: false}}
+			}
+			return nil
+		},
+	}
+}
+
+// rebootChanges is what a reboot writes: the call and sharing end, uptime
+// restarts and a hang is over. The volume is a setting, so it stays.
+func rebootChanges(d spec.Component) []surface.Change {
+	return []surface.Change{
+		{Path: pathBootEpoch, Value: d.Now().Unix()}, {Path: pathActive, Value: false}, {Path: pathParticipants, Value: 0},
+		{Path: pathSharing, Value: false}, {Path: pathSource, Value: ""}, {Path: pathDialed, Value: false},
+		{Path: pathRecovered, Value: true},
 	}
 }
 
@@ -260,13 +320,8 @@ func routes() []spec.HTTPRoute {
 		}.Route(),
 		httpapi.Action{
 			Match: "POST /api/admin/reboot", Summary: "Reboot codec (clears the call and any shared content, and uptime)", Example: "{}",
-			Writes: func(d spec.Component) []surface.Change {
-				return []surface.Change{
-					{Path: pathBootEpoch, Value: d.Now().Unix()}, {Path: pathActive, Value: false}, {Path: pathParticipants, Value: 0},
-					{Path: pathSharing, Value: false}, {Path: pathSource, Value: ""}, {Path: pathDialed, Value: false},
-				}
-			},
-			Ack: actionAck{true, "reboot"},
+			Writes: rebootChanges,
+			Ack:    actionAck{true, "reboot"},
 		}.Route(),
 	}
 }

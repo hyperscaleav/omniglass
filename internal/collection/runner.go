@@ -66,7 +66,8 @@ type Sample struct {
 	Emit int
 	// Record and Identity are the driver record the sample came from
 	// (#1386): its index in the function's records and the identity it
-	// read, which the batch carries on the wire. A log line carries none.
+	// read, which the batch carries on the wire. A log line carries it too
+	// (#3739), none when its record's identity did not resolve.
 	Record   int
 	Identity *driver.Identity
 	// Rows is a complete table read's (Lane driver.LaneTable, #2886): the
@@ -92,7 +93,7 @@ func FromEmitted(e driver.Emitted) Sample {
 	if e.Lane == driver.LaneEvent || e.Lane == driver.LaneLog {
 		s.Lane, s.Attributes, s.Severity, s.Facility, s.Source = e.Lane, e.Attributes, e.Severity, e.Facility, e.Source
 	}
-	if e.Lane == driver.LaneTable {
+	if e.Lane == driver.LaneTable || e.Lane == driver.LaneRecordRead {
 		s.Lane, s.Rows = e.Lane, e.Rows
 	}
 	return s

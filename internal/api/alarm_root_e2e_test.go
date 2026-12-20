@@ -46,8 +46,8 @@ func (f *dependencyE2E) stopAnswering(comp, message string) string {
 
 // An alarm explained by an upstream's outage reads as caused over
 // HTTP, naming its root alarm (#3100, ADR-2895), and a reader who cannot open
-// the root's component learns it is a caused alarm, never which component
-// caused it.
+// the root's component reads that component by name alone, with no id or
+// message of its alarm (ADR-3633).
 func TestACausedAlarmNamesItsRootWithinScopeOverHTTP(t *testing.T) {
 	t.Parallel()
 	f := newDependencyE2E(t)
@@ -61,7 +61,10 @@ func TestACausedAlarmNamesItsRootWithinScopeOverHTTP(t *testing.T) {
 		Alarms []struct {
 			Caused    bool `json:"caused"`
 			RootAlarm *struct {
-				ID, Component, Message string
+				ID          string `json:"id"`
+				Component   string `json:"component"`
+				ComponentID string `json:"component_id"`
+				Message     string `json:"message"`
 			} `json:"root_alarm"`
 		} `json:"alarms"`
 	}
@@ -81,24 +84,26 @@ func TestACausedAlarmNamesItsRootWithinScopeOverHTTP(t *testing.T) {
 		t.Errorf("owner reads %+v, want caused of pdu-1's alarm %s", owner, root)
 	}
 	scoped := read(codecOnly).Alarms[0]
-	if !scoped.Caused || scoped.RootAlarm != nil {
-		t.Errorf("a reader outside pdu-1 reads %+v, want caused with no root named", scoped)
+	if !scoped.Caused || scoped.RootAlarm == nil || scoped.RootAlarm.Component != "pdu-1" ||
+		scoped.RootAlarm.ID != "" || scoped.RootAlarm.ComponentID != "" || scoped.RootAlarm.Message != "" {
+		t.Errorf("a reader outside pdu-1 reads %+v, want caused by pdu-1 by name alone", scoped)
 	}
 	var fleet wire
 	if err := json.Unmarshal(f.c.do(codecOnly, http.MethodGet, "/alarms", nil, http.StatusOK), &fleet); err != nil {
 		t.Fatal(err)
 	}
 	for _, a := range fleet.Alarms {
-		if a.RootAlarm != nil {
-			t.Errorf("the scoped fleet queue names a root %+v outside the reader's read", a.RootAlarm)
+		if r := a.RootAlarm; r != nil && (r.ID != "" || r.ComponentID != "" || r.Message != "") {
+			t.Errorf("the scoped fleet queue names more than a root's name outside the reader's read: %+v", r)
 		}
 	}
 }
 
 // A caused alarm's suppressed notification never carries its root's name or
-// message on the row (#3100): a reader who can open the child but not the
-// root reads it as caused by an upstream outage, and a reader of
-// both reads the root named, resolved at read time.
+// message on the row (#3100): the root is resolved at read time. A reader who
+// can open the child but not the root reads the root's component by name
+// alone, never its id or its alarm's message (ADR-3633), and a reader of both
+// reads the root in full.
 func TestASuppressedNotificationNamesItsRootOnlyWithinScopeOverHTTP(t *testing.T) {
 	t.Parallel()
 	f := newDependencyE2E(t)
@@ -123,9 +128,9 @@ func TestASuppressedNotificationNamesItsRootOnlyWithinScopeOverHTTP(t *testing.T
 		t.Helper()
 		var w wire
 		raw := f.c.do(tok, http.MethodGet, "/notifications?alarm="+child, nil, http.StatusOK)
-		if strings.Contains(string(raw), "pdu-1") || strings.Contains(string(raw), "secret pdu message") {
+		if strings.Contains(string(raw), f.ids["pdu-1"]) || strings.Contains(string(raw), "secret pdu message") {
 			if tok == codecOnly {
-				t.Errorf("a reader outside pdu-1 read its name or message on the child's notification: %s", raw)
+				t.Errorf("a reader outside pdu-1 read its id or message on the child's notification: %s", raw)
 			}
 		}
 		if err := json.Unmarshal(raw, &w); err != nil {
@@ -137,8 +142,8 @@ func TestASuppressedNotificationNamesItsRootOnlyWithinScopeOverHTTP(t *testing.T
 		return w
 	}
 	for _, n := range read(codecOnly).Notifications {
-		if n.Status != "suppressed" || n.RootAlarm != nil {
-			t.Errorf("scoped reader's row = %+v, want suppressed with no root", n)
+		if n.Status != "suppressed" || n.RootAlarm == nil || n.RootAlarm.Component != "pdu-1" || n.RootAlarm.Message != "" {
+			t.Errorf("scoped reader's row = %+v, want suppressed with the root named pdu-1 alone", n)
 		}
 	}
 	for _, n := range read(f.owner).Notifications {
@@ -150,8 +155,8 @@ func TestASuppressedNotificationNamesItsRootOnlyWithinScopeOverHTTP(t *testing.T
 
 // A component pulled down only by a caused alarm reads impacted, its root
 // named on its health and recorded transition within the reader's scope
-// alone (#3102): a reader outside the root's component reads impacted with
-// no root.
+// alone (#3102): a reader outside the root's component reads impacted by
+// it by name alone, with no id (ADR-3633).
 func TestHealthReadsImpactedByItsRootWithinScopeOverHTTP(t *testing.T) {
 	t.Parallel()
 	f := newDependencyE2E(t)
@@ -160,7 +165,11 @@ func TestHealthReadsImpactedByItsRootWithinScopeOverHTTP(t *testing.T) {
 	f.c.do(f.owner, http.MethodPost, "/components/codec-1/dependencies", depBody("pdu-1", "power", "2"), http.StatusCreated)
 	f.stopAnswering("pdu-1", "pdu dark")
 	f.stopAnswering("codec-1", "codec unreachable")
-	type root struct{ Component string }
+	type root struct {
+		ID          string `json:"id"`
+		Component   string `json:"component"`
+		ComponentID string `json:"component_id"`
+	}
 	type wire struct {
 		Health      string `json:"health"`
 		Cause       string `json:"cause"`
@@ -184,7 +193,10 @@ func TestHealthReadsImpactedByItsRootWithinScopeOverHTTP(t *testing.T) {
 	if w := read(f.owner); w.RootAlarm == nil || w.RootAlarm.Component != "pdu-1" || w.Transitions[len(w.Transitions)-1].RootAlarm == nil {
 		t.Errorf("owner reads %+v, want impacted by pdu-1", w)
 	}
-	if w := read(codecOnly); w.RootAlarm != nil || w.Transitions[len(w.Transitions)-1].RootAlarm != nil {
-		t.Errorf("a reader outside pdu-1 reads its root %+v", w)
+	scoped := read(codecOnly)
+	for _, r := range []*root{scoped.RootAlarm, scoped.Transitions[len(scoped.Transitions)-1].RootAlarm} {
+		if r == nil || r.Component != "pdu-1" || r.ID != "" || r.ComponentID != "" {
+			t.Errorf("a reader outside pdu-1 reads its root %+v, want pdu-1 by name alone", r)
+		}
 	}
 }

@@ -3,6 +3,8 @@ import type { JSX } from "@solidjs/web";
 import { useSearchParams } from "@solidjs/router";
 import { useNavigate } from "../lib/base";
 import FlatTable, { type FlatColumn } from "./FlatTable";
+import UpstreamLink from "./UpstreamLink";
+import { upstreamOf } from "../lib/relationships";
 import { TrendCell, TrendHeader } from "./TelemetryTrend";
 import InfoTip from "./InfoTip";
 import Eyebrow from "./Eyebrow";
@@ -269,6 +271,7 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
   // Cells are drawn once per kept row (cellAt) and read the newest entry
   // through their accessor: a poll every five seconds must not close an open
   // chip popover or menu, or drop the focus inside one.
+  const relayed = createMemo(() => entries().some((e) => !!upstreamOf(entryItem(e)?.origin)));
   const columns = createMemo<FlatColumn<TelemetryEntry>[]>(() => [
     { key: "name", label: "Name", headClass: "min-w-56 whitespace-nowrap", cellClass: "whitespace-nowrap", cellAt: (e) => <NameCell entry={e} group={state.group()} open={(k) => expanded().has(k)} onToggle={toggle} /> },
     ...(state.group() === "none"
@@ -291,6 +294,12 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
       },
     },
     { key: "observed", label: "Last observed", headClass: "whitespace-nowrap", cellClass: "whitespace-nowrap text-xs text-muted", cell: (e) => <Observed item={observedItem(e)} now={now()} /> },
+    // Where a value came in from, when a managing component sent it (#3739):
+    // "managed by" or "scheduled by" it. Blank for the component's own polls,
+    // and no column at all when every value is its own.
+    ...(relayed()
+      ? [{ key: "source", label: "Source", headClass: "whitespace-nowrap", cellClass: "whitespace-nowrap", cell: (e: TelemetryEntry) => <UpstreamLink of={entryItem(e)?.origin} /> }]
+      : []),
     ...(canTrend()
       ? [
           {
@@ -460,10 +469,10 @@ function entryLabel(e: TelemetryEntry): string {
   return "";
 }
 
-const entryItem = (e: TelemetryEntry): TelemetryItem | undefined => (e.kind === "item" ? e.item : e.kind === "key" ? (e.row.own ?? e.row.instances[0]) : undefined);
+export const entryItem = (e: TelemetryEntry): TelemetryItem | undefined => (e.kind === "item" ? e.item : e.kind === "key" ? (e.row.own ?? e.row.instances[0]) : undefined);
 
 // A key row's Last observed is its newest value's.
-function observedItem(e: TelemetryEntry): TelemetryItem | undefined {
+export function observedItem(e: TelemetryEntry): TelemetryItem | undefined {
   if (e.kind !== "key") return entryItem(e);
   const all = [...(e.row.own ? [e.row.own] : []), ...e.row.instances];
   return [...all].sort((a, b) => (b.observed.at ?? "").localeCompare(a.observed.at ?? ""))[0];
@@ -495,7 +504,7 @@ function NameLabel(p: { label: string; unit?: string; keyName: string }): JSX.El
   );
 }
 
-function NameCell(p: { entry: () => TelemetryEntry; group: GroupBy; open: (key: string) => boolean; onToggle: (key: string) => void }): JSX.Element {
+export function NameCell(p: { entry: () => TelemetryEntry; group: GroupBy; open: (key: string) => boolean; onToggle: (key: string) => void }): JSX.Element {
   // An entry's id names its kind and variant, so a kept row's branch never
   // changes; its figures follow the newest entry.
   const keyRow = () => {
@@ -595,7 +604,7 @@ const CHIP = "inline-flex flex-none items-baseline gap-1 rounded-field border px
 // Enter opens a portalled panel of every instance as a real chip, the arrow
 // keys move between them, and choosing one makes it the row's active
 // instance, the one its ⋯ menu acts on. Escape returns to the strip.
-function ChipStrip(p: { row: KeyRow; now: number; active?: TelemetryItem; onActive: (x: TelemetryItem) => void }): JSX.Element {
+export function ChipStrip(p: { row: KeyRow; now: number; active?: TelemetryItem; onActive: (x: TelemetryItem) => void }): JSX.Element {
   const [open, setOpen] = createSignal(false);
   const [overflow, setOverflow] = createSignal(false);
   // Opened by pointing, the focus stays put (the panel takes it, quietly):

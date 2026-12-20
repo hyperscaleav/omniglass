@@ -47,6 +47,11 @@ func routes() []spec.HTTPRoute {
 		{Match: "GET /", Summary: "UCC platform dashboard: every room on the account", Handle: dashboardRoute},
 		{Match: "GET /api/rooms", Summary: "Every room on the account with its status, a page at a time", Handle: roomsRoute},
 		{Match: "GET /api/devices", Summary: "Every managed device on the account with its model, app version and status, a page at a time", Handle: componentsRoute},
+		// What the platform sends for a component it manages, and the volume it
+		// reads back (#3633).
+		{Match: "GET /api/devices/volumes", Summary: "Every managed device whose volume the platform can read, a page at a time", Handle: volumesRoute},
+		{Match: "POST /api/devices/{id}/reboot", Summary: "Reboot one managed device", Handle: rebootRoute, Example: "{}\n"},
+		{Match: "POST /api/devices/{id}/volume", Summary: "Set one managed device's volume, 0 to 100 percent", Handle: volumeRoute, Example: "{\"volume\": 40}\n"},
 		// The reference's per-room reads and the dashboard (#2865).
 		{Match: "GET /api/rooms/{id}/devices", Summary: "One room's managed devices with their model, address and status", Handle: roomComponentsRoute},
 		{Match: "GET /api/metrics/rooms", Summary: "Every room's status, health, issues and selected peripherals, a page at a time", Handle: dashboardRoomsRoute},
@@ -62,7 +67,7 @@ func routes() []spec.HTTPRoute {
 		{Match: "POST /api/rooms", Summary: "Add a room to the account (idle until a meeting starts)", Handle: addRoomRoute, Example: "{\"id\": \"hq-conf-1\"}\n"},
 		// A meeting starts in one room: the room's state flips and the platform posts
 		// room.meeting.started naming the room by id. A room id the account has not
-		// seen yet joins it (a room added on the platform), which is how an unbound
+		// seen yet joins it (a room added on the platform), which is how an unmatched
 		// room is heard.
 		{Match: "POST /api/rooms/meetings/start", Summary: "Start a meeting in a room (posts room.meeting.started)", Handle: startRoute,
 			Example: "{\"room\": \"zr-huddle-north\", \"id\": \"m-2001\", \"participants\": 4}\n"},
@@ -79,6 +84,10 @@ func routes() []spec.HTTPRoute {
 		// naming the room and the component by id.
 		{Match: "POST /api/devices/status", Summary: "A device's status changes (posts device.status.changed)", Handle: componentStatusRoute,
 			Example: "{\"device\": \"zd-spare-bar\", \"room\": \"zr-boardroom-b\", \"status\": \"offline\"}\n"},
+		// A fault: the managed list stops naming these components, though the
+		// platform still has them. An empty list lifts it (#3633).
+		{Match: "POST /api/devices/left-out", Summary: "Leave components out of the managed list (a fault; an empty list lifts it)", Handle: leftOutRoute,
+			Example: "{\"devices\": \"zd-annex-codec\"}\n"},
 		// The batched report: one post naming every room on the account and its
 		// state, as a platform's periodic digest does (read as records).
 		{Match: "POST /api/rooms/report", Summary: "Post one batched state report naming every room (posts rooms.state)", Example: "{}\n",
@@ -179,6 +188,22 @@ func webhooksRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 		surface.Change{Path: pathTarget, Value: url}, surface.Change{Path: pathScheme, Value: scheme},
 		surface.Change{Path: pathSecret, Value: secret}, surface.Change{Path: pathFault, Value: fault},
 	); err != nil {
+		return spec.Failure(500, err.Error())
+	}
+	return ack()
+}
+
+// leftOutRoute sets the ids the managed list leaves out, as one text of ids
+// separated by commas or spaces.
+func leftOutRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
+	if unreadable(r) {
+		return httpapi.Unreadable()
+	}
+	ids, ok := r.Body["devices"].(string)
+	if truthy(r.Body["devices"]) && !ok {
+		return httpapi.Refuse("devices must be text")
+	}
+	if err := d.Write(pathLeftOut, ids); err != nil {
 		return spec.Failure(500, err.Error())
 	}
 	return ack()

@@ -326,11 +326,11 @@ type Options struct {
 	// re-enrolls its outpost every time, so it stores no outpost secret.
 	OutpostToken     string
 	OutpostTokenHash string
-	// Pushers are the outside actors the scenario declares (#1743), each
-	// with its token minted per run the same way: the emulator on the
-	// pusher's outpost holds the plaintext, and the seed grants the pusher's
-	// user and sets its credential from the hash and non-secret
-	// prefix. Both lab kinds take them.
+	// Pushers are the services that push their own data (#1743, #3633), each
+	// with its token minted per run the same way: the simulator on the
+	// service's outpost holds the plaintext, and the seed grants the service's
+	// user its one component and sets its credential from the hash and
+	// non-secret prefix.
 	Pushers []Pusher
 	Owner   Owner
 	// WorkDir is reported to compose as the project's working directory.
@@ -1006,9 +1006,9 @@ func ParseSiteOutpostTokenHashes(s string) (map[string]string, error) {
 	return out, nil
 }
 
-// Pusher is one outside actor a lab runs (#1743): a pusher its scenario
-// declared, the profile its emulator device runs, the outpost whose emulator
-// runs it, and the token minted for its user this run. Token reaches
+// Pusher is one service a lab runs that pushes its own data (#1743, #3633):
+// its component's name, the profile its simulator runs, the outpost whose
+// simulator runs it, and the token minted for its user this run. Token reaches
 // that outpost's env alone; TokenHash and TokenPrefix reach the seed.
 type Pusher struct {
 	Name, Profile, Outpost string

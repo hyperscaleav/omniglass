@@ -393,6 +393,13 @@ describe("Alarms page, a system's alarm", () => {
     for (const a of document.querySelectorAll("a")) expect(a.getAttribute("href") ?? "").not.toContain("/components//");
   });
 
+  it("marks a system alarm and a component alarm with different, labelled icons (#3745)", async () => {
+    await mount(me(OPERATOR), "/", rows);
+    await screen.findByText("no picture on the display");
+    expect(within(rowOf("no picture on the display")).getByRole("img", { name: "System" })).toBeInTheDocument();
+    expect(within(rowOf("fan slow")).getByRole("img", { name: "Component" })).toBeInTheDocument();
+  });
+
   it("opens a system rule on Event rules, its tier in the address (#3329)", async () => {
     await mount(me(OPERATOR), "/", rows);
     await screen.findByText("no picture on the display");

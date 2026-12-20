@@ -254,8 +254,12 @@ func simComponentPlanner(ctx context.Context, a *authenticator, gw storage.Gatew
 	if err != nil {
 		return nil, huma.Error500InternalServerError("load simulator catalog")
 	}
-	if _, ok := store.ForProduct(product); !ok {
+	def, ok := store.ProfileFor(product)
+	if !ok {
 		return nil, huma.Error422UnprocessableEntity(fmt.Sprintf("no simulator profile simulates the product %q", product))
+	}
+	if len(def.Surfaces()) == 0 {
+		return nil, huma.Error422UnprocessableEntity(fmt.Sprintf("a simulated %s only pushes its data, so there is no address to add it at: a lab declares it in its scenario instead", product))
 	}
 	products, err := gw.ListProducts(ctx)
 	if err != nil {
@@ -624,7 +628,7 @@ func registerSimFleetRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 				return huma.Error500InternalServerError("plan simulated component")
 			}
 			product := in.Body.Product
-			c, err = gw.CreateComponent(ctx, actorID(ctx), storage.ComponentSpec{Name: in.Body.Name, ProductName: &product, LocationName: in.Body.Location},
+			c, err = gw.CreateComponent(ctx, actorID(ctx), storage.ComponentSpec{Name: in.Body.Name, ProductName: &product, LocationName: in.Body.Location, Match: a.matchUse(ctx)},
 				a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "create"), a.scopeFor(ctx, "location", "read"),
 				a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update"))
 			if err != nil {

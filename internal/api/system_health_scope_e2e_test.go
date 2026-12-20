@@ -17,7 +17,8 @@ import (
 // component a system's health read names, in its members and in its slots
 // (assigned_to, down, and the alarms with their ids and messages), is one the
 // reader's own component:read admits, so the read names nothing GET
-// /components/{name} would answer 404 for. The verdict and each slot's counts
+// /components/{name} would answer 404 for, save the root that caused its
+// outage, named by name and label alone (ADR-3633). The verdict and each slot's counts
 // are the system's own, counted over every assignee, the same for everyone who
 // may read the system (as a location's health counts systems its reader cannot
 // open, #2487).
@@ -141,15 +142,22 @@ func TestASystemHealthNamesOnlyTheComponentsItsReaderCanOpen(t *testing.T) {
 				t.Errorf("%s: the health read names %s, which the reader cannot open", r.name, n)
 			}
 		}
-		// Nothing of a hidden display travels at all: not its name, id, alarm
-		// id or alarm message, anywhere in the body.
+		// Nothing of a hidden display travels but the name and label of the
+		// one whose alarm caused the outage, in a root_alarm (ADR-3633, the
+		// guard's keyed exemption): not its id, its alarm's id or message, and
+		// not its name anywhere else.
+		var body any
+		if err := json.Unmarshal([]byte(raw), &body); err != nil {
+			t.Fatal(err)
+		}
+		rest, _ := json.Marshal(stripExempt("/systems/{name}/health", body))
 		for _, hidden := range []string{"disp-1", "disp-2"} {
 			if slices.Contains(r.opens, hidden) {
 				continue
 			}
-			for _, leak := range []string{hidden, ids[hidden], alarmIDs[hidden]} {
-				if strings.Contains(raw, leak) {
-					t.Errorf("%s: the health body carries %q of %s, which the reader cannot open", r.name, leak, hidden)
+			for _, leak := range []string{hidden, ids[hidden], alarmIDs[hidden], hidden + " is dark"} {
+				if strings.Contains(string(rest), leak) {
+					t.Errorf("%s: the health body carries %q of %s, which the reader cannot open: %s", r.name, leak, hidden, clip(rest, leak))
 				}
 			}
 		}

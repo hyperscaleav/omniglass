@@ -14,6 +14,15 @@ describe("Truncate and a titled Button (#2486)", () => {
     expect(await tipOf(el)).toBe("a-very-long-value-that-gets-cut");
   });
 
+  it("with start, cuts the front and keeps the end in sight, and still shows the whole text on hover", async () => {
+    render(() => <Truncate start text="Headquarters / Tower / Floor 12 / Auditorium" />);
+    const el = screen.getByText("Headquarters / Tower / Floor 12 / Auditorium").closest(".truncate") as HTMLElement;
+    expect(el.className).toContain("[direction:rtl]");
+    // The text itself still reads left to right inside.
+    expect(el.querySelector("bdi")!.getAttribute("dir")).toBe("ltr");
+    expect(await tipOf(el)).toBe("Headquarters / Tower / Floor 12 / Auditorium");
+  });
+
   it("a list with truncated cells has one tab stop per row, not per cell", () => {
     const rows = ["alpha", "beta", "gamma"];
     const { container } = render(() => (

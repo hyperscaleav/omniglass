@@ -337,19 +337,17 @@ func applicableKinds(resource string) map[string]bool {
 		// it records as fleet-wide: a decision, not an omission.
 		return map[string]bool{"all": true}
 	case "telemetry":
-		// Pushed telemetry resolves on the component and system tiers, the two
-		// owner kinds the push route accepts (ADR-0752, widened by ADR-0422):
-		// each root is matched against its own tier's chain, so a system root
-		// fences a system owner and a component root a component owner, and
-		// neither reaches the other (a system's members are not beneath it in
-		// the component tree). The location tier stays out, for the command's
-		// reason (the ADR-0117 precedent): no push names a location, and a
-		// location root could never match either chain while telling Covers a
-		// telemetry scope may be checked against the location table. It
+		// Pushed telemetry resolves on the component tier alone, the one
+		// owner the push route accepts (ADR-0752; #3633 ended the system
+		// owner of ADR-0422). The system and location tiers stay out, for
+		// the command's reason (the ADR-0117 precedent): no push names
+		// either, and such a root could never match a component's chain
+		// while telling Covers a telemetry scope may be checked against its
+		// table. It
 		// resolves from telemetry:push rather than a read permission, since a
 		// user often holds a wide read and a narrow write; the read
 		// decides only which refusal the caller is owed.
-		return map[string]bool{"component": true, "system": true}
+		return map[string]bool{"component": true}
 	case "secret", "variable", "field":
 		// A secret, variable, or field value is owned on the exclusive arc
 		// (location, system, or component), so a grant scoped to any of those

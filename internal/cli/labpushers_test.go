@@ -36,17 +36,17 @@ func TestScaleLabMintsATokenPerDeclaredPusher(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{} // pusher -> its site's outpost
+	want, profile := map[string]string{}, map[string]string{} // pusher -> its site's outpost, its profile
 	for _, site := range plan.Sites {
 		for _, p := range site.Pushers {
-			if p.IsComponent() {
-				continue // a meeting platform signs with a seeded secret, holding no token (#1747)
+			if !p.Pushes {
+				continue // it sends nothing through the push route, so it holds no token (#1747)
 			}
-			want[p.Name] = labscenario.SiteOutpost(site.Name)
+			want[p.Name], profile[p.Name] = labscenario.SiteOutpost(site.Name), p.Profile
 		}
 	}
-	if len(want) != len(plan.Sites) {
-		t.Fatalf("corporate at 100 declares %d pushers over %d sites, want one a site", len(want), len(plan.Sites))
+	if len(want) != len(plan.Sites)+1 {
+		t.Fatalf("corporate at 100 declares %d pushers over %d sites, want one a site and the fleet's support desk", len(want), len(plan.Sites))
 	}
 	ps, err := scaleLabPushers(plan, fakeMint())
 	if err != nil {
@@ -60,8 +60,8 @@ func TestScaleLabMintsATokenPerDeclaredPusher(t *testing.T) {
 		if outpost, ok := want[p.Name]; !ok || p.Outpost != outpost {
 			t.Errorf("pusher %s on outpost %s, want it declared and on %s", p.Name, p.Outpost, outpost)
 		}
-		if p.Profile != "booking-service" {
-			t.Errorf("pusher %s runs %q, want booking-service", p.Name, p.Profile)
+		if p.Profile != profile[p.Name] {
+			t.Errorf("pusher %s runs %q, want %s", p.Name, p.Profile, profile[p.Name])
 		}
 		if p.Token == "" || tokens[p.Token] {
 			t.Errorf("pusher %s token %q, want one of its own", p.Name, p.Token)

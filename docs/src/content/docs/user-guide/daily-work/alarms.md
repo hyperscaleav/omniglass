@@ -65,6 +65,10 @@ panel has the message in full, every button by name, the rule that raised it, wh
 timeline. On a phone an alarm takes two lines and has no buttons of its own: tap it, and they are in the
 panel. A button you may not use is not there.
 
+On the Alarms page, the name of what an alarm is on has a small icon before it. A single box (in amber)
+means a **component**. Three boxes stacked together (in blue) means a **system**, a group of components. The shapes differ, so
+you can tell them apart without the color. A screen reader says "System" or "Component".
+
 The **Acknowledge** button beside an active alarm acknowledges it. Unlike raising and clearing, it is
 available **without entering edit mode**: edit mode guards this component's own data, and an
 acknowledgement writes none of it. It needs the `alarm:acknowledge` permission, which the
@@ -186,8 +190,9 @@ acknowledgement and snooze. Acknowledging or snoozing the cause does not touch t
 
 What changes is who is told. A caused alarm is not sent on its own, so the switch pages once, and the
 caused alarm's timeline shows its notification as **held back**: written down, never sent. Its side panel
-says what **caused** it, with a link to the component. If you may not open that component, it says
-**an upstream outage** and names nothing. An alarm whose cause is not on the page (filtered out, or past
+says what **caused** it, with a link to the component. If you may not open that component, it names it
+as plain text, by its label (its name when it has none), with no link: you see what is hurting your system without seeing
+the rest of that component. An alarm whose cause is not on the page (filtered out, or past
 the lines loaded) is listed after the rest.
 
 Deal with the cause first. When the switch's alarm clears, a caused alarm whose component came back with it

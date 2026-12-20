@@ -7,6 +7,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/sim/behave"
 	"github.com/hyperscaleav/omniglass/sim/calendar"
+	"github.com/hyperscaleav/omniglass/sim/fleet"
 	"github.com/hyperscaleav/omniglass/sim/spec"
 )
 
@@ -90,7 +91,7 @@ func (r goRooms) Listed() []spec.ListedComponent {
 		addrs = r.d.addrSrc()
 	}
 	for _, l := range listed {
-		item := spec.ListedComponent{ID: l.ID, Name: l.Name, System: l.System, Type: l.Type, Firmware: l.Firmware, Address: addrs[l.Name]}
+		item := spec.ListedComponent{ID: l.ID, Name: l.Name, System: l.System, Type: l.Type, Firmware: l.Firmware, Address: addrs[l.Name], Serial: fleet.Serial(l.ID), MAC: fleet.MAC(l.ID)}
 		if r.d.productSrc != nil {
 			item.Manufacturer, item.Model = r.d.productSrc(l.Product)
 		}

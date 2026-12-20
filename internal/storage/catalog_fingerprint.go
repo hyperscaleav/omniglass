@@ -23,14 +23,15 @@ var (
 
 // catalogListSQL is every statement the consumer's kept catalog is built
 // from; both drift guards read this one list.
-var catalogListSQL = []string{metricTypeListSQL, propertyTypeListSQL, eventTypeListSQL, commandTargetedSQL}
+var catalogListSQL = []string{metricTypeListSQL, propertyTypeListSQL, eventTypeListSQL, commandTargetedSQL, comparedFieldsSQL}
 
 // catalogTables is every table the catalog list statements read: the three
 // catalogs, the calc rules a metric or property type's writer comes from, and
-// the command types whose targets settlement watches.
+// the command types whose targets settlement watches, and the fields drivers
+// match records by.
 // TestCatalogFingerprintCoversTheCatalogReads fails when a list statement
 // reads a table missing here.
-var catalogTables = []string{"metric_type", "property_type", "event_type", "component_calc_rule", "system_calc_rule", "command_type"}
+var catalogTables = []string{"metric_type", "property_type", "event_type", "component_calc_rule", "system_calc_rule", "command_type", "match_key"}
 
 // catalogFingerprintSQL folds every row version (xmin) of every catalog
 // table, in id order, into one SHA-256 digest (not md5, which a FIPS-mode

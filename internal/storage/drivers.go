@@ -45,6 +45,10 @@ type DriverPatch struct {
 	// secrets to a new collector, which takes the right to bind them. The
 	// zero value binds nothing, so such an edit is refused.
 	Use SecretUse
+	// Match is the caller's update scopes. Match lines given or changed let
+	// each of the driver's services match where it is (guardServicesMatch,
+	// #3760). The zero value covers nothing, so such an edit is refused.
+	Match MatchUse
 }
 
 const driverCols = `id, name, coalesce(label, ''), version, official, spec, created_at, updated_at, namespace`
@@ -146,6 +150,9 @@ func (p *PG) upsertDriver(ctx context.Context, d Driver, lock bool) error {
 	if err := rederiveDriverTasks(ctx, tx, id); err != nil {
 		return fmt.Errorf("storage: upsert driver %q: %w", d.Name, err)
 	}
+	if err := syncMatchKeys(ctx, tx); err != nil {
+		return fmt.Errorf("storage: upsert driver %q: %w", d.Name, err)
+	}
 	if err := announceOutpostsOf(ctx, tx, driverSpecOutpostsSQL, id, prior); err != nil {
 		return fmt.Errorf("storage: upsert driver %q: %w", d.Name, err)
 	}
@@ -226,6 +233,9 @@ func (p *PG) CreateDriver(ctx context.Context, actorID string, d Driver) (*Drive
 		}
 		return nil, fmt.Errorf("storage: insert driver %q: %w", d.Name, err)
 	}
+	if err := syncMatchKeys(ctx, tx); err != nil {
+		return nil, err
+	}
 	if err := writeAuditRes(ctx, tx, actorID, "create", "driver", d.ID, nil, d); err != nil {
 		return nil, err
 	}
@@ -275,9 +285,13 @@ func (p *PG) UpdateDriver(ctx context.Context, actorID, id string, patch DriverP
 		return nil, err
 	}
 	var reachBefore *placementReachSet
+	var linesBefore []byte
 	if patch.Spec != nil {
 		if reachBefore, err = driverReach(ctx, tx, driverRowID(ctx, tx, id)); err != nil {
 			return nil, err
+		}
+		if err := tx.QueryRow(ctx, `select `+driverMatchLinesSQL+` from driver where id = (select id from `+refRows("driver", id)+` t where `+catalogRefCol(id)+` = $1)`, id).Scan(&linesBefore); err != nil {
+			return nil, fmt.Errorf("storage: read the driver's match lines: %w", err)
 		}
 	}
 	setLabel, labelVal := labelPatch(patch.Label)
@@ -298,6 +312,23 @@ func (p *PG) UpdateDriver(ctx context.Context, actorID, id string, patch DriverP
 	}
 	if err := rederiveDriverTasks(ctx, tx, d.ID); err != nil {
 		return nil, err
+	}
+	if err := syncMatchKeys(ctx, tx); err != nil {
+		return nil, err
+	}
+	// Match lines given or changed let each of its services match where it
+	// is, which takes update there (#3760).
+	if patch.Spec != nil {
+		var changed bool
+		if err := tx.QueryRow(ctx, `select spec @? '$.provides[*].match[*]' and `+driverMatchLinesSQL+` is distinct from $2::jsonb from driver where id = $1`,
+			d.ID, linesBefore).Scan(&changed); err != nil {
+			return nil, fmt.Errorf("storage: read the driver's match lines: %w", err)
+		}
+		if changed {
+			if err := guardServicesMatch(ctx, tx, `p.driver_id = $1`, d.ID, patch.Match); err != nil {
+				return nil, err
+			}
+		}
 	}
 	// A command type's delay was accepted on a target a driver reads as a
 	// table (#2891), so this driver may not stop reading it.

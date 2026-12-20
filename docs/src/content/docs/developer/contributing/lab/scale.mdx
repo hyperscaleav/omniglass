@@ -34,17 +34,24 @@ Not everything a real fleet hears is collected. The scenario also declares each 
 actors**, the services that report to the server on their own, and the simulator beside the site's
 outpost runs them:
 
-- **A token pusher.** `corporate` places one booking service a site, pushing four of its systems'
-  bookings every 30 seconds through `POST /telemetry:push`. The lab mints its bearer token on every
-  run, for a machine user that may push to those systems and do nothing else.
+- **A service that pushes.** `corporate` places one booking service a site. It is a component with nothing
+  to poll: every 30 seconds it pushes a record for each of four of the site's systems through
+  `POST /telemetry:push`, and the [schedules relationships](/concepts/fleet/relationships/) the lab
+  seeds land each record on its system. The lab mints its bearer token on every run, for a user that may
+  push as that one component and do nothing else.
+- **A service that pushes only on change.** One support desk for the whole fleet (`support-desk`, a
+  `services:` entry) pushes a system's ticket state when it changes. Its health check is polled, so a
+  quiet hour still shows it is up.
 - **A webhook sender.** `corporate` also places one meeting platform account for the whole fleet
-  (`ucc-platform`, a `services:` entry), at the headquarters, which speaks for every system of every
-  site. The lab seeds the account as a component with a `ucc-webhook` endpoint and a signing key minted
-  on every run (beside the product's polled `ucc-rooms` endpoint on the headquarters' outpost), and
-  ties each system's room id to its system with an
-  [observation relationship](/concepts/fleet/relationships/) and binds each device the account lists to
-  its component, as an installer would; the simulator subscribes the account to the endpoint, and the account posts a
-  signed report naming every room's meeting state every 30 seconds, besides the meeting boundaries the
+  (`ucc-platform`, a `services:` entry), which speaks for every system of every site, so it is seeded at no
+  location. The lab seeds the account as a component with a `ucc-webhook` endpoint and a signing key minted
+  on every run (beside the product's polled `ucc-rooms` endpoint on the headquarters' outpost). It makes no
+  manages relationship for it: the driver [matches](/concepts/fleet/relationships/#when-a-driver-links-things-by-itself) each component by its serial
+  number and each system through its components. Two are left wrong on purpose, for a learner to find: a video bar
+  nobody added, and a scheduling panel whose serial number was also typed on another component in its system (in a plan
+  with a training room). The booking, scheduling, recording and support services keep relationships the seed makes, since they say
+  nothing of a system but an ID of their own (the booking services' are schedules relationships). The simulator subscribes the account to the endpoint, and the account posts a
+  signed report naming every system's meeting state every 30 seconds, besides the meeting boundaries the
   calendar sets. Its key is sealed in the server and handed to the simulator alone: neither the plan,
   the seed's output nor a log shows it.
 
@@ -71,9 +78,9 @@ keeps its two volumes instead, the way the learning lab does, and the stop line 
 that picks it up again: the same scenario, size and `--keep` (and its `--project`, when not
 `omniglass-scale`). The next run re-attaches the volumes, keeps the fleet it seeded and reconciles it with the plan
 (the seed looks each row up by its world name before it creates it, so a run stopped part way
-finishes and a re-run of a lab you have not touched changes nothing; a property value, contract line
-or identity binding the seed writes is set back to the seed's if you changed it, while what you added
-stays), and enrolls each site's outpost afresh; a kept lab started
+finishes and a re-run of a lab you have not touched changes nothing; a property value or contract
+line the seed writes is set back to the seed's if you changed it, while what you added stays, and a
+record you related to something else keeps your relationship), and enrolls each site's outpost afresh; a kept lab started
 at another scenario or size, or without `--keep`, is refused, naming `--fresh` to start over. The lab
 remembers the scenario, size and scene it was seeded with, and the next run compares that record, not
 where your systems sit, so a system you moved to another room stays where you put it. A lab kept
@@ -145,8 +152,8 @@ training room's chain, system type `collaboration`) and hybrid seminar rooms wit
 standard is a template from the catalog and every product one the simulator serves. Every size holds the breadth: at the learner's
 20 systems the main campus holds 16 (a room on every floor of every building), a satellite campus 3
 and a research station 1, and each grows with `--systems`; more satellites and stations join once the
-size passes the main campus's typical 300 systems, up to nine sites. It runs the same booking pusher and the same
-scheduling, meeting and recording services as `corporate`.
+size passes the main campus's typical 300 systems, up to nine sites. It runs the same booking service at each site and the same
+scheduling, meeting, recording and support services as `corporate`.
 
 The university keeps its place's clock: the manifest's `time_zone` is `America/Denver`, so the class grid below, the term dates and the hours are read in Denver, daylight saving included (an 08:00 period books at 15:00 UTC in winter and 14:00 UTC in summer), and a visitor in a US afternoon finds classes in session. A site kind may set its own `time_zone` for a campus elsewhere ([the manifest format](/developer/contributing/lab/manifest/#the-manifest-format)). `corporate` stays on UTC because the perf baselines pin a UTC simulated instant; moving it needs a re-measure.
 

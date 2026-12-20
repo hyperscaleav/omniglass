@@ -29,8 +29,8 @@ func TestEverySimulatedWebhookSenderNamesAShippedWebhookDriver(t *testing.T) {
 		}
 		keys := map[string]bool{}
 		for _, l := range sp.Listeners {
-			if l.Identity != nil {
-				keys[l.Identity.Key] = true
+			if l.RecordKey != nil {
+				keys[l.RecordKey.Key] = true
 			}
 		}
 		if len(keys) == 0 {

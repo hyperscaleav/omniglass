@@ -1,11 +1,14 @@
-import { Show, createMemo } from "solid-js";
+import { entityLabel } from "../lib/entities";
+import { For, Show, createMemo } from "solid-js";
 import type { JSX } from "@solidjs/web";
+import type { UpstreamComponentBody } from "../api/api.gen";
 import { componentAlarmsLive, isSystemAlarm, slotWords, systemAlarmsLive, type Alarm } from "../lib/alarms";
 import { withBase } from "../lib/base";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { drawerHref } from "../lib/drawer_address";
 import { fmtTime } from "../lib/format";
 import { useRead } from "../lib/read";
+import { endHref } from "../lib/relationships";
 import { useSeverity } from "../lib/severity";
 import AlarmActions from "./AlarmActions";
 import AlarmDuration from "./AlarmDuration";
@@ -44,6 +47,14 @@ const Name = (p: { href?: string; children: JSX.Element }) => (
   <Show when={p.href} fallback={<span class="font-data text-xs">{p.children}</span>}>
     {(href) => <a href={withBase(href())} class="link font-data text-xs">{p.children}</a>}
   </Show>
+);
+
+// upstreams names the components the alarm's rule read through, each linked
+// when the reader may view it (it has an id then), plain text when not.
+const upstreams = (list: UpstreamComponentBody[] | null | undefined, testid: string): JSX.Element => (
+  <span data-testid={testid} class="flex flex-wrap gap-x-3 gap-y-1">
+    <For each={list ?? []}>{(r) => <Name href={r.id ? endHref("component", r.id) : undefined}>{entityLabel({ label: r.label, name: r.name })}</Name>}</For>
+  </span>
 );
 
 export default function AlarmDetail(props: {
@@ -96,6 +107,16 @@ export default function AlarmDetail(props: {
           <div class="col-span-2"><KVStacked label="System" value={<Name href={a().system_id ? `/systems/${a().system_id}` : undefined}>{a().system}</Name>} /></div>
           <Show when={(a().slots ?? []).length > 0}><KVStacked label="Slots" value={<span class="font-data text-xs">{slotWords(a().slots)}</span>} /></Show>
         </Show>
+        <Show when={(a().managed_by ?? []).length > 0}>
+          <div class="col-span-2">
+            <KVStacked label="Managed by" value={upstreams(a().managed_by, "alarm-managed-by")} />
+          </div>
+        </Show>
+        <Show when={(a().scheduled_by ?? []).length > 0}>
+          <div class="col-span-2">
+            <KVStacked label="Scheduled by" value={upstreams(a().scheduled_by, "alarm-scheduled-by")} />
+          </div>
+        </Show>
         <Show when={props.where}>{(w) => <KVStacked label="Slot" value={<span class="text-xs">{w()}</span>} />}</Show>
         <Show when={!sys() && (a().systems ?? []).length > 0}>
           <KVStacked label={a().systems!.length === 1 ? "System" : "Systems"} value={<span class="flex flex-wrap gap-x-2">{a().systems!.map((name, i) => <Name href={a().system_ids?.[i] ? `/systems/${a().system_ids![i]}` : undefined}>{name}</Name>)}</span>} />
@@ -110,23 +131,27 @@ export default function AlarmDetail(props: {
           <KVStacked label="Acknowledged" value={<span class="text-xs">{[a().acknowledged_by && `by ${a().acknowledged_by}`, a().acknowledged_at && fmtTime(a().acknowledged_at!)].filter(Boolean).join(", ") || "yes"}</span>} />
         </Show>
         <Show when={a().snoozed_until}><KVStacked label="Snoozed" value={<SnoozedBadge alarm={a()} />} /></Show>
-        {/* What caused it, as far as the reader may see. */}
+        {/* What caused it. A cause the reader may not open has no id: its
+            component's label (its name when it has none), as plain text (ADR-3633). */}
         <Show when={a().caused}>
           <KVStacked label="Caused by" value={
             <span data-testid="alarm-root" class="text-xs">
               <Show when={root()} fallback="an upstream outage">
                 {(r) => (
-                  <>
+                  <Show
+                    when={r().id}
+                    fallback={<>an alarm on {r().component_label || r().component}</>}
+                  >
                     {r().message || "the system's alarm"}
-                    <Show when={r().component_id}>{" on "}<Name href={`/components/${r().component_id}`}>{r().component}</Name></Show>
-                  </>
+                    <Show when={r().component_id}>{" on "}<Name href={`/components/${r().component_id}`}>{r().component_label || r().component}</Name></Show>
+                  </Show>
                 )}
               </Show>
             </span>
           } />
         </Show>
         <Show when={a().promoted_at ? root() : undefined}>
-          {(r) => <KVStacked label="Was caused by" value={<span class="text-xs">{r().component || r().message}, still failing after it cleared</span>} />}
+          {(r) => <KVStacked label="Was caused by" value={<span class="text-xs">{r().component_label || r().component || r().message}, still failing after it cleared</span>} />}
         </Show>
       </div>
       {/* The history route is a component's; a system's alarm has none yet. */}

@@ -101,6 +101,10 @@ type ProductPatch struct {
 	ComponentType   *string
 	Icon            *string
 	LabelRule       *string
+	// Match is the caller's update scopes. A driver that matches given to the
+	// product lets each of its services match where it is (guardServicesMatch,
+	// #3760). The zero value covers nothing, so such a change is refused.
+	Match MatchUse
 }
 
 // The two arcs store uuids, so each is selected beside a scalar subquery for its
@@ -469,6 +473,13 @@ func (p *PG) updateProductOnce(ctx context.Context, actorID, id string, patch Pr
 		return nil, fmt.Errorf("storage: begin update product: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// Another driver can let the product's services match where they are
+	// (#3760): the placement lock holds every move still until it is checked.
+	if patch.DriverID != nil {
+		if err := lockPlacementWrite(ctx, tx); err != nil {
+			return nil, err
+		}
+	}
 
 	if err := guardTypeMutable(ctx, tx, "product", id); err != nil {
 		return nil, err
@@ -497,6 +508,12 @@ func (p *PG) updateProductOnce(ctx context.Context, actorID, id string, patch Pr
 			return nil, err
 		}
 		componentTypeID = &ctid
+	}
+	var driverBefore *string
+	if patch.DriverID != nil {
+		if err := tx.QueryRow(ctx, `select driver_id::text from product where id = (select id from `+refRows("product", id)+` t where `+catalogRefCol(id)+` = $1)`, id).Scan(&driverBefore); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return nil, fmt.Errorf("storage: read the product's driver: %w", err)
+		}
 	}
 	setLabel, labelVal := labelPatch(patch.Label)
 	m, err := scanProduct(tx.QueryRow(ctx, `
@@ -527,6 +544,17 @@ func (p *PG) updateProductOnce(ctx context.Context, actorID, id string, patch Pr
 			return nil, ErrTypeNotFound
 		}
 		return nil, mapProductWriteErr(err)
+	}
+	if patch.DriverID != nil && !sameOptional(driverBefore, m.DriverID) {
+		var matches bool
+		if err := tx.QueryRow(ctx, `select coalesce((select `+productMatchesSQL+` from product where id = $1), false)`, m.ID).Scan(&matches); err != nil {
+			return nil, fmt.Errorf("storage: whether the product's driver matches: %w", err)
+		}
+		if matches {
+			if err := guardServicesMatch(ctx, tx, `c.product_id = $1`, m.ID, patch.Match); err != nil {
+				return nil, err
+			}
+		}
 	}
 	after, err := productAuditImage(ctx, tx, id)
 	if err != nil {

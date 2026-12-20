@@ -462,19 +462,21 @@ func TestASystemFollowsAMemberAlarmThatIsNoLongerCaused(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close(f.ctx)
-	if err := migrate.RollbackBelow(f.dsn, definedCauseVersion); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := conn.Exec(f.ctx, `update alarm set root_alarm_id = $2::uuid where id = $1::uuid`, fault.ID, pdu.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := conn.Exec(f.ctx, `insert into health_recompute_due (component_id) values ($1::uuid)`, f.projector); err != nil {
 		t.Fatal(err)
 	}
-	// The old release's evaluation, which leaves the system impacted.
+	// What the old release's evaluation left: the system impacted. It is
+	// evaluated before the schema goes back, since today's code reads columns
+	// that came later.
 	f.settle(t)
 	if got, want := f.health(t), "outage impacted "+pdu.ID; got != want {
 		t.Fatalf("before the upgrade health = %q, want %q", got, want)
+	}
+	if err := migrate.RollbackBelow(f.dsn, definedCauseVersion); err != nil {
+		t.Fatal(err)
 	}
 	if err := migrate.Run(f.dsn); err != nil {
 		t.Fatal(err)

@@ -358,7 +358,7 @@ the component under exactly that name, so the join is an exact lookup and Omnigl
 never replayed. A component the world names takes its site, building and room from it, which fills the
 identity tokens `{site}`, `{building}`, `{room}` and `{room-component:...}` in its default state and the room
 the component's own reads use; a component it does not name keeps empty room fields. A service
-resolves a push's owner system to a room through the world (`spec.RoomsOf(d)`) and lists the rooms it
+finds the room of each system it pushes a record for through the world (`spec.RoomsOf(d)`) and lists the systems it
 speaks for (`Covered`).
 
 ### What an endpoint observed
@@ -430,8 +430,10 @@ wire:
   headquarters' divisible conference room;
 - **a webhook sender**, a meeting platform the simulator subscribes to its webhook endpoint
   ([below](#a-simulated-service-posts-from-the-start));
-- **a pusher** at each site, a booking service that pushes its systems' bookings
-  ([below](#a-pusher-pushes-on-its-own-cadence)).
+- **a booking service** at each site, a component nothing polls, that pushes a record of each of its
+  systems' bookings every 30 seconds ([below](#a-service-sends-its-own-data));
+- **a support desk** for the whole fleet that pushes a system's ticket state only when it changes, so it
+  is quiet for hours, and answers a health check that shows it is still up.
 
 ### Every collection method in the learner's world
 
@@ -520,7 +522,17 @@ The projector's `hdmi1` carries the room's own source and `hdmi2` is the lectern
 empty until one is plugged in, so a projector switched to `hdmi2` with nothing there reads no signal
 too, its `signal-state` `absent`, and raises nothing: whether no signal is a fault depends on the
 room, which is the standard's judgement over its slots (#3200), not one box's. Device faults need no `NET_ADMIN`:
-they are state, not network.
+they are state, not network. The one exception is `hangs` (below).
+
+A codec's `hangs` fault (#3633) locks it up:
+
+- Its own endpoint stops answering, so the codec reads down. The platform that manages it still reads up.
+- Ask for a reboot on the codec, and the platform sends it, since the codec cannot be reached itself. The
+  reboot brings the codec back.
+- The fault stays planted after the reboot. To hang the codec again, clear the fault and plant it again.
+- It works by blocking the codec's network, so it needs `NET_ADMIN` and the simulator's `--impairments`.
+  The lab's outposts have both. Without them, the simulator logs a warning once.
+- The platform can reboot or set the volume only of a component served by the same simulator process.
 
 A simulated component cannot refuse one protocol while the others answer, and an operator cannot pin
 an arbitrary state path outside the faults its family declares.
@@ -670,7 +682,7 @@ clock of #1362, which adds a speed to the same `Clock`. A tick reads its own roo
 room's meetings over a window of time, what a charge or a warm-up is built from), and a service, a push body
 included, reads another room by its key through `spec.RoomsOf(d)` (its phase, its meeting now, its bookings). A
 service that speaks for many rooms reads by **room key**, not by system: the calendar is keyed by room, and a
-push's owner is a system, so a service resolves its owner to the room key before it reads, through
+service pushes a record for each system, so it finds the system's room key before it reads, through
 [the world the simulator holds](#the-world-it-holds).
 
 #### The room phase
@@ -732,16 +744,16 @@ Components that read the calendar:
   meeting holds its room from the earlier of its slot's start and its own to the later of its slot's
   end and its own.
   - The **booking service** pushes each system's `booking-count` (booked meetings left in the day, the
-    one running included) and `booking-state` for the room the world places the system in. It pushes
-    for the system names the world gives it, since a grant carries only the server's ids.
-  - The **scheduling service** is one account for the whole fleet, a conduit:
-    the lab places it once, at the headquarters, covering every room the plan books. Its rooms list
-    is token-paged, one record per room keyed by the room's system and listed by its `name` (the name a
-    company gave the room, as a calendar lists it) with its `address` (the location) beside it, with that
-    room's booking state, bookings today and left, the organizer holding it and the next start, all
-    off the calendar. A driver polls it and fans each record out to the system the lab's installer
-    bound that room id to; a room nobody bound lands in the conduit's unbound inbox. It also counts
-    today's booked meetings, those still to come and the rooms with one in progress across the rooms it covers.
+    one running included) and `booking-state` for the system the world places it in, one record a system, each
+    named by its `booking-room-id`.
+  - The **scheduling service** is one account for the whole fleet:
+    the lab places it once, at the headquarters, covering every system the plan books. Its rooms list
+    is token-paged, one record per calendar resource keyed by the system and listed by its `name` (the name a
+    company gave the resource, as a calendar lists it) with its `address` (the location) beside it, with that
+    resource's booking state, bookings today and left, the organizer holding it and the next start, all
+    off the calendar. A driver polls it, and each record lands on the system the service
+    schedules by that room id; a room id with no relationship stays an unmatched record. It also counts
+    today's booked meetings, those still to come and the systems with one in progress across the systems it covers.
   - The **scheduling panel** reads its own room: booked or free, `GET CURRENT` and `GET NEXT` for the
     booked meeting holding the room and the next (`<start> <end> <organizer>` of the slot, or
     `none`). BOOK and RELEASE are a momentary override that holds until the calendar's reading changes.
@@ -771,7 +783,7 @@ Components that read the calendar:
   a bar, a huddle room included, with no rule of its own. A huddle room's temperature stays empty: no
   component in it is the source of one.
 - **The UCC platform** (#2767, #2790, #2865), the meeting platform the rooms are registered on:
-  one account for the whole fleet, a conduit,
+  one account for the whole fleet,
   answering the room and device shapes a real cloud UCC platform's API reference documents, under our
   own names ([ADR-2865](/developer/architecture/decisions/adr-2865/)).
   The reference's example bodies are committed beside the family as fixtures (`sim/component/uccplatform/reference/`,
@@ -801,6 +813,15 @@ Components that read the calendar:
     `model` and `vendor` as the catalog names its product, its `app_version` (the version the component
     itself reports), and the reference's numbers for its type and status (`1` online, `0` offline).
     One room's own list names its managed components with their address.
+  - **Reboot and volume** (#3633) are the platform's own routes, not the reference's. A reboot route
+    reboots a managed codec. A volume route takes a number from 0 to 100 and sets the
+    codec's volume. A volumes list is a token-paged list of each managed component's volume
+    (`device_id`, `volume`), only for components that have one. The platform does not hold these
+    values: it passes the command to the codec's own simulation in the same world and reads the volume back
+    from it. A component the platform does not list answers 404, and one it lists but cannot reach
+    answers 409. The `ucc-rooms` driver's `manages` entry for components sends a codec's `reboot` and its volume
+    through these routes (see [relationships](/concepts/fleet/relationships/)), and its `volumes` poll reads
+    each codec's volume back to the codec.
   - **Webhooks**, signed as every post is: a meeting's start and end at each calendar boundary, one a
     tick, none for what was already running when it was subscribed, and a participant's join and leave
     when the platform's own routes post them, each in the reference's envelope (`event`, `event_ts`,
@@ -812,36 +833,40 @@ Components that read the calendar:
     platform's own, naming their `room_id` (and the `device_id` where it applies).
   - **Omniglass learns it from configuration.** The `ucc-rooms` driver walks its lists in one poll each
     (`request.paginate`, [paged lists](/admin-guide/catalog/drivers/#paged-lists)): the room list fans each room's
-    `room-status` and call state to the system bound to its id; the dashboard its `platform-health`, its
+    `room-status` and call state to the system its relationship names; the dashboard its `platform-health`, its
     first `platform-issue`, and its meeting's headcount, topic and host; the dashboard's peripherals,
     read as an identified table
     ([ADR-2865](/developer/architecture/decisions/adr-2865/)),
     each peripheral's `peripheral-name`, `peripheral-kind` and `peripheral-connection` at its own instance
     on its room's system; the management list each managed component's platform status, model,
-    manufacturer and app version to the component bound to its id. `ucc-webhook` reads a meeting post's
+    manufacturer and app version to the component the service manages by its id. `ucc-webhook` reads a meeting post's
     host as the room's id, landing call-started and call-ended (with the call state) and a participant's
     join and leave on the room's system, and a room issue post as a `room-issue` event. A meeting no
-    bound room hosts lands on no system. A room id or a component id nobody bound lands in the conduit's
-    unbound inbox, counted. On a corporate lab the
-    seed binds every room and every managed component in the world, so the inbox starts empty; a room a
-    demo adds through the simulated platform's own add-a-room route, or a meeting started in a room the
-    account has not seen, is one nobody bound, and lands there. What the platform knows of bookings and of
+    related room hosts lands on no system. A room id or a component id with no relationship stays an
+    unmatched record, counted. The lab's
+    seed makes none of the platform's relationships: its driver
+    [links them](/concepts/fleet/relationships/#when-a-driver-links-things-by-itself), each component by its serial number and
+    each system by a component in it, within seconds of the first poll. Two are left wrong on purpose on a corporate
+    lab. A spare bar is on the account and no component has its serial number, and a microphone has the training
+    room's scheduling panel's serial number typed on it by mistake, so two components fit. A room a demo adds
+    through the simulated platform's own add-a-room route, or a meeting started in a room the account has not
+    seen, reads as unmatched too. What the platform knows of bookings and of
     a meeting's participants is recorded in the reference and not collected: bookings are their own
     design, and meetings and participants become records of their own in #3063.
-  - A platform with no world keeps its own fixture rooms and components, two of them
-    deliberately unbound; on a world, the account's rooms and components are the world's alone, and the
+  - A platform with no world keeps its own fixture records and components, two of them
+    left unmatched on purpose; on a world, the account's systems and components are the world's alone, and the
     fixture's are not listed beside them (#2932). An id a demo invents through the platform's routes is
     kept either way.
 - **PTZ camera and recording service** (#2775): the Gaze camera reports the people actually in its
   room (nobody in a no-show), frames the group when a meeting starts (tracking on, a tighter shot for
-  fewer people) and returns to its home preset when it ends, holding still while the room is empty. The
+  fewer people) and returns to its home preset when it ends, holding still while the space is empty. The
   recording service (#2757) is one account-wide cloud component, placed once through the manifest's
-  `services:` block and covering every room, filling no standard's slot. It carries a
-  recording in progress for each recorded meeting in the rooms it covers (else its own room) and queues
-  it for ten minutes after it ends, and lists the rooms as a token-paged recordings list, one record
-  per room, which its driver walks and fans out to each room's system by the room id the lab's
-  installer bound, as the scheduling platform's rooms do. A service with no calendar keeps the old drift and lists
-  no room. The recording failure feed stays route-driven.
+  `services:` block and covering every system, filling no standard's slot. It carries a
+  recording in progress for each recorded meeting in the systems it covers (else its own) and queues
+  it for ten minutes after it ends, and lists the systems as a token-paged recordings list, one record
+  per system, which its driver walks; each lands on the system the service manages by that room id, as
+  the scheduling platform's records land on the systems it schedules. A service with no calendar keeps the old drift and lists
+  no record. The recording failure feed stays route-driven.
 - **Teaching-space gear** (#3176): the university's lecture halls also hold a lecture-capture
   appliance in the room, beside the recording service, which ingests what it records. The appliance
   records while its room's recorded meeting runs, processes the recording for the same ten-minute tail
@@ -1002,8 +1027,8 @@ it in advance. The simulator plays the outside service, and so holds what that s
 the server's component list carries, for a simulated component with a webhook endpoint, the endpoint's
 path and signing secret, and the simulator calls the component's own subscribe route
 (`Spec.Webhook.Subscribe`) as the service's admin would. A webhook sender family also names a provision
-route (`Spec.Webhook.Provision`), through which the simulator adds every identity bound to a system on the component (a component id bound to a component is no room),
-so a meeting platform comes to speak for each system it is bound to (#1747); a lab's account takes its rooms and components from its world instead (#2790).
+route (`Spec.Webhook.Provision`), through which the simulator adds a room record for every system the service manages (a component it manages is not one),
+so a meeting platform comes to speak for each system it manages (#1747); a lab's account takes its systems and components from its world instead (#2790).
 
 The fence is two facts an outpost cannot assert: the database carries the lab mark, and the component
 sits in `127.60.0.0/16`, which only the seed allocates. Outside a lab nothing is handed out, and a real
@@ -1011,27 +1036,42 @@ component's webhook never is.
 
 The account-wide meeting platform is the face the
 [fan-out](/concepts/collection/#shared-api-collection-one-component-many-owners) is proven against:
-one service speaking for every room and component on its account, polled as paged records and posting batched state on a
-behavior every 30 seconds, so an account no one drives is still heard. One of its rooms is bound to
-nothing, so its values land in the conduit's unbound inbox until an operator binds it.
+one service speaking for every system and component on its account, polled as paged records and posting batched state on a
+behavior every 30 seconds, so an account no one drives is still heard. One of its room records has no
+relationship, so it stays an unmatched record until an operator makes one.
 
-### A pusher pushes on its own cadence
+### A service sends its own data
 
-Some outside actors are not on the network at all: a scheduling platform reports what it manages by
-pushing to Omniglass, and nothing polls it. A family models one with a **push face** (`Spec.Push`): a cadence
-(`Every`, at least a second) and a Go func that builds the body for each system the pusher reports
-for. The face holds a bearer token for a machine user granted only `telemetry:push` on those systems,
-reads them off its own grant (`GET /auth/me`), and posts each one's batch through
-`POST /telemetry:push`. A failed push is logged with the component and the reason, never the token, and
-the grant is read again on the next tick. The shipped `booking-service` family is the first pusher.
+Some services are never polled. They send what they know with `POST /telemetry:push`
+([services that push](/concepts/fleet/relationships/#a-service-that-sends-its-own-records)). A family
+models one with a **push face** (`Spec.Push`):
 
-A pusher is declared, not coded.
-The dev fixtures list theirs under `sim_pushers`, a scale scenario under `pushers`
-([the manifest format](/developer/contributing/lab/manifest/#the-manifest-format)). Either way the seed grants each one's
-machine user its systems, the lab mints the token on every run, and the simulator beside the pusher's
-outpost runs it as a component holding that token, which reaches the simulator's environment and nowhere
-else. A scale scenario declares a webhook sender in the same list; the seed makes it a component with
-an endpoint of its family's driver and a signing secret minted for that seed alone.
+- `Every`: how often it pushes, at least a second.
+- `Key`: the key its records name themselves by.
+- `Record`: a Go func that builds the record of one system.
+- `OnChange`: send only the records that changed since the server last took them. A push that failed is
+  sent again.
+- `Holds`: when true, the service sends nothing, so a fault can silence it.
+
+On each tick the face builds a record for every system the [world](#the-world-it-holds) says the service
+covers, and pushes them as the service's own component, up to 200 records at a time. It never says which system a record belongs to: the
+relationships the lab seeds do (schedules for the booking service, manages for the support desk). It holds a bearer token for a user who may push as that one
+component and do nothing else. A failed push is logged with the component and the reason, never the token.
+
+The lab ships two:
+
+- **`booking-service`** only pushes. It has no address, so nothing can poll it. Its fault
+  `stops-pushing` silences it, and two minutes later the [Not heard](/concepts/fleet/relationships/#when-a-service-goes-quiet)
+  alarm raises on it. Plant it with
+  `omniglass component impairment set hq-booking-1 --faults '[{"name":"stops-pushing"}]'`.
+- **`support-desk`** pushes a system's ticket state only when it changes, and answers a health check. An
+  hour of silence raises nothing while the check answers.
+
+A service is declared, not coded. A scenario lists it under `pushers` (some at every site) or `services` (one
+for the whole fleet) ([the manifest format](/developer/contributing/lab/manifest/#the-manifest-format)).
+The seed makes the component, its user and its relationships, the lab mints the token on every run, and
+the simulator beside the service's outpost runs it. The token reaches that simulator's environment and nowhere
+else. A lab with no outpost has no simulator, so its seed leaves out a service that only pushes.
 
 ## Adding a simulated component or system
 

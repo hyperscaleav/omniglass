@@ -136,6 +136,9 @@ func (p *PG) PlanDriverPreview(ctx context.Context, actorID string, in PreviewIn
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrSpecInvalid, err)
 	}
+	if sp.PushedOnly() {
+		return nil, fmt.Errorf("%w: this driver only receives what its service pushes, so it has no poll to run", ErrPreviewUnsupported)
+	}
 	if !slices.Contains(previewableTransports, sp.Transport) || (sp.Transport == "tcp" && sp.Session != nil) {
 		return nil, fmt.Errorf("%w: a preview runs a poll that is its own request (over %s); a %s poll rides a held session or a bound socket that only an attached endpoint has, so attach it and run its poll now instead",
 			ErrPreviewUnsupported, strings.Join(previewableTransports, ", "), sp.Transport)
@@ -189,12 +192,12 @@ func (p *PG) PlanDriverPreview(ctx context.Context, actorID string, in PreviewIn
 		if err != nil {
 			return nil, err
 		}
-		if err := bakeIdentity(poll.Identity, cat); err != nil {
+		if err := bakeIdentity(poll.RecordKey, cat); err != nil {
 			return nil, err
 		}
 		sched, req := poll.Schedule, poll.Request
 		baked, err := json.Marshal(driver.BakedFunction{Driver: d.Name, Version: d.Version, Function: poll.Name, Schedule: &sched, Request: &req, Emits: emits,
-			Records: poll.Records, Identity: poll.Identity, Instance: poll.Instance})
+			Records: poll.Records, RecordKey: poll.RecordKey, Instance: poll.Instance, ListsRecords: poll.ListsRecords})
 		if err != nil {
 			return nil, fmt.Errorf("storage: marshal preview task: %w", err)
 		}
