@@ -1,6 +1,15 @@
 title: Alarm rows show whether a system or a component is affected
+description: Open the Alarms page and tell a component's alarm from a system's by the icon before its name.
+setup:
+  - until: { get: /alarms, contains: '"owner_kind":"system"', timeout: 300000 }
 steps:
   - goto: /alarms
     caption: The Alarms page lists every alarm.
-  - wait: { selector: '[data-testid="alarm-row"] [data-subject]', timeout: 60000 }
-    caption: Each row has an icon beside what it is on, a box for a component.
+  - wait: { selector: '[data-testid="alarm-row"]:has([data-subject="component"]) >> nth=1', timeout: 30000 }
+    caption: A single box before the name means the alarm is on a component.
+  - click: { role: button, name: caused 1 alarm }
+    caption: This component going down caused an alarm on its system. Open it.
+  - wait: { selector: '[data-testid="alarm-row"]:has([data-subject="system"]):not(:has([data-subject="component"]))', timeout: 60000 }
+    caption: Three boxes mean a system, a group of components. The shapes differ, so color is not needed.
+    poster: true
+    hold: 2500
