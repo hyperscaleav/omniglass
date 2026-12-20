@@ -1,13 +1,14 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { cleanup, render, fireEvent, screen, waitFor, within } from "../testing/render";
 import RelationshipsPanel from "./RelationshipsPanel";
-import { type Relationship } from "../lib/relationships";
+import { type Relationship, subjectRelationshipsQuery } from "../lib/relationships";
 import { type UnmatchedRecords } from "../lib/service_records";
 import { type Component as Comp } from "../lib/components";
 import { type System } from "../lib/systems";
 import { type Location } from "../lib/locations";
 import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
+import { revalidated } from "../lib/read";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { reply, serve, type Req, type Table } from "../testing/server";
 import { ago as agoMs, freezeClock } from "../testing/clock";
@@ -190,6 +191,32 @@ describe("RelationshipsPanel", () => {
       expect(record).toBe("dev-42");
       expect(through).toBe("Values and commands");
       expect(badge).toBe("managed by");
+    });
+
+    it("keeps its tabs and panel in place when the card refreshes, and the count still updates", async () => {
+      let rels = [codec, boardroom];
+      const q = await mount({ routes: { [COMPONENT_RELS]: () => ({ component: "x", relationships: rels }) } });
+      const tab = q.getByRole("tab", { name: /^Components/ });
+      const other = q.getByRole("tab", { name: /^Systems/ });
+      fireEvent.click(tab);
+      const table = await waitFor(() => {
+        const t = q.getByTestId("relationships").querySelector("table")!;
+        expect(t).toBeTruthy();
+        return t;
+      });
+      tab.focus();
+      // A refresh with the same counts: the same elements, focus kept.
+      await revalidated([subjectRelationshipsQuery.keyFor("component", PLATFORM)]);
+      expect(q.getByRole("tab", { name: /^Components/ })).toBe(tab);
+      expect(q.getByRole("tab", { name: /^Systems/ })).toBe(other);
+      expect(document.activeElement).toBe(tab);
+      expect(q.getByTestId("relationships").querySelector("table")).toBe(table);
+      // A refresh where a count changes: the tab stays, its label updates.
+      rels = [codec, rel("dev-43", { downstream: "panel-1", downstream_id: uuidFor("panel-1"), downstream_label: "Panel 1" }), boardroom];
+      await revalidated([subjectRelationshipsQuery.keyFor("component", PLATFORM)]);
+      await waitFor(() => expect(tab.textContent).toBe("Components (2)"));
+      expect(q.getByRole("tab", { name: /^Components/ })).toBe(tab);
+      expect(document.activeElement).toBe(tab);
     });
 
     it("has tabs that count every row the reader can view, draws a tab only when it has rows, and no bar for one kind", async () => {
