@@ -1,0 +1,11 @@
+title: System alarm help names a system
+description: The name argument of the system alarm verbs is a system's name.
+steps:
+  - goto: /
+    caption: The console is up on a fresh lab
+  - cli: { run: "omniglass system alarm acknowledge --help | grep -A2 Arguments", shows: "system's name" }
+    caption: Acknowledge asks for a system's name
+  - cli: { run: "omniglass system alarm snooze --help | grep -A2 Arguments", shows: "system's name" }
+    caption: Snooze asks for a system's name
+  - cli: { run: "omniglass system alarm unsnooze --help | grep -A2 Arguments", shows: "system's name" }
+    caption: So does unsnooze
