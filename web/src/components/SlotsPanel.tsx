@@ -95,8 +95,8 @@ const FITS_NAME = "badge-sm h-auto min-h-5 max-w-full leading-4 [overflow-wrap:a
 // system is not said here: the shipped rules decide it, and the Overview's
 // Alarms box shows the alarm they open.
 //
-// A slot that holds systems (#3645) takes this system's own child systems. Its
-// picker offers those alone, its occupants link to their own pages, and no
+// A slot that holds systems (#3645) takes any system the person may write
+// (#3636). Its picker offers systems alone, its occupants link to their own pages, and no
 // component control is on it.
 
 // props.system is the owning system's address (#627: the console addresses a
@@ -474,7 +474,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
 
       <Show when={props.canUpdate && holdsSystems(r()) && systems.error && !systems.data}>
         <div role="alert" class="alert alert-error alert-soft py-1.5 text-xs">
-          <span>The child systems could not be read: {describeError(systems.error)}</span>
+          <span>The systems could not be read: {describeError(systems.error)}</span>
           <Button size="xs" intent="quiet" loading={systems.isFetching} onClick={() => void systems.refetch()}>Retry</Button>
         </div>
       </Show>
@@ -483,7 +483,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
           when={childrenFor(r()).length}
           fallback={
             <p class="text-[11px] text-muted">
-              No child system left to assign. Add one under this system{standardWords(r()) ? `, built to ${standardWords(r())}` : ""}.
+              No system left to fill it{standardWords(r()) ? `, built to ${standardWords(r())}` : ""}.
             </p>
           }
         >
