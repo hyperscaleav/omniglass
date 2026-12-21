@@ -32,7 +32,7 @@ type approvalSubjectBody struct {
 
 type approvalChoiceBody struct {
 	Kind      string `json:"kind" enum:"component,system" doc:"What kind of thing it is"`
-	ID        string `json:"id" doc:"Its uuid, the address to navigate by, and what an approval names as its choice"`
+	ID        string `json:"id" doc:"Its uuid, the address to navigate by. An approval names its choice by this uuid or by its name"`
 	Name      string `json:"name" doc:"Its name"`
 	Label     string `json:"label,omitempty" doc:"What an operator reads for it; absent when it has no label, and the name stands in"`
 	CanChoose bool   `json:"can_choose" doc:"Whether the caller may update it, so may approve the item by choosing it"`
@@ -70,7 +70,7 @@ type listApprovalsOutput struct {
 
 type approvalDecisionBody struct {
 	ID     string `json:"id" minLength:"1" doc:"The item's id, as the list gave it"`
-	Choice string `json:"choice,omitempty" doc:"The uuid of the choice to link it to. Needed for an item with several choices; one with one choice links to it"`
+	Choice string `json:"choice,omitempty" doc:"The choice to link it to, by its name or its uuid. Needed for an item with several choices; one with one choice links to it"`
 }
 
 type approveApprovalsInput struct {

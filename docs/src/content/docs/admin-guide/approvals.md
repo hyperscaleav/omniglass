@@ -65,7 +65,7 @@ the match found and a **This one** button, so you can settle it from the service
 
 - `GET /approvals` lists the items (`omniglass approval list`), with `kind` and `location` to filter.
 - `POST /approvals:approve` approves up to 500 at once (`omniglass approval approve`). An ambiguous
-  match names its `choice`.
+  match names its `choice`, by the thing's name or its uuid.
 - `POST /approvals:reject` rejects up to 500 at once (`omniglass approval reject`).
 
 Each answer says, for each item, whether it was approved, rejected or refused, and why. An item that

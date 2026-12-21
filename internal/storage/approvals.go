@@ -130,7 +130,7 @@ type ApprovalScopes struct {
 }
 
 // ApprovalDecision is one item to approve or reject, and for an approval of
-// an item with several choices, the uuid of the one chosen.
+// an item with several choices, the one chosen, by its name or its uuid.
 type ApprovalDecision struct{ ID, Choice string }
 
 // ApprovalResult is what became of one item: a refusal in Err, or the

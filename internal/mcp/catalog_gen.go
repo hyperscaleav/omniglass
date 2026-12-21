@@ -41,7 +41,7 @@ var catalog = []tooldef.Def{
 		BodyParams:  []string{"items"},
 		Annotations: tooldef.Annotations{ReadOnly: false, Destructive: false, Idempotent: false, OpenWorld: false},
 		Class:       tooldef.ClassWrite,
-		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"items\":{\"description\":\"The items to approve, at most 500\",\"items\":{\"additionalProperties\":false,\"properties\":{\"choice\":{\"description\":\"The uuid of the choice to link it to. Needed for an item with several choices; one with one choice links to it\",\"type\":\"string\"},\"id\":{\"description\":\"The item's id, as the list gave it\",\"minLength\":1,\"type\":\"string\"}},\"required\":[\"id\"],\"type\":\"object\"},\"maxItems\":500,\"minItems\":1,\"type\":[\"array\",\"null\"]}},\"required\":[\"items\"],\"type\":\"object\"}",
+		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"items\":{\"description\":\"The items to approve, at most 500\",\"items\":{\"additionalProperties\":false,\"properties\":{\"choice\":{\"description\":\"The choice to link it to, by its name or its uuid. Needed for an item with several choices; one with one choice links to it\",\"type\":\"string\"},\"id\":{\"description\":\"The item's id, as the list gave it\",\"minLength\":1,\"type\":\"string\"}},\"required\":[\"id\"],\"type\":\"object\"},\"maxItems\":500,\"minItems\":1,\"type\":[\"array\",\"null\"]}},\"required\":[\"items\"],\"type\":\"object\"}",
 	},
 	{
 		Name:        "reject-approvals",

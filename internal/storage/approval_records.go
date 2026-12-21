@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -363,6 +364,26 @@ func placeNames(ctx context.Context, q querier, things map[string]approvalThing,
 	return out, nil
 }
 
+// targetNamed is the uuid of the one among targets a choice names, by its
+// uuid or its name (ADR-0062), empty when it names none of them.
+func targetNamed(ctx context.Context, q querier, kind string, targets []string, choice string) (string, error) {
+	if choice == "" || slices.Contains(targets, choice) {
+		return choice, nil
+	}
+	if isUUID(choice) || (kind != relationship.KindComponent && kind != relationship.KindSystem) {
+		return "", nil
+	}
+	var id string
+	err := q.QueryRow(ctx, `select id::text from `+kind+` where name = $1 and id = any($2::uuid[])`, choice, targets).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("storage: read the choice named: %w", err)
+	}
+	return id, nil
+}
+
 // recordApprovalAudit is what an audit row says of a record item.
 type recordApprovalAudit struct {
 	Service string   `json:"service"`
@@ -424,10 +445,14 @@ func (recordApprovals) Decide(ctx context.Context, tx pgx.Tx, actorID string, d 
 	}
 	target := w.target
 	if w.kind == ApprovalAmbiguousMatch {
-		if d.Choice == "" || !slices.Contains(w.targets, d.Choice) {
+		choice, err := targetNamed(ctx, tx, w.targetKind, w.targets, d.Choice)
+		if err != nil {
+			return ApprovalDone{}, err
+		}
+		if choice == "" {
 			return ApprovalDone{}, ErrApprovalChoice
 		}
-		target = d.Choice
+		target = choice
 	}
 	if w.link != "" {
 		before, err := lockRelationshipForWrite(ctx, tx, w.link, sc.RelationshipScopes)
