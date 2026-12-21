@@ -344,8 +344,10 @@ function needsLine(a: Approval): string {
 function LinksTo(props: { item: Approval; chosen: string; onChoose: (id: string) => void }): JSX.Element {
   const a = () => props.item;
   const choices = () => a().choices ?? [];
-  // The server says when the match found more than it names.
-  const unseen = () => (a().more ? "more" : String(Math.max(0, a().found - choices().length)));
+  // The server says when the match found more than it names: found then
+  // counts one past the things it names, some of which the caller may not see.
+  const named = () => (a().more ? a().found - 1 : a().found);
+  const hidden = () => Math.max(0, named() - choices().length);
   return (
     <div class="flex min-w-0 flex-col gap-1 text-xs" data-testid="approval-links">
       <Show
@@ -367,7 +369,7 @@ function LinksTo(props: { item: Approval; chosen: string; onChoose: (id: string)
           onChange={(e) => props.onChoose(e.currentTarget.value)}
           data-testid="approval-choice"
         >
-          <option value="">{`Choose one of ${a().more ? `more than ${choices().length}` : a().found}…`}</option>
+          <option value="">{`Choose one of ${a().more ? `more than ${named()}` : a().found}…`}</option>
           <For each={choices()}>
             {(c) => (
               <option value={c.id} disabled={!c.can_choose}>
@@ -378,8 +380,11 @@ function LinksTo(props: { item: Approval; chosen: string; onChoose: (id: string)
           </For>
         </select>
       </Show>
-      <Show when={unseen() !== "0"}>
-        <span class="text-faint">{unseen() === "more" ? "and more besides" : `and ${unseen()} you cannot see`}</span>
+      <Show when={hidden() > 0}>
+        <span class="text-faint">{`and ${hidden()} you cannot see`}</span>
+      </Show>
+      <Show when={a().more}>
+        <span class="text-faint">and more besides</span>
       </Show>
       <Show
         when={a().replaces}

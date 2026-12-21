@@ -99,6 +99,19 @@ describe("Approvals", () => {
     expect(within(row).queryByText(/you cannot see/)).toBeNull();
   });
 
+  it("counts more than the server named, and says how many of those are hidden", async () => {
+    const hidden = item({
+      id: "ambiguous_match~10",
+      subject: { kind: "record", name: "D-901", key: "ucc-device-id" }, found: 5, more: true,
+    });
+    await mount({ list: () => [hidden] });
+    const row = await screen.findByTestId("approval-ambiguous_match-D-901");
+    const pick = within(row).getByTestId("approval-choice") as HTMLSelectElement;
+    expect(pick.options[0].textContent).toBe("Choose one of more than 4…");
+    expect(within(row).getByText("and 2 you cannot see")).toBeTruthy();
+    expect(within(row).getByText("and more besides")).toBeTruthy();
+  });
+
   it("approves an ambiguous match only once a choice is made, then says what went through", async () => {
     let body: unknown;
     let done = false;

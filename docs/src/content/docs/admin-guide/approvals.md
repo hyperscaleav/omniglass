@@ -37,7 +37,7 @@ to: `component:update` for a component, `system:update` for a system, and the sa
 ends. If you lack one, the row cannot be picked and says what you need, such as "You need
 system:update on Room 9". The API gives each item's `permission` and `can_approve`. A row names only
 the choices and the locations you may read: one you may not read is left out, as a component's own
-page leaves it out.
+page leaves it out, and the row says how many it left out ("and 2 you cannot see").
 
 ## Find and decide
 
