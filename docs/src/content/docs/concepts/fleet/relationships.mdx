@@ -28,6 +28,18 @@ Every relationship has the same parts:
 The words are the same everywhere: a field in the API, a label in the console and a word in these
 pages name the same thing.
 
+## Fields and relationships
+
+Not every fact about a thing is a relationship. A fact is a relationship when it ties together two
+things in the fleet that each have their own life, when it can be many to many, or when it can
+explain an alarm. Otherwise it is a field on the thing.
+
+- **Fields:** location (the one tree, so where a thing sits is its location and not an "inside"
+  relationship), product, tags, lifecycle, and type parents, which are true inheritance.
+- **Relationships:** manages, schedules, membership, runtime and connection.
+
+[ADR-3781](/developer/architecture/decisions/adr-3781/) holds the reasons.
+
 ## Manages: a component manages a system or another component
 
 A service such as a UCC platform reports on many systems and components at once, and it can often
@@ -653,6 +665,9 @@ generated from them.
 
 ## Limits today
 
+- **Instance parents are still in place.** System parents and component parents still exist beside relationships.
+  They come out with membership ([#3780](https://github.com/hyperscaleav/omniglass/issues/3780)) and runtime bays
+  ([#3635](https://github.com/hyperscaleav/omniglass/issues/3635)).
 - **Manages and schedules are the only types.** Membership, runtime and connection relationships
   (power, network and signal ride on a connection), and moving dependencies into relationships, come
   in later phases of
