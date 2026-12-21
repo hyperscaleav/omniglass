@@ -1,0 +1,28 @@
+# Membership slots (#3755): a system from another place fills a slot, it is
+# listed as a member, and a loop of members is refused.
+title: A system from anywhere fills a slot
+description: Put a system from another place into a room's slot, see it listed as a member, and see a loop of members refused.
+setup:
+  - post: /systems
+    body: { name: huddle-7, label: Huddle 7, location: hq-tower-3-01 }
+  - post: /systems
+    body: { name: codec-core, label: Codec core, location: hq-tower-12-01 }
+steps:
+  - cli: { run: 'omniglass system slot update huddle-7 codec --holds systems --label "Codec system" >/dev/null && omniglass system slot update codec-core rooms --holds systems --label Rooms >/dev/null && omniglass system slot list huddle-7', shows: codec }
+    caption: Huddle 7 gets a slot that holds a system. Codec core, at another place, gets one too.
+  - goto: /systems/huddle-7?tab=configure
+    caption: Huddle 7's slots. Codec core does not sit inside this room.
+  - click: 'button:has-text("Edit") >> nth=-1'
+    caption: Edit the room.
+  - select: { target: 'select[aria-label="System to fill codec"]', value: Codec core }
+    caption: The picker offers any system you may change, not only this room's own children.
+  - click: { role: button, name: Assign to codec }
+    caption: Put it in the slot.
+  - wait: { selector: '[aria-label="Unassign codec-core from codec"]', timeout: 10000 }
+    caption: Codec core fills the slot.
+    hold: 1500
+    poster: true
+  - cli: { run: omniglass system relationship list huddle-7, shows: membership }
+    caption: Filling the slot made Codec core a member of Huddle 7.
+  - cli: { run: omniglass system slot system-assignment update codec-core rooms huddle-7, exits: 1, shows: cannot be a member }
+    caption: Huddle 7 cannot fill a slot of Codec core now. That would be a loop of members, and the refusal says why.
