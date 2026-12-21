@@ -34,7 +34,7 @@ describe("portColumns", () => {
     expect(portColumns(ports).map((c) => c.id)).toEqual(["port", "type"]);
   });
 
-  it("gives each kind of mapped row its own column, and plugged in its own", () => {
+  it("puts plugged in right after the state, and gives each kind of mapped row its own column", () => {
     const ports = [
       port("ge1", { rows: [{ row: "neighbor", instance: "0.1.1", values: [v("lldp-neighbor-name", "cam-a")] }] }),
       port("ge2", {
@@ -42,7 +42,7 @@ describe("portColumns", () => {
         plugged_in: [end("cam-b", "Camera", "")],
       }),
     ];
-    expect(portColumns(ports).map((c) => c.id)).toEqual(["port", "type", "rows:neighbor", "rows:address", "plugged"]);
+    expect(portColumns(ports).map((c) => c.id)).toEqual(["port", "type", "plugged", "rows:neighbor", "rows:address"]);
   });
 
   it("names a value column by its key when it has no label", () => {

@@ -47,10 +47,10 @@ describe("PortsCard", () => {
       port("ge2", { values: [v("link-state", "down")], plugged_in: [end("cam-b", "Camera", "Room B")] }),
     ]);
     const card = q.getByTestId("leaf-ports");
-    expect(q.getAllByRole("columnheader").map(flat)).toEqual(["Port", "Type", "State", "Link speed", "Neighbor", "Plugged in"]);
+    expect(q.getAllByRole("columnheader").map(flat)).toEqual(["Port", "Type", "State", "Plugged in", "Link speed", "Neighbor"]);
     const rows = [...card.querySelectorAll("tbody tr")].map((r) => [...r.querySelectorAll("td")].map(flat));
-    expect(rows[0]).toEqual(["ge1", "RJ45", "up", "1000 Mb/s", "cam-a", "Camera (Room A)"]);
-    expect(rows[1]).toEqual(["ge2", "RJ45", "down", "", "", "Camera (Room B)"]);
+    expect(rows[0]).toEqual(["ge1", "RJ45", "up", "Camera (Room A)", "1000 Mb/s", "cam-a"]);
+    expect(rows[1]).toEqual(["ge2", "RJ45", "down", "Camera (Room B)", "", ""]);
     expect(q.getByRole("link", { name: "Camera (Room A)" }).getAttribute("href")).toMatch(/\/components\/id-cam-a$/);
   });
 

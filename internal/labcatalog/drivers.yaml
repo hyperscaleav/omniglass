@@ -477,9 +477,11 @@ drivers:
           row: neighbor
           port_of: { lookup: port-index, key: "parts[1]" }
           emits:
-            - { name: lldp-neighbor-chassis-id, extract: { oid: "1.0.8802.1.1.2.1.4.1.1.5" } }
-            - { name: lldp-neighbor-port-id, extract: { oid: "1.0.8802.1.1.2.1.4.1.1.7" } }
+            # Its name first: the Ports card reads a neighbor by its values
+            # in the order they are emitted.
             - { name: lldp-neighbor-name, extract: { oid: "1.0.8802.1.1.2.1.4.1.1.9" } }
+            - { name: lldp-neighbor-port-id, extract: { oid: "1.0.8802.1.1.2.1.4.1.1.7" } }
+            - { name: lldp-neighbor-chassis-id, extract: { oid: "1.0.8802.1.1.2.1.4.1.1.5" } }
         - name: forwarding
           schedule: { every: 5m }
           request:

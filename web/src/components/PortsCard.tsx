@@ -53,7 +53,7 @@ export default function PortsCard(props: { component: string }) {
             <Tooltip
               as="span"
               tabIndex={0}
-              class="block max-w-56 truncate font-data"
+              class="block max-w-48 truncate font-data"
               content={rows()
                 .map((r) => `${r.instance}: ${(r.values ?? []).map((x) => `${keyLabel(x)} ${valueWords(x.value, x.unit)}`).join(", ") || "no values"}`)
                 .join("; ")}
@@ -64,7 +64,7 @@ export default function PortsCard(props: { component: string }) {
         )}
       </Match>
       <Match when={p.col.kind === "plugged"}>
-        <span class="flex flex-wrap gap-x-2">
+        <span class="flex flex-wrap gap-x-2 whitespace-nowrap">
           <For each={p.port.plugged_in ?? []}>
             {(e) => <a href={withBase(`/components/${e.id}`)} class="hover:underline">{endName()(e)}</a>}
           </For>

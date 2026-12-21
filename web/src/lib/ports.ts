@@ -36,9 +36,9 @@ export type PortColumn =
 // portColumns is the card's columns: a column only where some port has
 // something to put in it, so a column empty for every row never shows. The
 // state is the port's own column (the value its first protocol's fact is
-// reported under); every other value is a column in the order the ports
-// report them; each kind of mapped row (neighbor, address) is a column; and
-// plugged in is last.
+// reported under); plugged in comes next, what an operator looks for first;
+// then every other value is a column in the order the ports report them, and
+// each kind of mapped row (neighbor, address) is a column.
 export function portColumns(ports: Port[]): PortColumn[] {
   if (ports.length === 0) return [];
   const cols: PortColumn[] = [
@@ -49,6 +49,7 @@ export function portColumns(ports: Port[]): PortColumn[] {
   if (ports.some((p) => p.state_key && valueOf(p, p.state_key) !== undefined)) {
     cols.push({ id: "state", kind: "state", label: "State" });
   }
+  if (ports.some((p) => (p.plugged_in ?? []).length > 0)) cols.push({ id: "plugged", kind: "plugged", label: "Plugged in" });
   const seen = new Set<string>();
   for (const p of ports) {
     for (const v of p.values ?? []) {
@@ -60,7 +61,6 @@ export function portColumns(ports: Port[]): PortColumn[] {
   const nouns = new Set<string>();
   for (const p of ports) for (const r of p.rows ?? []) nouns.add(r.row);
   for (const n of nouns) cols.push({ id: `rows:${n}`, kind: "rows", row: n, label: capital(n) });
-  if (ports.some((p) => (p.plugged_in ?? []).length > 0)) cols.push({ id: "plugged", kind: "plugged", label: "Plugged in" });
   return cols;
 }
 
