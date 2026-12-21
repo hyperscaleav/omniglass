@@ -333,6 +333,8 @@ func (f fakeSource) Decide(_ context.Context, _ pgx.Tx, _ string, d storage.Appr
 }
 
 func TestAnotherKindPlugsIn(t *testing.T) {
+	// Serial: it adds a source to the process-wide registry, which every
+	// parallel test's inbox list would read while it is there.
 	r := newMatchRig(t)
 	var decided []string
 	storage.AddApprovalSourceForTest(t, fakeSource{decided: &decided})

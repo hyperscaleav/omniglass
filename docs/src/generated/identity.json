@@ -43,6 +43,12 @@
       "labelled": false
     },
     {
+      "table": "approval_rejection",
+      "shape": "id only",
+      "reason": "an approvals inbox item a person rejected (#3761), keyed by its kind and record; read by the inbox, never addressed by name",
+      "labelled": false
+    },
+    {
       "table": "assistant_conversation",
       "shape": "key-bearing",
       "labelled": false,
