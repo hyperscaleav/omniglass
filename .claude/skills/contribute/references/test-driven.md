@@ -80,6 +80,8 @@ unproven proves nothing about the capability.
   screenshots, the demo pipeline and the probe run the server in Docker instead, each on a
   throwaway lab of a project of its own per run (`omniglass lab run`, through
   `web/e2e/lib/lab.sh`), on a loopback port Docker picks, which isolates them the same way.
+  Playwright runs in the Playwright image whose version `scripts/playwright-image.sh` reads
+  from `web/pnpm-lock.yaml`, so a Playwright update brings its browser with it (#3828).
   The browser tier's lab is seeded with the `empty` scenario, so its CRUD round-trips start
   from a fresh install; the screenshots' lab runs with no outpost (`--no-outpost`), so the pages
   they photograph hold still. The browser tier has a floor

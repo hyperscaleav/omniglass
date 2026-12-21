@@ -40,8 +40,9 @@
 # LAB_IMAGE, LAB_DSN, LAB_SERVER, LAB_OUTPOST (the first site's), LAB_OUTPOSTS (every one);
 # and LAB_LABEL_ARGS, the --label flags a helper container carries.
 
-LAB_PWIMG=mcr.microsoft.com/playwright:v1.66.1-jammy
 LAB_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+# The Playwright image matches the @playwright/test the lockfile resolves (#3828).
+LAB_PWIMG=$(bash "$LAB_ROOT/scripts/playwright-image.sh")
 LAB_BIN="$LAB_ROOT/bin/omniglass"
 
 lab_init() {
