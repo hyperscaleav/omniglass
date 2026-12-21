@@ -182,8 +182,8 @@ func TestCableFaultsFollowTheModelsPortCount(t *testing.T) {
 	}
 }
 
-// A switch that goes dark takes with it every device it powers over PoE, in
-// the same settle, and they come back with it (#3807). A device the switch
+// A switch that goes dark takes with it every component it powers over PoE, in
+// the same settle, and they come back with it (#3807). A component the switch
 // does not power (the codec draws nothing over the cable) stays up: it loses
 // its network only, which the path links cover.
 func TestADarkSwitchDarkensWhatItPowersOverPoE(t *testing.T) {
@@ -209,7 +209,7 @@ func TestADarkSwitchDarkensWhatItPowersOverPoE(t *testing.T) {
 
 // A switch whose own outlet is off is dark, and so is what it powers over PoE,
 // all in the settle the pin lands in (#3807).
-func TestASwitchWithItsOutletOffDarkensItsPoEDevices(t *testing.T) {
+func TestASwitchWithItsOutletOffDarkensItsPoEComponents(t *testing.T) {
 	e := shippedEngine(t)
 	e.SetPortMap(EphemeralPorts)
 	t.Cleanup(e.StopAll)
@@ -249,10 +249,10 @@ func (r *cableRig) poeOff(t *testing.T, faults ...string) {
 	r.pull(t, faults...)
 }
 
-// Cutting one port's PoE (#3807): its power reads zero, the device it feeds
-// goes dark and so its link reads down, and every other port and device is
-// left alone. Releasing it brings the device and the link back.
-func TestPoEOffDarkensTheDeviceOnThatPortAlone(t *testing.T) {
+// Cutting one port's PoE (#3807): its power reads zero, the component it feeds
+// goes dark and so its link reads down, and every other port and component is
+// left alone. Releasing it brings the component and the link back.
+func TestPoEOffDarkensTheComponentOnThatPortAlone(t *testing.T) {
 	r := newCableRig(t, "gantry-poe-8")
 	r.poeOff(t, "poe-off-ge2")
 	dark := r.settle(t)
@@ -304,7 +304,7 @@ func TestPoEFaultsFollowTheModelsPortCount(t *testing.T) {
 	}
 }
 
-// A port's device loses its power when the port powers it and its switch is
+// A port's component loses its power when the port powers it and its switch is
 // dark or its PoE is held off, and in no other case (#3807).
 func TestPoECutNeedsAPoEPortAndACause(t *testing.T) {
 	for _, c := range []struct {

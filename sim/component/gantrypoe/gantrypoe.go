@@ -217,7 +217,7 @@ func portsFor(r Row) []any {
 			// (#3807): the link drops and the peer goes dark.
 			"cable": "in",
 			// "off" while a PoE fault holds the port's power cut (#3807);
-			// poe_capable says whether the device on the port is powered by
+			// poe_capable says whether the component on the port is powered by
 			// the switch at all, which the engine reads to know who goes dark
 			// with a dark switch.
 			"poe": "on", "poe_capable": false,
@@ -295,8 +295,8 @@ func cableFaults(r Row) []spec.Fault {
 
 // poeFaults are the faults that cut one port's PoE, a fault for each port the
 // model has (#3807): the port's power held at zero and marked off, which the
-// engine reads to darken the device it powers. The port's link follows that
-// device down as it does any dark peer.
+// engine reads to darken the component it powers. The port's link follows that
+// component down as it does any dark peer.
 func poeFaults(r Row) []spec.Fault {
 	out := make([]spec.Fault, 0, r.Ports)
 	for i := range r.Ports {
