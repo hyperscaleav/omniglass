@@ -8,15 +8,17 @@ import (
 // The rack every case starts from: a switch whose ports ge1 to ge4 carry
 // ifIndex 1 to 4, and three known components.
 func rack() (SwitchTables, []Known) {
-	return SwitchTables{
-			Switch: "sw",
-			Ports:  []Port{{Name: "ge1", Index: "1"}, {Name: "ge2", Index: "2"}, {Name: "ge3", Index: "3"}, {Name: "ge4", Index: "4"}},
-		}, []Known{
-			{ID: "bar", Name: "boi-17c-300-bar", MACs: []string{"02:00:00:00:00:01"}},
-			{ID: "cam", Name: "boi-17c-300-cam", Hostnames: []string{"cam-300.example.com"}},
-			{ID: "tp", Name: "boi-17c-300-tp", MACs: []string{"02:00:00:00:00:03"}},
-			{ID: "sw", Name: "boi-17c-300-sw", MACs: []string{"02:00:00:00:00:ff"}},
-		}
+	tables := SwitchTables{
+		Switch: "sw",
+		Ports:  []Port{{Name: "ge1", Index: "1"}, {Name: "ge2", Index: "2"}, {Name: "ge3", Index: "3"}, {Name: "ge4", Index: "4"}},
+	}
+	known := []Known{
+		{ID: "bar", Name: "boi-17c-300-bar", MACs: []string{"02:00:00:00:00:01"}},
+		{ID: "cam", Name: "boi-17c-300-cam", Hostnames: []string{"cam-300.example.com"}},
+		{ID: "tp", Name: "boi-17c-300-tp", MACs: []string{"02:00:00:00:00:03"}},
+		{ID: "sw", Name: "boi-17c-300-sw", MACs: []string{"02:00:00:00:00:ff"}},
+	}
+	return tables, known
 }
 
 func TestAnLLDPNeighborNamedByItsSystemNameIsProposedOnItsPort(t *testing.T) {
