@@ -324,7 +324,7 @@ func (e *batchEvaluator) evaluateCarried(ctx context.Context, view ruleView) err
 		}
 	}
 	if len(passed) > 0 {
-		sctx, done := beginEval(ctx, EvalComponentEvent)
+		sctx, done := beginEval(withLinkMemo(ctx), EvalComponentEvent)
 		evalVisited(sctx, skips)
 		for range skips {
 			evalSkipped(sctx)
@@ -396,7 +396,7 @@ func (e *batchEvaluator) evaluateFallback(ctx context.Context) error {
 	holding := e.heldForPass(ctx)
 	mine, args := holding.inSQL().where("d.eval_key", 2)
 	// The read is the drain's, on the component event rules' account.
-	rctx, done := beginEval(ctx, EvalComponentEvent)
+	rctx, done := beginEval(withLinkMemo(ctx), EvalComponentEvent)
 	rows, err := e.p.pool.Query(rctx, `select d.component_id::text, d.lane, d.key, d.instance, d.source, d.ts from component_event_due d
 		where d.marked_at <= now() - $1::interval`+mine+` order by d.marked_at limit `+fmt.Sprint(backstopBatch),
 		append([]any{fallbackAge}, args...)...)

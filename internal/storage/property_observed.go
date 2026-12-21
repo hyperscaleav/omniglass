@@ -47,10 +47,18 @@ func observedStampSQL(alias, arc string) string {
 // the series. A move of the stamp out of Postgres changes it, stampObserved
 // (the write), the table-instance retention prunes in table_instances.go, and
 // the owner and property type cascades the table's foreign keys carry (#3091).
+//
+// A row a component reads through a relationship to a service's record
+// (#3820: no instance, come through the service) is stamped where the service
+// keeps it: on the service, under the record, by its endpoint.
 func observedLookupSQL(owner, typeID, instance, provenance, source, managedBy string) string {
-	return fmt.Sprintf(`(select o.observed_at from property_observed o
-			where o.owner_id = %s and o.property_type_id = %s and o.instance = %s
-			  and o.provenance = %s and o.observer = %s)`, owner, typeID, instance, provenance, observerStampSQL(source, managedBy))
+	return fmt.Sprintf(`coalesce((select o.observed_at from property_observed o
+			where o.owner_id = %[1]s and o.property_type_id = %[2]s and o.instance = %[3]s
+			  and o.provenance = %[4]s and o.observer = %[5]s),
+		(select o.observed_at from `+recordLinksSQL("%[1]s", false)+` l
+			join property_observed o on o.owner_id = l.service and o.property_type_id = %[2]s and o.instance = l.record
+			  and o.provenance = %[4]s and o.observer = regexp_replace(%[6]s, '^.*/', '')
+			where %[3]s = '' and l.service = %[7]s))`, owner, typeID, instance, provenance, observerStampSQL(source, managedBy), source, managedBy)
 }
 
 // observedSeries is one series a batch observed, at the latest time the batch

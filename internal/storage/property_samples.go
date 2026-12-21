@@ -32,6 +32,9 @@ type PropertySampleWrite struct {
 	Value        string
 	Source       string
 	TS           time.Time
+	// Record is set on a row a service keeps under one of its records
+	// (#3820, KeptRecord); nil on every other row.
+	Record *KeptRecord
 }
 
 // PropertySample is a stored observed/derived property row (read side). Value
@@ -117,6 +120,16 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 	if err != nil {
 		return 0, err
 	}
+	// Where the rows a service keeps under its records are evaluated (#3820).
+	var kept []*KeptRecord
+	for _, set := range sets {
+		for _, ev := range set.evs {
+			kept = append(kept, ev.Record)
+		}
+	}
+	if ctx, err = withKeptRoutes(ctx, tx, keptIDs(kept...)); err != nil {
+		return 0, err
+	}
 	var evs []PropertySampleWrite
 	var arcs []string
 	marks := newCalcMarks()
@@ -141,8 +154,8 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 			}
 			arcs = append(arcs, arc)
 			rows[i] = keyedWrite{namespace: ev.Namespace, key: ev.Key, instance: ev.Instance, ownerKind: ev.OwnerKind, owner: arc}
-			if ev.judgedBare() {
-				marks.add(ev.OwnerKind, arc, rules.LaneProperty, ev.Key)
+			if as, ok := keptAsIn(ctx, ev.Record, evalSeries{kind: ev.OwnerKind, owner: arc, instance: ev.Instance, source: ev.Source}); ok && ev.judgedBare() {
+				marks.add(as.kind, as.owner, rules.LaneProperty, ev.Key)
 			}
 		}
 		// Every row is held to its key's writer class, and to the owner it will
@@ -299,12 +312,20 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 	// with an issued command, read once for the batch, are the only ones worth
 	// settling on.
 	settles := map[int]bool{}
+	// Each row as a rule evaluates it: a row a service keeps under a record as
+	// the component the record leads to, or not at all (keptAs).
+	judgedAs := make([]evalSeries, len(evs))
+	judged := make([]bool, len(evs))
+	for i, ev := range evs {
+		judgedAs[i], judged[i] = keptAsIn(ctx, ev.Record, evalSeries{kind: ev.OwnerKind, owner: arcs[i], instance: ev.Instance, source: ev.Source, by: managedByID(w)})
+		judged[i] = judged[i] && ev.judgedBare()
+	}
 	{
 		var kinds, owners []string
 		var at []int
 		for i, ev := range evs {
-			if targeted[ev.Key] && ev.judgedBare() {
-				kinds, owners, at = append(kinds, ev.OwnerKind), append(owners, arcs[i]), append(at, i)
+			if targeted[ev.Key] && judged[i] {
+				kinds, owners, at = append(kinds, judgedAs[i].kind), append(owners, judgedAs[i].owner), append(at, i)
 			}
 		}
 		if len(at) > 0 {
@@ -342,8 +363,9 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 			coalesced++
 			continue // an unchanged value: the series is transition-only
 		}
-		if ev.OwnerKind == "component" && ev.judgedBare() {
-			sampledComps, sampledKeys = append(sampledComps, arcs[i]), append(sampledKeys, ev.Key)
+		as := judgedAs[i]
+		if as.kind == "component" && judged[i] {
+			sampledComps, sampledKeys = append(sampledComps, as.owner), append(sampledKeys, ev.Key)
 			sampledIDs = append(sampledIDs, landedID[i])
 		}
 		// A calc rule's output is marked by the rule that wrote it
@@ -356,15 +378,15 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 			reachComps, reachNames = append(reachComps, arcs[i]), append(reachNames, ev.Instance)
 		}
 		if settles[i] {
-			if err := p.settleOnObservation(ctx, tx, ev.OwnerKind, arcs[i], ev.Key, ev.Instance, now); err != nil {
+			if err := p.settleOnObservation(ctx, tx, as.kind, as.owner, ev.Key, as.instance, now); err != nil {
 				return 0, err
 			}
 		}
 		// A qualified row is one no rule and no command type addresses: each
 		// reads the key by its bare name, which reaches another row (#1433).
-		if ev.judgedBare() {
-			noteDue(ctx, rules.LaneProperty, ev.OwnerKind, arcs[i], ev.Key, ev.Instance, ev.Source, stamps[i], ev.Value)
-			if err := eval.observe(ctx, tx, rules.LaneProperty, ev.OwnerKind, arcs[i], ev.Key, ev.Instance, ev.Source, managedByID(w), stamps[i], ev.Value); err != nil {
+		if judged[i] {
+			noteDue(ctx, rules.LaneProperty, as.kind, as.owner, ev.Key, as.instance, as.source, stamps[i], ev.Value)
+			if err := eval.observe(ctx, tx, rules.LaneProperty, as.kind, as.owner, ev.Key, as.instance, as.source, as.by, stamps[i], ev.Value); err != nil {
 				return 0, err
 			}
 		}

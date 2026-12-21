@@ -1,41 +1,72 @@
 package storage
 
 import (
+	"slices"
 	"testing"
-
-	"github.com/hyperscaleav/omniglass/internal/rules"
+	"time"
 )
 
-// A series a service keeps under a record is evaluated as the component's
-// own value, its observer the service's endpoint, as a value that came
-// through the service reads (#3820).
-func TestARoutedMarkIsTheComponentsOwnValue(t *testing.T) {
-	m := seriesMark{lane: rules.LaneMetric, component: "svc", key: "participant-count", instance: "zr-1", source: "webhook"}
-	got := routedMark(m, recordRoute{component: "codec", serviceName: "meetings-cloud"})
-	want := seriesMark{lane: rules.LaneMetric, component: "codec", key: "participant-count", instance: "", source: "meetings-cloud/webhook"}
-	if got != want {
-		t.Errorf("routedMark = %+v, want %+v", got, want)
+// A row a service keeps under a record is evaluated as the component the
+// record leads to: its own value (no instance), its observer the service's
+// endpoint, the service the component it came through (#3820).
+func TestAKeptRowIsEvaluatedAsTheComponentsOwnValue(t *testing.T) {
+	t.Parallel()
+	routes := map[string]recordRoute{"rel-1": {component: "codec", serviceName: "meetings-cloud"}}
+	row := evalSeries{kind: "component", owner: "svc", instance: "zr-1", source: "webhook"}
+	got, ok := keptAs(&KeptRecord{Relationship: "rel-1"}, routes, row)
+	want := evalSeries{kind: "component", owner: "codec", instance: "", source: "meetings-cloud/webhook", by: "svc"}
+	if !ok || got != want {
+		t.Errorf("keptAs = %+v, %v, want %+v", got, ok, want)
 	}
 }
 
-// A mark with a route is evaluated as the component's and names the service
-// it came through; a mark with none is evaluated as itself, with what the
-// stored sample said came through it.
-func TestEvaluatedAsFollowsTheRouteOnly(t *testing.T) {
-	routed := seriesMark{lane: rules.LaneProperty, component: "svc", key: "call-state", instance: "zr-1", source: "push"}
-	own := seriesMark{lane: rules.LaneProperty, component: "svc", key: "call-state", instance: "", source: "push"}
-	routes := map[seriesMark]recordRoute{routed: {component: "codec", serviceName: "meetings-cloud"}}
+// A kept row whose record leads nowhere now (no relationship when the batch
+// was resolved, or one ended since) is evaluated by no rule; any other row is
+// evaluated as itself.
+func TestKeptAsEvaluatesAnUnlinkedRecordNowhere(t *testing.T) {
+	t.Parallel()
+	routes := map[string]recordRoute{"rel-1": {component: "codec", serviceName: "meetings-cloud"}}
+	row := evalSeries{kind: "component", owner: "svc", instance: "zr-1", source: "push", by: "other"}
+	for name, rec := range map[string]*KeptRecord{"unmatched": {}, "ended": {Relationship: "rel-gone"}} {
+		if got, ok := keptAs(rec, routes, row); ok {
+			t.Errorf("%s: keptAs = %+v, want no evaluation", name, got)
+		}
+	}
+	if got, ok := keptAs(nil, routes, row); !ok || got != row {
+		t.Errorf("a row of the service's own = %+v, %v, want itself", got, ok)
+	}
+}
 
-	as, by := evaluatedAs(routed, "", routes)
-	if as.component != "codec" || as.instance != "" || as.source != "meetings-cloud/push" || by != "svc" {
-		t.Errorf("routed mark = %+v by %q, want the codec's own value through svc", as, by)
+// A series read through a relationship is due from the later of its newest
+// sample and the relationship's start, so a record that comes back is
+// evaluated again though its value is no newer.
+func TestALinkedSeriesIsDueFromItsLinkToo(t *testing.T) {
+	t.Parallel()
+	sample := time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC)
+	for name, c := range map[string]struct {
+		linked time.Time
+		want   time.Time
+	}{
+		"no link":           {time.Time{}, sample},
+		"a link before":     {sample.Add(-time.Hour), sample},
+		"a link made later": {sample.Add(time.Hour), sample.Add(time.Hour)},
+	} {
+		if got := (newestSample{ts: sample, linkedAt: c.linked}).dueAt(); !got.Equal(c.want) {
+			t.Errorf("%s: due at %v, want %v", name, got, c.want)
+		}
 	}
-	as, by = evaluatedAs(own, "other", routes)
-	if as != own || by != "other" {
-		t.Errorf("unrouted mark = %+v by %q, want itself by other", as, by)
+}
+
+// A batch asks the database only about the components it has not asked about
+// yet, and a component it knows is linked answers at once.
+func TestALinkMemoAsksOnlyWhatItDoesNotKnow(t *testing.T) {
+	t.Parallel()
+	known := map[linkAsk]bool{{"a", false}: false, {"b", false}: true, {"c", true}: true}
+	unknown, linked := unknownLinks(known, []string{"a", "c", "d"}, false)
+	if linked || !slices.Equal(unknown, []string{"c", "d"}) {
+		t.Errorf("a, c, d now: unknown %v, linked %v; want c and d unknown (c is known only for history), none linked", unknown, linked)
 	}
-	as, by = evaluatedAs(routed, "", nil)
-	if as != routed || by != "" {
-		t.Errorf("mark with no routes = %+v by %q, want itself", as, by)
+	if _, linked := unknownLinks(known, []string{"a", "b"}, false); !linked {
+		t.Error("b is known to be linked, want linked")
 	}
 }

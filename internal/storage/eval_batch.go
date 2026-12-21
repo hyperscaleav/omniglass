@@ -147,6 +147,20 @@ type newestSample struct {
 	// series' newest sample, "" for the owner's own; read from the database
 	// with the sample (#3633), never carried by a wake.
 	managedBy string
+	// linkedAt is when the relationship began through which the component
+	// reads a value a service keeps under a record (#3820); zero for any
+	// other series. A record that comes back is due again, though its value
+	// is no newer than the one last evaluated there (dueAt).
+	linkedAt time.Time
+}
+
+// dueAt is the time a series' newest sample is due at: its own, or the start
+// of the relationship it is read through, whichever is later. Pure.
+func (n newestSample) dueAt() time.Time {
+	if n.linkedAt.After(n.ts) {
+		return n.linkedAt
+	}
+	return n.ts
 }
 
 // all is the series' carried samples in timestamp order, the newest last.
@@ -212,10 +226,10 @@ func (e *batchEvaluator) newestOf(ctx context.Context, tx pgx.Tx, marks []series
 		if len(comps) == 0 {
 			continue
 		}
-		var sql string
+		var sql, days string
 		if lane == rules.LaneMetric {
-			days, err := e.p.metricLane(ctx, tx)
-			if err != nil {
+			var err error
+			if days, err = e.p.metricLane(ctx, tx); err != nil {
 				return nil, err
 			}
 			sql = `select distinct on (s.owner_id, t.name, s.instance, s.source) s.owner_id::text, t.name, s.instance, s.source, n.ts, n.value::text, coalesce(s.upstream_component_id::text, '')
@@ -233,6 +247,30 @@ func (e *batchEvaluator) newestOf(ctx context.Context, tx pgx.Tx, marks []series
 					and s.provenance in ('observed', 'calculated')
 				order by s.component_id, t.name, s.instance, s.source, s.ts desc, s.id desc`
 		}
+		// A mark a service's record leads to names the service as its
+		// observer (<service>/<endpoint>): its value is the one the service
+		// keeps under the record (#3820). A batch with no such mark, or whose
+		// marked components no record links, reads as it always did.
+		var linked bool
+		var viaComps []string
+		for i, src := range srcs {
+			if insts[i] == "" && strings.Contains(src, "/") {
+				viaComps = append(viaComps, comps[i])
+			}
+		}
+		if len(viaComps) > 0 {
+			var err error
+			if linked, err = anyLinked(ctx, tx, viaComps, false); err != nil {
+				return nil, err
+			}
+		}
+		if linked {
+			sql = `select distinct on (x.c, x.k, x.i, x.s) x.* from (
+				select o.*, null::timestamptz from (` + sql + `) o
+				union all
+				` + linkedNewestSQL(lane, days) + `) x(c, k, i, s, ts, v, by, linked_at)
+				order by x.c, x.k, x.i, x.s, x.ts desc`
+		}
 		rows, err := tx.Query(ctx, sql, comps, keys, insts, srcs)
 		if err != nil {
 			return nil, fmt.Errorf("storage: newest marked samples: %w", err)
@@ -241,12 +279,20 @@ func (e *batchEvaluator) newestOf(ctx context.Context, tx pgx.Tx, marks []series
 			var m seriesMark
 			var n newestSample
 			var raw string
-			if err := rows.Scan(&m.component, &m.key, &m.instance, &m.source, &n.ts, &raw, &n.managedBy); err != nil {
+			var linkedAt *time.Time
+			dest := []any{&m.component, &m.key, &m.instance, &m.source, &n.ts, &raw, &n.managedBy}
+			if linked {
+				dest = append(dest, &linkedAt)
+			}
+			if err := rows.Scan(dest...); err != nil {
 				rows.Close()
 				return nil, err
 			}
 			m.lane = lane
 			n.value = raw
+			if linkedAt != nil {
+				n.linkedAt = *linkedAt
+			}
 			if lane == rules.LaneMetric {
 				var f float64
 				if _, err := fmt.Sscan(raw, &f); err != nil {
@@ -265,28 +311,25 @@ func (e *batchEvaluator) newestOf(ctx context.Context, tx pgx.Tx, marks []series
 	return out, nil
 }
 
-// due is the marks whose newest sample is newer than the last one evaluated
-// of the series each is evaluated as (evaluatedAs, under routes).
-func (e *batchEvaluator) due(marks []seriesMark, newest map[seriesMark]newestSample, routes map[seriesMark]recordRoute) []seriesMark {
+// due is the marks whose newest sample is newer than the last one evaluated.
+func (e *batchEvaluator) due(marks []seriesMark, newest map[seriesMark]newestSample) []seriesMark {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	var out []seriesMark
 	for _, m := range marks {
 		n, ok := newest[m]
-		as, _ := evaluatedAs(m, "", routes)
-		if ok && n.ts.After(e.evaluated[as]) {
+		if ok && n.dueAt().After(e.evaluated[m]) {
 			out = append(out, m)
 		}
 	}
 	return out
 }
 
-func (e *batchEvaluator) noteEvaluated(m seriesMark, ts time.Time, routes map[seriesMark]recordRoute) {
+func (e *batchEvaluator) noteEvaluated(m seriesMark, ts time.Time) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	as, _ := evaluatedAs(m, "", routes)
-	if ts.After(e.evaluated[as]) {
-		e.evaluated[as] = ts
+	if ts.After(e.evaluated[m]) {
+		e.evaluated[m] = ts
 	}
 }
 
@@ -314,7 +357,7 @@ type evaluateOpts struct {
 
 // evaluateBatch evaluates a batch of marked series in one transaction.
 func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, o evaluateOpts) error {
-	ctx, done := beginEval(ctx, EvalComponentEvent)
+	ctx, done := beginEval(withLinkMemo(ctx), EvalComponentEvent)
 	evalVisited(ctx, len(marks))
 	defer done()
 	tx, err := e.p.pool.BeginTx(ctx, pgx.TxOptions{})
@@ -343,15 +386,7 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 		}
 		maps.Copy(newest, got)
 	}
-	// A series a service keeps under a record a live relationship links to a
-	// component is the component's to evaluate (#3820), and what was last
-	// evaluated is remembered of the series it is evaluated as, so a record
-	// that moves to another component is evaluated there.
-	routes, err := recordRoutes(ctx, tx, marks)
-	if err != nil {
-		return err
-	}
-	todo := e.due(marks, newest, routes)
+	todo := e.due(marks, newest)
 	// A carried sample is checked against its series' newest in the database,
 	// the batch's one statement a lane in place of one per sample: one a later
 	// landing has passed is history and decides nothing, and the series is
@@ -408,14 +443,7 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 			writes := &streakWrites{}
 			jctx := context.WithValue(hctx, streakWritesKey{}, writes)
 			jctx, tb := withTransitions(jctx)
-			judgedAs := todo
-			if len(routes) > 0 {
-				judgedAs = make([]seriesMark, len(todo))
-				for i, m := range todo {
-					judgedAs[i], _ = evaluatedAs(m, "", routes)
-				}
-			}
-			if err := ev.prepare(jctx, tx, judgedAs, writes); err != nil {
+			if err := ev.prepare(jctx, tx, todo, writes); err != nil {
 				return err
 			}
 			for _, m := range todo {
@@ -438,8 +466,7 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 						})
 					}
 					writes.inputAt = smp.ts
-					as, by := evaluatedAs(m, n.managedBy, routes)
-					evaluated, err := ev.judge(mctx, tx, as.lane, as.component, as.key, as.instance, as.source, by, smp.ts, smp.value)
+					evaluated, err := ev.judge(mctx, tx, m.lane, m.component, m.key, m.instance, m.source, n.managedBy, smp.ts, smp.value)
 					if err != nil {
 						return err
 					}
@@ -470,7 +497,7 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 		return err
 	}
 	for _, m := range todo {
-		e.noteEvaluated(m, newest[m].ts, routes)
+		e.noteEvaluated(m, newest[m].dueAt())
 		if o.prints && e.oprint != nil {
 			e.oprint.remember(m, sampleText(newest[m].value)+o.suffix[m], settled[m])
 		}
@@ -494,10 +521,6 @@ func (e *batchEvaluator) evaluateOne(ctx context.Context, m seriesMark, o evalua
 	if err != nil {
 		return err
 	}
-	routes, err := recordRoutes(ctx, tx, []seriesMark{m})
-	if err != nil {
-		return err
-	}
 	// The mark is spent in the evaluation's own transaction, and only by it: a
 	// failure leaves it (#3341).
 	spend := func() error {
@@ -506,7 +529,7 @@ func (e *batchEvaluator) evaluateOne(ctx context.Context, m seriesMark, o evalua
 		}
 		return nil
 	}
-	if len(e.due([]seriesMark{m}, newest, routes)) == 0 {
+	if len(e.due([]seriesMark{m}, newest)) == 0 {
 		if err := spend(); err != nil {
 			return err
 		}
@@ -540,11 +563,10 @@ func (e *batchEvaluator) evaluateOne(ctx context.Context, m seriesMark, o evalua
 	// evaluated and lose the evaluation of a sample that may never land again (a
 	// property value the transition guard then holds unchanged). A failure
 	// is the caller's to retry.
-	ctx, done := beginEval(ctx, EvalComponentEvent)
+	ctx, done := beginEval(withLinkMemo(ctx), EvalComponentEvent)
 	defer done()
 	evalVisited(ctx, 1)
-	as, by := evaluatedAs(m, n.managedBy, routes)
-	evaluated, err := ev.judge(ctx, tx, as.lane, as.component, as.key, as.instance, as.source, by, n.ts, n.value)
+	evaluated, err := ev.judge(ctx, tx, m.lane, m.component, m.key, m.instance, m.source, n.managedBy, n.ts, n.value)
 	if err != nil {
 		return err
 	}
@@ -560,7 +582,7 @@ func (e *batchEvaluator) evaluateOne(ctx context.Context, m seriesMark, o evalua
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
-	e.noteEvaluated(m, n.ts, routes)
+	e.noteEvaluated(m, n.dueAt())
 	return nil
 }
 
@@ -588,7 +610,7 @@ func (e *batchEvaluator) evaluateSystems(ctx context.Context, ids []string, now 
 }
 
 func (e *batchEvaluator) evaluateSystemBatch(ctx context.Context, ids []string, now time.Time) error {
-	ctx, done := beginEval(ctx, EvalSystemEvent)
+	ctx, done := beginEval(withLinkMemo(ctx), EvalSystemEvent)
 	defer done()
 	evalVisited(ctx, len(ids))
 	tx, err := e.p.pool.BeginTx(ctx, pgx.TxOptions{})
@@ -760,7 +782,11 @@ func metricPrints(ctx context.Context, tx pgx.Tx, p *PG, systems, keys []string)
 		return nil, err
 	}
 	values := map[string]map[string]map[string]string{}
-	if err := p.addMetricMemberValues(ctx, tx, values, comps, keys); err != nil {
+	linked, err := anyLinked(ctx, tx, comps, false)
+	if err != nil {
+		return nil, err
+	}
+	if err := p.addMetricMemberValues(ctx, tx, values, comps, keys, linked); err != nil {
 		return nil, err
 	}
 	for sys, cs := range members {
@@ -880,7 +906,7 @@ func (e *batchEvaluator) serveTierBatch(ctx context.Context, t calcTier, holding
 	if t.kind == systemCalc.kind {
 		kind = EvalSystemCalc
 	}
-	ctx, done := beginEval(ctx, kind)
+	ctx, done := beginEval(withLinkMemo(ctx), kind)
 	defer done()
 	tx, err := e.p.pool.BeginTx(ctx, trendTxOptions)
 	if err != nil {
@@ -1634,6 +1660,18 @@ func prefetchInput(ctx context.Context, tx pgx.Tx, pf *calcPrefetch, t calcTier,
 	if one {
 		args = append(args, instance)
 	}
+	// a component's input includes the values a service keeps under a record
+	// that names it (#3820), read only when one does
+	series, props := "metric_series", "property"
+	if t.ownerCol == "component_id" {
+		linked, err := anyLinked(ctx, tx, owners, false)
+		if err != nil {
+			return err
+		}
+		if linked {
+			series, props = metricSeriesOfSQL("= any($1::uuid[])", false), propertiesOfSQL("= any($1::uuid[])", false)
+		}
+	}
 	var sql string
 	if lane == rules.LaneMetric {
 		if one {
@@ -1641,7 +1679,7 @@ func prefetchInput(ctx context.Context, tx pgx.Tx, pf *calcPrefetch, t calcTier,
 		}
 		sql = `select x.owner, x.instance, x.v, x.ts from (
 				select distinct on (s.owner_id, s.instance) s.owner_id::text as owner, s.instance, n.value::text as v, n.ts
-				from metric_series s cross join lateral (` + metricNewestSQL("s.id", days) + `) n
+				from ` + series + ` s cross join lateral (` + metricNewestSQL("s.id", days) + `) n
 				where s.owner_id = any($1::uuid[]) and s.metric_type_id = $2::uuid and s.provenance in ('observed', 'calculated') ` + only + `
 				order by s.owner_id, s.instance, n.ts desc, n.id desc) x
 			order by x.owner, x.instance`
@@ -1650,7 +1688,7 @@ func prefetchInput(ctx context.Context, tx pgx.Tx, pf *calcPrefetch, t calcTier,
 		if one {
 			only = `and p.instance = $3`
 		}
-		sql = `select distinct on (p.` + col + `, p.instance) p.` + col + `::text, p.instance, p.value #>> '{}', p.ts from property p
+		sql = `select distinct on (p.` + col + `, p.instance) p.` + col + `::text, p.instance, p.value #>> '{}', p.ts from ` + props + ` p
 			where p.` + col + ` = any($1::uuid[]) and p.property_type_id = $2::uuid and p.provenance in ('observed', 'calculated') ` + only + `
 			order by p.` + col + `, p.instance, p.ts desc, p.id desc`
 	}

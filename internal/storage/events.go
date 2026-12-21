@@ -34,6 +34,9 @@ type EventWrite struct {
 	Attributes []byte
 	Source     string
 	TS         time.Time
+	// Record is set on a row a service keeps under one of its records
+	// (#3820, KeptRecord); nil on every other row.
+	Record *KeptRecord
 }
 
 // Event is a stored occurrence row (read side).

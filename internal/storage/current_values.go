@@ -314,7 +314,13 @@ func (p *PG) latestValue(ctx context.Context, q querier, ownerKind, ownerID, key
 	if provenance == "observed" {
 		valueExpr = observedValueExpr("value", keyDataTypeSQL)
 	}
-	sql := fmt.Sprintf(`select `+valueExpr+`, ts, provenance from property
+	// a component's value includes one a service keeps under a record that
+	// names it (#3820)
+	from := "property"
+	if col == "component_id" {
+		from = propertiesOfSQL("= $2::uuid", false) + " property"
+	}
+	sql := fmt.Sprintf(`select `+valueExpr+`, ts, provenance from `+from+`
 		where owner_kind = $1 and %s = $2
 		  and property_type_id = (select id from property_type_in_effect() property_type where name = $3)
 		  and instance = $4 and provenance = $5 and ($6 = '' or source = $6)

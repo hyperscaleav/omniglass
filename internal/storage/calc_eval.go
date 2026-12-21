@@ -155,16 +155,46 @@ func (m *calcMarks) add(ownerKind, ownerID string, lane rules.Lane, key string) 
 // the write forces. Its arguments, from first: the series' component, lane,
 // key, instance, source, value, first time and force flag, then the
 // staleness bound.
-func movedSQL(first int, days string) string {
+//
+// With linked, a series a mark names as a component's own value that came
+// through a service (#3820: no instance, its source <service>/<endpoint>) is
+// also found where the service keeps it, under the record a live relationship
+// links to the component, so an unchanged value kept there marks nothing.
+func movedSQL(first int, days string, linked bool) string {
 	n := func(i int) string { return "$" + strconv.Itoa(first+i) }
+	own := `select x.ts, x.value from metric_series ms cross join lateral (` + metricNewestSQL("ms.id", days) + `) x
+				where s.l = 'metric' and ms.owner_id = s.c and ms.instance = s.i and ms.source = s.src
+					and ms.metric_type_id = (select mt.id from metric_type_in_effect() mt where mt.name = s.k)`
+	newest := own + `
+				order by x.ts desc limit 1`
+	if linked {
+		newest = `select y.ts, y.value from (` + own + `
+				union all
+				select x.ts, x.value from ` + recordLinksWhereSQL("r.downstream_component_id = s.c", false) + ` l
+				join metric_series ms on ms.owner_id = l.service and ms.owner_kind = 'component' and ms.instance = l.record
+					and ms.upstream_component_id is null and ms.source = substr(s.src, char_length(l.service_name) + 2)
+				cross join lateral (` + metricNewestSQL("ms.id", days) + `) x
+				where s.l = 'metric' and s.i = '' and left(s.src, char_length(l.service_name) + 1) = l.service_name || '/'
+					and ms.metric_type_id = (select mt.id from metric_type_in_effect() mt where mt.name = s.k)) y
+				order by y.ts desc limit 1`
+	}
 	return `moved(component_id, lane, key, moved) as (
 			select s.c, s.l, s.k, s.force or p.ts is null or p.value is distinct from s.v or p.ts < s.t - ` + n(8) + `::interval
 			from unnest(` + n(0) + `::uuid[], ` + n(1) + `::text[], ` + n(2) + `::text[], ` + n(3) + `::text[], ` + n(4) + `::text[], ` + n(5) + `::float8[], ` + n(6) + `::timestamptz[], ` + n(7) + `::bool[])
 				as s(c, l, k, i, src, v, t, force)
-			left join lateral (select x.ts, x.value from metric_series ms cross join lateral (` + metricNewestSQL("ms.id", days) + `) x
-				where s.l = 'metric' and ms.owner_id = s.c and ms.instance = s.i and ms.source = s.src
-					and ms.metric_type_id = (select mt.id from metric_type_in_effect() mt where mt.name = s.k)
-				order by x.ts desc limit 1) p on true)`
+			left join lateral (` + newest + `) p on true)`
+}
+
+// linked is whether a mark names a series as a component's own value that
+// came through a service (movedSQL), so the read looks where the service
+// keeps it.
+func (m *calcMarks) linked() bool {
+	for _, s := range m.series {
+		if s.instance == "" && strings.Contains(s.source, "/") {
+			return true
+		}
+	}
+	return false
 }
 
 // seriesArgs is movedSQL's series arguments for a write's marks: each series
@@ -324,7 +354,7 @@ func (p *PG) markCalcPending(ctx context.Context, tx pgx.Tx, marks *calcMarks, e
 	_, keyVal := componentCalc.markKey("m.c")
 	args := append([]any{ruleIDs, compIDs, laneKeys, always}, marks.seriesArgs()...)
 	args = append(args, CalcStaleAfter, calcMarkRecheck)
-	if _, err := tx.Exec(ctx, `with `+movedSQL(5, days)+`
+	if _, err := tx.Exec(ctx, `with `+movedSQL(5, days, marks.linked())+`
 		insert into component_calc_rule_pending (rule_id, component_id, eval_key)
 		select m.r, m.c`+keyVal+` from (
 			select distinct x.r, x.c from unnest($1::uuid[], $2::uuid[], $3::text[], $4::bool[]) as x(r, c, lk, always)
@@ -566,7 +596,7 @@ func (p *PG) serveTierMark(ctx context.Context, t calcTier, holding heldKeys, he
 	if t.kind == systemCalc.kind {
 		kind = EvalSystemCalc
 	}
-	ctx, done := beginEval(ctx, kind)
+	ctx, done := beginEval(withLinkMemo(ctx), kind)
 	defer done()
 	// READ COMMITTED (trendTxOptions), whatever the operator's default: a
 	// calc output is a metric insert, which takes the trend lock shared and
@@ -1175,11 +1205,26 @@ func readCalcWindows(ctx context.Context, tx pgx.Tx, col string, owners []string
 		return out, nil
 	}
 	table, typeCol, value := calcSeries(in.Lane)
+	// a component's window includes the values a service kept under a record
+	// that named it, inside each relationship's time (#3820), read only when
+	// one ever did
+	linked := false
+	if col == "component_id" {
+		var err error
+		if linked, err = anyLinked(ctx, tx, owners, true); err != nil {
+			return nil, err
+		}
+	}
+	series, clip := "metric_series", ""
+	if linked {
+		table, series = propertiesOfSQL("= o.c", true), metricSeriesOfSQL("= o.c", true)
+		clip = `and r.ts >= s.valid_from and r.ts < s.valid_to`
+	}
 	held := ""
 	if in.Instance != "" {
 		held = `and instance = $5`
 	}
-	inner := fmt.Sprintf(`select instance, %[3]s as v, ts, row_number() over (order by ts desc, id desc) as n from %[1]s
+	inner := fmt.Sprintf(`select instance, %[3]s as v, ts, row_number() over (order by ts desc, id desc) as n from %[1]s t
 		where %[4]s = o.c and %[2]s = $2::uuid and provenance in ('observed', 'calculated') %[5]s
 			and ts > now() - make_interval(secs => $3)
 		order by ts desc, id desc limit $4`, table, typeCol, value, col, held)
@@ -1194,9 +1239,9 @@ func readCalcWindows(ctx context.Context, tx pgx.Tx, col string, owners []string
 			held = `and s.instance = $5`
 		}
 		order := `r.ts desc, s.id desc, ` + metricLineageOrder("r", true)
-		inner = `select s.instance, r.value::text as v, r.ts, row_number() over (order by ` + order + `) as n from metric_series s
+		inner = `select s.instance, r.value::text as v, r.ts, row_number() over (order by ` + order + `) as n from ` + series + ` s
 			cross join lateral (` + metricReadSQL("s.id", "now() - make_interval(secs => $3)", "'infinity'::timestamptz", days) + `) r
-			where s.owner_id = o.c and s.metric_type_id = $2::uuid and s.provenance in ('observed', 'calculated') ` + held + `
+			where s.owner_id = o.c and s.metric_type_id = $2::uuid and s.provenance in ('observed', 'calculated') ` + held + ` ` + clip + `
 				and r.ts > now() - make_interval(secs => $3)
 			order by ` + order + ` limit $4`
 	}
@@ -1245,6 +1290,18 @@ func readCalcWindows(ctx context.Context, tx pgx.Tx, col string, owners []string
 func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.TypedInput, aggregateOnly bool, days string) (values []any, own any, stale []staleInstance, err error) {
 	table, typeCol, value := calcSeries(in.Lane)
 	col := owner.col()
+	// a component's input includes the values a service keeps under a record
+	// that names it (#3820), read only when one does
+	linked := false
+	if col == "component_id" {
+		if linked, err = anyLinked(ctx, tx, []string{owner.id}, false); err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	series := "metric_series"
+	if linked {
+		table, series = propertiesOfSQL("= $1::uuid", false), metricSeriesOfSQL("= $1::uuid", false)
+	}
 	one := ""
 	switch {
 	case aggregateOnly:
@@ -1260,17 +1317,17 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 	var sql string
 	if one == "" {
 		sql = fmt.Sprintf(`with recursive inst(instance) as (
-				(select instance from %[1]s where %[4]s = $1::uuid and %[2]s = $2::uuid order by instance limit 1)
+				(select instance from %[1]s t where %[4]s = $1::uuid and %[2]s = $2::uuid order by instance limit 1)
 				union all
 				select (select x.instance from %[1]s x where x.%[4]s = $1::uuid and x.%[2]s = $2::uuid and x.instance > inst.instance
 					order by x.instance limit 1) from inst where inst.instance is not null)
 			select i.instance, n.v, n.ts from inst i,
-				lateral (select %[3]s as v, ts from %[1]s where %[4]s = $1::uuid and %[2]s = $2::uuid and instance = i.instance
+				lateral (select %[3]s as v, ts from %[1]s t where %[4]s = $1::uuid and %[2]s = $2::uuid and instance = i.instance
 					and provenance in ('observed', 'calculated') order by ts desc, id desc limit 1) n
 			where i.instance is not null`, table, typeCol, value, col)
 	} else {
 		sql = fmt.Sprintf(`select %[5]s::text, n.v, n.ts from
-				lateral (select %[3]s as v, ts from %[1]s where %[4]s = $1::uuid and %[2]s = $2::uuid and instance = %[5]s
+				lateral (select %[3]s as v, ts from %[1]s t where %[4]s = $1::uuid and %[2]s = $2::uuid and instance = %[5]s
 					and provenance in ('observed', 'calculated') order by ts desc, id desc limit 1) n`, table, typeCol, value, col, one)
 	}
 	if in.Lane == rules.LaneMetric {
@@ -1282,7 +1339,7 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 		}
 		sql = `select x.instance, x.v, x.ts from (
 				select distinct on (s.instance) s.instance, n.value::text as v, n.ts
-				from metric_series s cross join lateral (` + metricNewestSQL("s.id", days) + `) n
+				from ` + series + ` s cross join lateral (` + metricNewestSQL("s.id", days) + `) n
 				where s.owner_id = $1::uuid and s.metric_type_id = $2::uuid and s.provenance in ('observed', 'calculated') ` + only + `
 				order by s.instance, n.ts desc, n.id desc) x
 			order by x.instance`
@@ -1568,7 +1625,8 @@ func markCalcRuleOwners(ctx context.Context, tx pgx.Tx, r CalcRule, owners []str
 		metricIDs, propertyIDs := inputTypeIDs(r.Inputs)
 		args = append(args, metricIDs, propertyIDs)
 		held = `(` + metricHeldSQL("o.id", "any($3::uuid[])") + `
-				or exists (select 1 from property x where x.component_id = o.id and x.property_type_id = any($4::uuid[])))`
+				or exists (select 1 from property x where x.component_id = o.id and x.property_type_id = any($4::uuid[]))
+				or ` + linkedHeldSQL("o.id", "any($3::uuid[])", "any($4::uuid[])") + `)`
 	}
 	keyCol, keyVal := t.markKey("o.id")
 	if _, err := tx.Exec(ctx, `insert into `+t.pending+` (rule_id, `+t.ownerCol+keyCol+`)
@@ -1635,7 +1693,7 @@ func (p *PG) markSystemRulesBySamples(ctx context.Context, tx pgx.Tx, ruleIDs []
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `with `+movedSQL(2, days)+`,
+	if _, err := tx.Exec(ctx, `with `+movedSQL(2, days, marks.linked())+`,
 		own(system_id, lane, key) as (select * from unnest($12::uuid[], $13::text[], $14::text[])),
 		hits as (
 			select r.id as rule_id, s.id as system_id
@@ -1742,7 +1800,8 @@ func settleCalcOwnersOf(ctx context.Context, tx pgx.Tx, t calcTier, owners []str
 func calcInputHeldSQL(rule, component string) string {
 	return `exists (select 1 from component_calc_rule_input i where i.rule_id = ` + rule + ` and (
 			` + metricHeldSQL(component, "i.metric_type_id") + `
-			or exists (select 1 from property x where x.component_id = ` + component + ` and x.property_type_id = i.property_type_id)))`
+			or exists (select 1 from property x where x.component_id = ` + component + ` and x.property_type_id = i.property_type_id)
+			or ` + linkedHeldSQL(component, "i.metric_type_id", "i.property_type_id") + `))`
 }
 
 // inputsChangedSQL is the upsert's value for inputs_changed_at (#3363): the

@@ -41,6 +41,9 @@ type MetricSampleWrite struct {
 	Value        float64
 	Source       string
 	TS           time.Time
+	// Record is set on a row a service keeps under one of its records
+	// (#3820, KeptRecord); nil on every other row.
+	Record *KeptRecord
 }
 
 // MetricSample is a stored observed/derived metric row (read side).
@@ -280,6 +283,16 @@ func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) (
 	if err != nil {
 		return err
 	}
+	// Where the rows a service keeps under its records are evaluated (#3820).
+	var kept []*KeptRecord
+	for _, set := range sets {
+		for _, ev := range set.evs {
+			kept = append(kept, ev.Record)
+		}
+	}
+	if ctx, err = withKeptRoutes(ctx, tx, keptIDs(kept...)); err != nil {
+		return err
+	}
 	var evs []MetricSampleWrite
 	var arcs []string
 	marks := newCalcMarks()
@@ -317,8 +330,8 @@ func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) (
 			}
 			arcs = append(arcs, arc)
 			rows[i] = keyedWrite{namespace: ev.Namespace, key: ev.Key, instance: ev.Instance, ownerKind: ev.OwnerKind, owner: arc}
-			if ev.judgedBare() {
-				marks.addSeries(ev.OwnerKind, arc, ev.Key, ev.Instance, ev.Source, sampleTime(ev.TS), ev.Value)
+			if as, ok := keptAsIn(ctx, ev.Record, evalSeries{kind: ev.OwnerKind, owner: arc, instance: ev.Instance, source: ev.Source}); ok && ev.judgedBare() {
+				marks.addSeries(as.kind, as.owner, ev.Key, as.instance, as.source, sampleTime(ev.TS), ev.Value)
 			}
 		}
 		if err := admitWrites(ctx, tx, writeMetric, set.w, rows); err != nil {
@@ -536,8 +549,12 @@ func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) (
 	var sampledComps, sampledKeys, ownSystems, ownKeys []string
 	for i, ev := range evs {
 		ts := stamps[i]
-		if ev.OwnerKind == "component" && ev.judgedBare() {
-			sampledComps, sampledKeys = append(sampledComps, arcs[i]), append(sampledKeys, ev.Key)
+		// A row a service keeps under a record is evaluated as the component
+		// the record leads to, or not at all (keptAs).
+		as, judged := keptAsIn(ctx, ev.Record, evalSeries{kind: ev.OwnerKind, owner: arcs[i], instance: ev.Instance, source: ev.Source, by: managedByID(w)})
+		judged = judged && ev.judgedBare()
+		if as.kind == "component" && judged {
+			sampledComps, sampledKeys = append(sampledComps, as.owner), append(sampledKeys, ev.Key)
 		}
 		// A calc rule's output is marked by the rule that wrote it
 		// (writeCalcOutput, writeCalcOutputs); marking it here too would
@@ -552,9 +569,9 @@ func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) (
 		}
 		// A qualified row is one no rule addresses: each reads the key by its
 		// bare name, which reaches another row (#1433).
-		if ev.judgedBare() {
-			noteDue(ctx, rules.LaneMetric, ev.OwnerKind, arcs[i], ev.Key, ev.Instance, ev.Source, ts, ev.Value)
-			if err := eval.observe(ctx, tx, rules.LaneMetric, ev.OwnerKind, arcs[i], ev.Key, ev.Instance, ev.Source, managedByID(w), ts, ev.Value); err != nil {
+		if judged {
+			noteDue(ctx, rules.LaneMetric, as.kind, as.owner, ev.Key, as.instance, as.source, ts, ev.Value)
+			if err := eval.observe(ctx, tx, rules.LaneMetric, as.kind, as.owner, ev.Key, as.instance, as.source, as.by, ts, ev.Value); err != nil {
 				return err
 			}
 		}
@@ -739,7 +756,7 @@ func (p *PG) LatestMetricInstance(ctx context.Context, componentRef, key, instan
 	var dp MetricSample
 	err = p.pool.QueryRow(ctx, `
 		select n.ts, s.owner_kind, mt.name, s.instance, n.value, s.provenance, `+sourceRendered("s")+`
-		from metric_series s
+		from `+metricSeriesOfSQL("= $1::uuid", false)+` s
 		join metric_type_in_effect() mt on mt.id = s.metric_type_id
 		cross join lateral (`+metricNewestSQL("s.id", lane)+`) n
 		where s.owner_id = $1::uuid and s.owner_kind = 'component' and mt.name = $2 and s.instance = $3

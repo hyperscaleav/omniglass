@@ -159,12 +159,23 @@ func (p *PG) ReportedValues(ctx context.Context, managerID string, limit int, co
 	if len(viewable) == 0 {
 		return out, nil
 	}
-	if err := p.pool.QueryRow(ctx, `select
-		(select count(*) from `+reportedMetricSeriesSQL("$1::uuid")+` s where s.provenance = 'observed' and s.owner_id = any($2::uuid[]))
-		+ (select count(*) from property_observed o where o.observer like $1::text || '/%' and o.provenance = 'observed' and o.owner_id = any($2::uuid[]))
-		+ (select count(*) from `+reportedLinksSQL("$1::uuid")+` l
+	// What the managing component keeps under a record that names one of the
+	// components (#3820) is read only when a relationship ever named one.
+	linked, err := anyLinked(ctx, p.pool, owners.components, true)
+	if err != nil {
+		return out, err
+	}
+	series, keptCount := `(select s.*, 'infinity'::timestamptz as valid_to from metric_series s where s.upstream_component_id = $1::uuid)`, ""
+	if linked {
+		series = reportedMetricSeriesSQL("$1::uuid")
+		keptCount = `
+		+ (select count(*) from ` + reportedLinksSQL("$1::uuid") + ` l
 			join property_observed o on o.component_id = $1::uuid and o.instance = l.record and o.provenance = 'observed'
-			where l.component = any($2::uuid[]))`,
+			where l.component = any($2::uuid[]))`
+	}
+	if err := p.pool.QueryRow(ctx, `select
+		(select count(*) from `+series+` s where s.provenance = 'observed' and s.owner_id = any($2::uuid[]))
+		+ (select count(*) from property_observed o where o.observer like $1::text || '/%' and o.provenance = 'observed' and o.owner_id = any($2::uuid[]))`+keptCount,
 		managerID, viewable).Scan(&out.Total); err != nil {
 		return out, fmt.Errorf("storage: count what %s reported: %w", managerID, err)
 	}
@@ -176,22 +187,27 @@ func (p *PG) ReportedValues(ctx context.Context, managerID string, limit int, co
 		return out, err
 	}
 	// The page of series is picked first, and only then is each one's newest
-	// sample read, so the read costs the page and not the number of series.
+	// sample read, so the read costs the page and not the number of series. A
+	// series kept under a record whose relationship has ended reads its value
+	// as of that end.
+	newest := metricNewestSQL("p.id", lane)
+	if linked {
+		newest = `select * from (` + metricNewestSQL("p.id", lane) + `) nn where p.valid_to = 'infinity'
+			union all
+			select * from (` + metricAsOfSQL("p.id", "p.valid_to", lane) + `) na where p.valid_to <> 'infinity'`
+	}
 	metrics, err := p.pool.Query(ctx, `
 		with picked as (
 			select s.id, s.owner_kind, s.owner_id, `+ownerNameSQL("s.owner_id")+` as owner, mt.name as key, coalesce(mt.label, '') as label,
 				coalesce(mt.unit, '') as unit, s.instance, regexp_replace(s.source, '^.*/', '') as endpoint, s.valid_to
-			from `+reportedMetricSeriesSQL("$1::uuid")+` s
+			from `+series+` s
 			join metric_type mt on mt.id = s.metric_type_id
 			where s.provenance = 'observed' and s.owner_id = any($2::uuid[])
 			order by owner, mt.name, s.instance, endpoint
 			limit $3)
 		select 'metric', p.owner_kind, p.owner_id::text, p.owner, p.key, p.label, p.unit, p.instance, n.ts, to_jsonb(n.value), p.endpoint, n.ts
 		from picked p
-		cross join lateral (
-			select * from (`+metricNewestSQL("p.id", lane)+`) nn where p.valid_to = 'infinity'
-			union all
-			select * from (`+metricAsOfSQL("p.id", "p.valid_to", lane)+`) na where p.valid_to <> 'infinity') n
+		cross join lateral (`+newest+`) n
 		order by p.owner, p.key, p.instance, p.endpoint`, managerID, viewable, limit)
 	if err != nil {
 		return out, fmt.Errorf("storage: read the metrics %s reported: %w", managerID, err)
@@ -213,9 +229,15 @@ func (p *PG) ReportedValues(ctx context.Context, managerID string, limit int, co
 		// under a record that names the component (#3820): their stamps are
 		// the managing component's own, under the record's instance, and their
 		// newest value up to the end of the record's newest relationship.
-		linked := ""
-		if arm.kind == "component" {
-			linked = `
+		keptArm, keptRead := "", ""
+		if arm.kind == "component" && linked {
+			keptRead = `
+				union all
+				(select kr.ts, kr.value from property kr
+				where p.linked and kr.component_id = p.read_owner and kr.property_type_id = p.property_type_id and kr.instance = p.read_instance
+				  and kr.provenance = 'observed' and kr.upstream_component_id is null and kr.source = p.endpoint and kr.ts < p.valid_to
+				order by kr.ts desc, kr.id desc limit 1)`
+			keptArm = `
 				union all
 				select l.component, o.property_type_id, ''::text, ` + ownerNameSQL("l.component") + `, pt.name, coalesce(pt.label, ''),
 					o.observer, o.observed_at, $1::uuid, o.instance, true, l.valid_to
@@ -242,13 +264,8 @@ func (p *PG) ReportedValues(ctx context.Context, managerID string, limit int, co
 				where not p.linked and pr.%[2]s = p.read_owner and pr.property_type_id = p.property_type_id and pr.instance = p.read_instance
 				  and pr.provenance = 'observed' and pr.upstream_component_id = $1::uuid
 				  and regexp_replace(pr.source, '^.*/', '') = p.endpoint
-				order by pr.ts desc, pr.id desc limit 1)
-				union all
-				(select kr.ts, kr.value from property kr
-				where p.linked and kr.component_id = p.read_owner and kr.property_type_id = p.property_type_id and kr.instance = p.read_instance
-				  and kr.provenance = 'observed' and kr.upstream_component_id is null and kr.source = p.endpoint and kr.ts < p.valid_to
-				order by kr.ts desc, kr.id desc limit 1)) n
-			order by p.owner, p.key, p.instance, p.endpoint`, arm.kind, arm.col, linked), managerID, arm.ids, limit)
+				order by pr.ts desc, pr.id desc limit 1)%[4]s) n
+			order by p.owner, p.key, p.instance, p.endpoint`, arm.kind, arm.col, keptArm, keptRead), managerID, arm.ids, limit)
 		if err != nil {
 			return out, fmt.Errorf("storage: read the properties %s reported: %w", managerID, err)
 		}

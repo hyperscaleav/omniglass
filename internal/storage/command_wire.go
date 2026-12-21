@@ -762,14 +762,14 @@ func (p *PG) recordRenderFault(ctx context.Context, id int64, endpointID string,
 // execErr is the stored (masked) execution error, which a failure's reason
 // carries.
 func (p *PG) settleFromResponse(ctx context.Context, tx pgx.Tx, commandID int64, ownerKind, arc, instance, commandType, endpointID, execErr, reply string) (*settlementOutcome, error) {
-	var epName, transport, via, viaName, managedKey, target string
+	var epName, transport, via, viaName, managedKey, record, target string
 	var managed bool
 	var spec []byte
 	// A command sent through a managing component reads its reply by that
 	// component's own binding, and the value it carries is that component's
 	// report about this one (#3633).
 	err := tx.QueryRow(ctx, `select e.name, e.transport, d.spec, c.relationship_id is not null, coalesce(c.via_component_id::text, ''), coalesce(v.name, ''),
-			coalesce(rk.name, ''), coalesce(`+commandTargetSQL+`, '')
+			coalesce(rk.name, ''), coalesce(r.value, ''), coalesce(`+commandTargetSQL+`, '')
 		from command c join command_type ct on ct.id = c.command_type_id
 		join endpoint e on e.id = $1 join driver d on d.id = e.driver_id
 		left join component v on v.id = c.via_component_id
@@ -777,7 +777,7 @@ func (p *PG) settleFromResponse(ctx context.Context, tx pgx.Tx, commandID int64,
 		left join property_type rk on rk.id = r.key_id
 		`+commandTargetJoins+`
 		where c.id = $2`,
-		endpointID, commandID).Scan(&epName, &transport, &spec, &managed, &via, &viaName, &managedKey, &target)
+		endpointID, commandID).Scan(&epName, &transport, &spec, &managed, &via, &viaName, &managedKey, &record, &target)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -860,7 +860,16 @@ func (p *PG) settleFromResponse(ctx context.Context, tx pgx.Tx, commandID int64,
 			if err != nil {
 				return nil, err
 			}
-			if err := writeReplyObservation(ctx, tx, ownerKind, arc, ct.TargetPropertyType, at, verdict.Value, observer, via, now); err != nil {
+			// The managing service keeps its reply about the record on
+			// itself, under the record, as it keeps every value it reports
+			// about one (#3820); the component reads it through the
+			// relationship. A reply about a part of the record (an instance
+			// of its own) still lands on the component.
+			kind, owner, inst, source, through := ownerKind, arc, at, observer, via
+			if managed && record != "" && instance == "" {
+				kind, owner, inst, source, through = "component", via, record, epName, ""
+			}
+			if err := writeReplyObservation(ctx, tx, kind, owner, ct.TargetPropertyType, inst, verdict.Value, source, through, now); err != nil {
 				return nil, fmt.Errorf("storage: record command %d reply as an observation: %w", commandID, err)
 			}
 			// Evaluated like any sample of the key (#3207): the reconcile's

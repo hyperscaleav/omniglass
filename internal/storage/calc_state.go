@@ -685,7 +685,8 @@ func previewCalcOwners(ctx context.Context, tx pgx.Tx, r CalcRule, reach calcRea
 		metricIDs, propertyIDs := inputTypeIDs(r.Inputs)
 		vis, args = components, append(args, metricIDs, propertyIDs)
 		held = `(` + metricHeldSQL("o.id", "any($2::uuid[])") + `
-			or exists (select 1 from property x where x.component_id = o.id and x.property_type_id = any($3::uuid[])))`
+			or exists (select 1 from property x where x.component_id = o.id and x.property_type_id = any($3::uuid[]))
+			or ` + linkedHeldSQL("o.id", "any($2::uuid[])", "any($3::uuid[])") + `)`
 	}
 	f := newReadFilter(t.ownerTable, vis, len(args)+1)
 	args = append(args, f.Args...)

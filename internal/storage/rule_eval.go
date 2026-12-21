@@ -298,7 +298,7 @@ func (e *ruleEvaluator) observe(ctx context.Context, tx pgx.Tx, lane rules.Lane,
 	if e == nil || ownerKind != "component" || len(e.byKey[key]) == 0 {
 		return nil
 	}
-	ctx, done := beginEval(ctx, EvalComponentEvent)
+	ctx, done := beginEval(withLinkMemo(ctx), EvalComponentEvent)
 	defer done()
 	sp, err := tx.Begin(ctx)
 	if err != nil {
@@ -775,18 +775,38 @@ func laneTables(lane rules.Lane) (table, typeTable, value string) {
 // intended value) one probe of property_series_idx, counted as it always
 // was. days is the metric lane's days (metricLane), which the series read's
 // block fallback needs.
-func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string) string {
+func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string, linked bool) string {
 	transports, native := textArrayLiteral(transportNames()), textArrayLiteral(nativeKeys())
 	if lane == rules.LaneMetric {
+		series := "metric_series"
+		if linked {
+			series = ownerMetricSeriesSQL("'component'", component, false)
+		}
 		key := `(select k.name from metric_type k where k.id = ` + typeID + `)`
 		return fmt.Sprintf(`select coalesce(jsonb_agg(jsonb_build_array(o.source, o.value, o.observer, o.upstream_component_id) order by o.observer), '[]'::jsonb) as value from (
 			select distinct on (%[6]s, s.upstream_component_id) s.source, n.value, %[6]s as observer, s.upstream_component_id
-			from `+ownerMetricSeriesSQL("'component'", component, false)+` s cross join lateral (%[4]s) n
+			from `+series+` s cross join lateral (%[4]s) n
 			where s.owner_id = %[1]s and s.owner_kind = 'component' and s.metric_type_id = %[2]s and s.instance = %[3]s
 			  and (s.provenance <> 'observed' or %[7]s = any(%[8]s) or %[5]s)
 			order by %[6]s, s.upstream_component_id, n.ts desc, n.id desc) o`, component, typeID, instance, metricNewestSQL("s.id", days),
 			observerLiveSQL("s.instance", "s.source", "s.upstream_component_id", "'component'", component, transports, key, native),
 			sourceKeySQL("s.source", "s.upstream_component_id"), key, native)
+	}
+	// The component's own value a service reports under a record a live
+	// relationship links to it (#3820): each endpoint's newest. Left out for a
+	// component no live relationship names, so its read plans as it always did.
+	linkedArm := ""
+	if linked {
+		linkedArm = `			union all
+			select ln.source, ln.value, ln.observer, ln.upstream_component_id from (
+				select ` + linkedSourceSQL("l", "n") + ` as source, n.value, n.source as observer, l.service as upstream_component_id
+				from ` + recordLinksSQL(component, false) + ` l
+				cross join lateral (select distinct on (x.source) x.source, x.value #>> '{}' as value from property x
+					where x.component_id = l.service and x.property_type_id = %[2]s and x.provenance = 'observed'
+					  and x.instance = l.record and x.upstream_component_id is null
+					order by x.source, x.ts desc, x.id desc) n
+				where %[3]s = '') ln
+			where %[5]s = any(%[6]s) or %[8]s`
 	}
 	key := `(select k.name from property_type k where k.id = ` + typeID + `)`
 	return fmt.Sprintf(`with recursive src(source) as (
@@ -812,18 +832,7 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string) 
 				where x.component_id = %[1]s and x.property_type_id = %[2]s and x.instance = %[3]s
 				order by x.ts desc, x.id desc limit 1) t
 			where t.provenance <> 'observed'
-			union all
-			-- The component's own value a service reports under a record a
-			-- live relationship links to it (#3820): each endpoint's newest.
-			select ln.source, ln.value, ln.observer, ln.upstream_component_id from (
-				select `+linkedSourceSQL("l", "n")+` as source, n.value, n.source as observer, l.service as upstream_component_id
-				from `+recordLinksSQL(component, false)+` l
-				cross join lateral (select distinct on (x.source) x.source, x.value #>> '{}' as value from property x
-					where x.component_id = l.service and x.property_type_id = %[2]s and x.provenance = 'observed'
-					  and x.instance = l.record and x.upstream_component_id is null
-					order by x.source, x.ts desc, x.id desc) n
-				where %[3]s = '') ln
-			where %[5]s = any(%[6]s) or %[8]s) o`, component, typeID, instance,
+			`+linkedArm+`) o`, component, typeID, instance,
 		observerLiveSQL(instance, "n.source", "n.upstream_component_id", "'component'", component, transports, key, native), key, native,
 		sourceKeySQL("n.source", "n.upstream_component_id"),
 		observerLiveSQL(instance, "ln.source", "ln.upstream_component_id", "'component'", component, transports, key, native))
@@ -893,9 +902,19 @@ func (p *PG) laneDays(ctx context.Context, tx pgx.Tx, lane rules.Lane) (string, 
 // newestSamplesOn reads the newest sample of every component series of a
 // key on a lane, one per instance and observer (source, ADR-2877), in
 // (component, instance) order, of one component's series when componentID
-// is set ("" for every component).
+// is set ("" for every component). A component's series include those a
+// service keeps under a record a live relationship links to it, read as the
+// component's own value (#3820); a row a service keeps under a record is no
+// series of the service's own.
 func newestSamplesOn(ctx context.Context, tx pgx.Tx, lane rules.Lane, key, componentID, days string) ([]seriesSample, error) {
 	table, typeTable, value := laneTables(lane)
+	match := "is not null"
+	if componentID != "" {
+		match = "= $2::uuid"
+	}
+	if lane == rules.LaneProperty {
+		table = propertiesOfSQL(match, false)
+	}
 	transports, native := textArrayLiteral(transportNames()), textArrayLiteral(nativeKeys())
 	observer := sourceKeySQL("s.source", "s.upstream_component_id")
 	// Only a live observer's newest counts, as seriesNewestSQL counts it
@@ -910,15 +929,17 @@ func newestSamplesOn(ctx context.Context, tx pgx.Tx, lane rules.Lane, key, compo
 			from %[2]s s join `+catalogRows(typeTable, "")+` t on t.id = s.%[4]s_id
 			where t.name = $1 and s.component_id is not null and ($2::uuid is null or s.component_id = $2::uuid)
 			order by s.component_id, s.instance, %[5]s, s.upstream_component_id, s.ts desc, s.id desc) x
-		where (x.provenance <> 'observed' or $1 = any(%[6]s) or %[7]s)`, value, table, typeTable, typeTable, observer, native,
-		observerLiveSQL("x.instance", "x.source", "x.upstream_component_id", "'component'", "x.component_id::uuid", transports, "$1", native))
+		where (x.provenance <> 'observed' or $1 = any(%[6]s) or %[7]s) and not %[8]s`, value, table, typeTable, typeTable, observer, native,
+		observerLiveSQL("x.instance", "x.source", "x.upstream_component_id", "'component'", "x.component_id::uuid", transports, "$1", native),
+		keptRowSQL("x.component_id::uuid", "x.instance"))
 	if lane == rules.LaneMetric {
 		// Each component series' newest sample, one probe a series rather
 		// than a read of the key's history.
 		q = `select distinct on (s.owner_id, s.instance, ` + observer + `, s.upstream_component_id) s.owner_id::text, s.instance, s.source, ` + observer + `, n.value, coalesce(s.upstream_component_id::text, '')
-			from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
+			from ` + metricSeriesOfSQL(match, false) + ` s join metric_type_in_effect() t on t.id = s.metric_type_id
 			cross join lateral (` + metricNewestSQL("s.id", days) + `) n
 			where t.name = $1 and s.owner_kind = 'component' and ($2::uuid is null or s.owner_id = $2::uuid) and ` + live("s.owner_id") + `
+				and not ` + keptRowSQL("s.owner_id", "s.instance") + `
 			order by s.owner_id, s.instance, ` + observer + `, s.upstream_component_id, n.ts desc, n.id desc`
 	}
 	args := []any{key, nullIfEmpty(componentID)}
@@ -950,8 +971,16 @@ func newestOfSeries(ctx context.Context, tx pgx.Tx, lane rules.Lane, key, compon
 	if err != nil {
 		return nil, fmt.Errorf("storage: newest sample of %s: %w", key, err)
 	}
+	// The component's own value a service keeps under a record a live
+	// relationship links to it is read too (#3820), only when one does.
+	linked := false
+	if instance == "" {
+		if linked, err = anyLinked(ctx, tx, []string{componentID}, false); err != nil {
+			return nil, err
+		}
+	}
 	var raw []byte
-	if err := tx.QueryRow(ctx, seriesNewestSQL(lane, "$1::uuid", "$2::uuid", "$3", days), componentID, typeID, instance).Scan(&raw); err != nil {
+	if err := tx.QueryRow(ctx, seriesNewestSQL(lane, "$1::uuid", "$2::uuid", "$3", days, linked), componentID, typeID, instance).Scan(&raw); err != nil {
 		return nil, fmt.Errorf("storage: newest sample of %s: %w", key, err)
 	}
 	return decodeObservers(componentID, instance, raw)
@@ -1315,7 +1344,7 @@ func (p *PG) sweepStreaksBatched(ctx context.Context, dues []dueStreak) {
 
 // sweepStreakBatch is one batch of sweepStreaksBatched, in one transaction.
 func (p *PG) sweepStreakBatch(ctx context.Context, dues []dueStreak) error {
-	ctx, done := beginEval(ctx, EvalComponentEvent)
+	ctx, done := beginEval(withLinkMemo(ctx), EvalComponentEvent)
 	evalVisited(ctx, len(dues))
 	defer done()
 	tx, err := p.pool.Begin(ctx)
@@ -1424,7 +1453,7 @@ type dueStreak struct {
 // a planned disruption holds back (#2927) is not claimed: its streak stays,
 // due, for the first sweep after the hold ends.
 func (p *PG) sweepStreak(ctx context.Context, d dueStreak) error {
-	ctx, done := beginEval(ctx, EvalComponentEvent)
+	ctx, done := beginEval(withLinkMemo(ctx), EvalComponentEvent)
 	evalVisited(ctx, 1)
 	defer done()
 	evalRuleCountedOn(ctx, d.rule.ID, d.rule.SampleKey)
@@ -2288,8 +2317,20 @@ func ruleCandidatesSQL(lane rules.Lane, days string) string {
 			and s.metric_type_id in (select t.id from metric_type t join component_event_rule r on r.sample_key = t.name
 				where r.enabled and r.sample_lane = $1)`
 	}
-	return fmt.Sprintf(`with touched as (
+	return fmt.Sprintf(`with raw as (
 			%[6]s
+		),
+		touched as (
+			-- a row a service keeps under a record (#3820) is the series of
+			-- the component a live relationship links the record to, as that
+			-- component's own value, and no series at all while none does:
+			-- never one of the service's own
+			select t.component_id, t.type_id, t.instance from raw t
+			where not `+keptRowSQL("t.component_id", "t.instance")+`
+			union
+			select r.downstream_component_id, t.type_id, ''::text from raw t
+			join `+recordRows+` r on r.upstream_component_id = t.component_id and r.value = t.instance
+				and r.ended_at is null and r.downstream_component_id is not null
 		)
 		select %[3]s, tc.component_id::text, tc.instance, n.value,
 			(exists (select 1 from component_event_rule_firing c where c.rule_id = r.id and c.component_id = tc.component_id
@@ -2305,7 +2346,7 @@ func ruleCandidatesSQL(lane rules.Lane, days string) string {
 		join component_event_rule r on r.enabled and r.sample_lane = $1 and r.sample_key = t.name
 		cross join lateral (%[4]s) n
 		left join component_event_rule_state st on st.rule_id = r.id and st.component_id = tc.component_id and st.instance = tc.instance`,
-		table, typeTable, ruleCols("r."), seriesNewestSQL(lane, "tc.component_id", "tc.type_id", "tc.instance", days),
+		table, typeTable, ruleCols("r."), seriesNewestSQL(lane, "tc.component_id", "tc.type_id", "tc.instance", days, true),
 		ruleAlarmOn("r.id", "tc.instance"), touched)
 }
 

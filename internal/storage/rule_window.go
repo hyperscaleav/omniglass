@@ -34,9 +34,13 @@ const windowBucketSamples = 4
 // for its newest windowBucketSamples rows and averages them, so a read
 // touches at most buckets x samples rows a series: the bound is in the
 // probe, not a limit applied after the rows are grouped. An empty bucket
-// is no point.
-const ruleWindowSQL = `with s as materialized (
-		select s.id from metric_series s
+// is no point. With linked, the series include each one a service kept under
+// a record that named the component, read only inside the relationship's
+// time (#3820).
+func ruleWindowSQL(linked bool) string {
+	series, cols, clip := windowSeries(linked)
+	return `with s as materialized (
+		select s.id` + cols + ` from ` + series + ` s
 		join metric_type_in_effect() t on t.id = s.metric_type_id
 		where s.owner_id = $1::uuid and s.owner_kind = 'component' and t.name = $2 and s.instance = $3
 			and s.provenance in ('observed', 'calculated'))
@@ -48,19 +52,35 @@ const ruleWindowSQL = `with s as materialized (
 			where m.series_id = s.id
 				and m.ts > now() - make_interval(secs => b.i * $4::float8)
 				and m.ts <= now() - make_interval(secs => (b.i - 1) * $4::float8)
+				` + clip + `
 			order by m.ts desc limit $6) f
 		order by f.ts desc limit $6) p
 	group by b.i
 	order by b.i`
+}
+
+// windowSeries is the series a window or an age reads: a component's own,
+// or with linked also those a service kept under a record that named it
+// (metricSeriesOfSQL), with the columns that bound when their samples count
+// and the predicate on a sample m that keeps it inside that time.
+func windowSeries(linked bool) (series, cols, clip string) {
+	if linked {
+		return metricSeriesOfSQL("= $1::uuid", true), ", s.valid_from, s.valid_to", "and m.ts >= s.valid_from and m.ts < s.valid_to"
+	}
+	return "metric_series", "", ""
+}
 
 // ruleAgeSQL is how long one component's series of a key has run: since its
 // oldest sample still kept, observed or calculated, read through each
-// series' index; 0 for a series with none.
-const ruleAgeSQL = `select coalesce(greatest(extract(epoch from now() - min(f.ts)), 0), 0)::float8 from metric_series s
+// series' index; 0 for a series with none. With linked, as ruleWindowSQL.
+func ruleAgeSQL(linked bool) string {
+	series, _, clip := windowSeries(linked)
+	return `select coalesce(greatest(extract(epoch from now() - min(f.ts)), 0), 0)::float8 from ` + series + ` s
 	join metric_type_in_effect() t on t.id = s.metric_type_id
-	cross join lateral (select m.ts from metric m where m.series_id = s.id order by m.ts limit 1) f
+	cross join lateral (select m.ts from metric m where m.series_id = s.id ` + clip + ` order by m.ts limit 1) f
 	where s.owner_id = $1::uuid and s.owner_kind = 'component' and t.name = $2 and s.instance = $3
 		and s.provenance in ('observed', 'calculated')`
+}
 
 // processAgeSQL is how long the process reporting on one component has run:
 // its newest process-uptime, plus the time since that sample; 0 for a
@@ -107,7 +127,11 @@ func (p *PG) ruleHistory(ctx context.Context, tx pgx.Tx, r EventRule, o *ruleOwn
 // ruleWindow is a rule's window on one series, oldest first.
 func ruleWindow(ctx context.Context, tx pgx.Tx, r EventRule, componentID, instance string) ([]rules.Point, error) {
 	bucket := max(rules.WindowBucket(r.SampleWindow).Seconds(), 1e-6)
-	rows, err := tx.Query(ctx, ruleWindowSQL, componentID, r.SampleKey, instance, bucket, rules.MaxWindowPoints, windowBucketSamples)
+	linked, err := anyLinked(ctx, tx, []string{componentID}, true)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, ruleWindowSQL(linked), componentID, r.SampleKey, instance, bucket, rules.MaxWindowPoints, windowBucketSamples)
 	if err != nil {
 		return nil, fmt.Errorf("storage: rule %s window on %s: %w", r.Name, componentID, err)
 	}
@@ -133,7 +157,11 @@ func ruleAge(ctx context.Context, tx pgx.Tx, key, componentID, instance string) 
 	if writerclass.ProcessSelf(key) {
 		err = tx.QueryRow(ctx, processAgeSQL, componentID, writerclass.ProcessUptime).Scan(&age)
 	} else {
-		err = tx.QueryRow(ctx, ruleAgeSQL, componentID, key, instance).Scan(&age)
+		var linked bool
+		if linked, err = anyLinked(ctx, tx, []string{componentID}, true); err != nil {
+			return 0, err
+		}
+		err = tx.QueryRow(ctx, ruleAgeSQL(linked), componentID, key, instance).Scan(&age)
 	}
 	return age, err
 }

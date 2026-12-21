@@ -3,8 +3,12 @@ package storage
 import (
 	"context"
 	"fmt"
+	"slices"
+	"sync"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/hyperscaleav/omniglass/internal/rules"
 )
 
 // A service keeps what it reports about a record on itself, under the
@@ -31,6 +35,17 @@ import (
 // of the thing) is kept on the service and is not read through the
 // relationship yet.
 
+// KeptRecord marks a row a service keeps under one of its records, as the
+// fan-out lands it (#3820): Relationship is the relationship that linked the
+// record to a component when the batch was resolved, "" when none did. The
+// row lands on the service, under the record. While that relationship is live
+// the row is evaluated as the component's own value, a value that came
+// through the service; while it is not, no rule evaluates it at all, on the
+// service or anywhere else.
+type KeptRecord struct {
+	Relationship string
+}
+
 // recordLinksSQL is the relationships that name the component owner (an SQL
 // expression) as what a service's record describes (recordLinksWhereSQL).
 func recordLinksSQL(owner string, history bool) string {
@@ -39,16 +54,17 @@ func recordLinksSQL(owner string, history bool) string {
 
 // recordLinksWhereSQL is the relationships of services' records to
 // components that hold where (an SQL predicate over r, a row of recordRows),
-// as (service, service_name, component, record, valid_from, valid_to): live
-// ones only, from the start of time, for a current read; every one, from its
-// start to its end, for a history read.
+// as (service, service_name, component, record, valid_from, valid_to,
+// linked_at): live ones only, from the start of time, for a current read;
+// every one, from its start to its end, for a history read. linked_at is when
+// the relationship began, either way.
 func recordLinksWhereSQL(where string, history bool) string {
 	from, to, live := "'-infinity'::timestamptz", "'infinity'::timestamptz", " and r.ended_at is null"
 	if history {
 		from, to, live = "r.created_at", "coalesce(r.ended_at, 'infinity'::timestamptz)", ""
 	}
 	return `(select r.upstream_component_id as service, sc.name as service_name, r.downstream_component_id as component,
-			r.value as record, ` + from + ` as valid_from, ` + to + ` as valid_to
+			r.value as record, ` + from + ` as valid_from, ` + to + ` as valid_to, r.created_at as linked_at
 		from ` + recordRows + ` r join component sc on sc.id = r.upstream_component_id
 		where r.downstream_component_id is not null and ` + where + live + `)`
 }
@@ -78,6 +94,34 @@ func ownerMetricSeriesSQL(kind, owner string, history bool) string {
 		join metric_series s on s.owner_id = l.service and s.owner_kind = 'component' and s.instance = l.record
 			and s.upstream_component_id is null
 		where ` + kind + ` = 'component')`
+}
+
+// linkedNewestSQL is the newest sample of each marked series ($1 components,
+// $2 keys, $3 instances, $4 sources, as newestOf passes them) that a service
+// keeps under a record a live relationship links to the component: a mark
+// with no instance whose source is <service>/<endpoint> (#3820). Its columns
+// are newestOf's, the service as the series' managing component, and when
+// the relationship began. Each series is one index probe for its newest row.
+func linkedNewestSQL(lane rules.Lane, days string) string {
+	links := recordLinksWhereSQL("r.downstream_component_id = any($1::uuid[])", false)
+	endpoint := `substr(k.src, char_length(l.service_name) + 2)`
+	from := `from unnest($1::uuid[], $2::text[], $3::text[], $4::text[]) as k(c, key, inst, src)
+			join ` + links + ` l on l.component = k.c and k.inst = '' and left(k.src, char_length(l.service_name) + 1) = l.service_name || '/'`
+	if lane == rules.LaneMetric {
+		return `select l.component::text, t.name, ''::text, k.src, n.ts, n.value::text, l.service::text, l.linked_at
+			` + from + `
+			join metric_type_in_effect() t on t.name = k.key
+			join metric_series s on s.owner_id = l.service and s.owner_kind = 'component' and s.metric_type_id = t.id and s.instance = l.record
+				and s.source = ` + endpoint + ` and s.upstream_component_id is null and s.provenance in ('observed', 'calculated')
+			cross join lateral (` + metricNewestSQL("s.id", days) + `) n`
+	}
+	return `select l.component::text, t.name, ''::text, k.src, n.ts, n.value #>> '{}', l.service::text, l.linked_at
+			` + from + `
+			join property_type_in_effect() t on t.name = k.key
+			cross join lateral (select s.ts, s.value from property s
+				where s.component_id = l.service and s.property_type_id = t.id and s.instance = l.record and s.source = ` + endpoint + `
+					and s.upstream_component_id is null and s.provenance in ('observed', 'calculated')
+				order by s.ts desc, s.id desc limit 1) n`
 }
 
 // eventCols is every column of event, in the table's order, as a row taken
@@ -126,19 +170,156 @@ const propertyRowCols = `id, ts, owner_kind, instance, provenance, source, sourc
 	upstream_component_id, cause, root_alarm_id`
 
 // componentPropertiesSQL is the property rows a component reads (owner an
-// SQL expression), shaped as property: its own, and every row a service
-// keeps under a record that names it (recordLinksSQL): for a history read,
-// every relationship's rows inside its time; for a current read, the live
-// relationships' rows, whatever their time.
+// SQL expression), shaped as property (propertiesOfSQL).
 func componentPropertiesSQL(owner string, history bool) string {
-	return `(select ` + propertyRowCols + ` from property where component_id = ` + owner + `
+	return propertiesOfSQL("= "+owner, history)
+}
+
+// propertiesOfSQL is the property rows the components that match read (match
+// as componentEventsSQL takes it), shaped as property: their own, and every
+// row a service keeps under a record that names one of them: for a history
+// read, every relationship's rows inside its time; for a current read, the
+// live relationships' rows, whatever their time.
+func propertiesOfSQL(match string, history bool) string {
+	return `(select ` + propertyRowCols + ` from property where component_id ` + match + `
 		union all
 		select v.id, v.ts, v.owner_kind, ''::text, v.provenance, ` + linkedSourceSQL("l", "v") + `, v.source_rule, v.source_rule_version,
-			v.event_id, ` + owner + `, v.system_id, v.location_id, v.outpost_id, v.property_type_id, v.value, v.command_id,
+			v.event_id, l.component, v.system_id, v.location_id, v.outpost_id, v.property_type_id, v.value, v.command_id,
 			v.source_rule_id, l.service, v.cause, v.root_alarm_id
-		from ` + recordLinksSQL(owner, history) + ` l
+		from ` + recordLinksWhereSQL("r.downstream_component_id "+match, history) + ` l
 		join property v on v.component_id = l.service and v.instance = l.record and v.upstream_component_id is null
 			and v.ts >= l.valid_from and v.ts < l.valid_to)`
+}
+
+// metricSeriesOfSQL is ownerMetricSeriesSQL for the components that match
+// (match as componentEventsSQL takes it): their own series, for all time,
+// and each series a service keeps under a record that names one of them,
+// inside that relationship's time.
+func metricSeriesOfSQL(match string, history bool) string {
+	return `(select s.id, s.owner_kind, s.owner_id, s.metric_type_id, s.instance, s.provenance, s.source, s.upstream_component_id,
+			'-infinity'::timestamptz as valid_from, 'infinity'::timestamptz as valid_to
+		from metric_series s where s.owner_kind = 'component' and s.owner_id ` + match + `
+		union all
+		select s.id, 'component'::text, l.component, s.metric_type_id, ''::text, s.provenance, ` + linkedSourceSQL("l", "s") + `, l.service,
+			l.valid_from, l.valid_to
+		from ` + recordLinksWhereSQL("r.downstream_component_id "+match, history) + ` l
+		join metric_series s on s.owner_id = l.service and s.owner_kind = 'component' and s.instance = l.record
+			and s.upstream_component_id is null)`
+}
+
+// keptRowSQL is whether a row on owner at instance (SQL expressions) is one
+// a service keeps under a record (#3820): its instance is a record's value,
+// or starts with one and a slash (a part of the record), and the owner is a
+// service that has heard that record (service_record, unmatched_record) or a
+// relationship names it. Each probe is one index lookup.
+func keptRowSQL(owner, instance string) string {
+	return `(exists (select 1 from service_record sr where sr.service_id = ` + owner + `
+			and sr.value in (` + instance + `, split_part(` + instance + `, '/', 1)))
+		or exists (select 1 from unmatched_record u where u.upstream_component_id = ` + owner + `
+			and u.value in (` + instance + `, split_part(` + instance + `, '/', 1)))
+		or exists (select 1 from ` + recordRows + ` r where r.upstream_component_id = ` + owner + `
+			and r.value in (` + instance + `, split_part(` + instance + `, '/', 1))))`
+}
+
+// linkedHeldSQL is the predicate that a service keeps, under a record a live
+// relationship links to component (an SQL expression), a stored value of a
+// metric type metricMatch names or a property type propertyMatch names (each
+// a comparison's right side) (#3820): the component holds that input
+// through the relationship, as a calc rule reads it.
+func linkedHeldSQL(component, metricMatch, propertyMatch string) string {
+	return `exists (select 1 from ` + recordRows + ` hr where hr.ended_at is null and hr.downstream_component_id = ` + component + ` and (
+			exists (select 1 from metric_series hs where hs.owner_id = hr.upstream_component_id and hs.owner_kind = 'component'
+				and hs.instance = hr.value and hs.upstream_component_id is null and hs.metric_type_id = ` + metricMatch + `)
+			or exists (select 1 from property hx where hx.component_id = hr.upstream_component_id and hx.instance = hr.value
+				and hx.upstream_component_id is null and hx.property_type_id = ` + propertyMatch + `)))`
+}
+
+// linkMemo remembers, for one batch, which components a relationship links a
+// service's record to (anyLinked), so the batch asks the database once per
+// component, not once per read.
+type linkMemo struct {
+	mu    sync.Mutex
+	known map[linkAsk]bool
+}
+
+// linkAsk is one question a linkMemo answers: whether the component has a
+// live link (history false) or any link, live or ended (history true).
+type linkAsk struct {
+	component string
+	history   bool
+}
+
+type linkMemoKey struct{}
+
+// withLinkMemo gives ctx a linkMemo for the batch it carries, unless it has
+// one already.
+func withLinkMemo(ctx context.Context) context.Context {
+	if _, ok := ctx.Value(linkMemoKey{}).(*linkMemo); ok {
+		return ctx
+	}
+	return context.WithValue(ctx, linkMemoKey{}, &linkMemo{known: map[linkAsk]bool{}})
+}
+
+// unknownLinks is the ids known has no answer for, and whether any id it
+// does know is linked. Pure.
+func unknownLinks(known map[linkAsk]bool, ids []string, history bool) (unknown []string, linked bool) {
+	for _, id := range ids {
+		v, ok := known[linkAsk{id, history}]
+		switch {
+		case !ok:
+			unknown = append(unknown, id)
+		case v:
+			linked = true
+		}
+	}
+	return unknown, linked
+}
+
+// anyLinked is whether a relationship links a service's record to any of the
+// components ids (#3820): a live one for a current read, any one, live or
+// ended, for a history read. A read that is false has no rows to take through
+// a relationship, so it reads its own rows alone and plans no linked arm. A
+// batch that carries a linkMemo asks once per component; without one each
+// call asks. Each answer is one index probe per relationship table.
+func anyLinked(ctx context.Context, q txQuerier, ids []string, history bool) (bool, error) {
+	memo, _ := ctx.Value(linkMemoKey{}).(*linkMemo)
+	ask := ids
+	if memo != nil {
+		memo.mu.Lock()
+		unknown, linked := unknownLinks(memo.known, ids, history)
+		memo.mu.Unlock()
+		if linked {
+			return true, nil
+		}
+		ask = unknown
+	}
+	if len(ask) == 0 {
+		return false, nil
+	}
+	live := " and r.ended_at is null"
+	if history {
+		live = ""
+	}
+	rows, err := q.Query(ctx, `select distinct r.downstream_component_id::text from `+recordRows+` r
+		where r.downstream_component_id = any($1::uuid[]) and r.value is not null`+live, ask)
+	if err != nil {
+		return false, fmt.Errorf("storage: which components a record links: %w", err)
+	}
+	linkedIDs, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return false, fmt.Errorf("storage: which components a record links: %w", err)
+	}
+	if memo != nil {
+		memo.mu.Lock()
+		for _, id := range ask {
+			memo.known[linkAsk{id, history}] = false
+		}
+		for _, id := range linkedIDs {
+			memo.known[linkAsk{id, history}] = true
+		}
+		memo.mu.Unlock()
+	}
+	return len(linkedIDs) > 0, nil
 }
 
 // serviceLinksSQL is every relationship of the service's records to a
@@ -201,84 +382,96 @@ func reportedLogLinesSQL(service string) string {
 			and coalesce(g.received_at, g.ts) >= l.valid_from and coalesce(g.received_at, g.ts) < l.valid_to)`
 }
 
-// recordRoute is where a series a service keeps under a record is evaluated
+// recordRoute is where a row a service keeps under a record is evaluated
 // (#3820): on the component a live relationship links the record to, as a
-// value that came through the service.
+// value that came through the service (named serviceName).
 type recordRoute struct {
 	component, serviceName string
 }
 
-// routedMark is the series a rule on the component evaluates in place of m,
-// a series the service keeps under the record r links: the component's own
-// value (no instance), its observer the service's endpoint,
-// <service>/<endpoint>, as a value that came through a service reads. Pure.
-func routedMark(m seriesMark, r recordRoute) seriesMark {
-	return seriesMark{lane: m.lane, component: r.component, key: m.key, instance: "", source: r.serviceName + "/" + m.source}
-}
-
-// recordRoutes reads, in one statement, where each mark that names an
-// instance is evaluated when a live relationship links its owner's record of
-// that value to a component (recordRoute). A mark with no instance, or with
-// no live relationship, is not in the map: it is evaluated on its own owner.
-// Two records of one service that share a value (two keys) go to the one
-// whose key sorts first.
-func recordRoutes(ctx context.Context, tx pgx.Tx, marks []seriesMark) (map[seriesMark]recordRoute, error) {
-	type pair struct{ c, i string }
-	seen := map[pair]bool{}
-	var cs, is []string
-	for _, m := range marks {
-		k := pair{m.component, m.instance}
-		if m.instance == "" || seen[k] {
-			continue
-		}
-		seen[k] = true
-		cs, is = append(cs, m.component), append(is, m.instance)
-	}
-	if len(cs) == 0 {
-		return nil, nil
-	}
-	rows, err := tx.Query(ctx, `select distinct on (k.c, k.i) k.c::text, k.i, r.downstream_component_id::text, sc.name
-		from unnest($1::uuid[], $2::text[]) as k(c, i)
-		join `+recordRows+` r on r.upstream_component_id = k.c and r.value = k.i and r.ended_at is null
-			and r.downstream_component_id is not null
-		join component sc on sc.id = k.c
-		order by k.c, k.i, r.key_id`, cs, is)
+// keptRoutes reads, in one statement, which of the relationships ids are
+// live and link a record to a component, and where: what a write's kept rows
+// are evaluated as (keptAs). A relationship that has ended since the batch was
+// resolved, or that links its record to a system, is not in the map.
+func keptRoutes(ctx context.Context, q txQuerier, ids []string) (map[string]recordRoute, error) {
+	rows, err := q.Query(ctx, `select r.id::text, r.downstream_component_id::text, sc.name
+		from `+recordRows+` r join component sc on sc.id = r.upstream_component_id
+		where r.id = any($1::uuid[]) and r.ended_at is null and r.downstream_component_id is not null`, ids)
 	if err != nil {
-		return nil, fmt.Errorf("storage: route record series: %w", err)
+		return nil, fmt.Errorf("storage: where the kept records lead: %w", err)
 	}
 	defer rows.Close()
-	to := map[pair]recordRoute{}
+	out := map[string]recordRoute{}
 	for rows.Next() {
-		var k pair
+		var id string
 		var r recordRoute
-		if err := rows.Scan(&k.c, &k.i, &r.component, &r.serviceName); err != nil {
-			return nil, fmt.Errorf("storage: route record series: %w", err)
+		if err := rows.Scan(&id, &r.component, &r.serviceName); err != nil {
+			return nil, fmt.Errorf("storage: where the kept records lead: %w", err)
 		}
-		to[k] = r
+		out[id] = r
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if len(to) == 0 {
-		return nil, nil
-	}
-	out := map[seriesMark]recordRoute{}
-	for _, m := range marks {
-		if r, ok := to[pair{m.component, m.instance}]; ok {
-			out[m] = r
-		}
-	}
-	return out, nil
+	return out, rows.Err()
 }
 
-// evaluatedAs is the series a rule evaluates for m and the component the
-// value came through ("" for a component's own value): m routed when routes
-// sends it to a component (routedMark), else m with managedBy, its own. Pure.
-func evaluatedAs(m seriesMark, managedBy string, routes map[seriesMark]recordRoute) (seriesMark, string) {
-	if r, ok := routes[m]; ok {
-		return routedMark(m, r), m.component
+type keptRoutesKey struct{}
+
+// withKeptRoutes reads, once for a write, where the relationships its kept
+// rows name lead (keptRoutes), and carries the answer in ctx to every lane of
+// the write. A write with no kept row reads nothing; one that already carries
+// the answer (a batch's lanes) reads it again for no lane.
+func withKeptRoutes(ctx context.Context, q txQuerier, ids []string) (context.Context, error) {
+	if len(ids) == 0 {
+		return ctx, nil
 	}
-	return m, managedBy
+	if _, ok := ctx.Value(keptRoutesKey{}).(map[string]recordRoute); ok {
+		return ctx, nil
+	}
+	slices.Sort(ids)
+	routes, err := keptRoutes(ctx, q, slices.Compact(ids))
+	if err != nil {
+		return ctx, err
+	}
+	return context.WithValue(ctx, keptRoutesKey{}, routes), nil
+}
+
+// keptIDs is the relationships the kept rows among rows name, "" for none.
+func keptIDs(recs ...*KeptRecord) []string {
+	var out []string
+	for _, r := range recs {
+		if r != nil && r.Relationship != "" {
+			out = append(out, r.Relationship)
+		}
+	}
+	return out
+}
+
+// evalSeries is a series as a rule evaluates it: its owner, instance and
+// observer, and the component the value came through ("" for the owner's
+// own).
+type evalSeries struct {
+	kind, owner, instance, source, by string
+}
+
+// keptAs is where a rule evaluates a row (#3820): as itself (s) when it is no
+// kept row; as the component's own value, come through the service, when
+// rec's relationship links its record to a component now (routes); and
+// nowhere (false) when it links it to none. A row about a part of the record
+// (an instance of its own beside the record's) names no relationship. Pure.
+func keptAs(rec *KeptRecord, routes map[string]recordRoute, s evalSeries) (evalSeries, bool) {
+	if rec == nil {
+		return s, true
+	}
+	r, ok := routes[rec.Relationship]
+	if !ok || rec.Relationship == "" {
+		return evalSeries{}, false
+	}
+	return evalSeries{kind: "component", owner: r.component, instance: "", source: r.serviceName + "/" + s.source, by: s.owner}, true
+}
+
+// keptAsIn is keptAs with the routes ctx carries (withKeptRoutes).
+func keptAsIn(ctx context.Context, rec *KeptRecord, s evalSeries) (evalSeries, bool) {
+	routes, _ := ctx.Value(keptRoutesKey{}).(map[string]recordRoute)
+	return keptAs(rec, routes, s)
 }
 
 // markLinkedRecordsDue marks due, in tx, every series a service keeps under
@@ -286,39 +479,83 @@ func evaluatedAs(m seriesMark, managedBy string, routes map[seriesMark]recordRou
 // enabled component event rule reads (#3820): the component's rules then
 // evaluate the record's current value, as they would a value that had just
 // landed. A property is a state, so a value reported before the link may
-// already be past its rule's sustain. The mark is dated by the link and is
-// old enough for the next tick's backstop to read.
+// already be past its rule's sustain. The mark is the series as the
+// component's rules evaluate it (keptAs): the component's own value, its
+// observer <service>/<endpoint>. It is dated by the link and is old enough
+// for the next tick's backstop to read.
 func markLinkedRecordsDue(ctx context.Context, tx pgx.Tx, ids []string) error {
 	if len(ids) == 0 {
 		return nil
 	}
 	if _, err := tx.Exec(ctx, `insert into component_event_due (component_id, lane, key, instance, source, ts, marked_at, eval_key)
-		select x.c, x.lane, x.key, x.instance, x.source, now(), now() - interval '1 second',
+		select x.c, x.lane, x.key, '', x.source, now(), now() - interval '1 second',
 			`+evalKeySQL("'component'", "x.c", "null::uuid", "null::uuid")+`
 		from (
-			select distinct ms.owner_id as c, 'metric'::text as lane, mt.name as key, ms.instance, ms.source
+			select distinct r.downstream_component_id as c, 'metric'::text as lane, mt.name as key, sc.name || '/' || ms.source as source
 			from `+recordRows+` r
+			join component sc on sc.id = r.upstream_component_id
 			join metric_series ms on ms.owner_id = r.upstream_component_id and ms.owner_kind = 'component'
 				and ms.instance = r.value and ms.upstream_component_id is null and ms.provenance = 'observed'
 			join metric_type mt on mt.id = ms.metric_type_id
 			where r.id = any($1::uuid[]) and r.downstream_component_id is not null
 				and exists (select 1 from component_event_rule ru where ru.enabled and ru.sample_lane = 'metric' and ru.sample_key = mt.name)
 			union
-			select distinct pr.component_id, 'property', pt.name, pr.instance, pr.source
+			select distinct r.downstream_component_id, 'property', pt.name, sc.name || '/' || pr.source
 			from `+recordRows+` r
+			join component sc on sc.id = r.upstream_component_id
 			join property pr on pr.component_id = r.upstream_component_id and pr.instance = r.value
 				and pr.upstream_component_id is null and pr.provenance = 'observed'
 			join property_type pt on pt.id = pr.property_type_id
 			where r.id = any($1::uuid[]) and r.downstream_component_id is not null
 				and exists (select 1 from component_event_rule ru where ru.enabled and ru.sample_lane = 'property' and ru.sample_key = pt.name)
 		) x
-		order by x.c, x.lane, x.key, x.instance, x.source
+		order by x.c, x.lane, x.key, x.source
 		on conflict (component_id, lane, key, instance, source) do update
 			set ts = greatest(component_event_due.ts, excluded.ts), marked_at = least(component_event_due.marked_at, excluded.marked_at),
 				eval_key = excluded.eval_key`, ids); err != nil {
 		return fmt.Errorf("storage: mark the linked records due: %w", err)
 	}
 	return nil
+}
+
+// wakeLinkedComponents asks, in tx, every component the relationships ids
+// link a record to, and every system it is a member of, to evaluate again
+// (#3820): a record's values began or stopped describing the component, so
+// its calc rules compute again and its systems' rules read it again. Every
+// enabled calc rule bound to the component is marked; its serve settles
+// whether it computes there, as it does for a landing's mark. The systems'
+// marks carry the write's time, as any write that changes what a system's
+// rules read does (markSystemsChanged).
+func wakeLinkedComponents(ctx context.Context, tx pgx.Tx, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `select distinct r.downstream_component_id::text from `+recordRows+` r
+		where r.id = any($1::uuid[]) and r.downstream_component_id is not null order by 1`, ids)
+	if err != nil {
+		return fmt.Errorf("storage: the components the records link: %w", err)
+	}
+	comps, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || len(comps) == 0 {
+		return err
+	}
+	_, keyVal := componentCalc.markKey("o.id")
+	if _, err := tx.Exec(ctx, `insert into component_calc_rule_pending (rule_id, component_id, eval_key)
+		select r.id, o.id`+keyVal+` from component_calc_rule r, component o
+		where r.enabled and o.id = any($1::uuid[]) and `+componentCalc.boundSQL("r.id", "o")+`
+		order by r.id, o.id
+		on conflict on constraint component_calc_rule_pending_key do update set marked_at = component_calc_rule_pending.marked_at where false`, comps); err != nil {
+		return fmt.Errorf("storage: mark the linked components' calc rules: %w", err)
+	}
+	rows, err = tx.Query(ctx, `select distinct system_id::text from system_member where component_id = any($1::uuid[]) order by 1`, comps)
+	if err != nil {
+		return fmt.Errorf("storage: the linked components' systems: %w", err)
+	}
+	systems, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	return markStandardRulesDueIn(withChange(ctx), tx, systems...)
 }
 
 // endLinkedStreaks ends, in tx, the streaks the record the relationship id

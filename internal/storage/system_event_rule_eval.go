@@ -47,6 +47,12 @@ func StandardRuleEvaluationCount() int64 { return standardRuleEvaluations.Load()
 // (a system that left the standard its rule's binding reached is evaluated
 // to release it).
 func (p *PG) markStandardRulesDue(ctx context.Context, q txQuerier, systemIDs ...string) error {
+	return markStandardRulesDueIn(ctx, q, systemIDs...)
+}
+
+// markStandardRulesDueIn is markStandardRulesDue for a caller with no *PG at
+// hand: the mark reads nothing of it.
+func markStandardRulesDueIn(ctx context.Context, q txQuerier, systemIDs ...string) error {
 	if len(systemIDs) == 0 {
 		return nil
 	}
@@ -765,7 +771,7 @@ func standardRuleDedup(ruleID, identity string) string {
 // a deeper level, so no two of them wait on each other in a cycle (#3200
 // review, blocking finding 1).
 func (p *PG) evaluateSystemRules(ctx context.Context, systemID string, now time.Time) error {
-	ctx, done := beginEval(ctx, EvalSystemEvent)
+	ctx, done := beginEval(withLinkMemo(ctx), EvalSystemEvent)
 	evalVisited(ctx, 1)
 	defer done()
 	tx, err := p.pool.Begin(ctx)

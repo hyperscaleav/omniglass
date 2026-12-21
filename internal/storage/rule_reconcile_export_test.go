@@ -14,8 +14,8 @@ func ExportRuleMarks(st *RuleReconcileState) [2]RuleMark { return st.marks }
 // ExportSeriesNewestSQL is the statement that reads one series' newest sample
 // on a lane, parameterized ($1 component, $2 type id, $3 instance), so a test
 // can EXPLAIN exactly what the reconcile and sweep run.
-func ExportSeriesNewestSQL(lane string) string {
-	return seriesNewestSQL(rules.Lane(lane), "$1::uuid", "$2::uuid", "$3", "14")
+func ExportSeriesNewestSQL(lane string, linked bool) string {
+	return seriesNewestSQL(rules.Lane(lane), "$1::uuid", "$2::uuid", "$3", "14", linked)
 }
 
 // SetRulePreviewRowCap lowers the preview's row cap for a test and returns
@@ -69,7 +69,7 @@ func ExportRuleCandidatesSQL(lane string) string { return ruleCandidatesSQL(rule
 // ExportRuleWindowSQL is a windowed rule's window read ($1 component, $2 key,
 // $3 instance, $4 bucket seconds, $5 buckets, $6 samples a bucket), so a
 // test can EXPLAIN it.
-const ExportRuleWindowSQL = ruleWindowSQL
+var ExportRuleWindowSQL = ruleWindowSQL(false)
 
 // ExportWindowBucketSamples is the most samples a window's bucket reads.
 const ExportWindowBucketSamples = windowBucketSamples

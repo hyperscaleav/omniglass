@@ -143,3 +143,24 @@ func TestRecordInstanceNamesTheRecordAndItsPart(t *testing.T) {
 		}
 	}
 }
+
+// A row kept under a record names the relationship that links the whole
+// record to a component, and none for a record no relationship links to a
+// component or for a part of a record (#3820).
+func TestAKeptRowNamesTheRelationshipOfItsWholeRecord(t *testing.T) {
+	linked := storage.IdentityOwner{Kind: "component", ID: "codec", RelationshipID: "rel-1"}
+	for _, c := range []struct {
+		name     string
+		owner    storage.IdentityOwner
+		instance string
+		want     string
+	}{
+		{"the whole record", linked, "", "rel-1"},
+		{"a part of the record", linked, "camera-1", ""},
+		{"a record nothing links", storage.IdentityOwner{}, "", ""},
+	} {
+		if got := keptRelationship(c.owner, c.instance); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}

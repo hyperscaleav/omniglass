@@ -640,7 +640,9 @@ func TestAManagedValueIsConfirmedByItsReadBack(t *testing.T) {
 }
 
 // The platform's reply settles a command its driver settles from the response,
-// as the platform's report of the codec.
+// as the platform's report of the codec: kept on the platform under the
+// codec's record (#3820), and read on the codec as a value that came
+// through the platform.
 func TestAManagersReplySettlesACommand(t *testing.T) {
 	t.Parallel()
 	for reply, want := range map[string]string{"MUTED true": "settled", "MUTED false": "failed", "ERR": "failed"} {
@@ -659,9 +661,16 @@ func TestAManagersReplySettlesACommand(t *testing.T) {
 		if reply == "ERR" {
 			continue
 		}
-		if n := r.count(t, `select count(*) from property where component_id = $1 and provenance = 'observed' and source = 'ucc-cloud/' || $2 and upstream_component_id = $3
-			and property_type_id = (select id from property_type where name = 'mute')`, r.codec, r.uccEP, r.ucc); n != 1 {
-			t.Errorf("reply %q wrote %d mute readings as the platform's", reply, n)
+		if n := r.count(t, `select count(*) from property where component_id = $1 and instance = 'D-1' and provenance = 'observed' and source = $2
+			and upstream_component_id is null and property_type_id = (select id from property_type where name = 'mute')`, r.ucc, r.uccEP); n != 1 {
+			t.Errorf("reply %q kept %d mute readings on the platform under D-1, want 1", reply, n)
+		}
+		if n := r.count(t, `select count(*) from property where component_id = $1 and provenance = 'observed' and property_type_id = (select id from property_type where name = 'mute')`, r.codec); n != 0 {
+			t.Errorf("reply %q wrote %d mute readings on the codec itself, want none", reply, n)
+		}
+		v, err := r.gw.LatestValue(r.ctx, "component", r.codec, "mute", "", "observed", scope.Set{All: true})
+		if want := `"` + strings.TrimPrefix(reply, "MUTED ") + `"`; err != nil || v == nil || string(v.Value) != want {
+			t.Errorf("reply %q: the codec's mute reads %+v (%v), want %s", reply, v, err, want)
 		}
 	}
 }

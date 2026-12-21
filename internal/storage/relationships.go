@@ -535,6 +535,9 @@ func insertRecordRelationship(ctx context.Context, tx pgx.Tx, t relationship.Typ
 	if err := markLinkedRecordsDue(ctx, tx, []string{id}); err != nil {
 		return "", err
 	}
+	if err := wakeLinkedComponents(ctx, tx, []string{id}); err != nil {
+		return "", err
+	}
 	return id, nil
 }
 
@@ -563,6 +566,9 @@ func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc Relatio
 		return err
 	}
 	if err := endLinkedStreaks(ctx, tx, before.ID); err != nil {
+		return err
+	}
+	if err := wakeLinkedComponents(ctx, tx, []string{before.ID}); err != nil {
 		return err
 	}
 	after, err := readRelationship(ctx, tx, before.Type, before.ID)

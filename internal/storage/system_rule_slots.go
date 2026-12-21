@@ -180,11 +180,17 @@ func (p *PG) memberValuesOf(ctx context.Context, q txQuerier, memberIDs []string
 			componentIDs = append(componentIDs, id)
 		}
 	}
-	out, err := propertyMemberValues(ctx, q, componentIDs, props)
+	// a member's values include those a service keeps under a record that
+	// names it (#3820), read only when one does
+	linked, err := anyLinked(ctx, q, componentIDs, false)
+	if err != nil {
+		return nil, err
+	}
+	out, err := propertyMemberValues(ctx, q, componentIDs, props, linked)
 	if err != nil {
 		return out, err
 	}
-	if err := p.addMetricMemberValues(ctx, q, out, componentIDs, metrics); err != nil {
+	if err := p.addMetricMemberValues(ctx, q, out, componentIDs, metrics, linked); err != nil {
 		return out, err
 	}
 	if len(childIDs) == 0 {
@@ -222,7 +228,7 @@ func childrenIn(slots ...map[string]*ruleSlot) map[string]bool {
 // newest value of each live metric series of the keys given, for the components
 // given: the read the rules' evaluation and the skip's fingerprint share, so
 // what the skip sees is what a rule reads (#3608).
-func (p *PG) addMetricMemberValues(ctx context.Context, q txQuerier, out map[string]map[string]map[string]string, componentIDs, metrics []string) error {
+func (p *PG) addMetricMemberValues(ctx context.Context, q txQuerier, out map[string]map[string]map[string]string, componentIDs, metrics []string, linked bool) error {
 	if len(metrics) == 0 || len(componentIDs) == 0 {
 		return nil
 	}
@@ -230,9 +236,13 @@ func (p *PG) addMetricMemberValues(ctx context.Context, q txQuerier, out map[str
 	if err != nil {
 		return err
 	}
+	series := "metric_series"
+	if linked {
+		series = metricSeriesOfSQL("= any($1::uuid[])", false)
+	}
 	rows, err := q.Query(ctx, `
 		select distinct on (s.owner_id, t.name, s.instance) s.owner_id::text, t.name, s.instance, n.value::text, n.ts, coalesce(s.upstream_component_id::text, '')
-		from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
+		from `+series+` s join metric_type_in_effect() t on t.id = s.metric_type_id
 		cross join lateral (`+metricNewestSQL("s.id", days)+`) n
 		where s.owner_kind = 'component' and s.owner_id = any($1::uuid[]) and t.name = any($2::text[])
 		  and `+liveInstanceSQL("s.instance", "s.source", "s.upstream_component_id", "'component'", "s.owner_id", "$3::text[]", "t.name", "$4::text[]")+`
@@ -260,15 +270,22 @@ func (p *PG) addMetricMemberValues(ctx context.Context, q txQuerier, out map[str
 	return rows.Err()
 }
 
-func propertyMemberValues(ctx context.Context, q txQuerier, componentIDs, keys []string) (map[string]map[string]map[string]string, error) {
+// propertyMemberValues is the newest live value of each property of the keys
+// given, for the components given, with those a service keeps under a record
+// that names one of them when linked (#3820).
+func propertyMemberValues(ctx context.Context, q txQuerier, componentIDs, keys []string, linked bool) (map[string]map[string]map[string]string, error) {
 	sink := managersFrom(ctx)
 	out := map[string]map[string]map[string]string{}
 	if len(componentIDs) == 0 || len(keys) == 0 {
 		return out, nil
 	}
+	from := "property"
+	if linked {
+		from = propertiesOfSQL("= any($1::uuid[])", false)
+	}
 	rows, err := q.Query(ctx, `
 		select distinct on (p.component_id, t.name, p.instance) p.component_id::text, t.name, p.instance, p.value #>> '{}', p.ts, coalesce(p.upstream_component_id::text, '')
-		from property p join property_type_in_effect() t on t.id = p.property_type_id
+		from `+from+` p join property_type_in_effect() t on t.id = p.property_type_id
 		where p.component_id = any($1::uuid[]) and t.name = any($2::text[]) and p.provenance in ('observed', 'calculated')
 		  -- a live observer and instance only (ADR-2877): a retired endpoint's
 		  -- last reading is no current value

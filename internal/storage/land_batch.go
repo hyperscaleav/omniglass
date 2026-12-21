@@ -113,6 +113,23 @@ type FannedRows struct {
 	LogLines []LogLineWrite
 }
 
+// keptOfGroups is the relationships the groups' kept rows name (keptIDs).
+func keptOfGroups(groups []landGroup) []string {
+	var recs []*KeptRecord
+	for _, g := range groups {
+		for _, ev := range g.Metrics {
+			recs = append(recs, ev.Record)
+		}
+		for _, ev := range g.Properties {
+			recs = append(recs, ev.Record)
+		}
+		for _, ev := range g.Events {
+			recs = append(recs, ev.Record)
+		}
+	}
+	return keptIDs(recs...)
+}
+
 // fannedKeyed is every fanned row as the writer check reads it.
 func (f *FannedRows) keyed() []keyedWrite {
 	var out []keyedWrite
@@ -304,6 +321,11 @@ func (p *PG) landBatch(ctx context.Context, b IngestBatch, isolate bool, drop ma
 			default:
 				res.Refused = append(res.Refused, GroupRefusal{Index: g.index, TaskID: g.TaskID, Err: err})
 			}
+		}
+		// Where the rows a service keeps under its records are evaluated
+		// (#3820), read once for every lane of the batch.
+		if ctx, err = withKeptRoutes(ctx, bt, keptOfGroups(live)); err != nil {
+			return err
 		}
 		if err := p.lockGroups(ctx, bt, live); err != nil {
 			return err
@@ -647,37 +669,41 @@ func (p *PG) lockGroups(ctx context.Context, tx *batchTx, live []landGroup) erro
 	// A qualified row marks nothing: a calc rule reads a key by its bare
 	// name, which reaches another row (#1433). Its event rule rows are only
 	// over-locked, a superset taken first.
-	mark := func(w KeyWriter, ownerKind, ownerID string, lane rules.Lane, judged bool, key, instance, source string, ts time.Time, value float64) (string, error) {
+	mark := func(w KeyWriter, rec *KeptRecord, ownerKind, ownerID string, lane rules.Lane, judged bool, key, instance, source string, ts time.Time, value float64) (string, error) {
 		arc, err := p.ownerArcValue(ctx, tx, ownerKind, ownerID)
 		if err != nil {
 			return "", fmt.Errorf("storage: land batch: owner %s/%s: %w", ownerKind, ownerID, err)
 		}
 		keys[key] = true
-		if !judged {
+		// A row a service keeps under a record marks the rules of the
+		// component the record leads to, or none (keptAs), as its lane will.
+		as, ok := keptAsIn(ctx, rec, evalSeries{kind: ownerKind, owner: arc, instance: instance, source: source})
+		if !judged || !ok {
 			return arc, nil
 		}
+		ownerKind, instance, source = as.kind, as.instance, as.source
 		m := marks[w.rule()]
 		if m == nil {
 			m = newCalcMarks()
 			marks[w.rule()] = m
 		}
 		if lane == rules.LaneMetric {
-			m.addSeries(ownerKind, arc, key, instance, source, sampleTime(ts), value)
+			m.addSeries(ownerKind, as.owner, key, instance, source, sampleTime(ts), value)
 		} else {
-			m.add(ownerKind, arc, lane, key)
+			m.add(ownerKind, as.owner, lane, key)
 		}
 		return arc, nil
 	}
 	lane := func(w KeyWriter, ps []PropertySampleWrite, ms []MetricSampleWrite) error {
 		for _, ev := range cleanPropertyWrites(ps) {
-			arc, err := mark(w, ev.OwnerKind, ev.OwnerID, rules.LaneProperty, ev.judgedBare(), ev.Key, "", "", time.Time{}, 0)
+			arc, err := mark(w, ev.Record, ev.OwnerKind, ev.OwnerID, rules.LaneProperty, ev.judgedBare(), ev.Key, ev.Instance, ev.Source, time.Time{}, 0)
 			if err != nil {
 				return err
 			}
 			props, propArcs = append(props, ev), append(propArcs, arc)
 		}
 		for _, ev := range ms {
-			if _, err := mark(w, ev.OwnerKind, ev.OwnerID, rules.LaneMetric, ev.judgedBare(), ev.Key, ev.Instance, ev.Source, ev.TS, ev.Value); err != nil {
+			if _, err := mark(w, ev.Record, ev.OwnerKind, ev.OwnerID, rules.LaneMetric, ev.judgedBare(), ev.Key, ev.Instance, ev.Source, ev.TS, ev.Value); err != nil {
 				return err
 			}
 		}

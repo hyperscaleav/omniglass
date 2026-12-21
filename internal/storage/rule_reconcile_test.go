@@ -421,7 +421,7 @@ func TestSeriesNewestIsAnIndexProbe(t *testing.T) {
 		{"property", "property_series_idx"},
 		{"metric", "series_id_ts_id_idx"},
 	} {
-		rows, err := f.conn.Query(ctx, "explain "+storage.ExportSeriesNewestSQL(tc.lane), uuid.NewString(), uuid.NewString(), "tcp")
+		rows, err := f.conn.Query(ctx, "explain "+storage.ExportSeriesNewestSQL(tc.lane, true), uuid.NewString(), uuid.NewString(), "tcp")
 		if err != nil {
 			t.Fatalf("explain %s: %v", tc.lane, err)
 		}

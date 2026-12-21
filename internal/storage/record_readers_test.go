@@ -1,0 +1,360 @@
+package storage_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/storage"
+)
+
+// A service keeps the values it reports about a record on itself, under the
+// record (#3820). A relationship says which component the record describes,
+// and every read of that component follows it: a system rule reading its
+// member, a calc rule, a rule's window, the instance table, the latest-value
+// reads. Each test here lands the platform's values as the bus lands them and
+// reads them where the component's own would be read.
+
+// recordRig is the classroom (room-101, its projector proj-1 in the
+// projection slot) and a platform service, meetings-cloud, whose record zr-1
+// a manages relationship links to the projector.
+type recordRig struct {
+	*sysAlarmFixture
+	service string // the platform's id
+	rel     string // the relationship linking zr-1 to proj-1
+}
+
+func newRecordRig(t *testing.T) *recordRig {
+	t.Helper()
+	f := newRuleFixture(t)
+	c, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "meetings-cloud"}, f.all, f.all, f.all, f.all, f.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, err := f.gw.CreateRelationship(f.ctx, "", manage("meetings-cloud", "zr-1", f.projectorN), allRelScopes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &recordRig{sysAlarmFixture: f, service: c.ID, rel: rel.ID}
+}
+
+// keepMetric lands a metric the platform reports about zr-1, at ts, as the
+// bus lands it: on the platform, under the record, naming the relationship.
+func (r *recordRig) keepMetric(t *testing.T, key string, v float64, ts time.Time) {
+	t.Helper()
+	if err := r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.service,
+		Key: key, Instance: "zr-1", Value: v, Source: "feed", TS: ts, Record: &storage.KeptRecord{Relationship: r.rel}}}); err != nil {
+		t.Fatalf("keep %s = %v: %v", key, v, err)
+	}
+}
+
+// keepProperty is keepMetric on the property lane.
+func (r *recordRig) keepProperty(t *testing.T, key, v string, ts time.Time) {
+	t.Helper()
+	if err := r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.service,
+		Key: key, Instance: "zr-1", Value: v, Source: "feed", TS: ts, Record: &storage.KeptRecord{Relationship: r.rel}}}); err != nil {
+		t.Fatalf("keep %s = %q: %v", key, v, err)
+	}
+}
+
+func (r *recordRig) tick(t *testing.T) {
+	t.Helper()
+	if _, err := r.gw.CalcTick(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A system rule that reads its member's value raises from a value the
+// platform keeps about the member.
+func TestASystemRuleReadsAValueThePlatformKeeps(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	spec := storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "hot-lamp",
+		FireCriteria: sp(`slot.projection["light-source-hours"] > 100`), Severity: sp("high")}
+	if _, err := createBoundRule(r.ctx, r.gw, "classroom-std", spec); err != nil {
+		t.Fatal(err)
+	}
+	r.keepMetric(t, "light-source-hours", 150, time.Now().UTC())
+	r.tick(t)
+	if got := r.openOn(t, "room-101"); len(got) != 1 || got[0] != "hot-lamp high" {
+		t.Errorf("room-101's open alarms = %v, want hot-lamp from the platform's 150 hours", got)
+	}
+}
+
+// A calc rule on a component reads a value the platform keeps about it.
+func TestACalcRuleReadsAValueThePlatformKeeps(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	if _, err := r.gw.CreateMetricType(r.ctx, "", storage.MetricTypeSpec{Name: "hours-twice", DataType: "float"}); err != nil {
+		t.Fatal(err)
+	}
+	rule, err := r.gw.CreateCalcRule(r.ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "twice", OwnerKind: rules.OwnerComponent,
+		Inputs: []rules.CalcInput{{Alias: "h", Key: "light-source-hours"}}, Reduce: rules.CalcReduce{Expr: "avg(h) * 2"}, OutputKey: "hours-twice"}, r.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.gw.BindCalcRuleUnfit(r.ctx, "component", rule.Name, storage.CalcRulePoint{Component: r.projectorN}, storage.CalcRuleOverrides{}); err != nil {
+		t.Fatal(err)
+	}
+	r.keepMetric(t, "light-source-hours", 21, time.Now().UTC())
+	r.tick(t)
+	got, err := r.gw.ListMetricSeries(r.ctx, "component", r.projectorN, "hours-twice", time.Hour, 1)
+	if err != nil || len(got) != 1 || got[0].Value != 42 {
+		t.Errorf("proj-1's hours-twice = %+v (%v), want 42 from the platform's 21", got, err)
+	}
+}
+
+// A rule that reads its series' window reads the values the platform kept
+// about the component over that window.
+func TestARuleWindowReadsTheValuesThePlatformKeeps(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "long-run", SampleKey: "light-source-hours",
+		Fire: exprCriteria("span(window) >= 1800"), SampleWindow: time.Hour, Severity: "warning", FireEventType: "rule-fired"}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	bindComponents(t, r.gw, "long-run", r.projectorN)
+	// the platform linked zr-1 to proj-1 two hours ago: a window reads only
+	// what the record held while it described the projector
+	r.exec(t, `update manages_relationship set created_at = now() - interval '2 hours' where id = $1::uuid`, r.rel)
+	now := time.Now().UTC()
+	for _, ago := range []time.Duration{50 * time.Minute, 30 * time.Minute, 10 * time.Minute, 0} {
+		r.keepMetric(t, "light-source-hours", 10, now.Add(-ago))
+	}
+	r.tick(t)
+	if got := r.rows(t, `select a.id::text from alarm a where a.component_id = $1::uuid and a.cleared_at is null`, r.projector); len(got) != 1 {
+		t.Errorf("proj-1's open alarms = %v, want long-run from the platform's 50 minutes of values", got)
+	}
+}
+
+// The instance table of a component, asked for one key, shows the value the
+// platform keeps about it.
+func TestTheInstanceReadShowsAValueThePlatformKeeps(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	r.keepMetric(t, "light-source-hours", 150, time.Now().UTC())
+	keys, err := r.gw.ComponentInstances(r.ctx, r.projectorN, "light-source-hours", r.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(keys) != 1 || len(keys[0].Instances) != 1 || string(keys[0].Instances[0].Value) != "150" ||
+		keys[0].Instances[0].Source != "meetings-cloud/feed" {
+		t.Errorf("proj-1's light-source-hours instances = %+v, want the platform's 150 from meetings-cloud/feed", keys)
+	}
+}
+
+// The latest-value reads of a component return the value the platform keeps
+// about it.
+func TestTheLatestReadsShowAValueThePlatformKeeps(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	r.keepMetric(t, "light-source-hours", 150, time.Now().UTC())
+	r.keepProperty(t, "power-state", "on", time.Now().UTC())
+	m, err := r.gw.LatestMetricInstance(r.ctx, r.projectorN, "light-source-hours", "")
+	if err != nil || m == nil || m.Value != 150 {
+		t.Errorf("proj-1's latest light-source-hours = %+v (%v), want the platform's 150", m, err)
+	}
+	v, err := r.gw.LatestValue(r.ctx, "component", r.projectorN, "power-state", "", "observed", r.all)
+	if err != nil || v == nil || string(v.Value) != `"on"` {
+		t.Errorf("proj-1's latest power-state = %+v (%v), want the platform's on", v, err)
+	}
+}
+
+// A command sent to a codec through the platform is settled by the value the
+// platform then keeps about the codec's record.
+func TestARoutedCommandSettlesOnTheValueThePlatformKeeps(t *testing.T) {
+	t.Parallel()
+	r := newRouteRig(t, codecSpec)
+	keep := func(v float64) {
+		t.Helper()
+		if err := r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.ucc,
+			Key: "volume", Instance: "D-1", Value: v, Source: r.uccEP, TS: r.dbNow(t), Record: &storage.KeptRecord{Relationship: r.rel}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keep(0.2)
+	cmd := r.mustIssue(t, "set-volume", "0.4", "")
+	if d := r.pull(t, "outpost-a"); len(d) != 1 {
+		t.Fatalf("the platform's outpost pulled %+v, want the volume", d)
+	}
+	if err := r.gw.RecordCommandExecution(r.ctx, "outpost-a", cmd.ID, "", "OK"); err != nil {
+		t.Fatal(err)
+	}
+	keep(0.4)
+	r.exec(t, `update command set ts = ts - interval '1 minute' where id = $1`, cmd.ID)
+	r.exec(t, `update metric_declared set ts = ts - interval '1 minute' where command_id = $1`, cmd.ID)
+	if err := r.gw.SweepCommandSettlements(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if rec := r.command(t, cmd.ID); rec.Status != "settled" {
+		t.Errorf("the command is %s (%s), want settled by the platform's 0.4", rec.Status, rec.Reason)
+	}
+}
+
+// A value the platform keeps about a record no relationship links is
+// evaluated by no rule: not the platform's own rules, which are about the
+// platform, and no component's, since none is named.
+func TestAnUnlinkedRecordsValueIsEvaluatedByNoRule(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "worn-lamp", SampleKey: "light-source-hours",
+		Fire: exprCriteria("value > 100"), Severity: "warning", FireEventType: "rule-fired"}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	bindComponents(t, r.gw, "worn-lamp", "meetings-cloud")
+	if err := r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.service,
+		Key: "light-source-hours", Instance: "zr-9", Value: 150, Source: "feed", TS: time.Now().UTC(), Record: &storage.KeptRecord{}}}); err != nil {
+		t.Fatal(err)
+	}
+	// the bus notes the record it heard but could not match
+	r.exec(t, `insert into unmatched_record (upstream_component_id, key_id, value, heard_count, first_heard_at, last_heard_at)
+		values ($1::uuid, (select id from property_type where name = 'serial-number'), 'zr-9', 1, now(), now())`, r.service)
+	r.tick(t)
+	// the drift check reads every new row, this one too, and takes it for none
+	// of the platform's own series either
+	if err := r.gw.ReconcileEventRules(r.ctx, &storage.RuleReconcileState{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.rows(t, `select a.id::text from alarm a where a.component_id = $1::uuid`, r.service); len(got) != 0 {
+		t.Errorf("the platform raised alarms %v for a value about a record nothing is linked to", got)
+	}
+}
+
+// A record that moves away and back is evaluated again where it lands: the
+// component's rules evaluate its current value, however recently they last
+// evaluated it there.
+func TestARecordMovedBackIsEvaluatedAgain(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "left-on", SampleKey: "power-state",
+		Fire: exprCriteria(`value == "on"`), FireSustain: time.Hour, Severity: "warning", FireEventType: "rule-fired"}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	bindComponents(t, r.gw, "left-on", r.projectorN)
+	streaks := `select s.since::text from component_event_rule_state s join component_event_rule e on e.id = s.rule_id
+		where e.name = 'left-on' and s.component_id = $1::uuid`
+	r.keepProperty(t, "power-state", "on", time.Now().UTC())
+	r.tick(t)
+	if got := r.rows(t, streaks, r.projector); len(got) != 1 {
+		t.Fatalf("proj-1 holds streaks %v, want the one the platform's value started", got)
+	}
+	if err := r.gw.EndRelationship(r.ctx, "", r.rel, allRelScopes()); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.rows(t, streaks, r.projector); len(got) != 0 {
+		t.Fatalf("proj-1 holds streaks %v after the record left it, want none", got)
+	}
+	if _, err := r.gw.CreateRelationship(r.ctx, "", manage("meetings-cloud", "zr-1", r.projectorN), allRelScopes()); err != nil {
+		t.Fatal(err)
+	}
+	r.tick(t)
+	if got := r.rows(t, streaks, r.projector); len(got) != 1 {
+		t.Errorf("proj-1 holds streaks %v after the record came back, want one started by its current value", got)
+	}
+}
+
+// A rule made after the platform reported a value starts from that value on
+// the component the record describes, and from none on the platform itself.
+func TestARuleMadeLaterStartsFromAValueThePlatformKeeps(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	r.keepProperty(t, "power-state", "on", time.Now().UTC())
+	if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "lamp-on", SampleKey: "power-state",
+		Fire: exprCriteria(`value == "on"`), Severity: "warning", FireEventType: "rule-fired"}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	bindComponents(t, r.gw, "lamp-on", r.projectorN, "meetings-cloud")
+	r.tick(t)
+	if got := r.rows(t, `select a.id::text from alarm a where a.component_id = $1::uuid and a.cleared_at is null`, r.projector); len(got) != 1 {
+		t.Errorf("proj-1's open alarms = %v, want lamp-on from the platform's on", got)
+	}
+	if got := r.rows(t, `select a.id::text from alarm a where a.component_id = $1::uuid`, r.service); len(got) != 0 {
+		t.Errorf("the platform raised %v on a value it keeps about proj-1", got)
+	}
+}
+
+// A record linked to a component after its value arrived is read by the
+// component's calc rule and its system's rules at once: the link asks them to
+// evaluate again.
+func TestALinkMadeLaterWakesTheComponentsRules(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	if err := r.gw.EndRelationship(r.ctx, "", r.rel, allRelScopes()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.gw.CreateMetricType(r.ctx, "", storage.MetricTypeSpec{Name: "hours-twice", DataType: "float"}); err != nil {
+		t.Fatal(err)
+	}
+	rule, err := r.gw.CreateCalcRule(r.ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "twice", OwnerKind: rules.OwnerComponent,
+		Inputs: []rules.CalcInput{{Alias: "h", Key: "light-source-hours"}}, Reduce: rules.CalcReduce{Expr: "avg(h) * 2"}, OutputKey: "hours-twice"}, r.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.gw.BindCalcRuleUnfit(r.ctx, "component", rule.Name, storage.CalcRulePoint{Component: r.projectorN}, storage.CalcRuleOverrides{}); err != nil {
+		t.Fatal(err)
+	}
+	spec := storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "hot-lamp",
+		FireCriteria: sp(`slot.projection["light-source-hours"] > 100`), Severity: sp("high")}
+	if _, err := createBoundRule(r.ctx, r.gw, "classroom-std", spec); err != nil {
+		t.Fatal(err)
+	}
+	// zr-1 is linked to nothing now: its value is kept and evaluated nowhere
+	if err := r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.service,
+		Key: "light-source-hours", Instance: "zr-1", Value: 150, Source: "feed", TS: time.Now().UTC(), Record: &storage.KeptRecord{}}}); err != nil {
+		t.Fatal(err)
+	}
+	r.tick(t)
+	if _, err := r.gw.CreateRelationship(r.ctx, "", manage("meetings-cloud", "zr-1", r.projectorN), allRelScopes()); err != nil {
+		t.Fatal(err)
+	}
+	r.tick(t)
+	got, err := r.gw.ListMetricSeries(r.ctx, "component", r.projectorN, "hours-twice", time.Hour, 1)
+	if err != nil || len(got) != 1 || got[0].Value != 300 {
+		t.Errorf("proj-1's hours-twice = %+v (%v), want 300 from the platform's 150 once linked", got, err)
+	}
+	if got := r.openOn(t, "room-101"); len(got) != 1 || got[0] != "hot-lamp high" {
+		t.Errorf("room-101's open alarms = %v, want hot-lamp once zr-1 is linked", got)
+	}
+}
+
+// A calc rule bound to a component after the platform reported its value
+// computes from that value at once.
+func TestACalcRuleBoundLaterReadsAValueThePlatformKeeps(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	r.keepMetric(t, "light-source-hours", 21, time.Now().UTC())
+	if _, err := r.gw.CreateMetricType(r.ctx, "", storage.MetricTypeSpec{Name: "hours-twice", DataType: "float"}); err != nil {
+		t.Fatal(err)
+	}
+	rule, err := r.gw.CreateCalcRule(r.ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "twice", OwnerKind: rules.OwnerComponent,
+		Inputs: []rules.CalcInput{{Alias: "h", Key: "light-source-hours"}}, Reduce: rules.CalcReduce{Expr: "avg(h) * 2"}, OutputKey: "hours-twice"}, r.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.gw.BindCalcRuleUnfit(r.ctx, "component", rule.Name, storage.CalcRulePoint{Component: r.projectorN}, storage.CalcRuleOverrides{}); err != nil {
+		t.Fatal(err)
+	}
+	r.tick(t)
+	got, err := r.gw.ListMetricSeries(r.ctx, "component", r.projectorN, "hours-twice", time.Hour, 1)
+	if err != nil || len(got) != 1 || got[0].Value != 42 {
+		t.Errorf("proj-1's hours-twice = %+v (%v), want 42 from the platform's 21", got, err)
+	}
+}
+
+// A component's latest property reads when the platform last saw the value,
+// which the platform stamps on the record it keeps.
+func TestTheLatestPropertyShowsWhenThePlatformLastSawIt(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	// landed as the bus lands a batch: each series it saw is stamped seen
+	if _, err := r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: "zr-1-power", Writer: storage.PushWriter(),
+		Properties: []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.service, Key: "power-state", Instance: "zr-1",
+			Value: "on", Source: "feed", TS: time.Now().UTC(), Record: &storage.KeptRecord{Relationship: r.rel}}}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := r.gw.LatestProperty(r.ctx, r.projectorN, "power-state", "")
+	if err != nil || got == nil || got.Value != "on" || got.ObservedAt == nil {
+		t.Errorf("proj-1's latest power-state = %+v (%v), want on, seen when the platform saw it", got, err)
+	}
+}

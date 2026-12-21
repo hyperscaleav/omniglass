@@ -1176,5 +1176,8 @@ func linkMatched(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, erro
 	if err := markLinkedRecordsDue(ctx, tx, ids); err != nil {
 		return 0, err
 	}
+	if err := wakeLinkedComponents(ctx, tx, ids); err != nil {
+		return 0, err
+	}
 	return len(ids), nil
 }
