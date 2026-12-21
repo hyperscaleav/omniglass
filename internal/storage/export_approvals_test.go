@@ -17,3 +17,7 @@ func AddApprovalSourceForTest(t *testing.T, src ApprovalSource) {
 		approvalSources = slices.DeleteFunc(approvalSources, func(s ApprovalSource) bool { return s == src })
 	})
 }
+
+// MatchCountedMost is how many candidates a lookup counts before it stops: a
+// record that fits more says one more than this.
+const MatchCountedMost = matchCountedMost

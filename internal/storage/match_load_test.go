@@ -80,8 +80,8 @@ func TestASharedValueIsLookedUpOnce(t *testing.T) {
 	r.must(err)
 	t.Logf("700 records x 700 components, all N/A: %+v in %v", res, time.Since(start).Round(time.Millisecond))
 	r.wantLink("another service's record", "good", "g1", "codec by match")
-	r.wantFound("a shared value", "bad", "a1", storage.MatchSeveral, 2)
-	r.wantFound("a shared value", "bad", "a700", storage.MatchSeveral, 2)
+	r.wantFound("a shared value", "bad", "a1", storage.MatchSeveral, storage.MatchCountedMost+1)
+	r.wantFound("a shared value", "bad", "a700", storage.MatchSeveral, storage.MatchCountedMost+1)
 	if n := r.count(`select count(*) from match_due`); n != 0 {
 		t.Errorf("%d marks left after the pass", n)
 	}
