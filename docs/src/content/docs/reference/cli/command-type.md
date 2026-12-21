@@ -39,7 +39,7 @@ Registers a custom command type (official=false). The name must be a single keba
 | `--settle-window-seconds` | int | `0` | The actuation window in seconds: how long the device is given to actuate before a mismatch is a failed command. 0 means settle immediately (a fire-and-forget command, or a settleable one judged at the moment of issue). A duration has no negative, so the schema floors it at 0 rather than accepting a value that behaves as 0 with no refusal to say so. |
 | `--target-metric-type` | string | (none) | The metric this command sets, for settlement (at most one target arm) |
 | `--target-property-type` | string | (none) | The property this command sets, for settlement (at most one target arm) |
-| `--value-map` | string | (none) | Maps a value_param value to the value it intends, one it must be observed passing through since issue, and its own delay (set-outlet maps reboot to intended on, through off, after 10 s). A command with a through value never settles on an old matching reading, and times out saying the cycle was not seen. Only beside a value_param |
+| `--value-map` | string | (none) | Maps a value_param value to the value it intends, one it must be observed passing through since issue, and its own delay (set-outlet maps reboot to intended on, through off, after 10 s). A command with a through value never settles on an old matching reading, and times out saying the cycle was not seen. Only beside a value_param (a JSON object) |
 | `--value-param` | string | (none) | The param that carries the intended value (set-outlet's state): an issue opens that param's value on the target, and a body value beside it is a 422. A param params_schema declares and requires, other than instance_param, whose every value the target accepts (an enum each member of which the target's validation accepts, or a param typed as the target's data type when it has none). Needs a target; exclusive with intended_value |
 
 Example:
@@ -122,8 +122,8 @@ Patches a custom command type's label, description, params schema, settle window
 | `--settle-window-seconds` | int | `0` | The actuation window in seconds, floored at 0 (a duration has no negative; 0 means settle immediately) |
 | `--target-metric-type` | string | (none) | The metric this command sets (empty clears it; a non-empty arm clears the other) |
 | `--target-property-type` | string | (none) | The property this command sets (empty clears it; a non-empty arm clears the other) |
-| `--update-mask` | string | (none) | Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (params_schema back to unset); send ["*"] for full replacement. A field this resource does not patch is a 422 naming it |
-| `--value-map` | string | (none) | The value map (replaces wholesale); omit to leave unchanged, or name value_map in update_mask with no value here to CLEAR it. Checked against value_param, the target and the window on the merged row |
+| `--update-mask` | string | (none) | Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (params_schema back to unset); send ["*"] for full replacement. A field this resource does not patch is a 422 naming it (a JSON array) |
+| `--value-map` | string | (none) | The value map (replaces wholesale); omit to leave unchanged, or name value_map in update_mask with no value here to CLEAR it. Checked against value_param, the target and the window on the merged row (a JSON object) |
 | `--value-param` | string | (none) | The param that carries the intended value (empty clears it); checked against params_schema, the target and intended_value on the merged row |
 
 Example:

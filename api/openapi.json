@@ -10817,6 +10817,13 @@
           },
           "faults": {
             "description": "Named faults planted inside the device, not on its link (a lamp near the end of its life, no signal on an input), each by a name its simulated family declares (the simulation view's fault_choices), at most once; the simulator holds the state each one sets until it is cleared",
+            "examples": [
+              [
+                {
+                  "name": "lamp-near-end"
+                }
+              ]
+            ],
             "items": {
               "$ref": "#/components/schemas/ComponentFaultBody"
             },

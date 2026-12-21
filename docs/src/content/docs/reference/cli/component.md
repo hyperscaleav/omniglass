@@ -177,7 +177,7 @@ Creates components in one transaction: each request is the body POST /components
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--requests` | string | (none) | The components to create, each the body POST /components takes, in order: a parent before its children |
+| `--requests` | string | (none) | The components to create, each the body POST /components takes, in order: a parent before its children (a JSON array) |
 | `--validate-only` | bool | `false` | Run every request in the transaction and roll it back: the response is what the write would create (names minted, ids empty), or the row that would refuse it, and nothing is written |
 
 Example:
@@ -677,7 +677,7 @@ Arguments:
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--faults` | string | (none) | Named faults planted inside the device, not on its link (a lamp near the end of its life, no signal on an input), each by a name its simulated family declares (the simulation view's fault_choices), at most once; the simulator holds the state each one sets until it is cleared |
+| `--faults` | string | (none) | Named faults planted inside the device, not on its link (a lamp near the end of its life, no signal on an input), each by a name its simulated family declares (the simulation view's fault_choices), at most once; the simulator holds the state each one sets until it is cleared (a JSON array, e.g. [{"name":"lamp-near-end"}]) |
 | `--jitter-ms` | int | `0` | Variation on the delay, in milliseconds; at most the latency |
 | `--latency-ms` | int | `0` | Delay added to traffic toward the device, in milliseconds |
 | `--loss-pct` | float64 | `0` | Share of packets toward the device dropped, in percent, to hundredths |

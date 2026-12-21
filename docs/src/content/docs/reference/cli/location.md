@@ -23,7 +23,7 @@ Creates locations in one transaction: each request is the body POST /locations t
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--requests` | string | (none) | The locations to create, each the body POST /locations takes, in order: a parent before its children, which then name it as their parent |
+| `--requests` | string | (none) | The locations to create, each the body POST /locations takes, in order: a parent before its children, which then name it as their parent (a JSON array) |
 | `--validate-only` | bool | `false` | Run every request in the transaction and roll it back: the response is what the write would create (names minted, ids empty), or the row that would refuse it, and nothing is written |
 
 Example:

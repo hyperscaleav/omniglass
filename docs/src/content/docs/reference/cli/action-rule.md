@@ -29,9 +29,9 @@ Adds a rule that, on an alarm's raise or clear, when its predicate holds over th
 | `--name` | string | (none) | The rule's name (lowercase kebab) |
 | `--namespace` | string | (none) | The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows |
 | `--notification-type` | string | (none) | The notification type to send, by name or uuid; absent sends the official one for the transition |
-| `--on` | string | (none) | The alarm transitions it fires on: raised, cleared, or both. Acknowledging an alarm is never one |
+| `--on` | string | (none) | The alarm transitions it fires on: raised, cleared, or both. Acknowledging an alarm is never one (a JSON array) |
 | `--opt-out-allowed` | bool | `false` | Let a member of a group it targets opt out of it for themselves (default false) |
-| `--targets` | string | (none) | The notification targets to send to, by name or uuid |
+| `--targets` | string | (none) | The notification targets to send to, by name or uuid (a JSON array) |
 | `--when` | string | (none) | A predicate over the alarm facts at the action expression site (component, location, severity, severity_rank, platform, message, transition, rule, ...; see /expressions:validate with site action); absent always holds. A refusal is a 422 with its line and column |
 
 Example:
@@ -136,9 +136,9 @@ Patches a rule (an absent field is unchanged; on and targets replace their sets)
 | `--enabled` | bool | `false` | Whether it fires: a disabled rule queues nothing on a transition, and what it queued before still delivers; re-enabled, it acts on the next transition |
 | `--label` | string | (none) | A human label (empty clears it) |
 | `--notification-type` | string | (none) | The type to send (empty returns to the official one per transition) |
-| `--on` | string | (none) | The transitions it fires on (replaces the set) |
+| `--on` | string | (none) | The transitions it fires on (replaces the set) (a JSON array) |
 | `--opt-out-allowed` | bool | `false` | Let a member of a group it targets opt out of it; false withdraws every opt-out from the next transition |
-| `--targets` | string | (none) | The targets (replaces the set) |
+| `--targets` | string | (none) | The targets (replaces the set) (a JSON array) |
 | `--when` | string | (none) | The predicate (empty always holds) |
 
 Example:

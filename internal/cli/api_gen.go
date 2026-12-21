@@ -80,10 +80,10 @@ func generatedCommands() []*cobra.Command {
 				_ = cmd.MarkFlagRequired("name")
 				cmd.Flags().StringVar(&fNamespace, "namespace", "", "The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows")
 				cmd.Flags().StringVar(&fNotificationType, "notification-type", "", "The notification type to send, by name or uuid; absent sends the official one for the transition")
-				cmd.Flags().StringVar(&fOn, "on", "", "The alarm transitions it fires on: raised, cleared, or both. Acknowledging an alarm is never one")
+				cmd.Flags().StringVar(&fOn, "on", "", "The alarm transitions it fires on: raised, cleared, or both. Acknowledging an alarm is never one (a JSON array)")
 				_ = cmd.MarkFlagRequired("on")
 				cmd.Flags().BoolVar(&fOptOutAllowed, "opt-out-allowed", false, "Let a member of a group it targets opt out of it for themselves (default false)")
-				cmd.Flags().StringVar(&fTargets, "targets", "", "The notification targets to send to, by name or uuid")
+				cmd.Flags().StringVar(&fTargets, "targets", "", "The notification targets to send to, by name or uuid (a JSON array)")
 				_ = cmd.MarkFlagRequired("targets")
 				cmd.Flags().StringVar(&fWhen, "when", "", "A predicate over the alarm facts at the action expression site (component, location, severity, severity_rank, platform, message, transition, rule, ...; see /expressions:validate with site action); absent always holds. A refusal is a 422 with its line and column")
 				return cmd
@@ -245,9 +245,9 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether it fires: a disabled rule queues nothing on a transition, and what it queued before still delivers; re-enabled, it acts on the next transition")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A human label (empty clears it)")
 				cmd.Flags().StringVar(&fNotificationType, "notification-type", "", "The type to send (empty returns to the official one per transition)")
-				cmd.Flags().StringVar(&fOn, "on", "", "The transitions it fires on (replaces the set)")
+				cmd.Flags().StringVar(&fOn, "on", "", "The transitions it fires on (replaces the set) (a JSON array)")
 				cmd.Flags().BoolVar(&fOptOutAllowed, "opt-out-allowed", false, "Let a member of a group it targets opt out of it; false withdraws every opt-out from the next transition")
-				cmd.Flags().StringVar(&fTargets, "targets", "", "The targets (replaces the set)")
+				cmd.Flags().StringVar(&fTargets, "targets", "", "The targets (replaces the set) (a JSON array)")
 				cmd.Flags().StringVar(&fWhen, "when", "", "The predicate (empty always holds)")
 				return cmd
 			}()
@@ -377,7 +377,7 @@ func generatedCommands() []*cobra.Command {
 					}
 					cmd.Flags().IntVar(&fAfter, "after", 0, "The seq of the last message you saw (0 for an empty conversation); anything else is a 409")
 					_ = cmd.MarkFlagRequired("after")
-					cmd.Flags().StringVar(&fMessages, "messages", "", "The new messages, in order")
+					cmd.Flags().StringVar(&fMessages, "messages", "", "The new messages, in order (a JSON array)")
 					_ = cmd.MarkFlagRequired("messages")
 					cmd.Flags().StringVar(&fPending, "pending", "", "The write the run paused on, waiting on you; absent clears it")
 					cmd.Flags().StringVar(&fUsage, "usage", "", "The tokens this turn spent, added to the total")
@@ -497,10 +497,10 @@ func generatedCommands() []*cobra.Command {
 							return runAPICommand(cmd, "POST", path, body)
 						},
 					}
-					cmd.Flags().StringVar(&fContext, "context", "", "What the person handed over with the prompt, read as data ahead of it; ignored on a resume")
+					cmd.Flags().StringVar(&fContext, "context", "", "What the person handed over with the prompt, read as data ahead of it; ignored on a resume (a JSON array)")
 					cmd.Flags().StringVar(&fForwardedProps, "forwardedProps", "", "An embedded skill to run; ignored on a resume")
-					cmd.Flags().StringVar(&fMessages, "messages", "", "The client's view of the conversation; only its last user message is read, as the prompt")
-					cmd.Flags().StringVar(&fResume, "resume", "", "The answer to the interrupt the last run ended on")
+					cmd.Flags().StringVar(&fMessages, "messages", "", "The client's view of the conversation; only its last user message is read, as the prompt (a JSON array)")
+					cmd.Flags().StringVar(&fResume, "resume", "", "The answer to the interrupt the last run ended on (a JSON array)")
 					cmd.Flags().StringVar(&fRunId, "runId", "", "The run's id, echoed in its events")
 					cmd.Flags().StringVar(&fThreadId, "threadId", "", "Ignored: the conversation is the thread")
 					return cmd
@@ -678,10 +678,10 @@ func generatedCommands() []*cobra.Command {
 					},
 				}
 				cmd.Flags().StringVar(&fAgent, "agent", "", "Mint an agent token: the name of the agent that will act on your behalf. Every row it writes is marked with this name; it can never reveal or use a credential, mint a token, change your password, or impersonate.")
-				cmd.Flags().StringVar(&fChannels, "channels", "", "The channels an agent token is accepted on: api (direct calls), mcp (the MCP server), or omnibot alone (the built-in assistant, which reaches the MCP server and audits as omnibot). Omit to accept api and mcp.")
+				cmd.Flags().StringVar(&fChannels, "channels", "", "The channels an agent token is accepted on: api (direct calls), mcp (the MCP server), or omnibot alone (the built-in assistant, which reaches the MCP server and audits as omnibot). Omit to accept api and mcp. (a JSON array)")
 				cmd.Flags().StringVar(&fDescription, "description", "", "What the token is for (required)")
 				_ = cmd.MarkFlagRequired("description")
-				cmd.Flags().StringVar(&fRoles, "roles", "", "An agent token's own roles: it holds only what these roles AND you hold, re-checked on every request. Each must be a role you cover. Omit for your own grants, still under the agent ceiling.")
+				cmd.Flags().StringVar(&fRoles, "roles", "", "An agent token's own roles: it holds only what these roles AND you hold, re-checked on every request. Each must be a role you cover. Omit for your own grants, still under the agent ceiling. (a JSON array)")
 				cmd.Flags().IntVar(&fTtlDays, "ttl-days", 0, "Days until the token expires (default 90, maximum 365; required for an agent token)")
 				return cmd
 			}()
@@ -821,7 +821,7 @@ func generatedCommands() []*cobra.Command {
 								return runAPICommand(cmd, "POST", path, body)
 							},
 						}
-						cmd.Flags().StringVar(&fChannels, "channels", "", "How it tells you: inbox, email (your directory email)")
+						cmd.Flags().StringVar(&fChannels, "channels", "", "How it tells you: inbox, email (your directory email) (a JSON array)")
 						_ = cmd.MarkFlagRequired("channels")
 						cmd.Flags().StringVar(&fDescription, "description", "", "What it is for")
 						cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether it fires (default true)")
@@ -829,9 +829,9 @@ func generatedCommands() []*cobra.Command {
 						cmd.Flags().StringVar(&fName, "name", "", "The rule's name (lowercase kebab), unique among your own rules")
 						_ = cmd.MarkFlagRequired("name")
 						cmd.Flags().StringVar(&fNotificationType, "notification-type", "", "The notification type to send, by name or uuid; absent sends the official one for the transition")
-						cmd.Flags().StringVar(&fOn, "on", "", "The alarm transitions it fires on: raised, cleared, or both")
+						cmd.Flags().StringVar(&fOn, "on", "", "The alarm transitions it fires on: raised, cleared, or both (a JSON array)")
 						_ = cmd.MarkFlagRequired("on")
-						cmd.Flags().StringVar(&fTargets, "targets", "", "Refused when set (a 422): a personal rule tells you alone and names no target")
+						cmd.Flags().StringVar(&fTargets, "targets", "", "Refused when set (a 422): a personal rule tells you alone and names no target (a JSON array)")
 						cmd.Flags().StringVar(&fWhen, "when", "", "A predicate over the alarm facts (component, location, severity, severity_rank, message, rule, ...); absent always holds. Judged only for alarms on components you can read")
 						return cmd
 					}()
@@ -915,7 +915,7 @@ func generatedCommands() []*cobra.Command {
 							},
 						}
 						cmd.Flags().IntVar(&fLimit, "limit", 0, "How many of your most recent alarms to judge (default 20)")
-						cmd.Flags().StringVar(&fOn, "on", "", "A draft of the transitions to judge with, in place of the rule's own")
+						cmd.Flags().StringVar(&fOn, "on", "", "A draft of the transitions to judge with, in place of the rule's own (a JSON array)")
 						cmd.Flags().StringVar(&fWhen, "when", "", "A draft of the predicate to judge with, in place of the rule's own")
 						return cmd
 					}()
@@ -948,7 +948,7 @@ func generatedCommands() []*cobra.Command {
 							},
 						}
 						cmd.Flags().IntVar(&fLimit, "limit", 0, "How many of your most recent alarms to judge (default 20)")
-						cmd.Flags().StringVar(&fOn, "on", "", "The transitions to judge (default raised)")
+						cmd.Flags().StringVar(&fOn, "on", "", "The transitions to judge (default raised) (a JSON array)")
 						cmd.Flags().StringVar(&fWhen, "when", "", "The predicate to judge (default always)")
 						return cmd
 					}()
@@ -996,12 +996,12 @@ func generatedCommands() []*cobra.Command {
 								return runAPICommand(cmd, "PATCH", path, body)
 							},
 						}
-						cmd.Flags().StringVar(&fChannels, "channels", "", "How it tells you (replaces the set)")
+						cmd.Flags().StringVar(&fChannels, "channels", "", "How it tells you (replaces the set) (a JSON array)")
 						cmd.Flags().StringVar(&fDescription, "description", "", "What it is for")
 						cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether it fires: false pauses it, true resumes it from the next transition")
 						cmd.Flags().StringVar(&fLabel, "label", "", "A human label (empty clears it)")
 						cmd.Flags().StringVar(&fNotificationType, "notification-type", "", "The type to send (empty returns to the official one per transition)")
-						cmd.Flags().StringVar(&fOn, "on", "", "The transitions it fires on (replaces the set)")
+						cmd.Flags().StringVar(&fOn, "on", "", "The transitions it fires on (replaces the set) (a JSON array)")
 						cmd.Flags().StringVar(&fWhen, "when", "", "The predicate (empty always holds)")
 						return cmd
 					}()
@@ -1217,7 +1217,7 @@ func generatedCommands() []*cobra.Command {
 					_ = cmd.MarkFlagRequired("redirect-uri")
 					cmd.Flags().StringVar(&fResource, "resource", "", "The resource the token is for: this server's MCP endpoint")
 					_ = cmd.MarkFlagRequired("resource")
-					cmd.Flags().StringVar(&fRoles, "roles", "", "The roles to approve; each must be one whose capabilities you hold. Required when approved")
+					cmd.Flags().StringVar(&fRoles, "roles", "", "The roles to approve; each must be one whose capabilities you hold. Required when approved (a JSON array)")
 					cmd.Flags().StringVar(&fState, "state", "", "The client's state, echoed back")
 					return cmd
 				}()
@@ -1544,7 +1544,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fComponent, "component", "", "Bind the new rule to this component, by name, in the same write")
 				cmd.Flags().StringVar(&fDescription, "description", "", "What the rule derives and why")
 				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Defaults to true")
-				cmd.Flags().StringVar(&fInputs, "inputs", "", "The keys the rule reads, each by a unique alias its reduce uses; health may not be one")
+				cmd.Flags().StringVar(&fInputs, "inputs", "", "The keys the rule reads, each by a unique alias its reduce uses; health may not be one (a JSON array)")
 				_ = cmd.MarkFlagRequired("inputs")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A human label")
 				cmd.Flags().StringVar(&fName, "name", "", "The rule's name (lowercase letters, digits, hyphens)")
@@ -1657,7 +1657,7 @@ func generatedCommands() []*cobra.Command {
 					},
 				}
 				cmd.Flags().StringVar(&fComponent, "component", "", "Compute on this component, by name")
-				cmd.Flags().StringVar(&fInputs, "inputs", "", "The keys the rule reads, each by a unique alias its reduce uses; required for a new rule")
+				cmd.Flags().StringVar(&fInputs, "inputs", "", "The keys the rule reads, each by a unique alias its reduce uses; required for a new rule (a JSON array)")
 				cmd.Flags().StringVar(&fName, "name", "", "A saved rule to preview, by name: computed where its bindings reach unless a point is given, its own inputs, reduce and output standing in for any the body leaves out; absent for a new rule")
 				cmd.Flags().StringVar(&fOutputKey, "output-key", "", "The property or metric the rule would write; required for a new rule")
 				cmd.Flags().StringVar(&fProduct, "product", "", "Compute on the components of this product, by name or uuid")
@@ -1775,7 +1775,7 @@ func generatedCommands() []*cobra.Command {
 				}
 				cmd.Flags().StringVar(&fDescription, "description", "", "What the rule derives and why")
 				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether the rule runs; an enabled rule is part of the key graph")
-				cmd.Flags().StringVar(&fInputs, "inputs", "", "Replace the keys the rule reads")
+				cmd.Flags().StringVar(&fInputs, "inputs", "", "Replace the keys the rule reads (a JSON array)")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A human label")
 				cmd.Flags().StringVar(&fOutputKey, "output-key", "", "The property or metric the rule writes")
 				cmd.Flags().StringVar(&fReduce, "reduce", "", "Replace the reduce's expression")
@@ -1893,7 +1893,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().IntVar(&fSettleWindowSeconds, "settle-window-seconds", 0, "The actuation window in seconds: how long the device is given to actuate before a mismatch is a failed command. 0 means settle immediately (a fire-and-forget command, or a settleable one judged at the moment of issue). A duration has no negative, so the schema floors it at 0 rather than accepting a value that behaves as 0 with no refusal to say so.")
 				cmd.Flags().StringVar(&fTargetMetricType, "target-metric-type", "", "The metric this command sets, for settlement (at most one target arm)")
 				cmd.Flags().StringVar(&fTargetPropertyType, "target-property-type", "", "The property this command sets, for settlement (at most one target arm)")
-				cmd.Flags().StringVar(&fValueMap, "value-map", "", "Maps a value_param value to the value it intends, one it must be observed passing through since issue, and its own delay (set-outlet maps reboot to intended on, through off, after 10 s). A command with a through value never settles on an old matching reading, and times out saying the cycle was not seen. Only beside a value_param")
+				cmd.Flags().StringVar(&fValueMap, "value-map", "", "Maps a value_param value to the value it intends, one it must be observed passing through since issue, and its own delay (set-outlet maps reboot to intended on, through off, after 10 s). A command with a through value never settles on an old matching reading, and times out saying the cycle was not seen. Only beside a value_param (a JSON object)")
 				cmd.Flags().StringVar(&fValueParam, "value-param", "", "The param that carries the intended value (set-outlet's state): an issue opens that param's value on the target, and a body value beside it is a 422. A param params_schema declares and requires, other than instance_param, whose every value the target accepts (an enum each member of which the target's validation accepts, or a param typed as the target's data type when it has none). Needs a target; exclusive with intended_value")
 				return cmd
 			}()
@@ -2058,8 +2058,8 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().IntVar(&fSettleWindowSeconds, "settle-window-seconds", 0, "The actuation window in seconds, floored at 0 (a duration has no negative; 0 means settle immediately)")
 				cmd.Flags().StringVar(&fTargetMetricType, "target-metric-type", "", "The metric this command sets (empty clears it; a non-empty arm clears the other)")
 				cmd.Flags().StringVar(&fTargetPropertyType, "target-property-type", "", "The property this command sets (empty clears it; a non-empty arm clears the other)")
-				cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (params_schema back to unset); send [\"*\"] for full replacement. A field this resource does not patch is a 422 naming it")
-				cmd.Flags().StringVar(&fValueMap, "value-map", "", "The value map (replaces wholesale); omit to leave unchanged, or name value_map in update_mask with no value here to CLEAR it. Checked against value_param, the target and the window on the merged row")
+				cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (params_schema back to unset); send [\"*\"] for full replacement. A field this resource does not patch is a 422 naming it (a JSON array)")
+				cmd.Flags().StringVar(&fValueMap, "value-map", "", "The value map (replaces wholesale); omit to leave unchanged, or name value_map in update_mask with no value here to CLEAR it. Checked against value_param, the target and the window on the merged row (a JSON object)")
 				cmd.Flags().StringVar(&fValueParam, "value-param", "", "The param that carries the intended value (empty clears it); checked against params_schema, the target and intended_value on the merged row")
 				return cmd
 			}()
@@ -2268,7 +2268,7 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fRequests, "requests", "", "The components to create, each the body POST /components takes, in order: a parent before its children")
+				cmd.Flags().StringVar(&fRequests, "requests", "", "The components to create, each the body POST /components takes, in order: a parent before its children (a JSON array)")
 				_ = cmd.MarkFlagRequired("requests")
 				cmd.Flags().BoolVar(&fValidateOnly, "validate-only", false, "Run every request in the transaction and roll it back: the response is what the write would create (names minted, ids empty), or the row that would refuse it, and nothing is written")
 				return cmd
@@ -2921,7 +2921,7 @@ func generatedCommands() []*cobra.Command {
 							return runAPICommand(cmd, "PUT", path, body)
 						},
 					}
-					cmd.Flags().StringVar(&fFaults, "faults", "", "Named faults planted inside the device, not on its link (a lamp near the end of its life, no signal on an input), each by a name its simulated family declares (the simulation view's fault_choices), at most once; the simulator holds the state each one sets until it is cleared")
+					cmd.Flags().StringVar(&fFaults, "faults", "", "Named faults planted inside the device, not on its link (a lamp near the end of its life, no signal on an input), each by a name its simulated family declares (the simulation view's fault_choices), at most once; the simulator holds the state each one sets until it is cleared (a JSON array, e.g. [{\"name\":\"lamp-near-end\"}])")
 					cmd.Flags().IntVar(&fJitterMs, "jitter-ms", 0, "Variation on the delay, in milliseconds; at most the latency")
 					cmd.Flags().IntVar(&fLatencyMs, "latency-ms", 0, "Delay added to traffic toward the device, in milliseconds")
 					cmd.Flags().Float64Var(&fLossPct, "loss-pct", 0, "Share of packets toward the device dropped, in percent, to hundredths")
@@ -3991,7 +3991,7 @@ func generatedCommands() []*cobra.Command {
 					},
 				}
 				cmd.Flags().StringVar(&fAbbrev, "abbrev", "", "A compact form of label; omit to inherit the parent's")
-				cmd.Flags().StringVar(&fDefaultTags, "default-tags", "", "Tags every instance of this type starts with")
+				cmd.Flags().StringVar(&fDefaultTags, "default-tags", "", "Tags every instance of this type starts with (a JSON array)")
 				cmd.Flags().StringVar(&fIcon, "icon", "", "A glyph key; omit to inherit the parent's")
 				cmd.Flags().StringVar(&fLabel, "label", "", "What an operator reads in pickers and lists")
 				_ = cmd.MarkFlagRequired("label")
@@ -4128,7 +4128,7 @@ func generatedCommands() []*cobra.Command {
 					},
 				}
 				cmd.Flags().StringVar(&fAbbrev, "abbrev", "", "A new compact form; an empty string clears it, so this type inherits the nearest ancestor's again")
-				cmd.Flags().StringVar(&fDefaultTags, "default-tags", "", "Replaces the default-tag set; omit to leave unchanged")
+				cmd.Flags().StringVar(&fDefaultTags, "default-tags", "", "Replaces the default-tag set; omit to leave unchanged (a JSON array)")
 				cmd.Flags().StringVar(&fIcon, "icon", "", "A new glyph key; an empty string clears it, so this type inherits the nearest ancestor's again")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A new operator-facing label")
 				cmd.Flags().StringVar(&fLabelRule, "label-rule", "", "A new label rule; an empty string clears it, so instances fall back to the nearest ancestor's rule and then the global component rule. Refused with 422 if it does not parse.")
@@ -4359,10 +4359,10 @@ func generatedCommands() []*cobra.Command {
 					},
 				}
 				cmd.Flags().StringVar(&fDriver, "driver", "", "A stored driver to preview, by name; or give spec")
-				cmd.Flags().StringVar(&fInputs, "inputs", "", "The inputs an attach would take (host, port, a secret by name); a secret must be one you may bind (secret:bind), since a preview hands it to the target")
+				cmd.Flags().StringVar(&fInputs, "inputs", "", "The inputs an attach would take (host, port, a secret by name); a secret must be one you may bind (secret:bind), since a preview hands it to the target (a JSON object)")
 				cmd.Flags().StringVar(&fOutpost, "outpost", "", "The outpost that runs the preview, by name: the one that reaches the target")
 				_ = cmd.MarkFlagRequired("outpost")
-				cmd.Flags().StringVar(&fPolls, "polls", "", "The polls to run, by name; absent runs every poll")
+				cmd.Flags().StringVar(&fPolls, "polls", "", "The polls to run, by name; absent runs every poll (a JSON array)")
 				cmd.Flags().StringVar(&fSpec, "spec", "", "A driver spec to preview inline, unsaved; or give driver")
 				cmd.Flags().IntVar(&fTimeoutSeconds, "timeout-seconds", 0, "How long the outpost may take for the whole preview (default 15, at most 30)")
 				return cmd
@@ -4517,7 +4517,7 @@ func generatedCommands() []*cobra.Command {
 				}
 				cmd.Flags().StringVar(&fComponent, "component", "", "Owning component, by name or id; omit for a server-hosted endpoint (needs an all-scoped grant)")
 				cmd.Flags().StringVar(&fDriver, "driver", "", "Attach this driver (by name or id): the spec derives the transport and params, and the endpoint's tasks derive from the spec's functions")
-				cmd.Flags().StringVar(&fInputs, "inputs", "", "The inputs the driver's spec declares (host, port, credentials as secret reference names); required ones must be supplied, defaults fill the rest")
+				cmd.Flags().StringVar(&fInputs, "inputs", "", "The inputs the driver's spec declares (host, port, credentials as secret reference names); required ones must be supplied, defaults fill the rest (a JSON object)")
 				cmd.Flags().StringVar(&fLabel, "label", "", "What an operator reads in lists (Control processor). Settable here because the name is derived from the transport, so it says how the device is reached and never what the connection is for")
 				cmd.Flags().BoolVar(&fOutOfBand, "out-of-band", false, "Mark the endpoint a management path (a BMC, a management port) that answers through a reboot of its device, so a reboot's hold leaves its gate open")
 				cmd.Flags().StringVar(&fOutpost, "outpost", "", "Outpost placement, by name or id. Omit it to leave the endpoint to the outpost bound above it, or to the server when nothing is bound there")
@@ -4699,7 +4699,7 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "PATCH", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fInputs, "inputs", "", "A driver-attached endpoint's inputs, edited in place (#1061): the host, the port, an attached secret's reference name, any input the driver declares. Merged over the stored inputs and validated against the driver; a value it refuses is a 400 naming the input. Changing where a credential is sent needs the caller to hold secret:bind on it, a 403 naming secret:bind without it")
+				cmd.Flags().StringVar(&fInputs, "inputs", "", "A driver-attached endpoint's inputs, edited in place (#1061): the host, the port, an attached secret's reference name, any input the driver declares. Merged over the stored inputs and validated against the driver; a value it refuses is a 400 naming the input. Changing where a credential is sent needs the caller to hold secret:bind on it, a 403 naming secret:bind without it (a JSON object)")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A new label; an empty string clears it, and the surface falls back to the derived name. Omit to leave it alone")
 				cmd.Flags().BoolVar(&fOutOfBand, "out-of-band", false, "Mark the endpoint a management path that answers through a reboot of its device (true), or an ordinary one (false). Omit to leave it alone")
 				cmd.Flags().StringVar(&fOutpost, "outpost", "", "Pin the endpoint to an outpost, by name or id. An empty string clears the endpoint's own outpost pin, so it follows its location, component and platform bindings again. Not with pinned_to_server true")
@@ -5409,7 +5409,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fDescription, "description", "", "What the occurrence means")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A human label")
 				cmd.Flags().StringVar(&fPayloadSchema, "payload-schema", "", "A JSON Schema fragment (replaces wholesale); omit to leave unchanged, or name payload_schema in update_mask with no value here to CLEAR it")
-				cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (payload_schema back to unset); send [\"*\"] for full replacement. A field this resource does not patch is a 422 naming it")
+				cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (payload_schema back to unset); send [\"*\"] for full replacement. A field this resource does not patch is a 422 naming it (a JSON array)")
 				return cmd
 			}()
 			return cmd
@@ -5459,7 +5459,7 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fInputs, "inputs", "", "For calc (required there), the rule's inputs: each bound by its alias, typed by its key (by name or uuid)")
+				cmd.Flags().StringVar(&fInputs, "inputs", "", "For calc (required there), the rule's inputs: each bound by its alias, typed by its key (by name or uuid) (a JSON array)")
 				cmd.Flags().StringVar(&fKey, "key", "", "The sample key that types the expression (required at both sites). For criteria, the key the rule reads: its lane and data type type the value (a metric is a number; a property is text, or a bool for a bool property). For calc, the rule's output key: its type is the result the reduce must yield")
 				cmd.Flags().StringVar(&fOwnerKind, "owner-kind", "", "Deprecated: the older name of tier, read when tier is absent; a body giving both, differently, is a 422")
 				cmd.Flags().StringVar(&fSite, "site", "", "Where the expression is written: action, an action rule's when; calc, a calc rule's reduce; criteria, an event rule's fire_criteria or clear_criteria")
@@ -5700,7 +5700,7 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fRequests, "requests", "", "The locations to create, each the body POST /locations takes, in order: a parent before its children, which then name it as their parent")
+				cmd.Flags().StringVar(&fRequests, "requests", "", "The locations to create, each the body POST /locations takes, in order: a parent before its children, which then name it as their parent (a JSON array)")
 				_ = cmd.MarkFlagRequired("requests")
 				cmd.Flags().BoolVar(&fValidateOnly, "validate-only", false, "Run every request in the transaction and roll it back: the response is what the write would create (names minted, ids empty), or the row that would refuse it, and nothing is written")
 				return cmd
@@ -6324,7 +6324,7 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fAllowedParentTypes, "allowed-parent-types", "", "location_type names and/or the reserved root sentinel this type may be placed under; empty means unconstrained")
+				cmd.Flags().StringVar(&fAllowedParentTypes, "allowed-parent-types", "", "location_type names and/or the reserved root sentinel this type may be placed under; empty means unconstrained (a JSON array)")
 				cmd.Flags().StringVar(&fIcon, "icon", "", "A glyph key; the console falls back to map-pin when empty")
 				cmd.Flags().StringVar(&fLabel, "label", "", "What an operator reads in pickers and lists")
 				_ = cmd.MarkFlagRequired("label")
@@ -6665,12 +6665,12 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "PATCH", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fAllowedParentTypes, "allowed-parent-types", "", "Replaces the allowed-parent set; omit to leave unchanged, [] to clear back to unconstrained")
+				cmd.Flags().StringVar(&fAllowedParentTypes, "allowed-parent-types", "", "Replaces the allowed-parent set; omit to leave unchanged, [] to clear back to unconstrained (a JSON array)")
 				cmd.Flags().StringVar(&fIcon, "icon", "", "A new glyph key; the console falls back to map-pin when empty")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A new operator-facing label")
 				cmd.Flags().StringVar(&fLabelRule, "label-rule", "", "A new label rule for locations of this type; omit to leave unchanged, \"\" to clear back to the global rule. Refused (422) if it does not compile. Editing it does not restamp anything: apply it with /locations:recomputeLabels, having seen the blast radius with :previewLabels")
 				cmd.Flags().StringVar(&fNameRule, "name-rule", "", "A new name rule for locations of this type; omit to leave unchanged, or name name_rule in update_mask with no rule here to CLEAR it back to operator-named. Refused (422) if it cannot mint a legal name. Setting it renames nothing that already exists: it decides how the NEXT nameless create, :resetName, move or reclassify names a row")
-				cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (name_rule back to operator-named); send [\"*\"] for full replacement. A field this resource does not patch is a 422 naming it")
+				cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (name_rule back to operator-named); send [\"*\"] for full replacement. A field this resource does not patch is a 422 naming it (a JSON array)")
 				return cmd
 			}()
 			return cmd
@@ -6866,7 +6866,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fLabel, "label", "", "A human label")
 				cmd.Flags().IntVar(&fPrecision, "precision", 0, "Decimal places a rendered value keeps; omit to leave unchanged, or name precision in update_mask with no value here to CLEAR it back to unset")
 				cmd.Flags().StringVar(&fUnit, "unit", "", "The display unit of the series")
-				cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (precision back to unset); send [\"*\"] for full replacement. A field this resource does not patch is a 422 naming it")
+				cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (precision back to unset); send [\"*\"] for full replacement. A field this resource does not patch is a 422 naming it (a JSON array)")
 				return cmd
 			}()
 			return cmd
@@ -7018,8 +7018,8 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fAddresses, "addresses", "", "An email target's recipient addresses")
-				cmd.Flags().StringVar(&fChannels, "channels", "", "A group, person or role target's channels: inbox, email")
+				cmd.Flags().StringVar(&fAddresses, "addresses", "", "An email target's recipient addresses (a JSON array)")
+				cmd.Flags().StringVar(&fChannels, "channels", "", "A group, person or role target's channels: inbox, email (a JSON array)")
 				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether deliveries go to it (default true)")
 				cmd.Flags().StringVar(&fKind, "kind", "", "The target kind")
 				_ = cmd.MarkFlagRequired("kind")
@@ -7158,8 +7158,8 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "PATCH", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fAddresses, "addresses", "", "An email target's recipient addresses")
-				cmd.Flags().StringVar(&fChannels, "channels", "", "A group, person or role target's channels: inbox, email; refused on a shipped (official) target")
+				cmd.Flags().StringVar(&fAddresses, "addresses", "", "An email target's recipient addresses (a JSON array)")
+				cmd.Flags().StringVar(&fChannels, "channels", "", "A group, person or role target's channels: inbox, email; refused on a shipped (official) target (a JSON array)")
 				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether deliveries go to it")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A human label (empty clears it)")
 				cmd.Flags().StringVar(&fSecret, "secret", "", "A platform secret by name or uuid; empty unbinds it")
@@ -7834,9 +7834,9 @@ func generatedCommands() []*cobra.Command {
 					cmd.Flags().StringVar(&fBasis, "basis", "", "The load per system to size at, for what the body leaves out: install (this install's own polls and evaluations a second per system, the default) or bench (the evaluation bench's corporate fleet's samples and evaluations a second per system)")
 					cmd.Flags().StringVar(&fDeployment, "deployment", "", "Overrides of the deployment the model sizes; a field left out keeps the running server's")
 					cmd.Flags().IntVar(&fDrivers, "drivers", 0, "Drivers in use; left out, the fleet's")
-					cmd.Flags().StringVar(&fPolls, "polls", "", "Driver tasks to size for, each with its samples per poll and polls a second; left out, the polls the fleet runs now, scaled to the systems asked for")
+					cmd.Flags().StringVar(&fPolls, "polls", "", "Driver tasks to size for, each with its samples per poll and polls a second; left out, the polls the fleet runs now, scaled to the systems asked for (a JSON array)")
 					cmd.Flags().IntVar(&fStandards, "standards", 0, "Standards bound to each system; left out, the fleet's")
-					cmd.Flags().StringVar(&fSystemsByType, "systems-by-type", "", "Systems to size for, by system type name")
+					cmd.Flags().StringVar(&fSystemsByType, "systems-by-type", "", "Systems to size for, by system type name (a JSON object)")
 					return cmd
 				}()
 				return cmd
@@ -8551,7 +8551,7 @@ func generatedCommands() []*cobra.Command {
 				}
 				cmd.Flags().StringVar(&fDescription, "description", "", "What the property means")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A human label")
-				cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (validation back to unset); send [\"*\"] for full replacement. A field this resource does not patch is a 422 naming it")
+				cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (validation back to unset); send [\"*\"] for full replacement. A field this resource does not patch is a 422 naming it (a JSON array)")
 				cmd.Flags().StringVar(&fValidation, "validation", "", "A JSON Schema fragment (replaces wholesale); omit to leave unchanged, or name validation in update_mask with no value here to CLEAR it")
 				return cmd
 			}()
@@ -8861,7 +8861,7 @@ func generatedCommands() []*cobra.Command {
 					},
 				}
 				cmd.Flags().BoolVar(&fAdminSensitive, "admin-sensitive", false, "Admin-only visibility; omit to use the type default. Setting true requires the admin tier")
-				cmd.Flags().StringVar(&fFields, "fields", "", "The operator field map, validated against the type shape")
+				cmd.Flags().StringVar(&fFields, "fields", "", "The operator field map, validated against the type shape (a JSON object)")
 				_ = cmd.MarkFlagRequired("fields")
 				cmd.Flags().StringVar(&fLabel, "label", "", "What an operator reads in lists and pickers (Polling community); omit to fall back to the name")
 				cmd.Flags().StringVar(&fName, "name", "", "The cascade name (lowercase letters, digits, and hyphens); unique per owner")
@@ -8948,7 +8948,7 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "PATCH", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fFields, "fields", "", "The field values to replace; an omitted field keeps its value")
+				cmd.Flags().StringVar(&fFields, "fields", "", "The field values to replace; an omitted field keeps its value (a JSON object)")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A new label; an empty string clears it, and the surface falls back to the name. Omit to leave it alone")
 				return cmd
 			}()
@@ -9933,17 +9933,17 @@ func generatedCommands() []*cobra.Command {
 							return runAPICommand(cmd, "PATCH", path, body)
 						},
 					}
-					cmd.Flags().StringVar(&fAcceptedStandards, "accepted-standards", "", "For a slot that holds systems: the standards, by name or uuid, a filling child system must be built to; replaces the set wholesale when written, and an empty set accepts any child. Clearing it means naming accepted_standards in update_mask")
-					cmd.Flags().StringVar(&fAcceptedTypes, "accepted-types", "", "The component_types a filling component's product must be classified within (self or a descendant); replaces the accepted set wholesale when written, and an empty set accepts any type. Clearing it means naming accepted_types in update_mask")
+					cmd.Flags().StringVar(&fAcceptedStandards, "accepted-standards", "", "For a slot that holds systems: the standards, by name or uuid, a filling child system must be built to; replaces the set wholesale when written, and an empty set accepts any child. Clearing it means naming accepted_standards in update_mask (a JSON array)")
+					cmd.Flags().StringVar(&fAcceptedTypes, "accepted-types", "", "The component_types a filling component's product must be classified within (self or a descendant); replaces the accepted set wholesale when written, and an empty set accepts any type. Clearing it means naming accepted_types in update_mask (a JSON array)")
 					cmd.Flags().StringVar(&fAlternate, "alternate", "", "The choice/alternate this slot joins, addressed as \"choice-name/alternate-name\" (#626). An empty string detaches the slot, making it unconditional; an unknown choice or alternate is a 422")
 					cmd.Flags().IntVar(&fCapacity, "capacity", 0, "The most components the slot will accept; must be at least quorum, and unbounded on first declare. Name capacity in update_mask with no value here to clear it back to unbounded")
 					cmd.Flags().StringVar(&fExpectedInput, "expected-input", "", "The input a display or projector slot is expected to show (for example hdmi1), which a system event rule reads as slot.<name>.expected_input. Clearing it means naming expected_input in update_mask")
 					cmd.Flags().StringVar(&fHolds, "holds", "", "What fills the slot: components (the default on first declare) or child systems of the system. It changes only while the slot is empty; a slot that holds systems takes no accepted_types or pinned_products")
 					cmd.Flags().StringVar(&fLabel, "label", "", "The slot's human label; defaults to the slot name on first declare")
-					cmd.Flags().StringVar(&fPinnedProducts, "pinned-products", "", "If set, a filling component's product must be one of these; replaces the pinned set wholesale when written, and an empty set accepts any product of an accepted type. Clearing it means naming pinned_products in update_mask")
-					cmd.Flags().StringVar(&fPositionLabels, "position-labels", "", "Human labels for each position within the slot, by index; replaces the label set wholesale when written. An empty list is not a populated field, so clearing the labels means naming position_labels in update_mask")
+					cmd.Flags().StringVar(&fPinnedProducts, "pinned-products", "", "If set, a filling component's product must be one of these; replaces the pinned set wholesale when written, and an empty set accepts any product of an accepted type. Clearing it means naming pinned_products in update_mask (a JSON array)")
+					cmd.Flags().StringVar(&fPositionLabels, "position-labels", "", "Human labels for each position within the slot, by index; replaces the label set wholesale when written. An empty list is not a populated field, so clearing the labels means naming position_labels in update_mask (a JSON array)")
 					cmd.Flags().IntVar(&fQuorum, "quorum", 0, "How many working members the slot needs; 1 on first declare. 0 makes the slot optional: neither an empty slot nor a fault in it raises an alarm on the system")
-					cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED; send [\"*\"] for full replacement, where every field the body omits goes back to its default. A field this resource does not patch is a 422 naming it")
+					cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED; send [\"*\"] for full replacement, where every field the body omits goes back to its default. A field this resource does not patch is a 422 naming it (a JSON array)")
 					return cmd
 				}()
 				return cmd
@@ -10168,7 +10168,7 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fRequests, "requests", "", "The systems to create, each the body POST /systems takes, in order: a parent before its children")
+				cmd.Flags().StringVar(&fRequests, "requests", "", "The systems to create, each the body POST /systems takes, in order: a parent before its children (a JSON array)")
 				_ = cmd.MarkFlagRequired("requests")
 				cmd.Flags().BoolVar(&fValidateOnly, "validate-only", false, "Run every request in the transaction and roll it back: the response is what the write would create (names minted, ids empty), or the row that would refuse it, and nothing is written")
 				return cmd
@@ -10265,7 +10265,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fName, "name", "", "Name, unique within its placement (the address; lowercase letters, digits, hyphens). Omit to have the platform generate one from the system_type's stem.")
 				cmd.Flags().StringVar(&fOutpost, "outpost", "", "The outpost the endpoints of the slots' components are placed on; needed when any slot attaches")
 				cmd.Flags().StringVar(&fParent, "parent", "", "Parent system name; omit for a root system")
-				cmd.Flags().StringVar(&fSlots, "slots", "", "A product per slot of the standard the system is built to, by slot name: each slot named gets a component of its product, filled to the slot's quorum and assigned, in the same transaction; a slot left out lands empty and understaffed. The product must be one of the slot's pinned products when it pins any, else a product of a type it accepts (a 422 naming the slot otherwise). Needs standard_id naming a standard you hold, and component:create, component:update, system:read and system:update beside system:create")
+				cmd.Flags().StringVar(&fSlots, "slots", "", "A product per slot of the standard the system is built to, by slot name: each slot named gets a component of its product, filled to the slot's quorum and assigned, in the same transaction; a slot left out lands empty and understaffed. The product must be one of the slot's pinned products when it pins any, else a product of a type it accepts (a 422 naming the slot otherwise). Needs standard_id naming a standard you hold, and component:create, component:update, system:read and system:update beside system:create (a JSON object)")
 				cmd.Flags().StringVar(&fStandardId, "standard-id", "", "The standard it conforms to, by handle or uuid; omit for a one-off system")
 				cmd.Flags().StringVar(&fSystemTypeId, "system-type-id", "", "The system_type it is classified as (what it is for), by name or uuid; omit to leave it unclassified")
 				return cmd
@@ -11167,7 +11167,7 @@ func generatedCommands() []*cobra.Command {
 					}
 					cmd.Flags().StringVar(&fExpectedInput, "expected-input", "", "The input this slot is expected to show in this system, overriding the declaration's (for example hdmi3 where the room's projector is cabled differently); absent leaves it as it is")
 					cmd.Flags().IntVar(&fQuorum, "quorum", 0, "How many working members the slot needs in this system, overriding the declaration's; at most the slot's capacity, and 0 makes the slot optional here; absent leaves it as it is")
-					cmd.Flags().StringVar(&fWithdraw, "withdraw", "", "The fields whose override this write withdraws, returning each to the declaration's; withdrawing one leaves the others")
+					cmd.Flags().StringVar(&fWithdraw, "withdraw", "", "The fields whose override this write withdraws, returning each to the declaration's; withdrawing one leaves the others (a JSON array)")
 					return cmd
 				}()
 				return cmd
@@ -11301,17 +11301,17 @@ func generatedCommands() []*cobra.Command {
 							return runAPICommand(cmd, "PATCH", path, body)
 						},
 					}
-					cmd.Flags().StringVar(&fAcceptedStandards, "accepted-standards", "", "For a slot that holds systems: the standards, by name or uuid, a filling child system must be built to; replaces the set wholesale when written, and an empty set accepts any child. Clearing it means naming accepted_standards in update_mask")
-					cmd.Flags().StringVar(&fAcceptedTypes, "accepted-types", "", "The component_types a filling component's product must be classified within (self or a descendant); replaces the accepted set wholesale when written, and an empty set accepts any type. Clearing it means naming accepted_types in update_mask")
+					cmd.Flags().StringVar(&fAcceptedStandards, "accepted-standards", "", "For a slot that holds systems: the standards, by name or uuid, a filling child system must be built to; replaces the set wholesale when written, and an empty set accepts any child. Clearing it means naming accepted_standards in update_mask (a JSON array)")
+					cmd.Flags().StringVar(&fAcceptedTypes, "accepted-types", "", "The component_types a filling component's product must be classified within (self or a descendant); replaces the accepted set wholesale when written, and an empty set accepts any type. Clearing it means naming accepted_types in update_mask (a JSON array)")
 					cmd.Flags().StringVar(&fAlternate, "alternate", "", "The choice/alternate this slot joins, addressed as \"choice-name/alternate-name\" (#626). An empty string detaches the slot, making it unconditional; an unknown choice or alternate is a 422")
 					cmd.Flags().IntVar(&fCapacity, "capacity", 0, "The most components the slot will accept; must be at least quorum, and unbounded on first declare. Name capacity in update_mask with no value here to clear it back to unbounded")
 					cmd.Flags().StringVar(&fExpectedInput, "expected-input", "", "The input a display or projector slot is expected to show (for example hdmi1), which a system event rule reads as slot.<name>.expected_input. Clearing it means naming expected_input in update_mask")
 					cmd.Flags().StringVar(&fHolds, "holds", "", "What fills the slot: components (the default on first declare) or child systems of the system. It changes only while the slot is empty; a slot that holds systems takes no accepted_types or pinned_products")
 					cmd.Flags().StringVar(&fLabel, "label", "", "The slot's human label; defaults to the slot name on first declare")
-					cmd.Flags().StringVar(&fPinnedProducts, "pinned-products", "", "If set, a filling component's product must be one of these; replaces the pinned set wholesale when written, and an empty set accepts any product of an accepted type. Clearing it means naming pinned_products in update_mask")
-					cmd.Flags().StringVar(&fPositionLabels, "position-labels", "", "Human labels for each position within the slot, by index; replaces the label set wholesale when written. An empty list is not a populated field, so clearing the labels means naming position_labels in update_mask")
+					cmd.Flags().StringVar(&fPinnedProducts, "pinned-products", "", "If set, a filling component's product must be one of these; replaces the pinned set wholesale when written, and an empty set accepts any product of an accepted type. Clearing it means naming pinned_products in update_mask (a JSON array)")
+					cmd.Flags().StringVar(&fPositionLabels, "position-labels", "", "Human labels for each position within the slot, by index; replaces the label set wholesale when written. An empty list is not a populated field, so clearing the labels means naming position_labels in update_mask (a JSON array)")
 					cmd.Flags().IntVar(&fQuorum, "quorum", 0, "How many working members the slot needs; 1 on first declare. 0 makes the slot optional: neither an empty slot nor a fault in it raises an alarm on the system")
-					cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED; send [\"*\"] for full replacement, where every field the body omits goes back to its default. A field this resource does not patch is a 422 naming it")
+					cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED; send [\"*\"] for full replacement, where every field the body omits goes back to its default. A field this resource does not patch is a 422 naming it (a JSON array)")
 					return cmd
 				}()
 				return cmd
@@ -11595,7 +11595,7 @@ func generatedCommands() []*cobra.Command {
 				}
 				cmd.Flags().StringVar(&fDescription, "description", "", "What the rule derives and why")
 				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Defaults to true")
-				cmd.Flags().StringVar(&fInputs, "inputs", "", "The keys the rule reads, each by a unique alias its reduce uses; health may not be one")
+				cmd.Flags().StringVar(&fInputs, "inputs", "", "The keys the rule reads, each by a unique alias its reduce uses; health may not be one (a JSON array)")
 				_ = cmd.MarkFlagRequired("inputs")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A human label")
 				cmd.Flags().StringVar(&fName, "name", "", "The rule's name (lowercase letters, digits, hyphens)")
@@ -11708,7 +11708,7 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fInputs, "inputs", "", "The keys the rule reads, each by a unique alias its reduce uses; required for a new rule")
+				cmd.Flags().StringVar(&fInputs, "inputs", "", "The keys the rule reads, each by a unique alias its reduce uses; required for a new rule (a JSON array)")
 				cmd.Flags().StringVar(&fName, "name", "", "A saved rule to preview, by name: computed where its bindings reach unless a point is given, its own inputs, reduce and output standing in for any the body leaves out; absent for a new rule")
 				cmd.Flags().StringVar(&fOutputKey, "output-key", "", "The property or metric the rule would write; required for a new rule")
 				cmd.Flags().StringVar(&fReduce, "reduce", "", "An expression over the inputs by alias; required for a new rule")
@@ -11827,7 +11827,7 @@ func generatedCommands() []*cobra.Command {
 				}
 				cmd.Flags().StringVar(&fDescription, "description", "", "What the rule derives and why")
 				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether the rule runs; an enabled rule is part of the key graph")
-				cmd.Flags().StringVar(&fInputs, "inputs", "", "Replace the keys the rule reads")
+				cmd.Flags().StringVar(&fInputs, "inputs", "", "Replace the keys the rule reads (a JSON array)")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A human label")
 				cmd.Flags().StringVar(&fOutputKey, "output-key", "", "The property or metric the rule writes")
 				cmd.Flags().StringVar(&fReduce, "reduce", "", "Replace the reduce's expression")
@@ -12097,7 +12097,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fClearSustain, "clear-sustain", "", "How long clear must hold before the rule clears, a Go duration; empty is 0s")
 				cmd.Flags().StringVar(&fDescription, "description", "", "What the rule says about a room, in a sentence")
 				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether the rule evaluates where it is bound; true on create. Disabling it ends what it holds")
-				cmd.Flags().StringVar(&fExplains, "explains", "", "The rules (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another system event rule is a 422")
+				cmd.Flags().StringVar(&fExplains, "explains", "", "The rules (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another system event rule is a 422 (a JSON array)")
 				cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "When the rule fires (required on create), {expr}: an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column")
 				cmd.Flags().StringVar(&fFireEventType, "fire-event-type", "", "The event type the rule writes when it fires, by name (required on create; rule-fired is the generic one)")
 				cmd.Flags().StringVar(&fFireSustain, "fire-sustain", "", "How long fire must hold before the rule fires, a Go duration; empty is 0s")
@@ -12353,7 +12353,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fClearSustain, "clear-sustain", "", "How long clear must hold before the rule clears, a Go duration; empty is 0s")
 				cmd.Flags().StringVar(&fDescription, "description", "", "What the rule says about a room, in a sentence")
 				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether the rule evaluates where it is bound; true on create. Disabling it ends what it holds")
-				cmd.Flags().StringVar(&fExplains, "explains", "", "The rules (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another system event rule is a 422")
+				cmd.Flags().StringVar(&fExplains, "explains", "", "The rules (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another system event rule is a 422 (a JSON array)")
 				cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "When the rule fires (required on create), {expr}: an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column")
 				cmd.Flags().StringVar(&fFireEventType, "fire-event-type", "", "The event type the rule writes when it fires, by name (required on create; rule-fired is the generic one)")
 				cmd.Flags().StringVar(&fFireSustain, "fire-sustain", "", "How long fire must hold before the rule fires, a Go duration; empty is 0s")
@@ -12574,8 +12574,8 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fAllowedValues, "allowed-values", "", "The value enum a bound value must belong to; omit for free text")
-				cmd.Flags().StringVar(&fAppliesTo, "applies-to", "", "Entity kinds this key may bind to (component, system, location); omit for universal")
+				cmd.Flags().StringVar(&fAllowedValues, "allowed-values", "", "The value enum a bound value must belong to; omit for free text (a JSON array)")
+				cmd.Flags().StringVar(&fAppliesTo, "applies-to", "", "Entity kinds this key may bind to (component, system, location); omit for universal (a JSON array)")
 				cmd.Flags().StringVar(&fLabel, "label", "", "What an operator reads in lists and pickers (Cost Center); omit to fall back to the name")
 				cmd.Flags().StringVar(&fName, "name", "", "The normalized name (lowercase letters, digits, and hyphens), unique tenant-wide")
 				_ = cmd.MarkFlagRequired("name")
@@ -12672,8 +12672,8 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "PATCH", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fAllowedValues, "allowed-values", "", "The value enum a bound value must belong to; omit for free text")
-				cmd.Flags().StringVar(&fAppliesTo, "applies-to", "", "Entity kinds this key may bind to; omit for universal")
+				cmd.Flags().StringVar(&fAllowedValues, "allowed-values", "", "The value enum a bound value must belong to; omit for free text (a JSON array)")
+				cmd.Flags().StringVar(&fAppliesTo, "applies-to", "", "Entity kinds this key may bind to; omit for universal (a JSON array)")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A new label; an empty string clears it, and the surface falls back to the name. Omit to leave it alone")
 				cmd.Flags().BoolVar(&fPropagates, "propagates", false, "Whether bindings cascade to descendants; defaults true")
 				return cmd
@@ -12791,13 +12791,13 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fEvents, "events", "", "Natively caught occurrences, validated against event_type")
-				cmd.Flags().StringVar(&fLogs, "logs", "", "Raw untyped log lines. No catalog gate")
-				cmd.Flags().StringVar(&fMetrics, "metrics", "", "Numeric observations, validated against metric_type")
+				cmd.Flags().StringVar(&fEvents, "events", "", "Natively caught occurrences, validated against event_type (a JSON array)")
+				cmd.Flags().StringVar(&fLogs, "logs", "", "Raw untyped log lines. No catalog gate (a JSON array)")
+				cmd.Flags().StringVar(&fMetrics, "metrics", "", "Numeric observations, validated against metric_type (a JSON array)")
 				cmd.Flags().StringVar(&fOwner, "owner", "", "The component that sent the batch. Its own values and log lines land on it, and its records on what it manages")
 				_ = cmd.MarkFlagRequired("owner")
-				cmd.Flags().StringVar(&fProperties, "properties", "", "Categorical observations, validated against property_type and each type's validation schema")
-				cmd.Flags().StringVar(&fRecords, "records", "", "What a service says about the systems and components it manages, one record each. Only a component whose product is a service may send them. A record that matches no manages relationship lands nowhere and waits in the service's unmatched records")
+				cmd.Flags().StringVar(&fProperties, "properties", "", "Categorical observations, validated against property_type and each type's validation schema (a JSON array)")
+				cmd.Flags().StringVar(&fRecords, "records", "", "What a service says about the systems and components it manages, one record each. Only a component whose product is a service may send them. A record that matches no manages relationship lands nowhere and waits in the service's unmatched records (a JSON array)")
 				cmd.Flags().StringVar(&fSource, "source", "", "Who observed this batch, recorded as the source on every row: an endpoint of the owner by name (an endpoint is named by its transport), or the sender's own name (a cloud service). A source naming a transport the owner has no endpoint of refuses the batch with a 422, and so does one naming any endpoint when the batch carries records")
 				cmd.Flags().StringVar(&fTs, "ts", "", "Batch timestamp; a per-item timestamp overrides it")
 				return cmd
@@ -14503,7 +14503,7 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fBindings, "bindings", "", "The bindings read, all from one snapshot")
+				cmd.Flags().StringVar(&fBindings, "bindings", "", "The bindings read, all from one snapshot (a JSON array)")
 				_ = cmd.MarkFlagRequired("bindings")
 				return cmd
 			}()

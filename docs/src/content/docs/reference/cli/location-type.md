@@ -23,7 +23,7 @@ Creates a custom (non-official) location_type, optionally with the label_rule lo
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--allowed-parent-types` | string | (none) | location_type names and/or the reserved root sentinel this type may be placed under; empty means unconstrained |
+| `--allowed-parent-types` | string | (none) | location_type names and/or the reserved root sentinel this type may be placed under; empty means unconstrained (a JSON array) |
 | `--icon` | string | (none) | A glyph key; the console falls back to map-pin when empty |
 | `--label` | string | (none) | What an operator reads in pickers and lists |
 | `--label-rule` | string | (none) | The label rule locations of this type get, a Go text/template over the location data map; omit to fall back to the global rule. Refused (422) if it does not compile |
@@ -247,12 +247,12 @@ Patches a location_type's label, icon, allowed parents, label_rule or name_rule.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--allowed-parent-types` | string | (none) | Replaces the allowed-parent set; omit to leave unchanged, [] to clear back to unconstrained |
+| `--allowed-parent-types` | string | (none) | Replaces the allowed-parent set; omit to leave unchanged, [] to clear back to unconstrained (a JSON array) |
 | `--icon` | string | (none) | A new glyph key; the console falls back to map-pin when empty |
 | `--label` | string | (none) | A new operator-facing label |
 | `--label-rule` | string | (none) | A new label rule for locations of this type; omit to leave unchanged, "" to clear back to the global rule. Refused (422) if it does not compile. Editing it does not restamp anything: apply it with /locations:recomputeLabels, having seen the blast radius with :previewLabels |
 | `--name-rule` | string | (none) | A new name rule for locations of this type; omit to leave unchanged, or name name_rule in update_mask with no rule here to CLEAR it back to operator-named. Refused (422) if it cannot mint a legal name. Setting it renames nothing that already exists: it decides how the NEXT nameless create, :resetName, move or reclassify names a row |
-| `--update-mask` | string | (none) | Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (name_rule back to operator-named); send ["*"] for full replacement. A field this resource does not patch is a 422 naming it |
+| `--update-mask` | string | (none) | Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (name_rule back to operator-named); send ["*"] for full replacement. A field this resource does not patch is a 422 naming it (a JSON array) |
 
 Example:
 

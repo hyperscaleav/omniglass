@@ -98,7 +98,7 @@ Patches a custom event type's label, description, or payload schema. Partial by 
 | `--description` | string | (none) | What the occurrence means |
 | `--label` | string | (none) | A human label |
 | `--payload-schema` | string | (none) | A JSON Schema fragment (replaces wholesale); omit to leave unchanged, or name payload_schema in update_mask with no value here to CLEAR it |
-| `--update-mask` | string | (none) | Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (payload_schema back to unset); send ["*"] for full replacement. A field this resource does not patch is a 422 naming it |
+| `--update-mask` | string | (none) | Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (payload_schema back to unset); send ["*"] for full replacement. A field this resource does not patch is a 422 naming it (a JSON array) |
 
 Example:
 

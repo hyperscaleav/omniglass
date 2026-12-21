@@ -117,7 +117,7 @@ Authors an evaluation over a standard's slots together, compiled at save against
 | `--clear-sustain` | string | (none) | How long clear must hold before the rule clears, a Go duration; empty is 0s |
 | `--description` | string | (none) | What the rule says about a room, in a sentence |
 | `--enabled` | bool | `false` | Whether the rule evaluates where it is bound; true on create. Disabling it ends what it holds |
-| `--explains` | string | (none) | The rules (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another system event rule is a 422 |
+| `--explains` | string | (none) | The rules (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another system event rule is a 422 (a JSON array) |
 | `--fire-criteria` | string | (none) | When the rule fires (required on create), {expr}: an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column |
 | `--fire-event-type` | string | (none) | The event type the rule writes when it fires, by name (required on create; rule-fired is the generic one) |
 | `--fire-sustain` | string | (none) | How long fire must hold before the rule fires, a Go duration; empty is 0s |
@@ -267,7 +267,7 @@ Changes the fields the body carries. A changed criteria is held to every binding
 | `--clear-sustain` | string | (none) | How long clear must hold before the rule clears, a Go duration; empty is 0s |
 | `--description` | string | (none) | What the rule says about a room, in a sentence |
 | `--enabled` | bool | `false` | Whether the rule evaluates where it is bound; true on create. Disabling it ends what it holds |
-| `--explains` | string | (none) | The rules (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another system event rule is a 422 |
+| `--explains` | string | (none) | The rules (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another system event rule is a 422 (a JSON array) |
 | `--fire-criteria` | string | (none) | When the rule fires (required on create), {expr}: an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column |
 | `--fire-event-type` | string | (none) | The event type the rule writes when it fires, by name (required on create; rule-fired is the generic one) |
 | `--fire-sustain` | string | (none) | How long fire must hold before the rule fires, a Go duration; empty is 0s |

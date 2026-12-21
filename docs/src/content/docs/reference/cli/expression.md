@@ -23,7 +23,7 @@ Compiles an expression against a registered site's environment and answers wheth
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--inputs` | string | (none) | For calc (required there), the rule's inputs: each bound by its alias, typed by its key (by name or uuid) |
+| `--inputs` | string | (none) | For calc (required there), the rule's inputs: each bound by its alias, typed by its key (by name or uuid) (a JSON array) |
 | `--key` | string | (none) | The sample key that types the expression (required at both sites). For criteria, the key the rule reads: its lane and data type type the value (a metric is a number; a property is text, or a bool for a bool property). For calc, the rule's output key: its type is the result the reduce must yield |
 | `--owner-kind` | string | (none) | Deprecated: the older name of tier, read when tier is absent; a body giving both, differently, is a 422 |
 | `--site` | string | (none) | Where the expression is written: action, an action rule's when; calc, a calc rule's reduce; criteria, an event rule's fire_criteria or clear_criteria |
