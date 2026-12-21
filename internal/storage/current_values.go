@@ -318,7 +318,7 @@ func (p *PG) latestValue(ctx context.Context, q querier, ownerKind, ownerID, key
 	// names it (#3820)
 	from := "property"
 	if col == "component_id" {
-		from = propertiesOfSQL("= $2::uuid", false) + " property"
+		from = propertiesOfSQL("= $2::uuid", "= any(array(select id from property_type_in_effect() where name = $3))", false) + " property"
 	}
 	sql := fmt.Sprintf(`select `+valueExpr+`, ts, provenance from `+from+`
 		where owner_kind = $1 and %s = $2

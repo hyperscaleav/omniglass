@@ -1228,7 +1228,7 @@ func readCalcWindows(ctx context.Context, tx pgx.Tx, col string, owners []string
 	}
 	series, clip := "metric_series", ""
 	if linked {
-		table, series = propertiesOfSQL("= o.c", true), metricSeriesOfSQL("= o.c", true)
+		table, series = propertiesOfSQL("= o.c", "= $2::uuid", true), metricSeriesOfSQL("= o.c", "= $2::uuid", true)
 		clip = `and r.ts >= s.valid_from and r.ts < s.valid_to`
 	}
 	held := ""
@@ -1312,7 +1312,7 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 	}
 	series := "metric_series"
 	if linked {
-		table, series = propertiesOfSQL("= $1::uuid", false), metricSeriesOfSQL("= $1::uuid", false)
+		table, series = propertiesOfSQL("= $1::uuid", "= $2::uuid", false), metricSeriesOfSQL("= $1::uuid", "= $2::uuid", false)
 	}
 	one := ""
 	switch {

@@ -238,7 +238,7 @@ func (p *PG) addMetricMemberValues(ctx context.Context, q txQuerier, out map[str
 	}
 	series := "metric_series"
 	if linked {
-		series = metricSeriesOfSQL("= any($1::uuid[])", false)
+		series = metricSeriesOfSQL("= any($1::uuid[])", memberMetricTypesSQL, false)
 	}
 	rows, err := q.Query(ctx, `
 		select distinct on (s.owner_id, t.name, s.instance) s.owner_id::text, t.name, s.instance, n.value::text, n.ts, coalesce(s.upstream_component_id::text, '')
@@ -270,6 +270,14 @@ func (p *PG) addMetricMemberValues(ctx context.Context, q txQuerier, out map[str
 	return rows.Err()
 }
 
+// memberMetricTypesSQL and memberPropertyTypesSQL are the types a member
+// read wants, its keys ($2) by name, as typeSQL takes them: computed once a
+// read, so each value a service keeps under a record is one index probe.
+const (
+	memberMetricTypesSQL   = "= any(array(select id from metric_type_in_effect() where name = any($2::text[])))"
+	memberPropertyTypesSQL = "= any(array(select id from property_type_in_effect() where name = any($2::text[])))"
+)
+
 // propertyMemberValues is the newest live value of each property of the keys
 // given, for the components given, with those a service keeps under a record
 // that names one of them when linked (#3820).
@@ -281,7 +289,7 @@ func propertyMemberValues(ctx context.Context, q txQuerier, componentIDs, keys [
 	}
 	from := "property"
 	if linked {
-		from = propertiesOfSQL("= any($1::uuid[])", false)
+		from = propertiesOfSQL("= any($1::uuid[])", memberPropertyTypesSQL, false)
 	}
 	rows, err := q.Query(ctx, `
 		select distinct on (p.component_id, t.name, p.instance) p.component_id::text, t.name, p.instance, p.value #>> '{}', p.ts, coalesce(p.upstream_component_id::text, '')

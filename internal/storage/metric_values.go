@@ -228,7 +228,7 @@ func effectiveMetricsQuery(oc ownerContract, ownerKind, arc, lane string) (strin
 			       case when s.provenance = 'calculated' and n.source_rule_id is not null then n.source_rule end as source_rule,
 			       n.source_rule_id::text as source_rule_id
 			from inst
-			cross join lateral `+ownerMetricSeriesSQL("%[3]s", "inst.arc", false)+` s
+			cross join lateral `+ownerMetricSeriesSQL("%[3]s", "inst.arc", "", false)+` s
 			cross join lateral (%[1]s) n
 			where s.provenance in ('observed', 'calculated')
 			order by s.metric_type_id, s.instance, s.upstream_component_id, `+sourceKeySQL("s.source", "s.upstream_component_id")+`, n.ts desc, n.id desc

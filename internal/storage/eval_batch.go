@@ -1669,7 +1669,7 @@ func prefetchInput(ctx context.Context, tx pgx.Tx, pf *calcPrefetch, t calcTier,
 			return err
 		}
 		if linked {
-			series, props = metricSeriesOfSQL("= any($1::uuid[])", false), propertiesOfSQL("= any($1::uuid[])", false)
+			series, props = metricSeriesOfSQL("= any($1::uuid[])", "= $2::uuid", false), propertiesOfSQL("= any($1::uuid[])", "= $2::uuid", false)
 		}
 	}
 	var sql string

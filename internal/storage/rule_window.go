@@ -65,7 +65,7 @@ func ruleWindowSQL(linked bool) string {
 // and the predicate on a sample m that keeps it inside that time.
 func windowSeries(linked bool) (series, cols, clip string) {
 	if linked {
-		return metricSeriesOfSQL("= $1::uuid", true), ", s.valid_from, s.valid_to", "and m.ts >= s.valid_from and m.ts < s.valid_to"
+		return metricSeriesOfSQL("= $1::uuid", "= any(array(select id from metric_type_in_effect() where name = $2))", true), ", s.valid_from, s.valid_to", "and m.ts >= s.valid_from and m.ts < s.valid_to"
 	}
 	return "metric_series", "", ""
 }

@@ -780,7 +780,7 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string, 
 	if lane == rules.LaneMetric {
 		series := "metric_series"
 		if linked {
-			series = ownerMetricSeriesSQL("'component'", component, false)
+			series = ownerMetricSeriesSQL("'component'", component, "= "+typeID, false)
 		}
 		key := `(select k.name from metric_type k where k.id = ` + typeID + `)`
 		return fmt.Sprintf(`select coalesce(jsonb_agg(jsonb_build_array(o.source, o.value, o.observer, o.upstream_component_id) order by o.observer), '[]'::jsonb) as value from (
@@ -913,7 +913,7 @@ func newestSamplesOn(ctx context.Context, tx pgx.Tx, lane rules.Lane, key, compo
 		match = "= $2::uuid"
 	}
 	if lane == rules.LaneProperty {
-		table = propertiesOfSQL(match, false)
+		table = propertiesOfSQL(match, "= any(array(select id from property_type_in_effect() where name = $1))", false)
 	}
 	transports, native := textArrayLiteral(transportNames()), textArrayLiteral(nativeKeys())
 	observer := sourceKeySQL("s.source", "s.upstream_component_id")
@@ -936,7 +936,7 @@ func newestSamplesOn(ctx context.Context, tx pgx.Tx, lane rules.Lane, key, compo
 		// Each component series' newest sample, one probe a series rather
 		// than a read of the key's history.
 		q = `select distinct on (s.owner_id, s.instance, ` + observer + `, s.upstream_component_id) s.owner_id::text, s.instance, s.source, ` + observer + `, n.value, coalesce(s.upstream_component_id::text, '')
-			from ` + metricSeriesOfSQL(match, false) + ` s join metric_type_in_effect() t on t.id = s.metric_type_id
+			from ` + metricSeriesOfSQL(match, "= any(array(select id from metric_type_in_effect() where name = $1))", false) + ` s join metric_type_in_effect() t on t.id = s.metric_type_id
 			cross join lateral (` + metricNewestSQL("s.id", days) + `) n
 			where t.name = $1 and s.owner_kind = 'component' and ($2::uuid is null or s.owner_id = $2::uuid) and ` + live("s.owner_id") + `
 				and not ` + keptRowSQL("s.owner_id", "s.instance") + `

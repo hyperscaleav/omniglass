@@ -64,10 +64,20 @@ func recordLinksWhereSQL(where string, history bool) string {
 	if history {
 		from, to, live = "r.created_at", "coalesce(r.ended_at, 'infinity'::timestamptz)", ""
 	}
-	return `(select r.upstream_component_id as service, sc.name as service_name, r.downstream_component_id as component,
-			r.value as record, ` + from + ` as valid_from, ` + to + ` as valid_to, r.created_at as linked_at
-		from ` + recordRows + ` r join component sc on sc.id = r.upstream_component_id
+	return `(select r.upstream_component_id as service, ` + serviceNameSQL("r") + ` as service_name,
+			r.downstream_component_id as component, r.value as record, ` + from + ` as valid_from, ` + to + ` as valid_to,
+			r.created_at as linked_at
+		from ` + recordRows + ` r
 		where r.downstream_component_id is not null and ` + where + live + `)`
+}
+
+// serviceNameSQL is the name of the service a relationship row r (an alias
+// of recordRows) starts at, looked up rather than joined: joined, the planner
+// may reach the service's rows by the service alone and test each against
+// the record after, a walk over every record a large service keeps, where
+// (service, type, record) is one index probe.
+func serviceNameSQL(r string) string {
+	return `(select sc.name from component sc where sc.id = ` + r + `.upstream_component_id)`
 }
 
 // linkedSourceSQL is how a row taken through a relationship names its
@@ -83,17 +93,17 @@ func linkedSourceSQL(links, row string) string {
 // valid_to): its own, for all time, and for a component each series a
 // service keeps under a record that names it (recordLinksSQL), inside that
 // relationship's time. A reader bounds a series' samples by valid_from and
-// valid_to.
-func ownerMetricSeriesSQL(kind, owner string, history bool) string {
+// valid_to. types narrows both to the metric types a read wants (typeSQL).
+func ownerMetricSeriesSQL(kind, owner, types string, history bool) string {
 	return `(select s.id, s.owner_kind, s.owner_id, s.metric_type_id, s.instance, s.provenance, s.source, s.upstream_component_id,
 			'-infinity'::timestamptz as valid_from, 'infinity'::timestamptz as valid_to
-		from metric_series s where s.owner_id = ` + owner + ` and s.owner_kind = ` + kind + `
+		from metric_series s where s.owner_id = ` + owner + ` and s.owner_kind = ` + kind + typeSQL("s.metric_type_id", types) + `
 		union all
 		select s.id, 'component'::text, ` + owner + `, s.metric_type_id, ''::text, s.provenance, ` + linkedSourceSQL("l", "s") + `, l.service,
 			l.valid_from, l.valid_to
 		from ` + recordLinksSQL(owner, history) + ` l
 		join metric_series s on s.owner_id = l.service and s.owner_kind = 'component' and s.instance = l.record
-			and s.upstream_component_id is null
+			and s.upstream_component_id is null` + typeSQL("s.metric_type_id", types) + `
 		where ` + kind + ` = 'component')`
 }
 
@@ -173,39 +183,52 @@ const propertyRowCols = `id, ts, owner_kind, instance, provenance, source, sourc
 // componentPropertiesSQL is the property rows a component reads (owner an
 // SQL expression), shaped as property (propertiesOfSQL).
 func componentPropertiesSQL(owner string, history bool) string {
-	return propertiesOfSQL("= "+owner, history)
+	return propertiesOfSQL("= "+owner, "", history)
+}
+
+// typeSQL is the predicate that col (a row's type id) is one types names
+// (the right side of a comparison, as "= $2::uuid"), or nothing for every
+// type. A read that names its types here lets each row a service keeps under
+// a record be found by one index probe on (service, type, record), not by
+// a walk over every record the service keeps.
+func typeSQL(col, types string) string {
+	if types == "" {
+		return ""
+	}
+	return " and " + col + " " + types
 }
 
 // propertiesOfSQL is the property rows the components that match read (match
 // as componentEventsSQL takes it), shaped as property: their own, and every
 // row a service keeps under a record that names one of them: for a history
 // read, every relationship's rows inside its time; for a current read, the
-// live relationships' rows, whatever their time.
-func propertiesOfSQL(match string, history bool) string {
-	return `(select ` + propertyRowCols + ` from property where component_id ` + match + `
+// live relationships' rows, whatever their time. types narrows both to the
+// property types a read wants (typeSQL).
+func propertiesOfSQL(match, types string, history bool) string {
+	return `(select ` + propertyRowCols + ` from property where component_id ` + match + typeSQL("property_type_id", types) + `
 		union all
 		select v.id, v.ts, v.owner_kind, ''::text, v.provenance, ` + linkedSourceSQL("l", "v") + `, v.source_rule, v.source_rule_version,
 			v.event_id, l.component, v.system_id, v.location_id, v.outpost_id, v.property_type_id, v.value, v.command_id,
 			v.source_rule_id, l.service, v.cause, v.root_alarm_id
 		from ` + recordLinksWhereSQL("r.downstream_component_id "+match, history) + ` l
 		join property v on v.component_id = l.service and v.instance = l.record and v.upstream_component_id is null
-			and v.ts >= l.valid_from and v.ts < l.valid_to)`
+			and v.ts >= l.valid_from and v.ts < l.valid_to` + typeSQL("v.property_type_id", types) + `)`
 }
 
 // metricSeriesOfSQL is ownerMetricSeriesSQL for the components that match
 // (match as componentEventsSQL takes it): their own series, for all time,
 // and each series a service keeps under a record that names one of them,
 // inside that relationship's time.
-func metricSeriesOfSQL(match string, history bool) string {
+func metricSeriesOfSQL(match, types string, history bool) string {
 	return `(select s.id, s.owner_kind, s.owner_id, s.metric_type_id, s.instance, s.provenance, s.source, s.upstream_component_id,
 			'-infinity'::timestamptz as valid_from, 'infinity'::timestamptz as valid_to
-		from metric_series s where s.owner_kind = 'component' and s.owner_id ` + match + `
+		from metric_series s where s.owner_kind = 'component' and s.owner_id ` + match + typeSQL("s.metric_type_id", types) + `
 		union all
 		select s.id, 'component'::text, l.component, s.metric_type_id, ''::text, s.provenance, ` + linkedSourceSQL("l", "s") + `, l.service,
 			l.valid_from, l.valid_to
 		from ` + recordLinksWhereSQL("r.downstream_component_id "+match, history) + ` l
 		join metric_series s on s.owner_id = l.service and s.owner_kind = 'component' and s.instance = l.record
-			and s.upstream_component_id is null)`
+			and s.upstream_component_id is null` + typeSQL("s.metric_type_id", types) + `)`
 }
 
 // keptRowSQL is whether a row on owner at instance (SQL expressions) is one
@@ -510,18 +533,16 @@ func markLinkedRecordsDue(ctx context.Context, tx pgx.Tx, ids []string) error {
 		select x.c, x.lane, x.key, '', x.source, now(), now() - interval '1 second',
 			`+evalKeySQL("'component'", "x.c", "null::uuid", "null::uuid")+`
 		from (
-			select distinct r.downstream_component_id as c, 'metric'::text as lane, mt.name as key, sc.name || '/' || ms.source as source
+			select distinct r.downstream_component_id as c, 'metric'::text as lane, mt.name as key, `+serviceNameSQL("r")+` || '/' || ms.source as source
 			from `+recordRows+` r
-			join component sc on sc.id = r.upstream_component_id
 			join metric_series ms on ms.owner_id = r.upstream_component_id and ms.owner_kind = 'component'
 				and ms.instance = r.value and ms.upstream_component_id is null and ms.provenance = 'observed'
 			join metric_type mt on mt.id = ms.metric_type_id
 			where r.id = any($1::uuid[]) and r.downstream_component_id is not null
 				and exists (select 1 from component_event_rule ru where ru.enabled and ru.sample_lane = 'metric' and ru.sample_key = mt.name)
 			union
-			select distinct r.downstream_component_id, 'property', pt.name, sc.name || '/' || pr.source
+			select distinct r.downstream_component_id, 'property', pt.name, `+serviceNameSQL("r")+` || '/' || pr.source
 			from `+recordRows+` r
-			join component sc on sc.id = r.upstream_component_id
 			join property pr on pr.component_id = r.upstream_component_id and pr.instance = r.value
 				and pr.upstream_component_id is null and pr.provenance = 'observed'
 			join property_type pt on pt.id = pr.property_type_id

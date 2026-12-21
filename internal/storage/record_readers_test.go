@@ -1,12 +1,17 @@
 package storage_test
 
 import (
+	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest/accesspath"
 )
 
 // A service keeps the values it reports about a record on itself, under the
@@ -356,5 +361,61 @@ func TestTheLatestPropertyShowsWhenThePlatformLastSawIt(t *testing.T) {
 	got, err := r.gw.LatestProperty(r.ctx, r.projectorN, "power-state", "")
 	if err != nil || got == nil || got.Value != "on" || got.ObservedAt == nil {
 		t.Errorf("proj-1's latest power-state = %+v (%v), want on, seen when the platform saw it", got, err)
+	}
+}
+
+// A platform keeps thousands of records. A member read finds the values kept
+// for its component's record by the record itself, one index search, not by
+// a walk over every record the platform keeps that tests each one after
+// (#3820). The access path is asserted, not the plan: the search must use the
+// record in its index condition.
+func TestAMemberReadFindsAKeptValueByItsRecord(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	now := time.Now().UTC()
+	r.keepMetric(t, "light-source-hours", 150, now)
+	r.keepProperty(t, "power-state", "on", now)
+	conn, err := pgx.Connect(r.ctx, r.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(r.ctx) }()
+	// 3,000 more records on the platform, each with the same two values, and
+	// 5,000 other components with one value each: a fleet, where a component
+	// holds few rows and the planner expects the platform to hold as few.
+	for _, sql := range []string{
+		`insert into component (name, product_id)
+			select 'fleet-' || g, (select id from product where name = 'generic-device') from generate_series(1, 5000) g`,
+		`insert into property (ts, owner_kind, instance, provenance, source, component_id, property_type_id, value)
+			select p.ts, p.owner_kind, '', p.provenance, p.source, c.id, p.property_type_id, p.value
+			from property p, component c where p.component_id = $1::uuid and p.instance = 'zr-1' and c.name like 'fleet-%'`,
+		`insert into property (ts, owner_kind, instance, provenance, source, component_id, property_type_id, value)
+			select p.ts, p.owner_kind, 'zr-x' || g, p.provenance, p.source, p.component_id, p.property_type_id, p.value
+			from property p, generate_series(1, 3000) g where p.component_id = $1::uuid and p.instance = 'zr-1'`,
+		`insert into metric_series (owner_kind, component_id, metric_type_id, instance, provenance, source)
+			select s.owner_kind, s.component_id, s.metric_type_id, 'zr-x' || g, s.provenance, s.source
+			from metric_series s, generate_series(1, 3000) g where s.owner_id = $1::uuid and s.instance = 'zr-1'`,
+	} {
+		var args []any
+		if strings.Contains(sql, "$1") {
+			args = append(args, r.service)
+		}
+		if _, err := conn.Exec(r.ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := conn.Exec(r.ctx, `analyze property; analyze metric_series; analyze manages_relationship; analyze component`); err != nil {
+		t.Fatal(err)
+	}
+	for relation, sql := range storage.ExportLinkedMemberReads() {
+		plan, err := accesspath.Explain(r.ctx, conn, sql, []string{r.projector}, []string{"light-source-hours", "power-state"})
+		if err != nil {
+			t.Fatalf("explain the %s read: %v", relation, err)
+		}
+		if !slices.ContainsFunc(plan.Scans(relation), func(s accesspath.Scan) bool {
+			return !s.Disabled && strings.Contains(s.Cond, "instance")
+		}) {
+			t.Errorf("the %s read does not search the platform's rows by the record:\n\t%s", relation, plan)
+		}
 	}
 }
