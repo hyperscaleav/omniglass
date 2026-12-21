@@ -525,7 +525,8 @@ A person subscribes themselves with `notification:subscribe`, which `viewer` car
 ## Impersonation
 
 An owner or all-scope admin holding `user:impersonate` can see or act through another user, for
-troubleshooting. **View-as** resolves reads under the target's scope and refuses every write;
+troubleshooting. **View-as** resolves reads under the target's scope and refuses every write (a read whose query
+rides in a `POST` body, such as the charts' `/views:run`, is a read, by the same rule as the guest below);
 **act-as** is full, and every write records both the target and the real actor.
 `POST /users/{id}:impersonate` mints a bounded token (30 minutes by default) held in
 `impersonation_session`, apart from credentials. An owner cannot be impersonated by anyone, a caller

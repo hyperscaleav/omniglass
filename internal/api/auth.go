@@ -318,10 +318,15 @@ func (a *authenticator) authn(ctx huma.Context, next func(huma.Context)) {
 	// authn (not in require), because the self-scoped routes (update-me,
 	// change-password) skip the capability middleware. The HTTP method is the
 	// reliable mutation signal; only ending the session (stop-impersonation) is
-	// exempt. This is the single choke point a new mutating route cannot forget.
-	if impMode == "view_as" && ctx.Method() != http.MethodGet && ctx.Method() != http.MethodHead && ctx.Operation().OperationID != "stop-impersonation" {
-		_ = huma.WriteErr(a.api, ctx, http.StatusForbidden, "read-only while viewing as another user")
-		return
+	// exempt. A read whose query rides in a POST body (/views:run, a preview) still
+	// reads, so it is admitted by the same rule as the guest login's (#3239). This is
+	// the single choke point a new mutating route cannot forget.
+	if impMode == "view_as" && ctx.Operation().OperationID != "stop-impersonation" {
+		perm, _ := ctx.Operation().Extensions["x-omniglass-permission"].(string)
+		if !guestAdmits(ctx.Method(), ctx.Operation().Path, perm) {
+			_ = huma.WriteErr(a.api, ctx, http.StatusForbidden, "read-only while viewing as another user")
+			return
+		}
 	}
 	// A user an admin has flagged for a forced password change is gated to the
 	// change-password lane on EVERY route until they change it: only reading their own
@@ -363,8 +368,8 @@ func (a *authenticator) authn(ctx huma.Context, next func(huma.Context)) {
 	next(c)
 }
 
-// guestAdmits reports whether a guest-only user (#3226) may make a
-// request: one that reads. A GET or a HEAD reads; so does a POST gated by a
+// guestAdmits reports whether a guest-only user (#3226), or a view-as
+// session (#3239), may make a request: one that reads. A GET or a HEAD reads; so does a POST gated by a
 // <resource>:read permission, a read whose query rides in a body (/views:run,
 // a preview, a validate), unless it acts on the caller's own /auth/me state,
 // where a POST writes whatever its gate (marking the inbox read writes the
