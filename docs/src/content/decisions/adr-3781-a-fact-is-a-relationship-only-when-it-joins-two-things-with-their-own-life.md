@@ -41,8 +41,10 @@ refs: [3781, 3624, 3780, 3635, 3804, 3808, 3820]
 - **Rejected:**
   - An inside or containment relationship type. Where a thing sits is its location, and a frame's card
     is a runtime bay, so a third word for "inside" has no fact left to hold.
-  - Location as a relationship. A place has one parent and no life of its own in the fleet, and the
-    tree already answers every question a relationship would.
+  - Location as a relationship. A place does have health and access grants, but both run down the
+    tree: a place has one parent, a thing sits in one place, and nothing is ever many to many. Health
+    rolls up and grants pass down along the tree, never across from one peer to another, so the tree
+    already answers every question a relationship would.
   - Keeping instance parents beside relationships. Two ways to say the same fact drift apart, and a
     parent column cannot be many to many or explain an alarm.
   - A port as a relationship end with no entity of its own. It would have nothing to name, and its
