@@ -648,7 +648,7 @@ describe("RelationshipsPanel", () => {
         expect(flat(u)).toContain("Serial number SN1");
         expect(flat(u)).toContain("More than one component has serial number SN1");
         expect(within(u).getByRole("link", { name: "Codec 1" }).getAttribute("href")).toBe(`/components/${CODEC}`);
-        // The server stops counting at two, so the rest are never counted.
+        // The server counts more than it names, so the rest are never named.
         expect(flat(u)).toContain("Codec 1 and more");
       });
 
@@ -659,6 +659,33 @@ describe("RelationshipsPanel", () => {
         const u = q.getByTestId("unmatched-ucc-device-id-dev-9");
         expect(flat(u)).toContain(reason);
         expect(within(u).getByText("SN-4BE6B5B0E6").className).toContain("whitespace-nowrap");
+      });
+
+      it("names every candidate in the record's panel, and links the one picked (#3761)", async () => {
+        const two = { ...codec9, match: { ...codec9.match, found: 3, candidates: [
+          { kind: "component", id: CODEC, name: "codec-1", label: "Codec 1" },
+          { kind: "component", id: uuidFor("panel-1"), name: "panel-1", label: "Panel 1" },
+        ] } };
+        let made: Req | undefined;
+        const q = await mount({ rels: bound, unmatched: inbox(two), routes: { [MAKE]: (req: Req) => {
+          made = req;
+          return rel("dev-9", { downstream: "panel-1", downstream_id: uuidFor("panel-1"), downstream_label: "Panel 1" });
+        } } });
+        const panel = await openUnmatched(q, "dev-9", "ucc-device-id");
+        const found = within(panel).getByTestId("unmatched-candidates");
+        expect(within(found).getByRole("link", { name: "Codec 1" }).getAttribute("href")).toBe(`/components/${CODEC}`);
+        expect(within(found).getByRole("link", { name: "Panel 1" })).toBeTruthy();
+        // Found counts one more than the reader was shown.
+        expect(flat(found)).toContain("and more you cannot see");
+        fireEvent.click(within(found).getByRole("button", { name: "Manage dev-9 as Panel 1" }));
+        await waitFor(() => expect(made).toBeTruthy());
+        expect(made!.body).toEqual({ type: "manages", upstream: PLATFORM, key: "ucc-device-id", value: "dev-9", downstream_kind: "component", downstream: uuidFor("panel-1") });
+      });
+
+      it("shows no candidates for a record the match found nothing for", async () => {
+        const q = await mount({ rels: bound, unmatched: inbox(annex) });
+        const panel = await openUnmatched(q);
+        expect(within(panel).queryByTestId("unmatched-candidates")).toBeNull();
       });
 
       it("finds an unmatched thing by its serial number", async () => {

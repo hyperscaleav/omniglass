@@ -1,0 +1,146 @@
+import { describe, it, expect, afterEach } from "vitest";
+import { screen, waitFor, fireEvent, within, renderRoutes } from "../testing/render";
+import Approvals from "./Approvals";
+import { type Me } from "../lib/auth";
+import type { Approval } from "../lib/approvals";
+import { serve, type Req, type Table } from "../testing/server";
+import { ago, freezeClock } from "../testing/clock";
+import { uuidFor } from "../lib/testids";
+
+freezeClock();
+
+// The approvals inbox (#3761). A fake server answers the list (by the kind
+// and location the page asks for) and the decisions a test drives.
+const admin: Me = { user: { id: "u-1", kind: "person" }, person: { username: "ada" }, permissions: ["*:read", "component:update", "system:update"], grants: [] };
+const viewer: Me = { user: { id: "u-2", kind: "person" }, person: { username: "bo" }, permissions: ["*:read"], grants: [] };
+
+const cloud = { kind: "component" as const, id: uuidFor("ucc-cloud"), name: "ucc-cloud", label: "UCC platform" };
+
+function item(over: Partial<Approval>): Approval {
+  return {
+    id: "ambiguous_match~1", kind: "ambiguous_match", subject: { kind: "record", name: "D-415A", label: "Cisco Room Kit", key: "ucc-device-id" },
+    upstream: cloud, reason: "More than one component has serial number SN1.", current_hidden: false,
+    choices: [
+      { kind: "component", id: uuidFor("codec-1"), name: "codec-1", label: "Codec 1", can_choose: true },
+      { kind: "component", id: uuidFor("codec-2"), name: "codec-2", label: "Codec 2", can_choose: true },
+    ],
+    found: 2, permission: "component:update", can_approve: true, locations: [], waiting_since: ago(60_000),
+    ...over,
+  } as Approval;
+}
+
+const ambiguous = item({});
+const move = item({
+  id: "link_move~2", kind: "link_move", subject: { kind: "record", name: "D-500", key: "ucc-device-id" },
+  reason: "The driver matches it to another component, by serial number SN5.", current: { kind: "component", id: uuidFor("codec-3"), name: "codec-3" }, current_by: "hand",
+  choices: [{ kind: "component", id: uuidFor("codec-4"), name: "codec-4", can_choose: true }], found: 1,
+});
+const notMine = item({
+  id: "re_point~3", kind: "re_point", subject: { kind: "record", name: "R-9", key: "ucc-room-id" }, permission: "system:update", can_approve: false,
+  reason: "It has room ID 9, as R-8 does, and R-8 is linked today.", replaces: "R-8", current: { kind: "system", id: uuidFor("room-9"), name: "room-9" },
+  choices: [{ kind: "system", id: uuidFor("room-9"), name: "room-9", can_choose: false }], found: 1,
+});
+
+async function mount(opts: { me?: Me; list?: (req: Req) => Approval[]; routes?: Table } = {}) {
+  const server = serve({
+    "/auth/me": opts.me ?? admin,
+    "/locations": [],
+    "/location-types": [],
+    "/approvals": (req: Req) => ({ approvals: (opts.list ?? (() => [ambiguous, move, notMine]))(req) }),
+    ...opts.routes,
+  });
+  window.history.pushState({}, "", "/approvals");
+  renderRoutes([{ path: "/approvals", component: Approvals }]);
+  await server.settle();
+  return server;
+}
+
+describe("Approvals", () => {
+  afterEach(() => {
+    window.history.pushState({}, "", "/");
+  });
+
+  it("lists each item's kind, record, service, reason, choices and permission", async () => {
+    await mount();
+    const row = await screen.findByTestId("approval-link_move-D-500");
+    expect(within(row).getByText("Link move")).toBeTruthy();
+    expect(within(row).getByText("D-500")).toBeTruthy();
+    expect(within(row).getByText("UCC platform")).toBeTruthy();
+    expect(within(row).getByText(/another component, by serial number SN5/)).toBeTruthy();
+    expect(within(row).getByText("codec-4")).toBeTruthy();
+    expect(within(row).getByText(/linked by a person/)).toBeTruthy();
+    expect(screen.getByTestId("approvals-count").textContent).toBe("3");
+    const amb = screen.getByTestId("approval-ambiguous_match-D-415A");
+    expect(within(amb).getByText("Cisco Room Kit")).toBeTruthy();
+    const pick = within(amb).getByTestId("approval-choice") as HTMLSelectElement;
+    expect([...pick.options].map((o) => o.textContent)).toEqual(["Choose one of 2…", "Codec 1", "Codec 2"]);
+    const mine = screen.getByTestId("approval-re_point-R-9");
+    expect(within(mine).getByText("system:update")).toBeTruthy();
+    expect(within(mine).getByText("You cannot approve it")).toBeTruthy();
+  });
+
+  it("approves an ambiguous match only once a choice is made, then says what went through", async () => {
+    let body: unknown;
+    let done = false;
+    const server = await mount({
+      list: () => (done ? [move, notMine] : [ambiguous, move, notMine]),
+      routes: {
+        "POST /approvals:approve": (req: Req) => {
+          body = req.body;
+          done = true;
+          return { results: [{ id: ambiguous.id, outcome: "approved", relationship_id: "r-1" }] };
+        },
+      },
+    });
+    const amb = await screen.findByTestId("approval-ambiguous_match-D-415A");
+    fireEvent.click(within(amb).getByRole("checkbox"));
+    const approveButton = () => screen.getByRole("button", { name: /^Approve/ }) as HTMLButtonElement;
+    expect(approveButton().getAttribute("aria-disabled")).toBe("true");
+    fireEvent.change(within(amb).getByTestId("approval-choice"), { target: { value: uuidFor("codec-2") } });
+    await waitFor(() => expect(approveButton().getAttribute("aria-disabled")).toBeNull());
+    expect(approveButton().textContent).toContain("Approve 1");
+    fireEvent.click(approveButton());
+    await waitFor(() => expect(body).toEqual({ items: [{ id: ambiguous.id, choice: uuidFor("codec-2") }] }));
+    await waitFor(() => expect(screen.getByTestId("approvals-said").textContent).toContain("1 approved"));
+    await waitFor(() => expect(screen.queryByTestId("approval-ambiguous_match-D-415A")).toBeNull());
+    expect(server.callsTo("POST", "/approvals:approve")).toHaveLength(1);
+  });
+
+  it("leaves out of an approval what the reader may not approve, and rejects it", async () => {
+    let rejected: unknown;
+    await mount({
+      routes: {
+        "POST /approvals:reject": (req: Req) => {
+          rejected = req.body;
+          return { results: [{ id: notMine.id, outcome: "rejected" }, { id: move.id, outcome: "refused", status: 409, reason: "it changed since it was read: read the list again" }] };
+        },
+      },
+    });
+    fireEvent.click(within(await screen.findByTestId("approval-re_point-R-9")).getByRole("checkbox"));
+    expect(screen.getByRole("button", { name: /^Approve/ }).getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(within(screen.getByTestId("approval-link_move-D-500")).getByRole("checkbox"));
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Approve/ }).textContent).toContain("Approve 1"));
+    fireEvent.click(screen.getByRole("button", { name: /^Reject 2/ }));
+    await waitFor(() => expect(rejected).toEqual({ ids: [move.id, notMine.id] }));
+    await waitFor(() => expect(screen.getByTestId("approvals-said").textContent).toContain("1 rejected. Refused: it changed since it was read"));
+  });
+
+  it("asks the server for the kind picked", async () => {
+    const server = await mount({ list: (req) => [ambiguous, move, notMine].filter((a) => !req.query.get("kind") || a.kind === req.query.get("kind")) });
+    await screen.findByTestId("approval-link_move-D-500");
+    fireEvent.click(screen.getByRole("radio", { name: "Link moves" }));
+    await waitFor(() => expect(screen.getByTestId("approvals-count").textContent).toBe("1"));
+    expect(server.callsTo("GET", "/approvals").some((c) => c.query.includes("kind=link_move"))).toBe(true);
+  });
+
+  it("teaches what lands here when nothing waits", async () => {
+    await mount({ list: () => [] });
+    expect(await screen.findByTestId("approvals-empty")).toBeTruthy();
+    expect(screen.getByText("Nothing waits for you")).toBeTruthy();
+  });
+
+  it("says why a reader without component:update sees nothing", async () => {
+    await mount({ me: viewer });
+    expect(await screen.findByTestId("approvals-denied")).toBeTruthy();
+  });
+});

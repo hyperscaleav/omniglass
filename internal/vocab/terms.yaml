@@ -190,6 +190,7 @@ terms:
     audience: admin
     collection: approvals
     schema: ApprovalBody
+    nav: /approvals
   - word: presence
     plural: presences
     definition: Whether a reported row, such as an outlet, a port or a record, is still reported (live, missing, ended, never reported or unknown).

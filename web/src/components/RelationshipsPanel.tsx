@@ -120,7 +120,7 @@ const whole = (word: string) => word.includes("-") && word.length <= WHOLE_WORD_
 
 // MatchReason is what the driver's match found, in the server's words, with a
 // link to each thing it found that the caller can read (#3760). The server
-// stops counting at two, so the rest are said to be there, never counted.
+// stops counting past 20, so the rest are said to be there, never counted.
 function MatchReason(props: { match: RecordMatch }): JSX.Element {
   const found = () => props.match.candidates ?? [];
   const others = () => props.match.found - found().length;
@@ -235,8 +235,8 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
     setRefusal(null);
   };
 
-  async function relate(u: UnmatchedRecord) {
-    const [kind, downstream] = picked().split(":") as [DownstreamKind, string];
+  async function relate(u: UnmatchedRecord, pick = picked()) {
+    const [kind, downstream] = pick.split(":") as [DownstreamKind, string];
     if (!downstream) return;
     setBusy(true);
     setRefusal(null);
@@ -469,6 +469,40 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
               relate={
                 <Show when={props.canUpdate}>
                   <div class="flex flex-col gap-2">
+                    <Show when={u().match?.outcome === "several" && (u().match?.candidates ?? []).length > 0}>
+                      <section data-testid="unmatched-candidates" class="flex flex-col gap-1.5">
+                        <Eyebrow
+                          label="Found by the match"
+                          hint="The driver's match found each of these, so it links to none of them by itself. Pick the one this is; the record also waits in Approvals."
+                        />
+                        <ul class="flex flex-col gap-1">
+                          <For each={u().match?.candidates ?? []}>
+                            {(c) => (
+                              <li class="flex items-center gap-2 text-xs">
+                                <a href={withBase(endHref(c.kind, c.id))} class="link link-hover min-w-0 flex-1 truncate">{entityLabel(c)}</a>
+                                <span class="text-faint">{c.kind}</span>
+                                <Button
+                                  size="xs"
+                                  icon={Check}
+                                  label={`${matchVerb(u().relationship_type)} ${u().value} as ${entityLabel(c)}`}
+                                  loading={busy()}
+                                  disabled={!mayUpdateEnd(me.data, c.kind)}
+                                  onClick={() => void relate(u(), `${c.kind}:${c.id}`)}
+                                >
+                                  This one
+                                </Button>
+                              </li>
+                            )}
+                          </For>
+                        </ul>
+                        <Show when={(u().match?.found ?? 0) > (u().match?.candidates ?? []).length}>
+                          <span class="text-xs text-faint">and more you cannot see</span>
+                        </Show>
+                        <Show when={!picking() && refusal()}>
+                          {(r) => <div role="alert" class="rounded-box border border-error/40 bg-error/5 px-3 py-2 text-xs text-error">{r()}</div>}
+                        </Show>
+                      </section>
+                    </Show>
                     <div>
                       <Button size="xs" icon={Plus} label={`${matchVerb(u().relationship_type)} ${u().value}`} expanded={picking()} onClick={openPicker}>
                         {matchVerb(u().relationship_type)}
