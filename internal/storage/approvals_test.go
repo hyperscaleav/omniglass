@@ -595,8 +595,8 @@ func TestAChoiceNameTwoCandidatesShareIsRefused(t *testing.T) {
 }
 
 // A choice is named only among the candidates the caller may read: a hidden
-// candidate's name is refused as no choice, the same as a name nothing has,
-// so guessing names does not find what the item leaves out.
+// candidate, by its name or its uuid, is refused as no choice, the same as a
+// name nothing has, so guessing does not find what the item leaves out.
 func TestAChoiceNamesOnlyACandidateTheCallerMayRead(t *testing.T) {
 	t.Parallel()
 	r := newMatchRig(t)
@@ -617,10 +617,11 @@ func TestAChoiceNamesOnlyACandidateTheCallerMayRead(t *testing.T) {
 	res, err := r.gw.ApproveApprovals(r.ctx, "", []storage.ApprovalDecision{
 		{ID: got[0].ID, Choice: "exec-codec"},
 		{ID: got[0].ID, Choice: "no-such-codec"},
+		{ID: got[0].ID, Choice: r.ids["exec-codec"]},
 	}, sc)
 	r.must(err)
-	if !errors.Is(res[0].Err, storage.ErrApprovalChoice) || !errors.Is(res[1].Err, storage.ErrApprovalChoice) {
-		t.Errorf("a hidden candidate's name: %v; a name nothing has: %v; want both refused as no choice", res[0].Err, res[1].Err)
+	if !errors.Is(res[0].Err, storage.ErrApprovalChoice) || !errors.Is(res[1].Err, storage.ErrApprovalChoice) || !errors.Is(res[2].Err, storage.ErrApprovalChoice) {
+		t.Errorf("a hidden candidate's name: %v; a name nothing has: %v; a hidden candidate's uuid: %v; want each refused as no choice", res[0].Err, res[1].Err, res[2].Err)
 	}
 	r.wantLink("refused", "cloud", "d1", "")
 }

@@ -371,19 +371,13 @@ func placeNames(ctx context.Context, q querier, things map[string]approvalThing,
 }
 
 // targetNamed is the uuid of the one among targets a choice names, by its
-// uuid or its name (ADR-0062), empty when it names none of them. A name is
-// looked up only among the targets the caller may read, so a hidden one's
-// name names nothing, as a name nothing has; and names are unique only
-// within a placement, so a name more than one readable target shares names
-// none. A name Postgres cannot hold as text (a NUL, or bytes that are not
-// UTF-8) names nothing, rather than failing the call.
+// uuid or its name (ADR-0062), empty when it names none of them. A choice
+// names only a target the caller may read, so a hidden one, by its uuid or
+// its name, names nothing, as a name nothing has does; and names are unique
+// only within a placement, so a name more than one readable target shares
+// names none. A name Postgres cannot hold as text (a NUL, or bytes that are
+// not UTF-8) names nothing, rather than failing the call.
 func targetNamed(ctx context.Context, q querier, kind string, targets []string, choice string, read scope.Set) (string, error) {
-	if choice == "" || slices.Contains(targets, choice) {
-		return choice, nil
-	}
-	if isUUID(choice) || strings.ContainsRune(choice, 0) || !utf8.ValidString(choice) {
-		return "", nil
-	}
 	tbl := componentTable
 	switch kind {
 	case relationship.KindComponent:
@@ -392,13 +386,22 @@ func targetNamed(ctx context.Context, q querier, kind string, targets []string, 
 	default:
 		return "", nil
 	}
-	rows, err := q.Query(ctx, `select id::text from `+kind+` where name = $1 and id = any($2::uuid[])`, choice, targets)
-	if err != nil {
-		return "", fmt.Errorf("storage: read the choice named: %w", err)
-	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return "", fmt.Errorf("storage: read the choice named: %w", err)
+	var ids []string
+	switch {
+	case choice == "":
+		return "", nil
+	case slices.Contains(targets, choice):
+		ids = []string{choice}
+	case isUUID(choice) || strings.ContainsRune(choice, 0) || !utf8.ValidString(choice):
+		return "", nil
+	default:
+		rows, err := q.Query(ctx, `select id::text from `+kind+` where name = $1 and id = any($2::uuid[])`, choice, targets)
+		if err != nil {
+			return "", fmt.Errorf("storage: read the choice named: %w", err)
+		}
+		if ids, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+			return "", fmt.Errorf("storage: read the choice named: %w", err)
+		}
 	}
 	may, err := inScopeTreeMany(ctx, q, tbl, ids, read)
 	if err != nil {
