@@ -185,7 +185,7 @@ Cause before arithmetic:
   ([ADR-3203](/developer/architecture/decisions/adr-3203/)). A component's page has the same box.
 - **At a glance** comes next, its values picked the way [a component's](#at-a-glance) are. The
   system's own starred values lead, under the system's name: a meeting platform's driver that
-  stars a room's status and call state shows them on the room it fanned them out to. Then each
+  stars a system's status and call state shows them on the system it fanned them out to. Then each
   member filling a slot that holds a starred value gets a card under its name, in the order the components
   list below them; **Open** opens the member's panel, and on the page a value's **Show on
   Timeline** opens the member's Timeline (in a panel, **Open** is the way there). The cards are one
@@ -233,8 +233,8 @@ under it; hover or focus a marker for its slot, product, health and any alarm, a
 open its panel. A dashed ring is a position nobody staffs, labelled with its slot.
 
 The map is cropped to the positions the system holds (#2465): a system with a few members shows a
-small map around them rather than the whole room with most of it empty, and a system spread across
-the room shows the whole room.
+small map around them rather than the whole map with most of it empty, and a system spread across
+the map shows the whole map.
 
 The map redraws to the width it has. A label never runs past the edge of the map: a marker
 near a side hangs its label inward, one near the bottom puts it above its icon, and a phone
@@ -248,7 +248,7 @@ and health as any other marker.
 ## Telemetry: the values the system holds
 
 **Telemetry** lists every value the system holds itself, in the same list a component's Telemetry
-uses: a property (a state it is in) or a metric (a measurement, such as a room's temperature a rule
+uses: a property (a state it is in) or a metric (a measurement, such as a system's temperature a rule
 computes from its members), each with its unit, its current value and when it was last observed.
 Group it by key, by instance or by kind, filter it by kind or by name, and open a row's menu for its
 **Source** (where the value came from) or its **History**, which opens the

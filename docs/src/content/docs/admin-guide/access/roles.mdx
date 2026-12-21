@@ -18,7 +18,7 @@ model underneath is [identity and access](/concepts/access/identity-access/).
 :::note[Not a system slot]
 A **role** is an access role: a capability set you grant to a person. A
 **[system slot](/admin-guide/catalog/standards/#slots-what-a-conforming-system-needs-filled)** is something else
-entirely, a position in a room that a component fills (a table microphone, a main display). Neither one can
+entirely, a position in a system that a component fills (a table microphone, a main display). Neither one can
 grant or deny the other.
 :::
 
@@ -130,7 +130,7 @@ the entity itself, for update and delete), or **just this** (`=`, exactly the on
 descendants and no adding children under it), so you can grant a field tech the rooms inside a
 building without letting them rename the building, or lock an operator to a single outpost. A
 location grant also reads and creates the systems and components placed in that building, and
-attaches the endpoints of those components, so a field tech can place a device and make it collect;
+attaches the endpoints of those components, so a field tech can place a component and make it collect;
 editing those systems, components and endpoints still takes a grant on their own tier beside the
 location one. Removing an existing grant marks it (dimmed and
 struck, undoable), staging a new one shows it in green, and a pending-diff line ("+N to grant, -M

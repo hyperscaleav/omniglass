@@ -30,7 +30,7 @@ Type `jq '.stars = ["video-input[hdmi1]"]' spec.json > one.json && omniglass dri
 Enter
 Wait
 
-Type "# A room's At a glance: the meeting platform's driver stars what it fans out to the room"
+Type "# A system's At a glance: the meeting platform's driver stars what it fans out to the system"
 Enter
 Wait
 Hide

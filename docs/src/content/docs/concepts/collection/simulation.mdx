@@ -505,7 +505,7 @@ The driver reads each the way it reads the real one: `lamp-near-end` as `light-s
 tenth, which the official `light-source-worn` rule raises; `filter-due` as `filter-state` `due`, which
 `filter-due` raises; and `no-sync` as `signal-state` `absent`. A component's alarm states a truth of
 that one box, and no picture on the input a room expects is a condition across the room's components
-(the source, the switcher, the display), so it is the room's standard that evaluates it: a
+(the source, the switcher, the display), so it is the system's standard that evaluates it: a
 [system event rule](/admin-guide/catalog/standards/#system-event-rules) bound to it raises on the system
 ([ADR-3175](/developer/architecture/decisions/adr-3175/), [ADR-3200](/developer/architecture/decisions/adr-3200/)).
 `routing-stuck` on a control processor and `input-ignored` on a display do the same through the
@@ -521,7 +521,7 @@ it sits. Two are readings and no alarm, for the same reason as `no-sync`: a micr
 `mute` `true`, and a DSP's `input-clipping` reads the first table microphone's `peak-level` (an
 instance per channel, walked off the DSP's channel table) at 0 dBFS. A mute can be meant (a panel
 waiting for its turn, a mic parked for the break) and a level is right or wrong only against what the
-room feeds the channel, so whether either is a fault is for the rules bound to the room's standard to evaluate
+room feeds the channel, so whether either is a fault is for the rules bound to the system's standard to evaluate
 (#3200), not for a single box's rule.
 
 A fault that takes an input (`no-sync`) is planted on the input named, or with none on the input the
@@ -817,7 +817,7 @@ Components that read the calendar:
     poll reads every room's.
   - **The management list** (paged) lists every component the platform manages: a
     codec, bar, controller or scheduling panel. A camera or a microphone is a room's peripheral, named on
-    the dashboard, not a managed device. Each record carries the world's id (`device_id`), its room, its
+    the dashboard, not a managed component. Each record carries the world's id (`device_id`), its room, its
     `model` and `vendor` as the catalog names its product, its `app_version` (the version the component
     itself reports), and the reference's numbers for its type and status (`1` online, `0` offline).
     One room's own list names its managed components with their address.

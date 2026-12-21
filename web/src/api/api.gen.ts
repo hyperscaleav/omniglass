@@ -1237,7 +1237,7 @@ export type RenderBody = {
 export type ComponentBodyEffectiveTags = {[key: string]: string};
 
 /**
- * One managed device or service, an instance of a product, placed at a location and usually a member of a system.
+ * One managed piece of equipment or service, an instance of a product, placed at a location and usually a member of a system.
  */
 export type ComponentBody = {
   /** A URL to the JSON Schema for this object. */
@@ -1352,7 +1352,7 @@ export type BatchCreateLocationsInputBody = {
 export type LocationBodyEffectiveTags = {[key: string]: string};
 
 /**
- * A place the fleet occupies, from a campus down to a room, nested under the location it sits in.
+ * A place the fleet occupies, at any depth, nested under the location it sits in.
  */
 export type LocationBody = {
   /** A URL to the JSON Schema for this object. */
@@ -3375,7 +3375,7 @@ export type ComponentSimOutputBody = {
 };
 
 /**
- * The device class a product belongs to, such as display, projector or microphone.
+ * The class a product belongs to, such as display, projector or microphone.
  */
 export type ComponentTypeBody = {
   /** A URL to the JSON Schema for this object. */
@@ -18855,7 +18855,7 @@ export const getEffectiveTagsUrl = (name: string,
 }
 
 /**
- * Resolves the tags that cascade onto a component (platform -> location -> system -> component): keys union and the most specific binding shadows the rest, with the winner and the shadowed candidates. A non-propagating key resolves only from a binding on the component itself. The system band comes from MEMBERSHIP: pass ?system= (a name or a uuid, ADR-0062) to resolve against one the component belongs to (a shared device answers differently for each), within the caller's system:read, so a system it cannot read resolves an empty band as one that does not exist does, or omit it to resolve against its primary membership. Gated by component:read; the component must be in the caller's component read scope.
+ * Resolves the tags that cascade onto a component (platform -> location -> system -> component): keys union and the most specific binding shadows the rest, with the winner and the shadowed candidates. A non-propagating key resolves only from a binding on the component itself. The system band comes from MEMBERSHIP: pass ?system= (a name or a uuid, ADR-0062) to resolve against one the component belongs to (a shared component answers differently for each), within the caller's system:read, so a system it cannot read resolves an empty band as one that does not exist does, or omit it to resolve against its primary membership. Gated by component:read; the component must be in the caller's component read scope.
  * @summary Effective tags for a component
  */
 export const effectiveTags = async (name: string,
