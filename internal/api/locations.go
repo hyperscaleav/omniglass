@@ -426,7 +426,7 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 
 	huma.Register(api, a.gated(huma.Operation{
 		OperationID:   "create-location",
-		Extensions:    mcpExposed(),
+		Extensions:    cliExample(mcpExposed(), "omniglass location create --location-type campus --name main-campus"),
 		Method:        http.MethodPost,
 		Path:          "/locations",
 		DefaultStatus: http.StatusCreated,

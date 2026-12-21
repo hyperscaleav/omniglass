@@ -337,7 +337,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 
 	huma.Register(api, a.conditionalGated(a.gated(huma.Operation{
 		OperationID:   "create-component",
-		Extensions:    mcpExposed(),
+		Extensions:    cliExample(mcpExposed(), "omniglass component create --product generic-device --name lobby-display"),
 		Method:        http.MethodPost,
 		Path:          "/components",
 		DefaultStatus: http.StatusCreated,

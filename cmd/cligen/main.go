@@ -79,6 +79,12 @@ type operation struct {
 	Description string       `json:"description"`
 	Parameters  []param      `json:"parameters"`
 	RequestBody *requestBody `json:"requestBody"`
+	// CLIExample is a worked command the Go operation declares in its
+	// Extensions ("x-cli-example"), for a create whose generated line would
+	// not run as written: a field the server needs but the schema does not
+	// mark required, or a flag whose placeholder is not a real value (#3545).
+	// It replaces the generated example line, verbatim.
+	CLIExample string `json:"x-cli-example"`
 }
 
 type param struct {
@@ -457,6 +463,9 @@ func buildCommand(doc spec, base, path, method string, op operation) command {
 		c.Long = withBodyHelp(c.Long)
 	}
 	c.Example = example(words, args, argExamples, c.Body)
+	if op.CLIExample != "" {
+		c.Example = "  " + op.CLIExample
+	}
 	if c.FreeBody {
 		c.Example += bodyExample(c.BodyExample)
 	}
