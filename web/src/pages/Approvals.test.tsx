@@ -87,7 +87,10 @@ describe("Approvals", () => {
   });
 
   it("says the match found more than it names from the server's more, not a count of its own", async () => {
-    const crowded = item({ id: "ambiguous_match~9", subject: { kind: "record", name: "D-900", key: "ucc-device-id" }, found: 3, more: true });
+    const crowded = item({
+      id: "ambiguous_match~9",
+      subject: { kind: "record", name: "D-900", key: "ucc-device-id" }, found: 3, more: true,
+    });
     await mount({ list: () => [crowded] });
     const row = await screen.findByTestId("approval-ambiguous_match-D-900");
     const pick = within(row).getByTestId("approval-choice") as HTMLSelectElement;
