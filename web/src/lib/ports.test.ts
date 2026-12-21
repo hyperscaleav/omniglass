@@ -71,16 +71,24 @@ describe("stateTone", () => {
 describe("rowsText", () => {
   it("reads one row as its values, and many as a count", () => {
     const one = [{ row: "neighbor", instance: "0.3.1", values: [v("lldp-neighbor-name", "cam-a"), v("lldp-neighbor-port-id", "eth0")] }];
-    expect(rowsText(one)).toBe("cam-a · eth0");
+    expect(rowsText(one, port("ge3"))).toBe("cam-a · eth0");
     const many = [
       { row: "address", instance: "1.0.1", values: [] },
       { row: "address", instance: "1.0.2", values: [] },
     ];
-    expect(rowsText(many)).toBe("2 addresses");
+    expect(rowsText(many, port("ge3"))).toBe("2 addresses");
   });
 
-  it("reads one row with no values as its instance", () => {
-    expect(rowsText([{ row: "address", instance: "1.0.1", values: [] }])).toBe("1.0.1");
+  it("reads one row with nothing of its own to say as a count", () => {
+    expect(rowsText([{ row: "address", instance: "1.0.1", values: [] }], port("ge3"))).toBe("1 address");
+  });
+
+  it("leaves out a row value that only repeats the port's own", () => {
+    // A learned address names its port by index, the value the port reports
+    // as its port-index: it says nothing the row is not already under.
+    const ge3 = port("ge3", { values: [v("port-index", "3")] });
+    expect(rowsText([{ row: "address", instance: "1.2.30.72.4.227.34", values: [v("fdb-port", "3")] }], ge3)).toBe("1 address");
+    expect(rowsText([{ row: "neighbor", instance: "0.3.1", values: [v("lldp-neighbor-port-id", "3"), v("lldp-neighbor-name", "cam-a")] }], ge3)).toBe("cam-a");
   });
 });
 

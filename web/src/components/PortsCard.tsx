@@ -58,7 +58,7 @@ export default function PortsCard(props: { component: string }) {
                 .map((r) => `${r.instance}: ${(r.values ?? []).map((x) => `${keyLabel(x)} ${valueWords(x.value, x.unit)}`).join(", ") || "no values"}`)
                 .join("; ")}
             >
-              {rowsText(rows())}
+              {rowsText(rows(), p.port)}
             </Tooltip>
           </Show>
         )}
