@@ -77,28 +77,7 @@ func (f Fault) Resolve(input string, read func(path string) any) ([]FaultPin, er
 // (each input's, for one that takes an input; a list's element is named by its
 // index), or "{input}" in a fault that takes none.
 func validateFaults(family string, state map[string]any, faults []Fault) error {
-	has := func(path string) bool {
-		var cur any = state
-		for _, seg := range strings.Split(path, ".") {
-			switch node := cur.(type) {
-			case map[string]any:
-				var ok bool
-				if cur, ok = node[seg]; !ok {
-					return false
-				}
-			case []any:
-				// An element of a list, by its index (#3220: a DSP's strip).
-				i, err := strconv.Atoi(seg)
-				if err != nil || i < 0 || i >= len(node) {
-					return false
-				}
-				cur = node[i]
-			default:
-				return false
-			}
-		}
-		return true
-	}
+	has := func(path string) bool { return stateHas(state, path) }
 	seen := map[string]bool{}
 	for _, f := range faults {
 		switch {
@@ -128,6 +107,30 @@ func validateFaults(family string, state map[string]any, faults []Fault) error {
 		}
 	}
 	return nil
+}
+
+// stateHas says whether the state tree holds a dotted path; a list's element
+// is named by its index (#3220: a DSP's strip).
+func stateHas(state map[string]any, path string) bool {
+	var cur any = state
+	for _, seg := range strings.Split(path, ".") {
+		switch node := cur.(type) {
+		case map[string]any:
+			var ok bool
+			if cur, ok = node[seg]; !ok {
+				return false
+			}
+		case []any:
+			i, err := strconv.Atoi(seg)
+			if err != nil || i < 0 || i >= len(node) {
+				return false
+			}
+			cur = node[i]
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // mergeState is src deep-merged over a copy of dst: maps merge, any other
