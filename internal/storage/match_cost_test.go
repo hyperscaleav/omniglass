@@ -14,6 +14,7 @@ import (
 // passes that look at every record again and find the same. Run it by hand
 // with OG_MATCH_COST=1 to compare two builds; it checks no time limit.
 func TestMatchPassCost(t *testing.T) {
+	// Serial: it times the pass, so no other test should run beside it.
 	if os.Getenv("OG_MATCH_COST") == "" {
 		t.Skip("set OG_MATCH_COST=1 to time the matching pass")
 	}
