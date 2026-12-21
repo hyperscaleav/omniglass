@@ -446,7 +446,19 @@
           ]
         }
       ],
-      "powerSource": true
+      "powerSource": true,
+      "faults": [
+        {
+          "name": "mains-lost",
+          "summary": "The PDU has lost its own power (its cord pulled, a breaker tripped): it answers nothing and every outlet is off",
+          "holds": [
+            "status.outlets.0.state = off",
+            "status.outlets.1.state = off",
+            "status.outlets.2.state = off",
+            "status.outlets.3.state = off"
+          ]
+        }
+      ]
     },
     {
       "package": "gantrypoe",
@@ -471,21 +483,667 @@
           "model": "PoE 8",
           "summary": "Gantry PoE 8, managed 8-port PoE switch",
           "driver": "gantry-poe-snmp",
-          "componentType": "network-device"
+          "componentType": "network-device",
+          "faults": [
+            {
+              "name": "cable-pulled-ge1",
+              "summary": "The cable is pulled out of port ge1: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.0.link = down",
+                "status.ports.0.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge2",
+              "summary": "The cable is pulled out of port ge2: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.1.link = down",
+                "status.ports.1.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge3",
+              "summary": "The cable is pulled out of port ge3: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.2.link = down",
+                "status.ports.2.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge4",
+              "summary": "The cable is pulled out of port ge4: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.3.link = down",
+                "status.ports.3.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge5",
+              "summary": "The cable is pulled out of port ge5: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.4.link = down",
+                "status.ports.4.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge6",
+              "summary": "The cable is pulled out of port ge6: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.5.link = down",
+                "status.ports.5.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge7",
+              "summary": "The cable is pulled out of port ge7: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.6.link = down",
+                "status.ports.6.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge8",
+              "summary": "The cable is pulled out of port ge8: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.7.link = down",
+                "status.ports.7.cable = pulled"
+              ]
+            }
+          ]
         },
         {
           "product": "gantry-poe-24",
           "model": "PoE 24",
           "summary": "Gantry PoE 24, managed 24-port PoE switch",
           "driver": "gantry-poe-snmp",
-          "componentType": "network-device"
+          "componentType": "network-device",
+          "faults": [
+            {
+              "name": "cable-pulled-ge1",
+              "summary": "The cable is pulled out of port ge1: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.0.link = down",
+                "status.ports.0.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge2",
+              "summary": "The cable is pulled out of port ge2: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.1.link = down",
+                "status.ports.1.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge3",
+              "summary": "The cable is pulled out of port ge3: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.2.link = down",
+                "status.ports.2.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge4",
+              "summary": "The cable is pulled out of port ge4: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.3.link = down",
+                "status.ports.3.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge5",
+              "summary": "The cable is pulled out of port ge5: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.4.link = down",
+                "status.ports.4.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge6",
+              "summary": "The cable is pulled out of port ge6: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.5.link = down",
+                "status.ports.5.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge7",
+              "summary": "The cable is pulled out of port ge7: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.6.link = down",
+                "status.ports.6.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge8",
+              "summary": "The cable is pulled out of port ge8: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.7.link = down",
+                "status.ports.7.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge9",
+              "summary": "The cable is pulled out of port ge9: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.8.link = down",
+                "status.ports.8.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge10",
+              "summary": "The cable is pulled out of port ge10: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.9.link = down",
+                "status.ports.9.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge11",
+              "summary": "The cable is pulled out of port ge11: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.10.link = down",
+                "status.ports.10.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge12",
+              "summary": "The cable is pulled out of port ge12: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.11.link = down",
+                "status.ports.11.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge13",
+              "summary": "The cable is pulled out of port ge13: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.12.link = down",
+                "status.ports.12.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge14",
+              "summary": "The cable is pulled out of port ge14: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.13.link = down",
+                "status.ports.13.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge15",
+              "summary": "The cable is pulled out of port ge15: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.14.link = down",
+                "status.ports.14.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge16",
+              "summary": "The cable is pulled out of port ge16: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.15.link = down",
+                "status.ports.15.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge17",
+              "summary": "The cable is pulled out of port ge17: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.16.link = down",
+                "status.ports.16.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge18",
+              "summary": "The cable is pulled out of port ge18: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.17.link = down",
+                "status.ports.17.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge19",
+              "summary": "The cable is pulled out of port ge19: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.18.link = down",
+                "status.ports.18.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge20",
+              "summary": "The cable is pulled out of port ge20: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.19.link = down",
+                "status.ports.19.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge21",
+              "summary": "The cable is pulled out of port ge21: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.20.link = down",
+                "status.ports.20.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge22",
+              "summary": "The cable is pulled out of port ge22: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.21.link = down",
+                "status.ports.21.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge23",
+              "summary": "The cable is pulled out of port ge23: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.22.link = down",
+                "status.ports.22.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge24",
+              "summary": "The cable is pulled out of port ge24: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.23.link = down",
+                "status.ports.23.cable = pulled"
+              ]
+            }
+          ]
         },
         {
           "product": "gantry-poe-48",
           "model": "PoE 48",
           "summary": "Gantry PoE 48, managed 48-port PoE switch",
           "driver": "gantry-poe-snmp",
-          "componentType": "network-device"
+          "componentType": "network-device",
+          "faults": [
+            {
+              "name": "cable-pulled-ge1",
+              "summary": "The cable is pulled out of port ge1: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.0.link = down",
+                "status.ports.0.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge2",
+              "summary": "The cable is pulled out of port ge2: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.1.link = down",
+                "status.ports.1.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge3",
+              "summary": "The cable is pulled out of port ge3: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.2.link = down",
+                "status.ports.2.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge4",
+              "summary": "The cable is pulled out of port ge4: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.3.link = down",
+                "status.ports.3.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge5",
+              "summary": "The cable is pulled out of port ge5: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.4.link = down",
+                "status.ports.4.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge6",
+              "summary": "The cable is pulled out of port ge6: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.5.link = down",
+                "status.ports.5.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge7",
+              "summary": "The cable is pulled out of port ge7: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.6.link = down",
+                "status.ports.6.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge8",
+              "summary": "The cable is pulled out of port ge8: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.7.link = down",
+                "status.ports.7.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge9",
+              "summary": "The cable is pulled out of port ge9: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.8.link = down",
+                "status.ports.8.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge10",
+              "summary": "The cable is pulled out of port ge10: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.9.link = down",
+                "status.ports.9.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge11",
+              "summary": "The cable is pulled out of port ge11: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.10.link = down",
+                "status.ports.10.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge12",
+              "summary": "The cable is pulled out of port ge12: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.11.link = down",
+                "status.ports.11.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge13",
+              "summary": "The cable is pulled out of port ge13: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.12.link = down",
+                "status.ports.12.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge14",
+              "summary": "The cable is pulled out of port ge14: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.13.link = down",
+                "status.ports.13.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge15",
+              "summary": "The cable is pulled out of port ge15: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.14.link = down",
+                "status.ports.14.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge16",
+              "summary": "The cable is pulled out of port ge16: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.15.link = down",
+                "status.ports.15.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge17",
+              "summary": "The cable is pulled out of port ge17: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.16.link = down",
+                "status.ports.16.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge18",
+              "summary": "The cable is pulled out of port ge18: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.17.link = down",
+                "status.ports.17.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge19",
+              "summary": "The cable is pulled out of port ge19: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.18.link = down",
+                "status.ports.18.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge20",
+              "summary": "The cable is pulled out of port ge20: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.19.link = down",
+                "status.ports.19.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge21",
+              "summary": "The cable is pulled out of port ge21: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.20.link = down",
+                "status.ports.20.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge22",
+              "summary": "The cable is pulled out of port ge22: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.21.link = down",
+                "status.ports.21.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge23",
+              "summary": "The cable is pulled out of port ge23: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.22.link = down",
+                "status.ports.22.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge24",
+              "summary": "The cable is pulled out of port ge24: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.23.link = down",
+                "status.ports.23.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge25",
+              "summary": "The cable is pulled out of port ge25: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.24.link = down",
+                "status.ports.24.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge26",
+              "summary": "The cable is pulled out of port ge26: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.25.link = down",
+                "status.ports.25.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge27",
+              "summary": "The cable is pulled out of port ge27: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.26.link = down",
+                "status.ports.26.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge28",
+              "summary": "The cable is pulled out of port ge28: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.27.link = down",
+                "status.ports.27.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge29",
+              "summary": "The cable is pulled out of port ge29: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.28.link = down",
+                "status.ports.28.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge30",
+              "summary": "The cable is pulled out of port ge30: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.29.link = down",
+                "status.ports.29.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge31",
+              "summary": "The cable is pulled out of port ge31: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.30.link = down",
+                "status.ports.30.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge32",
+              "summary": "The cable is pulled out of port ge32: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.31.link = down",
+                "status.ports.31.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge33",
+              "summary": "The cable is pulled out of port ge33: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.32.link = down",
+                "status.ports.32.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge34",
+              "summary": "The cable is pulled out of port ge34: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.33.link = down",
+                "status.ports.33.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge35",
+              "summary": "The cable is pulled out of port ge35: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.34.link = down",
+                "status.ports.34.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge36",
+              "summary": "The cable is pulled out of port ge36: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.35.link = down",
+                "status.ports.35.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge37",
+              "summary": "The cable is pulled out of port ge37: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.36.link = down",
+                "status.ports.36.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge38",
+              "summary": "The cable is pulled out of port ge38: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.37.link = down",
+                "status.ports.37.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge39",
+              "summary": "The cable is pulled out of port ge39: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.38.link = down",
+                "status.ports.38.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge40",
+              "summary": "The cable is pulled out of port ge40: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.39.link = down",
+                "status.ports.39.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge41",
+              "summary": "The cable is pulled out of port ge41: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.40.link = down",
+                "status.ports.40.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge42",
+              "summary": "The cable is pulled out of port ge42: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.41.link = down",
+                "status.ports.41.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge43",
+              "summary": "The cable is pulled out of port ge43: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.42.link = down",
+                "status.ports.42.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge44",
+              "summary": "The cable is pulled out of port ge44: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.43.link = down",
+                "status.ports.43.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge45",
+              "summary": "The cable is pulled out of port ge45: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.44.link = down",
+                "status.ports.44.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge46",
+              "summary": "The cable is pulled out of port ge46: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.45.link = down",
+                "status.ports.45.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge47",
+              "summary": "The cable is pulled out of port ge47: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.46.link = down",
+                "status.ports.46.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge48",
+              "summary": "The cable is pulled out of port ge48: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.47.link = down",
+                "status.ports.47.cable = pulled"
+              ]
+            }
+          ]
         }
       ],
       "behaviors": [

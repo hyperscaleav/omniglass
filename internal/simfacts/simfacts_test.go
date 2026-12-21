@@ -114,3 +114,29 @@ func TestFactsAreStable(t *testing.T) {
 		t.Fatal("two renders differ")
 	}
 }
+
+// A switch model lists a cable fault for each port it has and no other (#3807):
+// the 8-, 24- and 48-port models differ in how many.
+func TestFactsListACableFaultForEachPortOfAModel(t *testing.T) {
+	f, err := Of()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ports := map[string]int{"gantry-poe-8": 8, "gantry-poe-24": 24, "gantry-poe-48": 48}
+	seen := 0
+	for _, fam := range f.Families {
+		for _, m := range fam.Models {
+			want, ok := ports[m.Product]
+			if !ok {
+				continue
+			}
+			seen++
+			if len(m.Faults) != want {
+				t.Errorf("%s lists %d faults, want one for each of its %d ports", m.Product, len(m.Faults), want)
+			}
+		}
+	}
+	if seen != len(ports) {
+		t.Errorf("found %d of the %d switch models", seen, len(ports))
+	}
+}
