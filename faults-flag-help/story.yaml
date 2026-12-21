@@ -1,0 +1,9 @@
+# #3821: the help for breaking a simulated device says its faults are a JSON list.
+title: The faults flag says it takes a JSON list
+description: The command that breaks a simulated device now says in its help that --faults takes a JSON list, with an example.
+steps:
+  - cli:
+      run: omniglass component impairment set --help | grep -A2 -- '--faults'
+      shows: a JSON array
+    caption: The help for --faults now says it takes a JSON list, and shows one.
+    poster: true
