@@ -1,0 +1,27 @@
+# #3808: a switch's ports and a PDU's outlets are ports, each with all its
+# data, found by the driver with no port list. Pull one cable from the CLI and
+# the port reads down on the card, with what is plugged into it.
+title: A switch's ports, each with all its data
+description: Read each port of a network switch, pull one cable, see that port go down, then a power unit's outlets.
+steps:
+  - goto: /components/hq-divisible-conference-1-network-switch-1
+    caption: The Auditorium's network switch.
+  - wait: { selector: '[data-testid="port-ge8"]', timeout: 30000 }
+    caption: "Its Ports card: each port's link, speed, PoE power and neighbor, and what is plugged in. The driver found the ports; nobody listed them."
+    hold: 4000
+  - hover: '[data-testid="port-ge1"] span[aria-label^="hq-"]'
+    caption: A long neighbor name keeps its end. Hover for the whole of what the switch sees on the port.
+    hold: 2000
+  - hover: '[data-testid="port-ge8"] td:first-child'
+    caption: Now break one port.
+  - cli: { run: 'omniglass component impairment set hq-divisible-conference-1-network-switch-1 --faults ''[{"name":"cable-pulled-ge2"}]''', shows: cable-pulled-ge2, lines: 6 }
+    caption: Pull the cable out of port ge2.
+  - wait: { selector: '[data-testid="port-ge2"]:has-text("down")', timeout: 45000 }
+    caption: ge2 reads down on the switch's next read, and the row still names the Camera plugged into it.
+    poster: true
+    hold: 3000
+  - goto: /components/hq-divisible-conference-1-power-1
+    caption: A power unit's outlets are ports too.
+  - wait: { selector: '[data-testid="port-4"]:has-text("off")', timeout: 30000 }
+    caption: Each outlet shows its state and what it feeds. Outlet 4 is off and feeds nothing.
+    hold: 3000
