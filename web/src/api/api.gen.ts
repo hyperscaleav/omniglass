@@ -1031,7 +1031,7 @@ export type ApprovalBody = {
   current_by?: ApprovalBodyCurrentBy;
   /** Whether the subject is linked to something the caller cannot read, so is not named */
   current_hidden: boolean;
-  /** How many choices there are, those the caller cannot read too. 21 means more than 20 */
+  /** How many choices there are, those the caller cannot read too. With more, the match stopped counting here */
   found: number;
   /** The item's address for a decision. It says what was read, so deciding an item that changed since is refused */
   id: string;
@@ -1042,6 +1042,8 @@ export type ApprovalBody = {
      * @nullable
      */
   locations: ApprovalPlaceBody[] | null;
+  /** Whether the match found more things than it names: the choices are the first it found, and found counts one past them */
+  more: boolean;
   /** The permission approving it needs on what it links to (component:update or system:update), beyond component:update on the subject's service, which every item listed needs */
   permission: string;
   /** Why it waits, in a sentence */

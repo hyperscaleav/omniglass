@@ -55,7 +55,8 @@ type approvalBody struct {
 	CurrentHidden bool                 `json:"current_hidden" doc:"Whether the subject is linked to something the caller cannot read, so is not named"`
 	Replaces      string               `json:"replaces,omitempty" doc:"For a re_point, the record whose link moves to this one"`
 	Choices       []approvalChoiceBody `json:"choices" doc:"What approving links the subject to: the one for a link_move or a re_point, the candidates to choose from for an ambiguous_match. Only those the caller can read are named"`
-	Found         int                  `json:"found" doc:"How many choices there are, those the caller cannot read too. 21 means more than 20"`
+	Found         int                  `json:"found" doc:"How many choices there are, those the caller cannot read too. With more, the match stopped counting here"`
+	More          bool                 `json:"more" doc:"Whether the match found more things than it names: the choices are the first it found, and found counts one past them"`
 	Permission    string               `json:"permission" doc:"The permission approving it needs on what it links to (component:update or system:update), beyond component:update on the subject's service, which every item listed needs"`
 	CanApprove    bool                 `json:"can_approve" doc:"Whether the caller holds it on at least one choice, and on what the subject is linked to now. An item it cannot approve is refused"`
 	Locations     []approvalPlaceBody  `json:"locations" doc:"Where its choices and current link are, among those the caller can read: what the location filter looks at"`
@@ -210,7 +211,7 @@ func approvalRefusal(err error) (int, string, bool) {
 
 func toApprovalBody(it storage.Approval) approvalBody {
 	b := approvalBody{ID: it.ID, Kind: it.Kind, Reason: it.Reason, CurrentBy: it.CurrentBy, CurrentHidden: it.CurrentHidden, Replaces: it.Replaces,
-		Found: it.Found, Permission: it.Permission, CanApprove: it.CanApprove, WaitingSince: it.WaitingSince,
+		Found: it.Found, More: it.More, Permission: it.Permission, CanApprove: it.CanApprove, WaitingSince: it.WaitingSince,
 		Subject:   approvalSubjectBody{Kind: it.Subject.Kind, Name: it.Subject.Name, Label: it.Subject.Label, Key: it.Subject.Key},
 		Choices:   make([]approvalChoiceBody, 0, len(it.Choices)),
 		Locations: make([]approvalPlaceBody, 0, len(it.Locations))}

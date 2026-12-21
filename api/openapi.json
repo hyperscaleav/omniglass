@@ -1223,7 +1223,7 @@
             "type": "boolean"
           },
           "found": {
-            "description": "How many choices there are, those the caller cannot read too. 21 means more than 20",
+            "description": "How many choices there are, those the caller cannot read too. With more, the match stopped counting here",
             "format": "int64",
             "type": "integer"
           },
@@ -1244,6 +1244,10 @@
               "array",
               "null"
             ]
+          },
+          "more": {
+            "description": "Whether the match found more things than it names: the choices are the first it found, and found counts one past them",
+            "type": "boolean"
           },
           "permission": {
             "description": "The permission approving it needs on what it links to (component:update or system:update), beyond component:update on the subject's service, which every item listed needs",
@@ -1279,6 +1283,7 @@
           "current_hidden",
           "choices",
           "found",
+          "more",
           "permission",
           "can_approve",
           "locations",

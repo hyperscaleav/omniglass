@@ -87,6 +87,9 @@ type Approval struct {
 	// not read too.
 	Choices []ApprovalChoice
 	Found   int
+	// More is whether the match found more than it names: Found then counts
+	// one past the choices it keeps, those the caller may not read too.
+	More bool
 	// Permission is what approving it needs on what it links to, beyond
 	// update on the subject's upstream that every item in the list needs.
 	Permission string

@@ -344,8 +344,8 @@ function needsLine(a: Approval): string {
 function LinksTo(props: { item: Approval; chosen: string; onChoose: (id: string) => void }): JSX.Element {
   const a = () => props.item;
   const choices = () => a().choices ?? [];
-  // The server counts past 20 as 21: more than it names.
-  const unseen = () => (a().found > 20 ? "more" : String(Math.max(0, a().found - choices().length)));
+  // The server says when the match found more than it names.
+  const unseen = () => (a().more ? "more" : String(Math.max(0, a().found - choices().length)));
   return (
     <div class="flex min-w-0 flex-col gap-1 text-xs" data-testid="approval-links">
       <Show
@@ -367,7 +367,7 @@ function LinksTo(props: { item: Approval; chosen: string; onChoose: (id: string)
           onChange={(e) => props.onChoose(e.currentTarget.value)}
           data-testid="approval-choice"
         >
-          <option value="">{`Choose one of ${a().found > 20 ? "more than 20" : a().found}…`}</option>
+          <option value="">{`Choose one of ${a().more ? `more than ${choices().length}` : a().found}…`}</option>
           <For each={choices()}>
             {(c) => (
               <option value={c.id} disabled={!c.can_choose}>

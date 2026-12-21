@@ -212,6 +212,7 @@ func describeWaitingRecords(ctx context.Context, q querier, ws []waitingRecord, 
 			Permission: w.targetKind + ":" + "update", CurrentBy: w.by, Choices: []ApprovalChoice{}}
 		if w.kind == ApprovalAmbiguousMatch {
 			a.Found = max(f.Found, len(w.targets))
+			a.More = a.Found > len(w.targets)
 		}
 		if w.kind == ApprovalRePoint {
 			a.Replaces = w.was

@@ -86,6 +86,16 @@ describe("Approvals", () => {
     expect((within(mine).getByRole("checkbox") as HTMLInputElement).disabled).toBe(true);
   });
 
+  it("says the match found more than it names from the server's more, not a count of its own", async () => {
+    const crowded = item({ id: "ambiguous_match~9", subject: { kind: "record", name: "D-900", key: "ucc-device-id" }, found: 3, more: true });
+    await mount({ list: () => [crowded] });
+    const row = await screen.findByTestId("approval-ambiguous_match-D-900");
+    const pick = within(row).getByTestId("approval-choice") as HTMLSelectElement;
+    expect(pick.options[0].textContent).toBe("Choose one of more than 2…");
+    expect(within(row).getByText("and more besides")).toBeTruthy();
+    expect(within(row).queryByText(/you cannot see/)).toBeNull();
+  });
+
   it("approves an ambiguous match only once a choice is made, then says what went through", async () => {
     let body: unknown;
     let done = false;

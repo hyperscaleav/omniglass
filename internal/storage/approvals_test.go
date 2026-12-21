@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -530,4 +531,40 @@ func TestAChoiceIsNamedByNameOrUUID(t *testing.T) {
 		t.Fatalf("choosing codec-2 by name: %v", res.Err)
 	}
 	r.wantLink("chosen by name", "cloud", "d1", "codec-2 by proposal")
+}
+
+// An item whose record fits more things than the match keeps says so (more),
+// so no surface has to know how many the match keeps.
+func TestAnItemSaysWhenTheMatchFoundMoreThanItNames(t *testing.T) {
+	t.Parallel()
+	r := newMatchRig(t)
+	r.at("cloud", "platform", "")
+	for i := range storage.MatchCountedMost + 1 {
+		c := "codec-" + strconv.Itoa(i)
+		r.at(c, "", "")
+		r.says(c, "serial-number", "SN1")
+	}
+	r.at("panel-1", "", "")
+	r.at("panel-2", "", "")
+	r.says("panel-1", "serial-number", "SN2")
+	r.says("panel-2", "serial-number", "SN2")
+	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
+	r.hears("cloud", "ucc-device-id", "d2", "serial-number=SN2")
+	r.match()
+	items := r.approvals(storage.ApprovalFilter{}, allApprovalScopes())
+	if len(items) != 2 {
+		t.Fatalf("%d items, want two", len(items))
+	}
+	for _, a := range items {
+		switch a.Subject.Name {
+		case "d1":
+			if !a.More || len(a.Choices) != storage.MatchCountedMost {
+				t.Errorf("d1 names %d (more: %v), want the %d kept and more", len(a.Choices), a.More, storage.MatchCountedMost)
+			}
+		case "d2":
+			if a.More || len(a.Choices) != 2 {
+				t.Errorf("d2 names %d (more: %v), want both and no more", len(a.Choices), a.More)
+			}
+		}
+	}
 }

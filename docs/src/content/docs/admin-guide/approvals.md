@@ -79,4 +79,4 @@ changed since you read it is refused, so read the list again to see what waits n
 - **The list shows the newest 1,000 items.** Decide some and the rest come up. The kind filter looks
   through every item before it keeps 1,000, but the location filter looks only in the newest 1,000.
 - **The match stops counting at 21.** A record that fits more than 20 things names the first 20 it found
-  and says there are more.
+  and says there are more (`more` in the API).
