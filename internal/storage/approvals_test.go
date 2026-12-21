@@ -241,6 +241,12 @@ func TestARejectedItemStaysGoneUntilTheFindingChanges(t *testing.T) {
 	if r.audits("reject", "approval") != 1 {
 		t.Errorf("%d reject audit rows, want one", r.audits("reject", "approval"))
 	}
+	// The trail names the row by its record, as it names a component by its name.
+	var named string
+	r.must(r.conn.QueryRow(r.ctx, `select coalesce(new->>'name', '') from audit_log where verb = 'reject' and resource = 'approval'`).Scan(&named))
+	if named != "d1" {
+		t.Errorf("the reject audit row names %q, want the record d1", named)
+	}
 	r.match()
 	r.none("rejected")
 	r.wantLink("rejected", "cloud", "d1", "")

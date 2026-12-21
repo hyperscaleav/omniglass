@@ -145,7 +145,9 @@ type ApprovalResult struct {
 // made, if any, and what the audit row says of the item.
 type ApprovalDone struct {
 	RelationshipID string
-	Audit          any
+	// Name is what the audit trail names the item by, such as its record.
+	Name  string
+	Audit any
 }
 
 // ApprovalSource is where items of some kinds come from. List and Decide run
@@ -288,6 +290,7 @@ func (p *PG) RejectApprovals(ctx context.Context, actorID string, ids []string, 
 // approvalAudit is the audit image of a decision: the item, what was decided,
 // what was chosen, the relationship it made, and what the source says of it.
 type approvalAudit struct {
+	Name           string `json:"name,omitempty"`
 	Kind           string `json:"kind"`
 	Decision       string `json:"decision"`
 	Choice         string `json:"choice,omitempty"`
@@ -311,7 +314,7 @@ func (p *PG) decideApprovals(ctx context.Context, actorID string, ds []ApprovalD
 		}
 		done, err := p.decideOne(ctx, src, actorID, d, approve, sc, func(tx pgx.Tx, done ApprovalDone) error {
 			return writeAuditRes(ctx, tx, actorID, verb, "approval", d.ID, nil,
-				approvalAudit{Kind: kind, Decision: decision, Choice: d.Choice, RelationshipID: done.RelationshipID, Item: done.Audit})
+				approvalAudit{Name: done.Name, Kind: kind, Decision: decision, Choice: d.Choice, RelationshipID: done.RelationshipID, Item: done.Audit})
 		})
 		out[i].Err, out[i].RelationshipID = err, done.RelationshipID
 	}

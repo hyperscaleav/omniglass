@@ -408,7 +408,7 @@ func (recordApprovals) Decide(ctx context.Context, tx pgx.Tx, actorID string, d 
 			w.kind, w.service, w.keyID, w.value, w.targets); err != nil {
 			return ApprovalDone{}, fmt.Errorf("storage: keep the rejection: %w", err)
 		}
-		return ApprovalDone{Audit: img}, nil
+		return ApprovalDone{Name: w.value, Audit: img}, nil
 	}
 	target := w.target
 	if w.kind == ApprovalAmbiguousMatch {
@@ -447,5 +447,5 @@ func (recordApprovals) Decide(ctx context.Context, tx pgx.Tx, actorID string, d 
 	if err := writeAuditRes(ctx, tx, actorID, "create", "relationship", after.ID, nil, after.audit()); err != nil {
 		return ApprovalDone{}, err
 	}
-	return ApprovalDone{RelationshipID: id, Audit: img}, nil
+	return ApprovalDone{RelationshipID: id, Name: w.value, Audit: img}, nil
 }
