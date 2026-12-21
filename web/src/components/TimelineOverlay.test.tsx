@@ -198,7 +198,8 @@ describe("TimelineOverlay", () => {
     const bands = await screen.findAllByTestId("timeline-history-band");
     // Every lane shows it, from the window's start to the first record (a third of the way in).
     expect(bands.length).toBeGreaterThan(1);
-    expect(bands[0].getAttribute("width")).toBe(String(Math.round(640 / 2)));
+    // The hour ends a minute past now, so it starts 59m back: 29m of it is before the first record.
+    expect(bands[0].getAttribute("width")).toBe(String((640 * 29) / 60));
     // The start time shows on hover of the band, not as page text.
     expect(bands[0].querySelector("title")?.textContent).toMatch(/^History begins /);
     expect(screen.queryByTestId("timeline-history-begins")).toBeNull();
@@ -220,7 +221,8 @@ describe("TimelineOverlay", () => {
   it("reads a preset through now, so what happened seconds ago is on it", async () => {
     const reads: Read[] = [];
     stub(reads);
-    const opened = FROZEN_NOW;
+    // The window ends at the next whole minute after now; on the exact minute, the one after.
+    const opened = FROZEN_NOW + 60_000;
     mount(() => hour);
     await waitFor(() => expect(reads.some((r) => r.path === "/components/disp/commands")).toBe(true));
     for (const r of reads.filter((r) => r.path === "/components/disp/commands" || r.path === "/components/disp/health")) {
