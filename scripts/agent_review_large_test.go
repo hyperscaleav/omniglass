@@ -673,7 +673,7 @@ func TestAgentReviewerInputNamesFilesAddedEarlierInThePR(t *testing.T) {
 	if said, code := reviewIn(t, dir, "", "delta", delta, "main", last); code != 0 {
 		t.Fatalf("delta exit %d: %s", code, said)
 	}
-	_, pr := buildContext(t, dir, delta, "", "", last, "main")
+	_, pr := buildContextEnv(t, dir, []string{"AGENT_REVIEW_BASE_REF=main"}, delta, "", "", last)
 	if !strings.Contains(pr, "docs/src/generated/eval-bench.json") || !strings.Contains(pr, "not regenerated") {
 		t.Errorf("the reviewer is not told the PR adds the generated file:\n%s", pr)
 	}

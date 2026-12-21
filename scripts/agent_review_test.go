@@ -1061,11 +1061,19 @@ func prRepo(t *testing.T, prFiles map[string]string) (string, string, string) {
 
 func buildContext(t *testing.T, dir string, args ...string) (string, string) {
 	t.Helper()
+	return buildContextEnv(t, dir, nil, args...)
+}
+
+// buildContextEnv runs context mode with extra environment, the way CI passes
+// the PR's base ref.
+func buildContextEnv(t *testing.T, dir string, env []string, args ...string) (string, string) {
+	t.Helper()
 	requireTools(t)
 	out := t.TempDir()
 	script, _ := filepath.Abs("agent-review.sh")
 	cmd := exec.Command("bash", append([]string{script, "context", out}, args...)...)
 	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), env...)
 	said, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("context %v: %v: %s", args, err, said)

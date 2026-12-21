@@ -269,7 +269,7 @@ func TestAgentReviewOneshotReviewsASkillEditWithTheBasesSkill(t *testing.T) {
 		"input/issue.md": "",
 	})
 	ws.run(t, "oneshot", loadConfigStep, "BASE_REF=main")
-	ws.run(t, "oneshot", "Lay out the prompt", "PART=oneshot", "LAST=", "BASE_REF=main")
+	ws.run(t, "oneshot", "Lay out the prompt", "PART=oneshot", "LAST=", "AGENT_REVIEW_BASE_REF=origin/main")
 	static, err := os.ReadFile(filepath.Join(ws.temp, "oneshot", "static.md"))
 	if err != nil {
 		t.Fatal(err)

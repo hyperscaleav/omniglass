@@ -652,13 +652,16 @@ case "$mode" in
     ;;
 
   context)
-    [ $# -ge 3 ] && [ $# -le 7 ] || { printf 'usage: agent-review.sh context <out-dir> <diff-file> [open-threads-file [issue-file [last-reviewed-sha [base-ref]]]]\n' >&2; exit 64; }
+    [ $# -ge 3 ] && [ $# -le 6 ] || { printf 'usage: agent-review.sh context <out-dir> <diff-file> [open-threads-file [issue-file [last-reviewed-sha]]]\n' >&2; exit 64; }
     outdir=$2
     difffile=$3
     openfile=${4:-}
     issuefile=${5:-}
     last=${6:-}
-    prbase=${7:-}
+    # The PR's base ref comes by environment, not argument: CI runs main's copy
+    # of this script with the PR's workflow, so a new argument would break the
+    # review of the PR that adds it, and an old script ignores the variable.
+    prbase=${AGENT_REVIEW_BASE_REF:-}
     skill=.claude/skills/adversarial-review
     [ -f "$skill/SKILL.md" ] && [ -d "$skill/references/anti-patterns" ] \
       || { printf 'agent-review: context: no adversarial-review skill here; run it in a checkout of the PR head\n' >&2; exit 2; }
