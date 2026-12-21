@@ -169,7 +169,8 @@ which port: the seed reads the switch simulator's own wiring rule, the component
 room, so the links and the switch's neighbor table cannot disagree. A port the room has no peer for has no link. Pulling a
 cable (the switch's `cable-pulled-ge2` fault, planted like any [device fault](/concepts/collection/simulation/#faults-inside-a-component))
 drops that port's link and darkens what is plugged into it, so the switch raises **Port link down** for the port and the
-component's own alarm is shown as caused by it. A PDU's `mains-lost` fault goes dark with every outlet off, and each
+component's own alarm is shown as caused by it. The switch also powers its bar, camera and panels over PoE: a dark switch darkens them, and the `poe-off-ge2` fault cuts
+one port's power, so the camera goes dark and its alarm is shown as caused by the port's. A PDU's `mains-lost` fault goes dark with every outlet off, and each
 component on its outlets goes dark with it, their alarms shown as caused by the PDU's. The `calendar` block is optional: each of its
 `meetings` names a standard of the scenario, with its knobs checked at load (a rate between 0 and 1, a
 slot mix of 15, 30 and 60 minutes, an attendance range from at least one, hours inside the day); a

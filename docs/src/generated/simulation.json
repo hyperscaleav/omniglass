@@ -548,6 +548,70 @@
                 "status.ports.7.link = down",
                 "status.ports.7.cable = pulled"
               ]
+            },
+            {
+              "name": "poe-off-ge1",
+              "summary": "Port ge1 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.0.poe_mw = 0",
+                "status.ports.0.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge2",
+              "summary": "Port ge2 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.1.poe_mw = 0",
+                "status.ports.1.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge3",
+              "summary": "Port ge3 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.2.poe_mw = 0",
+                "status.ports.2.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge4",
+              "summary": "Port ge4 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.3.poe_mw = 0",
+                "status.ports.3.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge5",
+              "summary": "Port ge5 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.4.poe_mw = 0",
+                "status.ports.4.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge6",
+              "summary": "Port ge6 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.5.poe_mw = 0",
+                "status.ports.5.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge7",
+              "summary": "Port ge7 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.6.poe_mw = 0",
+                "status.ports.6.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge8",
+              "summary": "Port ge8 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.7.poe_mw = 0",
+                "status.ports.7.poe = off"
+              ]
             }
           ]
         },
@@ -748,6 +812,198 @@
               "holds": [
                 "status.ports.23.link = down",
                 "status.ports.23.cable = pulled"
+              ]
+            },
+            {
+              "name": "poe-off-ge1",
+              "summary": "Port ge1 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.0.poe_mw = 0",
+                "status.ports.0.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge2",
+              "summary": "Port ge2 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.1.poe_mw = 0",
+                "status.ports.1.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge3",
+              "summary": "Port ge3 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.2.poe_mw = 0",
+                "status.ports.2.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge4",
+              "summary": "Port ge4 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.3.poe_mw = 0",
+                "status.ports.3.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge5",
+              "summary": "Port ge5 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.4.poe_mw = 0",
+                "status.ports.4.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge6",
+              "summary": "Port ge6 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.5.poe_mw = 0",
+                "status.ports.5.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge7",
+              "summary": "Port ge7 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.6.poe_mw = 0",
+                "status.ports.6.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge8",
+              "summary": "Port ge8 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.7.poe_mw = 0",
+                "status.ports.7.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge9",
+              "summary": "Port ge9 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.8.poe_mw = 0",
+                "status.ports.8.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge10",
+              "summary": "Port ge10 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.9.poe_mw = 0",
+                "status.ports.9.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge11",
+              "summary": "Port ge11 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.10.poe_mw = 0",
+                "status.ports.10.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge12",
+              "summary": "Port ge12 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.11.poe_mw = 0",
+                "status.ports.11.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge13",
+              "summary": "Port ge13 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.12.poe_mw = 0",
+                "status.ports.12.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge14",
+              "summary": "Port ge14 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.13.poe_mw = 0",
+                "status.ports.13.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge15",
+              "summary": "Port ge15 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.14.poe_mw = 0",
+                "status.ports.14.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge16",
+              "summary": "Port ge16 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.15.poe_mw = 0",
+                "status.ports.15.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge17",
+              "summary": "Port ge17 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.16.poe_mw = 0",
+                "status.ports.16.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge18",
+              "summary": "Port ge18 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.17.poe_mw = 0",
+                "status.ports.17.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge19",
+              "summary": "Port ge19 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.18.poe_mw = 0",
+                "status.ports.18.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge20",
+              "summary": "Port ge20 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.19.poe_mw = 0",
+                "status.ports.19.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge21",
+              "summary": "Port ge21 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.20.poe_mw = 0",
+                "status.ports.20.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge22",
+              "summary": "Port ge22 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.21.poe_mw = 0",
+                "status.ports.21.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge23",
+              "summary": "Port ge23 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.22.poe_mw = 0",
+                "status.ports.22.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge24",
+              "summary": "Port ge24 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.23.poe_mw = 0",
+                "status.ports.23.poe = off"
               ]
             }
           ]
@@ -1141,6 +1397,390 @@
               "holds": [
                 "status.ports.47.link = down",
                 "status.ports.47.cable = pulled"
+              ]
+            },
+            {
+              "name": "poe-off-ge1",
+              "summary": "Port ge1 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.0.poe_mw = 0",
+                "status.ports.0.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge2",
+              "summary": "Port ge2 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.1.poe_mw = 0",
+                "status.ports.1.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge3",
+              "summary": "Port ge3 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.2.poe_mw = 0",
+                "status.ports.2.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge4",
+              "summary": "Port ge4 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.3.poe_mw = 0",
+                "status.ports.3.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge5",
+              "summary": "Port ge5 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.4.poe_mw = 0",
+                "status.ports.4.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge6",
+              "summary": "Port ge6 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.5.poe_mw = 0",
+                "status.ports.5.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge7",
+              "summary": "Port ge7 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.6.poe_mw = 0",
+                "status.ports.6.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge8",
+              "summary": "Port ge8 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.7.poe_mw = 0",
+                "status.ports.7.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge9",
+              "summary": "Port ge9 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.8.poe_mw = 0",
+                "status.ports.8.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge10",
+              "summary": "Port ge10 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.9.poe_mw = 0",
+                "status.ports.9.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge11",
+              "summary": "Port ge11 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.10.poe_mw = 0",
+                "status.ports.10.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge12",
+              "summary": "Port ge12 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.11.poe_mw = 0",
+                "status.ports.11.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge13",
+              "summary": "Port ge13 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.12.poe_mw = 0",
+                "status.ports.12.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge14",
+              "summary": "Port ge14 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.13.poe_mw = 0",
+                "status.ports.13.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge15",
+              "summary": "Port ge15 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.14.poe_mw = 0",
+                "status.ports.14.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge16",
+              "summary": "Port ge16 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.15.poe_mw = 0",
+                "status.ports.15.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge17",
+              "summary": "Port ge17 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.16.poe_mw = 0",
+                "status.ports.16.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge18",
+              "summary": "Port ge18 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.17.poe_mw = 0",
+                "status.ports.17.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge19",
+              "summary": "Port ge19 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.18.poe_mw = 0",
+                "status.ports.18.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge20",
+              "summary": "Port ge20 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.19.poe_mw = 0",
+                "status.ports.19.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge21",
+              "summary": "Port ge21 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.20.poe_mw = 0",
+                "status.ports.20.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge22",
+              "summary": "Port ge22 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.21.poe_mw = 0",
+                "status.ports.21.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge23",
+              "summary": "Port ge23 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.22.poe_mw = 0",
+                "status.ports.22.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge24",
+              "summary": "Port ge24 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.23.poe_mw = 0",
+                "status.ports.23.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge25",
+              "summary": "Port ge25 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.24.poe_mw = 0",
+                "status.ports.24.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge26",
+              "summary": "Port ge26 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.25.poe_mw = 0",
+                "status.ports.25.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge27",
+              "summary": "Port ge27 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.26.poe_mw = 0",
+                "status.ports.26.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge28",
+              "summary": "Port ge28 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.27.poe_mw = 0",
+                "status.ports.27.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge29",
+              "summary": "Port ge29 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.28.poe_mw = 0",
+                "status.ports.28.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge30",
+              "summary": "Port ge30 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.29.poe_mw = 0",
+                "status.ports.29.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge31",
+              "summary": "Port ge31 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.30.poe_mw = 0",
+                "status.ports.30.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge32",
+              "summary": "Port ge32 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.31.poe_mw = 0",
+                "status.ports.31.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge33",
+              "summary": "Port ge33 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.32.poe_mw = 0",
+                "status.ports.32.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge34",
+              "summary": "Port ge34 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.33.poe_mw = 0",
+                "status.ports.33.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge35",
+              "summary": "Port ge35 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.34.poe_mw = 0",
+                "status.ports.34.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge36",
+              "summary": "Port ge36 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.35.poe_mw = 0",
+                "status.ports.35.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge37",
+              "summary": "Port ge37 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.36.poe_mw = 0",
+                "status.ports.36.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge38",
+              "summary": "Port ge38 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.37.poe_mw = 0",
+                "status.ports.37.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge39",
+              "summary": "Port ge39 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.38.poe_mw = 0",
+                "status.ports.38.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge40",
+              "summary": "Port ge40 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.39.poe_mw = 0",
+                "status.ports.39.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge41",
+              "summary": "Port ge41 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.40.poe_mw = 0",
+                "status.ports.40.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge42",
+              "summary": "Port ge42 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.41.poe_mw = 0",
+                "status.ports.41.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge43",
+              "summary": "Port ge43 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.42.poe_mw = 0",
+                "status.ports.42.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge44",
+              "summary": "Port ge44 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.43.poe_mw = 0",
+                "status.ports.43.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge45",
+              "summary": "Port ge45 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.44.poe_mw = 0",
+                "status.ports.44.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge46",
+              "summary": "Port ge46 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.45.poe_mw = 0",
+                "status.ports.45.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge47",
+              "summary": "Port ge47 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.46.poe_mw = 0",
+                "status.ports.46.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge48",
+              "summary": "Port ge48 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.47.poe_mw = 0",
+                "status.ports.47.poe = off"
               ]
             }
           ]

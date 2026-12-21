@@ -118,7 +118,7 @@ func TestFactsAreStable(t *testing.T) {
 
 // A switch model lists a cable fault for each port it has and no other (#3807):
 // the 8-, 24- and 48-port models differ in how many.
-func TestFactsListACableFaultForEachPortOfAModel(t *testing.T) {
+func TestFactsListACableAndAPoEFaultForEachPortOfAModel(t *testing.T) {
 	f, err := Of()
 	if err != nil {
 		t.Fatal(err)
@@ -135,8 +135,16 @@ func TestFactsListACableFaultForEachPortOfAModel(t *testing.T) {
 				continue
 			}
 			seen++
-			if len(m.Faults) != want {
-				t.Errorf("%s lists %d faults, want one for each of its %d ports", m.Product, len(m.Faults), want)
+			for _, kind := range []string{"cable-pulled-ge", "poe-off-ge"} {
+				n := 0
+				for _, f := range m.Faults {
+					if strings.HasPrefix(f.Name, kind) {
+						n++
+					}
+				}
+				if n != want {
+					t.Errorf("%s lists %d %s faults, want one for each of its %d ports", m.Product, n, kind, want)
+				}
 			}
 		}
 	}

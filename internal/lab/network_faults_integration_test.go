@@ -198,6 +198,76 @@ func TestIntegrationCorporateCableAndMainsFaultsGroupTheirAlarms(t *testing.T) {
 		})
 	})
 
+	t.Run("PoE cut on one port", func(t *testing.T) {
+		plant(sw, `{"faults":[{"name":"poe-off-ge2"}]}`)
+		waitUntil(t, 5*time.Minute, camera+" reads down with its PoE cut", func() bool { return verdicts(t, client, base, camera) == "down" })
+		waitWhy(t, 5*time.Minute, "port-link-down on ge2 and the camera's alarms caused by it", func() (bool, string) {
+			got := alarms()
+			port := openAlarm(got, sw, "port-link-down", "ge2")
+			if port == nil {
+				return false, "no port-link-down alarm on ge2"
+			}
+			return causedBy(got, camera, "reachability-lost", func(r *rootRef) bool { return r.ID == port.ID })
+		})
+		for _, a := range alarms() {
+			if a.Component == sw && a.Rule == "port-link-down" && a.Instance != "ge2" {
+				t.Errorf("port-link-down on %s, with only ge2's PoE cut", a.Instance)
+			}
+		}
+		for _, c := range append([]string{sw}, bystanders...) {
+			if v := verdicts(t, client, base, c); v != "up" {
+				t.Errorf("%s reads %s with only the camera's PoE cut", c, v)
+			}
+		}
+		plant(sw, `{}`)
+		waitUntil(t, 5*time.Minute, camera+" reads up with its PoE back", func() bool { return verdicts(t, client, base, camera) == "up" })
+		waitUntil(t, 5*time.Minute, "the port's alarm and the camera's to clear", func() bool {
+			got := alarms()
+			return openAlarm(got, sw, "port-link-down", "") == nil && openAlarm(got, camera, "reachability-lost", "") == nil
+		})
+	})
+
+	t.Run("a dark switch", func(t *testing.T) {
+		// The switch powers the bar, camera, touch panel, scheduling panel and
+		// people counter over PoE; the codec and the control system only lose
+		// their network, which a dark switch does not make them go dark for.
+		powered := []string{camera, name("video-bar"), name("touch-control"), name("scheduling-panel"), name("people-counter")}
+		plant(sw, `{"unplugged":true}`)
+		for _, c := range append([]string{sw}, powered...) {
+			waitUntil(t, 5*time.Minute, c+" reads down with the switch dark", func() bool { return verdicts(t, client, base, c) == "down" })
+		}
+		waitWhy(t, 5*time.Minute, "every PoE device's alarms caused by the switch's", func() (bool, string) {
+			got := alarms()
+			if len(openAlarms(got, sw, "reachability-lost")) == 0 {
+				return false, "the switch has no open reachability alarm"
+			}
+			for _, c := range powered {
+				ok, why := causedBy(got, c, "reachability-lost", func(r *rootRef) bool { return r.Component == sw })
+				if !ok {
+					return false, why
+				}
+			}
+			return true, ""
+		})
+		for _, c := range []string{name("codec"), name("control-system")} {
+			if v := verdicts(t, client, base, c); v != "up" {
+				t.Errorf("%s reads %s, and the switch does not power it over PoE", c, v)
+			}
+		}
+		plant(sw, `{}`)
+		for _, c := range append([]string{sw}, powered...) {
+			waitUntil(t, 5*time.Minute, c+" reads up with the switch back", func() bool { return verdicts(t, client, base, c) == "up" })
+		}
+		waitUntil(t, 5*time.Minute, "the switch's alarms and its devices' to clear", func() bool {
+			for _, a := range alarms() {
+				if a.Rule == "reachability-lost" && (a.Component == sw || contains(powered, a.Component)) {
+					return false
+				}
+			}
+			return true
+		})
+	})
+
 	t.Run("a PDU that loses its mains", func(t *testing.T) {
 		plant(pdu, `{"faults":[{"name":"mains-lost"}]}`)
 		for _, c := range append([]string{pdu}, loads...) {
