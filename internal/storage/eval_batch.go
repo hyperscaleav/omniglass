@@ -1593,7 +1593,7 @@ func (p *PG) prefetchCalc(ctx context.Context, tx pgx.Tx, t calcTier, owners []s
 	pf := &calcPrefetch{members: map[string][]calcMember{}, inputs: map[calcInputKey][]calcInputRow{}, windows: map[calcInputKey][]calcInputRow{}}
 	comps := owners
 	if t.kind == rules.OwnerSystem {
-		rows, err := tx.Query(ctx, `select distinct s.id::text, c.id::text, c.name from system s
+		rows, err := tx.Query(ctx, `select distinct s.id::text, c.id::text, c.name, `+memberLinksSQL("c")+` from system s
 			join system_slot_assignment ra on ra.system_id = s.id
 			join system_slot r on r.id = ra.slot_id and `+slotOfSystemSQL("r", "s")+`
 			join component c on c.id = ra.component_id
@@ -1609,11 +1609,12 @@ func (p *PG) prefetchCalc(ctx context.Context, tx pgx.Tx, t calcTier, owners []s
 		for rows.Next() {
 			var sys string
 			var m calcMember
-			if err := rows.Scan(&sys, &m.id, &m.name); err != nil {
+			if err := rows.Scan(&sys, &m.id, &m.name, &m.linked, &m.everLinked); err != nil {
 				rows.Close()
 				return nil, err
 			}
 			pf.members[sys] = append(pf.members[sys], m)
+			noteMemberLinks(ctx, []calcMember{m})
 			if !seen[m.id] {
 				seen[m.id] = true
 				comps = append(comps, m.id)

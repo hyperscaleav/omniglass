@@ -299,6 +299,30 @@ func unknownLinks(known map[linkAsk]bool, ids []string, history bool) (unknown [
 	return unknown, linked
 }
 
+// memberLinksSQL is two columns for a component row c (an alias): whether
+// a relationship links a service's record to it now, and whether one ever
+// did (#3820). A read of members takes them along (noteMemberLinks), so the
+// members' reads ask nothing more. Each is one index probe.
+func memberLinksSQL(c string) string {
+	ever := `exists (select 1 from ` + recordRows + ` lr where lr.downstream_component_id = ` + c + `.id and lr.value is not null`
+	return ever + ` and lr.ended_at is null), ` + ever + `)`
+}
+
+// noteMemberLinks puts what each member's read said about its links in the
+// memo ctx carries, if any.
+func noteMemberLinks(ctx context.Context, members []calcMember) {
+	memo, _ := ctx.Value(linkMemoKey{}).(*linkMemo)
+	if memo == nil {
+		return
+	}
+	memo.mu.Lock()
+	defer memo.mu.Unlock()
+	for _, m := range members {
+		memo.known[linkAsk{m.id, false}] = m.linked
+		memo.known[linkAsk{m.id, true}] = m.everLinked
+	}
+}
+
 // anyLinked is whether a relationship links a service's record to any of the
 // components ids (#3820): a live one for a current read, any one, live or
 // ended, for a history read. A read that is false has no rows to take through

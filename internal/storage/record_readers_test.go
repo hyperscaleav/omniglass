@@ -364,6 +364,32 @@ func TestTheLatestPropertyShowsWhenThePlatformLastSawIt(t *testing.T) {
 	}
 }
 
+// A system's calc rule reads its member's value the platform keeps: the
+// system reads its members with whether a record links to each, and the
+// member's read follows the link (#3820).
+func TestASystemCalcRuleReadsAMembersValueThePlatformKeeps(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	if _, err := r.gw.CreateMetricType(r.ctx, "", storage.MetricTypeSpec{Name: "hours-twice", DataType: "float"}); err != nil {
+		t.Fatal(err)
+	}
+	rule, err := r.gw.CreateCalcRule(r.ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "room-twice", OwnerKind: rules.OwnerSystem,
+		Inputs: []rules.CalcInput{{Alias: "h", Key: "light-source-hours"}}, Reduce: rules.CalcReduce{Expr: "avg(h) * 2"},
+		OutputKey: "hours-twice"}, r.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.gw.BindCalcRuleUnfit(r.ctx, "system", rule.Name, storage.CalcRulePoint{System: "room-101"}, storage.CalcRuleOverrides{}); err != nil {
+		t.Fatal(err)
+	}
+	r.keepMetric(t, "light-source-hours", 21, time.Now().UTC())
+	r.tick(t)
+	got, err := r.gw.ListMetricSeries(r.ctx, "system", "room-101", "hours-twice", time.Hour, 1)
+	if err != nil || len(got) != 1 || got[0].Value != 42 {
+		t.Errorf("room-101's hours-twice = %+v (%v), want 42 from the platform's 21 on proj-1", got, err)
+	}
+}
+
 // A platform keeps thousands of records. A member read finds the values kept
 // for its component's record by the record itself, one index search, not by
 // a walk over every record the platform keeps that tests each one after

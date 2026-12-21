@@ -895,6 +895,10 @@ func (p *PG) computeCalc(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcO
 // component rule, each slot-bound member for a system rule.
 type calcMember struct {
 	id, name string
+	// linked and everLinked are whether a relationship links a service's
+	// record to the member now, and ever did (#3820), read with the member
+	// so its reads need not ask (noteMemberLinks).
+	linked, everLinked bool
 }
 
 // calcPlan is a rule's reduce ready to run: its inputs typed from the
@@ -978,19 +982,14 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 	values := make([][]any, len(typed))
 	own := make([]any, len(typed))
 	read := make([]rules.CalcMember, len(members))
-	ids := make([]string, len(members))
 	for j, m := range members {
 		read[j] = rules.CalcMember{ID: m.id, Name: m.name, Values: make([][]any, len(typed)), Record: make([]any, len(typed))}
-		ids[j] = m.id
 	}
-	// Ask once, for every member, whether a record links to it (#3820):
-	// each member's read below then finds the answer in the batch's memo
-	// instead of asking on its own.
-	if len(ids) > 1 {
+	// A system's members were read with whether a record links to each
+	// (#3820): each member's read below finds the answer in the memo.
+	if owner.kind == rules.OwnerSystem {
 		ctx = withLinkMemo(ctx)
-		if _, err := anyLinked(ctx, tx, ids, false); err != nil {
-			return calcOutcome{}, err
-		}
+		noteMemberLinks(ctx, members)
 	}
 	for i, in := range typed {
 		if in.Folded() {
@@ -1127,7 +1126,7 @@ func systemMembers(ctx context.Context, tx pgx.Tx, systemID string) ([]calcMembe
 	if ms, ok := calcPrefetchFrom(ctx).systemMembers(systemID); ok {
 		return ms, nil
 	}
-	rows, err := tx.Query(ctx, `select distinct c.id::text, c.name from system s
+	rows, err := tx.Query(ctx, `select distinct c.id::text, c.name, `+memberLinksSQL("c")+` from system s
 		join system_slot_assignment ra on ra.system_id = s.id
 		join system_slot r on r.id = ra.slot_id and `+slotOfSystemSQL("r", "s")+`
 		join component c on c.id = ra.component_id
@@ -1139,7 +1138,7 @@ func systemMembers(ctx context.Context, tx pgx.Tx, systemID string) ([]calcMembe
 	var out []calcMember
 	for rows.Next() {
 		var m calcMember
-		if err := rows.Scan(&m.id, &m.name); err != nil {
+		if err := rows.Scan(&m.id, &m.name, &m.linked, &m.everLinked); err != nil {
 			return nil, fmt.Errorf("storage: system %s members: %w", systemID, err)
 		}
 		out = append(out, m)
