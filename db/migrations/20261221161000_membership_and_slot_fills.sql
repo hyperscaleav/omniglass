@@ -41,6 +41,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS membership_relationship_one_primary_key
 -- of another system's.
 CREATE UNIQUE INDEX IF NOT EXISTS membership_relationship_fill_key
     ON public.membership_relationship (id, downstream_system_id);
+-- A system's members are read by the system alone, with no test on which
+-- kind of member, so the partial keys above cannot serve that read.
+CREATE INDEX IF NOT EXISTS membership_relationship_downstream_system_idx
+    ON public.membership_relationship (downstream_system_id);
 CREATE INDEX IF NOT EXISTS membership_relationship_upstream_component_idx
     ON public.membership_relationship (upstream_component_id) WHERE upstream_component_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS membership_relationship_upstream_system_idx

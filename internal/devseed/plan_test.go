@@ -605,12 +605,15 @@ func TestSeedPlanSeedsTheMeetingPlatformAndNoneOfItsLinks(t *testing.T) {
 			t.Errorf("the seed made %d rows of %s for the platform, want none", made, table)
 		}
 	}
+	// A membership is audited as a relationship too (#3636), and the seed
+	// puts components in systems, so only the manages and schedules rows count.
 	var audited int
-	if err := conn.QueryRow(ctx, `select count(*) from audit_log where resource = 'relationship'`).Scan(&audited); err != nil {
+	if err := conn.QueryRow(ctx, `select count(*) from audit_log where resource = 'relationship'
+		and resource_id::text not in (select id::text from membership_relationship)`).Scan(&audited); err != nil {
 		t.Fatal(err)
 	}
 	if audited != 0 {
-		t.Errorf("the seed wrote %d relationship audit rows, want none", audited)
+		t.Errorf("the seed wrote %d manages or schedules audit rows, want none", audited)
 	}
 }
 
