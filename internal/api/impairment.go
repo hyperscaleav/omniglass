@@ -64,7 +64,7 @@ func faultChoices(product string) []faultChoiceBody {
 		return nil
 	}
 	var out []faultChoiceBody
-	for _, f := range spec.FaultsOf(r.Definition) {
+	for _, f := range spec.FaultsOfProduct(r) {
 		out = append(out, faultChoiceBody{Name: f.Name, Summary: f.Summary, Inputs: f.Inputs})
 	}
 	return out
@@ -83,7 +83,7 @@ func checkFaults(product string, faults []impair.ComponentFault) error {
 		if !ok {
 			return fmt.Errorf("fault %s: the component is of no product the simulator serves", f.Name)
 		}
-		if err := spec.CheckFault(r.Definition, f.Name, f.Input); err != nil {
+		if err := spec.CheckFaultIn(spec.FaultsOfProduct(r), f.Name, f.Input); err != nil {
 			return err
 		}
 	}

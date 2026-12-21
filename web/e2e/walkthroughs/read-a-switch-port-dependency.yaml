@@ -1,0 +1,22 @@
+# A switch port is a path dependency (#2875). The lab's seed records one for each
+# port the simulator wires to a component (#3807), read from the switch's own
+# wiring rule, so the headquarters conference room's network switch already
+# lists what is plugged into each port. Discovery proposes only a neighbor that
+# is not recorded yet, so a lab with every wired port declared has nothing to
+# accept; the proposal flow is covered by the storage and discovery tests.
+title: Read what is plugged into a switch port
+description: Open a network switch and read, port by port, the components that hang off it.
+# The links are seeded with the fleet, so the page needs no wait beyond its load.
+ready:
+  goto: /components/hq-divisible-conference-1-network-switch-1
+  wait: { selector: '[data-testid=dep-downstream]', timeout: 180000 }
+steps:
+  - goto: /systems/hq-divisible-conference-1
+    caption: The headquarters conference room's system. Its network switch has components plugged into its ports.
+  - click: 'button:has([data-label]:text-is("Network Switch"))'
+    caption: Open the network switch.
+  - click: 'aside[data-blade] button[aria-label=Expand]'
+    caption: Expand it to the component's view.
+  - wait: { selector: '[data-testid=dep-downstream]:has-text("port ge2")' }
+    caption: Dependencies lists the camera on port ge2, and each other component on its own port. A port the switch reports down now explains the one plugged into it.
+    poster: true

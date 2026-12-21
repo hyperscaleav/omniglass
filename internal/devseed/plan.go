@@ -16,6 +16,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/template"
+	"github.com/hyperscaleav/omniglass/sim/component/gantrypoe"
 )
 
 // A resolved scenario plan (internal/lab/scenario) seeds as configuration rows:
@@ -214,16 +215,53 @@ type planRows struct {
 	Pushers []pusherRow
 	// Services are the polled services (#2765): components with no slot and no webhook.
 	Services []serviceRow
-	// Dependencies are the power dependencies the plan's feeds declare
-	// (#2915), each end an index into Components.
+	// Dependencies are the power dependencies the plan's feeds declare (#2915)
+	// and its switches' path links (#3807), each end an index into Components.
 	Dependencies []dependencyRow
 }
 
-// dependencyRow is one power dependency of a plan: the component at Comp is
-// fed by Outlet of the one at Upstream, both indexes into planRows.Components.
+// dependencyRow is one dependency of a plan, both ends an index into
+// planRows.Components: a power one, where the component at Comp is fed by
+// Outlet of the one at Upstream, or a path one (#3807), where it is plugged
+// into Port of the switch at Upstream.
 type dependencyRow struct {
 	Comp, Upstream int
-	Outlet         string
+	Kind           string
+	Outlet, Port   string
+}
+
+// networkLinks are the path links of a plan's switches (#3807): for each
+// switch of the Gantry line, a link from each port to the component the
+// simulator plugs into it. The rule is the simulator's own (gantrypoe.Wiring),
+// and so is the lookup: the peer of a port is the component of the wired
+// product in the switch's own room, the last such when a room holds two, as the
+// simulator finds it. A port whose product the room lacks has no link. Pure.
+func networkLinks(comps []componentRow) []dependencyRow {
+	type place struct{ site, room string }
+	last := map[place]map[string]int{} // the last component of each product, by room
+	for i, c := range comps {
+		if c.Room == "" {
+			continue
+		}
+		k := place{c.Site, c.Room}
+		if last[k] == nil {
+			last[k] = map[string]int{}
+		}
+		last[k][c.Product] = i
+	}
+	var out []dependencyRow
+	for i, c := range comps {
+		wires, ok := gantrypoe.Wiring(c.Product)
+		if !ok || c.Room == "" {
+			continue
+		}
+		for _, w := range wires {
+			if peer, found := last[place{c.Site, c.Room}][w.Product]; found && peer != i {
+				out = append(out, dependencyRow{Comp: peer, Upstream: i, Kind: "path", Port: w.Port})
+			}
+		}
+	}
+	return out
 }
 
 // pusherComponents is how many components are a sender or a service rather
@@ -315,7 +353,7 @@ func planRowsOf(p *scenario.Plan, sending bool) planRows {
 						continue
 					}
 					for n := 0; n < fill.Count; n++ {
-						r.Dependencies = append(r.Dependencies, dependencyRow{Comp: first[fill.Slot] + n, Upstream: up, Outlet: feed.Outlet})
+						r.Dependencies = append(r.Dependencies, dependencyRow{Comp: first[fill.Slot] + n, Upstream: up, Kind: "power", Outlet: feed.Outlet})
 					}
 				}
 			}
@@ -343,6 +381,7 @@ func planRowsOf(p *scenario.Plan, sending bool) planRows {
 			}
 		}
 	}
+	r.Dependencies = append(r.Dependencies, networkLinks(r.Components)...)
 	return r
 }
 
@@ -682,9 +721,9 @@ func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows plan
 	}
 	run.done("slots")
 	for _, d := range rows.Dependencies {
-		spec := storage.ComponentDependencySpec{Upstream: compIDs[d.Upstream], Kind: "power", Outlet: d.Outlet}
+		spec := storage.ComponentDependencySpec{Upstream: compIDs[d.Upstream], Kind: d.Kind, Outlet: d.Outlet, Port: d.Port}
 		if _, err := gw.CreateComponentDependency(ctx, actorID, compIDs[d.Comp], spec, all, all); err != nil && !errors.Is(err, storage.ErrDependencyExists) {
-			return nil, nil, nil, nil, fmt.Errorf("devseed: power %s from outlet %s of %s: %w", rows.Components[d.Comp].Key, d.Outlet, rows.Components[d.Upstream].Key, err)
+			return nil, nil, nil, nil, fmt.Errorf("devseed: %s link of %s to %s (outlet %q, port %q): %w", d.Kind, rows.Components[d.Comp].Key, rows.Components[d.Upstream].Key, d.Outlet, d.Port, err)
 		}
 	}
 	run.done("dependencies")

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/sim/component"
+	"github.com/hyperscaleav/omniglass/sim/component/gantrypoe"
 )
 
 // TestFactsMatchCommitted is the drift gate: a family added, a model row added
@@ -112,5 +113,42 @@ func mustJSON(t *testing.T) []byte {
 func TestFactsAreStable(t *testing.T) {
 	if string(mustJSON(t)) != string(mustJSON(t)) {
 		t.Fatal("two renders differ")
+	}
+}
+
+// A switch model lists a cable fault for each port it has and no other (#3807):
+// the 8-, 24- and 48-port models differ in how many.
+func TestFactsListACableAndAPoEFaultForEachPortOfAModel(t *testing.T) {
+	f, err := Of()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ports := map[string]int{}
+	for _, r := range gantrypoe.Rows {
+		ports[r.Product] = r.Ports
+	}
+	seen := 0
+	for _, fam := range f.Families {
+		for _, m := range fam.Models {
+			want, ok := ports[m.Product]
+			if !ok {
+				continue
+			}
+			seen++
+			for _, kind := range []string{"cable-pulled-ge", "poe-off-ge"} {
+				n := 0
+				for _, f := range m.Faults {
+					if strings.HasPrefix(f.Name, kind) {
+						n++
+					}
+				}
+				if n != want {
+					t.Errorf("%s lists %d %s faults, want one for each of its %d ports", m.Product, n, kind, want)
+				}
+			}
+		}
+	}
+	if seen != len(ports) {
+		t.Errorf("found %d of the %d switch models", seen, len(ports))
 	}
 }

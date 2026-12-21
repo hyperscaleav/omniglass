@@ -162,7 +162,16 @@ switching API (`ferrite-pdu-api`) is wired beside its SNMP agent. Rebooting outl
 PDU's 5 s cycle and each one's boot delay after (20 s, 30 s and 40 s), and the command holds their
 endpoints until each reads up again. None of them raises **Reachability lost**: the bar and the codec,
 dark past `set-outlet`'s 15 s quiet, are read down once it ends, but the rule does not fire while the
-command's hold stands, and each one's own up reading ends it. The `calendar` block is optional: each of its
+command's hold stands, and each one's own up reading ends it. A `feeds` line is not the only wiring the seed records. A room's
+network switch (`gantry-poe-8`) also gets a `path` [dependency](/concepts/telemetry/commands/#the-hold-set-follows-dependency-edges)
+from each port to the component plugged into it, with the port named (`ge1`, `ge2`). Nothing in the manifest says
+which port: the seed reads the switch simulator's own wiring rule, the component of each wired product in the switch's
+room, so the links and the switch's neighbor table cannot disagree. A port the room has no peer for has no link. Pulling a
+cable (the switch's `cable-pulled-ge2` fault, planted like any [device fault](/concepts/collection/simulation/#faults-inside-a-component))
+drops that port's link and darkens what is plugged into it, so the switch raises **Port link down** for the port and the
+component's own alarm is shown as caused by it. The switch also powers its bar, camera and panels over PoE: a dark switch darkens them, and the `poe-off-ge2` fault cuts
+one port's power, so the camera goes dark and its alarm is shown as caused by the port's. A PDU's `mains-lost` fault goes dark with every outlet off, and each
+component on its outlets goes dark with it, their alarms shown as caused by the PDU's. The `calendar` block is optional: each of its
 `meetings` names a standard of the scenario, with its knobs checked at load (a rate between 0 and 1, a
 slot mix of 15, 30 and 60 minutes, an attendance range from at least one, hours inside the day); a
 refusal names the field, as `calendar.meetings.mr65.booking_rate`. A standard's `timetable` names one

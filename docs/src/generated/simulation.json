@@ -446,7 +446,19 @@
           ]
         }
       ],
-      "powerSource": true
+      "powerSource": true,
+      "faults": [
+        {
+          "name": "mains-lost",
+          "summary": "The PDU has lost its own power (its cord pulled, a breaker tripped): it answers nothing and every outlet is off",
+          "holds": [
+            "status.outlets.0.state = off",
+            "status.outlets.1.state = off",
+            "status.outlets.2.state = off",
+            "status.outlets.3.state = off"
+          ]
+        }
+      ]
     },
     {
       "package": "gantrypoe",
@@ -471,21 +483,1307 @@
           "model": "PoE 8",
           "summary": "Gantry PoE 8, managed 8-port PoE switch",
           "driver": "gantry-poe-snmp",
-          "componentType": "network-device"
+          "componentType": "network-device",
+          "faults": [
+            {
+              "name": "cable-pulled-ge1",
+              "summary": "The cable is pulled out of port ge1: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.0.link = down",
+                "status.ports.0.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge2",
+              "summary": "The cable is pulled out of port ge2: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.1.link = down",
+                "status.ports.1.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge3",
+              "summary": "The cable is pulled out of port ge3: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.2.link = down",
+                "status.ports.2.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge4",
+              "summary": "The cable is pulled out of port ge4: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.3.link = down",
+                "status.ports.3.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge5",
+              "summary": "The cable is pulled out of port ge5: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.4.link = down",
+                "status.ports.4.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge6",
+              "summary": "The cable is pulled out of port ge6: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.5.link = down",
+                "status.ports.5.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge7",
+              "summary": "The cable is pulled out of port ge7: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.6.link = down",
+                "status.ports.6.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge8",
+              "summary": "The cable is pulled out of port ge8: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.7.link = down",
+                "status.ports.7.cable = pulled"
+              ]
+            },
+            {
+              "name": "poe-off-ge1",
+              "summary": "Port ge1 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.0.poe_mw = 0",
+                "status.ports.0.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge2",
+              "summary": "Port ge2 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.1.poe_mw = 0",
+                "status.ports.1.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge3",
+              "summary": "Port ge3 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.2.poe_mw = 0",
+                "status.ports.2.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge4",
+              "summary": "Port ge4 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.3.poe_mw = 0",
+                "status.ports.3.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge5",
+              "summary": "Port ge5 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.4.poe_mw = 0",
+                "status.ports.4.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge6",
+              "summary": "Port ge6 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.5.poe_mw = 0",
+                "status.ports.5.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge7",
+              "summary": "Port ge7 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.6.poe_mw = 0",
+                "status.ports.6.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge8",
+              "summary": "Port ge8 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.7.poe_mw = 0",
+                "status.ports.7.poe = off"
+              ]
+            }
+          ]
         },
         {
           "product": "gantry-poe-24",
           "model": "PoE 24",
           "summary": "Gantry PoE 24, managed 24-port PoE switch",
           "driver": "gantry-poe-snmp",
-          "componentType": "network-device"
+          "componentType": "network-device",
+          "faults": [
+            {
+              "name": "cable-pulled-ge1",
+              "summary": "The cable is pulled out of port ge1: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.0.link = down",
+                "status.ports.0.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge2",
+              "summary": "The cable is pulled out of port ge2: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.1.link = down",
+                "status.ports.1.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge3",
+              "summary": "The cable is pulled out of port ge3: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.2.link = down",
+                "status.ports.2.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge4",
+              "summary": "The cable is pulled out of port ge4: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.3.link = down",
+                "status.ports.3.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge5",
+              "summary": "The cable is pulled out of port ge5: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.4.link = down",
+                "status.ports.4.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge6",
+              "summary": "The cable is pulled out of port ge6: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.5.link = down",
+                "status.ports.5.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge7",
+              "summary": "The cable is pulled out of port ge7: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.6.link = down",
+                "status.ports.6.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge8",
+              "summary": "The cable is pulled out of port ge8: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.7.link = down",
+                "status.ports.7.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge9",
+              "summary": "The cable is pulled out of port ge9: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.8.link = down",
+                "status.ports.8.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge10",
+              "summary": "The cable is pulled out of port ge10: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.9.link = down",
+                "status.ports.9.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge11",
+              "summary": "The cable is pulled out of port ge11: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.10.link = down",
+                "status.ports.10.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge12",
+              "summary": "The cable is pulled out of port ge12: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.11.link = down",
+                "status.ports.11.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge13",
+              "summary": "The cable is pulled out of port ge13: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.12.link = down",
+                "status.ports.12.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge14",
+              "summary": "The cable is pulled out of port ge14: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.13.link = down",
+                "status.ports.13.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge15",
+              "summary": "The cable is pulled out of port ge15: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.14.link = down",
+                "status.ports.14.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge16",
+              "summary": "The cable is pulled out of port ge16: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.15.link = down",
+                "status.ports.15.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge17",
+              "summary": "The cable is pulled out of port ge17: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.16.link = down",
+                "status.ports.16.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge18",
+              "summary": "The cable is pulled out of port ge18: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.17.link = down",
+                "status.ports.17.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge19",
+              "summary": "The cable is pulled out of port ge19: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.18.link = down",
+                "status.ports.18.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge20",
+              "summary": "The cable is pulled out of port ge20: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.19.link = down",
+                "status.ports.19.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge21",
+              "summary": "The cable is pulled out of port ge21: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.20.link = down",
+                "status.ports.20.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge22",
+              "summary": "The cable is pulled out of port ge22: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.21.link = down",
+                "status.ports.21.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge23",
+              "summary": "The cable is pulled out of port ge23: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.22.link = down",
+                "status.ports.22.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge24",
+              "summary": "The cable is pulled out of port ge24: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.23.link = down",
+                "status.ports.23.cable = pulled"
+              ]
+            },
+            {
+              "name": "poe-off-ge1",
+              "summary": "Port ge1 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.0.poe_mw = 0",
+                "status.ports.0.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge2",
+              "summary": "Port ge2 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.1.poe_mw = 0",
+                "status.ports.1.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge3",
+              "summary": "Port ge3 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.2.poe_mw = 0",
+                "status.ports.2.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge4",
+              "summary": "Port ge4 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.3.poe_mw = 0",
+                "status.ports.3.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge5",
+              "summary": "Port ge5 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.4.poe_mw = 0",
+                "status.ports.4.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge6",
+              "summary": "Port ge6 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.5.poe_mw = 0",
+                "status.ports.5.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge7",
+              "summary": "Port ge7 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.6.poe_mw = 0",
+                "status.ports.6.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge8",
+              "summary": "Port ge8 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.7.poe_mw = 0",
+                "status.ports.7.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge9",
+              "summary": "Port ge9 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.8.poe_mw = 0",
+                "status.ports.8.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge10",
+              "summary": "Port ge10 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.9.poe_mw = 0",
+                "status.ports.9.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge11",
+              "summary": "Port ge11 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.10.poe_mw = 0",
+                "status.ports.10.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge12",
+              "summary": "Port ge12 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.11.poe_mw = 0",
+                "status.ports.11.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge13",
+              "summary": "Port ge13 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.12.poe_mw = 0",
+                "status.ports.12.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge14",
+              "summary": "Port ge14 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.13.poe_mw = 0",
+                "status.ports.13.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge15",
+              "summary": "Port ge15 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.14.poe_mw = 0",
+                "status.ports.14.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge16",
+              "summary": "Port ge16 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.15.poe_mw = 0",
+                "status.ports.15.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge17",
+              "summary": "Port ge17 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.16.poe_mw = 0",
+                "status.ports.16.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge18",
+              "summary": "Port ge18 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.17.poe_mw = 0",
+                "status.ports.17.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge19",
+              "summary": "Port ge19 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.18.poe_mw = 0",
+                "status.ports.18.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge20",
+              "summary": "Port ge20 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.19.poe_mw = 0",
+                "status.ports.19.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge21",
+              "summary": "Port ge21 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.20.poe_mw = 0",
+                "status.ports.20.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge22",
+              "summary": "Port ge22 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.21.poe_mw = 0",
+                "status.ports.21.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge23",
+              "summary": "Port ge23 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.22.poe_mw = 0",
+                "status.ports.22.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge24",
+              "summary": "Port ge24 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.23.poe_mw = 0",
+                "status.ports.23.poe = off"
+              ]
+            }
+          ]
         },
         {
           "product": "gantry-poe-48",
           "model": "PoE 48",
           "summary": "Gantry PoE 48, managed 48-port PoE switch",
           "driver": "gantry-poe-snmp",
-          "componentType": "network-device"
+          "componentType": "network-device",
+          "faults": [
+            {
+              "name": "cable-pulled-ge1",
+              "summary": "The cable is pulled out of port ge1: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.0.link = down",
+                "status.ports.0.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge2",
+              "summary": "The cable is pulled out of port ge2: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.1.link = down",
+                "status.ports.1.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge3",
+              "summary": "The cable is pulled out of port ge3: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.2.link = down",
+                "status.ports.2.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge4",
+              "summary": "The cable is pulled out of port ge4: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.3.link = down",
+                "status.ports.3.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge5",
+              "summary": "The cable is pulled out of port ge5: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.4.link = down",
+                "status.ports.4.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge6",
+              "summary": "The cable is pulled out of port ge6: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.5.link = down",
+                "status.ports.5.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge7",
+              "summary": "The cable is pulled out of port ge7: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.6.link = down",
+                "status.ports.6.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge8",
+              "summary": "The cable is pulled out of port ge8: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.7.link = down",
+                "status.ports.7.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge9",
+              "summary": "The cable is pulled out of port ge9: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.8.link = down",
+                "status.ports.8.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge10",
+              "summary": "The cable is pulled out of port ge10: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.9.link = down",
+                "status.ports.9.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge11",
+              "summary": "The cable is pulled out of port ge11: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.10.link = down",
+                "status.ports.10.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge12",
+              "summary": "The cable is pulled out of port ge12: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.11.link = down",
+                "status.ports.11.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge13",
+              "summary": "The cable is pulled out of port ge13: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.12.link = down",
+                "status.ports.12.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge14",
+              "summary": "The cable is pulled out of port ge14: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.13.link = down",
+                "status.ports.13.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge15",
+              "summary": "The cable is pulled out of port ge15: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.14.link = down",
+                "status.ports.14.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge16",
+              "summary": "The cable is pulled out of port ge16: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.15.link = down",
+                "status.ports.15.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge17",
+              "summary": "The cable is pulled out of port ge17: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.16.link = down",
+                "status.ports.16.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge18",
+              "summary": "The cable is pulled out of port ge18: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.17.link = down",
+                "status.ports.17.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge19",
+              "summary": "The cable is pulled out of port ge19: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.18.link = down",
+                "status.ports.18.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge20",
+              "summary": "The cable is pulled out of port ge20: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.19.link = down",
+                "status.ports.19.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge21",
+              "summary": "The cable is pulled out of port ge21: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.20.link = down",
+                "status.ports.20.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge22",
+              "summary": "The cable is pulled out of port ge22: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.21.link = down",
+                "status.ports.21.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge23",
+              "summary": "The cable is pulled out of port ge23: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.22.link = down",
+                "status.ports.22.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge24",
+              "summary": "The cable is pulled out of port ge24: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.23.link = down",
+                "status.ports.23.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge25",
+              "summary": "The cable is pulled out of port ge25: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.24.link = down",
+                "status.ports.24.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge26",
+              "summary": "The cable is pulled out of port ge26: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.25.link = down",
+                "status.ports.25.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge27",
+              "summary": "The cable is pulled out of port ge27: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.26.link = down",
+                "status.ports.26.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge28",
+              "summary": "The cable is pulled out of port ge28: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.27.link = down",
+                "status.ports.27.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge29",
+              "summary": "The cable is pulled out of port ge29: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.28.link = down",
+                "status.ports.28.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge30",
+              "summary": "The cable is pulled out of port ge30: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.29.link = down",
+                "status.ports.29.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge31",
+              "summary": "The cable is pulled out of port ge31: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.30.link = down",
+                "status.ports.30.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge32",
+              "summary": "The cable is pulled out of port ge32: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.31.link = down",
+                "status.ports.31.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge33",
+              "summary": "The cable is pulled out of port ge33: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.32.link = down",
+                "status.ports.32.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge34",
+              "summary": "The cable is pulled out of port ge34: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.33.link = down",
+                "status.ports.33.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge35",
+              "summary": "The cable is pulled out of port ge35: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.34.link = down",
+                "status.ports.34.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge36",
+              "summary": "The cable is pulled out of port ge36: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.35.link = down",
+                "status.ports.35.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge37",
+              "summary": "The cable is pulled out of port ge37: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.36.link = down",
+                "status.ports.36.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge38",
+              "summary": "The cable is pulled out of port ge38: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.37.link = down",
+                "status.ports.37.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge39",
+              "summary": "The cable is pulled out of port ge39: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.38.link = down",
+                "status.ports.38.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge40",
+              "summary": "The cable is pulled out of port ge40: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.39.link = down",
+                "status.ports.39.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge41",
+              "summary": "The cable is pulled out of port ge41: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.40.link = down",
+                "status.ports.40.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge42",
+              "summary": "The cable is pulled out of port ge42: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.41.link = down",
+                "status.ports.41.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge43",
+              "summary": "The cable is pulled out of port ge43: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.42.link = down",
+                "status.ports.42.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge44",
+              "summary": "The cable is pulled out of port ge44: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.43.link = down",
+                "status.ports.43.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge45",
+              "summary": "The cable is pulled out of port ge45: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.44.link = down",
+                "status.ports.44.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge46",
+              "summary": "The cable is pulled out of port ge46: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.45.link = down",
+                "status.ports.45.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge47",
+              "summary": "The cable is pulled out of port ge47: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.46.link = down",
+                "status.ports.46.cable = pulled"
+              ]
+            },
+            {
+              "name": "cable-pulled-ge48",
+              "summary": "The cable is pulled out of port ge48: the port has no link and whatever is plugged into it has no network",
+              "holds": [
+                "status.ports.47.link = down",
+                "status.ports.47.cable = pulled"
+              ]
+            },
+            {
+              "name": "poe-off-ge1",
+              "summary": "Port ge1 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.0.poe_mw = 0",
+                "status.ports.0.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge2",
+              "summary": "Port ge2 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.1.poe_mw = 0",
+                "status.ports.1.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge3",
+              "summary": "Port ge3 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.2.poe_mw = 0",
+                "status.ports.2.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge4",
+              "summary": "Port ge4 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.3.poe_mw = 0",
+                "status.ports.3.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge5",
+              "summary": "Port ge5 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.4.poe_mw = 0",
+                "status.ports.4.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge6",
+              "summary": "Port ge6 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.5.poe_mw = 0",
+                "status.ports.5.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge7",
+              "summary": "Port ge7 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.6.poe_mw = 0",
+                "status.ports.6.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge8",
+              "summary": "Port ge8 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.7.poe_mw = 0",
+                "status.ports.7.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge9",
+              "summary": "Port ge9 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.8.poe_mw = 0",
+                "status.ports.8.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge10",
+              "summary": "Port ge10 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.9.poe_mw = 0",
+                "status.ports.9.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge11",
+              "summary": "Port ge11 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.10.poe_mw = 0",
+                "status.ports.10.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge12",
+              "summary": "Port ge12 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.11.poe_mw = 0",
+                "status.ports.11.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge13",
+              "summary": "Port ge13 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.12.poe_mw = 0",
+                "status.ports.12.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge14",
+              "summary": "Port ge14 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.13.poe_mw = 0",
+                "status.ports.13.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge15",
+              "summary": "Port ge15 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.14.poe_mw = 0",
+                "status.ports.14.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge16",
+              "summary": "Port ge16 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.15.poe_mw = 0",
+                "status.ports.15.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge17",
+              "summary": "Port ge17 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.16.poe_mw = 0",
+                "status.ports.16.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge18",
+              "summary": "Port ge18 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.17.poe_mw = 0",
+                "status.ports.17.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge19",
+              "summary": "Port ge19 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.18.poe_mw = 0",
+                "status.ports.18.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge20",
+              "summary": "Port ge20 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.19.poe_mw = 0",
+                "status.ports.19.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge21",
+              "summary": "Port ge21 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.20.poe_mw = 0",
+                "status.ports.20.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge22",
+              "summary": "Port ge22 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.21.poe_mw = 0",
+                "status.ports.21.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge23",
+              "summary": "Port ge23 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.22.poe_mw = 0",
+                "status.ports.22.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge24",
+              "summary": "Port ge24 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.23.poe_mw = 0",
+                "status.ports.23.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge25",
+              "summary": "Port ge25 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.24.poe_mw = 0",
+                "status.ports.24.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge26",
+              "summary": "Port ge26 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.25.poe_mw = 0",
+                "status.ports.25.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge27",
+              "summary": "Port ge27 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.26.poe_mw = 0",
+                "status.ports.26.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge28",
+              "summary": "Port ge28 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.27.poe_mw = 0",
+                "status.ports.27.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge29",
+              "summary": "Port ge29 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.28.poe_mw = 0",
+                "status.ports.28.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge30",
+              "summary": "Port ge30 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.29.poe_mw = 0",
+                "status.ports.29.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge31",
+              "summary": "Port ge31 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.30.poe_mw = 0",
+                "status.ports.30.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge32",
+              "summary": "Port ge32 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.31.poe_mw = 0",
+                "status.ports.31.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge33",
+              "summary": "Port ge33 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.32.poe_mw = 0",
+                "status.ports.32.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge34",
+              "summary": "Port ge34 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.33.poe_mw = 0",
+                "status.ports.33.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge35",
+              "summary": "Port ge35 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.34.poe_mw = 0",
+                "status.ports.34.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge36",
+              "summary": "Port ge36 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.35.poe_mw = 0",
+                "status.ports.35.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge37",
+              "summary": "Port ge37 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.36.poe_mw = 0",
+                "status.ports.36.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge38",
+              "summary": "Port ge38 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.37.poe_mw = 0",
+                "status.ports.37.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge39",
+              "summary": "Port ge39 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.38.poe_mw = 0",
+                "status.ports.38.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge40",
+              "summary": "Port ge40 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.39.poe_mw = 0",
+                "status.ports.39.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge41",
+              "summary": "Port ge41 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.40.poe_mw = 0",
+                "status.ports.40.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge42",
+              "summary": "Port ge42 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.41.poe_mw = 0",
+                "status.ports.41.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge43",
+              "summary": "Port ge43 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.42.poe_mw = 0",
+                "status.ports.42.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge44",
+              "summary": "Port ge44 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.43.poe_mw = 0",
+                "status.ports.43.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge45",
+              "summary": "Port ge45 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.44.poe_mw = 0",
+                "status.ports.44.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge46",
+              "summary": "Port ge46 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.45.poe_mw = 0",
+                "status.ports.45.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge47",
+              "summary": "Port ge47 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.46.poe_mw = 0",
+                "status.ports.46.poe = off"
+              ]
+            },
+            {
+              "name": "poe-off-ge48",
+              "summary": "Port ge48 stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops",
+              "holds": [
+                "status.ports.47.poe_mw = 0",
+                "status.ports.47.poe = off"
+              ]
+            }
+          ]
         }
       ],
       "behaviors": [

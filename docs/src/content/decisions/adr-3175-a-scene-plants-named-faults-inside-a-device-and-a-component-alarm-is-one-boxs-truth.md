@@ -18,6 +18,9 @@ refs: [3175, 3052, 2528, 909, 2799, 2895]
      whole-replacement as before. The route checks each name and input against the component's family
      (`spec.CheckFault`, a 422 naming what the family offers) and the component's simulation read offers
      the family's faults as `fault_choices`. The network's plan reads only the link (`impair.Link`).
+     **Amended (#3807):** a product's model may declare faults of its own on top of its family's (a
+     switch's `cable-pulled-geN`, one per port the model has), so the check and `fault_choices` cover the
+     family's faults plus the model's (`spec.FaultsOfProduct`, checked by `spec.CheckFaultIn`).
   3. **The simulator holds them as pins.** On each pull the simulator resolves each planted fault on the
      live component into pins (`(*sim.Component).FaultPins`), a fault with no input on the input the
      component has selected now, and registers them with the impairment arbiter (#2799) under the

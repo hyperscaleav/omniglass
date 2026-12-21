@@ -3,6 +3,8 @@ package sim
 import (
 	"fmt"
 	"time"
+
+	"github.com/hyperscaleav/omniglass/sim/impair"
 )
 
 // A switch port's link follows what is plugged into it (#2875). A component
@@ -44,6 +46,43 @@ func (e *Engine) linkWants(_ time.Time) map[string]Want {
 		}
 		if len(pins) > 0 {
 			out[d.ComponentID] = Want{Pins: pins}
+		}
+	}
+	return out
+}
+
+// CableSource is the arbiter source a pulled cable's far end is darkened under
+// (#3807).
+const CableSource = "cable"
+
+// pulledCable is the path of a port's cable marker, which a cable fault pins
+// to "pulled".
+func pulledCable(port int) string { return fmt.Sprintf("status.ports.%d.cable", port) }
+
+// cableWants darkens the far end of every switch port whose cable is held
+// pulled: with no cable there is no path to it, so it answers nothing. The
+// cable is pulled only by a pin, so it reads the held pin and not the state,
+// and the far end goes dark in the settle the pin lands in, not one later.
+func (e *Engine) cableWants(_ time.Time) map[string]Want {
+	comps := e.Components()
+	byHost := make(map[string]string, len(comps))
+	for _, d := range comps {
+		if d.Hostname != "" {
+			byHost[d.Hostname] = d.ComponentID
+		}
+	}
+	out := map[string]Want{}
+	for _, d := range comps {
+		ports, _ := d.ReadPath("status.ports").([]any)
+		for i, p := range ports {
+			if cable, _ := e.arb.HeldPin(d.ComponentID, pulledCable(i)); cable != "pulled" {
+				continue
+			}
+			m, _ := p.(map[string]any)
+			host, _ := m["neighbor_host"].(string)
+			if id, ok := byHost[host]; ok && id != d.ComponentID {
+				out[id] = Want{Impairment: impair.Impairment{Unplugged: true}}
+			}
 		}
 	}
 	return out

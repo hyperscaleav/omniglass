@@ -260,3 +260,23 @@ func TestSettleAndOfflineDoNotDeadlockOrRace(t *testing.T) {
 		t.Fatal("Offline and Settle deadlocked")
 	}
 }
+
+// HeldPin reads the pin that wins a path before any settle has written it
+// (#3807), and nothing once the pin is released.
+func TestHeldPinReadsTheWinningPinBeforeASettle(t *testing.T) {
+	a := NewArbiter(nil)
+	a.Set("operator", map[string]Want{"d1": {Pins: []Pin{{Path: "a.b", Value: "x"}}}})
+	if v, ok := a.HeldPin("d1", "a.b"); !ok || v != "x" {
+		t.Fatalf("HeldPin = %q, %v, want x, true", v, ok)
+	}
+	if _, ok := a.HeldPin("d1", "a.c"); ok {
+		t.Error("HeldPin read a path nothing holds")
+	}
+	if _, ok := a.HeldPin("d2", "a.b"); ok {
+		t.Error("HeldPin read another component's pin")
+	}
+	a.Release("operator")
+	if _, ok := a.HeldPin("d1", "a.b"); ok {
+		t.Error("HeldPin read a pin that was released")
+	}
+}

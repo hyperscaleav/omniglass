@@ -72,7 +72,13 @@ A package is its model table, its `Spec`, and what answers on each surface, and 
   forwarding table, built from the room's peers its ports are wired to, so the lab's discovery proposes
   each peer on its port (#2875); a port's link follows its peer, the engine pinning it down while the peer
   is dark (unplugged, or unpowered by its outlet), as a switch loses the link when the device at the end of
-  its cable dies. A line protocol is `sim/surface/nvp` or a `surface.Commander`,
+  its cable dies. The switch also has a cable fault for each port its model has (`cable-pulled-ge1` and on),
+which pulls that port's cable out: the port reads link down and what is plugged into it goes dark, while every
+other port stays up (#3807). The switch powers some of what is plugged into it over PoE (the bar, the camera and
+the panels, not the codec), so when it goes dark, unplugged or unpowered by its outlet, those devices go dark with it
+in the same settle, and come back when it does. A device it does not power loses its network only. A `poe-off-ge1`
+fault and on, one for each port the model has, cuts one port's power: it reads 0, the device on it goes dark and the
+link drops. A line protocol is `sim/surface/nvp` or a `surface.Commander`,
   listed on the face that serves it.
 - **A web page** is `html/template` over a typed view struct, both embedded in the package. The markup
   names no state path; the script is a static asset spliced in as written, because the template engine would
@@ -489,7 +495,9 @@ impairment puts the paths back. The simulator turns each planted fault into pins
 state through the impairment arbiter, under the operator's source, so a family's behaviors skip a
 held path and the component's own faces report the fault the way a real one would: the shipped driver
 reads it and a shipped rule raises it. The route checks each name against the component's family, and
-the component's simulation read offers its family's faults (`fault_choices`).
+the component's simulation read offers its family's faults (`fault_choices`) and any its product has beside them, such as a switch's cable fault for each of its ports.
+A fault may also leave the component itself dark: a PDU's `mains-lost` turns every outlet off, so what the
+outlets feed goes dark in the same settle, and the PDU answers nothing.
 
 <SimFaults />
 
