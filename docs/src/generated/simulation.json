@@ -413,9 +413,13 @@
             "status.load.total_current_ma",
             "status.load.energy_mwh",
             "status.outlets.0.current_ma",
+            "status.outlets.0.draw_ma",
             "status.outlets.1.current_ma",
+            "status.outlets.1.draw_ma",
             "status.outlets.2.current_ma",
-            "status.outlets.3.current_ma"
+            "status.outlets.2.draw_ma",
+            "status.outlets.3.current_ma",
+            "status.outlets.3.draw_ma"
           ]
         },
         {
@@ -425,15 +429,20 @@
             "status.outlets.0.state",
             "status.outlets.0.reboot_until",
             "status.outlets.0.on_at",
+            "status.outlets.0.current_ma",
             "status.outlets.1.state",
             "status.outlets.1.reboot_until",
             "status.outlets.1.on_at",
+            "status.outlets.1.current_ma",
             "status.outlets.2.state",
             "status.outlets.2.reboot_until",
             "status.outlets.2.on_at",
+            "status.outlets.2.current_ma",
             "status.outlets.3.state",
             "status.outlets.3.reboot_until",
-            "status.outlets.3.on_at"
+            "status.outlets.3.on_at",
+            "status.outlets.3.current_ma",
+            "status.load.total_current_ma"
           ]
         }
       ],

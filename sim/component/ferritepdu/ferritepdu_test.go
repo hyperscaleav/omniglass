@@ -286,3 +286,70 @@ func TestThePowerFaceReadsWhenEachOutletSwitched(t *testing.T) {
 		t.Errorf("outlet 2 after its reboot = %+v, want on since %v", o, back)
 	}
 }
+
+// Switching an outlet changes its current at once (#3771): off reads nothing
+// and on reads what its gear draws, without waiting for the 30 s load tick.
+// The total follows, and a reboot's return reads the draw too.
+func TestSwitchingAnOutletMovesItsCurrentAtOnce(t *testing.T) {
+	var load, reboot spec.Tick
+	for _, k := range Spec().Ticks {
+		switch k.Name {
+		case "load_drift":
+			load = k
+		case "outlet_reboot":
+			reboot = k
+		}
+	}
+	apply := func(f *spectest.Fake, tick spec.Tick, room calendar.RoomState, at time.Duration) {
+		for _, ch := range tick.Run(f, spec.TickContext{Room: room, Now: f.Clock.Add(at), Rand: behave.NewSource(f.ID)}) {
+			_ = f.Write(ch.Path, ch.Value)
+		}
+	}
+	inCall := calendar.RoomState{HasCalendar: true, InUse: true, CallActive: true, Attendees: 3}
+	f := spectest.NewFake(Spec(), Name)
+	apply(f, load, inCall, 0)
+	if got := f.Read("status.outlets.2.current_ma"); got != int64(800) {
+		t.Fatalf("amplifier in a call = %v, want 800", got)
+	}
+	if res := call(t, f, `{"outlet": 3, "state": "off"}`); res.Status != 0 {
+		t.Fatalf("switch off: status %d", res.Status)
+	}
+	if got := f.Read("status.outlets.2.current_ma"); got != int64(0) {
+		t.Errorf("amplifier just switched off reads %v, want 0", got)
+	}
+	if got := f.Read(pathTotal); got != int64(950+300) {
+		t.Errorf("total with the amplifier off = %v, want 1250", got)
+	}
+	// The load tick keeps what the gear would draw while the outlet is off.
+	apply(f, load, inCall, 30*time.Second)
+	if res := call(t, f, `{"outlet": 3, "state": "on"}`); res.Status != 0 {
+		t.Fatalf("switch on: status %d", res.Status)
+	}
+	if got := f.Read("status.outlets.2.current_ma"); got != int64(800) {
+		t.Errorf("amplifier just switched on reads %v before the next tick, want 800", got)
+	}
+	if got := f.Read(pathTotal); got != int64(950+300+800) {
+		t.Errorf("total with the amplifier back on = %v, want 2050", got)
+	}
+	// Asking for the state it already holds leaves the current alone.
+	_ = f.Write("status.outlets.2.current_ma", int64(777))
+	_ = call(t, f, `{"outlet": 3, "state": "on"}`)
+	if got := f.Read("status.outlets.2.current_ma"); got != int64(777) {
+		t.Errorf("a switch on for an outlet already on changed its current to %v", got)
+	}
+	// A reboot cuts the current at once and returns the draw with the outlet.
+	_ = call(t, f, `{"outlet": 2, "state": "reboot"}`)
+	if got := f.Read("status.outlets.1.current_ma"); got != int64(0) {
+		t.Errorf("a rebooting outlet reads %v, want 0", got)
+	}
+	apply(f, reboot, inCall, 6*time.Second)
+	if got := f.Read("status.outlets.1.current_ma"); got != int64(300) {
+		t.Errorf("an outlet back from a reboot reads %v, want 300", got)
+	}
+	// With no calendar the first switch on reads a walk level, not 0.
+	g := spectest.NewFake(Spec(), Name)
+	_ = call(t, g, `{"outlet": 4, "state": "on"}`)
+	if got := spec.Int64(g, "status.outlets.3.current_ma"); got == 0 {
+		t.Errorf("the spare switched on reads 0, want a draw")
+	}
+}
