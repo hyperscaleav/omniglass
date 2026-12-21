@@ -211,7 +211,7 @@ when it still fits, and releases the rest (they keep their membership), in one a
 `EffectiveSlots(system)` is the one read: the standard's slots and the system's own, each with its
 guard, quorum, fillers and how many more it needs.
 
-<SchemaTable table="system_slot" notes={{ quorum: 'How many working components it needs; a fault in it raises no alarm on the system while it has them, and 0 makes the slot optional', alternate_id: 'The alternate this slot belongs to, when it is part of a choice', holds: 'What fills the slot: components, systems or records', serves: 'What a slot that holds records is for: meeting, booking or recording' }} />
+<SchemaTable table="system_slot" notes={{ quorum: 'How many working components it needs; a fault in it raises no alarm on the system while it has them, and 0 makes the slot optional', alternate_id: 'The alternate this slot belongs to, when it is part of a choice', holds: 'What fills the slot: components or systems' }} />
 
 <SchemaTable table="system_slot_standard" notes={{ slot_id: 'A slot that holds systems', standard_id: 'A standard a child filling it may be built to' }} />
 

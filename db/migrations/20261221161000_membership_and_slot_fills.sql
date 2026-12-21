@@ -119,7 +119,7 @@ CREATE TABLE IF NOT EXISTS public.slot_fill (
     slot_id uuid NOT NULL REFERENCES public.system_slot(id) ON DELETE CASCADE,
     "position" integer NOT NULL,
     route_instance text,
-    membership_relationship_id uuid,
+    membership_relationship_id uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT slot_fill_position_check CHECK ("position" >= 1),
     CONSTRAINT slot_fill_membership_fkey FOREIGN KEY (membership_relationship_id, system_id)

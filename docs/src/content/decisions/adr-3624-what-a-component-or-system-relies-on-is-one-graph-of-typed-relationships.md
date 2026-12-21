@@ -118,9 +118,10 @@ refs: [3624, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875, 2895,
       manages row. Every relationship is on a record; none is on a port. The word follows the
       type: a value, firing or alarm names the service it came through as "managed by" over a
       manages row and "scheduled by" over a schedules row, by the service's label.
-- **Note (2026-12-21, [#3636](https://github.com/hyperscaleav/omniglass/issues/3636)):** membership is
+- **Note (2026-12-21, [#3755](https://github.com/hyperscaleav/omniglass/issues/3755)):** membership is
   built. `membership_relationship` replaces system members, and `slot_fill` replaces slot assignments;
-  each fill hangs on a membership row, or on a manages row for a record in a `serves` slot. The migration
+  each fill hangs on a membership row. A service's record filling a `serves` slot through its manages
+  row comes with [#3756](https://github.com/hyperscaleav/omniglass/issues/3756). The migration
   carries every member and assignment forward, and a child system in a slot becomes a member of the
   system it fills. A system is a member of another only while it fills one of its slots. The inside rule
   is gone: a system fills a slot on any system the caller may write, and the loop check (decision 11)

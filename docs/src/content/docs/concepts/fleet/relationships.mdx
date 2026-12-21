@@ -243,10 +243,6 @@ A slot is filled by a `slot_fill` row. A component or a system fills it through 
 system, so a fill cannot outlive the membership it hangs on. Deleting a component that fills a slot is
 refused (409) and names the systems it fills; take it out of the slot first.
 
-A slot can say what it **serves**: `meeting`, `booking` or `recording`. Such a slot holds records, the
-things a service such as a UCC platform keeps about a room, so no component or system can fill it. A
-record fills it through the manages relationship that ties the record to the system.
-
 ## A service that sends its own records
 
 Some services are never polled. A booking service sends what it knows to Omniglass with
@@ -689,7 +685,6 @@ generated from them.
     slot_id: 'The slot it fills',
     system_id: 'The system the slot is on',
     membership_relationship_id: 'The membership of the component or system that fills it',
-    manages_relationship_id: "The manages relationship of the record that fills it; exactly one of the two is set",
     position: 'Its position within the slot',
   }}
 />
@@ -779,7 +774,7 @@ generated from them.
 - **A system's missing record raises no alarm of its own.** The server writes `listed-by-service` on the
   system, but the shipped rule watches components only
   ([#3748](https://github.com/hyperscaleav/omniglass/issues/3748)).
-- **A record cannot be put in a slot that serves yet.** A slot can say what it serves, but there is no
-  route to fill it, and a record's health does not count toward the system's
-  ([#3756](https://github.com/hyperscaleav/omniglass/issues/3756)). A booking service's slot comes with
+- **A service does not fill a slot yet.** A system's rules can read what a service reports about the
+  system, but a slot filled by a service's record comes with
+  [#3756](https://github.com/hyperscaleav/omniglass/issues/3756). A booking service's slot comes with
   the bookings work ([#3062](https://github.com/hyperscaleav/omniglass/issues/3062)).
