@@ -10,7 +10,7 @@ import FlatTable, { type FlatColumn } from "../components/FlatTable";
 import LocationSelect from "../components/LocationSelect";
 import SegmentedControl from "../components/ui/SegmentedControl";
 import Tooltip from "../components/ui/Tooltip";
-import { Check, CircleCheck, RotateCcw, TriangleAlert, X } from "../components/icons";
+import { Check, CircleCheck, RotateCcw, X } from "../components/icons";
 import { can, useMe } from "../lib/auth";
 import { withBase } from "../lib/base";
 import { entityLabel } from "../lib/entities";
@@ -44,7 +44,6 @@ import {
 
 const HINTS = {
   page: "Changes that wait for an admin. The driver's match never guesses: a record it finds several things for, a link it now says belongs elsewhere, and a record that came back under a new ID all wait here. Approving one links it; rejecting one changes nothing, and it stays gone until the match finds something else.",
-  needs: "The permission approving it needs on what it links to. You also need update on the service, which every item here already has.",
   empty: "When the driver's match cannot decide on its own, the record waits here: two or more things it could be, a link it now says belongs elsewhere, or a record that came back under a new ID.",
 };
 
@@ -83,7 +82,10 @@ export default function Approvals(): JSX.Element {
   const live = createMemo(() => new Set(rows().map((a) => a.id)));
   const selected = createMemo(() => rows().filter((a) => picked().has(a.id) && live().has(a.id)));
   const approvable = createMemo(() => selected().filter((a) => mayApprove(a, chosen()[a.id])));
-  const allPicked = () => rows().length > 0 && rows().every((a) => picked().has(a.id));
+  // Only what the reader may approve can be picked: a row they cannot says
+  // what it needs instead.
+  const pickable = () => rows().filter((a) => a.can_approve);
+  const allPicked = () => pickable().length > 0 && pickable().every((a) => picked().has(a.id));
   const toggle = (id: string) =>
     setPicked((cur) => {
       const next = new Set(cur);
@@ -91,7 +93,7 @@ export default function Approvals(): JSX.Element {
       else next.add(id);
       return next;
     });
-  const toggleAll = () => setPicked(allPicked() ? new Set<string>() : new Set(rows().map((a) => a.id)));
+  const toggleAll = () => setPicked(allPicked() ? new Set<string>() : new Set(pickable().map((a) => a.id)));
   const choose = (id: string, choice: string) => {
     setChosen((cur) => ({ ...cur, [id]: choice }));
     if (choice) setPicked((cur) => new Set(cur).add(id));
@@ -138,6 +140,7 @@ export default function Approvals(): JSX.Element {
           class="checkbox checkbox-sm"
           aria-label={`Pick ${a.subject.name}`}
           checked={picked().has(a.id)}
+          disabled={!a.can_approve}
           onChange={() => toggle(a.id)}
           data-testid="approval-pick"
         />
@@ -160,7 +163,9 @@ export default function Approvals(): JSX.Element {
       headClass: "min-w-36",
       cell: (a) => (
         <div class="flex min-w-0 flex-col">
-          <span class="font-data text-sm break-all">{a.subject.name}</span>
+          <Tooltip as="span" tabIndex={0} content={a.subject.name} class="block max-w-52 truncate whitespace-nowrap font-data text-sm">
+            {a.subject.name}
+          </Tooltip>
           <Show when={a.subject.label}>{(l) => <span class="text-xs text-muted">{l()}</span>}</Show>
           <Show when={a.upstream}>
             {(u) => (
@@ -184,28 +189,6 @@ export default function Approvals(): JSX.Element {
       label: "Links to",
       headClass: "min-w-44",
       cellAt: (a) => <LinksTo item={a()} chosen={chosen()[a().id] ?? ""} onChoose={(c) => choose(a().id, c)} />,
-    },
-    {
-      key: "needs",
-      label: "Needs",
-      head: () => (
-        <span class="inline-flex items-center gap-1">
-          Needs <InfoTip text={HINTS.needs} label="Needs" />
-        </span>
-      ),
-      headClass: "whitespace-nowrap",
-      cellClass: "whitespace-nowrap",
-      cell: (a) => (
-        <span class="inline-flex items-center gap-1.5 text-xs">
-          <span class="font-data">{a.permission}</span>
-          <Show when={!a.can_approve}>
-            <Tooltip as="span" tabIndex={0} class="text-warning" content={`You do not hold ${a.permission} on what it would link to, so you cannot approve it. You can still reject it.`}>
-              <TriangleAlert size={13} />
-              <span class="sr-only">You cannot approve it</span>
-            </Tooltip>
-          </Show>
-        </span>
-      ),
     },
     {
       key: "waiting",
@@ -349,13 +332,22 @@ export default function Approvals(): JSX.Element {
 // LinksTo is what approving an item links its subject to: a choice to make
 // for an ambiguous match, the one thing for the rest, with what it is linked
 // to now.
+// needsLine says, for an item the reader cannot approve, the update they
+// lack and on what: a choice they cannot link to, else the link it ends.
+function needsLine(a: Approval): string {
+  const blocked = (a.choices ?? []).find((c) => !c.can_choose);
+  const thing = blocked ?? a.current;
+  if (!thing) return `You need ${a.permission}`;
+  return `You need ${blocked ? a.permission : `${thing.kind}:update`} on ${entityLabel(thing)}`;
+}
+
 function LinksTo(props: { item: Approval; chosen: string; onChoose: (id: string) => void }): JSX.Element {
   const a = () => props.item;
   const choices = () => a().choices ?? [];
   // The server counts past 20 as 21: more than it names.
   const unseen = () => (a().found > 20 ? "more" : String(Math.max(0, a().found - choices().length)));
   return (
-    <div class="flex min-w-0 flex-col gap-1 text-xs">
+    <div class="flex min-w-0 flex-col gap-1 text-xs" data-testid="approval-links">
       <Show
         when={a().kind === "ambiguous_match"}
         fallback={
@@ -389,17 +381,30 @@ function LinksTo(props: { item: Approval; chosen: string; onChoose: (id: string)
       <Show when={unseen() !== "0"}>
         <span class="text-faint">{unseen() === "more" ? "and more besides" : `and ${unseen()} you cannot see`}</span>
       </Show>
-      <Show when={a().current}>
-        {(cur) => (
+      <Show
+        when={a().replaces}
+        fallback={
+          <Show when={a().current}>
+            {(cur) => (
+              <span class="text-faint">
+                instead of <ThingLink {...cur()} />
+                <Show when={a().current_by === "hand"}> (linked by a person)</Show>
+              </span>
+            )}
+          </Show>
+        }
+      >
+        {(r) => (
           <span class="text-faint">
-            now <ThingLink {...cur()} />
-            <Show when={a().current_by === "hand"}> (linked by a person)</Show>
-            <Show when={a().replaces}>{(r) => <> through <span class="font-data">{r()}</span></>}</Show>
+            in place of record <span class="whitespace-nowrap font-data">{r()}</span>
           </span>
         )}
       </Show>
       <Show when={a().current_hidden}>
-        <span class="text-faint">now something you cannot see</span>
+        <span class="text-faint">instead of something you cannot see</span>
+      </Show>
+      <Show when={!a().can_approve}>
+        <span class="text-warning">{needsLine(a())}</span>
       </Show>
     </div>
   );

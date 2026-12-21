@@ -67,16 +67,23 @@ describe("Approvals", () => {
     expect(within(row).getByText("D-500")).toBeTruthy();
     expect(within(row).getByText("UCC platform")).toBeTruthy();
     expect(within(row).getByText(/another component, by serial number SN5/)).toBeTruthy();
-    expect(within(row).getByText("codec-4")).toBeTruthy();
-    expect(within(row).getByText(/linked by a person/)).toBeTruthy();
+    // The proposed thing first, then what it replaces.
+    const links = within(row).getByTestId("approval-links");
+    expect(links.textContent!.replace(/\s+/g, " ")).toMatch(/^codec-4 ?instead of codec-3 \(linked by a person\)$/);
+    // The record reads on one line, whole in its tip.
+    expect(within(row).getByText("D-500").className).toContain("whitespace-nowrap");
     expect(screen.getByTestId("approvals-count").textContent).toBe("3");
     const amb = screen.getByTestId("approval-ambiguous_match-D-415A");
     expect(within(amb).getByText("Cisco Room Kit")).toBeTruthy();
     const pick = within(amb).getByTestId("approval-choice") as HTMLSelectElement;
     expect([...pick.options].map((o) => o.textContent)).toEqual(["Choose one of 2…", "Codec 1", "Codec 2"]);
+    // No column repeats a permission an admin holds on every row; only a row
+    // the reader cannot approve says what it needs, and cannot be picked.
+    expect(screen.queryByRole("columnheader", { name: /Needs/ })).toBeNull();
+    expect(within(row).queryByText(/You need/)).toBeNull();
     const mine = screen.getByTestId("approval-re_point-R-9");
-    expect(within(mine).getByText("system:update")).toBeTruthy();
-    expect(within(mine).getByText("You cannot approve it")).toBeTruthy();
+    expect(within(mine).getByText("You need system:update on room-9")).toBeTruthy();
+    expect((within(mine).getByRole("checkbox") as HTMLInputElement).disabled).toBe(true);
   });
 
   it("approves an ambiguous match only once a choice is made, then says what went through", async () => {
@@ -106,22 +113,22 @@ describe("Approvals", () => {
     expect(server.callsTo("POST", "/approvals:approve")).toHaveLength(1);
   });
 
-  it("leaves out of an approval what the reader may not approve, and rejects it", async () => {
+  it("picks every item the reader may approve, and rejects them", async () => {
     let rejected: unknown;
     await mount({
       routes: {
         "POST /approvals:reject": (req: Req) => {
           rejected = req.body;
-          return { results: [{ id: notMine.id, outcome: "rejected" }, { id: move.id, outcome: "refused", status: 409, reason: "it changed since it was read: read the list again" }] };
+          return { results: [{ id: ambiguous.id, outcome: "rejected" }, { id: move.id, outcome: "refused", status: 409, reason: "it changed since it was read: read the list again" }] };
         },
       },
     });
-    fireEvent.click(within(await screen.findByTestId("approval-re_point-R-9")).getByRole("checkbox"));
-    expect(screen.getByRole("button", { name: /^Approve/ }).getAttribute("aria-disabled")).toBe("true");
-    fireEvent.click(within(screen.getByTestId("approval-link_move-D-500")).getByRole("checkbox"));
+    await screen.findByTestId("approval-re_point-R-9");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Pick every item" }));
+    // The ambiguous one still needs a choice, so one of the two picked approves.
     await waitFor(() => expect(screen.getByRole("button", { name: /^Approve/ }).textContent).toContain("Approve 1"));
     fireEvent.click(screen.getByRole("button", { name: /^Reject 2/ }));
-    await waitFor(() => expect(rejected).toEqual({ ids: [move.id, notMine.id] }));
+    await waitFor(() => expect(rejected).toEqual({ ids: [ambiguous.id, move.id] }));
     await waitFor(() => expect(screen.getByTestId("approvals-said").textContent).toContain("1 rejected. Refused: it changed since it was read"));
   });
 

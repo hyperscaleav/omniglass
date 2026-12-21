@@ -32,19 +32,19 @@ something else.
 ## Who can approve
 
 The page shows to anyone who can update components (`component:update`). An item about a record lists
-only if you may update the service that reports it. The **Needs** column names the permission that
-approves the item: `component:update` when it links a component, `system:update` when it links a
-system. If you lack it, or you may not update the thing it would end, the row says you cannot approve
-it, and it is left out when you approve a batch.
+only if you may update the service that reports it. Approving it also needs update on what it links
+to: `component:update` for a component, `system:update` for a system, and the same on the link it
+ends. If you lack one, the row cannot be picked and says what you need, such as "You need
+system:update on Room 9". The API gives each item's `permission` and `can_approve`.
 
 ## Find and decide
 
 - **Filter by kind** with the buttons at the top, or **by location** with the location picker. A location
   keeps the items whose choices or current link sit there or below it. Both are in the address, so a
   filtered view can be shared as a link.
-- **Pick several rows** with their checkboxes (or all of them from the header), then **Approve** or
+- **Pick several rows** with their checkboxes (or every one you may approve, from the header), then **Approve** or
   **Reject**. Each item is decided on its own, so one that is refused does not stop the rest. A note
-  under the buttons says how many went through and why any did not.
+  above the list says how many went through and why any did not.
 - **An ambiguous match needs a choice.** Pick the one it is in its row before you approve it.
 
 Approving makes the relationship the item proposes, marked `by: proposal`. From then on it is pinned

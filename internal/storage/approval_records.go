@@ -250,11 +250,11 @@ func describeWaitingRecords(ctx context.Context, q querier, ws []waitingRecord, 
 func recordApprovalReason(w waitingRecord, f *recordFinding) string {
 	switch w.kind {
 	case ApprovalLinkMove:
-		why := "The driver matches it to another " + f.kind + ", by " + f.lookedUp() + "."
+		why := "The match now finds a different " + f.kind + ", by " + f.lookedUp() + "."
 		if w.by != relationship.ByMatch {
-			return why + " Its link was made by a person, so the match never moves it."
+			return why + " Its current link was made by a person, so it moves only if you approve."
 		}
-		return why + " A link the match made does not move by itself."
+		return why + " Its current link moves only if you approve."
 	case ApprovalRePoint:
 		return "It has " + f.lookedUp() + ", as " + w.was + " does, and " + w.was + " is linked today. The service may have given it a new ID."
 	}
