@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { render } from "../testing/render";
 import PortsCard from "./PortsCard";
-import type { Port, PortEnd, PortValue } from "../lib/ports";
+import { portsQuery, type Port, type PortEnd, type PortValue } from "../lib/ports";
+import { useRead } from "../lib/read";
 import { serve, reply } from "../testing/server";
 
 // The Ports card on a component's page (#3808): a row per port, a column for
@@ -29,7 +30,7 @@ const port = (name: string, p: Partial<Port> = {}): Port => ({
 
 async function mount(ports: Port[] | Response) {
   const server = serve({ "/components/{name}/ports": ports instanceof Response ? () => ports : { component: "sw-1", ports } });
-  const result = render(() => <PortsCard component="sw-1" />);
+  const result = render(() => <PortsCard read={useRead(portsQuery, () => ["sw-1"] as const)} />);
   await server.settle();
   return result;
 }

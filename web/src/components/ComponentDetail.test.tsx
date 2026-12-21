@@ -955,3 +955,30 @@ describe("what a service reported on others (#3739)", () => {
     expect(reportedCalls(timeline.server).map((c) => c.path).sort()).toEqual([`/components/${CID}/reported/events`, `/components/${CID}/reported/logs`]);
   });
 });
+
+// The Ports card (#3808) follows the page's poll, as the page's other reads
+// do: a port the switch reports down shows without a reload.
+describe("the Ports card", () => {
+  const ports = (state: string) => ({
+    component: "x",
+    ports: [{ name: "ge2", row: "port", type: "rj45", type_label: "RJ45", protocols: [{ name: "network", label: "Network", fact: "link" }], presence: "live", state_key: "link-state",
+      values: [{ key: "link-state", lane: "property", value: state, ts: FROZEN_NOW }], rows: [], plugged_in: [] }],
+  });
+
+  it("re-reads its ports on the page's poll, so a port going down shows", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const { server } = await mountPage();
+      server.set("/components/{name}/ports", ports("up"));
+      revalidate();
+      await server.settle();
+      await waitFor(() => expect(screen.getByTestId("port-ge2").textContent).toContain("up"));
+      server.set("/components/{name}/ports", ports("down"));
+      vi.advanceTimersByTime(5_000);
+      await server.settle();
+      await waitFor(() => expect(screen.getByTestId("port-ge2").textContent).toContain("down"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

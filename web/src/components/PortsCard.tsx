@@ -1,5 +1,6 @@
 import { For, Match, Show, Switch, createMemo } from "solid-js";
-import { useRead } from "../lib/read";
+import type { Read } from "../lib/read";
+import type { ListPortsOutputBody } from "../api/api.gen";
 import Eyebrow from "./Eyebrow";
 import Button from "./Button";
 import { RefreshCw } from "./icons";
@@ -7,7 +8,7 @@ import Tooltip from "./ui/Tooltip";
 import { describeError } from "../lib/format";
 import { valueWords } from "../lib/value_format";
 import { withBase } from "../lib/base";
-import { endText, keyLabel, middleText, portColumns, portsQuery, rowsOf, rowsText, stateTone, valueOf, type Port, type PortColumn } from "../lib/ports";
+import { endText, keyLabel, middleText, portColumns, rowsOf, rowsText, stateTone, valueOf, type Port, type PortColumn } from "../lib/ports";
 
 // The Ports card (#3808): every port of a component its driver declares as
 // ports (a switch's ports, a PDU's outlets), a row each, with everything
@@ -23,8 +24,10 @@ const ROW_TEXT_MAX = 28;
 
 const TONE = { good: "badge-success", bad: "badge-error", plain: "badge-ghost" } as const;
 
-export default function PortsCard(props: { component: string }) {
-  const portsQ = useRead(portsQuery, () => [props.component] as const);
+// The page owns the read (it follows the page's poll, so a port going down
+// shows without a reload); the card draws it.
+export default function PortsCard(props: { read: Read<ListPortsOutputBody> }) {
+  const portsQ = props.read;
   const ports = createMemo(() => portsQ.data?.ports ?? []);
   const columns = createMemo(() => portColumns(ports()));
   const endName = createMemo(() => endText(ports()));
