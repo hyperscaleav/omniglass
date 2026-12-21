@@ -310,7 +310,7 @@ func registerSimSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway,
 			// system is admitted with those attaches, as POST /endpoints admits
 			// one, after a dry run of the create so its scope answers first
 			// (#3433).
-			made, warnings, err := admitted(ctx, adm, func(ctx context.Context) (*storage.SimSystem, error) {
+			made, warnings, err := admittedSystems(ctx, adm, func(ctx context.Context) (*storage.SimSystem, error) {
 				made, err := gw.CreateSimSystem(ctx, actorID(ctx), spec, storage.SimSystemScopes{
 					SystemCreate: a.scopeFor(ctx, "system", "create"), LocationRead: a.scopeFor(ctx, "location", "read"),
 					ComponentCreate: a.scopeFor(ctx, "component", "create"), SystemRead: a.scopeFor(ctx, "system", "read"),

@@ -629,6 +629,9 @@ func (UnimplementedGateway) BatchCreateComponents(context.Context, string, []Com
 func (UnimplementedGateway) WithSimAddressLock(_ context.Context, fn func() error) error {
 	return fn()
 }
+func (UnimplementedGateway) WithSystemCountLock(_ context.Context, fn func() error) error {
+	return fn()
+}
 func (UnimplementedGateway) OutpostSimDevices(context.Context, string, scope.Set) ([]SimDevice, error) {
 	return nil, nil
 }

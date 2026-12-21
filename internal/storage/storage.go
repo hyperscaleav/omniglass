@@ -992,6 +992,10 @@ type Gateway interface {
 	SimAddressesInUse(ctx context.Context) (map[string]bool, error)
 	AuditSimOperation(ctx context.Context, actorID, componentID string, op any) error
 	WithSimAddressLock(ctx context.Context, fn func() error) error
+	// WithSystemCountLock runs fn holding the lock every write that adds
+	// systems takes around the plan-limit check and the insert (#3434), so
+	// two creates at once cannot both be counted below max_systems.
+	WithSystemCountLock(ctx context.Context, fn func() error) error
 	// CreateSimSystem creates a simulated system whole (the system, its
 	// components, their endpoints and slot assignments) in one transaction.
 	// It honors WithDryRun, as CreatePlan does.
@@ -1643,6 +1647,9 @@ type Gateway interface {
 
 // PG is the Postgres-backed Gateway implementation over a pgx connection pool.
 type PG struct {
+	// systemCountMu queues this process's system-adding writes ahead of the
+	// advisory lock (WithSystemCountLock, #3434).
+	systemCountMu sync.Mutex
 	// healthSwitched is set once this gateway has seen every system's health
 	// come from its alarms (healthSwitchDone, #3656); it never goes back.
 	healthSwitched atomic.Bool
