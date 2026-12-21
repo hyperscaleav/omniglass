@@ -123,6 +123,30 @@ func readsOf(kind nodeKind, source string) map[string]bool {
 	return out
 }
 
+// modelCache is the model last built and the fleet it was built for: the
+// wiring only changes when the fleet or its power dependencies do (a port's
+// far end is read from state its component starts with).
+type modelCache struct {
+	mu    sync.Mutex
+	gen   int64
+	model *model
+}
+
+// rewired marks the fleet or its wiring changed, so the next settle builds
+// the model again.
+func (e *Engine) rewired() { e.wiringGen.Add(1) }
+
+// currentModel is the model of the fleet as it is wired now.
+func (e *Engine) currentModel() *model {
+	gen := e.wiringGen.Load()
+	e.models.mu.Lock()
+	defer e.models.mu.Unlock()
+	if e.models.model == nil || e.models.gen != gen {
+		e.models.model, e.models.gen = e.buildModel(), gen
+	}
+	return e.models.model
+}
+
 // buildModel reads the fleet's declarations and wiring and orders its values.
 func (e *Engine) buildModel() *model {
 	comps := e.Components()
@@ -327,7 +351,7 @@ type worked struct {
 // declaredWants is what the declarations want of the components now: each
 // that does not answer unplugged, and each false port value's holds.
 func (e *Engine) declaredWants(now time.Time) map[string]Want {
-	m := e.buildModel()
+	m := e.currentModel()
 	w := e.work(m, now)
 	out := map[string]Want{}
 	for _, d := range m.comps {
@@ -369,28 +393,41 @@ func (e *Engine) work(m *model, now time.Time) worked {
 		pins[id] = p
 		return p
 	}
-	input := func(r portRef, name string) (string, bool) {
-		path, ok := m.byID[r.comp].ports.List[r.port].Inputs[name]
-		if !ok {
-			return "", false
+	inputs := map[portRef]map[string]string{}
+	portInputs := func(r portRef) map[string]string {
+		if in, ok := inputs[r]; ok {
+			return in
 		}
-		if v, held := heldPins(r.comp)[path]; held {
-			return v, true
+		d := m.byID[r.comp]
+		in := make(map[string]string, len(d.ports.List[r.port].Inputs))
+		for name, path := range d.ports.List[r.port].Inputs {
+			if v, held := heldPins(r.comp)[path]; held {
+				in[name] = v
+			} else {
+				in[name] = fmt.Sprint(d.ReadPath(path))
+			}
 		}
-		return fmt.Sprint(m.byID[r.comp].ReadPath(path)), true
+		inputs[r] = in
+		return in
 	}
 	for _, d := range m.comps {
 		off[d.ComponentID] = isDark(held[d.ComponentID], e.scriptedDark(d, now)) || d.Hung()
 		w.powered[d.ComponentID] = !off[d.ComponentID]
 		w.answers[d.ComponentID] = !off[d.ComponentID]
 	}
+	cables := map[string]bool{}
 	cable := func(id string) bool {
-		for _, r := range m.facing[id] {
-			if v, ok := input(r, "cable"); ok && v != "in" {
-				return false
+		in, ok := cables[id]
+		if !ok {
+			in = true
+			for _, r := range m.facing[id] {
+				if v, has := portInputs(r)["cable"]; has && v != "in" {
+					in = false
+				}
 			}
+			cables[id] = in
 		}
-		return true
+		return in
 	}
 	sups := e.supplies(m, w.values, heldPins, now)
 	defer sups.keep()
@@ -418,10 +455,7 @@ func (e *Engine) work(m *model, now time.Time) worked {
 			w.answers[n.comp], err = spec.EvalAnswers(d.ports.AnswersExpr(), spec.AnswerInput{Powered: w.powered[n.comp], Cable: cable(n.comp)})
 		case nodePort:
 			r := portRef{n.comp, n.port}
-			in := spec.PortInput{Powered: w.powered[n.comp], Input: map[string]string{}, Peer: spec.PeerInput{Powered: true, Answers: true}}
-			for name := range d.ports.List[n.port].Inputs {
-				in.Input[name], _ = input(r, name)
-			}
+			in := spec.PortInput{Powered: w.powered[n.comp], Input: portInputs(r), Peer: spec.PeerInput{Powered: true, Answers: true}}
 			if peer, ok := m.peer[r]; ok {
 				in.Peer = spec.PeerInput{Powered: w.powered[peer], Answers: w.answers[peer]}
 			}

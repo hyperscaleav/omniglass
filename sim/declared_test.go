@@ -3,6 +3,7 @@
 package sim
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -116,5 +117,37 @@ func TestADeclaredLoopIsRefusedNamingItsComponentsAndPorts(t *testing.T) {
 	dark, _ := e.Arbiter().Settle(e.Components())
 	if !dark["bar-1"].Unplugged {
 		t.Error("the bar on ge1, off the loop, stayed up with its switch dark")
+	}
+}
+
+// BenchmarkDeclaredWants measures one settle's worked-out wants over rooms of
+// a PDU feeding a switch and a codec, the switch powering a bar and a camera.
+func BenchmarkDeclaredWants(b *testing.B) {
+	for _, rooms := range []int{10, 100} {
+		b.Run(fmt.Sprintf("rooms=%d", rooms), func(b *testing.B) {
+			e := shippedEngine(b)
+			var snaps []ComponentSnapshot
+			for r := range rooms {
+				room := fmt.Sprint(r)
+				add := func(id, profile, product string, feeds ...Feed) {
+					snaps = append(snaps, ComponentSnapshot{ComponentID: id + "-" + room, Hostname: id + "-" + room, LoopbackIP: fmt.Sprintf("127.41.%d.%d", r, len(snaps)%250+1),
+						ProfileName: profile, Product: product, Version: 1, SiteCode: "HQ", Building: "1", Room: room, PoweredBy: feeds})
+				}
+				add("pdu", "ferrite-pdu-4c", "")
+				add("sw", "gantry-poe", "gantry-poe-8", Feed{Source: "pdu-" + room, Outlet: "1"})
+				add("codec", "kestrel-relay", "kestrel-relay-c1", Feed{Source: "pdu-" + room, Outlet: "2"})
+				add("bar", "kestrel-bar", "kestrel-vroom")
+				add("cam", "kestrel-gaze", "kestrel-gaze-p2")
+			}
+			if err := e.LoadComponents(snaps); err != nil {
+				b.Fatal(err)
+			}
+			e.setWiring(snaps)
+			now := time.Now()
+			b.ResetTimer()
+			for b.Loop() {
+				e.declaredWants(now)
+			}
+		})
 	}
 }

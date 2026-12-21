@@ -58,6 +58,10 @@ type Engine struct {
 	// forced is each outlet's last spell switched on with its source out of
 	// power, by source and outlet, guarded by supplyMu (#3831).
 	forced map[string]forcedSpell
+	// wiringGen advances whenever the fleet or its power dependencies change,
+	// and models keeps the declared model built for it (#3831).
+	wiringGen atomic.Int64
+	models    modelCache
 }
 
 // NewEngineOver creates a simulator engine over a catalog of Go families
@@ -164,6 +168,7 @@ func (e *Engine) LoadComponents(snapshots []ComponentSnapshot) error {
 		e.components = append(e.components, dev)
 		e.mu.Unlock()
 	}
+	e.rewired()
 	slog.Info("loaded devices", "count", len(e.Components()))
 	return nil
 }
@@ -473,9 +478,10 @@ func (e *Engine) Sync(snapshots []ComponentSnapshot) error {
 	}
 	e.fleet.changing = false
 	e.mu.Unlock()
+	e.rewired()
 	// A declaration whose values need each other is refused, naming where it
 	// runs; the rest of the fleet serves and settles (#3831).
-	errs = append(errs, e.buildModel().loopErr())
+	errs = append(errs, e.currentModel().loopErr())
 	return errors.Join(errs...)
 }
 

@@ -186,6 +186,7 @@ func (e *Engine) setWiring(snapshots []ComponentSnapshot) {
 		}
 	}
 	e.power.Store(&w)
+	e.rewired()
 }
 
 // Outlets is the component's outlets as its power face reads them now, nil
