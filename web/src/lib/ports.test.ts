@@ -34,6 +34,11 @@ describe("portColumns", () => {
     expect(portColumns(ports).map((c) => c.id)).toEqual(["port", "type"]);
   });
 
+  it("heads the first column with what a row is, outlet on a power unit", () => {
+    expect(portColumns([port("1", { row: "outlet" }), port("2", { row: "outlet" })])[0].label).toBe("Outlet");
+    expect(portColumns([port("ge1"), port("1", { row: "outlet" })])[0].label).toBe("Port");
+  });
+
   it("puts plugged in right after the state, and gives each kind of mapped row its own column", () => {
     const ports = [
       port("ge1", { rows: [{ row: "neighbor", instance: "0.1.1", values: [v("lldp-neighbor-name", "cam-a")] }] }),

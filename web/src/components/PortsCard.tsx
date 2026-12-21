@@ -82,7 +82,7 @@ export default function PortsCard(props: { component: string }) {
           right={
             <Show when={ports().length > 0}>
               <span class="text-xs tabular-nums text-muted">
-                {ports().length} {ports()[0]?.row === "outlet" ? "outlets" : "ports"}
+                {ports().length} {ports().length === 1 ? columns()[0]?.label.toLowerCase() : `${columns()[0]?.label.toLowerCase()}s`}
                 <Show when={live() < ports().length}> · {ports().length - live()} missing</Show>
               </span>
             </Show>

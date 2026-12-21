@@ -42,7 +42,7 @@ export type PortColumn =
 export function portColumns(ports: Port[]): PortColumn[] {
   if (ports.length === 0) return [];
   const cols: PortColumn[] = [
-    { id: "port", kind: "port", label: "Port" },
+    { id: "port", kind: "port", label: ports.every((p) => p.row === ports[0].row) && ports[0].row ? capital(ports[0].row) : "Port" },
     { id: "type", kind: "type", label: "Type" },
   ];
   const states = new Set(ports.map((p) => p.state_key).filter((k): k is string => !!k));
