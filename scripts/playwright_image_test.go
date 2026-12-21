@@ -1,6 +1,7 @@
 package scripts
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -58,5 +59,10 @@ func TestNoScriptNamesAPlaywrightImageByHand(t *testing.T) {
 	out, err := exec.Command("git", "-C", "..", "grep", "-nE", `playwright:v[0-9]`, "--", ".", ":!*.md", ":!*.mdx", ":!scripts/playwright_image_test.go", ":!web/pnpm-lock.yaml").CombinedOutput()
 	if err == nil {
 		t.Fatalf("a playwright image tag is written by hand; take it from scripts/playwright-image.sh:\n%s", out)
+	}
+	// git grep exits 1 for no match; anything else means it did not search.
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+		t.Fatalf("git grep could not search the tree: %v: %s", err, out)
 	}
 }
