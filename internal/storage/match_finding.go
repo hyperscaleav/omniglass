@@ -259,7 +259,7 @@ func (f *recordFinding) reason() string {
 	case MatchNone:
 		return "No " + f.kind + where + " " + has + " " + f.lookedUp()
 	case MatchSeveral:
-		// The pass stops counting at two.
+		// The pass stops counting past 20.
 		return "More than one " + f.kind + where + " " + has + " " + f.lookedUp()
 	case MatchShared:
 		return "Something else this service reports has " + f.lookedUp() + " too, so neither links by itself"

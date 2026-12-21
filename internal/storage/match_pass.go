@@ -487,9 +487,10 @@ func (r *matchRecord) decide(line *match.Line, found []matchCandidate, crowded b
 }
 
 // matchCountedMost is how many candidates a lookup counts before it stops:
-// two is already several. A record a person took off some of them counts
-// that many more.
-const matchCountedMost = 2
+// as many as a record keeps, so an admin choosing between them sees every one
+// (#3761); one past it is more than that. A record a person took off some of
+// them counts that many more.
+const matchCountedMost = matchCandidatesKept
 
 // inMatchScopeSQL is a WITH body that keeps, of a relation aimed with columns
 // service, component and system, the rows whose component or system is in
@@ -1013,11 +1014,8 @@ func writeMatches(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, err
 		for _, c := range r.found[:min(len(r.found), matchCandidatesKept)] {
 			ids = append(ids, c.id)
 		}
-		counted := len(r.found)
-		if r.outcome == MatchSeveral {
-			// Counting stops at two.
-			counted = matchCountedMost
-		}
+		// Counting stops one past what is kept.
+		counted := min(len(r.found), matchCountedMost+1)
 		outcomes, lines, fields, says = append(outcomes, r.outcome), append(lines, line), append(fields, field), append(says, r.fields[field])
 		kinds, found, cands = append(kinds, kind), append(found, int32(counted)), append(cands, pgTextArray(ids))
 	}
