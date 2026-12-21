@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -64,9 +65,13 @@ func parseRecordItem(id string) (recordItem, bool) {
 
 // waitingRecordsSQL reads, for the services in $1, each record that waits
 // for an admin, as kind, record, the link it would end (empty for none), its
-// targets and when the pass decided. A record narrows it to one ($2..$4).
-const waitingRecordsSQL = `
-	with live as (
+// targets and when the pass decided. A record narrows it to one ($2..$4), and
+// a kind to that kind ($5), ahead of the bound, so a filter searches every
+// item. live is not materialized: each lookup in it folds into an index probe
+// by the record or the service (manages_relationship_upstream_record_idx),
+// rather than reading every live link in the fleet once per item decided.
+var waitingRecordsSQL = `
+	with live as not materialized (
 		select r.* from manages_relationship r where r.ended_at is null
 	), waiting as (
 		select 'ambiguous_match'::text as kind, s.service_id, s.key_id, s.value, null::uuid as link, s.candidate_ids as targets, s.decided_at
@@ -94,10 +99,11 @@ const waitingRecordsSQL = `
 	join service_record s on s.service_id = w.service_id and s.key_id = w.key_id and s.value = w.value
 	left join manages_relationship r on r.id = w.link
 	where ($2::uuid is null or (w.service_id = $2 and w.key_id = $3 and w.value = $4))
+	  and ($5::text is null or w.kind = $5)
 	  and not exists (select 1 from approval_rejection j where j.kind = w.kind and j.service_id = w.service_id
 		and j.key_id = w.key_id and j.value = w.value and j.target_ids = w.targets)
 	order by w.decided_at desc nulls last, w.service_id, w.key_id, w.value
-	limit ` + "1000"
+	limit ` + strconv.Itoa(approvalsMost)
 
 // waitingRecord is one row of waitingRecordsSQL.
 type waitingRecord struct {
@@ -124,7 +130,7 @@ func scanWaitingRecords(rows pgx.Rows) ([]waitingRecord, error) {
 	return out, rows.Err()
 }
 
-func (recordApprovals) List(ctx context.Context, tx pgx.Tx, sc ApprovalScopes) ([]Approval, error) {
+func (recordApprovals) List(ctx context.Context, tx pgx.Tx, f ApprovalFilter, sc ApprovalScopes) ([]Approval, error) {
 	// The services with anything waiting, then those the caller may update,
 	// each held to the whole of its grant.
 	rows, err := tx.Query(ctx, `select distinct service_id::text from service_record where outcome in ('several', 'shared', 'matched')`)
@@ -143,7 +149,7 @@ func (recordApprovals) List(ctx context.Context, tx pgx.Tx, sc ApprovalScopes) (
 	if len(services) == 0 {
 		return nil, nil
 	}
-	rows, err = tx.Query(ctx, waitingRecordsSQL, services, nil, nil, nil)
+	rows, err = tx.Query(ctx, waitingRecordsSQL, services, nil, nil, nil, nullIfEmpty(f.Kind))
 	if err != nil {
 		return nil, fmt.Errorf("storage: read the records waiting for an admin: %w", err)
 	}
@@ -421,7 +427,7 @@ func (recordApprovals) Decide(ctx context.Context, tx pgx.Tx, actorID string, d 
 		it.service, it.keyID, it.value); err != nil {
 		return ApprovalDone{}, fmt.Errorf("storage: hold the record: %w", err)
 	}
-	rows, err := tx.Query(ctx, waitingRecordsSQL, []string{it.service}, it.service, it.keyID, it.value)
+	rows, err := tx.Query(ctx, waitingRecordsSQL, []string{it.service}, it.service, it.keyID, it.value, it.kind)
 	if err != nil {
 		return ApprovalDone{}, fmt.Errorf("storage: read what the record waits for: %w", err)
 	}

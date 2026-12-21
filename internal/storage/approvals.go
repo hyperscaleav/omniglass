@@ -151,11 +151,12 @@ type ApprovalDone struct {
 }
 
 // ApprovalSource is where items of some kinds come from. List and Decide run
-// inside a transaction the inbox opens; Decide holds the caller to the item's
-// permission and refuses an item that changed since it was read.
+// inside a transaction the inbox opens; List keeps to the filter's kind, when
+// it has one, before it bounds what it reads. Decide holds the caller to the
+// item's permission and refuses an item that changed since it was read.
 type ApprovalSource interface {
 	Kinds() []string
-	List(ctx context.Context, tx pgx.Tx, sc ApprovalScopes) ([]Approval, error)
+	List(ctx context.Context, tx pgx.Tx, f ApprovalFilter, sc ApprovalScopes) ([]Approval, error)
 	Decide(ctx context.Context, tx pgx.Tx, actorID string, d ApprovalDecision, approve bool, sc ApprovalScopes) (ApprovalDone, error)
 }
 
@@ -225,7 +226,7 @@ func (p *PG) ListApprovals(ctx context.Context, f ApprovalFilter, sc ApprovalSco
 		if f.Kind != "" && !slices.Contains(s.Kinds(), f.Kind) {
 			continue
 		}
-		items, err := s.List(ctx, tx, sc)
+		items, err := s.List(ctx, tx, f, sc)
 		if err != nil {
 			return nil, err
 		}

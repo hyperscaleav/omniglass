@@ -76,6 +76,7 @@ changed since you read it is refused, so read the list again to see what waits n
 - **Only the driver's match puts items here.** Proposed connections come with
   [#3752](https://github.com/hyperscaleav/omniglass/issues/3752). The proposals a switch makes from what
   it discovers stay under **Proposed** on a component's Dependencies card for now.
-- **The list shows the newest 1,000 items.** Decide some and the rest come up.
+- **The list shows the newest 1,000 items.** Decide some and the rest come up. The kind filter looks
+  through every item before it keeps 1,000, but the location filter looks only in the newest 1,000.
 - **The match stops counting at 21.** A record that fits more than 20 things names the first 20 it found
   and says there are more.

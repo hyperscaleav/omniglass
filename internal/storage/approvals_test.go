@@ -331,7 +331,7 @@ type fakeSource struct{ decided *[]string }
 
 func (fakeSource) Kinds() []string { return []string{"proposed_connection"} }
 
-func (fakeSource) List(context.Context, pgx.Tx, storage.ApprovalScopes) ([]storage.Approval, error) {
+func (fakeSource) List(context.Context, pgx.Tx, storage.ApprovalFilter, storage.ApprovalScopes) ([]storage.Approval, error) {
 	return []storage.Approval{{ID: "proposed_connection~1", Kind: "proposed_connection", Subject: storage.ApprovalSubject{Kind: "port", Name: "gi1/0/3"},
 		Permission: "component:update", CanApprove: true}}, nil
 }
