@@ -3,6 +3,7 @@ package platformmetric_test
 import (
 	"context"
 	"log/slog"
+	"runtime/pprof"
 	"strings"
 	"sync"
 	"testing"
@@ -73,6 +74,23 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 	}
 }
 
+// pingQueued reports whether a Ping is blocked in the pool's queue for a
+// free connection. It reads the goroutine stacks, because the pool exposes no
+// count of queued acquires, and pgx adds to the wait count only when a queued
+// acquire is served, so the count cannot show that the ping has queued yet.
+func pingQueued() bool {
+	var sb strings.Builder
+	if err := pprof.Lookup("goroutine").WriteTo(&sb, 2); err != nil {
+		return false
+	}
+	for g := range strings.SplitSeq(sb.String(), "\n\n") {
+		if strings.Contains(g, "storage.(*PG).Ping") && strings.Contains(g, "semaphore.(*Weighted).Acquire") {
+			return true
+		}
+	}
+	return false
+}
+
 // latest is a component's newest sample of key, failing when there is none.
 func latest(t *testing.T, ctx context.Context, gw *storage.PG, componentID, key string) float64 {
 	t.Helper()
@@ -120,7 +138,10 @@ func TestPoolContentionLandsAWaitCount(t *testing.T) {
 			t.Errorf("ping past the exhausted pool: %v", err)
 		}
 	})
-	waitFor(t, "an acquire to find the pool empty", func() bool { return gw.PoolStat().EmptyAcquireCount > 0 })
+	// pgx counts an empty acquire only once it is served, so the count says
+	// nothing until the lock is released. Wait on the ping itself: parked in
+	// the pool's queue, which is the wait the metric is meant to count.
+	waitFor(t, "the ping to queue behind the exhausted pool", pingQueued)
 	release()
 	wg.Wait()
 
