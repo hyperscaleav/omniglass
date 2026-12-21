@@ -907,14 +907,20 @@ func (p *PG) viewEvents(ctx context.Context, q querier, b ViewBinding, ids []str
 		return err
 	}
 	args = append(args, limit+1)
+	// A component reads its records' events through their relationships
+	// (#3820).
+	from := "event"
+	if b.Kind == "component" {
+		from = componentEventsSQL("= any($1::uuid[])")
+	}
 	rows, err := q.Query(ctx, fmt.Sprintf(`
 		select id, ts, owner_kind, %[1]s::text,
 			(select et.name from event_type et where et.id = event.event_type_id), event.event_type_id, instance, origin, message, attributes, provenance, `+sourceRendered("event")+`,
 			`+eventLineageCols+`, coalesce(upstream_component_id::text, '')
-		from event
+		from %[5]s event
 		where %[1]s = any($1::uuid[]) and ts >= $2 and ts < $3%[2]s%[3]s
 		order by ts desc, id desc
-		limit $%[4]d`, col, keys, page, len(args)), args...)
+		limit $%[4]d`, col, keys, page, len(args), from), args...)
 	if err != nil {
 		return fmt.Errorf("storage: read view events: %w", err)
 	}
@@ -965,7 +971,7 @@ func (p *PG) viewLogs(ctx context.Context, q querier, b ViewBinding, ids []strin
 	rows, err := q.Query(ctx, fmt.Sprintf(`
 		select id, ts, component_id::text, instance, source,
 			coalesce(severity, ''), coalesce(facility, ''), message, attributes, labels, coalesce(correlation_id, ''), received_at, coalesce(upstream_component_id::text, '')
-		from log_line
+		from `+componentLogLinesSQL("= any($1::uuid[])")+` log_line
 		where component_id = any($1::uuid[]) and %[1]s >= $2 and %[1]s < $3%[2]s%[3]s
 		order by %[1]s desc, id desc
 		limit $%[4]d`, logArrival, cond, page, len(args)), args...)

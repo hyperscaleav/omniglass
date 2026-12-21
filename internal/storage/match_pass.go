@@ -1166,11 +1166,15 @@ func linkMatched(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, erro
 		where r.id = any($1::uuid[]) and m.upstream_component_id = r.upstream_component_id and m.key_id = r.key_id and m.value = r.value`, ids); err != nil {
 		return 0, fmt.Errorf("storage: let go of the unmatched records: %w", err)
 	}
-	// Its values land on what it is linked to now, so those it kept for a
-	// person to read go.
+	// They are linked now, so the values kept for the unmatched list go. Each
+	// record's history stays on the service, read through the link (#3820).
 	if _, err := tx.Exec(ctx, `delete from service_record_field f using manages_relationship r
 		where r.id = any($1::uuid[]) and f.service_id = r.upstream_component_id and f.key_id = r.key_id and f.value = r.value and not f.compared`, ids); err != nil {
 		return 0, fmt.Errorf("storage: let go of the values kept to read: %w", err)
+	}
+	// The components' rules evaluate their records' current values.
+	if err := markLinkedRecordsDue(ctx, tx, ids); err != nil {
+		return 0, err
 	}
 	return len(ids), nil
 }

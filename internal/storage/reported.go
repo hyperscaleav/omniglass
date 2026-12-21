@@ -160,8 +160,11 @@ func (p *PG) ReportedValues(ctx context.Context, managerID string, limit int, co
 		return out, nil
 	}
 	if err := p.pool.QueryRow(ctx, `select
-		(select count(*) from metric_series s where s.upstream_component_id = $1::uuid and s.provenance = 'observed' and s.owner_id = any($2::uuid[]))
-		+ (select count(*) from property_observed o where o.observer like $1::text || '/%' and o.provenance = 'observed' and o.owner_id = any($2::uuid[]))`,
+		(select count(*) from `+reportedMetricSeriesSQL("$1::uuid")+` s where s.provenance = 'observed' and s.owner_id = any($2::uuid[]))
+		+ (select count(*) from property_observed o where o.observer like $1::text || '/%' and o.provenance = 'observed' and o.owner_id = any($2::uuid[]))
+		+ (select count(*) from `+reportedLinksSQL("$1::uuid")+` l
+			join property_observed o on o.component_id = $1::uuid and o.instance = l.record and o.provenance = 'observed'
+			where l.component = any($2::uuid[]))`,
 		managerID, viewable).Scan(&out.Total); err != nil {
 		return out, fmt.Errorf("storage: count what %s reported: %w", managerID, err)
 	}
@@ -177,15 +180,18 @@ func (p *PG) ReportedValues(ctx context.Context, managerID string, limit int, co
 	metrics, err := p.pool.Query(ctx, `
 		with picked as (
 			select s.id, s.owner_kind, s.owner_id, `+ownerNameSQL("s.owner_id")+` as owner, mt.name as key, coalesce(mt.label, '') as label,
-				coalesce(mt.unit, '') as unit, s.instance, regexp_replace(s.source, '^.*/', '') as endpoint
-			from metric_series s
+				coalesce(mt.unit, '') as unit, s.instance, regexp_replace(s.source, '^.*/', '') as endpoint, s.valid_to
+			from `+reportedMetricSeriesSQL("$1::uuid")+` s
 			join metric_type mt on mt.id = s.metric_type_id
-			where s.upstream_component_id = $1::uuid and s.provenance = 'observed' and s.owner_id = any($2::uuid[])
+			where s.provenance = 'observed' and s.owner_id = any($2::uuid[])
 			order by owner, mt.name, s.instance, endpoint
 			limit $3)
 		select 'metric', p.owner_kind, p.owner_id::text, p.owner, p.key, p.label, p.unit, p.instance, n.ts, to_jsonb(n.value), p.endpoint, n.ts
 		from picked p
-		cross join lateral (`+metricNewestSQL("p.id", lane)+`) n
+		cross join lateral (
+			select * from (`+metricNewestSQL("p.id", lane)+`) nn where p.valid_to = 'infinity'
+			union all
+			select * from (`+metricAsOfSQL("p.id", "p.valid_to", lane)+`) na where p.valid_to <> 'infinity') n
 		order by p.owner, p.key, p.instance, p.endpoint`, managerID, viewable, limit)
 	if err != nil {
 		return out, fmt.Errorf("storage: read the metrics %s reported: %w", managerID, err)
@@ -203,23 +209,46 @@ func (p *PG) ReportedValues(ctx context.Context, managerID string, limit int, co
 		// The series come from the stamp table, which holds one row each, and
 		// the newest value of each from the owner's own series index
 		// (property_series_idx, property_system_series_idx).
+		// A component's arm adds the properties the managing component keeps
+		// under a record that names the component (#3820): their stamps are
+		// the managing component's own, under the record's instance, and their
+		// newest value up to the end of the record's newest relationship.
+		linked := ""
+		if arm.kind == "component" {
+			linked = `
+				union all
+				select l.component, o.property_type_id, ''::text, ` + ownerNameSQL("l.component") + `, pt.name, coalesce(pt.label, ''),
+					o.observer, o.observed_at, $1::uuid, o.instance, true, l.valid_to
+				from ` + reportedLinksSQL("$1::uuid") + ` l
+				join property_observed o on o.component_id = $1::uuid and o.instance = l.record and o.provenance = 'observed'
+				join property_type pt on pt.id = o.property_type_id
+				where l.component = any($2::uuid[])`
+		}
 		props, err := p.pool.Query(ctx, fmt.Sprintf(`
 			with picked as (
+				select * from (
 				select o.%[2]s as owner_id, o.property_type_id, o.instance, `+ownerNameSQL("o."+arm.col)+` as owner, pt.name as key, coalesce(pt.label, '') as label,
-					regexp_replace(o.observer, '^.*/', '') as endpoint, o.observed_at
+					regexp_replace(o.observer, '^.*/', '') as endpoint, o.observed_at,
+					o.%[2]s as read_owner, o.instance as read_instance, false as linked, 'infinity'::timestamptz as valid_to
 				from property_observed o
 				join property_type pt on pt.id = o.property_type_id
-				where o.observer like $1::text || '/%%' and o.provenance = 'observed' and o.%[2]s = any($2::uuid[])
-				order by owner, pt.name, o.instance, endpoint
+				where o.observer like $1::text || '/%%' and o.provenance = 'observed' and o.%[2]s = any($2::uuid[])%[3]s) x
+				order by owner, key, instance, endpoint
 				limit $3)
 			select 'property', '%[1]s', p.owner_id::text, p.owner, p.key, p.label, '', p.instance, n.ts, n.value, p.endpoint, p.observed_at
 			from picked p
-			cross join lateral (select pr.ts, pr.value from property pr
-				where pr.%[2]s = p.owner_id and pr.property_type_id = p.property_type_id and pr.instance = p.instance
+			cross join lateral (
+				(select pr.ts, pr.value from property pr
+				where not p.linked and pr.%[2]s = p.read_owner and pr.property_type_id = p.property_type_id and pr.instance = p.read_instance
 				  and pr.provenance = 'observed' and pr.upstream_component_id = $1::uuid
 				  and regexp_replace(pr.source, '^.*/', '') = p.endpoint
-				order by pr.ts desc, pr.id desc limit 1) n
-			order by p.owner, p.key, p.instance, p.endpoint`, arm.kind, arm.col), managerID, arm.ids, limit)
+				order by pr.ts desc, pr.id desc limit 1)
+				union all
+				(select kr.ts, kr.value from property kr
+				where p.linked and kr.component_id = p.read_owner and kr.property_type_id = p.property_type_id and kr.instance = p.read_instance
+				  and kr.provenance = 'observed' and kr.upstream_component_id is null and kr.source = p.endpoint and kr.ts < p.valid_to
+				order by kr.ts desc, kr.id desc limit 1)) n
+			order by p.owner, p.key, p.instance, p.endpoint`, arm.kind, arm.col, linked), managerID, arm.ids, limit)
 		if err != nil {
 			return out, fmt.Errorf("storage: read the properties %s reported: %w", managerID, err)
 		}
@@ -331,9 +360,9 @@ func (p *PG) ReportedEvents(ctx context.Context, managerID string, rng HistoryRa
 	rows, err := p.pool.Query(ctx, fmt.Sprintf(`
 		select e.id, e.ts, et.name, e.instance, e.message, e.attributes, e.owner_kind, coalesce(e.component_id, e.system_id)::text,
 			`+ownerNameSQL("coalesce(e.component_id, e.system_id)")+`
-		from event e
+		from `+reportedEventsSQL("$1::uuid")+` e
 		join event_type et on et.id = e.event_type_id
-		where e.upstream_component_id = $1::uuid and %s and %s
+		where %s and %s
 		order by e.ts desc, e.id desc
 		limit $2`, bound, cond), args...)
 	if err != nil {
@@ -387,8 +416,8 @@ func (p *PG) ReportedLogs(ctx context.Context, managerID string, rng HistoryRang
 	rows, err := p.pool.Query(ctx, fmt.Sprintf(`
 		select log_line.id, ts, `+ownerNameSQL("log_line.component_id")+`, log_line.component_id::text, instance, source,
 			coalesce(severity, ''), coalesce(facility, ''), message, attributes, labels, coalesce(correlation_id, ''), received_at, %s
-		from log_line
-		where log_line.upstream_component_id = $1::uuid and log_line.component_id = any($%d::uuid[]) and %s%s
+		from `+reportedLogLinesSQL("$1::uuid")+` log_line
+		where log_line.component_id = any($%d::uuid[]) and %s%s
 		order by %s desc, log_line.id desc
 		limit $2`, logUpstreamCols, len(args), bound, cond, logArrival), args...)
 	if err != nil {

@@ -94,7 +94,27 @@ func observedPerspectivesSQL(lane, value, col string) (walk, newest string) {
 			where n.value is not null
 			order by i.instance, n.upstream_component_id, %[4]s, n.ts desc, n.id desc)`, lane, value, col,
 		sourceKeySQL("i.source", "n.upstream_component_id"))
+	if col == "component_id" {
+		newest = `(select * from ` + newest + ` own union all ` + linkedPerspectivesSQL(lane, value) + `)`
+	}
 	return walk, newest
+}
+
+// linkedPerspectivesSQL is the newest observed row of each perspective of
+// one key ($3) a component ($1 owner kind, $2 arc) reads through a live
+// relationship to a service's record (#3820, recordLinksSQL): per service and
+// endpoint, the newest row the service keeps under the record, shaped as
+// observedPerspectivesSQL's newest reads it. lane and value are its.
+func linkedPerspectivesSQL(lane, value string) string {
+	return fmt.Sprintf(`(
+			select n.value, n.ts, n.id, n.provenance, ''::text as instance, `+linkedSourceSQL("l", "n")+` as source, l.service as upstream_component_id
+			from `+recordLinksSQL("$2::uuid", false)+` l
+			cross join lateral (
+				select distinct on (source) %[2]s as value, ts, provenance, id, source from %[1]s
+				where component_id = l.service and %[1]s_type_id = (select k.id from %[1]s_type_in_effect() k where k.name = $3)
+				  and instance = l.record and provenance = 'observed' and upstream_component_id is null
+				order by source, ts desc, id desc) n
+			where $1 = 'component' and n.value is not null)`, lane, value)
 }
 
 // latestObservedMetricPerInstanceSQL is latestObservedPerInstanceSQL on the
@@ -116,12 +136,26 @@ func latestObservedMetricPerInstanceSQL(lane string) string {
 // the series s; "true" keeps every one, for a reader that classifies them,
 // instancePerspectivesSQL). lane is the metric lane's days.
 func observedMetricPerspectivesSQL(lane, where string) string {
-	return `(
+	typeID := "(select k.id from metric_type_in_effect() k where k.name = $3)"
+	return `((
 		select distinct on (s.instance, s.upstream_component_id, ` + sourceKeySQL("s.source", "s.upstream_component_id") + `) n.value, n.ts, n.id, s.provenance, s.instance, s.source, s.upstream_component_id
 		from metric_series s cross join lateral (` + metricNewestSQL("s.id", lane) + `) n
-		where ` + metricSeriesWhere("s", "$1", "$2::uuid", "(select k.id from metric_type_in_effect() k where k.name = $3)") + `
+		where ` + metricSeriesWhere("s", "$1", "$2::uuid", typeID) + `
 		  and s.provenance = 'observed' and ` + where + `
-		order by s.instance, s.upstream_component_id, ` + sourceKeySQL("s.source", "s.upstream_component_id") + `, n.ts desc, n.id desc)`
+		order by s.instance, s.upstream_component_id, ` + sourceKeySQL("s.source", "s.upstream_component_id") + `, n.ts desc, n.id desc)
+		union all
+		-- The component's own value a service reports under a record a live
+		-- relationship links to it (#3820), one perspective per service and
+		-- endpoint.
+		(select distinct on (s.upstream_component_id, s.source) n.value, n.ts, n.id, s.provenance, s.instance, s.source, s.upstream_component_id
+		from (select ms.id, ms.provenance, ''::text as instance, ` + linkedSourceSQL("l", "ms") + ` as source, l.service as upstream_component_id
+			from ` + recordLinksSQL("$2::uuid", false) + ` l
+			join metric_series ms on ms.owner_id = l.service and ms.owner_kind = 'component' and ms.metric_type_id = ` + typeID + `
+				and ms.instance = l.record and ms.upstream_component_id is null and ms.provenance = 'observed'
+			where $1 = 'component') s
+		cross join lateral (` + metricNewestSQL("s.id", lane) + `) n
+		where ` + where + `
+		order by s.upstream_component_id, s.source, n.ts desc, n.id desc))`
 }
 
 // sourceKeySQL is a row's source as two rows of one perspective compare it

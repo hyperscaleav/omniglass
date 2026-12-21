@@ -272,8 +272,8 @@ func (p *PG) ListComponentEvents(ctx context.Context, componentRef string, rng H
 		select id, ts, owner_kind,
 			(select et.name from event_type et where et.id = event.event_type_id), event.event_type_id, instance, origin, message, attributes, provenance, `+sourceRendered("event")+`,
 			`+eventLineageCols+`
-		from event
-		where component_id = $1::uuid and %s%s
+		from `+componentEventsSQL("= $1::uuid")+` event
+		where %s%s
 		order by ts desc
 		limit $2`, bound, fcond), args...)
 	if err != nil {

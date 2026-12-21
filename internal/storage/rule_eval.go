@@ -781,7 +781,7 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string) 
 		key := `(select k.name from metric_type k where k.id = ` + typeID + `)`
 		return fmt.Sprintf(`select coalesce(jsonb_agg(jsonb_build_array(o.source, o.value, o.observer, o.upstream_component_id) order by o.observer), '[]'::jsonb) as value from (
 			select distinct on (%[6]s, s.upstream_component_id) s.source, n.value, %[6]s as observer, s.upstream_component_id
-			from metric_series s cross join lateral (%[4]s) n
+			from `+ownerMetricSeriesSQL("'component'", component, false)+` s cross join lateral (%[4]s) n
 			where s.owner_id = %[1]s and s.owner_kind = 'component' and s.metric_type_id = %[2]s and s.instance = %[3]s
 			  and (s.provenance <> 'observed' or %[7]s = any(%[8]s) or %[5]s)
 			order by %[6]s, s.upstream_component_id, n.ts desc, n.id desc) o`, component, typeID, instance, metricNewestSQL("s.id", days),
@@ -811,9 +811,22 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string) 
 			select t.source, t.value, t.source, null::uuid from (select x.source, x.value #>> '{}' as value, x.provenance from property x
 				where x.component_id = %[1]s and x.property_type_id = %[2]s and x.instance = %[3]s
 				order by x.ts desc, x.id desc limit 1) t
-			where t.provenance <> 'observed') o`, component, typeID, instance,
+			where t.provenance <> 'observed'
+			union all
+			-- The component's own value a service reports under a record a
+			-- live relationship links to it (#3820): each endpoint's newest.
+			select ln.source, ln.value, ln.observer, ln.upstream_component_id from (
+				select `+linkedSourceSQL("l", "n")+` as source, n.value, n.source as observer, l.service as upstream_component_id
+				from `+recordLinksSQL(component, false)+` l
+				cross join lateral (select distinct on (x.source) x.source, x.value #>> '{}' as value from property x
+					where x.component_id = l.service and x.property_type_id = %[2]s and x.provenance = 'observed'
+					  and x.instance = l.record and x.upstream_component_id is null
+					order by x.source, x.ts desc, x.id desc) n
+				where %[3]s = '') ln
+			where %[5]s = any(%[6]s) or %[8]s) o`, component, typeID, instance,
 		observerLiveSQL(instance, "n.source", "n.upstream_component_id", "'component'", component, transports, key, native), key, native,
-		sourceKeySQL("n.source", "n.upstream_component_id"))
+		sourceKeySQL("n.source", "n.upstream_component_id"),
+		observerLiveSQL(instance, "ln.source", "ln.upstream_component_id", "'component'", component, transports, key, native))
 }
 
 // textArrayLiteral is a list of names as a SQL text array literal, for a

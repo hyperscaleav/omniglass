@@ -122,7 +122,8 @@ func spellSettings(t *testing.T, conn *pgx.Conn, fromTable, fromCol, toTable, to
 
 // stubRelationshipTable gives the old schema an empty manages_relationship and
 // schedules_relationship when it has none, because a component read asks
-// whether the component manages or schedules anything (#3739). It reports
+// whether the component manages or schedules anything (#3739), and reads a
+// service's records through the relationships that name it (#3820). It reports
 // whether it made them, so the caller drops them before the migrations that
 // create the real tables run.
 func stubRelationshipTable(t *testing.T, conn *pgx.Conn) bool {
@@ -134,8 +135,8 @@ func stubRelationshipTable(t *testing.T, conn *pgx.Conn) bool {
 	if has {
 		return false
 	}
-	mustExec(t, conn, `create table manages_relationship (upstream_component_id uuid)`)
-	mustExec(t, conn, `create table schedules_relationship (upstream_component_id uuid)`)
+	mustExec(t, conn, `create table manages_relationship (id uuid, upstream_component_id uuid, downstream_component_id uuid, downstream_system_id uuid, key_id uuid, value text, created_at timestamptz, ended_at timestamptz)`)
+	mustExec(t, conn, `create table schedules_relationship (id uuid, upstream_component_id uuid, downstream_component_id uuid, downstream_system_id uuid, key_id uuid, value text, created_at timestamptz, ended_at timestamptz)`)
 	return true
 }
 

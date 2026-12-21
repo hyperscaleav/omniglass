@@ -224,8 +224,8 @@ func (f *fanIngest) count(t *testing.T, sql string, args ...any) int {
 // list to its webhook land the same rows, each room's values on the system
 // its relationship names, observed, at the empty instance, naming the service
 // and its endpoint in source; the sample naming no record stays on the
-// service; the room with no relationship lands nowhere and waits as an
-// unmatched record.
+// service; the room with no relationship lands on no system, stays with the
+// service under its record (#3820) and waits as an unmatched record.
 func TestBothArrivalsFanOutTheSameRows(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
@@ -239,11 +239,17 @@ func TestBothArrivalsFanOutTheSameRows(t *testing.T) {
 		}
 		f.deliver(t, subject, ev, "")
 		got[lane] = f.landed(t)
-		if n := f.count(t, `select count(*) from `+storagetest.MetricRows+` metric where component_id = $1`, f.managedBy); n != 1 {
-			t.Errorf("%s: the managing component holds %d metric rows, want its one unidentified sample", lane, n)
+		// The managing component holds its own sample, and keeps the
+		// unmatched record's two values under the record (#3820).
+		if n := f.count(t, `select count(*) from `+storagetest.MetricRows+` metric where component_id = $1 and instance = ''`, f.managedBy); n != 1 {
+			t.Errorf("%s: the managing component holds %d metric rows of its own, want its one unidentified sample", lane, n)
 		}
-		if n := f.count(t, `select count(*) from property where component_id = $1`, f.managedBy); n != 0 {
-			t.Errorf("%s: an identified value landed on the managing component (%d rows)", lane, n)
+		if n := f.count(t, `select count(*) from property where component_id = $1 and instance <> 'zr-x'`, f.managedBy); n != 0 {
+			t.Errorf("%s: a value about a placed record landed on the managing component (%d rows)", lane, n)
+		}
+		if n := f.count(t, `select (select count(*) from property where component_id = $1 and instance = 'zr-x')
+			+ (select count(*) from `+storagetest.MetricRows+` metric where component_id = $1 and instance = 'zr-x')`, f.managedBy); n != 2 {
+			t.Errorf("%s: the managing component keeps %d values under the unmatched record zr-x, want its two", lane, n)
 		}
 		// The owner-level read shows it: an empty instance is the owner's
 		// own series, never a retired observer.

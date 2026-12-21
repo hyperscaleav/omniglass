@@ -524,11 +524,16 @@ func insertRecordRelationship(ctx context.Context, tx pgx.Tx, t relationship.Typ
 		upID, keyID, spec.Value); err != nil {
 		return "", fmt.Errorf("storage: let go of the unmatched record: %w", err)
 	}
-	// Its values land on what it is linked to now, so those kept for a person
-	// to read go, as they do when the match links it.
+	// It is linked now, so the values kept for the unmatched list go, as they
+	// do when the match links it. The record's history stays on the service,
+	// read through the link (#3820).
 	if _, err := tx.Exec(ctx, `delete from service_record_field where service_id = $1 and key_id = $2 and value = $3 and not compared`,
 		upID, keyID, spec.Value); err != nil {
 		return "", fmt.Errorf("storage: let go of the values kept to read: %w", err)
+	}
+	// The component's rules evaluate the record's current value.
+	if err := markLinkedRecordsDue(ctx, tx, []string{id}); err != nil {
+		return "", err
 	}
 	return id, nil
 }
@@ -555,6 +560,9 @@ func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc Relatio
 		return fmt.Errorf("storage: end relationship: %w", err)
 	}
 	if err := keepEnded(ctx, tx, before); err != nil {
+		return err
+	}
+	if err := endLinkedStreaks(ctx, tx, before.ID); err != nil {
 		return err
 	}
 	after, err := readRelationship(ctx, tx, before.Type, before.ID)

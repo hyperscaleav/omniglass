@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -43,11 +44,13 @@ func (f *fanIngest) withCodec(t *testing.T) {
 	f.manage(t, "meetings-cloud", "zr-c", "component", "codec-1")
 }
 
-// TestALogLineLandsOnItsRecordsComponentOnce is #3739's landing: a log line
-// naming a record lands once on the component the record is about, naming the managing
-// component it came through, on both arrivals. A line naming no record, an
-// unmatched one, an invalid one, and one about a system (which keeps no log)
-// stay on the managing component. A batch of log lines alone lands too.
+// TestALogLineLandsOnItsRecordsComponentOnce is #3739's landing, as #3820
+// stores it: a log line naming a record lands once, on the managing component
+// under the record, on both arrivals, and the component the record is about
+// reads it, naming the managing component it came through. A line about an
+// unmatched record or a system stays under its record too; one naming no
+// record, or an invalid one, is the managing component's own. A batch of log
+// lines alone lands too.
 func TestALogLineLandsOnItsRecordsComponentOnce(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
@@ -66,11 +69,11 @@ func TestALogLineLandsOnItsRecordsComponentOnce(t *testing.T) {
 		}
 	}
 	want := []string{
-		"codec-1|on the codec|meetings-cloud|[]",
-		"meetings-cloud|about a system|-|[]",
+		"meetings-cloud|about a system|-|[zr-a]",
 		"meetings-cloud|about nothing|-|[]",
 		"meetings-cloud|invalid record|-|[]",
-		"meetings-cloud|unmatched record|-|[]",
+		"meetings-cloud|on the codec|-|[zr-c]",
+		"meetings-cloud|unmatched record|-|[zr-x]",
 	}
 	for _, lane := range []string{"webhook", "outpost"} {
 		f := newFanIngest(t)
@@ -85,7 +88,8 @@ func TestALogLineLandsOnItsRecordsComponentOnce(t *testing.T) {
 		f.deliver(t, subject, ev, "")
 		got := f.logsHeld(t)
 		// The task lane stamps its endpoint as the line's instance on the
-		// managing component's own lines; the placed line names none.
+		// managing component's own lines; a line under a record names the
+		// record.
 		if lane == "outpost" {
 			for i := range got {
 				got[i] = strings.Replace(got[i], "|[http]", "|[]", 1)
@@ -93,6 +97,12 @@ func TestALogLineLandsOnItsRecordsComponentOnce(t *testing.T) {
 		}
 		if strings.Join(got, "\n") != strings.Join(want, "\n") {
 			t.Errorf("%s: log lines =\n%s\nwant\n%s", lane, strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+		// The codec reads its line, naming the managing component it came
+		// through.
+		codec, err := f.gw.ListComponentLogs(f.ctx, "codec-1", storage.Trailing(time.Hour), 10, storage.LogFilter{})
+		if err != nil || len(codec) != 1 || codec[0].Message != "on the codec" || codec[0].UpstreamID != f.managedBy || codec[0].Instance != "" {
+			t.Errorf("%s: codec-1 reads %+v (%v), want its one line, through meetings-cloud, at no instance", lane, codec, err)
 		}
 		// The unmatched record is heard, so it shows among the managing component's unmatched records.
 		if n := f.count(t, `select count(*) from unmatched_record where upstream_component_id = $1`, f.managedBy); n != 1 {
@@ -106,8 +116,9 @@ func TestALogLineLandsOnItsRecordsComponentOnce(t *testing.T) {
 	}
 }
 
-// TestALogLineFollowsTheRelationshipEnd: a relationship that ended places
-// nothing, so a line naming its record stays on the managing component.
+// TestALogLineFollowsTheRelationshipEnd: a line naming a record whose
+// relationship ended stays on the managing component under the record, and the
+// component the record described before does not read it (#3820).
 func TestALogLineFollowsTheRelationshipEnd(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
@@ -121,7 +132,10 @@ func TestALogLineFollowsTheRelationshipEnd(t *testing.T) {
 	f.end(t, rel)
 	subject, ev := f.webhookLane(&ogv1.TelemetryBatch{Logs: []*ogv1.LogLine{{Message: "late", Identity: &ogv1.Identity{Key: "ucc-room-id", Value: "zr-c"}}}})
 	f.deliver(t, subject, ev, "")
-	if got := f.logsHeld(t); len(got) != 1 || got[0] != "meetings-cloud|late|-|[]" {
-		t.Errorf("log lines = %v, want the one on the managing component", got)
+	if got := f.logsHeld(t); len(got) != 1 || got[0] != "meetings-cloud|late|-|[zr-c]" {
+		t.Errorf("log lines = %v, want the one on the managing component, under its record", got)
+	}
+	if codec, err := f.gw.ListComponentLogs(f.ctx, "codec-1", storage.Trailing(time.Hour), 10, storage.LogFilter{}); err != nil || len(codec) != 0 {
+		t.Errorf("codec-1 reads %+v (%v), want no line: the record no longer described it", codec, err)
 	}
 }

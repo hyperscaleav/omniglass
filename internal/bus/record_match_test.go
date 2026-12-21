@@ -132,13 +132,25 @@ func TestAPushLandsOnlyOnWhatMatchesInItsServicesLocation(t *testing.T) {
 	_, err = f.gw.MatchRecords(f.ctx)
 	must(err)
 	push()
-	landed := `select count(*) from property p join property_type t on t.id = p.property_type_id
-		where p.component_id = $1 and t.name = 'software-version' and p.upstream_component_id = $2`
-	if n := f.count(t, landed, ids["inside"], ids[name]); n != 1 {
-		t.Errorf("%d versions on the component that matches, want one", n)
+	// The service keeps the records' values (#3820); the component that
+	// matches reads its record's version through the link, one the service
+	// reported before the match too, and the one outside reads none.
+	version := func(c string) string {
+		t.Helper()
+		effs, err := f.gw.EffectiveProperties(f.ctx, "component", ids[c], all)
+		must(err)
+		for _, e := range effs {
+			if e.PropertyTypeName == "software-version" && e.Reconciliation != nil {
+				return string(e.Reconciliation.Is)
+			}
+		}
+		return ""
 	}
-	if n := f.count(t, `select count(*) from property where component_id = $1 and upstream_component_id is not null`, ids["outside"]); n != 0 {
-		t.Errorf("%d values landed outside the service's location", n)
+	if got := version("inside"); got != `"1.2"` {
+		t.Errorf("the component that matches reads version %s, want \"1.2\"", got)
+	}
+	if got := version("outside"); got != "" {
+		t.Errorf("the component outside the service's location reads version %s, want none", got)
 	}
 	if n := f.count(t, `select count(*) from unmatched_record where upstream_component_id = $1`, ids[name]); n != 2 {
 		t.Errorf("%d records unmatched, want the two outside", n)

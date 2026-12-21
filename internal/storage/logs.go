@@ -386,8 +386,8 @@ func (p *PG) ListComponentLogs(ctx context.Context, componentRef string, rng His
 	rows, err := p.pool.Query(ctx, fmt.Sprintf(`
 		select id, ts, instance, source,
 			coalesce(severity, ''), coalesce(facility, ''), message, attributes, labels, coalesce(correlation_id, ''), received_at, %s
-		from log_line
-		where component_id = $1::uuid and %s%s
+		from `+componentLogLinesSQL("= $1::uuid")+` log_line
+		where %s%s
 		order by %s desc, id desc
 		limit $2`, logUpstreamCols, bound, cond, logArrival), args...)
 	if err != nil {
@@ -420,8 +420,8 @@ func (p *PG) ListComponentLogSources(ctx context.Context, componentRef string, r
 	}
 	bound, args := rng.predicate(logArrival, c.ID)
 	return p.logSources(ctx, fmt.Sprintf(`
-		select distinct source from log_line
-		where component_id = $1::uuid and source <> '' and %s
+		select distinct source from `+componentLogLinesSQL("= $1::uuid")+` log_line
+		where source <> '' and %s
 		order by source limit 50`, bound), args)
 }
 

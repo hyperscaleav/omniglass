@@ -15,7 +15,9 @@ import (
 
 // relayedRig is the origin rig plus a component (codec-2) that the managing
 // component meetings-cloud reports on, with one metric, one event and one log line that
-// came through it (#3739).
+// came through it (#3739). The values are stored as the ingest stores them
+// (#3820): on meetings-cloud, under the record zr-2 its relationship links to
+// codec-2, which it has described for the last hour.
 type relayedRig struct {
 	*originRig
 	manager, codec string // ids
@@ -34,14 +36,22 @@ func newRelayedRig(t *testing.T) *relayedRig {
 		t.Fatal(err)
 	}
 	r.manager, r.codec = r.componentID(t, "meetings-cloud"), r.componentID(t, "codec-2")
-	w := storage.FanoutWriter(r.manager)
-	if err := r.gw.InsertMetricSamples(r.ctx, w, []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.codec, Key: "participant-count", Value: 4, Source: "meetings-cloud/http"}}); err != nil {
+	conn, err := pgx.Connect(r.ctx, r.dsn)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.gw.InsertEvents(r.ctx, w, []storage.EventWrite{{OwnerKind: "component", OwnerID: r.codec, Key: "call-started", Message: "started", Source: "meetings-cloud/http", TS: time.Now().UTC().Add(-time.Minute)}}); err != nil {
+	defer conn.Close(r.ctx)
+	if _, err := conn.Exec(r.ctx, `update manages_relationship set created_at = now() - interval '1 hour' where downstream_component_id = $1`, r.codec); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.gw.InsertLogLines(r.ctx, []storage.LogLineWrite{{OwnerKind: "component", OwnerID: r.codec, UpstreamID: r.manager, Source: "rooms-feed", Message: "codec joined", TS: time.Now().UTC().Add(-time.Minute)}}); err != nil {
+	w := storage.PushWriter()
+	if err := r.gw.InsertMetricSamples(r.ctx, w, []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.manager, Key: "participant-count", Instance: "zr-2", Value: 4, Source: "http"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.gw.InsertEvents(r.ctx, w, []storage.EventWrite{{OwnerKind: "component", OwnerID: r.manager, Key: "call-started", Instance: "zr-2", Message: "started", Source: "http", TS: time.Now().UTC().Add(-time.Minute)}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.gw.InsertLogLines(r.ctx, []storage.LogLineWrite{{OwnerKind: "component", OwnerID: r.manager, Instance: "zr-2", Source: "rooms-feed", Message: "codec joined", TS: time.Now().UTC().Add(-time.Minute)}}); err != nil {
 		t.Fatal(err)
 	}
 	return r

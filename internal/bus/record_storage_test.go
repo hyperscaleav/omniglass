@@ -1,0 +1,246 @@
+package bus
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
+	ogv1 "github.com/hyperscaleav/omniglass/proto/og/v1"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
+// A service's values stay with the service (#3820): each value it reports
+// about a record is stored on the service, under the record's value as its
+// instance, whether or not a relationship links the record to a component.
+// The link says which component the record describes, and when, and reads
+// and rules follow it.
+
+// recordValue is one value the service reports about record, at ts.
+func recordValue(record string, value float64, ts time.Time) *ogv1.TelemetryBatch {
+	return &ogv1.TelemetryBatch{Metrics: []*ogv1.MetricSample{
+		{Name: "participant-count", Value: value, Ts: timestamppb.New(ts), Identity: room(record)}}}
+}
+
+// codecs makes components by name.
+func (f *fanIngest) codecs(t *testing.T, names ...string) {
+	t.Helper()
+	all := scope.Set{All: true}
+	for _, n := range names {
+		if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: n}, all, all, all, all, all); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// serviceSeries is the participant-count values stored on the service under
+// record, oldest first.
+func (f *fanIngest) serviceSeries(t *testing.T, record string) []float64 {
+	t.Helper()
+	rows, err := f.conn.Query(f.ctx, `select m.value from `+storagetest.MetricRows+` m
+		join metric_type t on t.id = m.metric_type_id
+		where m.component_id = $1::uuid and m.instance = $2 and t.name = 'participant-count' order by m.ts`, f.managedBy, record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []float64
+	for rows.Next() {
+		var v float64
+		if err := rows.Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+// componentSeries is a component's participant-count history as a read gives
+// it, oldest first.
+func (f *fanIngest) componentSeries(t *testing.T, name string) []float64 {
+	t.Helper()
+	got, err := f.gw.ListMetricSeries(f.ctx, "component", name, "participant-count", 0, 100)
+	if err != nil {
+		t.Fatalf("read %s: %v", name, err)
+	}
+	var out []float64
+	for i := len(got) - 1; i >= 0; i-- {
+		out = append(out, got[i].Value)
+	}
+	return out
+}
+
+// An unmatched record keeps every value it reported, each at its own time, on
+// the service that reported it.
+func TestAnUnmatchedRecordKeepsItsHistoryOnTheService(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newFanIngest(t)
+	start := time.Now().UTC().Add(-10 * time.Minute).Truncate(time.Second)
+	for i, v := range []float64{3, 4, 5} {
+		subject, ev := f.webhookLane(recordValue("zr-u", v, start.Add(time.Duration(i)*time.Minute)))
+		f.deliver(t, subject, ev, "")
+	}
+	if got := f.serviceSeries(t, "zr-u"); !slices.Equal(got, []float64{3, 4, 5}) {
+		t.Errorf("the service holds %v under zr-u, want every value it reported, [3 4 5]", got)
+	}
+	var times []time.Time
+	rows, err := f.conn.Query(f.ctx, `select m.ts from `+storagetest.MetricRows+` m where m.component_id = $1::uuid and m.instance = 'zr-u' order by m.ts`, f.managedBy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var ts time.Time
+		if err := rows.Scan(&ts); err != nil {
+			t.Fatal(err)
+		}
+		times = append(times, ts.UTC())
+	}
+	rows.Close()
+	want := []time.Time{start, start.Add(time.Minute), start.Add(2 * time.Minute)}
+	if !slices.EqualFunc(times, want, time.Time.Equal) {
+		t.Errorf("the values are stored at %v, want each at its own time %v", times, want)
+	}
+}
+
+// A record linked to codec-a, then re-matched to codec-b: each codec reads the
+// values reported while the record described it, the service keeps them all,
+// and neither codec holds a copy.
+func TestARematchLeavesTheFirstComponentsPastWhereItWas(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newFanIngest(t)
+	f.codecs(t, "codec-a", "codec-b")
+	report := func(v float64) {
+		t.Helper()
+		subject, ev := f.webhookLane(recordValue("zr-q", v, time.Now().UTC()))
+		f.deliver(t, subject, ev, "")
+	}
+	report(1) // unmatched
+	time.Sleep(5 * time.Millisecond)
+	a := f.manage(t, "meetings-cloud", "zr-q", "component", "codec-a")
+	time.Sleep(5 * time.Millisecond)
+	report(2)
+	time.Sleep(5 * time.Millisecond)
+	f.end(t, a)
+	f.manage(t, "meetings-cloud", "zr-q", "component", "codec-b")
+	time.Sleep(5 * time.Millisecond)
+	report(3)
+
+	if got := f.serviceSeries(t, "zr-q"); !slices.Equal(got, []float64{1, 2, 3}) {
+		t.Errorf("the service holds %v under zr-q, want [1 2 3]", got)
+	}
+	if got := f.componentSeries(t, "codec-a"); !slices.Equal(got, []float64{2}) {
+		t.Errorf("codec-a reads %v, want only the value reported while the record described it, [2]", got)
+	}
+	if got := f.componentSeries(t, "codec-b"); !slices.Equal(got, []float64{3}) {
+		t.Errorf("codec-b reads %v, want only the value reported since the re-match, [3]", got)
+	}
+	if n := f.count(t, `select count(*) from metric_series s join component c on c.id = s.component_id
+		where c.name in ('codec-a', 'codec-b')`); n != 0 {
+		t.Errorf("the codecs hold %d series of their own, want none: the values stay with the service", n)
+	}
+}
+
+// A rule bound on a codec raises from a value the platform reported about the
+// codec's record. A rule with a sustain holds a streak on the codec while it
+// waits; a re-match ends that streak, so the next codec starts its own.
+func TestACodecRuleRaisesFromAPlatformValueAndItsStreakEndsAtARematch(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newFanIngest(t)
+	f.codecs(t, "codec-a", "codec-b")
+	a := f.manage(t, "meetings-cloud", "zr-s", "component", "codec-a")
+	all := scope.Set{All: true}
+	for _, r := range []storage.EventRuleSpec{
+		{Name: "in-a-call", SampleKey: "call-state", Fire: rules.Criteria{Expr: `value == "active"`}, Severity: "high", FireEventType: "rule-fired"},
+		{Name: "long-call", SampleKey: "call-state", Fire: rules.Criteria{Expr: `value == "active"`}, FireSustain: time.Hour, Severity: "warning", FireEventType: "rule-fired"},
+	} {
+		if _, err := f.gw.CreateEventRule(f.ctx, "", r, all); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.conn.Exec(f.ctx, `insert into component_event_rule_binding (rule_id, component_id)
+			select r.id, c.id from component_event_rule r, component c where r.name = $1 and c.name in ('codec-a', 'codec-b')`, r.Name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	subject, ev := f.webhookLane(&ogv1.TelemetryBatch{Properties: []*ogv1.PropertySample{
+		{Name: "call-state", ValueJson: `"active"`, Identity: room("zr-s")}}})
+	f.deliver(t, subject, ev, "")
+	if err := f.gw.EventTick(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.gw.ListAlarms(f.ctx, "codec-a", storage.AlarmFilter{})
+	if err != nil || len(got) != 1 {
+		t.Fatalf("alarms on codec-a = %+v (%v), want the rule's one alarm", got, err)
+	}
+	if svc, _ := f.gw.ListAlarms(f.ctx, "meetings-cloud", storage.AlarmFilter{}); len(svc) != 0 {
+		t.Errorf("the service raised %d alarms for a value about codec-a", len(svc))
+	}
+	streak := `select count(*) from component_event_rule_state s join component_event_rule r on r.id = s.rule_id
+		join component c on c.id = s.component_id where r.name = 'long-call' and c.name = $1`
+	if n := f.count(t, streak, "codec-a"); n != 1 {
+		t.Fatalf("codec-a holds %d long-call streaks, want the one waiting on its sustain", n)
+	}
+
+	f.end(t, a)
+	if n := f.count(t, streak, "codec-a"); n != 0 {
+		t.Errorf("codec-a holds %d long-call streaks after the record left it, want none", n)
+	}
+	rematched := time.Now()
+	f.manage(t, "meetings-cloud", "zr-s", "component", "codec-b")
+	if err := f.gw.EventTick(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	var since time.Time
+	if err := f.conn.QueryRow(f.ctx, `select s.since from component_event_rule_state s join component_event_rule r on r.id = s.rule_id
+		join component c on c.id = s.component_id where r.name = 'long-call' and c.name = 'codec-b'`).Scan(&since); err != nil {
+		t.Fatalf("codec-b's long-call streak: %v, want one started by the record's current value", err)
+	}
+	if since.Before(rematched.Add(-time.Second)) {
+		t.Errorf("codec-b's streak started at %v, before the re-match at %v: it carried codec-a's", since, rematched)
+	}
+}
+
+// Every change to a record's link leaves an audit row and a history row, in
+// the transaction that made the change.
+func TestEachLinkChangeLeavesAnAuditRowInItsTransaction(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newFanIngest(t)
+	f.codecs(t, "codec-a", "codec-b")
+	a := f.manage(t, "meetings-cloud", "zr-l", "component", "codec-a")
+	f.end(t, a)
+	b := f.manage(t, "meetings-cloud", "zr-l", "component", "codec-b")
+	for _, id := range []string{a, b} {
+		rows, err := f.conn.Query(f.ctx, `select h.change, exists (select 1 from audit_log l
+				where l.resource = 'relationship' and l.resource_id = h.relationship_id::text and l.xmin = h.xmin)
+			from relationship_history h where h.relationship_id = $1::uuid order by h.id`, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var changes []string
+		for rows.Next() {
+			var change string
+			var audited bool
+			if err := rows.Scan(&change, &audited); err != nil {
+				t.Fatal(err)
+			}
+			if !audited {
+				t.Errorf("link %s: the %s change has no audit row in its transaction", id, change)
+			}
+			changes = append(changes, change)
+		}
+		rows.Close()
+		if len(changes) == 0 {
+			t.Errorf("link %s left no history", id)
+		}
+	}
+}

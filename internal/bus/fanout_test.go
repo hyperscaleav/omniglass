@@ -1,6 +1,7 @@
 package bus
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -65,10 +66,12 @@ func TestPlanFanOut(t *testing.T) {
 		},
 		Events: []*ogv1.EventSample{{Name: "call-started", Message: "started", Identity: room("zr-a2")}},
 	}
+	fanned.Metrics = append(fanned.Metrics, &ogv1.MetricSample{Name: "participant-count", Value: 5, Instance: "cam-2", Identity: room("zr-c")})
 	owners := map[storage.IdentityKey]storage.IdentityOwner{
 		{Key: "ucc-room-id", Value: "zr-a"}:  {Kind: "system", ID: "sys-a", RelationshipID: "rel-a"},
 		{Key: "ucc-room-id", Value: "zr-a2"}: {Kind: "system", ID: "sys-a", RelationshipID: "rel-a2"},
-		{Key: "ucc-room-id", Value: "zr-b"}:  {Kind: "system", ID: "sys-b", RelationshipID: "rel-b"}, // named by no sample
+		{Key: "ucc-room-id", Value: "zr-b"}:  {Kind: "system", ID: "sys-b", RelationshipID: "rel-b"},      // named by no sample
+		{Key: "ucc-room-id", Value: "zr-c"}:  {Kind: "component", ID: "codec-c", RelationshipID: "rel-c"}, // a component's record
 	}
 	p := planFanOut(fanned, "observer-1", "meetings-cloud", "webhook", owners, fanCatalog(), t0.Add(time.Hour), nil)
 
@@ -98,5 +101,45 @@ func TestPlanFanOut(t *testing.T) {
 	}
 	if p.invalid != 1 {
 		t.Errorf("invalid = %d, want the one sample whose identity carries a NUL", p.invalid)
+	}
+	// The unmatched record's values and the component's record's value stay
+	// with the service, each under its record (#3820): its own rows, its own
+	// source, at the record's instance (and the sample's own instance after it).
+	var kept []string
+	for _, m := range p.kept.Metrics {
+		kept = append(kept, fmt.Sprintf("metric %s %s/%s [%s] %s %v", m.Key, m.OwnerKind, m.OwnerID, m.Instance, m.Source, m.Value))
+	}
+	for _, r := range p.kept.Properties {
+		kept = append(kept, fmt.Sprintf("property %s %s/%s [%s] %s %v", r.Key, r.OwnerKind, r.OwnerID, r.Instance, r.Source, r.Value))
+	}
+	want := []string{
+		"metric participant-count component/observer-1 [zr-x] webhook 2",
+		"metric participant-count component/observer-1 [zr-c/cam-2] webhook 5",
+		"property call-state component/observer-1 [zr-x] webhook active",
+	}
+	if strings.Join(kept, "|") != strings.Join(want, "|") {
+		t.Errorf("kept on the service = %v, want %v", kept, want)
+	}
+	if !p.kept.Metrics[0].TS.Equal(t0) || !p.kept.Properties[0].TS.Equal(t0.Add(time.Minute)) {
+		t.Errorf("kept times = %v, %v, want each sample's own", p.kept.Metrics[0].TS, p.kept.Properties[0].TS)
+	}
+	for _, r := range p.rows.Relationships {
+		if r == "rel-c" {
+			t.Errorf("relationships = %v: a component's record lands nothing to check", p.rows.Relationships)
+		}
+	}
+}
+
+// A service keeps a record's sample under the record's value, and a sample
+// that names a part of the record (its own instance) under the value and the
+// part (#3820).
+func TestRecordInstanceNamesTheRecordAndItsPart(t *testing.T) {
+	for _, c := range []struct{ value, instance, want string }{
+		{"zr-1", "", "zr-1"},
+		{"zr-1", "cam-2", "zr-1/cam-2"},
+	} {
+		if got := recordInstance(c.value, c.instance); got != c.want {
+			t.Errorf("recordInstance(%q, %q) = %q, want %q", c.value, c.instance, got, c.want)
+		}
 	}
 }

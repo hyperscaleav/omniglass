@@ -496,7 +496,7 @@ func (p *PG) LatestProperty(ctx context.Context, componentRef, key, instance str
 		select ts, owner_kind,
 			(select p.name from property_type p where p.id = property.property_type_id), instance, value #>> '{}', provenance, `+sourceRendered("property")+`,
 			`+observedStampSQL("property", "$1::uuid")+`
-		from property
+		from `+componentPropertiesSQL("$1::uuid", false)+` property
 		where component_id = $1::uuid
 		  and property_type_id = (select id from property_type_in_effect() property_type where name = $2) and instance = $3
 		  and provenance = 'observed' and `+liveObserverOfSQL("property", "$1::uuid", "$2", "$4", "$5")+`
@@ -534,7 +534,7 @@ func (p *PG) PropertyTransitions(ctx context.Context, componentRef, key, instanc
 	rows, err := p.pool.Query(ctx, fmt.Sprintf(`
 		select ts, owner_kind,
 			(select p.name from property_type p where p.id = property.property_type_id), instance, value #>> '{}', provenance, `+sourceRendered("property")+`
-		from property
+		from `+componentPropertiesSQL("$1::uuid", false)+` property
 		where component_id = $1::uuid
 		  and property_type_id = (select id from property_type_in_effect() property_type where name = $2) and instance = $3
 		  and provenance = 'observed' and `+liveObserverOfSQL("property", "$1::uuid", "$2", "$4", "$5")+` and %s
@@ -581,10 +581,14 @@ func (p *PG) ListPropertySeries(ctx context.Context, ownerKind, ownerRef, key st
 		return nil, err
 	}
 	bound, args := tsSince("ts", window, arc, key, limit)
+	from := "property"
+	if ownerKind == "component" {
+		from = componentPropertiesSQL("$1::uuid", true) + " property"
+	}
 	rows, err := p.pool.Query(ctx, fmt.Sprintf(`
 		select ts, owner_kind,
 			(select pt.name from property_type pt where pt.id = property.property_type_id), instance, value #>> '{}', provenance, `+sourceRendered("property")+`
-		from property
+		from `+from+`
 		where %s = $1::uuid
 		  and property_type_id = (select id from property_type_in_effect() property_type where name = $2)
 		  and %s

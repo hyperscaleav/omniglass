@@ -701,7 +701,7 @@ func (p *PG) LatestMetric(ctx context.Context, componentRef, key string) (*Metri
 	var dp MetricSample
 	err = p.pool.QueryRow(ctx, `
 		select n.ts, s.owner_kind, mt.name, s.instance, n.value, s.provenance, `+sourceRendered("s")+`
-		from metric_series s
+		from `+ownerMetricSeriesSQL("'component'", "$1::uuid", false)+` s
 		join metric_type_in_effect() mt on mt.id = s.metric_type_id
 		cross join lateral (`+metricNewestSQL("s.id", lane)+`) n
 		where s.owner_id = $1::uuid and s.owner_kind = 'component' and mt.name = $2 and s.provenance = 'observed'
@@ -859,10 +859,10 @@ func (p *PG) ListMetricSeriesRange(ctx context.Context, ownerKind, ownerRef, key
 	}
 	rows, err := p.pool.Query(ctx, `
 		select x.ts, s.owner_kind, mt.name, s.instance, x.value, s.provenance, `+sourceRendered("s")+`
-		from metric_series s
+		from `+ownerMetricSeriesSQL("$4", "$1::uuid", true)+` s
 		join metric_type_in_effect() mt on mt.id = s.metric_type_id
 		cross join lateral (
-			`+metricReadSQL("s.id", from, to, "$5")+`
+			`+metricReadSQL("s.id", "greatest("+from+", s.valid_from)", "least("+to+", s.valid_to)", "$5")+`
 			union all
 			select d.ts, d.value, null, null, null, d.id, false from metric_declared d where d.series_id = s.id and d.ts >= `+from+` and d.ts < `+to+`) x
 		where s.owner_id = $1::uuid and s.owner_kind = $4 and mt.name = $2

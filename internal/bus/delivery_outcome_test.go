@@ -102,9 +102,9 @@ func TestDeriveTalliesEachRefusal(t *testing.T) {
 }
 
 // TestFanOutTalliesUnmatchedAndUnidentified: an identified sample the fan-out
-// cannot place counts unidentified (no service, nothing resolved, or no valid record)
-// or unmatched (a record with no relationship), and a matched sample its lane
-// refuses counts that refusal (#1641).
+// cannot place counts unidentified (no service, nothing resolved, or no valid
+// record), a record with no relationship is stored on its service and counts
+// nothing, and a matched sample its lane refuses counts that refusal (#1641).
 func TestFanOutTalliesUnmatchedAndUnidentified(t *testing.T) {
 	reg := outcomeCatalog()
 	fanned := func() *ogv1.TelemetryBatch {
@@ -127,7 +127,7 @@ func TestFanOutTalliesUnmatchedAndUnidentified(t *testing.T) {
 
 	t.Run("no managing component", func(t *testing.T) {
 		var tally delivery.Tally
-		if rows, unmatched, _, _ := s.fanOut(fanned(), ingestBinding{}, reg, nil, &tally); rows != nil || unmatched != nil {
+		if rows, _, unmatched, _, _ := s.fanOut(fanned(), ingestBinding{}, reg, nil, &tally); rows != nil || unmatched != nil {
 			t.Fatalf("rows %+v, unmatched %+v, want nothing", rows, unmatched)
 		}
 		everyKind(t, tally, delivery.Unidentified)
@@ -152,17 +152,26 @@ func TestFanOutTalliesUnmatchedAndUnidentified(t *testing.T) {
 		s.fanOut(bad, bound, reg, &storage.IdentityResolution{ManagedByName: "c"}, &tally)
 		everyKind(t, tally, delivery.Unidentified)
 	})
+	// An unmatched record's samples are stored, on the service under the
+	// record (#3820): none of them is counted as lost or set aside.
 	t.Run("unmatched", func(t *testing.T) {
 		var tally delivery.Tally
-		s.fanOut(fanned(), bound, reg, &storage.IdentityResolution{ManagedByName: "c"}, &tally)
-		everyKind(t, tally, delivery.Unmatched)
+		_, kept, _, _, _ := s.fanOut(fanned(), bound, reg, &storage.IdentityResolution{ManagedByName: "c"}, &tally)
+		if len(kept.Metrics) != 1 || len(kept.Properties) != 1 || len(kept.Events) != 1 {
+			t.Fatalf("kept = %+v, want each sample on the service", kept)
+		}
+		for _, k := range []delivery.Kind{delivery.Metric, delivery.Property, delivery.Event} {
+			if tally.Items(k) != 0 {
+				t.Errorf("%s: tally = %s, want nothing counted", k, mustJSON(t, tally))
+			}
+		}
 	})
 	t.Run("bound, refused by its lane", func(t *testing.T) {
 		var tally delivery.Tally
 		ev := &ogv1.TelemetryBatch{Metrics: []*ogv1.MetricSample{{Name: "no-such-key", Value: 1, Identity: room("zr-a")}}}
 		res := &storage.IdentityResolution{ManagedByName: "c", Owners: map[storage.IdentityKey]storage.IdentityOwner{
 			{Key: "ucc-room-id", Value: "zr-a"}: {Kind: "system", ID: "sys-a"}}}
-		if rows, _, _, _ := s.fanOut(ev, bound, reg, res, &tally); rows != nil {
+		if rows, _, _, _, _ := s.fanOut(ev, bound, reg, res, &tally); rows != nil {
 			t.Fatalf("rows = %+v, want none", rows)
 		}
 		if !only(tally, delivery.Metric, delivery.RefusedUnregistered, 1) {

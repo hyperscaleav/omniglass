@@ -209,7 +209,12 @@ func seriesKeysSQL(col string) string {
 		where (exists (select 1 from property s
 				where s.owner_kind = $1 and s.%[1]s = $2 and s.property_type_id = pt.id and s.provenance = 'observed')
 		   or exists (select 1 from command c join command_type ct on ct.id = c.command_type_id
-				where c.owner_kind = $1 and c.%[1]s = $2 and ct.target_property_type_id = pt.id))
+				where c.owner_kind = $1 and c.%[1]s = $2 and ct.target_property_type_id = pt.id)
+		   -- A key a service reports under a record that names the
+		   -- component (#3820).
+		   or ($1 = 'component' and exists (select 1 from `+recordLinksSQL("$2::uuid", false)+` l
+				join property s on s.component_id = l.service and s.instance = l.record
+				where s.property_type_id = pt.id and s.provenance = 'observed' and s.upstream_component_id is null)))
 		  and not (pt.name = any($3::text[]))
 		order by pt.name`, col)
 }

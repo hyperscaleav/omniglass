@@ -885,13 +885,23 @@ func (s *Server) deriveSamples(ev *ogv1.TelemetryBatch, bind ingestBinding, reg 
 	}
 	if fanned != nil {
 		var strays []fanStray
-		rows.Fanned, rows.Unmatched, rows.Records, strays = s.fanOut(fanned, bind, reg, identities[bind.ManagedBy], t)
+		var kept keptRows
+		rows.Fanned, kept, rows.Unmatched, rows.Records, strays = s.fanOut(fanned, bind, reg, identities[bind.ManagedBy], t)
+		rows.Metrics = append(rows.Metrics, kept.Metrics...)
+		rows.Properties = append(rows.Properties, kept.Properties...)
+		rows.Events = append(rows.Events, kept.Events...)
 		for _, st := range strays {
+			var w storage.LogLineWrite
 			if st.task {
-				rows.Strays = append(rows.Strays, taskLineWrite(fanned, st.line, *bind.SampleOwner))
+				w = taskLineWrite(fanned, st.line, *bind.SampleOwner)
 			} else {
-				rows.Strays = append(rows.Strays, pushLineWrite(fanned, st.line, bind.LogComponent))
+				w = pushLineWrite(fanned, st.line, bind.LogComponent)
 			}
+			// A line about a record stays under the record (#3820).
+			if st.record != "" {
+				w.Instance = recordInstance(st.record, st.line.GetInstance())
+			}
+			rows.Strays = append(rows.Strays, w)
 		}
 	}
 	return rows
@@ -931,14 +941,14 @@ func (s *Server) resolveIdentities(ctx context.Context, wants map[string][]stora
 	return s.store.ResolveRecordOwners(ctx, wants)
 }
 
-// fanOut derives a batch's samples about other owners from res, what their
-// service's records are about: the rows that land (nil when none), the
-// unmatched records, which no relationship names, and the fields of each
-// record that some driver compares (#3760). A batch with no service to
-// resolve against lands none of them, nor does one whose service resolved
-// nothing: those count unidentified in t, one with no relationship unmatched
-// (#1641).
-func (s *Server) fanOut(fanned *ogv1.TelemetryBatch, bind ingestBinding, reg collection.Catalog, res *storage.IdentityResolution, t *delivery.Tally) (*storage.FannedRows, []storage.UnmatchedRecordWrite, []storage.ServiceRecordWrite, []fanStray) {
+// fanOut derives a batch's samples about records from res, what their
+// service's records are about: the rows that land on systems (nil when none),
+// the rows the service keeps under its records (#3820), the unmatched records,
+// which no relationship names, and the fields of each record that some driver
+// compares (#3760). A batch with no service to resolve against lands none of
+// them, nor does one whose service resolved nothing: those count unidentified
+// in t (#1641).
+func (s *Server) fanOut(fanned *ogv1.TelemetryBatch, bind ingestBinding, reg collection.Catalog, res *storage.IdentityResolution, t *delivery.Tally) (*storage.FannedRows, keptRows, []storage.UnmatchedRecordWrite, []storage.ServiceRecordWrite, []fanStray) {
 	n := sampleCount(fanned)
 	// A line the fan-out cannot place stays with its managing component,
 	// whatever the reason (#3739): a log line is raw arrival, never dropped
@@ -947,7 +957,7 @@ func (s *Server) fanOut(fanned *ogv1.TelemetryBatch, bind ingestBinding, reg col
 	if bind.ManagedBy == "" {
 		slog.Warn("identified samples on a batch with no managing component, dropped", "facility", "ingest", "samples", n)
 		tallySamples(t, fanned, delivery.Unidentified)
-		return nil, nil, nil, all
+		return nil, keptRows{}, nil, nil, all
 	}
 	if res == nil {
 		// The managing component is no component any longer, or nothing the batch named
@@ -955,7 +965,7 @@ func (s *Server) fanOut(fanned *ogv1.TelemetryBatch, bind ingestBinding, reg col
 		slog.Warn("identified samples dropped: no managing component to resolve them on, or no valid identity",
 			"facility", "ingest", "managed_by", bind.ManagedBy, "samples", n)
 		tallySamples(t, fanned, delivery.Unidentified)
-		return nil, nil, nil, all
+		return nil, keptRows{}, nil, nil, all
 	}
 	plan := planFanOut(fanned, bind.ManagedBy, res.ManagedByName, bind.ManagedByEndpoint, res.Owners, reg, time.Now().UTC(), t)
 	var rows *storage.FannedRows
@@ -972,7 +982,7 @@ func (s *Server) fanOut(fanned *ogv1.TelemetryBatch, bind ingestBinding, reg col
 	if plan.invalid > 0 {
 		slog.Warn("samples naming no valid identity dropped", "facility", "ingest", "managed_by", res.ManagedByName, "samples", plan.invalid)
 	}
-	return rows, plan.unmatched, plan.records, plan.strays
+	return rows, plan.kept, plan.unmatched, plan.records, plan.strays
 }
 
 // tallySamples counts every sample of ev, by its lane's kind, under o.
