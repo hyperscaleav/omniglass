@@ -7,7 +7,7 @@ import Tooltip from "./ui/Tooltip";
 import { describeError } from "../lib/format";
 import { valueWords } from "../lib/value_format";
 import { withBase } from "../lib/base";
-import { endText, portColumns, portsQuery, rowsOf, rowsText, stateTone, valueOf, type Port, type PortColumn } from "../lib/ports";
+import { endText, keyLabel, portColumns, portsQuery, rowsOf, rowsText, stateTone, valueOf, type Port, type PortColumn } from "../lib/ports";
 
 // The Ports card (#3808): every port of a component its driver declares as
 // ports (a switch's ports, a PDU's outlets), a row each, with everything
@@ -55,7 +55,7 @@ export default function PortsCard(props: { component: string }) {
               tabIndex={0}
               class="block max-w-56 truncate font-data"
               content={rows()
-                .map((r) => `${r.instance}: ${(r.values ?? []).map((x) => `${x.label || x.key} ${valueWords(x.value, x.unit)}`).join(", ") || "no values"}`)
+                .map((r) => `${r.instance}: ${(r.values ?? []).map((x) => `${keyLabel(x)} ${valueWords(x.value, x.unit)}`).join(", ") || "no values"}`)
                 .join("; ")}
             >
               {rowsText(rows())}

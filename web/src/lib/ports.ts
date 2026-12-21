@@ -1,6 +1,7 @@
 import { api } from "../api/client";
 import type { ListPortsOutputBody, PortBody, PortEndBody, PortRowBody, PortValueBody } from "../api/api.gen";
 import { query } from "@solidjs/router";
+import { entityLabel } from "./entities";
 
 // A component's ports (#3808): each row of a table its driver declares as
 // ports (a switch's ports, a PDU's outlets), named by the instance its data
@@ -53,7 +54,7 @@ export function portColumns(ports: Port[]): PortColumn[] {
     for (const v of p.values ?? []) {
       if (seen.has(v.key) || states.has(v.key)) continue;
       seen.add(v.key);
-      cols.push({ id: `value:${v.key}`, kind: "value", key: v.key, label: v.label || v.key, unit: v.unit });
+      cols.push({ id: `value:${v.key}`, kind: "value", key: v.key, label: keyLabel(v), unit: v.unit });
     }
   }
   const nouns = new Set<string>();
@@ -104,17 +105,22 @@ export function endText(ports: Port[]): (e: PortEnd) => string {
   const byLabel = new Map<string, PortEnd[]>();
   for (const p of ports) {
     for (const e of p.plugged_in ?? []) {
-      const l = e.label || e.name;
+      const l = entityLabel(e);
       byLabel.set(l, [...(byLabel.get(l) ?? []), e]);
     }
   }
   return (e) => {
-    const l = e.label || e.name;
+    const l = entityLabel(e);
     const same = (byLabel.get(l) ?? []).filter((o) => o.name !== e.name);
     if (same.length === 0) return l;
     const systemTells = e.system_label !== "" && same.every((o) => o.system_label !== e.system_label);
     return `${l} (${systemTells ? e.system_label : e.name})`;
   };
+}
+
+// keyLabel is how a value's key reads: its label, else the key itself.
+export function keyLabel(v: PortValue): string {
+  return entityLabel({ name: v.key, label: v.label });
 }
 
 function text(v: unknown): string {
