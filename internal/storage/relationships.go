@@ -54,6 +54,10 @@ var (
 	// through others of its type, the downstream's downstream, or is the
 	// downstream itself.
 	ErrRelationshipCycle = errors.New("storage: the relationship would close a cycle of its type")
+	// ErrRelationshipMembership is a relationship write that names a
+	// membership: a membership is made and removed through a system's members
+	// and slots, which keep its primary and its fills (#3636).
+	ErrRelationshipMembership = errors.New("storage: a membership is made and removed through the system's members and slots")
 	// ErrRelationshipBy is a way of making a relationship the schema does
 	// not know.
 	ErrRelationshipBy = errors.New("storage: unknown way of making a relationship")
@@ -213,6 +217,20 @@ var relationshipReads = map[string]relationshipSQL{
 	left join system ds on ds.id = r.downstream_system_id
 	join property_type pt on pt.id = r.key_id
 	left join manages_relationship_live l on l.relationship_id = r.id`,
+	},
+	// A membership is on no record: it has no key, value or instance, and
+	// keeps no presence, so live it reads unknown, as a schedules row does.
+	relationship.TypeMembership: {
+		cols: `r.id::text as rel_id, 'membership' as rel_type,
+	case when r.upstream_system_id is not null then 'system' else 'component' end,
+	coalesce(r.upstream_component_id, r.upstream_system_id)::text, coalesce(us.name, uc.name) as up_name, coalesce(us.label, uc.label, ''), '' as up_instance,
+	'system', r.downstream_system_id::text, ds.name as down_name, coalesce(ds.label, ''), r.downstream_instance,
+	'' as key_name, '', r.by, r.created_at, r.ended_at, null::timestamptz, null::timestamptz,
+	case when r.ended_at is not null then '` + presenceEnded + `' else '` + presenceUnknown + `' end`,
+		from: ` from membership_relationship r
+	left join component uc on uc.id = r.upstream_component_id
+	left join system us on us.id = r.upstream_system_id
+	join system ds on ds.id = r.downstream_system_id`,
 	},
 	relationship.TypeSchedules: {
 		cols: `r.id::text as rel_id, 'schedules' as rel_type, 'component', r.upstream_component_id::text, uc.name as up_name, coalesce(uc.label, ''), r.upstream_instance as up_instance,
@@ -386,6 +404,9 @@ func (p *PG) CreateRelationship(ctx context.Context, actorID string, spec Relati
 	t, ok := relationship.ByName(spec.Type)
 	if !ok {
 		return nil, ErrRelationshipTypeUnknown
+	}
+	if t.Name == relationship.TypeMembership {
+		return nil, ErrRelationshipMembership
 	}
 	if spec.UpstreamKind == "" {
 		spec.UpstreamKind = relationship.KindComponent
@@ -641,7 +662,7 @@ func (p *PG) PurgeRelationship(ctx context.Context, actorID, id string, sc Relat
 // write, and holds the caller to it: both ends inside read (else not found),
 // the downstream inside update and the upstream inside the type's
 // upstream_permission (else the refusing end's forbidden, wrapped).
-func lockRelationshipForWrite(ctx context.Context, tx pgx.Tx, id string, sc RelationshipScopes) (*Relationship, error) {
+func lockRelationshipForWrite(ctx context.Context, tx pgx.Tx, id string, sc RelationshipScopes) (out *Relationship, err error) {
 	if !isUUID(id) {
 		return nil, ErrRelationshipNotFound
 	}
@@ -663,6 +684,11 @@ func lockRelationshipForWrite(ctx context.Context, tx pgx.Tx, id string, sc Rela
 		return nil, ErrRelationshipNotFound
 	}
 	t, _ := relationship.ByName(r.Type)
+	defer func() {
+		if err == nil && t.Name == relationship.TypeMembership {
+			out, err = nil, ErrRelationshipMembership
+		}
+	}()
 	for _, end := range []struct{ name, kind, id string }{{"downstream", r.DownstreamKind, r.DownstreamID}, {"upstream", r.UpstreamKind, r.UpstreamID}} {
 		ok, err := inScopeTree(ctx, tx, relationshipEndTable(end.kind), end.id, sc.read(end.kind))
 		if err != nil {

@@ -202,7 +202,7 @@ type System struct {
 	ParentID       *string
 	LocationID     *string
 	// MemberCount is how many components are bound into this system. It comes from
-	// system_member, not from any pointer on the component: membership is the
+	// membership_relationship, not from any pointer on the component: membership is the
 	// relation that says what is in a system, and reading it from anywhere else is
 	// how a fully staffed system came to report zero components.
 	MemberCount int
@@ -531,7 +531,7 @@ const systemCols = `id, name, coalesce(label, ''), name_generated, ordinal, labe
 	system_type_id,
 	(select ty.name from system_type ty where ty.id = system.system_type_id) as system_type_handle,
 	parent_id, location_id,
-	(select count(*) from system_member m where m.system_id = system.id) as member_count,
+	(select count(*) from membership_relationship m where m.downstream_system_id = system.id and m.upstream_component_id is not null) as member_count,
 	(select p.name from system p where p.id = system.parent_id) as parent_name,
 	(select l.name from location l where l.id = system.location_id) as location_name,
 	created_at, updated_at`

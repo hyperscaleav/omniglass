@@ -186,8 +186,8 @@ func labelScanQuery(tbl scopeTable, cols string, read, action scope.Set, n label
 		sql += ` and location_id = any(` + next(n.locationIDs) + `::uuid[])`
 	}
 	if n.primarySystemID != nil {
-		sql += ` and exists (select 1 from system_member m
-			where m.component_id = ` + t + `.id and m.is_primary and m.system_id = ` + next(*n.primarySystemID) + `::uuid)`
+		sql += ` and exists (select 1 from membership_relationship m
+			where m.upstream_component_id = ` + t + `.id and m.is_primary and m.downstream_system_id = ` + next(*n.primarySystemID) + `::uuid)`
 	}
 	if n.rowIDs != nil {
 		sql += ` and id = any(` + next(n.rowIDs) + `::uuid[])`

@@ -222,8 +222,8 @@ func (r *rootRig) calcInputs(t *testing.T) {
 	r.clock = later(r.clock)
 	var evs []storage.MetricSampleWrite
 	for i, l := range r.column(t, `select c.id::text from (
-			select c.id, c.name, row_number() over (partition by m.system_id order by c.name) n
-			from system_member m join component c on c.id = m.component_id) c
+			select c.id, c.name, row_number() over (partition by m.downstream_system_id order by c.name) n
+			from membership_relationship m join component c on c.id = m.upstream_component_id) c
 		where c.n <= 3 order by c.name, c.id`) {
 		evs = append(evs,
 			storage.MetricSampleWrite{OwnerKind: "component", OwnerID: l, Key: "people-count", Value: float64(i % 5), TS: r.clock},

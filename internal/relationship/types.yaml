@@ -6,7 +6,8 @@
 # <type>_relationship table, and a type that needs a new behavior needs code.
 #
 # Each phase of #3624 adds the types it builds. Phase 0 built the first type
-# (then called observation), and phase 1 made it manages and added schedules.
+# (then called observation), phase 1 made it manages and added schedules, and
+# phase 4a added membership.
 #
 # The rows are in name order.
 #
@@ -58,6 +59,33 @@ relationship_types:
       - name: routes_values
       - name: routes_commands
       - name: routes_declared_values
+  # A component or a child system is a member of a system (#3636): it sits
+  # in the system, and fills the system's slots through its membership.
+  # Membership is for things that sit in a system; a service that only
+  # describes one manages it instead. A component's primary membership is its
+  # default system. A child system is a member only while it fills a slot. A
+  # member's alarm explains its system's alarm on the slot it fills, so the
+  # engine refuses a loop of members (a system a member of a system that is a
+  # member of it). Membership is made and removed through a system's members
+  # and slots, not the relationship routes. It widens no grant until system
+  # parents come out (phase 4b).
+  - name: membership
+    upstream_verb: member of
+    downstream_verb: has member
+    upstream_kinds: [component, system]
+    downstream_kinds: [system]
+    upstream_instances: []
+    downstream_instances: []
+    extra_columns: [is_primary]
+    upstream_permission: update
+    on_delete: { upstream: refused_while_filling, downstream: removed }
+    quorum_allowed: false
+    fills_slots: true
+    proposals: false
+    freshness: none
+    behaviors:
+      - name: explains
+        scopes: [slot_fill]
   # A booking service schedules a system on one record it reports,
   # its calendar resource ID (ADR-3624 decision 2). Added bare in phase 1: its
   # rows place the service's records on systems and keep their history. It

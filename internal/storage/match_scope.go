@@ -301,8 +301,8 @@ func systemBrings(ctx context.Context, tx pgx.Tx, system string) (components, sy
 	if systems, err = queryIDs(ctx, tx, sub+`select id::text from sub`, system); err != nil {
 		return nil, nil, err
 	}
-	if components, err = queryIDs(ctx, tx, sub+`select m.component_id::text from system_member m join sub on sub.id = m.system_id
-		where m.is_primary and component_chain_place(m.component_id) is null`, system); err != nil {
+	if components, err = queryIDs(ctx, tx, sub+`select m.upstream_component_id::text from membership_relationship m join sub on sub.id = m.downstream_system_id
+		where m.is_primary and m.upstream_component_id is not null and component_chain_place(m.upstream_component_id) is null`, system); err != nil {
 		return nil, nil, err
 	}
 	return components, systems, nil

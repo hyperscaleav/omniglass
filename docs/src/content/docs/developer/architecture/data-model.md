@@ -70,6 +70,12 @@ identity: {
     standard_id: uuid {constraint: foreign_key}
     system_id: uuid {constraint: foreign_key}
   }
+  slot_fill: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    slot_id: uuid {constraint: foreign_key}
+    system_id: uuid {constraint: foreign_key}
+  }
   system_slot: {
     shape: sql_table
     id: uuid {constraint: primary_key}
@@ -77,14 +83,6 @@ identity: {
     owner_kind: text {constraint: foreign_key}
     owner_ref: uuid {constraint: foreign_key}
     standard_id: uuid {constraint: foreign_key}
-    system_id: uuid {constraint: foreign_key}
-  }
-  system_slot_assignment: {
-    shape: sql_table
-    id: uuid {constraint: primary_key}
-    child_system_id: uuid {constraint: foreign_key}
-    component_id: uuid {constraint: foreign_key}
-    slot_id: uuid {constraint: foreign_key}
     system_id: uuid {constraint: foreign_key}
   }
   system_slot_override: {
@@ -202,12 +200,6 @@ fleet: {
     parent_id: uuid {constraint: foreign_key}
     standard_id: uuid {constraint: foreign_key}
     system_type_id: uuid {constraint: foreign_key}
-  }
-  system_member: {
-    shape: sql_table
-    id: uuid {constraint: primary_key}
-    component_id: uuid {constraint: foreign_key}
-    system_id: uuid {constraint: foreign_key}
   }
 }
 
@@ -747,6 +739,13 @@ collection: {
     component_id: uuid {constraint: foreign_key}
     system_id: uuid {constraint: foreign_key}
   }
+  membership_relationship: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    downstream_system_id: uuid {constraint: foreign_key}
+    upstream_component_id: uuid {constraint: foreign_key}
+    upstream_system_id: uuid {constraint: foreign_key}
+  }
   outpost: {
     shape: sql_table
     user_id: uuid {constraint: primary_key}
@@ -1005,6 +1004,9 @@ collection.match_key.id -> telemetry.property_type.id
 collection.match_value.component_id -> fleet.component.id
 collection.match_value.key_id -> collection.match_key.id
 collection.match_value.system_id -> fleet.system.id
+collection.membership_relationship.downstream_system_id -> fleet.system.id
+collection.membership_relationship.upstream_component_id -> fleet.component.id
+collection.membership_relationship.upstream_system_id -> fleet.system.id
 collection.outpost.location_id -> fleet.location.id
 collection.outpost.platform_component_id -> fleet.component.id
 collection.outpost.user_id -> identity.users.id
@@ -1085,8 +1087,6 @@ fleet.system.location_id -> fleet.location.id
 fleet.system.parent_id -> fleet.system.id
 fleet.system.standard_id -> catalog.standard.id
 fleet.system.system_type_id -> catalog.system_type.id
-fleet.system_member.component_id -> fleet.component.id
-fleet.system_member.system_id -> fleet.system.id
 identity.choice_alternate.choice_id -> identity.slot_choice.id
 identity.choice_alternate.choice_id -> identity.slot_choice.id
 identity.choice_alternate.owner_kind -> identity.slot_choice.owner_kind
@@ -1097,15 +1097,13 @@ identity.machine.user_id -> identity.users.id
 identity.person.user_id -> identity.users.id
 identity.slot_choice.standard_id -> catalog.standard.id
 identity.slot_choice.system_id -> fleet.system.id
+identity.slot_fill.slot_id -> identity.system_slot.id
+identity.slot_fill.system_id -> fleet.system.id
 identity.system_slot.alternate_id -> identity.choice_alternate.id
 identity.system_slot.owner_kind -> identity.choice_alternate.owner_kind
 identity.system_slot.owner_ref -> identity.choice_alternate.owner_ref
 identity.system_slot.standard_id -> catalog.standard.id
 identity.system_slot.system_id -> fleet.system.id
-identity.system_slot_assignment.child_system_id -> fleet.system.id
-identity.system_slot_assignment.component_id -> fleet.component.id
-identity.system_slot_assignment.slot_id -> identity.system_slot.id
-identity.system_slot_assignment.system_id -> fleet.system.id
 identity.system_slot_override.slot_id -> identity.system_slot.id
 identity.system_slot_override.system_id -> fleet.system.id
 identity.system_slot_product.product_id -> catalog.product.id

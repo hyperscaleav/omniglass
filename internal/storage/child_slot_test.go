@@ -178,7 +178,7 @@ func TestAnAssignedChildCannotBeMovedOrDeletedAndBothSystemsNeedUpdate(t *testin
 		t.Fatal(err)
 	}
 	if got := f.rows(t, `select verb || ' ' || (coalesce(new, old)->>'child_system') from audit_log
-		where resource = 'system_slot_assignment' and coalesce(new, old) ? 'child_system' order by seq`); strings.Join(got, ",") != "update codec-a,delete codec-a" {
+		where resource = 'slot_fill' and coalesce(new, old) ? 'child_system' order by seq`); strings.Join(got, ",") != "update codec-a,delete codec-a" {
 		t.Fatalf("audit rows for one child's assign and unassign = %v, want update then delete, each naming codec-a", got)
 	}
 	if _, err := f.gw.MoveSystem(f.ctx, "", "codec-a", storage.SystemMove{ParentName: strptr("room-102")}, f.all, f.all, f.all); err != nil {
@@ -542,7 +542,7 @@ func TestAnOpenAssignmentHoldsWhatItsSlotHolds(t *testing.T) {
 			held.release()
 			finish(t, map[string]chan error{"the assignment": assigned})
 			if err := <-switched; !errors.Is(err, storage.ErrSlotHoldsChange) {
-				wrong := f.rows(t, `select r.name || ' holds ' || r.holds from system_slot r join system_slot_assignment a on a.slot_id = r.id where r.name = $1`, c.slot)
+				wrong := f.rows(t, `select r.name || ' holds ' || r.holds from system_slot r join slot_fill a on a.slot_id = r.id where r.name = $1`, c.slot)
 				t.Fatalf("switching a slot %s is being assigned to = %v, want refused; now %v", c.what, err, wrong)
 			}
 		})

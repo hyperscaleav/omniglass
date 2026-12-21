@@ -58,7 +58,8 @@ var deleteBlockerArcs = map[string][]blockerArc{
 		{"component", componentTable, `select id, name, coalesce(nullif(label, ''), name), id from component where parent_id = $1 order by name`},
 		{"endpoint", componentTable, `select id, name, coalesce(nullif(label, ''), name), component from endpoint where component = $1 order by name`},
 		{"system", systemTable, `select distinct s.id, s.name, coalesce(nullif(s.label, ''), s.name), s.id
-			from system_slot_assignment a join system s on s.id = a.system_id where a.component_id = $1 order by s.name`},
+			from slot_fill a join membership_relationship m on m.id = a.membership_relationship_id
+			join system s on s.id = a.system_id where m.upstream_component_id = $1 order by s.name`},
 	},
 	"system": {
 		{"system", systemTable, `select id, name, coalesce(nullif(label, ''), name), id from system where parent_id = $1 order by name`},

@@ -371,6 +371,8 @@ func mapRelationshipErr(err error) error {
 		return huma.Error422UnprocessableEntity("a relationship is on the record its value names: leave upstream_instance out, or set it to the value")
 	case errors.Is(err, storage.ErrRelationshipRecord):
 		return huma.Error422UnprocessableEntity("say which record of the upstream it is on: its key and its value")
+	case errors.Is(err, storage.ErrRelationshipMembership):
+		return huma.Error422UnprocessableEntity("a membership is made and removed through the system's members and slots: PUT or DELETE /systems/{name}/members/{component}")
 	case errors.Is(err, storage.ErrRelationshipCycle):
 		return huma.Error409Conflict("this would close a loop: the upstream is already managed by the downstream, directly or through others")
 	case errors.Is(err, storage.ErrRecordKeyUnregistered):

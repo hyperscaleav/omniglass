@@ -410,8 +410,8 @@ target as (
 seed_sys as (
     select s.id
     from system s
-    join system_member m on m.system_id = s.id
-    join target t on t.id = m.component_id
+    join membership_relationship m on m.downstream_system_id = s.id
+    join target t on t.id = m.upstream_component_id
     where m.is_primary
     union all
     select id from system where id = $2::uuid

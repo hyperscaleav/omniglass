@@ -336,8 +336,8 @@ func placedCTEs(tbl scopeTable, arg int, name string) string {
 		` + name + `(id) as (
 			select c.id from component c
 			where c.location_id in (select id from ` + loc + `)
-			   or (c.location_id is null and exists(select 1 from system_member m
-				where m.component_id = c.id and m.is_primary and m.system_id in (select id from ` + sys + `)))
+			   or (c.location_id is null and exists(select 1 from membership_relationship m
+				where m.upstream_component_id = c.id and m.is_primary and m.downstream_system_id in (select id from ` + sys + `)))
 			union all
 			select t.id from component t join ` + name + ` on t.parent_id = ` + name + `.id
 		) cycle id set is_cycle using path`

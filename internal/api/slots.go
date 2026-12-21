@@ -285,9 +285,9 @@ type slotOverrideInput struct {
 
 // swapSlotPositionsInput is the :swapPositions verb's input: the slot,
 // addressed the same way every other slot route addresses it, and the two
-// 1-based positions to exchange. Position stays an ordering attribute of an
-// assignment rather than a second address for one (identity_shape.go's
-// declaration that system_slot_assignment is id-only stays true): the verb
+// 1-based positions to exchange. Position stays an ordering attribute of a
+// fill rather than a second address for one (identity_shape.go's
+// declaration that slot_fill is id-only stays true): the verb
 // is slot-level, not a per-position resource.
 type swapSlotPositionsInput struct {
 	Name string `path:"name" doc:"The system's name, or a dotted address (e.g. boi.17c.$sys.av)"`

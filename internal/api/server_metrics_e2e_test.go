@@ -61,16 +61,16 @@ func TestFleetViewLogsItsCause(t *testing.T) {
 		t.Fatalf("connect: %v", err)
 	}
 	t.Cleanup(func() { _ = conn.Close(ctx) })
-	if _, err := conn.Exec(ctx, `alter table system_member rename to system_member_gone`); err != nil {
+	if _, err := conn.Exec(ctx, `alter table membership_relationship rename to membership_relationship_gone`); err != nil {
 		t.Fatalf("break the fleet read: %v", err)
 	}
 
 	body := c.do(tok, http.MethodGet, "/views/fleet", nil, http.StatusInternalServerError)
-	if strings.Contains(string(body), "system_member") {
+	if strings.Contains(string(body), "membership_relationship") {
 		t.Errorf("the 500 leaked its cause to the caller: %s", body)
 	}
 	got := logs.String()
-	if !strings.Contains(got, `"msg":"read fleet view"`) || !strings.Contains(got, "system_member") {
+	if !strings.Contains(got, `"msg":"read fleet view"`) || !strings.Contains(got, "membership_relationship") {
 		t.Errorf("server log = %s, want the fleet read's failure and its cause", got)
 	}
 }

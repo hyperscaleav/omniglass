@@ -601,7 +601,9 @@ func TestRelationshipListsReadOnlyTheCallersScope(t *testing.T) {
 		sc                 storage.RelationshipScopes
 		fleetRows, sysRows int
 	}{
-		"every place":               {storage.RelationshipScopes{ComponentRead: all, SystemRead: all}, 2, 1},
+		// Every place also reads the outpost's membership in the platform
+		// system (#3636).
+		"every place":               {storage.RelationshipScopes{ComponentRead: all, SystemRead: all}, 3, 1},
 		"one room and its service":  {storage.RelationshipScopes{ComponentRead: all, SystemRead: roomA}, 1, 1},
 		"one room, not the service": {storage.RelationshipScopes{ComponentRead: none, SystemRead: roomA}, 0, 0},
 	} {

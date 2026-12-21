@@ -30,8 +30,9 @@ const (
 
 // The relationship types this binary builds. Each phase of #3624 adds its own.
 const (
-	TypeManages   = "manages"
-	TypeSchedules = "schedules"
+	TypeManages    = "manages"
+	TypeMembership = "membership"
+	TypeSchedules  = "schedules"
 )
 
 // The ways a relationship is made, its by column.
@@ -124,8 +125,9 @@ type Column struct {
 // ExtraColumns is every extra column a catalog row may name, with how it is
 // stored. A row naming one not here is refused: its table could not hold it.
 var ExtraColumns = map[string]Column{
-	"key":   {Name: "key_id", Type: "uuid"},
-	"value": {Name: "value", Type: "text"},
+	"key":        {Name: "key_id", Type: "uuid"},
+	"value":      {Name: "value", Type: "text"},
+	"is_primary": {Name: "is_primary", Type: "boolean"},
 }
 
 var (

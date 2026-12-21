@@ -11,7 +11,7 @@ import (
 // (#3633, ADR-3624).
 func TestTheShippedCatalogHoldsManagesAndSchedules(t *testing.T) {
 	t.Parallel()
-	if got := relationship.Names(); strings.Join(got, ",") != "manages,schedules" {
+	if got := relationship.Names(); strings.Join(got, ",") != "manages,membership,schedules" {
 		t.Fatalf("catalog types = %v, want [manages schedules]", got)
 	}
 }

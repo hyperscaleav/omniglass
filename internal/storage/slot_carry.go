@@ -120,13 +120,14 @@ func (p *PG) carryStaffing(ctx context.Context, tx pgx.Tx, actorID, systemID, sy
 // change waits for it (and one that already committed has taken its rows).
 func loadStrandedAssignments(ctx context.Context, tx pgx.Tx, systemID string) ([]strandedAssignment, error) {
 	rows, err := tx.Query(ctx, `
-		select ra.id, ra.slot_id, r.name, coalesce(st.name, ''), coalesce(ra.component_id, ra.child_system_id), coalesce(c.name, cs.name),
-		       ra.child_system_id is not null, ra.position
-		  from system_slot_assignment ra
+		select ra.id, ra.slot_id, r.name, coalesce(st.name, ''), coalesce(fm.upstream_component_id, fm.upstream_system_id), coalesce(c.name, cs.name),
+		       fm.upstream_system_id is not null, ra.position
+		  from slot_fill ra
+		  join membership_relationship fm on fm.id = ra.membership_relationship_id
 		  join system s on s.id = ra.system_id
 		  join system_slot r on r.id = ra.slot_id
-		  left join component c on c.id = ra.component_id
-		  left join system cs on cs.id = ra.child_system_id
+		  left join component c on c.id = fm.upstream_component_id
+		  left join system cs on cs.id = fm.upstream_system_id
 		  left join standard st on st.id = r.standard_id
 		 where ra.system_id = $1::uuid
 		   and not (r.owner_kind = 'system' and r.system_id = s.id)
@@ -173,7 +174,7 @@ func (p *PG) loadCarryTarget(ctx context.Context, tx pgx.Tx, systemID string, st
 	if t.Holds, t.AcceptedStandards, err = slotHolds(ctx, tx, t.ID); err != nil {
 		return nil, err
 	}
-	rows, err := tx.Query(ctx, `select position from system_slot_assignment where system_id = $1::uuid and slot_id = $2`, systemID, t.ID)
+	rows, err := tx.Query(ctx, `select position from slot_fill where system_id = $1::uuid and slot_id = $2`, systemID, t.ID)
 	if err != nil {
 		return nil, fmt.Errorf("storage: carry target positions %s: %w", slotName, err)
 	}
@@ -244,21 +245,28 @@ func carriedPosition(own int, capacity *int, taken map[int]bool) int {
 // carryAssignment moves one assignment onto the new standard's slot, audited
 // as an update of the assignment naming the slot on both sides.
 func carryAssignment(ctx context.Context, tx pgx.Tx, actorID, systemName, newStandard string, target *carryTarget, a strandedAssignment, position int) error {
-	if _, err := tx.Exec(ctx, `update system_slot_assignment set slot_id = $2, position = $3 where id = $1`,
+	if _, err := tx.Exec(ctx, `update slot_fill set slot_id = $2, position = $3 where id = $1`,
 		a.ID, target.ID, position); err != nil {
 		return mapSlotWriteErr(err)
 	}
 	target.Taken[position] = true
-	return writeAuditRes(ctx, tx, actorID, "update", "system_slot_assignment", a.ID,
+	return writeAuditRes(ctx, tx, actorID, "update", "slot_fill", a.ID,
 		a.image(systemName, a.Standard, a.Position), a.image(systemName, newStandard, position))
 }
 
-// releaseAssignment drops one assignment, audited as a delete of it. The
-// membership is untouched.
+// releaseAssignment drops one fill, audited as a delete of it. A component
+// stays a member; a child system is a member only while it fills a slot, so
+// its membership goes with the fill (#3636).
 func releaseAssignment(ctx context.Context, tx pgx.Tx, actorID, systemName string, a strandedAssignment) error {
-	if _, err := tx.Exec(ctx, `delete from system_slot_assignment where id = $1`, a.ID); err != nil {
+	var membershipID string
+	if err := tx.QueryRow(ctx, `delete from slot_fill where id = $1 returning membership_relationship_id::text`, a.ID).Scan(&membershipID); err != nil {
 		return fmt.Errorf("storage: release assignment %s: %w", a.ID, err)
 	}
-	return writeAuditRes(ctx, tx, actorID, "delete", "system_slot_assignment", a.ID,
+	if a.Child {
+		if _, err := tx.Exec(ctx, `delete from membership_relationship where id = $1::uuid`, membershipID); err != nil {
+			return fmt.Errorf("storage: end child membership %s: %w", membershipID, err)
+		}
+	}
+	return writeAuditRes(ctx, tx, actorID, "delete", "slot_fill", a.ID,
 		a.image(systemName, a.Standard, a.Position), nil)
 }

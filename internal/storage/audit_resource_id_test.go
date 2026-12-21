@@ -145,9 +145,9 @@ func TestAuditResourceIDOnANameAddressedCatalog(t *testing.T) {
 	}
 }
 
-// A membership is a join row, and the entity the trail is about is the system it
-// binds into, so that system's uuid is the key. The system name is a snapshot in
-// the row image, where a rename cannot break it.
+// A membership is a relationship (#3636), so the trail keys it on the
+// membership's own uuid, under the relationship resource. The system name is
+// a snapshot in the row image, where a rename cannot break it.
 func TestAuditResourceIDOnAMembershipJoinRow(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -159,30 +159,29 @@ func TestAuditResourceIDOnAMembershipJoinRow(t *testing.T) {
 	if err := f.gw.SetPrimaryMember(ctx, "", "room-a", "dsp", f.all, f.all, f.all, f.all); err != nil {
 		t.Fatalf("set primary member: %v", err)
 	}
+	ms, err := f.gw.ListMembers(ctx, "room-a", f.all, f.all)
+	if err != nil || len(ms) != 1 {
+		t.Fatalf("list members: %v %v", ms, err)
+	}
 	if err := f.gw.RemoveMember(ctx, "", "room-a", "dsp", f.all, f.all, f.all, f.all); err != nil {
 		t.Fatalf("remove member: %v", err)
 	}
-	sys, err := f.gw.GetSystem(ctx, "room-a", f.all)
-	if err != nil {
-		t.Fatalf("get system: %v", err)
-	}
-
-	rows, err := f.gw.ListAuditLog(ctx, storage.AuditFilter{Resource: "system_member", Limit: 50})
+	rows, err := f.gw.ListAuditLog(ctx, storage.AuditFilter{Resource: "relationship", Limit: 50})
 	if err != nil {
 		t.Fatalf("list audit: %v", err)
 	}
 	var seen int
 	for _, r := range rows {
 		if r.ResourceID == "room-a" {
-			t.Error("a system_member audit row keys on the system NAME; a rename orphans it")
+			t.Error("a membership audit row keys on the system NAME; a rename orphans it")
 		}
-		if r.ResourceID == sys.ID {
+		if r.ResourceID == ms[0].ID {
 			seen++
 		}
 	}
 	if seen != 3 {
-		t.Errorf("%d system_member audit rows key on the system uuid %q, want 3 (add, set primary, remove)",
-			seen, sys.ID)
+		t.Errorf("%d membership audit rows key on the membership uuid %q, want 3 (add, set primary, remove)",
+			seen, ms[0].ID)
 	}
 }
 

@@ -127,7 +127,7 @@ func TestStaffingRefusesACollisionWrittenBeforeTheRule(t *testing.T) {
 	if collision.Slot != "table-mic" || collision.Standard != "seed-std" || collision.System != "legacy-room" {
 		t.Fatalf("collision = %+v, want table-mic on seed-std and legacy-room", collision)
 	}
-	if n := r.count(`select count(*) from system_slot_assignment`); n != 0 {
+	if n := r.count(`select count(*) from slot_fill`); n != 0 {
 		t.Fatalf("%d assignments written through a collided name, want none", n)
 	}
 	// Withdrawing the system's own slot, arc-scoped as always, resolves it.

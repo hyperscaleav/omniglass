@@ -146,7 +146,8 @@ func (r *rootRig) oldHealths(t *testing.T) map[string]recorded {
 	unconditional, choices := map[string][]slot{}, map[string]map[string][]slot{}
 	for _, s := range collect[slot](t, r, `
 		select s.id::text, x.name, coalesce(ca.choice_id::text, ''), coalesce(ca.name, ''), coalesce(ca.position, 0)::int, x.quorum,
-			array(select ra.component_id::text from system_slot_assignment ra where ra.system_id = s.id and ra.slot_id = x.id)
+			array(select ram.upstream_component_id::text from slot_fill ra
+				join membership_relationship ram on ram.id = ra.membership_relationship_id where ra.system_id = s.id and ra.slot_id = x.id)
 		from system s join system_slot x on x.system_id = s.id or x.standard_id = s.standard_id
 		left join choice_alternate ca on ca.id = x.alternate_id
 		order by s.id, ca.position, x.name`) {

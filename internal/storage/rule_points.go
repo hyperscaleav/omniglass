@@ -348,12 +348,14 @@ func holdOverrideToMemberRead(ctx context.Context, q querier, standard bool, sys
 	cf := newNamedReadFilter(componentTable, read.components, 4, "vis_comp")
 	sf := newNamedReadFilter(systemTable, read.systems, 4+len(cf.Args), "vis_sys")
 	var outside bool
-	if err := q.QueryRow(ctx, joinReadFilters(cf, sf)+` select exists (select 1 from system_slot_assignment a
+	if err := q.QueryRow(ctx, joinReadFilters(cf, sf)+` select exists (select 1 from slot_fill a
+		join membership_relationship am on am.id = a.membership_relationship_id
 		join system_slot sl on sl.id = a.slot_id
 		where a.system_id = $1::uuid and ($2::text[] is null or sl.name = any($2::text[]))
-		  and ((a.component_id is not null and not `+cf.Pred("a.component_id")+`)
-		    or (a.child_system_id is not null and not `+sf.Pred("a.child_system_id")+`)))
-		or exists (select 1 from system_member m where $3 and m.system_id = $1::uuid and not `+cf.Pred("m.component_id")+`)`,
+		  and ((am.upstream_component_id is not null and not `+cf.Pred("am.upstream_component_id")+`)
+		    or (am.upstream_system_id is not null and not `+sf.Pred("am.upstream_system_id")+`)))
+		or exists (select 1 from membership_relationship m where $3 and m.downstream_system_id = $1::uuid
+		  and m.upstream_component_id is not null and not `+cf.Pred("m.upstream_component_id")+`)`,
 		append(append([]any{systemID, slots, whole}, cf.Args...), sf.Args...)...).Scan(&outside); err != nil {
 		return fmt.Errorf("storage: members an override reads: %w", err)
 	}

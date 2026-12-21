@@ -375,7 +375,7 @@ func (p *PG) setSystemSlotOnce(ctx context.Context, actorID, ownerKind, ownerID 
 	// that caller may read (#1216).
 	if capacity != nil && prior != nil {
 		rows, err := tx.Query(ctx, `
-			select s.id, s.name, count(*) from system_slot_assignment ra
+			select s.id, s.name, count(*) from slot_fill ra
 			  join system s on s.id = ra.system_id
 			 where ra.slot_id = $1
 			 group by s.id, s.name having count(*) > $2
@@ -450,7 +450,7 @@ func (p *PG) setSystemSlotOnce(ctx context.Context, actorID, ownerKind, ownerID 
 	// left in a slot for the other kind (#3657).
 	if prior != nil && prior.Holds != r.Holds {
 		var assigned bool
-		if err := tx.QueryRow(ctx, `select exists (select 1 from system_slot_assignment where slot_id = $1)`, r.ID).Scan(&assigned); err != nil {
+		if err := tx.QueryRow(ctx, `select exists (select 1 from slot_fill where slot_id = $1)`, r.ID).Scan(&assigned); err != nil {
 			return nil, fmt.Errorf("storage: check slot %s is empty: %w", r.ID, err)
 		}
 		if assigned {
