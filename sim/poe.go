@@ -1,0 +1,57 @@
+package sim
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/hyperscaleav/omniglass/sim/impair"
+)
+
+// A switch powers some of what is plugged into it over PoE (#3807). A component
+// whose state lists its ports (status.ports, the Gantry PoE switch's shape)
+// marks each port whose device it powers with poe_capable. That device goes
+// dark when the switch does (unplugged, or unpowered by its outlet), and when a
+// fault holds the port's poe marker off. A device the switch does not power
+// loses only its network with the switch, which the path links cover. It is
+// wanted afresh on every settle, after the sources that darken a switch and
+// before the links that follow a dark peer.
+
+// PoESource is the arbiter source a cut PoE port's device is darkened under.
+const PoESource = "poe"
+
+// poeCut says whether a port's device loses its power: the port powers it, and
+// either its switch is dark or a pin holds its power off. Pure.
+func poeCut(capable, switchDark bool, heldPoE string) bool {
+	return capable && (switchDark || heldPoE == "off")
+}
+
+// poeWants darkens the device on every PoE port that is cut now. It reads the
+// held pin and the resolved network, not the state, so the device goes dark in
+// the settle the cause lands in and not one later.
+func (e *Engine) poeWants(_ time.Time) map[string]Want {
+	comps := e.Components()
+	dark := e.arb.Resolved()
+	byHost := make(map[string]string, len(comps))
+	for _, d := range comps {
+		if d.Hostname != "" {
+			byHost[d.Hostname] = d.ComponentID
+		}
+	}
+	out := map[string]Want{}
+	for _, d := range comps {
+		ports, _ := d.ReadPath("status.ports").([]any)
+		for i, p := range ports {
+			m, _ := p.(map[string]any)
+			capable, _ := m["poe_capable"].(bool)
+			held, _ := e.arb.HeldPin(d.ComponentID, fmt.Sprintf("status.ports.%d.poe", i))
+			if !poeCut(capable, dark[d.ComponentID].Unplugged, held) {
+				continue
+			}
+			host, _ := m["neighbor_host"].(string)
+			if id, ok := byHost[host]; ok && id != d.ComponentID {
+				out[id] = Want{Impairment: impair.Impairment{Unplugged: true}}
+			}
+		}
+	}
+	return out
+}

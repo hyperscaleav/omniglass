@@ -181,3 +181,142 @@ func TestCableFaultsFollowTheModelsPortCount(t *testing.T) {
 		})
 	}
 }
+
+// A switch that goes dark takes with it every device it powers over PoE, in
+// the same settle, and they come back with it (#3807). A device the switch
+// does not power (the codec draws nothing over the cable) stays up: it loses
+// its network only, which the path links cover.
+func TestADarkSwitchDarkensWhatItPowersOverPoE(t *testing.T) {
+	r := newCableRig(t, "gantry-poe-8")
+	r.arb.Set("operator", map[string]Want{"sw-1": {Impairment: impair.Impairment{Unplugged: true}}})
+	dark := r.settle(t)
+	for _, id := range []string{"sw-1", "bar-1", "cam-1"} {
+		if !dark[id].Unplugged {
+			t.Errorf("%s is up with its switch dark", id)
+		}
+	}
+	if dark["codec-1"].Unplugged {
+		t.Error("the codec draws no PoE, so the dark switch should not darken it")
+	}
+	r.arb.Release("operator")
+	dark = r.settle(t)
+	for _, id := range []string{"sw-1", "bar-1", "cam-1", "codec-1"} {
+		if dark[id].Unplugged {
+			t.Errorf("%s is still dark with its switch back", id)
+		}
+	}
+}
+
+// A switch whose own outlet is off is dark, and so is what it powers over PoE,
+// all in the settle the pin lands in (#3807).
+func TestASwitchWithItsOutletOffDarkensItsPoEDevices(t *testing.T) {
+	e := shippedEngine(t)
+	e.SetPortMap(EphemeralPorts)
+	t.Cleanup(e.StopAll)
+	room := func(id, profile, product string, feeds ...Feed) ComponentSnapshot {
+		return ComponentSnapshot{ComponentID: id, Hostname: id, LoopbackIP: simtest.ClaimLoopback(t), ProfileName: profile,
+			Product: product, Version: 1, SiteCode: "HQ", Building: "1", Room: "100", PoweredBy: feeds}
+	}
+	if err := e.Sync([]ComponentSnapshot{room("pdu-1", "ferrite-pdu-4c", ""), room("sw-1", "gantry-poe", "gantry-poe-8", Feed{Source: "pdu-1", Outlet: "1"}),
+		room("cam-1", "kestrel-gaze", "kestrel-gaze-p2")}); err != nil {
+		t.Fatal(err)
+	}
+	e.Arbiter().SetNet(&fakeSink{})
+	settle := func() map[string]impair.Impairment {
+		got, errs := e.Arbiter().Settle(e.Components())
+		if len(errs) > 0 {
+			t.Fatal(errs)
+		}
+		return got
+	}
+	if dark := settle(); dark["sw-1"].Unplugged || dark["cam-1"].Unplugged {
+		t.Fatal("the rack is dark before anything is planted")
+	}
+	pins, err := componentByID(t, e, "pdu-1").FaultPins([]impair.ComponentFault{{Name: "mains-lost"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Arbiter().Set("operator", map[string]Want{"pdu-1": {Pins: pins}})
+	dark := settle()
+	if !dark["sw-1"].Unplugged || !dark["cam-1"].Unplugged {
+		t.Errorf("with the PDU's mains lost the switch is dark %v and the camera it powers %v, want both", dark["sw-1"].Unplugged, dark["cam-1"].Unplugged)
+	}
+}
+
+// poeOff holds the named PoE faults on the switch, as an operator would.
+func (r *cableRig) poeOff(t *testing.T, faults ...string) {
+	t.Helper()
+	r.pull(t, faults...)
+}
+
+// Cutting one port's PoE (#3807): its power reads zero, the device it feeds
+// goes dark and so its link reads down, and every other port and device is
+// left alone. Releasing it brings the device and the link back.
+func TestPoEOffDarkensTheDeviceOnThatPortAlone(t *testing.T) {
+	r := newCableRig(t, "gantry-poe-8")
+	r.poeOff(t, "poe-off-ge2")
+	dark := r.settle(t)
+	if !dark["cam-1"].Unplugged {
+		t.Fatal("the camera on ge2 is up with its PoE off")
+	}
+	for _, id := range []string{"bar-1", "codec-1", "sw-1"} {
+		if dark[id].Unplugged {
+			t.Errorf("%s went dark, and only ge2's PoE was cut", id)
+		}
+	}
+	if got := r.sw.ReadPath("status.ports.1.poe_mw"); fmt.Sprint(got) != "0" {
+		t.Errorf("ge2's PoE power = %v, want 0", got)
+	}
+	if got := r.link(1); got != "down" {
+		t.Errorf("ge2's link = %v, want down", got)
+	}
+	for _, i := range []int{0, 2} {
+		if got := r.link(i); got != "up" {
+			t.Errorf("port %d link = %v, want up", i+1, got)
+		}
+	}
+	r.arb.Release("operator")
+	dark = r.settle(t)
+	if dark["cam-1"].Unplugged || r.link(1) != "up" {
+		t.Error("the camera and ge2 did not come back with the PoE restored")
+	}
+	if got := fmt.Sprint(r.sw.ReadPath("status.ports.1.poe_mw")); got == "0" {
+		t.Error("ge2's PoE power is still 0 after the fault was released")
+	}
+}
+
+// A PoE fault is offered for every port of the model the switch is, and for no
+// port it does not have (#3807).
+func TestPoEFaultsFollowTheModelsPortCount(t *testing.T) {
+	for _, c := range []struct {
+		product string
+		ports   int
+	}{{"gantry-poe-8", 8}, {"gantry-poe-24", 24}, {"gantry-poe-48", 48}} {
+		t.Run(c.product, func(t *testing.T) {
+			r := newCableRig(t, c.product)
+			if _, err := r.sw.FaultPins([]impair.ComponentFault{{Name: fmt.Sprintf("poe-off-ge%d", c.ports)}}); err != nil {
+				t.Error(err)
+			}
+			if _, err := r.sw.FaultPins([]impair.ComponentFault{{Name: fmt.Sprintf("poe-off-ge%d", c.ports+1)}}); err == nil {
+				t.Errorf("a %d-port switch offers poe-off-ge%d", c.ports, c.ports+1)
+			}
+		})
+	}
+}
+
+// A port's device loses its power when the port powers it and its switch is
+// dark or its PoE is held off, and in no other case (#3807).
+func TestPoECutNeedsAPoEPortAndACause(t *testing.T) {
+	for _, c := range []struct {
+		capable, dark bool
+		held          string
+		want          bool
+	}{
+		{true, false, "", false}, {true, true, "", true}, {true, false, "off", true}, {true, false, "on", false},
+		{false, true, "", false}, {false, false, "off", false},
+	} {
+		if got := poeCut(c.capable, c.dark, c.held); got != c.want {
+			t.Errorf("poeCut(%+v) = %v, want %v", c, got, c.want)
+		}
+	}
+}

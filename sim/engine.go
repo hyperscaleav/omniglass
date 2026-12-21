@@ -70,6 +70,9 @@ func NewEngineOver(cat *spec.Catalog) *Engine {
 	// What an outlet feeds is dark while it is off (#2915), wanted afresh on
 	// every settle from the outlets as they read then.
 	e.arb.DeriveWants(PowerSource, e.powerWants)
+	// What a dark switch powers over PoE, or a cut PoE port feeds, is dark
+	// (#3807), derived after the outlets that may darken the switch.
+	e.arb.DeriveWants(PoESource, e.poeWants)
 	// A pulled cable darkens what is plugged into its port (#3807).
 	e.arb.DeriveWants(CableSource, e.cableWants)
 	// A switch port's link follows its peer (#2875), derived after every

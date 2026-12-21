@@ -216,9 +216,15 @@ func portsFor(r Row) []any {
 			// "pulled" while a cable fault holds the cable out of the port
 			// (#3807): the link drops and the peer goes dark.
 			"cable": "in",
+			// "off" while a PoE fault holds the port's power cut (#3807);
+			// poe_capable says whether the device on the port is powered by
+			// the switch at all, which the engine reads to know who goes dark
+			// with a dark switch.
+			"poe": "on", "poe_capable": false,
 		}
 		if p, ok := peerAt(i); ok && host != "" {
 			ports[i].(map[string]any)["poe_mw"] = p.DrawMW
+			ports[i].(map[string]any)["poe_capable"] = p.DrawMW > 0
 		}
 	}
 	return ports
@@ -254,7 +260,7 @@ func Spec() spec.Spec {
 			return spec.Model{Product: r.Product, Model: r.ModelName(), Summary: r.Summary(), State: map[string]any{
 				"status":        map[string]any{"ports": portsFor(r)},
 				"configuration": map[string]any{"device": map[string]any{"model": r.ModelName()}},
-			}, Faults: cableFaults(r)}
+			}, Faults: append(cableFaults(r), poeFaults(r)...)}
 		}),
 		Interfaces: []wire.Interface{
 			{
@@ -282,6 +288,22 @@ func cableFaults(r Row) []spec.Fault {
 			Name:    fmt.Sprintf("cable-pulled-ge%d", i+1),
 			Summary: fmt.Sprintf("The cable is pulled out of port ge%d: the port has no link and whatever is plugged into it has no network", i+1),
 			Pins:    []spec.FaultPin{{Path: portPath(i, "link"), Value: "down"}, {Path: portPath(i, "cable"), Value: "pulled"}},
+		})
+	}
+	return out
+}
+
+// poeFaults are the faults that cut one port's PoE, a fault for each port the
+// model has (#3807): the port's power held at zero and marked off, which the
+// engine reads to darken the device it powers. The port's link follows that
+// device down as it does any dark peer.
+func poeFaults(r Row) []spec.Fault {
+	out := make([]spec.Fault, 0, r.Ports)
+	for i := range r.Ports {
+		out = append(out, spec.Fault{
+			Name:    fmt.Sprintf("poe-off-ge%d", i+1),
+			Summary: fmt.Sprintf("Port ge%d stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops", i+1),
+			Pins:    []spec.FaultPin{{Path: portPath(i, "poe_mw"), Value: "0"}, {Path: portPath(i, "poe"), Value: "off"}},
 		})
 	}
 	return out
