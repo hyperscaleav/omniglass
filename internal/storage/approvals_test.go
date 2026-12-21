@@ -533,6 +533,98 @@ func TestAChoiceIsNamedByNameOrUUID(t *testing.T) {
 	r.wantLink("chosen by name", "cloud", "d1", "codec-2 by proposal")
 }
 
+// A choice holding a NUL, or bytes that are not UTF-8, names nothing: it is
+// refused as no choice, and the rest of the batch still goes through.
+func TestAChoiceThatIsNotTextNamesNothing(t *testing.T) {
+	t.Parallel()
+	r := newMatchRig(t)
+	r.at("cloud", "platform", "")
+	for _, c := range []string{"codec-1", "codec-2", "panel-1", "panel-2"} {
+		r.at(c, "", "")
+	}
+	r.says("codec-1", "serial-number", "SN1")
+	r.says("codec-2", "serial-number", "SN1")
+	r.says("panel-1", "serial-number", "SN2")
+	r.says("panel-2", "serial-number", "SN2")
+	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
+	r.hears("cloud", "ucc-device-id", "d2", "serial-number=SN2")
+	r.match()
+	ids := map[string]string{}
+	for _, a := range r.approvals(storage.ApprovalFilter{}, allApprovalScopes()) {
+		ids[a.Subject.Name] = a.ID
+	}
+	res, err := r.gw.ApproveApprovals(r.ctx, "", []storage.ApprovalDecision{
+		{ID: ids["d1"], Choice: "codec-1\x00"},
+		{ID: ids["d1"], Choice: "codec-\xff"},
+		{ID: ids["d2"], Choice: "panel-2"},
+	}, allApprovalScopes())
+	r.must(err)
+	if !errors.Is(res[0].Err, storage.ErrApprovalChoice) || !errors.Is(res[1].Err, storage.ErrApprovalChoice) || res[2].Err != nil {
+		t.Errorf("the batch: %+v, want the two bad choices refused and the good one approved", res)
+	}
+	r.wantLink("the bad choices refused", "cloud", "d1", "")
+	r.wantLink("the good one approved", "cloud", "d2", "panel-2 by proposal")
+}
+
+// Names are unique only within a placement, so a name two candidates share
+// names neither: it is refused, and each is still chosen by its uuid.
+func TestAChoiceNameTwoCandidatesShareIsRefused(t *testing.T) {
+	t.Parallel()
+	r := newMatchRig(t)
+	r.location("room-a", "")
+	r.location("room-b", "")
+	r.at("cloud", "platform", "")
+	r.at("codec", "", "room-a")
+	a := r.ids["codec"]
+	r.says("codec", "serial-number", "SN1")
+	r.at("codec", "", "room-b")
+	r.says("codec", "serial-number", "SN1")
+	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
+	r.match()
+	item := r.only("two named codec have it")
+	if res := r.approve(item.ID, "codec"); !errors.Is(res.Err, storage.ErrApprovalChoice) {
+		t.Errorf("choosing a name two candidates share: %v", res.Err)
+	}
+	r.wantLink("refused", "cloud", "d1", "")
+	if res := r.approve(item.ID, a); res.Err != nil {
+		t.Fatalf("choosing room-a's codec by uuid: %v", res.Err)
+	}
+	if n := r.count(`select count(*) from manages_relationship where ended_at is null and downstream_component_id = $1`, a); n != 1 {
+		t.Errorf("room-a's codec has %d links, want the one chosen", n)
+	}
+}
+
+// A choice is named only among the candidates the caller may read: a hidden
+// candidate's name is refused as no choice, the same as a name nothing has,
+// so guessing names does not find what the item leaves out.
+func TestAChoiceNamesOnlyACandidateTheCallerMayRead(t *testing.T) {
+	t.Parallel()
+	r := newMatchRig(t)
+	r.at("cloud", "platform", "")
+	for _, c := range []string{"codec-1", "codec-2", "exec-codec"} {
+		r.at(c, "", "")
+		r.says(c, "serial-number", "SN1")
+	}
+	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
+	r.match()
+	some := scope.Set{SelfIDs: []string{r.ids["cloud"], r.ids["codec-1"], r.ids["codec-2"]}}
+	sc := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: some, SystemRead: some,
+		ComponentUpdate: all, SystemUpdate: all}, LocationRead: all}
+	got := r.approvals(storage.ApprovalFilter{}, sc)
+	if len(got) != 1 || len(got[0].Choices) != 2 {
+		t.Fatalf("the reader of two sees %+v, want one item naming two", got)
+	}
+	res, err := r.gw.ApproveApprovals(r.ctx, "", []storage.ApprovalDecision{
+		{ID: got[0].ID, Choice: "exec-codec"},
+		{ID: got[0].ID, Choice: "no-such-codec"},
+	}, sc)
+	r.must(err)
+	if !errors.Is(res[0].Err, storage.ErrApprovalChoice) || !errors.Is(res[1].Err, storage.ErrApprovalChoice) {
+		t.Errorf("a hidden candidate's name: %v; a name nothing has: %v; want both refused as no choice", res[0].Err, res[1].Err)
+	}
+	r.wantLink("refused", "cloud", "d1", "")
+}
+
 // An item whose record fits more things than the match keeps says so (more),
 // so no surface has to know how many the match keeps.
 func TestAnItemSaysWhenTheMatchFoundMoreThanItNames(t *testing.T) {

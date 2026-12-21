@@ -71,7 +71,7 @@ type listApprovalsOutput struct {
 
 type approvalDecisionBody struct {
 	ID     string `json:"id" minLength:"1" doc:"The item's id, as the list gave it"`
-	Choice string `json:"choice,omitempty" doc:"The choice to link it to, by its name or its uuid. Needed for an item with several choices; one with one choice links to it"`
+	Choice string `json:"choice,omitempty" doc:"The choice to link it to, by its name or its uuid; a name counts only among the choices the caller may read, and one two of them share is refused. Needed for an item with several choices; one with one choice links to it"`
 }
 
 type approveApprovalsInput struct {

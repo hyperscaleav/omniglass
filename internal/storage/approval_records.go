@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -372,23 +371,44 @@ func placeNames(ctx context.Context, q querier, things map[string]approvalThing,
 }
 
 // targetNamed is the uuid of the one among targets a choice names, by its
-// uuid or its name (ADR-0062), empty when it names none of them.
-func targetNamed(ctx context.Context, q querier, kind string, targets []string, choice string) (string, error) {
+// uuid or its name (ADR-0062), empty when it names none of them. A name is
+// looked up only among the targets the caller may read, so a hidden one's
+// name names nothing, as a name nothing has; and names are unique only
+// within a placement, so a name more than one readable target shares names
+// none. A name Postgres cannot hold as text (a NUL, or bytes that are not
+// UTF-8) names nothing, rather than failing the call.
+func targetNamed(ctx context.Context, q querier, kind string, targets []string, choice string, read scope.Set) (string, error) {
 	if choice == "" || slices.Contains(targets, choice) {
 		return choice, nil
 	}
-	if isUUID(choice) || (kind != relationship.KindComponent && kind != relationship.KindSystem) {
+	if isUUID(choice) || strings.ContainsRune(choice, 0) || !utf8.ValidString(choice) {
 		return "", nil
 	}
-	var id string
-	err := q.QueryRow(ctx, `select id::text from `+kind+` where name = $1 and id = any($2::uuid[])`, choice, targets).Scan(&id)
-	if errors.Is(err, pgx.ErrNoRows) {
+	tbl := componentTable
+	switch kind {
+	case relationship.KindComponent:
+	case relationship.KindSystem:
+		tbl = systemTable
+	default:
 		return "", nil
 	}
+	rows, err := q.Query(ctx, `select id::text from `+kind+` where name = $1 and id = any($2::uuid[])`, choice, targets)
 	if err != nil {
 		return "", fmt.Errorf("storage: read the choice named: %w", err)
 	}
-	return id, nil
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return "", fmt.Errorf("storage: read the choice named: %w", err)
+	}
+	may, err := inScopeTreeMany(ctx, q, tbl, ids, read)
+	if err != nil {
+		return "", err
+	}
+	ids = slices.DeleteFunc(ids, func(id string) bool { return !may[id] })
+	if len(ids) != 1 {
+		return "", nil
+	}
+	return ids[0], nil
 }
 
 // recordApprovalAudit is what an audit row says of a record item.
@@ -452,7 +472,7 @@ func (recordApprovals) Decide(ctx context.Context, tx pgx.Tx, actorID string, d 
 	}
 	target := w.target
 	if w.kind == ApprovalAmbiguousMatch {
-		choice, err := targetNamed(ctx, tx, w.targetKind, w.targets, d.Choice)
+		choice, err := targetNamed(ctx, tx, w.targetKind, w.targets, d.Choice, sc.read(w.targetKind))
 		if err != nil {
 			return ApprovalDone{}, err
 		}
