@@ -840,6 +840,7 @@ jobs:
       - name: Lay out the prompt
         id: context
         env:
+          BASE_REF: ${{ needs.plan.outputs.base_ref }}
           LAST: ${{ needs.plan.outputs.review_mode == 'incremental' && needs.plan.outputs.review_base || '' }}
         run: |
           set -euo pipefail
@@ -852,7 +853,7 @@ jobs:
           cp "$script" "$RUNNER_TEMP/agent-review.sh"
           in=$RUNNER_TEMP/input
           # This part's diff and the open threads on its files.
-          bash "$RUNNER_TEMP/agent-review.sh" context "$RUNNER_TEMP/oneshot" "$in/parts/$PART.diff" "$in/parts/$PART.open.json" "$in/issue.md" "$LAST"
+          bash "$RUNNER_TEMP/agent-review.sh" context "$RUNNER_TEMP/oneshot" "$in/parts/$PART.diff" "$in/parts/$PART.open.json" "$in/issue.md" "$LAST" "origin/$BASE_REF"
 
       - name: Install Claude Code
         run: npm install --global "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
