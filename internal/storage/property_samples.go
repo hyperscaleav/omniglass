@@ -124,7 +124,9 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 	var kept []*KeptRecord
 	for _, set := range sets {
 		for _, ev := range set.evs {
-			kept = append(kept, ev.Record)
+			if ev.Record != nil {
+				kept = append(kept, ev.Record)
+			}
 		}
 	}
 	if ctx, err = withKeptRoutes(ctx, tx, keptIDs(kept...)); err != nil {

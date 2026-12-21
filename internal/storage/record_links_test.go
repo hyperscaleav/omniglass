@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -68,5 +69,21 @@ func TestALinkMemoAsksOnlyWhatItDoesNotKnow(t *testing.T) {
 	}
 	if _, linked := unknownLinks(known, []string{"a", "b"}, false); !linked {
 		t.Error("b is known to be linked, want linked")
+	}
+}
+
+// One probe answers both questions for each id it asked: a live link is
+// also a link ever made, an ended one is only that, and an id the probe
+// did not find has neither.
+func TestOneLinkProbeAnswersBothQuestions(t *testing.T) {
+	t.Parallel()
+	got := linkAnswers([]string{"live", "ended", "none"}, map[string]bool{"live": true, "ended": false})
+	want := map[linkAsk]bool{
+		{"live", false}: true, {"live", true}: true,
+		{"ended", false}: false, {"ended", true}: true,
+		{"none", false}: false, {"none", true}: false,
+	}
+	if !maps.Equal(got, want) {
+		t.Fatalf("answers %v, want %v", got, want)
 	}
 }

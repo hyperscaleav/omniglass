@@ -978,8 +978,19 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 	values := make([][]any, len(typed))
 	own := make([]any, len(typed))
 	read := make([]rules.CalcMember, len(members))
+	ids := make([]string, len(members))
 	for j, m := range members {
 		read[j] = rules.CalcMember{ID: m.id, Name: m.name, Values: make([][]any, len(typed)), Record: make([]any, len(typed))}
+		ids[j] = m.id
+	}
+	// Ask once, for every member, whether a record links to it (#3820):
+	// each member's read below then finds the answer in the batch's memo
+	// instead of asking on its own.
+	if len(ids) > 1 {
+		ctx = withLinkMemo(ctx)
+		if _, err := anyLinked(ctx, tx, ids, false); err != nil {
+			return calcOutcome{}, err
+		}
 	}
 	for i, in := range typed {
 		if in.Folded() {
@@ -1291,9 +1302,10 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 	table, typeCol, value := calcSeries(in.Lane)
 	col := owner.col()
 	// a component's input includes the values a service keeps under a record
-	// that names it (#3820), read only when one does
+	// that names it (#3820), read only when one does. A rule's own output
+	// (aggregateOnly) is the rule's to write, never a value a service keeps.
 	linked := false
-	if col == "component_id" {
+	if col == "component_id" && !aggregateOnly {
 		if linked, err = anyLinked(ctx, tx, []string{owner.id}, false); err != nil {
 			return nil, nil, nil, err
 		}

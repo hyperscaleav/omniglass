@@ -118,13 +118,19 @@ func keptOfGroups(groups []landGroup) []string {
 	var recs []*KeptRecord
 	for _, g := range groups {
 		for _, ev := range g.Metrics {
-			recs = append(recs, ev.Record)
+			if ev.Record != nil {
+				recs = append(recs, ev.Record)
+			}
 		}
 		for _, ev := range g.Properties {
-			recs = append(recs, ev.Record)
+			if ev.Record != nil {
+				recs = append(recs, ev.Record)
+			}
 		}
 		for _, ev := range g.Events {
-			recs = append(recs, ev.Record)
+			if ev.Record != nil {
+				recs = append(recs, ev.Record)
+			}
 		}
 	}
 	return keptIDs(recs...)

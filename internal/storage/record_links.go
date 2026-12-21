@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
 
@@ -296,30 +297,48 @@ func anyLinked(ctx context.Context, q txQuerier, ids []string, history bool) (bo
 	if len(ask) == 0 {
 		return false, nil
 	}
-	live := " and r.ended_at is null"
-	if history {
-		live = ""
-	}
-	rows, err := q.Query(ctx, `select distinct r.downstream_component_id::text from `+recordRows+` r
-		where r.downstream_component_id = any($1::uuid[]) and r.value is not null`+live, ask)
+	// One probe answers both questions for each id, so a later read that
+	// asks the other one finds its answer in the memo.
+	rows, err := q.Query(ctx, `select r.downstream_component_id::text, bool_or(r.ended_at is null) from `+recordRows+` r
+		where r.downstream_component_id = any($1::uuid[]) and r.value is not null
+		group by r.downstream_component_id`, ask)
 	if err != nil {
 		return false, fmt.Errorf("storage: which components a record links: %w", err)
 	}
-	linkedIDs, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
+	found := map[string]bool{}
+	var id string
+	var live bool
+	if _, err := pgx.ForEachRow(rows, []any{&id, &live}, func() error {
+		found[id] = live
+		return nil
+	}); err != nil {
 		return false, fmt.Errorf("storage: which components a record links: %w", err)
 	}
+	answers := linkAnswers(ask, found)
 	if memo != nil {
 		memo.mu.Lock()
-		for _, id := range ask {
-			memo.known[linkAsk{id, history}] = false
-		}
-		for _, id := range linkedIDs {
-			memo.known[linkAsk{id, history}] = true
-		}
+		maps.Copy(memo.known, answers)
 		memo.mu.Unlock()
 	}
-	return len(linkedIDs) > 0, nil
+	for _, id := range ask {
+		if answers[linkAsk{id, history}] {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// linkAnswers is what one probe tells about each asked id: found holds the
+// ids some relationship ever linked a record to, each true when one still
+// does. An id it does not hold has no link, live or ended. Pure.
+func linkAnswers(asked []string, found map[string]bool) map[linkAsk]bool {
+	out := make(map[linkAsk]bool, 2*len(asked))
+	for _, id := range asked {
+		live, ever := found[id]
+		out[linkAsk{id, false}] = live
+		out[linkAsk{id, true}] = ever
+	}
+	return out
 }
 
 // serviceLinksSQL is every relationship of the service's records to a
