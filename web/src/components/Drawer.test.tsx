@@ -168,3 +168,30 @@ describe("Drawer inside a blade", () => {
     expect((screen.getAllByRole("dialog").at(-1) as HTMLElement).style.zIndex).toBe("");
   });
 });
+
+// An open Drawer is modal: the page behind it is hidden from assistive tech, so
+// a screen reader reads the drawer and not the page under the scrim. That holds
+// for page content that appears while the drawer is open, such as an error
+// shown after a refused action; @kobalte/core 2.1.1 left that content exposed.
+describe("Drawer is modal to assistive tech", () => {
+  it("hides the page behind an open drawer, also what appears there after it opened", async () => {
+    const [late, setLate] = createSignal(false);
+    render(() => (
+      <>
+        <button type="button">Behind the drawer</button>
+        <Show when={late()}>
+          <div role="alert">Arrived behind the drawer</div>
+        </Show>
+        <Drawer open={true} onClose={() => {}} title="In front">
+          <button type="button">In the drawer</button>
+        </Drawer>
+      </>
+    ));
+    await flush();
+    expect(screen.getByRole("button", { name: "In the drawer" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Behind the drawer" })).toBeNull();
+    setLate(true);
+    await flush();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
