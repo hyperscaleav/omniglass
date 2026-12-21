@@ -166,8 +166,11 @@ func readsSwitchTables(spec driver.Spec) bool {
 // is on the port its driver's declared lookup finds (driver.Poll.PortOf,
 // #3808); a row whose key no port carries is on the port its key names (a
 // switch whose local port is not its ifIndex, ADR-2875 point 4), and a row
-// whose key cannot be read is on none. A poll emitting these keys with no
-// port_of never gets this far: the spec check refuses it at save and seed.
+// whose key cannot be read is on none. The spec check refuses a poll that
+// emits these keys with no port_of at save and at seed. The shipped drivers
+// are re-checked by the seed on every boot; an operator's spec stored before
+// #3808 is checked again only when it is next saved, and until then such a
+// poll's rows sit on no port and propose nothing.
 func (p *PG) switchTables(ctx context.Context, sw string) (discovery.SwitchTables, error) {
 	t := discovery.SwitchTables{Switch: sw}
 	keys, err := p.ComponentInstances(ctx, sw, "", scope.Set{All: true})
