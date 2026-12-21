@@ -960,13 +960,13 @@ Commands for the system-assignment resource
 
 ##### `omniglass system slot system-assignment delete`
 
-Unassign a child system from a slot
+Take a system out of a slot
 
 ```
 omniglass system slot system-assignment delete <name> <slot> <child>
 ```
 
-Takes a child system out of the slot, leaving the slot short until another fills it. The child stays a child of the system; it just moves nothing any more. A child that was not filling the slot is a 404. Audited. Gated by system:update, needed on both systems, as assigning does. Hard delete: the row is removed.
+Takes a system out of the slot, leaving the slot short until another fills it. Taking it out of its last slot on this system ends its membership; a child stays a child of this system. A system that was not filling the slot is a 404. Audited. Gated by system:update, needed on both systems, as assigning does. Hard delete: the row is removed.
 
 Arguments:
   <name>  The parent system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -980,7 +980,7 @@ omniglass system slot system-assignment delete <name> <slot> codec-a
 
 ##### `omniglass system slot system-assignment update`
 
-Assign a child system to a slot
+Put a system in a slot
 
 ```
 omniglass system slot system-assignment update <name> <slot> <child>
@@ -1013,12 +1013,12 @@ Arguments:
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--accepted-standards` | string | (none) | For a slot that holds systems: the standards, by name or uuid, a filling child system must be built to; replaces the set wholesale when written, and an empty set accepts any child. Clearing it means naming accepted_standards in update_mask (a JSON array) |
+| `--accepted-standards` | string | (none) | For a slot that holds systems: the standards, by name or uuid, a filling system must be built to; replaces the set wholesale when written, and an empty set accepts any system. Clearing it means naming accepted_standards in update_mask (a JSON array) |
 | `--accepted-types` | string | (none) | The component_types a filling component's product must be classified within (self or a descendant); replaces the accepted set wholesale when written, and an empty set accepts any type. Clearing it means naming accepted_types in update_mask (a JSON array) |
 | `--alternate` | string | (none) | The choice/alternate this slot joins, addressed as "choice-name/alternate-name" (#626). An empty string detaches the slot, making it unconditional; an unknown choice or alternate is a 422 |
 | `--capacity` | int | `0` | The most components the slot will accept; must be at least quorum, and unbounded on first declare. Name capacity in update_mask with no value here to clear it back to unbounded |
 | `--expected-input` | string | (none) | The input a display or projector slot is expected to show (for example hdmi1), which a system event rule reads as slot.<name>.expected_input. Clearing it means naming expected_input in update_mask |
-| `--holds` | string | (none) | What fills the slot: components (the default on first declare) or child systems of the system. It changes only while the slot is empty; a slot that holds systems takes no accepted_types or pinned_products |
+| `--holds` | string | (none) | What fills the slot: components (the default on first declare) or systems. It changes only while the slot is empty; a slot that holds systems takes no accepted_types or pinned_products |
 | `--label` | string | (none) | The slot's human label; defaults to the slot name on first declare |
 | `--pinned-products` | string | (none) | If set, a filling component's product must be one of these; replaces the pinned set wholesale when written, and an empty set accepts any product of an accepted type. Clearing it means naming pinned_products in update_mask (a JSON array) |
 | `--position-labels` | string | (none) | Human labels for each position within the slot, by index; replaces the label set wholesale when written. An empty list is not a populated field, so clearing the labels means naming position_labels in update_mask (a JSON array) |

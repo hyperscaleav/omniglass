@@ -8256,7 +8256,7 @@
         "additionalProperties": false,
         "properties": {
           "accepted_standards": {
-            "description": "For a slot that holds systems: the standards a filling child system must be built to; empty accepts any child, built to a standard or not",
+            "description": "For a slot that holds systems: the standards a filling system must be built to; empty accepts any system, built to a standard or not",
             "items": {
               "type": "string"
             },
@@ -8285,7 +8285,7 @@
             "type": "integer"
           },
           "assigned_to": {
-            "description": "The members filling this slot in this system that the caller may read, by name: components (component:read) in a slot that holds components, child systems (system:read) in one that holds systems; assigned and understaffed count every one",
+            "description": "The members filling this slot in this system that the caller may read, by name: components (component:read) in a slot that holds components, systems (system:read) in one that holds systems; assigned and understaffed count every one",
             "items": {
               "type": "string"
             },
@@ -8316,7 +8316,7 @@
             "type": "boolean"
           },
           "holds": {
-            "description": "What fills the slot: components, or child systems of the system (systems that sit inside it). A child system in a slot counts as satisfying unless it has an outage-level alarm",
+            "description": "What fills the slot: components, or systems. Any system the caller may update can fill it, not only one that sits inside this system. A system in a slot counts as satisfying unless it has an outage-level alarm",
             "enum": [
               "components",
               "systems"
@@ -22717,7 +22717,7 @@
             "type": "string"
           },
           "accepted_standards": {
-            "description": "For a slot that holds systems: the standards, by name or uuid, a filling child system must be built to; replaces the set wholesale when written, and an empty set accepts any child. Clearing it means naming accepted_standards in update_mask",
+            "description": "For a slot that holds systems: the standards, by name or uuid, a filling system must be built to; replaces the set wholesale when written, and an empty set accepts any system. Clearing it means naming accepted_standards in update_mask",
             "items": {
               "type": "string"
             },
@@ -22751,7 +22751,7 @@
             "type": "string"
           },
           "holds": {
-            "description": "What fills the slot: components (the default on first declare) or child systems of the system. It changes only while the slot is empty; a slot that holds systems takes no accepted_types or pinned_products",
+            "description": "What fills the slot: components (the default on first declare) or systems. It changes only while the slot is empty; a slot that holds systems takes no accepted_types or pinned_products",
             "enum": [
               "components",
               "systems"
@@ -24439,7 +24439,7 @@
             "type": "string"
           },
           "accepted_standards": {
-            "description": "For a slot that holds systems: the standards a filling child system must be built to; empty accepts any child, built to a standard or not",
+            "description": "For a slot that holds systems: the standards a filling system must be built to; empty accepts any system, built to a standard or not",
             "items": {
               "type": "string"
             },
@@ -24472,7 +24472,7 @@
             "type": "string"
           },
           "holds": {
-            "description": "What fills the slot: components, or child systems of the system (systems that sit inside it). A child system in a slot counts as satisfying unless it has an outage-level alarm",
+            "description": "What fills the slot: components, or systems. Any system the caller may update can fill it, not only one that sits inside this system. A system in a slot counts as satisfying unless it has an outage-level alarm",
             "enum": [
               "components",
               "systems"
@@ -47669,7 +47669,7 @@
     },
     "/systems/{name}/slots/{slot}/system-assignments/{child}": {
       "delete": {
-        "description": "Takes a child system out of the slot, leaving the slot short until another fills it. The child stays a child of the system; it just moves nothing any more. A child that was not filling the slot is a 404. Audited. Gated by system:update, needed on both systems, as assigning does. Hard delete: the row is removed.",
+        "description": "Takes a system out of the slot, leaving the slot short until another fills it. Taking it out of its last slot on this system ends its membership; a child stays a child of this system. A system that was not filling the slot is a 404. Audited. Gated by system:update, needed on both systems, as assigning does. Hard delete: the row is removed.",
         "operationId": "unassign-system-slot-child",
         "parameters": [
           {
@@ -47721,7 +47721,7 @@
             "description": "Error"
           }
         },
-        "summary": "Unassign a child system from a slot",
+        "summary": "Take a system out of a slot",
         "x-omniglass-permission": "system:update",
         "x-removal": "hard"
       },
@@ -47778,7 +47778,7 @@
             "description": "Error"
           }
         },
-        "summary": "Assign a child system to a slot",
+        "summary": "Put a system in a slot",
         "x-omniglass-permission": "system:update"
       }
     },
