@@ -21,7 +21,9 @@ export default function StripSystems(props: { systems: StripSystem[] }) {
       <span data-testid="strip-systems" class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <Eyebrow label={props.systems.length > 1 ? "Systems" : "System"} hint="The systems this component is part of. Each links to the system's own page." />
         <For each={props.systems}>
-          {(s) => (
+          {(s, i) => (
+            <>
+            <Show when={i() > 0}><span aria-hidden="true" class="flex-none text-faint">·</span></Show>
             <Show when={s.href} fallback={<span class="min-w-0 max-w-[16rem] truncate font-medium">{s.label}</span>}>
               {(href) => (
                 <Tooltip as="a" href={withBase(href())} class="min-w-0 max-w-[16rem] truncate font-medium hover:underline" content={s.label}>
@@ -29,6 +31,7 @@ export default function StripSystems(props: { systems: StripSystem[] }) {
                 </Tooltip>
               )}
             </Show>
+            </>
           )}
         </For>
       </span>
