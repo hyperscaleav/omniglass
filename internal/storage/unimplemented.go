@@ -1103,6 +1103,9 @@ func (UnimplementedGateway) CreateComponentDependency(context.Context, string, s
 func (UnimplementedGateway) ListComponentDependencies(context.Context, string, scope.Set) (*ComponentDependencyList, error) {
 	return &ComponentDependencyList{}, nil
 }
+func (UnimplementedGateway) ComponentPorts(context.Context, string, scope.Set, scope.Set) ([]Port, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) ListDependencyProposals(context.Context, DependencyProposalFilter, scope.Set) ([]DependencyProposal, error) {
 	return nil, nil
 }
