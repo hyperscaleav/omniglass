@@ -245,6 +245,15 @@ terms:
     plural: table reads
     definition: A driver poll that reads a whole list from an endpoint, such as a power unit's outlets or a switch's ports, so each row becomes an instance and a row it stops reporting goes missing.
     audience: admin
+  - word: port
+    plural: ports
+    definition: What a cable plugs into on a component, such as port ge2 of a switch or outlet 3 of a power unit, found by its driver in what the device reports and holding every value reported under its name.
+    audience: operator
+    schema: PortBody
+  - word: port type
+    plural: port types
+    definition: The kind of connector a port is, such as RJ45, SFP or an IEC outlet, and what it can carry, such as network, PoE or AC power.
+    audience: admin
   - word: standard window
     plural: standard windows
     definition: A named span of time resolved at the database clock, such as last_30d, month or previous(week), that a fold or a windowed read takes its span from.

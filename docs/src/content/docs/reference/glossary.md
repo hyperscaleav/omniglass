@@ -36,6 +36,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **manages** | A relationship type where one component reports on a system or another component under one of its records, and can pass commands and values on for it, such as a UCC platform that manages a codec. |  |  | conduit, observation relationship, management relationship, observed_by, service component |
 | **notification** | One message about an alarm sent on one channel, such as a webhook, an email or the inbox. | `/notifications` | `notification` |  |
 | **outage** | The health of a system that cannot do its job. |  |  |  |
+| **port** | What a cable plugs into on a component, such as port ge2 of a switch or outlet 3 of a power unit, found by its driver in what the device reports and holding every value reported under its name. |  |  |  |
 | **presence** | Whether a reported row, such as an outlet, a port or a record, is still reported (live, missing, ended, never reported or unknown). |  |  |  |
 | **relationship** | How two things in the fleet are joined, such as a UCC platform that manages a system. | `/relationships` |  |  |
 | **root alarm** | An alarm that caused others on the components that depend on its own; it pages for them. |  |  |  |
@@ -76,6 +77,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **notification type** | What a notification about an alarm says, as a subject and a text. | `/notification-types` | `notification_type` |  |
 | **outpost** | A collection process placed near the fleet that runs tasks and commands over endpoints and reports back. | `/outposts` | `outpost` | node |
 | **partition** | A fixed set of buckets that evaluation keys hash into. Each partition is evaluated by its holder. |  |  |  |
+| **port type** | The kind of connector a port is, such as RJ45, SFP or an IEC outlet, and what it can carry, such as network, PoE or AC power. |  |  |  |
 | **product** | A concrete model a vendor sells, with the driver that collects from it and the component type it is classified under. | `/products` | `product` |  |
 | **property type** | A categorical signal in the catalog, a value a component reports or is declared to have. | `/property-types` | `property_type` |  |
 | **quorum** | How many working components a system slot needs. While a slot has them, a fault in it raises no alarm on the system, so a spare covers a failure. A quorum of 0 makes the slot optional. |  |  |  |

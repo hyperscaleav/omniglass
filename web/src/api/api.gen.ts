@@ -7779,6 +7779,9 @@ export type PortRowBody = {
   values: PortValueBody[] | null;
 };
 
+/**
+ * What a cable plugs into on a component, such as port ge2 of a switch or outlet 3 of a power unit, found by its driver in what the device reports and holding every value reported under its name.
+ */
 export type PortBody = {
   /** The port's name: the instance its data is reported under (ge2, 3) */
   name: string;
