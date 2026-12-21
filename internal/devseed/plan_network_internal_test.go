@@ -1,6 +1,10 @@
 package devseed
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/hyperscaleav/omniglass/sim/component/gantrypoe"
+)
 
 // A switch links each port to the wired product in its own room (#3807): the
 // last such component when the room holds two, none for a product the room
@@ -8,15 +12,18 @@ import "testing"
 // switch of the line.
 func TestNetworkLinksPlugTheRoomsPeersIntoTheSwitchPorts(t *testing.T) {
 	t.Parallel()
+	swProduct := gantrypoe.Rows[0].Product
+	wires, _ := gantrypoe.Wiring(swProduct)
+	first, fourth := wires[0], wires[3]
 	comps := []componentRow{
-		{Key: "sw", Product: "gantry-poe-8", Site: "hq", Room: "r1"},
-		{Key: "bar-a", Product: "kestrel-vroom", Site: "hq", Room: "r1"},
-		{Key: "bar-b", Product: "kestrel-vroom", Site: "hq", Room: "r1"},
-		{Key: "cam-far", Product: "kestrel-gaze-p2", Site: "hq", Room: "r2"},
-		{Key: "cam-other-site", Product: "kestrel-gaze-p2", Site: "dc", Room: "r1"},
-		{Key: "panel", Product: "newtron-panel-7", Site: "hq", Room: "r1"},
-		{Key: "display", Product: "boreal-edge-86", Site: "hq", Room: "r1"},
-		{Key: "service", Product: "kestrel-vroom", Site: "hq"},
+		{Key: "sw", Product: swProduct, Site: "hq", Room: "r1"},
+		{Key: "first-a", Product: first.Product, Site: "hq", Room: "r1"},
+		{Key: "first-b", Product: first.Product, Site: "hq", Room: "r1"},
+		{Key: "second-far", Product: wires[1].Product, Site: "hq", Room: "r2"},
+		{Key: "third-other-site", Product: wires[2].Product, Site: "dc", Room: "r1"},
+		{Key: "fourth", Product: fourth.Product, Site: "hq", Room: "r1"},
+		{Key: "not-wired", Product: "not-a-wired-product", Site: "hq", Room: "r1"},
+		{Key: "service", Product: first.Product, Site: "hq"},
 	}
 	got := map[string]string{}
 	for _, d := range networkLinks(comps) {
@@ -25,7 +32,7 @@ func TestNetworkLinksPlugTheRoomsPeersIntoTheSwitchPorts(t *testing.T) {
 		}
 		got[comps[d.Comp].Key] = comps[d.Upstream].Key + " " + d.Port
 	}
-	want := map[string]string{"bar-b": "sw ge1", "panel": "sw ge4"}
+	want := map[string]string{"first-b": "sw " + first.Port, "fourth": "sw " + fourth.Port}
 	if len(got) != len(want) {
 		t.Errorf("links = %v, want %v", got, want)
 	}

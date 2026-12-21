@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/sim/component"
+	"github.com/hyperscaleav/omniglass/sim/component/gantrypoe"
 )
 
 // TestFactsMatchCommitted is the drift gate: a family added, a model row added
@@ -122,7 +123,10 @@ func TestFactsListACableFaultForEachPortOfAModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ports := map[string]int{"gantry-poe-8": 8, "gantry-poe-24": 24, "gantry-poe-48": 48}
+	ports := map[string]int{}
+	for _, r := range gantrypoe.Rows {
+		ports[r.Product] = r.Ports
+	}
 	seen := 0
 	for _, fam := range f.Families {
 		for _, m := range fam.Models {
