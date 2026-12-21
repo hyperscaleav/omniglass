@@ -7,6 +7,7 @@ import "testing"
 // lacks, none across rooms or sites, and nothing for a component that is not a
 // switch of the line.
 func TestNetworkLinksPlugTheRoomsPeersIntoTheSwitchPorts(t *testing.T) {
+	t.Parallel()
 	comps := []componentRow{
 		{Key: "sw", Product: "gantry-poe-8", Site: "hq", Room: "r1"},
 		{Key: "bar-a", Product: "kestrel-vroom", Site: "hq", Room: "r1"},
