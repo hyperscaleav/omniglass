@@ -20,10 +20,10 @@ func TestCheckinAgesReadTheTimeSinceEachOutpostSpoke(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)
 	got := checkinAges([]storage.OutpostCheckin{
-		{Outpost: "a", ComponentID: "ca", Since: now.Add(-45 * time.Second)},
-		{Outpost: "b", ComponentID: "cb", Since: now.Add(-1500 * time.Millisecond)},
-		{Outpost: "c", ComponentID: "cc", Since: now.Add(2 * time.Second)}, // a clock a little ahead of ours
-	}, now)
+		{Outpost: "a", ComponentID: "ca", Since: now.Add(-45 * time.Second), Now: now},
+		{Outpost: "b", ComponentID: "cb", Since: now.Add(-1500 * time.Millisecond), Now: now},
+		{Outpost: "c", ComponentID: "cc", Since: now.Add(2 * time.Second), Now: now}, // a stamp a little ahead
+	})
 	want := []storage.PlatformMetric{
 		{ComponentID: "ca", Key: writerclass.CheckinAge, Value: 45, TS: now},
 		{ComponentID: "cb", Key: writerclass.CheckinAge, Value: 1.5, TS: now},
@@ -32,8 +32,24 @@ func TestCheckinAgesReadTheTimeSinceEachOutpostSpoke(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("checkin ages = %+v, want %+v", got, want)
 	}
-	if got := checkinAges(nil, now); len(got) != 0 {
+	if got := checkinAges(nil); len(got) != 0 {
 		t.Errorf("checkin ages of no outposts = %+v, want none", got)
+	}
+}
+
+// TestCheckinAgeIgnoresAServerClockOffTheDatabases pins #3738 with the skew the
+// issue names: the database's clock two minutes ahead of or behind the server's.
+// An outpost that spoke 10 seconds ago by the database's clock reads 10 either
+// way, stamped at the database's time, never the server's (which read 130 or 0).
+func TestCheckinAgeIgnoresAServerClockOffTheDatabases(t *testing.T) {
+	t.Parallel()
+	for _, skew := range []time.Duration{2 * time.Minute, -2 * time.Minute} {
+		db := time.Now().Add(skew)
+		got := checkinAges([]storage.OutpostCheckin{{Outpost: "a", ComponentID: "ca", Since: db.Add(-10 * time.Second), Now: db}})
+		want := storage.PlatformMetric{ComponentID: "ca", Key: writerclass.CheckinAge, Value: 10, TS: db}
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("database clock %s off the server's: checkin ages = %+v, want [%+v]", skew, got, want)
+		}
 	}
 }
 
@@ -47,13 +63,13 @@ func TestCheckinAgeGrowsWhileTheOutpostIsSilent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close(f.ctx)
-	heard := time.Now().UTC().Add(-time.Minute).Truncate(time.Second)
-	if _, err := conn.Exec(f.ctx, `update outpost set enrolled_at = $1, last_heartbeat_at = $1 where name = 'outpost-a'`, heard); err != nil {
-		t.Fatal(err)
-	}
-	for _, after := range []time.Duration{10 * time.Second, 40 * time.Second} {
-		if err := f.srv.recordCheckinAges(f.ctx, heard.Add(after)); err != nil {
-			t.Fatalf("record checkin ages at +%s: %v", after, err)
+	for _, silent := range []int{10, 40} {
+		if _, err := conn.Exec(f.ctx, `update outpost set enrolled_at = now() - interval '1 hour',
+			last_heartbeat_at = now() - make_interval(secs => $1) where name = 'outpost-a'`, silent); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.srv.recordCheckinAges(f.ctx); err != nil {
+			t.Fatalf("record checkin ages after %ds: %v", silent, err)
 		}
 	}
 
@@ -68,8 +84,8 @@ func TestCheckinAgeGrowsWhileTheOutpostIsSilent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(got, []float64{10, 40}) {
-		t.Errorf("outpost-a checkin-age series = %v, want [10 40]: the age grows while no heartbeat arrives", got)
+	if len(got) != 2 || got[0] < 9 || got[0] > 20 || got[1] < 39 || got[1] > 50 {
+		t.Errorf("outpost-a checkin-age series = %v, want about [10 40]: the age grows while no heartbeat arrives", got)
 	}
 	// outpost-b, never claimed, has no silence to measure.
 	var others int
@@ -108,11 +124,11 @@ func TestReleaseSkewsSkipAnOutpostThatNamesNoVersionOrNeverSpoke(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
 	got := releaseSkews("v0.2.0", []storage.OutpostCheckin{
-		{Outpost: "a", ComponentID: "ca", Release: "v0.3.0", Heard: true},
-		{Outpost: "b", ComponentID: "cb", Release: "v0.3.0", Heard: false}, // never checked in
-		{Outpost: "c", ComponentID: "cc", Release: "", Heard: true},        // names no version
-		{Outpost: "d", ComponentID: "cd", Release: "v0.2.1", Heard: true},
-	}, now)
+		{Outpost: "a", ComponentID: "ca", Release: "v0.3.0", Heard: true, Now: now},
+		{Outpost: "b", ComponentID: "cb", Release: "v0.3.0", Heard: false, Now: now}, // never checked in
+		{Outpost: "c", ComponentID: "cc", Release: "", Heard: true, Now: now},        // names no version
+		{Outpost: "d", ComponentID: "cd", Release: "v0.2.1", Heard: true, Now: now},
+	})
 	want := []storage.PlatformMetric{
 		{ComponentID: "ca", Key: writerclass.ReleaseSkew, Value: 2, TS: now},
 		{ComponentID: "cd", Key: writerclass.ReleaseSkew, Value: 1, TS: now},
@@ -143,7 +159,7 @@ func TestReleaseSkewRaisesAndClearsTheSeededRules(t *testing.T) {
 	}
 	open := func(outpost, rule string) int {
 		t.Helper()
-		if err := f.srv.recordCheckinAges(f.ctx, time.Now().UTC()); err != nil {
+		if err := f.srv.recordCheckinAges(f.ctx); err != nil {
 			t.Fatal(err)
 		}
 		if err := f.gw.SweepEventRules(f.ctx, time.Now()); err != nil {
@@ -201,5 +217,39 @@ func TestReleaseSkewRaisesAndClearsTheSeededRules(t *testing.T) {
 		if n := open("outpost-a", rule); n != 0 {
 			t.Errorf("matching versions leave %d %s alarms open, want 0", n, rule)
 		}
+	}
+}
+
+// TestCheckinAgeIsReadOnTheDatabasesClock: an outpost that spoke 10 seconds ago
+// reads about 10 seconds old (#3738). The pass takes no time from the server, so
+// a server clock minutes off the database's cannot move the age. (Before the fix
+// the server passed its own time, and a clock two minutes off read 120 or 0.)
+func TestCheckinAgeIsReadOnTheDatabasesClock(t *testing.T) {
+	f := newTickFixture(t)
+	conn, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(f.ctx)
+	if _, err := conn.Exec(f.ctx, `update outpost set enrolled_at = now() - interval '1 hour',
+		last_heartbeat_at = now() - interval '10 seconds' where name = 'outpost-a'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.recordCheckinAges(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	var age float64
+	var ts time.Time
+	if err := conn.QueryRow(f.ctx, `select m.value, m.ts from `+storagetest.MetricRows+` m
+		join metric_type t on t.id = m.metric_type_id
+		join outpost n on n.platform_component_id = m.component_id
+		where n.name = 'outpost-a' and t.name = $1`, writerclass.CheckinAge).Scan(&age, &ts); err != nil {
+		t.Fatal(err)
+	}
+	if age < 9 || age > 20 {
+		t.Errorf("checkin-age = %v, want about 10", age)
+	}
+	if d := time.Since(ts); d < -time.Minute || d > time.Minute {
+		t.Errorf("sample time %s is not near now", ts)
 	}
 }
