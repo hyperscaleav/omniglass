@@ -395,3 +395,29 @@ func TestAnItemWaitsSinceItsFindingFirstStood(t *testing.T) {
 		t.Errorf("a new finding (%v) waits since %v, want %v", choiceNames(moved), moved.WaitingSince, start.Add(2*time.Minute))
 	}
 }
+
+// A linked record whose component's only matching value came in through that
+// same link does not count that component as a candidate, so another that
+// says the value of itself makes a link move, not an ambiguous match.
+func TestALinkedRecordIsNotItsOwnCandidate(t *testing.T) {
+	t.Parallel()
+	r := newMatchRig(t)
+	r.at("cloud", "platform", "")
+	r.at("codec-1", "", "")
+	r.at("codec-2", "", "")
+	r.typed("codec-1", "serial-number", "SN1")
+	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
+	r.match()
+	r.wantLink("by its own serial number", "cloud", "d1", "codec-1 by match")
+	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
+	// codec-1 no longer says it, so its only SN1 is what d1 sends through its link.
+	_, err := r.conn.Exec(r.ctx, `delete from match_value where component_id = $1`, r.ids["codec-1"])
+	r.must(err)
+	r.says("codec-2", "serial-number", "SN1")
+	r.match()
+	r.wantLink("the link stays", "cloud", "d1", "codec-1 by match")
+	r.wantFound("codec-2 alone says it", "cloud", "d1", storage.MatchMatched, 1)
+	if a := r.only("codec-2 alone says it"); a.Kind != storage.ApprovalLinkMove || !slices.Equal(choiceNames(a), []string{"codec-2"}) {
+		t.Errorf("the item is %s naming %v, want a link move to codec-2", a.Kind, choiceNames(a))
+	}
+}
