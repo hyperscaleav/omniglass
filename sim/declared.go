@@ -317,16 +317,22 @@ func (m *model) sort() (order, loop []node) {
 	}
 }
 
-// label names a node for a person: the component, and the port and the value.
+// label names a node for a person: the component by its name, and the port
+// and the value.
 func (m *model) label(n node) string {
+	d := m.byID[n.comp]
+	name := d.Hostname
+	if name == "" {
+		name = d.ComponentID
+	}
 	switch n.kind {
 	case nodePowered:
-		return n.comp + " power"
+		return name + " power"
 	case nodeAnswers:
-		return n.comp + " answers"
+		return name + " answers"
 	}
-	p := m.byID[n.comp].ports.List[n.port]
-	return fmt.Sprintf("%s port %s %s", n.comp, p.Name, p.Values[n.value].Name)
+	p := d.ports.List[n.port]
+	return fmt.Sprintf("%s port %s %s", name, p.Name, p.Values[n.value].Name)
 }
 
 // loopErr refuses the model's loop, naming every component and port on it.
