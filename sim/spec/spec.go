@@ -57,6 +57,10 @@ type Model struct {
 	// State is deep-merged over the family's State for this product, the
 	// per-model difference (its model name, serial prefix, size).
 	State map[string]any
+	// Faults are the faults only this product has, beside the family's: a
+	// switch's cable fault for each port it has (#3807). Each is checked
+	// against the family's state with this model's State merged over it.
+	Faults []Fault
 	// Row is the family's own typed row, the one the table was written in.
 	Row any
 }
@@ -350,6 +354,10 @@ type Outlet struct {
 	ID          string
 	On          bool
 	OnAt, OffAt time.Time
+	// StatePath is the state path holding whether the outlet is on, so the
+	// engine can read a pin that holds it before the settle writes the pin
+	// (#3807). Empty for a source that offers none.
+	StatePath string
 }
 
 // OutletsFunc reads a power source's outlets from its state. The engine reads
@@ -436,6 +444,11 @@ func (s Spec) validate() error {
 	}
 	if err := validateFaults(s.Name, s.State, s.Faults); err != nil {
 		return err
+	}
+	for _, m := range s.Models {
+		if err := validateFaults(s.Name+" "+m.Product, mergeState(s.State, m.State), m.Faults); err != nil {
+			return err
+		}
 	}
 	if s.Push != nil && (s.Push.Record == nil || s.Push.Key == "" || s.Push.Every < time.Second) {
 		return fmt.Errorf("family %q has a push face with no record, no record key or a cadence under a second", s.Name)

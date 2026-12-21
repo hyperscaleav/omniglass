@@ -114,6 +114,15 @@ var mains = behave.Band{Lo: 226000, Hi: 234000, Step: 600}
 // milliwatt-hours of a 30 s tick: 30 s of a microwatt is 30/3600/1000 mWh.
 const energyDivisor = 120000.0
 
+// mainsLostPins hold every outlet off: with no mains there is nothing to feed.
+func mainsLostPins() []spec.FaultPin {
+	out := make([]spec.FaultPin, len(outlets))
+	for i := range outlets {
+		out[i] = spec.FaultPin{Path: outletPath(i, "state"), Value: "off"}
+	}
+	return out
+}
+
 func stateFor(r Row) map[string]any {
 	list := make([]any, len(outlets))
 	for i, o := range outlets {
@@ -165,6 +174,12 @@ func Spec() spec.Spec {
 			{Name: "icmp", Protocol: "icmp", Doc: wire.Doc{Summary: "ICMP ping reachability", Tags: []string{"monitoring"}}},
 		},
 		State: stateFor(Rows[0]),
+		// The PDU has lost its own power (#3807): every outlet is off, so
+		// everything it feeds goes dark, and so does the PDU.
+		Faults: []spec.Fault{{
+			Name: "mains-lost", Summary: "The PDU has lost its own power (its cord pulled, a breaker tripped): it answers nothing and every outlet is off",
+			Pins: mainsLostPins(), Dark: true,
+		}},
 		HTTP: []spec.HTTPRoute{
 			{Match: "GET /pdu.json", Summary: "Agent, mains measure and outputs", Handle: statusRoute},
 			{Match: "POST /api/outlets/state", Summary: "Switch an outlet on or off by its id", Example: "{\"outlet\": 2, \"state\": \"off\"}\n", Handle: switchRoute},
@@ -194,7 +209,7 @@ func outletFace(d spec.Component) []spec.Outlet {
 	list := outletsOf(d)
 	out := make([]spec.Outlet, len(list))
 	for i, o := range list {
-		out[i] = spec.Outlet{ID: text(o["id"]), On: o["state"] == "on", OnAt: at(i, "on_at"), OffAt: at(i, "off_at")}
+		out[i] = spec.Outlet{ID: text(o["id"]), On: o["state"] == "on", OnAt: at(i, "on_at"), OffAt: at(i, "off_at"), StatePath: outletPath(i, "state")}
 	}
 	return out
 }

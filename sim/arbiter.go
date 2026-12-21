@@ -289,7 +289,18 @@ func (a *Arbiter) resolvedLocked() map[string]impair.Impairment {
 	return out
 }
 
-// pinsOn is the pins held on one component, newest first within a path.
+// HeldPin is the value the winning pin holds path at on component id now,
+// written yet or not. A derivation reads it when it must follow a pin in the
+// settle the pin lands in: a derivation runs before the settle writes the
+// pins, so the state it reads would lag one settle behind.
+func (a *Arbiter) HeldPin(id, path string) (string, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	h, ok := a.winnersLocked(id)[path]
+	return h.value, ok
+}
+
+// winnersLocked is the pins held on one component, the newest winning within a path.
 func (a *Arbiter) winnersLocked(id string) map[string]pinHeld {
 	best := map[string]pinHeld{}
 	for source, byDev := range a.wants {

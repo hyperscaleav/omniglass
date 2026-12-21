@@ -183,6 +183,9 @@ func portsFor(r Row) []any {
 			"admin": "up", "link": "up", "uplink": i == r.Ports-1,
 			"poe_mw": 0, "in_errors": 0, "out_errors": 0,
 			"neighbor_host": host, "neighbor_mac": mac,
+			// "pulled" while a cable fault holds the cable out of the port
+			// (#3807): the link drops and the peer goes dark.
+			"cable": "in",
 		}
 		if p, ok := peerAt(i); ok && host != "" {
 			ports[i].(map[string]any)["poe_mw"] = p.DrawMW
@@ -221,7 +224,7 @@ func Spec() spec.Spec {
 			return spec.Model{Product: r.Product, Model: r.ModelName(), Summary: r.Summary(), State: map[string]any{
 				"status":        map[string]any{"ports": portsFor(r)},
 				"configuration": map[string]any{"device": map[string]any{"model": r.ModelName()}},
-			}}
+			}, Faults: cableFaults(r)}
 		}),
 		Interfaces: []wire.Interface{
 			{
@@ -237,6 +240,21 @@ func Spec() spec.Spec {
 		Ticks:   ticks(),
 		Surface: surfaceOf,
 	}
+}
+
+// cableFaults are the faults that pull one port's cable, a fault for each port
+// the model has (#3807): the port's link held down and its cable marked pulled,
+// which the engine reads to darken what is plugged into it.
+func cableFaults(r Row) []spec.Fault {
+	out := make([]spec.Fault, 0, r.Ports)
+	for i := range r.Ports {
+		out = append(out, spec.Fault{
+			Name:    fmt.Sprintf("cable-pulled-ge%d", i+1),
+			Summary: fmt.Sprintf("The cable is pulled out of port ge%d: the port has no link and whatever is plugged into it has no network", i+1),
+			Pins:    []spec.FaultPin{{Path: portPath(i, "link"), Value: "down"}, {Path: portPath(i, "cable"), Value: "pulled"}},
+		})
+	}
+	return out
 }
 
 // port is one port as the component reads it now.
