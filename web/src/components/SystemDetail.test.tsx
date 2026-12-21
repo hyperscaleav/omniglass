@@ -557,6 +557,17 @@ describe("the system follows its topic live (#2731)", () => {
   });
 });
 
+// #3401: the first thing an operator should see on a system is whether it is
+// up, so Uptime is the first section of the Overview tab.
+describe("Overview opens with Uptime (#3401)", () => {
+  it("puts Uptime above every other section of the first tab", async () => {
+    await mountPage();
+    const tab = await screen.findByTestId("overview-tab");
+    const uptime = await screen.findByTestId("uptime-section");
+    expect(tab.firstElementChild).toBe(uptime);
+  });
+});
+
 // #2723: the Uptime KPI and its 30-day strip move with the health poll that
 // feeds them, not once a minute, so right after a recovery they catch up with
 // the header within one poll and nobody has to refresh. They are Overview's

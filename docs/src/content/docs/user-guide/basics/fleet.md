@@ -176,7 +176,8 @@ Cause before arithmetic:
 
 - The top of the page gives the health, the reason the server recorded for it, and **caused by** with a
   link to the component or system it started at, when that is known and you may open it.
-- **Alarms** leads, worst first, one line each: severity, message, the down component (click it to open
+- **[Uptime](#uptime)** comes first: whether the system has been up over the last 30 days, before anything else.
+- **Alarms** comes next, worst first, one line each: severity, message, the down component (click it to open
   its panel), and how long ago it was raised. What an alarm caused is folded under it. Click a line to
   open the [alarm in a side panel](/user-guide/daily-work/alarms/), which names the slot it impairs. The box
   is there only while something is alarming, shows up to four lines in full, and scrolls past that; the
@@ -272,7 +273,7 @@ the page's, and a pick in the panel leaves the page's address alone.
 
 ## Uptime
 
-**Uptime** sits at the end of Overview: the availability KPI, the number a status page leads with,
+**Uptime** is the first thing on Overview, so you see whether the system is up before anything else: the availability KPI, the number a status page leads with,
 beside the strip of recorded health changes it is measured from. It keeps its own fixed window, the
 healthy share of the last 30 days, never of time the system did not exist for, so it does **not**
 follow the page's time range. A system younger than that reads over its own life and the card says so
