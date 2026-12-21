@@ -973,6 +973,16 @@ audit: {
   }
 }
 
+unclustered: {
+  approval_rejection: {
+    shape: sql_table
+    key_id: uuid {constraint: primary_key}
+    kind: text {constraint: primary_key}
+    service_id: uuid {constraint: primary_key}
+    value: text {constraint: primary_key}
+  }
+}
+
 audit.audit_log.actor_user_id -> identity.users.id
 audit.audit_log.real_actor_user_id -> identity.users.id
 catalog.component_type.parent_id -> catalog.component_type.id
@@ -1267,6 +1277,9 @@ telemetry.system_event_rule_state.rule_id -> telemetry.system_event_rule.id
 telemetry.system_event_rule_state.system_id -> fleet.system.id
 telemetry.system_event_rule_variable_read.binding_id -> telemetry.system_event_rule_binding.id
 telemetry.system_event_rule_variable_read.rule_id -> telemetry.system_event_rule.id
+unclustered.approval_rejection.key_id -> collection.service_record.key_id
+unclustered.approval_rejection.service_id -> collection.service_record.service_id
+unclustered.approval_rejection.value -> collection.service_record.value
 ```
 
 <!-- erd:end -->

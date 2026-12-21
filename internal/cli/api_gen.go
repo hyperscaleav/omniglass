@@ -337,6 +337,92 @@ func generatedCommands() []*cobra.Command {
 	}())
 	roots = append(roots, func() *cobra.Command {
 		parent := &cobra.Command{
+			Use:   "approval",
+			Short: "Commands for the approval resource",
+		}
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				var fItems string
+				cmd := &cobra.Command{
+					Use:     "approve",
+					Short:   "Approve several waiting items at once",
+					Long:    "Approves each item, each on its own: one refused leaves the rest to go through, and the results say what became of each. Approving a record's item makes the manages relationship it proposes, made by proposal: an ambiguous_match links to the choice named, a link_move and a re_point end the link they replace (its row kept as history, and the driver's match never makes it again) and link to their one choice. Each approval writes its audit rows in the same transaction: the approval, and each relationship it ends or makes. Gated by component:update on the item's service; approving also needs update on what it links to (component:update or system:update, the item's permission) and on what it ends. An item that changed since it was read is refused, and the list read again shows what waits now.",
+					Example: "  omniglass approval approve --items <json>",
+					Args:    pathArgs(0),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/approvals:approve")
+						body := map[string]any{}
+						if cmd.Flags().Changed("items") {
+							body["items"] = jsonOrString(fItems)
+						}
+						return runAPICommand(cmd, "POST", path, body)
+					},
+				}
+				cmd.Flags().StringVar(&fItems, "items", "", "The items to approve, at most 500 (a JSON array)")
+				_ = cmd.MarkFlagRequired("items")
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				var qKind string
+				var qLocation string
+				cmd := &cobra.Command{
+					Use:     "list",
+					Short:   "List what waits for an admin to approve or reject",
+					Long:    "The approvals inbox: every change that waits for an admin, newest first, each with its kind, its subject, why it waits, what approving it does, and the permission that approves it. Today its items come from the driver's match: a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). An item goes when its record links or the match finds something else. Gated by component:update: an item about a record lists only when the caller may update the service that reports it, and its choices and current link are named only within the caller's read. can_approve says whether the caller may also update what it would link to; POST /approvals:approve refuses an item it may not.",
+					Example: "  omniglass approval list",
+					Args:    pathArgs(0),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/approvals")
+						q := url.Values{}
+						if cmd.Flags().Changed("kind") {
+							q.Set("kind", fmt.Sprintf("%v", qKind))
+						}
+						if cmd.Flags().Changed("location") {
+							q.Set("location", fmt.Sprintf("%v", qLocation))
+						}
+						if enc := q.Encode(); enc != "" {
+							path += "?" + enc
+						}
+						return runAPICommand(cmd, "GET", path, nil)
+					},
+				}
+				cmd.Flags().StringVar(&qKind, "kind", "", "Only items of this kind: ambiguous_match, link_move or re_point")
+				cmd.Flags().StringVar(&qLocation, "location", "", "Only items whose choices or current link sit at this location or below it, by name, uuid or dotted address")
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				var fIds string
+				cmd := &cobra.Command{
+					Use:     "reject",
+					Short:   "Reject several waiting items at once",
+					Long:    "Rejects each item, each on its own, as :approve approves them. Rejecting changes nothing in the fleet: a record stays as it is, linked or not, and its item stays gone until the driver's match finds something else for it. Each rejection writes an audit row in the same transaction. Gated by component:update on the item's service.",
+					Example: "  omniglass approval reject --ids <json>",
+					Args:    pathArgs(0),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/approvals:reject")
+						body := map[string]any{}
+						if cmd.Flags().Changed("ids") {
+							body["ids"] = jsonOrString(fIds)
+						}
+						return runAPICommand(cmd, "POST", path, body)
+					},
+				}
+				cmd.Flags().StringVar(&fIds, "ids", "", "The ids of the items to reject, at most 500 (a JSON array)")
+				_ = cmd.MarkFlagRequired("ids")
+				return cmd
+			}()
+			return cmd
+		}())
+		return parent
+	}())
+	roots = append(roots, func() *cobra.Command {
+		parent := &cobra.Command{
 			Use:   "assistant",
 			Short: "Commands for the assistant resource",
 		}

@@ -525,6 +525,7 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 	registerLogRoutes(api, a, gw)
 	registerReportedRoutes(api, a, gw)
 	registerUnmatchedRecordRoutes(api, a, gw)
+	registerApprovalRoutes(api, a, gw)
 	registerSystemLogRoutes(api, a, gw)
 	registerSeriesRoutes(api, a, gw)
 	registerTelemetryRoutes(api, a, gw, o.telemetryPub)

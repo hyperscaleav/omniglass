@@ -934,6 +934,185 @@ export type AppendAssistantConversationInputBody = {
   usage?: AssistantUsage;
 };
 
+/**
+ * How the current link was made: hand by a person or a token, proposal by an admin approving an item here, match by the driver's match, seed by the lab seed
+ */
+export type ApprovalBodyCurrentBy = typeof ApprovalBodyCurrentBy[keyof typeof ApprovalBodyCurrentBy];
+
+
+export const ApprovalBodyCurrentBy = {
+  hand: 'hand',
+  proposal: 'proposal',
+  match: 'match',
+  derived: 'derived',
+  seed: 'seed',
+} as const;
+
+/**
+ * What kind of thing it is
+ */
+export type ApprovalChoiceBodyKind = typeof ApprovalChoiceBodyKind[keyof typeof ApprovalChoiceBodyKind];
+
+
+export const ApprovalChoiceBodyKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+export type ApprovalChoiceBody = {
+  /** Whether the caller may update it, so may approve the item by choosing it */
+  can_choose: boolean;
+  /** Its uuid, the address to navigate by, and what an approval names as its choice */
+  id: string;
+  /** What kind of thing it is */
+  kind: ApprovalChoiceBodyKind;
+  /** What an operator reads for it; absent when it has no label, and the name stands in */
+  label?: string;
+  /** Its name */
+  name: string;
+};
+
+/**
+ * What kind of thing it is
+ */
+export type MatchedThingBodyKind = typeof MatchedThingBodyKind[keyof typeof MatchedThingBodyKind];
+
+
+export const MatchedThingBodyKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+export type MatchedThingBody = {
+  /** Its uuid, the address to navigate by */
+  id: string;
+  /** What kind of thing it is */
+  kind: MatchedThingBodyKind;
+  /** What an operator reads for it; absent when it has no label, and the name stands in */
+  label?: string;
+  /** Its name */
+  name: string;
+};
+
+export type ApprovalPlaceBody = {
+  /** The location's uuid, the address to navigate by */
+  id: string;
+  /** What an operator reads for it; absent when it has no label */
+  label?: string;
+  /** Its name */
+  name: string;
+};
+
+export type ApprovalSubjectBody = {
+  /** For a record, its key: the property type naming what kind of ID its name is (e.g. ucc-device-id) */
+  key?: string;
+  /** What kind of thing it is about: record, a record a service reports */
+  kind: string;
+  /** What the service says it is, its make and model; absent when it says neither */
+  label?: string;
+  /** Its name: for a record, the service's own ID for the thing */
+  name: string;
+};
+
+/**
+ * A change that waits for an admin to approve or reject it, such as a record the driver's match found two or more candidates for, or a link the match says belongs to something else.
+ */
+export type ApprovalBody = {
+  /** Whether the caller holds it on at least one choice, and on what the subject is linked to now. An item it cannot approve is refused */
+  can_approve: boolean;
+  /**
+     * What approving links the subject to: the one for a link_move or a re_point, the candidates to choose from for an ambiguous_match. Only those the caller can read are named
+     * @nullable
+     */
+  choices: ApprovalChoiceBody[] | null;
+  /** What the subject is linked to now; absent when nothing is, or when the caller cannot read it */
+  current?: MatchedThingBody;
+  /** How the current link was made: hand by a person or a token, proposal by an admin approving an item here, match by the driver's match, seed by the lab seed */
+  current_by?: ApprovalBodyCurrentBy;
+  /** Whether the subject is linked to something the caller cannot read, so is not named */
+  current_hidden: boolean;
+  /** How many choices there are, those the caller cannot read too. 21 means more than 20 */
+  found: number;
+  /** The item's address for a decision. It says what was read, so deciding an item that changed since is refused */
+  id: string;
+  /** What waits: ambiguous_match is a record the driver's match found two or more candidates for, which an admin chooses between; link_move is a linked record the match now finds another thing for, which moves only on approval (a link made by a person is pinned, so this is how the match proposes a change to it); re_point is a record with no link that matches what another record of the same service is linked to, as when the service gives a thing a new ID */
+  kind: string;
+  /**
+     * Where its choices and current link are, among those the caller can read: what the location filter looks at
+     * @nullable
+     */
+  locations: ApprovalPlaceBody[] | null;
+  /** The permission approving it needs on what it links to (component:update or system:update), beyond component:update on the subject's service, which every item listed needs */
+  permission: string;
+  /** Why it waits, in a sentence */
+  reason: string;
+  /** For a re_point, the record whose link moves to this one */
+  replaces?: string;
+  /** What the item is about */
+  subject: ApprovalSubjectBody;
+  /** The component the subject is on: for a record, the service that reports it */
+  upstream?: MatchedThingBody;
+  /** When the driver's match last found it so */
+  waiting_since: string;
+};
+
+export type ApprovalDecisionBody = {
+  /** The uuid of the choice to link it to. Needed for an item with several choices; one with one choice links to it */
+  choice?: string;
+  /**
+     * The item's id, as the list gave it
+     * @minLength 1
+     */
+  id: string;
+};
+
+/**
+ * What became of it: approved, rejected, or refused with a reason, leaving it as it was
+ */
+export type ApprovalResultBodyOutcome = typeof ApprovalResultBodyOutcome[keyof typeof ApprovalResultBodyOutcome];
+
+
+export const ApprovalResultBodyOutcome = {
+  approved: 'approved',
+  rejected: 'rejected',
+  refused: 'refused',
+} as const;
+
+export type ApprovalResultBody = {
+  /** The item's id */
+  id: string;
+  /** What became of it: approved, rejected, or refused with a reason, leaving it as it was */
+  outcome: ApprovalResultBodyOutcome;
+  /** For a refused item, why */
+  reason?: string;
+  /** For an approved item, the relationship it made */
+  relationship_id?: string;
+  /** For a refused item, the HTTP status the refusal would have on its own: 403 a permission the caller lacks (the reason names it), 404 an item that is gone or outside the caller's read, 409 one that changed since it was read, 422 a choice it needs */
+  status?: number;
+};
+
+export type ApprovalResultsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * One result for each item, in the order asked
+     * @nullable
+     */
+  results: ApprovalResultBody[] | null;
+};
+
+export type ApproveApprovalsInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * The items to approve, at most 500
+     * @minItems 1
+     * @maxItems 500
+     * @nullable
+     */
+  items: ApprovalDecisionBody[] | null;
+};
+
 export type AssistantConversation = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -6659,6 +6838,16 @@ export type ListAlarmsOutputBody = {
   health: string;
 };
 
+export type ListApprovalsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * Every item waiting for the caller, newest first, at most 1000
+     * @nullable
+     */
+  approvals: ApprovalBody[] | null;
+};
+
 export type ListAssistantConversationsOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -6782,28 +6971,6 @@ export const RelationshipBodyDownstreamKind = {
 } as const;
 
 /**
- * What kind of thing it is
- */
-export type MatchedThingBodyKind = typeof MatchedThingBodyKind[keyof typeof MatchedThingBodyKind];
-
-
-export const MatchedThingBodyKind = {
-  component: 'component',
-  system: 'system',
-} as const;
-
-export type MatchedThingBody = {
-  /** Its uuid, the address to navigate by */
-  id: string;
-  /** What kind of thing it is */
-  kind: MatchedThingBodyKind;
-  /** What an operator reads for it; absent when it has no label, and the name stands in */
-  label?: string;
-  /** Its name */
-  name: string;
-};
-
-/**
  * What the driver's match found: matched is one, none is nothing, several is more than one, which never links, shared is one that another record of the same service also matches or is linked to, so neither links, disagrees is one that says two different values of itself, no_field is that the service said nothing the driver compares, unlinked is one that a person ended the link to, no_location is that the service has no location to match in, loop is one component that already manages the service, which it does not manage back
  */
 export type RecordMatchBodyOutcome = typeof RecordMatchBodyOutcome[keyof typeof RecordMatchBodyOutcome];
@@ -6831,7 +6998,7 @@ export type RecordMatchBody = {
   differs_from_link: boolean;
   /** The property that line looks things up by, as an operator reads it, such as Serial number */
   field?: string;
-  /** How many components or systems the line found, those the caller cannot read too. Counting stops at two, so 2 means two or more */
+  /** How many components or systems the line found, those the caller cannot read too. Counting stops past 20, so 21 means more than 20 */
   found: number;
   /** The driver's match line that decided, or the first one tried; on a relationship a match made, the line that made it */
   line?: string;
@@ -10502,6 +10669,18 @@ export type RecordValueBody = {
   value: string;
 };
 
+export type RejectApprovalsInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * The ids of the items to reject, at most 500
+     * @minItems 1
+     * @maxItems 500
+     * @nullable
+     */
+  ids: string[] | null;
+};
+
 export type RenameCalcRuleInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -13300,6 +13479,13 @@ export const ListAlarmsSnoozed = {
   false: 'false',
 } as const;
 
+export type ListApprovalsParams = {
+  /** Only items of this kind: ambiguous_match, link_move or re_point */
+  kind?: string;
+  /** Only items whose choices or current link sit at this location or below it, by name, uuid or dotted address */
+  location?: string;
+};
+
 export type ListAuditLogParams = {
   /** Max rows to return, newest first (default 100, capped at 500) */
   limit?: number;
@@ -15033,6 +15219,141 @@ export const listAlarms = async (params?: ListAlarmsParams, options?: Parameters
     method: 'GET'
 
 
+  }
+);}
+
+
+
+export type listApprovalsResponse200 = {
+  data: ListApprovalsOutputBody
+  status: 200
+}
+
+export type listApprovalsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listApprovalsResponseSuccess = (listApprovalsResponse200) & {
+  headers: Headers;
+};
+export type listApprovalsResponseError = (listApprovalsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listApprovalsResponse = (listApprovalsResponseSuccess | listApprovalsResponseError)
+
+export const getListApprovalsUrl = (params?: ListApprovalsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/approvals?${stringifiedParams}` : `/approvals`
+}
+
+/**
+ * The approvals inbox: every change that waits for an admin, newest first, each with its kind, its subject, why it waits, what approving it does, and the permission that approves it. Today its items come from the driver's match: a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). An item goes when its record links or the match finds something else. Gated by component:update: an item about a record lists only when the caller may update the service that reports it, and its choices and current link are named only within the caller's read. can_approve says whether the caller may also update what it would link to; POST /approvals:approve refuses an item it may not.
+ * @summary List what waits for an admin to approve or reject
+ */
+export const listApprovals = async (params?: ListApprovalsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listApprovalsResponse> => {
+
+  return ogFetch<listApprovalsResponse>(getListApprovalsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type approveApprovalsResponse200 = {
+  data: ApprovalResultsOutputBody
+  status: 200
+}
+
+export type approveApprovalsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type approveApprovalsResponseSuccess = (approveApprovalsResponse200) & {
+  headers: Headers;
+};
+export type approveApprovalsResponseError = (approveApprovalsResponseDefault) & {
+  headers: Headers;
+};
+
+export type approveApprovalsResponse = (approveApprovalsResponseSuccess | approveApprovalsResponseError)
+
+export const getApproveApprovalsUrl = () => {
+
+
+
+
+  return `/approvals:approve`
+}
+
+/**
+ * Approves each item, each on its own: one refused leaves the rest to go through, and the results say what became of each. Approving a record's item makes the manages relationship it proposes, made by proposal: an ambiguous_match links to the choice named, a link_move and a re_point end the link they replace (its row kept as history, and the driver's match never makes it again) and link to their one choice. Each approval writes its audit rows in the same transaction: the approval, and each relationship it ends or makes. Gated by component:update on the item's service; approving also needs update on what it links to (component:update or system:update, the item's permission) and on what it ends. An item that changed since it was read is refused, and the list read again shows what waits now.
+ * @summary Approve several waiting items at once
+ */
+export const approveApprovals = async (approveApprovalsInputBody: NonReadonly<ApproveApprovalsInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<approveApprovalsResponse> => {
+
+  return ogFetch<approveApprovalsResponse>(getApproveApprovalsUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', approveApprovalsInputBody, options?.headers)
+  }
+);}
+
+
+
+export type rejectApprovalsResponse200 = {
+  data: ApprovalResultsOutputBody
+  status: 200
+}
+
+export type rejectApprovalsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type rejectApprovalsResponseSuccess = (rejectApprovalsResponse200) & {
+  headers: Headers;
+};
+export type rejectApprovalsResponseError = (rejectApprovalsResponseDefault) & {
+  headers: Headers;
+};
+
+export type rejectApprovalsResponse = (rejectApprovalsResponseSuccess | rejectApprovalsResponseError)
+
+export const getRejectApprovalsUrl = () => {
+
+
+
+
+  return `/approvals:reject`
+}
+
+/**
+ * Rejects each item, each on its own, as :approve approves them. Rejecting changes nothing in the fleet: a record stays as it is, linked or not, and its item stays gone until the driver's match finds something else for it. Each rejection writes an audit row in the same transaction. Gated by component:update on the item's service.
+ * @summary Reject several waiting items at once
+ */
+export const rejectApprovals = async (rejectApprovalsInputBody: NonReadonly<RejectApprovalsInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<rejectApprovalsResponse> => {
+
+  return ogFetch<rejectApprovalsResponse>(getRejectApprovalsUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', rejectApprovalsInputBody, options?.headers)
   }
 );}
 
