@@ -1,3 +1,4 @@
+# check=skip=InvalidDefaultArgInFrom
 # Multistage build for the single Omniglass binary with the operator console
 # embedded. Stage `web` builds the Vite SPA into internal/webui/dist; stage
 # `build` compiles the Go binary with -tags web so go:embed picks the SPA up;
@@ -22,6 +23,8 @@
 # CI read it with scripts/go-version.sh and pass --build-arg GO_VERSION=...; a build
 # that forgets fails at the build stage instead of compiling with a stale toolchain.
 # Declared before the first FROM so the build stage's FROM line can read it.
+# The check directive on line 1 turns off Docker's warning about a global ARG with no
+# default: the empty default is the point, so a build that forgets fails loudly.
 ARG GO_VERSION
 
 # ---- stage 1: build the console (Vite -> internal/webui/dist) --------------
