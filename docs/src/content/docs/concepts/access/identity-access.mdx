@@ -550,7 +550,8 @@ their own.
 **A guest changes nothing, its own account included.** A user whose every grant is the
 `guest` role is read-only on every route, enforced in authentication beside the view-as rule, so the
 self-service lanes no permission gates are refused too: its profile, password, avatar, tokens,
-sessions and identity links belong to a login every visitor shares. A request reads when it is a
+sessions and identity links belong to a login every visitor shares. The session says so itself: `GET /auth/me`
+reports `read_only`, and the profile page offers none of those writes while it is true. A request reads when it is a
 `GET` or `HEAD`, or a `POST` gated by a `<resource>:read` permission whose query rides in the body
 (`/views:run`, a preview, a validate) outside the caller's own `/auth/me` state; every other request
 is a 403. One grant of any other role makes the user an ordinary one again, whose permissions

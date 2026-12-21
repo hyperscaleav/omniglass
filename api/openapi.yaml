@@ -10446,6 +10446,9 @@ components:
             - "null"
         person:
           $ref: "#/components/schemas/PersonBody"
+        read_only:
+          description: True when this session can change nothing, its own profile, password, avatar and tokens included (the guest login on a public lab). The console hides the self-service writes then. A UI hint; the server refuses each write itself.
+          type: boolean
         user:
           $ref: "#/components/schemas/UserStruct"
       required:
@@ -10453,6 +10456,7 @@ components:
         - permissions
         - fleet_permissions
         - grants
+        - read_only
       type: object
     MemberBody:
       additionalProperties: false

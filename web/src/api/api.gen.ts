@@ -8945,6 +8945,8 @@ export type MeOutputBody = {
   /** @nullable */
   permissions: string[] | null;
   person?: PersonBody;
+  /** True when this session can change nothing, its own profile, password, avatar and tokens included (the guest login on a public lab). The console hides the self-service writes then. A UI hint; the server refuses each write itself. */
+  read_only: boolean;
   user: UserStruct;
 };
 
