@@ -56,6 +56,10 @@ A package is its model table, its `Spec`, and what answers on each surface, and 
   consoles that list a product. A family of one is named for its product.
 - **Interfaces** are `wire.Interface` values: protocol, port, TLS, auth and, for a line protocol, the
   framing (`wire.Interface` is the vocabulary a family declares its faces in; nothing in it is read from a file).
+- **Ports and power** are `spec.Ports`, on the family or on a model: the component's ports and what each
+  reports, and its own power, as expressions
+  ([power and ports follow what each product declares](#power-and-ports-follow-what-each-product-declares)).
+  A family that declares none is powered by whatever feeds it.
 - **JSON** is a typed struct encoded by `httpapi.Document`, or `httpapi.Status` for the identity block many
   families repeat. **Control routes** are `httpapi.Control`: the state paths a body field sets, its choices or a
   number or a flag, checked before anything is written, answering an acknowledgment built from the state it
@@ -70,16 +74,9 @@ A package is its model table, its `Spec`, and what answers on each surface, and 
   PDU's outlets are one, and so are the Gantry PoE switch's ports, whose 8-, 24- and 48-port models differ
   by their row's port count alone (#2892). The switch also serves its LLDP neighbor table and its
   forwarding table, built from the room's peers its ports are wired to, so the lab's discovery proposes
-  each peer on its port (#2875); a port's link follows its peer, the engine pinning it down while the peer
-  is dark (unplugged, unpowered by its outlet, or offline under a scripted problem), as a switch loses the link when the device at the end of
-  its cable dies. The switch also has a cable fault for each port its model has (`cable-pulled-ge1` and on),
-which pulls that port's cable out: the port reads link down and what is plugged into it goes dark, while every
-other port stays up (#3807). The switch powers some of what is plugged into it over PoE (the bar, the camera and
-the panels, not the codec), so when it goes dark, unplugged, unpowered by its outlet or offline under a scripted problem, those devices go dark with it
-in the same settle, and come back when it does. A device it does not power loses its network only. A `poe-off-ge1`
-fault and on, one for each port the model has, cuts one port's power: it reads 0, the device on it goes dark and the
-link drops. A line protocol is `sim/surface/nvp` or a `surface.Commander`,
-  listed on the face that serves it.
+  each peer on its port (#2875). Each port's link, and the power the switch sends over PoE, follow what the
+  switch declares of its ports ([power and ports follow what each product declares](#power-and-ports-follow-what-each-product-declares)).
+  A line protocol is `sim/surface/nvp` or a `surface.Commander`, listed on the face that serves it.
 - **A web page** is `html/template` over a typed view struct, both embedded in the package. The markup
   names no state path; the script is a static asset spliced in as written, because the template engine would
   otherwise drop its comments.
@@ -497,7 +494,10 @@ held path and the component's own faces report the fault the way a real one woul
 reads it and a shipped rule raises it. The route checks each name against the component's family, and
 the component's simulation read offers its family's faults (`fault_choices`) and any its product has beside them, such as a switch's cable fault for each of its ports.
 A fault may also leave the component itself dark: a PDU's `mains-lost` turns every outlet off, so what the
-outlets feed goes dark in the same settle, and the PDU answers nothing.
+outlets feed goes dark in the same settle, and the PDU answers nothing. A switch's faults only change one
+port's input: `cable-pulled-ge1` and on (one for each port its model has) pull that port's cable out, and
+`poe-off-ge1` and on turn off that port's PoE. What happens next follows from the switch's declared ports
+([below](#power-and-ports-follow-what-each-product-declares)).
 
 <SimFaults />
 
@@ -545,6 +545,52 @@ A codec's `hangs` fault (#3633) locks it up:
 A simulated component cannot refuse one protocol while the others answer, and an operator cannot pin
 an arbitrary state path outside the faults its family declares.
 
+### Power and ports follow what each product declares
+
+A simulated product can say how its power and its ports work, as short expressions in the platform's
+[expression language](/concepts/rules/expressions/) (#3831). On every settle of the
+[impairment arbiter](#scripted-problems), one engine reads them and works out the rest. A fault or a scripted
+problem never darkens anything by itself. It only changes an input, and what follows from that follows
+from what each product says.
+
+What a product says:
+
+- **Its ports.** Each port has a name, a type and what it carries, in the words the platform uses for
+  ports: an `rj45` port carries `network` and `poe`, and an `iec-outlet` carries `ac_power`. A port can name
+  what is plugged into it: a switch port reads the host at the other end of its cable from its own state.
+- **What each port reports.** A port reports the platform's two facts: `link` (is the link up) and `power`
+  (is power flowing out of it). Each is an expression over three things: whether the component has
+  power (`powered`), the port's inputs (`input`, what a fault sets, such as `cable` or `poe`), and what is
+  plugged in (`peer.powered`, `peer.answers`). While a fact is false, the port shows it on its own state: a
+  switch port with no link reads link down, and a port sending no PoE reads 0 W.
+- **Its own power, and whether it answers.** By default a component has power unless something feeds it
+  and nothing that feeds it is delivering. It answers on the network while it has power and every cable
+  into it is in. A product can say something else.
+
+What feeds a component is wiring, not product data. An outlet feeds what the platform's power dependencies
+say it feeds ([below](#an-outlet-powers-what-it-feeds)), and a switch port that reports power feeds what is
+plugged into it.
+
+The Gantry PoE switch says a port has a link while the switch has power, its cable is in and what is
+plugged in answers. A port whose device draws PoE also sends power while the switch has power, its cable
+is in and its PoE is on. The Ferrite PDU says an outlet delivers while the PDU has power and the outlet is
+switched on. Every other product uses the defaults. So:
+
+- **A pulled cable** sets one port's `cable` input to `pulled`. The port loses its link, and the device on
+  it stops answering. If the port powered that device, it loses power too.
+- **PoE off** sets one port's `poe` input to `off`. The port sends no power, the device on it goes dark,
+  and then the port loses its link.
+- **A component held off** has no power. An operator's unplug, a scripted problem and a lock-up all hold a
+  component off. A switch held off stops powering its PoE devices. A PDU held off stops feeding everything
+  on its outlets, and when it comes back each of them stays dark for its boot first. A device the switch
+  does not power stays up: it still has power and its cable is still in.
+- **One settle.** Everything is worked out in one settle, in order: what feeds a component comes before
+  the component, and what is plugged into a port comes before the port's link.
+
+If two values need each other, nothing can be worked out first. For example, a port that powers a device
+only while the device has power. The simulator refuses that loop when it loads the fleet, naming every
+component and port on it, and still works out everything else.
+
 ### An outlet powers what it feeds
 
 A simulated PDU's outlet powers the components plugged into it (#2915). Which outlet feeds which
@@ -569,11 +615,11 @@ dependency in the console rewires the simulation on the next pull.
   it is read back on its own walk and settles.
 
 A power source declares its outlets as a face of its family (`spec.Spec.Outlets`): the Ferrite PDU
-reads each outlet's state and stamps when it last switched on and off. The engine reads that face on
-every settle of the [impairment arbiter](#scripted-problems) and wants each dark component unplugged
-under the source `power`, derived rather than held (`Arbiter.DeriveWants`). Dark is the network's
-unplugged, applied by the impairer like an operator's, so it needs `--impairments` and `NET_ADMIN`;
-without them the simulator logs once that what an outlet feeds keeps answering. While the outlet is
+reads each outlet's state and stamps when it last switched on and off. On every settle the engine reads
+those stamps, reads whether each outlet delivers from what the PDU declares, and wants each dark component
+unplugged under the source `declared`, derived rather than held (`Arbiter.DeriveWants`). Dark is the
+network's unplugged, applied by the impairer like an operator's, so it needs `--impairments` and
+`NET_ADMIN`; without them the simulator logs once that what it darkens keeps answering. While the outlet is
 off, the platform's power command holds what it feeds (a power command holds every endpoint of a
 component on that outlet, [commands](/concepts/telemetry/commands/#the-hold-set-follows-dependency-edges)), and each endpoint reopens on its own
 first up reading, after the boot. The hold keeps the polls off, not the probe: past the command's quiet a
