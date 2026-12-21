@@ -26,7 +26,7 @@ omniglass system alarm acknowledge <name> <id>
 Records that a human has seen a system's own alarm (a system event rule's), as acknowledging a component's alarm does: nothing else changes, health is not recomputed, and acknowledging twice keeps the first person and time. Gated by alarm:acknowledge, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, and one it can read but not acknowledge on is a 403.
 
 Arguments:
-  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
 
 Example:
 
@@ -69,7 +69,7 @@ omniglass system alarm snooze <name> <id> [flags]
 Snoozes a system's own alarm (a system event rule's), by its system and dedup_key, for a duration from now (1m to 7d), exactly as snoozing a component's alarm does: its notifications are written suppressed until the snooze ends, and an alarm still raised when it ends is announced again. Gated by alarm:snooze, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, one it can read but not snooze on a 403.
 
 Arguments:
-  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -92,7 +92,7 @@ omniglass system alarm unsnooze <name> <id>
 Ends the snooze on a system's own alarm early; an alarm of that dedup key still raised is announced again as raised. A snooze already ended changes nothing. Gated by alarm:snooze on the system tier, as snoozing is.
 
 Arguments:
-  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
 
 Example:
 

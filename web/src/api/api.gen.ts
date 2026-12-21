@@ -12184,6 +12184,13 @@ export type SystemPropertyBody = {
   value_id: string;
 };
 
+export type SystemSnoozeAlarmInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** How long from now the alarm stays snoozed, from 1m to 7d: a duration such as 15m, 1h, 4h or 24h, or whole days such as 7d. Snoozing a snoozed alarm replaces its deadline, shorter or longer */
+  duration: string;
+};
+
 export type TagValuesOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -30684,12 +30691,12 @@ export const getSnoozeSystemAlarmUrl = (name: string,
  */
 export const snoozeSystemAlarm = async (name: string,
     id: string,
-    snoozeAlarmInputBody: NonReadonly<SnoozeAlarmInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<snoozeSystemAlarmResponse> => {
+    systemSnoozeAlarmInputBody: NonReadonly<SystemSnoozeAlarmInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<snoozeSystemAlarmResponse> => {
 
   return ogFetch<snoozeSystemAlarmResponse>(getSnoozeSystemAlarmUrl(name,id),
   {
     ...options,
-    ...jsonRequestOptions('POST', snoozeAlarmInputBody, options?.headers)
+    ...jsonRequestOptions('POST', systemSnoozeAlarmInputBody, options?.headers)
   }
 );}
 

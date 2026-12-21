@@ -1376,7 +1376,7 @@ var catalog = []tooldef.Def{
 		PathParams:  []string{"name", "id"},
 		Annotations: tooldef.Annotations{ReadOnly: false, Destructive: false, Idempotent: false, OpenWorld: false},
 		Class:       tooldef.ClassWrite,
-		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"id\":{\"description\":\"The alarm id\",\"type\":\"string\"},\"name\":{\"description\":\"The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)\",\"type\":\"string\"}},\"required\":[\"id\",\"name\"],\"type\":\"object\"}",
+		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"id\":{\"description\":\"The alarm id\",\"type\":\"string\"},\"name\":{\"description\":\"The system's name, or a dotted address (e.g. boi.17c.$sys.av)\",\"type\":\"string\"}},\"required\":[\"id\",\"name\"],\"type\":\"object\"}",
 	},
 	{
 		Name:        "snooze-system-alarm",
@@ -1389,7 +1389,7 @@ var catalog = []tooldef.Def{
 		BodyParams:  []string{"duration"},
 		Annotations: tooldef.Annotations{ReadOnly: false, Destructive: false, Idempotent: false, OpenWorld: false},
 		Class:       tooldef.ClassWrite,
-		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"duration\":{\"description\":\"How long from now the alarm stays snoozed, from 1m to 7d: a duration such as 15m, 1h, 4h or 24h, or whole days such as 7d. Snoozing a snoozed alarm replaces its deadline, shorter or longer\",\"type\":\"string\"},\"id\":{\"description\":\"The alarm id: any alarm of the dedup key to snooze\",\"type\":\"string\"},\"name\":{\"description\":\"The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)\",\"type\":\"string\"}},\"required\":[\"duration\",\"id\",\"name\"],\"type\":\"object\"}",
+		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"duration\":{\"description\":\"How long from now the alarm stays snoozed, from 1m to 7d: a duration such as 15m, 1h, 4h or 24h, or whole days such as 7d. Snoozing a snoozed alarm replaces its deadline, shorter or longer\",\"type\":\"string\"},\"id\":{\"description\":\"The alarm id: any alarm of the dedup key to snooze\",\"type\":\"string\"},\"name\":{\"description\":\"The system's name, or a dotted address (e.g. boi.17c.$sys.av)\",\"type\":\"string\"}},\"required\":[\"duration\",\"id\",\"name\"],\"type\":\"object\"}",
 	},
 	{
 		Name:        "unsnooze-system-alarm",
@@ -1401,7 +1401,7 @@ var catalog = []tooldef.Def{
 		PathParams:  []string{"name", "id"},
 		Annotations: tooldef.Annotations{ReadOnly: false, Destructive: false, Idempotent: false, OpenWorld: false},
 		Class:       tooldef.ClassWrite,
-		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"id\":{\"description\":\"The alarm id\",\"type\":\"string\"},\"name\":{\"description\":\"The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)\",\"type\":\"string\"}},\"required\":[\"id\",\"name\"],\"type\":\"object\"}",
+		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"id\":{\"description\":\"The alarm id\",\"type\":\"string\"},\"name\":{\"description\":\"The system's name, or a dotted address (e.g. boi.17c.$sys.av)\",\"type\":\"string\"}},\"required\":[\"id\",\"name\"],\"type\":\"object\"}",
 	},
 	{
 		Name:        "list-system-events",

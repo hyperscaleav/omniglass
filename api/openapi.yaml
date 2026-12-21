@@ -18252,6 +18252,22 @@ components:
         - holds
         - accepted_standards
       type: object
+    SystemSnoozeAlarmInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/SystemSnoozeAlarmInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        duration:
+          description: "How long from now the alarm stays snoozed, from 1m to 7d: a duration such as 15m, 1h, 4h or 24h, or whole days such as 7d. Snoozing a snoozed alarm replaces its deadline, shorter or longer"
+          type: string
+      required:
+        - duration
+      type: object
     SystemTypeBody:
       additionalProperties: false
       description: What a system is for, such as meeting, teaching or signage, never the space it sits in.
@@ -32783,12 +32799,12 @@ paths:
       description: "Records that a human has seen a system's own alarm (a system event rule's), as acknowledging a component's alarm does: nothing else changes, health is not recomputed, and acknowledging twice keeps the first person and time. Gated by alarm:acknowledge, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, and one it can read but not acknowledge on is a 403."
       operationId: acknowledge-system-alarm
       parameters:
-        - description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+        - description: The system's name, or a dotted address (e.g. boi.17c.$sys.av)
           in: path
           name: name
           required: true
           schema:
-            description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+            description: The system's name, or a dotted address (e.g. boi.17c.$sys.av)
             type: string
         - description: The alarm id
           in: path
@@ -32818,12 +32834,12 @@ paths:
       description: "Snoozes a system's own alarm (a system event rule's), by its system and dedup_key, for a duration from now (1m to 7d), exactly as snoozing a component's alarm does: its notifications are written suppressed until the snooze ends, and an alarm still raised when it ends is announced again. Gated by alarm:snooze, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, one it can read but not snooze on a 403."
       operationId: snooze-system-alarm
       parameters:
-        - description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+        - description: The system's name, or a dotted address (e.g. boi.17c.$sys.av)
           in: path
           name: name
           required: true
           schema:
-            description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+            description: The system's name, or a dotted address (e.g. boi.17c.$sys.av)
             type: string
         - description: "The alarm id: any alarm of the dedup key to snooze"
           in: path
@@ -32836,7 +32852,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/SnoozeAlarmInputBody"
+              $ref: "#/components/schemas/SystemSnoozeAlarmInputBody"
         required: true
       responses:
         "200":
@@ -32859,12 +32875,12 @@ paths:
       description: Ends the snooze on a system's own alarm early; an alarm of that dedup key still raised is announced again as raised. A snooze already ended changes nothing. Gated by alarm:snooze on the system tier, as snoozing is.
       operationId: unsnooze-system-alarm
       parameters:
-        - description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+        - description: The system's name, or a dotted address (e.g. boi.17c.$sys.av)
           in: path
           name: name
           required: true
           schema:
-            description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+            description: The system's name, or a dotted address (e.g. boi.17c.$sys.av)
             type: string
         - description: The alarm id
           in: path
