@@ -97,7 +97,7 @@ func TestAPortDeclarationIsHeldToItsShape(t *testing.T) {
 func TestAPortKeyReadsTheRowsInstancePartsAndValues(t *testing.T) {
 	for _, c := range []struct {
 		src, instance, want string
-		values               map[string]string
+		values              map[string]string
 	}{
 		{"parts[1]", "0.3.1", "3", nil},
 		{"instance", "ge2", "ge2", nil},

@@ -240,5 +240,3 @@ func componentID(t *testing.T, dsn, name string) string {
 	}
 	return id
 }
-
-
