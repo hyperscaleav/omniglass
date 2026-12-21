@@ -1,0 +1,16 @@
+title: Ctrl-K works after the Break menu
+description: Unplug a simulated panel, then open the search with Ctrl-K.
+steps:
+  - goto: /simulation?chips=%5B%7B%22key%22%3A%22search%22%2C%22op%22%3A%22contains%22%2C%22values%22%3A%5B%22hq-mr86-1-touch-control-1%22%5D%7D%5D
+    caption: Find the simulated touch panel.
+  - click: { role: button, name: Break hq-mr86-1-touch-control-1, exact: true }
+    caption: Open its Break menu.
+  - click: { role: button, name: Unplug }
+    caption: Unplug it.
+  - wait: { selector: '[data-testid="sim-row"] [data-testid="sim-fault-chip"]', timeout: 15000 }
+    caption: The row shows the fault.
+  - press: Control+k
+    caption: Press Ctrl-K.
+  - wait: { role: combobox, name: Search the console }
+    caption: The search opens right away.
+    poster: true
