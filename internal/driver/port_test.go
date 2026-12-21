@@ -121,3 +121,31 @@ func TestAPortKeyReadsTheRowsInstancePartsAndValues(t *testing.T) {
 		t.Fatalf("parts[1] of a one-part instance = %q, want an error (no such part)", got)
 	}
 }
+
+// Switch discovery (ADR-2875) reads a neighbor or forwarding row only on the
+// port its poll's port_of finds. A poll that reports one of those keys with
+// no port_of would feed discovery nothing, with no sign why, so the spec
+// check refuses it, at save and at seed alike, and says what to declare.
+func TestAPollReportingANeighborOrForwardingKeyMustDeclarePortOf(t *testing.T) {
+	for _, key := range []string{"lldp-neighbor-name", "lldp-neighbor-chassis-id", "lldp-neighbor-port-id", "fdb-port"} {
+		t.Run(key, func(t *testing.T) {
+			cat := catalog()
+			cat.lanes[key] = "property"
+			s := portSpec()
+			s.Polls[1].Emits = append(s.Polls[1].Emits, driver.Emit{Name: key, Extract: driver.Extract{OID: lldpRemSysName}})
+			if err := s.Validate(cat); err != nil {
+				t.Fatalf("a %s poll with port_of refused: %v", key, err)
+			}
+			s.Polls[1].PortOf = nil
+			err := s.Validate(cat)
+			if err == nil {
+				t.Fatalf("a poll reporting %s with no port_of passed", key)
+			}
+			for _, want := range []string{`poll "neighbors"`, key, "declare port_of"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("Validate = %v, want it to name %q", err, want)
+				}
+			}
+		})
+	}
+}

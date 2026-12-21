@@ -2,6 +2,7 @@ package driver
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/hyperscaleav/omniglass/internal/connection"
@@ -83,11 +84,33 @@ func (k *PortKey) Of(instance string, values map[string]string) (string, error) 
 	return s, nil
 }
 
+// The keys switch discovery (ADR-2875) reads a neighbor or forwarding row
+// by: the LLDP neighbor's system name, chassis id and port id, and the
+// forwarding table's port. Discovery reads such a row only on the port its
+// poll's port_of finds, so a poll emitting one must declare port_of.
+const (
+	KeyLLDPNeighborName      = "lldp-neighbor-name"
+	KeyLLDPNeighborChassisID = "lldp-neighbor-chassis-id"
+	KeyLLDPNeighborPortID    = "lldp-neighbor-port-id"
+	KeyFDBPort               = "fdb-port"
+)
+
+// portOfKeys are the keys a poll may emit only with a port_of.
+var portOfKeys = []string{KeyLLDPNeighborName, KeyLLDPNeighborChassisID, KeyLLDPNeighborPortID, KeyFDBPort}
+
 // validatePort holds one poll's port declarations to their shape: a port
 // or a port_of only on a poll that reads a table, never both, a port's type
 // and protocols from the catalog, a port_of's lookup and key both given and
-// its key compiling. Pure.
+// its key compiling, and a port_of on every poll emitting a key switch
+// discovery reads by port. Pure.
 func validatePort(p Poll) error {
+	if p.PortOf == nil {
+		for _, e := range p.Emits {
+			if bare, _, err := SplitEmitName(e.Name); err == nil && slices.Contains(portOfKeys, bare) {
+				return fmt.Errorf("driver: poll %q emits %s and declares no port_of: switch discovery reads that key only on the port a row belongs to, so declare port_of (lookup port-index, key parts[1] or values['fdb-port'])", p.Name, bare)
+			}
+		}
+	}
 	if p.Port == nil && p.PortOf == nil {
 		return nil
 	}

@@ -23,13 +23,14 @@ import (
 
 // The keys a switch's tables are read into (internal/seed/drivers.yaml,
 // gantry-poe-snmp): the port table's ifIndex, the LLDP neighbor's system
-// name, chassis id and port id, and the forwarding table's port.
+// name, chassis id and port id, and the forwarding table's port. The spec
+// check refuses a poll emitting one of the last four with no port_of.
 const (
 	keyPortIndex     = "port-index"
-	keyLLDPName      = "lldp-neighbor-name"
-	keyLLDPChassisID = "lldp-neighbor-chassis-id"
-	keyLLDPPortID    = "lldp-neighbor-port-id"
-	keyFDBPort       = "fdb-port"
+	keyLLDPName      = driver.KeyLLDPNeighborName
+	keyLLDPChassisID = driver.KeyLLDPNeighborChassisID
+	keyLLDPPortID    = driver.KeyLLDPNeighborPortID
+	keyFDBPort       = driver.KeyFDBPort
 )
 
 // The keys a component reports of itself that a neighbor may name it by.
@@ -165,7 +166,8 @@ func readsSwitchTables(spec driver.Spec) bool {
 // is on the port its driver's declared lookup finds (driver.Poll.PortOf,
 // #3808); a row whose key no port carries is on the port its key names (a
 // switch whose local port is not its ifIndex, ADR-2875 point 4), and a row
-// whose poll declares no lookup, or whose key cannot be read, is on none.
+// whose key cannot be read is on none. A poll emitting these keys with no
+// port_of never gets this far: the spec check refuses it at save and seed.
 func (p *PG) switchTables(ctx context.Context, sw string) (discovery.SwitchTables, error) {
 	t := discovery.SwitchTables{Switch: sw}
 	keys, err := p.ComponentInstances(ctx, sw, "", scope.Set{All: true})

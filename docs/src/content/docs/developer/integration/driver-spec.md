@@ -201,8 +201,10 @@ Each protocol names the word a rule reads for it: `network` and `poe` the port's
 `ac_power` an outlet's `power`. The port types, the protocols and those words come with Omniglass
 (`internal/connection/catalog.yaml`); the save refuses a type or a protocol it does not hold, a
 protocol the type does not carry, `port` or `port_of` on a poll that reads no table, both on one poll,
-a `port_of` with no `lookup` or no `key`, a `key` that does not compile or does not give text, and a
-`lookup` that no port poll of the spec emits.
+a `port_of` with no `lookup` or no `key`, a `key` that does not compile or does not give text, a
+`lookup` that no port poll of the spec emits, and a poll that emits `lldp-neighbor-name`,
+`lldp-neighbor-chassis-id`, `lldp-neighbor-port-id` or `fdb-port` with no `port_of`. Switch discovery
+reads those keys only on the port a row belongs to, so without `port_of` it would read nothing.
 
 A poll may declare `min_interval`, the fastest a **settle watch** may read it (#2891): while a
 delivered command whose target the poll emits is unsettled, the outpost reads the poll every second
