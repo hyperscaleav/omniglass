@@ -1052,7 +1052,7 @@ export type ApprovalBody = {
   subject: ApprovalSubjectBody;
   /** The component the subject is on: for a record, the service that reports it */
   upstream?: MatchedThingBody;
-  /** When the driver's match last found it so */
+  /** Since when the driver's match has found what the item says: it moves only when that finding changes */
   waiting_since: string;
 };
 

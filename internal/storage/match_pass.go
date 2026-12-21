@@ -1021,7 +1021,10 @@ func writeMatches(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, err
 	}
 	if _, err := tx.Exec(ctx, `
 		update service_record s set outcome = u.outcome, line = nullif(u.line, ''), field_key_id = t.id, said_value = nullif(u.says, ''),
-			target_kind = nullif(u.kind, ''), found = u.found, candidate_ids = u.cands::uuid[], decided_at = now()
+			target_kind = nullif(u.kind, ''), found = u.found, candidate_ids = u.cands::uuid[],
+			-- When the finding last changed, so an approval waits since it first stood (#3761).
+			decided_at = case when s.outcome is distinct from u.outcome or s.candidate_ids is distinct from u.cands::uuid[]
+				then now() else s.decided_at end
 		from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::int[], $10::text[])
 			as u(service, key_id, value, outcome, line, field, says, kind, found, cands)
 		left join property_type_in_effect() t on t.name = u.field

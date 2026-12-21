@@ -59,7 +59,7 @@ type approvalBody struct {
 	Permission    string               `json:"permission" doc:"The permission approving it needs on what it links to (component:update or system:update), beyond component:update on the subject's service, which every item listed needs"`
 	CanApprove    bool                 `json:"can_approve" doc:"Whether the caller holds it on at least one choice, and on what the subject is linked to now. An item it cannot approve is refused"`
 	Locations     []approvalPlaceBody  `json:"locations" doc:"Where its choices and current link are, among those the caller can read: what the location filter looks at"`
-	WaitingSince  time.Time            `json:"waiting_since" doc:"When the driver's match last found it so"`
+	WaitingSince  time.Time            `json:"waiting_since" doc:"Since when the driver's match has found what the item says: it moves only when that finding changes"`
 }
 
 type listApprovalsOutput struct {

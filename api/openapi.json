@@ -1266,7 +1266,7 @@
             "description": "The component the subject is on: for a record, the service that reports it"
           },
           "waiting_since": {
-            "description": "When the driver's match last found it so",
+            "description": "Since when the driver's match has found what the item says: it moves only when that finding changes",
             "format": "date-time",
             "type": "string"
           }

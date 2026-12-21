@@ -41,7 +41,7 @@ const notMine = item({
   choices: [{ kind: "system", id: uuidFor("room-9"), name: "room-9", can_choose: false }], found: 1,
 });
 
-async function mount(opts: { me?: Me; list?: (req: Req) => Approval[]; routes?: Table } = {}) {
+async function mount(opts: { me?: Me; list?: (req: Req) => Approval[]; routes?: Table; at?: string } = {}) {
   const server = serve({
     "/auth/me": opts.me ?? admin,
     "/locations": [],
@@ -49,7 +49,7 @@ async function mount(opts: { me?: Me; list?: (req: Req) => Approval[]; routes?: 
     "/approvals": (req: Req) => ({ approvals: (opts.list ?? (() => [ambiguous, move, notMine]))(req) }),
     ...opts.routes,
   });
-  window.history.pushState({}, "", "/approvals");
+  window.history.pushState({}, "", opts.at ?? "/approvals");
   renderRoutes([{ path: "/approvals", component: Approvals }]);
   await server.settle();
   return server;
@@ -131,6 +131,15 @@ describe("Approvals", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Link moves" }));
     await waitFor(() => expect(screen.getByTestId("approvals-count").textContent).toBe("1"));
     expect(server.callsTo("GET", "/approvals").some((c) => c.query.includes("kind=link_move"))).toBe(true);
+  });
+
+  it("shows the location named in the address, and asks the server for it", async () => {
+    const server = await mount({
+      at: "/approvals?location=branch-01",
+      routes: { "/locations": { locations: [{ id: uuidFor("branch-01"), name: "branch-01", label: "Branch 01", location_type: "campus" }] } },
+    });
+    await waitFor(() => expect(screen.getByRole("button", { name: /Branch 01/ })).toBeTruthy());
+    expect(server.callsTo("GET", "/approvals").some((c) => c.query.includes("location=branch-01"))).toBe(true);
   });
 
   it("teaches what lands here when nothing waits", async () => {

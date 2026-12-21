@@ -5,9 +5,11 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -349,5 +351,41 @@ func TestAnotherKindPlugsIn(t *testing.T) {
 	}
 	if r.audits("approve", "approval") != 1 {
 		t.Errorf("%d approve audit rows, want one", r.audits("approve", "approval"))
+	}
+}
+
+// An item waits since the match first found what it says, so the time does
+// not jump each time the match looks at the record again and finds the same.
+func TestAnItemWaitsSinceItsFindingFirstStood(t *testing.T) {
+	t.Parallel()
+	r := newMatchRig(t)
+	start := time.Now().UTC().Truncate(time.Second)
+	storagetest.StopClock(t, r.dsn, start)
+	r.at("cloud", "platform", "")
+	for _, c := range []string{"codec-1", "codec-2", "codec-3"} {
+		r.at(c, "", "")
+		r.says(c, "serial-number", "SN1")
+	}
+	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
+	r.match()
+	if first := r.only("three have it").WaitingSince; !first.Equal(start) {
+		t.Fatalf("the item waits since %v, want %v", first, start)
+	}
+	storagetest.StopClock(t, r.dsn, start.Add(time.Minute))
+	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
+	r.says("codec-1", "serial-number", "SN1")
+	r.at("panel-1", "", "")
+	r.says("panel-1", "serial-number", "SN9")
+	r.typed("codec-2", "mac-address", "02:00:00:00:00:02")
+	r.match()
+	if again := r.only("the same three").WaitingSince; !again.Equal(start) {
+		t.Errorf("the same finding waits since %v, want %v, when it first stood", again, start)
+	}
+	storagetest.StopClock(t, r.dsn, start.Add(2*time.Minute))
+	r.at("codec-4", "", "")
+	r.says("codec-4", "serial-number", "SN1")
+	r.match()
+	if moved := r.only("four have it"); !moved.WaitingSince.Equal(start.Add(2 * time.Minute)) {
+		t.Errorf("a new finding (%v) waits since %v, want %v", choiceNames(moved), moved.WaitingSince, start.Add(2*time.Minute))
 	}
 }

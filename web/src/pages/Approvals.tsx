@@ -157,10 +157,10 @@ export default function Approvals(): JSX.Element {
     {
       key: "subject",
       label: "Record",
-      headClass: "min-w-40",
+      headClass: "min-w-36",
       cell: (a) => (
         <div class="flex min-w-0 flex-col">
-          <span class="font-data text-sm">{a.subject.name}</span>
+          <span class="font-data text-sm break-all">{a.subject.name}</span>
           <Show when={a.subject.label}>{(l) => <span class="text-xs text-muted">{l()}</span>}</Show>
           <Show when={a.upstream}>
             {(u) => (
@@ -175,14 +175,14 @@ export default function Approvals(): JSX.Element {
     {
       key: "reason",
       label: "Why it waits",
-      headClass: "min-w-64",
+      headClass: "min-w-52",
       cellClass: "text-xs text-base-content/80",
       cell: (a) => a.reason,
     },
     {
       key: "links",
       label: "Links to",
-      headClass: "min-w-48",
+      headClass: "min-w-44",
       cellAt: (a) => <LinksTo item={a()} chosen={chosen()[a().id] ?? ""} onChoose={(c) => choose(a().id, c)} />,
     },
     {
@@ -209,7 +209,7 @@ export default function Approvals(): JSX.Element {
     },
     {
       key: "waiting",
-      label: "Waiting since",
+      label: "Waiting",
       headClass: "whitespace-nowrap",
       cellClass: "whitespace-nowrap text-xs text-muted",
       cell: (a) => <Time iso={a.waiting_since} />,
@@ -238,9 +238,10 @@ export default function Approvals(): JSX.Element {
               data-testid="approvals-kind"
             />
             <LocationSelect
-              class="w-56"
+              class="select select-bordered select-sm w-56 text-left"
               value={location()}
               rootLabel="Every location"
+              addressOf={(l) => l.name}
               onChange={(v) => setParams({ location: v || undefined }, { replace: true })}
             />
           </div>
