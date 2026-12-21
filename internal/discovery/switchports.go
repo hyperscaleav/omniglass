@@ -40,25 +40,23 @@ const (
 type SwitchTables struct {
 	// Switch is the switch's component id: it never depends on itself.
 	Switch string
-	// Ports are the switch's ports, each named as its port table names it
-	// (ifName) with its index (ifIndex). LLDP's local port and the forwarding
-	// table's port are read as that ifIndex, true of the Gantry line and many
-	// switches (ADR-2875 point 4); a number no port carries names the port by
-	// itself.
-	Ports      []Port
+	// Ports are the switch's ports, as its port table names them (ifName),
+	// in the table's order.
+	Ports      []string
 	Neighbors  []LLDPRow
 	Forwarding []FDBRow
 }
 
-// Port is a port of the switch: its name (the port table's row) and its index.
-type Port struct{ Name, Index string }
-
 // LLDPRow is one row of lldpRemTable: its index (time mark, local port,
-// remote index) and the neighbor's chassis id, port id and system name.
-type LLDPRow struct{ Row, ChassisID, PortID, SystemName string }
+// remote index), the port it was seen on, and the neighbor's chassis id,
+// port id and system name. The port is what the switch driver's declared
+// lookup found for the row (#3808: port-index, matched to the index's local
+// port); empty when it found none.
+type LLDPRow struct{ Row, Port, ChassisID, PortID, SystemName string }
 
 // FDBRow is one row of dot1qTpFdbTable: its index (the filtering database and
-// the address's six octets) and the port the address was learned on.
+// the address's six octets) and the port the address was learned on, as the
+// driver's declared lookup names it.
 type FDBRow struct{ Row, Port string }
 
 // Known is a component a neighbor may be: its id and name, and the hostnames
@@ -99,19 +97,9 @@ type finding struct {
 // Pure.
 func MatchSwitchPorts(t SwitchTables, known []Known) []PortProposal {
 	ix := newIndex(known, t.Switch)
-	portName := map[string]string{}
 	portOrder := map[string]int{}
 	for i, p := range t.Ports {
-		if p.Index != "" {
-			portName[p.Index] = p.Name
-		}
-		portOrder[p.Name] = i
-	}
-	name := func(number string) string {
-		if n, ok := portName[number]; ok {
-			return n
-		}
-		return number
+		portOrder[p] = i
 	}
 	found := map[string]*finding{}
 	get := func(id string) *finding {
@@ -127,11 +115,10 @@ func MatchSwitchPorts(t SwitchTables, known []Known) []PortProposal {
 	// one's, its chassis another's) is ambiguous and proposes neither.
 	neighbor := map[string]map[string]bool{} // the known components a port's neighbors are
 	for _, r := range t.Neighbors {
-		local, ok := LLDPLocalPort(r.Row)
-		if !ok {
+		port := r.Port
+		if port == "" {
 			continue
 		}
-		port := name(local)
 		var ev []Evidence
 		ids := map[string]bool{}
 		if mac := NormalizeMAC(r.ChassisID); mac != "" {
@@ -177,7 +164,7 @@ func MatchSwitchPorts(t SwitchTables, known []Known) []PortProposal {
 		if !ok {
 			continue
 		}
-		port := name(r.Port)
+		port := r.Port
 		hits = append(hits, learned{id: id, mac: mac, row: r.Row, port: port})
 		if perPort[port] == nil {
 			perPort[port] = map[string]bool{}
@@ -283,16 +270,6 @@ func (ix index) byName(sysName string) (string, bool) {
 		return id, ok
 	}
 	return "", false
-}
-
-// LLDPLocalPort reads the local port number out of an lldpRemTable row index
-// (lldpRemTimeMark.lldpRemLocalPortNum.lldpRemIndex).
-func LLDPLocalPort(row string) (string, bool) {
-	arcs := strings.Split(row, ".")
-	if len(arcs) != 3 || !isNumber(arcs[1]) {
-		return "", false
-	}
-	return arcs[1], true
 }
 
 // FDBAddress reads the MAC address out of a dot1qTpFdbTable row index
