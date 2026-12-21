@@ -840,6 +840,7 @@ jobs:
       - name: Lay out the prompt
         id: context
         env:
+          AGENT_REVIEW_BASE_REF: origin/${{ needs.plan.outputs.base_ref }}
           LAST: ${{ needs.plan.outputs.review_mode == 'incremental' && needs.plan.outputs.review_base || '' }}
         run: |
           set -euo pipefail
