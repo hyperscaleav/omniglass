@@ -211,18 +211,20 @@ when it still fits, and releases the rest (they keep their membership), in one a
 `EffectiveSlots(system)` is the one read: the standard's slots and the system's own, each with its
 guard, quorum, fillers and how many more it needs.
 
-<SchemaTable table="system_slot" notes={{ quorum: 'How many working components it needs; a fault in it raises no alarm on the system while it has them, and 0 makes the slot optional', alternate_id: 'The alternate this slot belongs to, when it is part of a choice', holds: 'What fills the slot: components or systems' }} />
+<SchemaTable table="system_slot" notes={{ quorum: 'How many working components it needs; a fault in it raises no alarm on the system while it has them, and 0 makes the slot optional', alternate_id: 'The alternate this slot belongs to, when it is part of a choice', holds: 'What fills the slot: components, systems or records', serves: 'What a slot that holds records is for: meeting, booking or recording' }} />
 
 <SchemaTable table="system_slot_standard" notes={{ slot_id: 'A slot that holds systems', standard_id: 'A standard a child filling it may be built to' }} />
 
-<SchemaTable table="system_slot_assignment" notes={{ component_id: 'The component filling it; on delete restrict, so a filling component cannot vanish', child_system_id: 'The child system filling it, in a slot that holds systems; exactly one of the two is set', position: 'Its position within the slot' }} />
+A slot is filled by a `slot_fill` row, on the membership of the component or system that fills it (see
+[how a slot is filled](/concepts/fleet/relationships/#how-a-slot-is-filled)).
 
 ### Membership: what a slot attaches to
 
-A component doing a job in a system is a **member** of it (`system_member`), and a slot is what that
-membership does. Membership is many-valued: a rack DSP feeding three rooms is a member of all three.
-Filling a slot creates the membership; giving the slot up does not end it, and a member with no slot
-is ordinary. `is_primary` marks the one membership that seeds the
+A component doing a job in a system is a **member** of it, written as a
+[membership relationship](/concepts/fleet/relationships/#membership-a-component-or-system-is-a-member-of-a-system),
+and a slot is what that membership does. Membership is many-valued: a rack DSP feeding three rooms is a
+member of all three. Filling a slot creates the membership; giving the slot up does not end it, and a
+member with no slot is ordinary. A system is a member of another only while it fills one of its slots. `is_primary` marks the one membership that seeds the
 [cascade](/concepts/values/cascade/#structural-multi-membership-a-component-in-n-systems) for a caller
 with no system in hand; the first membership takes it, and a partial unique index forbids a second.
 
@@ -235,8 +237,6 @@ component's update. Its list reads name only the far end the caller may read on 
 a system's members and slot occupants follow `component:read`, a component's memberships follow
 `system:read`, and the counts beside them still count every row
 ([identity and access](/concepts/access/identity-access/)).
-
-<SchemaTable table="system_member" notes={{ is_primary: 'The membership that seeds the cascade for a context-free caller' }} />
 
 ### The seed model: templates versus canonical catalogs
 

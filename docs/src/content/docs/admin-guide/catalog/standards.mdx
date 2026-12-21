@@ -555,10 +555,11 @@ with where it came from.
    room's **[health](/user-guide/daily-work/alarms/#health-on-a-system-or-location)** asks the second question,
    of the components that **are** assigned, how many can currently do the job; when too few can, the
    [shipped rules](#the-rules-that-ship) raise an alarm on the system.
-4. **Put a child system in a slot that holds systems.** Such a slot offers this system's own child
-   systems instead of components: only those built to a standard it accepts, and not already in a slot.
-   It takes `system:update` over both systems. If the server refuses, the slot says why and stays as it
-   was. Taking the child out leaves it a child of this system, in no slot.
+4. **Put a system in a slot that holds systems.** Such a slot offers systems instead of components:
+   any system you may change, built to a standard it accepts, and not already in one of this system's
+   slots. It takes `system:update` over both systems. If the server refuses, such as for a loop where
+   each system would be a member of the other, the slot says why and stays as it was. Taking the system
+   out of its last slot here ends its membership; a child stays a child of this system.
 5. **Unassign when a component moves out.** The slot goes back to understaffed until something else
    fills it. A component that is currently staffing a slot **cannot be deleted**; unassign it first, so
    the system never silently loses a slot.

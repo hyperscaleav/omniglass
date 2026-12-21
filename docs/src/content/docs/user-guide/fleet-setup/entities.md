@@ -477,20 +477,22 @@ guard: assign a component of the wrong type and you get both parties named
 (`component "panel-1" is a display; slot "Table microphone" wants a video-bar`), which is either a
 sign you picked the wrong component or that the slot needs widening.
 
-**A slot can hold systems instead of components.** A meeting room with a codec system inside it can
-have a slot for that codec system. Only the system's own child systems can fill it, and the slot can name
-the standards a child must be built to. The child counts the way a component does: the slot is working
-unless the child has an open alarm that means outage. Its picker lists only the child systems that fit and are not
-in a slot yet, and **Assign** puts the one you pick in. Filling a slot changes the child too, so a child
-you may not change is greyed, and you cannot take it out. A child in a slot links to its own page. From the
-CLI:
+**A slot can hold systems instead of components.** A meeting room with a codec system can have a slot
+for that codec system. Any system you may change can fill it, not only one that sits inside the room, and
+the slot can name the standards a system must be built to. The system counts the way a component does: the
+slot is working unless it has an open alarm that means outage. Its picker lists the systems that fit and
+are not in one of this system's slots yet, and **Assign** puts the one you pick in. Filling a slot changes
+that system too, so one you may not change is greyed, and you cannot take it out. A system in a slot links
+to its own page. Two systems cannot fill each other's slots: if room B is already a member of room A,
+directly or through other systems, putting room A in a slot of room B is refused, and the slot says why.
+From the CLI:
 
 ```sh
 omniglass system slot system-assignment update room-101 codecs codec-a
 omniglass system slot system-assignment delete room-101 codecs codec-a
 ```
 
-Both need `system:update` on the system and on the child. A child in a slot cannot be moved or deleted
+Both need `system:update` on both systems. A system in a slot can be moved; it cannot be deleted
 until you take it out.
 
 Declaring the slots is on the [Standards guide](/admin-guide/catalog/standards/#slots-what-a-conforming-system-needs-filled);
