@@ -104,6 +104,7 @@ refs: [3624, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875, 2895,
       at its ends. Product, tags and lifecycle are fields. Type parents stay, as true inheritance.
       Instance parents come out: system parents once membership carries access scope, the tag and
       variable cascade and notification batching; component parents once runtime bays are built.
+      **Amended (#3781):** the test for fact versus relationship is [ADR-3781](/developer/architecture/decisions/adr-3781/).
   11. **One cycle check.** The relationship engine refuses a cycle in any type that inherits or
       explains, so a system cannot be a member of a system that is a member of it.
   12. **Manages and schedules** (decided 2026-12-19). Observation and management are one type,
