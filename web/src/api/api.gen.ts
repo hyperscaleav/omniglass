@@ -1059,7 +1059,7 @@ export type ApprovalBody = {
 };
 
 export type ApprovalDecisionBody = {
-  /** The choice to link it to, by its name or its uuid; a name counts only among the choices the caller may read, and one two of them share is refused. Needed for an item with several choices; one with one choice links to it */
+  /** The choice to link it to, by its name or its uuid, counted only among the choices the caller may read; a name two of them share is refused. Needed for an item with several choices; one with one choice links to it */
   choice?: string;
   /**
      * The item's id, as the list gave it

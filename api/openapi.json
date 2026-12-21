@@ -1331,7 +1331,7 @@
         "additionalProperties": false,
         "properties": {
           "choice": {
-            "description": "The choice to link it to, by its name or its uuid; a name counts only among the choices the caller may read, and one two of them share is refused. Needed for an item with several choices; one with one choice links to it",
+            "description": "The choice to link it to, by its name or its uuid, counted only among the choices the caller may read; a name two of them share is refused. Needed for an item with several choices; one with one choice links to it",
             "type": "string"
           },
           "id": {
