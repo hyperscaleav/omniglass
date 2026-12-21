@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { endText, portColumns, rowsText, stateTone, type Port, type PortEnd, type PortValue } from "./ports";
+import { endText, middleText, portColumns, rowsText, stateTone, type Port, type PortEnd, type PortValue } from "./ports";
 
 const v = (key: string, value: unknown, extra: Partial<PortValue> = {}): PortValue => ({ key, value, lane: "property", ts: "2026-12-21T00:00:00Z", ...extra });
 
@@ -60,6 +60,26 @@ describe("portColumns", () => {
   });
 });
 
+describe("portColumns and lookup keys", () => {
+  it("leaves out a value the driver only uses to look the port up", () => {
+    // port-index joins a neighbor to its port; it repeats the port's number
+    // and says nothing about the port, so the card has no column for it.
+    const ports = [port("ge1", { values: [v("link-speed", 1000, { lane: "metric" }), v("port-index", "1", { lookup: true })] })];
+    expect(portColumns(ports).map((c) => c.id)).toEqual(["port", "type", "value:link-speed"]);
+  });
+});
+
+describe("middleText", () => {
+  it("keeps the start and the end of a long name, an ellipsis between", () => {
+    expect(middleText("hq-divisible-conference-1-video-bar-1", 24)).toBe("hq-divisibl…-video-bar-1");
+    expect(middleText("hq-divisible-conference-1-video-bar-1", 24)).toHaveLength(24);
+  });
+
+  it("leaves a name that fits as it is", () => {
+    expect(middleText("cam-a", 24)).toBe("cam-a");
+  });
+});
+
 describe("stateTone", () => {
   it("reads up and on as good, down and off as bad, anything else as plain", () => {
     expect(stateTone("up")).toBe("good");
@@ -74,9 +94,9 @@ describe("stateTone", () => {
 });
 
 describe("rowsText", () => {
-  it("reads one row as its values, and many as a count", () => {
+  it("reads one row as its first value, and many as a count", () => {
     const one = [{ row: "neighbor", instance: "0.3.1", values: [v("lldp-neighbor-name", "cam-a"), v("lldp-neighbor-port-id", "eth0")] }];
-    expect(rowsText(one, port("ge3"))).toBe("cam-a · eth0");
+    expect(rowsText(one, port("ge3"))).toBe("cam-a");
     const many = [
       { row: "address", instance: "1.0.1", values: [] },
       { row: "address", instance: "1.0.2", values: [] },

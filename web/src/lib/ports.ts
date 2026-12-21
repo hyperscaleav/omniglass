@@ -53,7 +53,7 @@ export function portColumns(ports: Port[]): PortColumn[] {
   const seen = new Set<string>();
   for (const p of ports) {
     for (const v of p.values ?? []) {
-      if (seen.has(v.key) || states.has(v.key)) continue;
+      if (seen.has(v.key) || states.has(v.key) || v.lookup) continue;
       seen.add(v.key);
       cols.push({ id: `value:${v.key}`, kind: "value", key: v.key, label: keyLabel(v), unit: v.unit });
     }
@@ -88,18 +88,29 @@ export function stateTone(v: unknown): StateTone {
   return "plain";
 }
 
-// rowsText is what a mapped-row cell reads: one row as its values (an LLDP
-// neighbor's name and port), and as a count (1 address, 3 addresses) when
-// there are more, or when the row has nothing of its own to say. A row value
-// that only repeats one of the port's own values is left out: a learned
-// address names its port by the index the port already reports.
+// rowsText is what a mapped-row cell reads: one row as its first value of
+// its own (an LLDP neighbor's name; the rest are in the cell's tooltip), and
+// as a count (1 address, 3 addresses) when there are more, or when the row
+// has nothing of its own to say. A row value that only repeats one of the
+// port's own values is left out: a learned address names its port by the
+// index the port already reports.
 export function rowsText(rows: PortRow[], port: Port): string {
   if (rows.length === 0) return "";
   const count = `${rows.length} ${rows.length === 1 ? rows[0].row : plural(rows[0].row)}`;
   if (rows.length > 1) return count;
   const own = new Set((port.values ?? []).map((v) => text(v.value)));
   const vals = (rows[0].values ?? []).map((v) => text(v.value)).filter((t) => t !== "" && !own.has(t));
-  return vals.length > 0 ? vals.join(" · ") : count;
+  return vals[0] ?? count;
+}
+
+// middleText fits a long name in max characters by keeping its start and its
+// end with an ellipsis between: names in a fleet often share a long start
+// (hq-divisible-conference-1-) and differ only at the end (video-bar-1).
+export function middleText(s: string, max: number): string {
+  if (s.length <= max) return s;
+  const keep = max - 1;
+  const tail = Math.ceil(keep / 2);
+  return `${s.slice(0, keep - tail)}…${s.slice(s.length - tail)}`;
 }
 
 // endText names a plugged-in component: by its label, or its name when it

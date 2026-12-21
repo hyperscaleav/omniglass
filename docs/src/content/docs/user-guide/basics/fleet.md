@@ -574,11 +574,13 @@ finds them in what the device reports, so a switch with 48 ports shows 48 rows a
 by hand. A port's name is the name its data is reported under (`ge2`, or `3` for an outlet). Its
 **Type** is the connector (RJ45, SFP, IEC outlet); hover it to see what the port carries (Network,
 PoE, AC power). **State** is whether it is up or down, on or off, colored to match. Then a column for
-each value reported under the port (link speed, PoE power, errors), a column for each kind of row the
+each value reported under the port (link speed, PoE power, errors; not the number the driver
+only uses to find the port, such as a switch's port index), a column for each kind of row the
 driver finds for it (**Neighbor**, the device the switch sees on that port by LLDP, or **Address**, the
 addresses it learned there), and **Plugged in**, the components whose dependencies name this port,
 each linked. Two plugged-in components with the same label show their system beside it, so you can
-tell them apart. A column empty for every port is not shown, and a component with no ports shows no
+tell them apart. A long neighbor name is cut in the middle, so its end still shows; hover it for
+the whole name and the rest of what the switch sees there. A column empty for every port is not shown, and a component with no ports shows no
 card. A port the switch stopped reporting reads **missing** until its row expires. You need
 `component:read` on the component; a plugged-in component you cannot read is left out, and its
 system's name shows only if you can read the system. The CLI lists the same with

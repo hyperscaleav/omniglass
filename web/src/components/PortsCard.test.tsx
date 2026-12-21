@@ -54,6 +54,15 @@ describe("PortsCard", () => {
     expect(q.getByRole("link", { name: "Camera (Room A)" }).getAttribute("href")).toMatch(/\/components\/id-cam-a$/);
   });
 
+  it("cuts a long neighbor name in the middle, the whole name in its tooltip", async () => {
+    const name = "hq-divisible-conference-1-video-bar-1";
+    const q = await mount([port("ge1", { rows: [{ row: "neighbor", instance: "0.1.1", values: [v("lldp-neighbor-name", name)] }] })]);
+    const at = q.getAllByRole("columnheader").map(flat).indexOf("Neighbor");
+    const cell = q.getByTestId("port-ge1").querySelectorAll("td")[at];
+    expect(flat(cell)).toMatch(/^hq-.*….*video-bar-1$/);
+    expect(cell.querySelector("[aria-label]")?.getAttribute("aria-label")).toBe(name);
+  });
+
   it("shows nothing on a component with no ports", async () => {
     const q = await mount([]);
     expect(q.queryByTestId("leaf-ports")).toBeNull();

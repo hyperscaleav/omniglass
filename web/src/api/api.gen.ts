@@ -7759,6 +7759,8 @@ export type PortValueBody = {
   label?: string;
   /** Which catalog the key is: a property (a state) or a metric (a number) */
   lane: PortValueBodyLane;
+  /** True on a key the driver's port_of finds this port by (a switch's port-index): a join key rather than a fact about the port, which the console's Ports card leaves out; omitted when false */
+  lookup?: boolean;
   /** When that value was taken */
   ts: string;
   /** A metric's display unit; omitted when it names none */

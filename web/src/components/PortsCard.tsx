@@ -7,7 +7,7 @@ import Tooltip from "./ui/Tooltip";
 import { describeError } from "../lib/format";
 import { valueWords } from "../lib/value_format";
 import { withBase } from "../lib/base";
-import { endText, keyLabel, portColumns, portsQuery, rowsOf, rowsText, stateTone, valueOf, type Port, type PortColumn } from "../lib/ports";
+import { endText, keyLabel, middleText, portColumns, portsQuery, rowsOf, rowsText, stateTone, valueOf, type Port, type PortColumn } from "../lib/ports";
 
 // The Ports card (#3808): every port of a component its driver declares as
 // ports (a switch's ports, a PDU's outlets), a row each, with everything
@@ -16,6 +16,10 @@ import { endText, keyLabel, portColumns, portsQuery, rowsOf, rowsText, stateTone
 // card is not drawn at all on a component with no ports.
 const HINT =
   "Each port of this component, as its driver reads them: a row of the port table is a port, named by the instance its data is reported under. Its type is the connector (RJ45, IEC outlet) and the tip on it names what it carries (network, PoE, AC power). Every value reported under the port is a column, the rows the driver finds for it (the LLDP neighbor seen on it) are another, and what is plugged in comes from its dependencies.";
+
+// A neighbor's name fits in this many characters, cut in the middle so its
+// end (what tells it apart) shows.
+const ROW_TEXT_MAX = 28;
 
 const TONE = { good: "badge-success", bad: "badge-error", plain: "badge-ghost" } as const;
 
@@ -53,12 +57,13 @@ export default function PortsCard(props: { component: string }) {
             <Tooltip
               as="span"
               tabIndex={0}
-              class="block max-w-48 truncate font-data"
+              aria-label={rowsText(rows(), p.port)}
+              class="whitespace-nowrap font-data"
               content={rows()
                 .map((r) => `${r.instance}: ${(r.values ?? []).map((x) => `${keyLabel(x)} ${valueWords(x.value, x.unit)}`).join(", ") || "no values"}`)
                 .join("; ")}
             >
-              {rowsText(rows(), p.port)}
+              {middleText(rowsText(rows(), p.port), ROW_TEXT_MAX)}
             </Tooltip>
           </Show>
         )}

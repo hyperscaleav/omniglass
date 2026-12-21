@@ -30,12 +30,13 @@ type portProtocolBody struct {
 }
 
 type portValueBody struct {
-	Key   string          `json:"key" doc:"The property or metric name"`
-	Label string          `json:"label,omitempty" required:"false" doc:"The key's human label; omitted when unset"`
-	Lane  string          `json:"lane" enum:"property,metric" doc:"Which catalog the key is: a property (a state) or a metric (a number)"`
-	Unit  string          `json:"unit,omitempty" required:"false" doc:"A metric's display unit; omitted when it names none"`
-	Value json.RawMessage `json:"value" doc:"Its latest value under the port's instance"`
-	TS    time.Time       `json:"ts" doc:"When that value was taken"`
+	Key    string          `json:"key" doc:"The property or metric name"`
+	Label  string          `json:"label,omitempty" required:"false" doc:"The key's human label; omitted when unset"`
+	Lane   string          `json:"lane" enum:"property,metric" doc:"Which catalog the key is: a property (a state) or a metric (a number)"`
+	Unit   string          `json:"unit,omitempty" required:"false" doc:"A metric's display unit; omitted when it names none"`
+	Value  json.RawMessage `json:"value" doc:"Its latest value under the port's instance"`
+	TS     time.Time       `json:"ts" doc:"When that value was taken"`
+	Lookup bool            `json:"lookup,omitempty" required:"false" doc:"True on a key the driver's port_of finds this port by (a switch's port-index): a join key rather than a fact about the port, which the console's Ports card leaves out; omitted when false"`
 }
 
 type portRowBody struct {
@@ -75,7 +76,7 @@ type listPortsOutput struct {
 func toPortValueBodies(in []storage.PortValue) []portValueBody {
 	out := make([]portValueBody, 0, len(in))
 	for _, v := range in {
-		out = append(out, portValueBody{Key: v.Key, Label: v.Label, Lane: v.Lane, Unit: v.Unit, Value: v.Value, TS: v.TS})
+		out = append(out, portValueBody{Key: v.Key, Label: v.Label, Lane: v.Lane, Unit: v.Unit, Value: v.Value, TS: v.TS, Lookup: v.Lookup})
 	}
 	return out
 }

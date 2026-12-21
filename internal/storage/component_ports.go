@@ -58,6 +58,9 @@ type PortValue struct {
 	Key, Label, Lane, Unit string
 	Value                  json.RawMessage
 	TS                     time.Time
+	// Lookup marks a key the driver's port_of looks a port up by (a
+	// switch's port-index): a join key, not a fact about the port.
+	Lookup bool
 }
 
 // PortRow is a row of another poll the driver maps to a port: its noun
@@ -302,9 +305,11 @@ func GroupPorts(keys []KeyInstances, decls []portPoll) ([]Port, error) {
 		return []Port{}, nil
 	}
 	mappedPolls := map[[2]string]bool{}
+	lookups := map[string]bool{}
 	for _, d := range decls {
 		if d.poll.PortOf != nil {
 			mappedPolls[[2]string{d.endpoint, d.poll.Name}] = true
+			lookups[d.poll.PortOf.Lookup] = true
 		}
 	}
 	for _, k := range keys {
@@ -313,7 +318,9 @@ func GroupPorts(keys []KeyInstances, decls []portPoll) ([]Port, error) {
 		}
 		for _, in := range k.Instances {
 			if pt := byName[in.Instance]; pt != nil {
-				pt.Values = append(pt.Values, portValueOf(k, in))
+				v := portValueOf(k, in)
+				v.Lookup = lookups[k.Key]
+				pt.Values = append(pt.Values, v)
 			}
 		}
 	}

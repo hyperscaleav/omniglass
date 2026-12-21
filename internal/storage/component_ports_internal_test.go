@@ -74,6 +74,17 @@ func TestEveryValueUnderAPortsInstanceAndEveryRowMappedToItIsThePorts(t *testing
 	if want := []string{`link-state="up"`, "port-poe-power=11.6", `port-index="2"`, `port-label="Camera drop"`}; !slices.Equal(vals, want) {
 		t.Fatalf("ge2 values = %v, want %v", vals, want)
 	}
+	// port-index is the key the driver's port_of looks up: kept, and marked
+	// so the console can leave it out of the card.
+	var lookups []string
+	for _, v := range ge2.Values {
+		if v.Lookup {
+			lookups = append(lookups, v.Key)
+		}
+	}
+	if want := []string{"port-index"}; !slices.Equal(lookups, want) {
+		t.Fatalf("ge2 lookup values = %v, want %v", lookups, want)
+	}
 	var rows []string
 	for _, r := range ge2.Rows {
 		rows = append(rows, fmt.Sprintf("%s %s %d", r.Row, r.Instance, len(r.Values)))

@@ -176,7 +176,8 @@ the [Ports card](/user-guide/basics/fleet/#ports) on its page).
 A poll whose rows are not ports but belong to one (an LLDP neighbor seen on a port, an address the
 switch learned on one) says which port with **`port_of`**: `lookup`, a key the driver's port poll
 emits, and `key`, an [expression](/concepts/rules/expressions/) over the row that gives the value to
-look for. The row belongs to the port whose `lookup` value equals it, on the same endpoint. The
+look for. The row belongs to the port whose `lookup` value equals it, on the same endpoint. The API marks a `lookup` value on each port (`lookup: true`), since it is a join
+key rather than a fact about the port, and the Ports card leaves it out. The
 expression sees `instance` (the row's instance), `parts` (that instance split on dots) and `values`
 (the row's values by key, as text), and must give text:
 
