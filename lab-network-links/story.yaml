@@ -1,0 +1,19 @@
+# #3807: pull one switch port's cable in the lab and watch the alarms group.
+title: Pull one cable in the lab
+description: The lab's switch ports are linked to what is plugged in. Pull one port's cable, and see the switch's alarm with the camera's grouped under it.
+steps:
+  - goto: /components/hq-divisible-conference-1-network-switch-1
+    caption: The conference room's network switch. Its ports are linked to what is plugged into them.
+  - wait: { selector: '[data-testid=dep-downstream]:has-text("port ge2")' }
+    caption: The camera is on port ge2.
+  - cli:
+      run: omniglass component impairment set hq-divisible-conference-1-network-switch-1 --faults '[{"name":"cable-pulled-ge2"}]'
+      shows: cable-pulled-ge2
+    caption: Pull the cable out of ge2 with one command.
+  - goto: /systems/hq-divisible-conference-1
+    caption: Now the room's system.
+  - wait: { selector: '[data-testid=alarms-box] >> text=Port link down', timeout: 60000 }
+    caption: The switch raises a link-down alarm for that one port.
+  - wait: { selector: '[data-testid=alarms-box] >> text=/caused \d+ alarm/', timeout: 30000 }
+    caption: The camera's alarms are grouped under it, one root.
+    poster: true
