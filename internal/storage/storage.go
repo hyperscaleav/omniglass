@@ -1351,8 +1351,9 @@ type Gateway interface {
 	// (#3206).
 	SetAssignmentRoute(ctx context.Context, actorID, systemName, slotName, componentName, route string, read, action, componentRead, componentAction scope.Set) error
 	UnassignSlot(ctx context.Context, actorID, systemName, slotName, componentName string, read, action, componentRead, componentAction scope.Set) error
-	// AssignChildSystem puts a system's own child in a slot of it that
-	// holds systems (#3657); UnassignChildSystem takes it out. Both systems
+	// AssignChildSystem puts a system in a slot of another system that
+	// holds systems (#3657), through a membership (#3636); UnassignChildSystem
+	// takes it out and ends the membership. Both systems
 	// resolve in read and must be inside action; audited.
 	AssignChildSystem(ctx context.Context, actorID, systemName, slotName, childName string, read, action scope.Set) error
 	UnassignChildSystem(ctx context.Context, actorID, systemName, slotName, childName string, read, action scope.Set) error

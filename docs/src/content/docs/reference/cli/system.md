@@ -970,7 +970,7 @@ Takes a child system out of the slot, leaving the slot short until another fills
 
 Arguments:
   <name>  The parent system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
-  <child>  The child system: its name among the parent's children, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+  <child>  The system that fills the slot: its name (looked up among this system's children first), uuid or dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
 
 Example:
 
@@ -986,11 +986,11 @@ Assign a child system to a slot
 omniglass system slot system-assignment update <name> <slot> <child>
 ```
 
-Puts one of this system's own child systems in a slot that holds systems. The child counts as satisfying the slot unless it has an outage-level open alarm, so the shipped system rules raise on the parent when the child is in outage; its own health never moves the parent's directly. Refused with a 422 naming both systems when the child is not this system's own child, when the slot holds components, or when the slot names standards and the child is built to none of them (a slot naming no standards takes any child). A child fills at most one slot on its parent: one already in another slot is a 409. Idempotent. Audited. Gated by system:update, needed on both systems: each resolves in the caller's system:read scope, so one outside it is a non-disclosing 404, and one readable but outside system:update a 403.
+Puts a system in a slot that holds systems, which makes it a member of this system. It need not sit inside this system: any system the caller may update fills a slot on any other. The child counts as satisfying the slot unless it has an outage-level open alarm, so the shipped system rules raise on the parent when the child is in outage; its own health never moves the parent's directly. Refused with a 409 naming both systems when this system is already a member of the child, directly or through other systems, or is the child (a loop of members). Refused with a 422 when the slot holds components, or when the slot names standards and the child is built to none of them (a slot naming no standards takes any child). A child fills at most one slot on its parent: one already in another slot is a 409. Idempotent. Audited. Gated by system:update, needed on both systems: each resolves in the caller's system:read scope, so one outside it is a non-disclosing 404, and one readable but outside system:update a 403.
 
 Arguments:
   <name>  The parent system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
-  <child>  The child system: its name among the parent's children, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+  <child>  The system that fills the slot: its name (looked up among this system's children first), uuid or dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
 
 Example:
 

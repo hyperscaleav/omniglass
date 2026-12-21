@@ -510,17 +510,12 @@ func insertRecordRelationship(ctx context.Context, tx pgx.Tx, t relationship.Typ
 		return "", ErrRelationshipRecordTaken
 	}
 	if t.Name == relationship.TypeManages && spec.DownstreamKind == relationship.KindComponent {
-		if err := lockAdvisory(ctx, tx, "relationship:"+relationship.TypeManages); err != nil {
+		if err := relationshipLoopLock(ctx, tx, relationship.TypeManages); err != nil {
 			return "", err
 		}
-		var cycle bool
-		if err := tx.QueryRow(ctx, `with recursive up(id) as (
-				select upstream_component_id from manages_relationship where downstream_component_id = $1 and ended_at is null
-				union
-				select r.upstream_component_id from manages_relationship r join up on r.downstream_component_id = up.id where r.ended_at is null
-			)
-			select exists (select 1 from up where id = $2)`, upID, downID).Scan(&cycle); err != nil {
-			return "", fmt.Errorf("storage: check for a loop of managing components: %w", err)
+		cycle, err := relationshipLoop(ctx, tx, "manages_relationship", "upstream_component_id", "downstream_component_id", upID, downID)
+		if err != nil {
+			return "", err
 		}
 		if cycle {
 			return "", ErrRelationshipCycle

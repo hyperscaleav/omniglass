@@ -1491,14 +1491,6 @@ func (p *PG) moveSystemOnce(ctx context.Context, actorID, name string, move Syst
 	}, move.Match); err != nil {
 		return nil, err
 	}
-	// A child filling a slot on its parent cannot leave it (#3657). Checked
-	// after the update holds the row, so an assignment racing the move is
-	// seen or waits.
-	if !sameOptional(before.ParentID, after.ParentID) {
-		if err := refuseAssignedChild(ctx, tx, after.ID); err != nil {
-			return nil, err
-		}
-	}
 	// A relocate changes .LocationLabel, which a rule reads (#685). This was
 	// the one write path on these three tiers that stamped no label at all,
 	// correctly so while a system's map carried nothing a move could touch; the
