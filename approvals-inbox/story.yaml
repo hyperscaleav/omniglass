@@ -1,0 +1,45 @@
+title: Approve a link the match would move
+description: When the driver's match finds a different component for a record that is already linked, the link waits in Approvals and moves only when an admin approves it, with the old link kept in the history.
+setup:
+  # A person links the spare sound bar's record to the wrong display by hand.
+  - post: /relationships
+    body: { type: manages, upstream: hq-meeting-1, key: ucc-device-id, value: zd-spare-bar, downstream_kind: component, downstream: branch-01-huddle-room-1-main-display-1 }
+  # Then the real spare bar is added, with the serial number the record carries.
+  - post: /components
+    body: { name: branch-01-spare-bar, label: Spare Bar, product: kestrel-vroom, location: branch-01-main-1-01 }
+  - put: /components/branch-01-spare-bar/properties/serial-number
+    body: { value: SN-0000SPARE1 }
+  - until: { get: /approvals?kind=link_move, contains: zd-spare-bar, timeout: 120000 }
+steps:
+  - goto: /approvals
+    caption: Approvals lists what the match found but will not do on its own
+  - wait: { selector: '[data-testid=approvals-list] tbody tr' }
+    caption: Each item says what it is, why it waits, and what it would link to
+    hold: 1500
+  - click: { role: radio, name: Link moves }
+    caption: Show only link moves
+  - wait: { selector: '[data-testid=approval-link_move-zd-spare-bar]' }
+    caption: The match now finds Spare Bar by its serial number, but a person linked the record to Main Display
+    hold: 3000
+  - click: 'input[aria-label="Pick zd-spare-bar"]'
+    caption: Pick it
+  - click: { role: button, name: Approve 1 }
+    caption: Approve it
+  - wait: { selector: '[data-testid=approvals-said]' }
+    caption: The link moved, and an audit row says who approved it
+    hold: 2000
+  - goto: /components/hq-meeting-1
+    caption: Open UCC Platform, the service that sent the record
+  - click: '[data-testid=relationships-manages] [role=tab] >> nth=1'
+    caption: The components it manages
+  - type: { target: '[data-testid=relationships-manages] input', text: zd-spare-bar }
+    caption: Find the record
+  - wait: { selector: '[data-testid=relationships-manages] tbody tr:has-text("Spare Bar")' }
+    caption: Its link now goes to Spare Bar
+    hold: 2000
+  - goto: /audit
+    caption: Open the audit log
+  - wait: { text: approve, exact: true }
+    caption: The approval, the old link's end and the new link, each with who did it
+    hold: 3500
+    poster: true
