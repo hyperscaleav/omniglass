@@ -32,7 +32,7 @@ function TrailLink(props: { crumb: Crumb; class?: string }) {
 // A detail page's location path, the header's second line: every crumb a link,
 // the middle ones folded into an ellipsis menu when the measured width cannot
 // hold them (one line always, never wrapped).
-function Trail(props: { crumbs: Crumb[]; lead?: Crumb }) {
+function Trail(props: { crumbs: Crumb[] }) {
   const [width, setWidth] = createSignal(0);
   let el: HTMLElement | undefined;
   onSettled(() => {
@@ -48,9 +48,6 @@ function Trail(props: { crumbs: Crumb[]; lead?: Crumb }) {
   const sep = () => <span class="flex-none text-faint">/</span>;
   return (
     <nav ref={(node) => (el = node)} aria-label="Breadcrumb" data-testid="breadcrumb" class="flex min-w-0 items-baseline gap-1.5 overflow-hidden whitespace-nowrap text-xs text-muted">
-      <Show when={props.lead}>
-        {(l) => <span data-testid="lead-system" class="flex min-w-0 max-w-[30%] flex-none items-baseline gap-1.5 sm:hidden"><TrailLink crumb={l()} class="min-w-0 truncate" /><span class="text-faint">·</span></span>}
-      </Show>
       <For each={parts().head}>{(c, i) => <>{i() > 0 && sep()}<TrailLink crumb={c} class={parts().tail.length === 0 && i() === parts().head.length - 1 ? "min-w-0 truncate" : ""} /></>}</For>
       <Show when={parts().hidden.length > 0}>
         {parts().head.length > 0 && sep()}
@@ -67,7 +64,7 @@ function Trail(props: { crumbs: Crumb[]; lead?: Crumb }) {
   );
 }
 
-export default function TopBar(props: { section: string; title?: string | JSX.Element; hint?: string; trail?: Crumb[]; kind?: Crumb; system?: Crumb; onOpenNav?: () => void; onOpenPalette: () => void; onOpenOmnibot?: () => void }) {
+export default function TopBar(props: { section: string; title?: string | JSX.Element; hint?: string; trail?: Crumb[]; kind?: Crumb; onOpenNav?: () => void; onOpenPalette: () => void; onOpenOmnibot?: () => void }) {
   // Label the palette shortcut with the host-native modifier (⌘ on mac, Ctrl else).
   const mod = shortcutModifier(hostPlatform());
   const hint = shortcutHint(hostPlatform(), "K");
@@ -84,14 +81,11 @@ export default function TopBar(props: { section: string; title?: string | JSX.El
             {(k) => <span data-kind class="eyebrow hidden flex-none items-baseline gap-2 text-base-content/70 sm:flex"><TrailLink crumb={k()} /><span class="text-faint">/</span></span>}
           </Show>
           <h1 class="min-w-[4ch] shrink truncate text-lg font-semibold leading-tight tracking-tight">{props.title}</h1>
-          <Show when={props.system}>
-            {(sys) => <span class="hidden min-w-0 shrink truncate text-sm sm:inline text-muted">(<TrailLink crumb={sys()} />)</span>}
-          </Show>
         </div>
         <Show when={props.trail?.length} fallback={<Show when={props.hint}>
           <p data-testid="header-line-2" class="hidden truncate text-xs text-muted lg:block">{props.hint}</p>
         </Show>}>
-          <div data-testid="header-line-2" class="min-w-0"><Trail crumbs={props.trail!} lead={props.system} /></div>
+          <div data-testid="header-line-2" class="min-w-0"><Trail crumbs={props.trail!} /></div>
         </Show>
       </div>
       <Tooltip

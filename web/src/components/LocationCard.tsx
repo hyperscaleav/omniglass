@@ -15,6 +15,7 @@ import { entityLabel } from "../lib/entities";
 import { systemsAtLocation } from "../lib/detail";
 import Tooltip from "./ui/Tooltip";
 import { withBase } from "../lib/base";
+import StripSystems, { STRIP_CLASS, type StripSystem } from "./StripSystems";
 
 // LocationCard (#872): a location as context. Systems are what Omniglass monitors;
 // locations are folders and metadata about where, so a detail view shows its
@@ -34,6 +35,8 @@ export default function LocationCard(props: {
   // The locations above it, for a host with no breadcrumb of its own (a drawer):
   // where it sits, the one fact the title does not already say.
   path?: boolean;
+  // The systems a component is part of, named in the same strip (#3803).
+  systems?: StripSystem[];
 }) {
   const blades = useBlades();
   const me = useMe();
@@ -51,7 +54,7 @@ export default function LocationCard(props: {
   return (
     <Show when={location()}>
       {(p) => (
-        <section data-testid="location-card" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-box border border-base-300 bg-base-200 px-4 py-2.5 text-sm">
+        <section data-testid="location-card" class={STRIP_CLASS}>
           <Eyebrow label="Location" hint="Where this sits. A location is a folder and its facts; the system in it is what Omniglass monitors." />
           <span class="flex min-w-0 items-center gap-2">
             <span class="flex-none text-faint"><Dynamic component={resolveIcon(type()?.icon || "map-pin")} size={16} /></span>
@@ -71,6 +74,7 @@ export default function LocationCard(props: {
             <span data-testid="location-provenance" class="rounded border border-base-content/15 px-1.5 text-[11px] leading-4 text-muted">{props.provenance}</span>
           </Show>
           <Show when={Object.keys(tags()).length > 0}><TagPills tags={tags()} wrap /></Show>
+          <StripSystems systems={props.systems ?? []} />
           <span class="flex-1" />
           {/* The location's own configuration (its properties and their cascade)
               is its Configure tab; a sole system's location would otherwise land

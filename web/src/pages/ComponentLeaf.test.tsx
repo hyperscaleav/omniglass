@@ -180,21 +180,22 @@ describe("the component leaf", () => {
     await mount();
     const trail = screen.getByTestId("breadcrumb");
     expect(within(trail).getByRole("link", { name: "Explore" })).toBeTruthy();
-    expect(within(trail).getAllByRole("link").filter((a) => !a.closest('[data-testid="lead-system"]'))[0].textContent).toBe("Explore");
+    expect(within(trail).getAllByRole("link")[0].textContent).toBe("Explore");
     fireEvent.click(within(trail).getByRole("link", { name: "Explore" }));
     expect(await screen.findByTestId("fleet-page")).toBeTruthy();
     expect(window.location.pathname + window.location.search).toBe(`/web/explore?node=${uuidFor("cf-c-bar")}`);
   });
 
   // The two-line header (#2575): line 1 is the kind's list, the label as the one
-  // h1 and the primary system; line 2 is the location path, as links.
-  it("line 1 reads Components / label (system), line 2 the location path, one h1, no body breadcrumb", async () => {
+  // h1; line 2 is the location path, as links. The systems ride the strip
+  // under the header (#3803), not the title.
+  it("line 1 reads Components / label, line 2 the location path, one h1, no body breadcrumb", async () => {
     await mount();
     const bar = document.querySelector("header")!;
     const line1 = within(bar).getByTestId("header-line-1");
     expect(within(line1).getByRole("link", { name: "Components" })).toBeTruthy();
-    expect(within(line1).getByRole("link", { name: "Boardroom System" })).toBeTruthy();
-    expect(line1.textContent).toBe("Components/Video Bar 1(Boardroom System)");
+    expect(within(line1).queryByRole("link", { name: "Boardroom System" })).toBeNull();
+    expect(line1.textContent).toBe("Components/Video Bar 1");
     const trail = within(bar).getByTestId("breadcrumb");
     expect(line1.contains(trail)).toBe(false);
     expect(within(trail).getByRole("link", { name: "Headquarters" })).toBeTruthy();
@@ -241,6 +242,64 @@ describe("the component leaf", () => {
     const card = screen.getByTestId("location-card");
     expect(within(card).getByText("Headquarters")).toBeTruthy();
     expect(within(card).getByTestId("location-provenance").textContent).toBe("set here");
+  });
+
+  // The strip names the systems (#3803): one answer to "where is it" and "what is it part of".
+  describe("the strip names its systems (#3803)", () => {
+    const sid = (n: string) => uuidFor(n);
+    it("names one system as a link to it, where the location card is hidden", async () => {
+      await mount(undefined, [{ component: "videobar-1", system: "boardroom", system_id: sid("cf-s-a"), primary: true, system_count: 1 }]);
+      const strip = screen.getByTestId("strip-systems");
+      const a = within(strip).getByRole("link", { name: "Boardroom System" });
+      expect(a.getAttribute("href")).toBe(`/web/systems/${sid("cf-s-a")}`);
+      expect(within(strip).getByText("System")).toBeTruthy();
+      expect(screen.queryByTestId("location-card")).toBeNull();
+    });
+
+    it("names every system when it is in two, under Systems", async () => {
+      await mount();
+      const strip = screen.getByTestId("strip-systems");
+      expect(within(strip).getAllByRole("link").map((l) => l.textContent)).toEqual(["Boardroom System", "Overflow"]);
+      expect(within(strip).getByText("Systems")).toBeTruthy();
+    });
+
+    it("shares the one strip with the location when it has both", async () => {
+      await mount(undefined, undefined, { ...bar, location: "hq", location_id: uuidFor("cf-hq") } as unknown as Component);
+      const card = screen.getByTestId("location-card");
+      expect(within(card).getByText("Headquarters")).toBeTruthy();
+      expect(within(card).getByTestId("strip-systems")).toBeTruthy();
+      expect(within(card).getByRole("link", { name: "Overflow" })).toBeTruthy();
+      expect(screen.getAllByTestId("strip-systems")).toHaveLength(1);
+    });
+
+    it("shows no system part, and no empty strip, when it is in no system", async () => {
+      await mount(undefined, []);
+      expect(screen.queryByTestId("strip-systems")).toBeNull();
+      expect(screen.queryByTestId("systems-strip")).toBeNull();
+      expect(screen.queryByText("Systems")).toBeNull();
+    });
+
+    it("keeps the location card without a system part when it is in no system", async () => {
+      await mount(undefined, [], { ...bar, location: "hq", location_id: uuidFor("cf-hq") } as unknown as Component);
+      expect(screen.getByTestId("location-card")).toBeTruthy();
+      expect(screen.queryByTestId("strip-systems")).toBeNull();
+    });
+
+    it("names a system the reader cannot open as plain text, no link", async () => {
+      await mount(undefined, [{ component: "videobar-1", system: "hidden-sys", primary: true, system_count: 1 }]);
+      const strip = screen.getByTestId("strip-systems");
+      expect(within(strip).getByText("hidden-sys")).toBeTruthy();
+      expect(within(strip).queryByRole("link")).toBeNull();
+    });
+
+    it("lets a long system name truncate with its full name on hover", async () => {
+      const long = "A very long system name that would otherwise push the strip past its card ".repeat(2).trim();
+      const longView = { ...view, systems: [{ ...view.systems![0], label: long }, view.systems![1]] } as unknown as FleetView;
+      await mount(undefined, [{ component: "videobar-1", system: "boardroom", system_id: sid("cf-s-a"), primary: true, system_count: 1 }], bar, me, undefined, { view: longView });
+      const a = within(screen.getByTestId("strip-systems")).getByRole("link");
+      expect(a.className).toMatch(/truncate/);
+      expect(a.textContent).toBe(long);
+    });
   });
 
   it("names its product once, under what it is, not in the header too", async () => {

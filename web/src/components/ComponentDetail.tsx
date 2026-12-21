@@ -6,6 +6,7 @@ import ConfigureFace from "./ConfigureFace";
 import DependenciesPanel from "./DependenciesPanel";
 import RelationshipsPanel from "./RelationshipsPanel";
 import SystemName from "./SystemName";
+import StripSystems, { STRIP_CLASS } from "./StripSystems";
 import HealthBadge from "./HealthBadge";
 import ImpactedBy from "./ImpactedBy";
 import CascadeSource from "./CascadeSource";
@@ -242,6 +243,8 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   };
 
   const primary = createMemo(() => rows().find((r) => r.primary) ?? rows()[0]);
+  // The strip names each system by its label, a link only where the reader can open it (#3803).
+  const stripSystems = createMemo(() => rows().map((r) => ({ key: r.systemId ?? r.system, label: r.label, href: r.systemId ? `/systems/${r.systemId}` : undefined })));
   // Its own location, or (when it has none) its primary system's standing in.
   // A location withheld from this reader is still its own: no stand-in (#3040).
   const systemLocation = createMemo(() => {
@@ -281,8 +284,15 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
         {/* In the room a system it serves makes, the location and the system
             are one thing, named under Systems it serves. A blade has no
             breadcrumb, so its card says where the location sits. */}
-        <Show when={locationId() && !(view.data && isRoomOf(view.data, locationId(), rows().map((r) => r.systemId)))}>
-          <LocationCard locationId={locationId()!} showName provenance={provenance()} path={props.host === "blade"} />
+        <Show
+          when={locationId() && !(view.data && isRoomOf(view.data, locationId(), rows().map((r) => r.systemId)))}
+          fallback={
+            <Show when={stripSystems().length > 0}>
+              <section data-testid="systems-strip" class={STRIP_CLASS}><StripSystems systems={stripSystems()} /></section>
+            </Show>
+          }
+        >
+          <LocationCard locationId={locationId()!} showName provenance={provenance()} path={props.host === "blade"} systems={stripSystems()} />
         </Show>
           <section data-testid="component-card" class="card overflow-hidden border border-base-300 bg-base-200 p-0">
             {/* State, age, identity: the header every detail view opens with.
