@@ -1631,11 +1631,6 @@
       "pk": true
      },
      {
-      "name": "label",
-      "type": "text",
-      "nullable": false
-     },
-     {
       "name": "protocols",
       "type": "ARRAY",
       "nullable": false

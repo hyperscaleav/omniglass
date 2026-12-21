@@ -252,7 +252,7 @@ func TestTheBootSeedHoldsThePortTypesToTheCatalog(t *testing.T) {
 	conn := connectDSN(t, f.dsn)
 	rows := func() []string {
 		t.Helper()
-		got, err := conn.Query(ctx, `select name || ':' || label || ':' || array_to_string(protocols, ',') from port_type order by name`)
+		got, err := conn.Query(ctx, `select name || ':' || array_to_string(protocols, ',') from port_type order by name`)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -267,11 +267,11 @@ func TestTheBootSeedHoldsThePortTypesToTheCatalog(t *testing.T) {
 		}
 		return out
 	}
-	want := []string{"iec-outlet:IEC outlet:ac_power", "rj45:RJ45:network,poe", "sfp:SFP:network"}
+	want := []string{"iec-outlet:ac_power", "rj45:network,poe", "sfp:network"}
 	if got := rows(); !slices.Equal(got, want) {
 		t.Fatalf("port_type rows = %v, want %v", got, want)
 	}
-	if _, err := conn.Exec(ctx, `insert into port_type (name, label, protocols) values ('retired', 'Retired', '{network}')`); err != nil {
+	if _, err := conn.Exec(ctx, `insert into port_type (name, protocols) values ('retired', '{network}')`); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.gw.ReconcilePortTypes(ctx, connection.PortTypes()); err != nil {

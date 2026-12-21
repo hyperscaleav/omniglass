@@ -32,6 +32,7 @@ func switchDecls() []portPoll {
 }
 
 func TestEveryValueUnderAPortsInstanceAndEveryRowMappedToItIsThePorts(t *testing.T) {
+	t.Parallel()
 	keys := []KeyInstances{
 		{Key: "link-state", Lane: "property", Label: "Link state", Polls: onPoll("snmp", "ports", "port"),
 			Instances: []KeyInstance{portInst("ge2", `"up"`, PresenceLive), portInst("ge10", `"down"`, PresenceLive), portInst("ge3", `"up"`, PresenceMissing)}},
@@ -86,6 +87,7 @@ func TestEveryValueUnderAPortsInstanceAndEveryRowMappedToItIsThePorts(t *testing
 }
 
 func TestAPortReportedByTwoEndpointsIsOnePort(t *testing.T) {
+	t.Parallel()
 	keys := []KeyInstances{
 		{Key: "outlet-state", Lane: "property", Polls: append(onPoll("api", "outlets", "outlet"), onPoll("snmp", "outlets", "outlet")...),
 			Instances: []KeyInstance{portInst("1", `"on"`, PresenceLive), portInst("2", `"off"`, PresenceLive)}},
@@ -104,6 +106,7 @@ func TestAPortReportedByTwoEndpointsIsOnePort(t *testing.T) {
 }
 
 func TestAComponentWithNoPortPollHasNoPorts(t *testing.T) {
+	t.Parallel()
 	keys := []KeyInstances{{Key: "fan-speed", Lane: "metric", Static: true, Polls: onPoll("http", "fans", "fan"),
 		Instances: []KeyInstance{portInst("intake", `1200`, PresenceLive)}}}
 	ports, err := GroupPorts(keys, nil)
@@ -113,6 +116,7 @@ func TestAComponentWithNoPortPollHasNoPorts(t *testing.T) {
 }
 
 func TestAMappedRowsPortIsFoundThroughItsDriversLookup(t *testing.T) {
+	t.Parallel()
 	keys := []KeyInstances{
 		{Key: "port-index", Lane: "property", Polls: onPoll("snmp", "ports", "port"),
 			Instances: []KeyInstance{portInst("ge1", `"1"`, PresenceLive), portInst("ge12", `12`, PresenceLive)}},

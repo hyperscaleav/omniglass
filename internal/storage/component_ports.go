@@ -418,8 +418,8 @@ func (p *PG) ReconcilePortTypes(ctx context.Context, types []connection.PortType
 	names := make([]string, 0, len(types))
 	for _, t := range types {
 		names = append(names, t.Name)
-		if _, err := tx.Exec(ctx, `insert into port_type (name, label, protocols) values ($1, $2, $3)
-			on conflict (name) do update set label = excluded.label, protocols = excluded.protocols`, t.Name, t.Label, t.Protocols); err != nil {
+		if _, err := tx.Exec(ctx, `insert into port_type (name, protocols) values ($1, $2)
+			on conflict (name) do update set protocols = excluded.protocols`, t.Name, t.Protocols); err != nil {
 			return fmt.Errorf("storage: seed port type %s: %w", t.Name, err)
 		}
 	}
