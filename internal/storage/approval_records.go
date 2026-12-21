@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/hyperscaleav/omniglass/internal/scope"
@@ -47,8 +48,10 @@ func parseRecordItem(id string) (recordItem, bool) {
 	if len(parts) != 5 || !isUUID(parts[1]) || !isUUID(parts[2]) || (parts[4] != "" && !isUUID(parts[4])) {
 		return recordItem{}, false
 	}
+	// A value Postgres cannot hold as text (a NUL, or bytes that are not
+	// UTF-8) is no record's: not found, rather than an error on the lock.
 	value, err := base64.RawURLEncoding.DecodeString(parts[3])
-	if err != nil || len(value) == 0 {
+	if err != nil || len(value) == 0 || slices.Contains(value, 0) || !utf8.Valid(value) {
 		return recordItem{}, false
 	}
 	it := recordItem{kind: parts[0], service: parts[1], keyID: parts[2], value: string(value), target: parts[4]}
