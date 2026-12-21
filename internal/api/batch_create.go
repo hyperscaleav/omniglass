@@ -201,7 +201,7 @@ func registerBatchCreateRoutes(api huma.API, a *authenticator, gw storage.Gatewa
 		for i, r := range in.Body.Requests {
 			specs[i] = systemSpecOf(r)
 		}
-		made, warnings, err := admitted(ctx, adm, func(ctx context.Context) ([]*storage.System, error) {
+		made, warnings, err := admittedSystems(ctx, adm, func(ctx context.Context) ([]*storage.System, error) {
 			made, err := gw.BatchCreateSystems(ctx, actorID(ctx), specs, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "create"), a.scopeFor(ctx, "location", "read"), in.Body.ValidateOnly)
 			if err != nil {
 				return nil, batchErr(err, mapSystemErr)

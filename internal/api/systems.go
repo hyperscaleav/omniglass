@@ -320,7 +320,7 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway, ad
 		if len(in.Body.Slots) > 0 {
 			return createSystemWithSlots(ctx, a, gw, adm, in.Body)
 		}
-		s, warnings, err := admitted(ctx, adm, func(ctx context.Context) (*storage.System, error) {
+		s, warnings, err := admittedSystems(ctx, adm, func(ctx context.Context) (*storage.System, error) {
 			s, err := gw.CreateSystem(ctx, actorID(ctx), systemSpecOf(in.Body), a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "create"), a.scopeFor(ctx, "location", "read"))
 			if err != nil {
 				return nil, mapSystemErr(err)
