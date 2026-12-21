@@ -1,0 +1,153 @@
+-- migrate:up
+
+-- A service keeps the values it reports about a record on itself, under the
+-- record (#3820, ADR-3820). Before #3820 the server stored a matched record's
+-- values on the component the record was matched to, naming the service in
+-- upstream_component_id and in source as <service>/<endpoint>. This moves
+-- those values back onto the service: the same rows, the same ids, the same
+-- values and the same times, each now on the service, under the record's
+-- instance, its source the endpoint alone, with no upstream_component_id. The
+-- component reads them through the relationship as it reads every value the
+-- service reports now, so its page shows the same values before and after.
+--
+-- Only a component's values whose record is plain to see move: the service
+-- has exactly one relationship, ever, to the component, and it is live. Then
+-- every value the service stored on the component is that record's. Where the
+-- service has had more than one (a record that moved away and back, or two
+-- records about one component), the stored rows do not say which record each
+-- came from, so they stay where they are, and the component still reads them
+-- as its own. These stay too:
+--   * a value about a part of the component (a row with an instance of its
+--     own), since a part is not read through the relationship yet;
+--   * a value on a system, since a record placed on a system still lands on
+--     the system;
+--   * a rule's own output (a calculated value, or a derived or caused event),
+--     which is the component's own;
+--   * a metric series whose new key the service already holds, so no two
+--     series are merged and no sample is retimed.
+--
+-- A history read takes a record's values from when its relationship began. A
+-- value the device dated before that (a late push, a clock ahead) would drop
+-- out of the component's history, so a relationship that began after its
+-- record's first moved value is dated back to it. The relationship's history
+-- records that as one change.
+--
+-- Run again, it changes nothing: a moved row names no upstream_component_id,
+-- so no row is picked twice, and no relationship is dated back twice.
+
+CREATE TEMP TABLE record_move ON COMMIT DROP AS
+SELECT r.id, r.upstream_component_id AS service, r.downstream_component_id AS component, r.value AS record
+FROM public.manages_relationship r
+WHERE r.ended_at IS NULL
+  AND r.downstream_component_id IS NOT NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM public.manages_relationship o
+      WHERE o.upstream_component_id = r.upstream_component_id
+        AND o.downstream_component_id = r.downstream_component_id
+        AND o.id <> r.id);
+
+-- The first time each record's moved values name, over every tier a metric
+-- keeps (raw samples, blocks, hourly trends), properties, events and lines.
+CREATE TEMP TABLE record_first_value ON COMMIT DROP AS
+SELECT m.id, min(v.ts) AS first_at
+FROM record_move m
+CROSS JOIN LATERAL (
+    SELECT (SELECT x.ts FROM public.metric x WHERE x.series_id = s.id ORDER BY x.ts LIMIT 1) AS ts
+    FROM public.metric_series s
+    WHERE s.component_id = m.component AND s.upstream_component_id = m.service AND s.instance = '' AND s.provenance = 'observed'
+    UNION ALL
+    SELECT (SELECT min(b.span_start) FROM public.metric_block b WHERE b.series_id = s.id)
+    FROM public.metric_series s
+    WHERE s.component_id = m.component AND s.upstream_component_id = m.service AND s.instance = '' AND s.provenance = 'observed'
+    UNION ALL
+    SELECT (SELECT min(t.first_ts) FROM public.metric_trend t WHERE t.series_id = s.id)
+    FROM public.metric_series s
+    WHERE s.component_id = m.component AND s.upstream_component_id = m.service AND s.instance = '' AND s.provenance = 'observed'
+    UNION ALL
+    SELECT min(p.ts) FROM public.property p
+    WHERE p.component_id = m.component AND p.upstream_component_id = m.service AND p.instance = '' AND p.provenance = 'observed'
+    UNION ALL
+    SELECT min(e.ts) FROM public.event e
+    WHERE e.component_id = m.component AND e.upstream_component_id = m.service AND e.instance = ''
+      AND e.provenance = 'observed' AND e.origin = 'caught'
+    UNION ALL
+    SELECT min(coalesce(g.received_at, g.ts)) FROM public.log_line g
+    WHERE g.component_id = m.component AND g.upstream_component_id = m.service AND g.instance = ''
+) v
+GROUP BY m.id;
+
+UPDATE public.manages_relationship r
+SET created_at = f.first_at
+FROM record_first_value f
+WHERE r.id = f.id AND f.first_at < r.created_at;
+
+-- Metric series move whole: the series keeps its id, so its raw samples,
+-- blocks and trends move with it, untouched.
+UPDATE public.metric_series s
+SET component_id = c.service,
+    instance = c.record,
+    source = c.source,
+    upstream_component_id = NULL
+FROM (
+    SELECT DISTINCT ON (m.service, s.metric_type_id, m.record, s.provenance, n.source, s.collector_outpost_id)
+        s.id, m.service, m.record, n.source
+    FROM record_move m
+    JOIN public.metric_series s
+      ON s.component_id = m.component AND s.upstream_component_id = m.service AND s.instance = '' AND s.provenance = 'observed'
+    CROSS JOIN LATERAL (SELECT substr(s.source, strpos(s.source, '/') + 1) AS source) n
+    ORDER BY m.service, s.metric_type_id, m.record, s.provenance, n.source, s.collector_outpost_id, s.id
+) c
+WHERE s.id = c.id
+  AND NOT EXISTS (
+      SELECT 1 FROM public.metric_series t
+      WHERE t.owner_id = c.service AND t.metric_type_id = s.metric_type_id AND t.instance = c.record
+        AND t.provenance = s.provenance AND t.source = c.source
+        AND t.collector_outpost_id IS NOT DISTINCT FROM s.collector_outpost_id AND t.upstream_component_id IS NULL);
+
+-- When each property series was last observed moves with its rows: the
+-- stamp the service keeps under the record names the endpoint as observer.
+INSERT INTO public.property_observed (component_id, property_type_id, instance, provenance, observer, observed_at)
+SELECT m.service, o.property_type_id, m.record, o.provenance, substr(o.observer, char_length(m.service::text) + 2), o.observed_at
+FROM record_move m
+JOIN public.property_observed o
+  ON o.component_id = m.component AND o.instance = '' AND left(o.observer, char_length(m.service::text) + 1) = m.service::text || '/'
+ON CONFLICT (owner_id, property_type_id, instance, provenance, observer)
+DO UPDATE SET observed_at = greatest(public.property_observed.observed_at, excluded.observed_at);
+
+DELETE FROM public.property_observed o
+USING record_move m
+WHERE o.component_id = m.component AND o.instance = '' AND left(o.observer, char_length(m.service::text) + 1) = m.service::text || '/';
+
+UPDATE public.property p
+SET component_id = m.service,
+    instance = m.record,
+    source = substr(p.source, strpos(p.source, '/') + 1),
+    upstream_component_id = NULL
+FROM record_move m
+WHERE p.component_id = m.component AND p.upstream_component_id = m.service AND p.instance = '' AND p.provenance = 'observed';
+
+UPDATE public.event e
+SET component_id = m.service,
+    instance = m.record,
+    source = substr(e.source, strpos(e.source, '/') + 1),
+    upstream_component_id = NULL
+FROM record_move m
+WHERE e.component_id = m.component AND e.upstream_component_id = m.service AND e.instance = ''
+  AND e.provenance = 'observed' AND e.origin = 'caught';
+
+-- A log line keeps its own source: it names the channel the line came on,
+-- never <service>/<endpoint>.
+UPDATE public.log_line g
+SET component_id = m.service,
+    instance = m.record,
+    upstream_component_id = NULL
+FROM record_move m
+WHERE g.component_id = m.component AND g.upstream_component_id = m.service AND g.instance = '';
+
+-- migrate:down
+
+-- Forward-only. Rolled back, the older server finds no value missing: each
+-- moved row is still stored, on the service under its record, and the older
+-- server shows it on the service's page rather than the component's. Moving
+-- the rows back would also need to tell them from the rows the newer server
+-- wrote the same way, which nothing records.
