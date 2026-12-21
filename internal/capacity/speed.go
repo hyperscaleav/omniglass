@@ -3,6 +3,7 @@ package capacity
 import (
 	"math/bits"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -23,19 +24,22 @@ func speedWork(rounds int) uint64 {
 	return x
 }
 
-// speedSink keeps the work's result alive.
-var speedSink uint64
+// speedSink keeps the work's result alive. It is an atomic, written once
+// after the timed loop, so servers that start together do not race on it.
+var speedSink atomic.Uint64
 
 // SpeedLoopNanos is the time one core takes for the fixed work, the fastest
 // of five tries so a scheduler pause is not counted: the figure the bench
 // records and a server compares itself to.
 func SpeedLoopNanos() float64 {
 	best := time.Duration(1 << 62)
+	var keep uint64
 	for range 5 {
 		start := time.Now()
-		speedSink ^= speedWork(4_000_000)
+		keep ^= speedWork(4_000_000)
 		best = min(best, time.Since(start))
 	}
+	speedSink.Add(keep)
 	return float64(best)
 }
 
