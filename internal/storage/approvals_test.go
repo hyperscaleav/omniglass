@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -420,4 +421,113 @@ func TestALinkedRecordIsNotItsOwnCandidate(t *testing.T) {
 	if a := r.only("codec-2 alone says it"); a.Kind != storage.ApprovalLinkMove || !slices.Equal(choiceNames(a), []string{"codec-2"}) {
 		t.Errorf("the item is %s naming %v, want a link move to codec-2", a.Kind, choiceNames(a))
 	}
+}
+
+// An item names only the locations the caller may read (#3761): a caller who
+// may update the service and its choices, and may not read where they are,
+// sees the item with no location.
+func TestAnItemNamesOnlyTheLocationsTheCallerMayRead(t *testing.T) {
+	t.Parallel()
+	r := newMatchRig(t)
+	r.location("exec-floor", "")
+	r.at("cloud", "platform", "")
+	r.at("codec-1", "", "exec-floor")
+	r.at("codec-2", "", "exec-floor")
+	r.says("codec-1", "serial-number", "SN1")
+	r.says("codec-2", "serial-number", "SN1")
+	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
+	r.match()
+	if a := r.only("two have it"); len(a.Locations) != 1 || a.Locations[0].Name != "exec-floor" {
+		t.Fatalf("with location read the item is at %+v, want exec-floor", a.Locations)
+	}
+	blind := storage.ApprovalScopes{RelationshipScopes: allRelScopes()}
+	got := r.approvals(storage.ApprovalFilter{}, blind)
+	if len(got) != 1 || len(got[0].Locations) != 0 {
+		t.Errorf("with no location read the caller sees %+v, want the item with no location", got)
+	}
+}
+
+// A rejection answers one finding: once the match finds something else, the
+// rejection goes, so the same finding coming back later waits again.
+func TestARejectionEndsWithTheFindingItAnswered(t *testing.T) {
+	t.Parallel()
+	r := newMatchRig(t)
+	r.at("cloud", "platform", "")
+	for _, c := range []string{"codec-1", "codec-2", "codec-3"} {
+		r.at(c, "", "")
+	}
+	r.says("codec-1", "serial-number", "SN1")
+	r.says("codec-2", "serial-number", "SN1")
+	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
+	r.match()
+	a := r.only("two have it")
+	res, err := r.gw.RejectApprovals(r.ctx, "", []string{a.ID}, allApprovalScopes())
+	r.must(err)
+	if res[0].Err != nil {
+		t.Fatalf("reject: %v", res[0].Err)
+	}
+	r.none("rejected")
+	r.says("codec-3", "serial-number", "SN1")
+	r.match()
+	r.only("a third has it")
+	r.says("codec-3", "serial-number", "SN9")
+	r.match()
+	if b := r.only("back to the two"); !slices.Equal(choiceNames(b), []string{"codec-1", "codec-2"}) {
+		t.Errorf("the item came back naming %v, want the two", choiceNames(b))
+	}
+}
+
+// An id whose record value decodes to a NUL, or to bytes that are not UTF-8,
+// is not an item: it is refused as not found, and the rest of the batch still
+// goes through.
+func TestAnItemIDThatIsNotTextIsNotFound(t *testing.T) {
+	t.Parallel()
+	r := newMatchRig(t)
+	r.at("cloud", "platform", "")
+	r.at("codec-1", "", "")
+	r.at("codec-2", "", "")
+	r.says("codec-1", "serial-number", "SN1")
+	r.says("codec-2", "serial-number", "SN1")
+	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
+	r.match()
+	a := r.only("two have it")
+	parts := strings.Split(a.ID, "~")
+	nul, bad := slices.Clone(parts), slices.Clone(parts)
+	nul[3], bad[3] = "AA", "_w"
+	res, err := r.gw.ApproveApprovals(r.ctx, "", []storage.ApprovalDecision{
+		{ID: strings.Join(nul, "~"), Choice: r.ids["codec-1"]},
+		{ID: strings.Join(bad, "~"), Choice: r.ids["codec-1"]},
+		{ID: a.ID, Choice: r.ids["codec-1"]},
+	}, allApprovalScopes())
+	r.must(err)
+	if !errors.Is(res[0].Err, storage.ErrApprovalNotFound) || !errors.Is(res[1].Err, storage.ErrApprovalNotFound) || res[2].Err != nil {
+		t.Errorf("the batch: %+v, want the two bad ids not found and the good one approved", res)
+	}
+	r.wantLink("the good one approved", "cloud", "d1", "codec-1 by proposal")
+}
+
+// A choice names the target by its name or its uuid, as every reference does
+// (ADR-0062).
+func TestAChoiceIsNamedByNameOrUUID(t *testing.T) {
+	t.Parallel()
+	r := newMatchRig(t)
+	r.at("cloud", "platform", "")
+	r.at("codec-1", "", "")
+	r.at("codec-2", "", "")
+	r.at("codec-3", "", "")
+	r.says("codec-1", "serial-number", "SN1")
+	r.says("codec-2", "serial-number", "SN1")
+	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
+	r.match()
+	a := r.only("two have it")
+	if res := r.approve(a.ID, "codec-3"); !errors.Is(res.Err, storage.ErrApprovalChoice) {
+		t.Errorf("choosing one that is not a choice: %v", res.Err)
+	}
+	if res := r.approve(a.ID, "nothing-by-this-name"); !errors.Is(res.Err, storage.ErrApprovalChoice) {
+		t.Errorf("choosing a name nothing has: %v", res.Err)
+	}
+	if res := r.approve(a.ID, "codec-2"); res.Err != nil {
+		t.Fatalf("choosing codec-2 by name: %v", res.Err)
+	}
+	r.wantLink("chosen by name", "cloud", "d1", "codec-2 by proposal")
 }

@@ -187,7 +187,7 @@ func describeWaitingRecords(ctx context.Context, q querier, ws []waitingRecord, 
 	if err != nil {
 		return nil, err
 	}
-	places, err := placeNames(ctx, q, things)
+	places, err := placeNames(ctx, q, things, sc.LocationRead)
 	if err != nil {
 		return nil, err
 	}
@@ -328,14 +328,23 @@ func approvalThings(ctx context.Context, q querier, ids []string, sc ApprovalSco
 	return out, nil
 }
 
-// placeNames names the locations the readable things sit in.
-func placeNames(ctx context.Context, q querier, things map[string]approvalThing) (map[string]ApprovalPlace, error) {
+// placeNames names the locations the readable things sit in, among those
+// the caller may read: a location outside its read is not named, as a
+// component's own page withholds it.
+func placeNames(ctx context.Context, q querier, things map[string]approvalThing, read scope.Set) (map[string]ApprovalPlace, error) {
 	var ids []string
 	for _, t := range things {
 		if t.read && t.place != "" {
 			ids = append(ids, t.place)
 		}
 	}
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	may, err := inScopeTreeMany(ctx, q, locationTable, ids, read)
+	if err != nil {
+		return nil, err
+	}
+	ids = slices.DeleteFunc(ids, func(id string) bool { return !may[id] })
 	out := map[string]ApprovalPlace{}
 	if len(ids) == 0 {
 		return out, nil
