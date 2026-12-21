@@ -32,7 +32,9 @@ test.describe("tip placement", () => {
       const label = blade.getByText(fact, { exact: true }).first();
       const cell = label.locator("xpath=..");
       const trigger = cell.getByRole("button", { name: /^More about/ }).first();
-      if ((await trigger.count()) === 0) continue; // a fact with no tip has nothing to cover
+      // Every one of these facts carries a tip: a missing (i) fails here, so the
+      // check never passes by skipping what it was meant to measure.
+      await expect(trigger, `${fact}: no (i) beside its label`).toBeVisible();
       await trigger.hover();
       const tip = page.getByRole("tooltip");
       await expect(tip).toBeVisible();
