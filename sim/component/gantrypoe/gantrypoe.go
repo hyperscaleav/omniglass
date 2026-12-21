@@ -107,6 +107,36 @@ var Peers = []Peer{
 	{Product: "newtron-core-3", SpeedMbps: 1000},
 }
 
+// Wire is one cable of the rack's rule: the port at one end and the product
+// of the peer plugged into the other.
+type Wire struct {
+	Port    string
+	Product string
+}
+
+// Wiring is the cables the rule plugs into a switch product's ports, in port
+// order: the same peers portsFor puts on the ports, so a seed that reads it
+// and a switch that reports its neighbors agree. The uplink and the ports past
+// the rule have none. It is false for a product that is not a switch of the line.
+func Wiring(product string) ([]Wire, bool) {
+	for _, r := range Rows {
+		if r.Product != product {
+			continue
+		}
+		var out []Wire
+		for i := range r.Ports - 1 {
+			if p, ok := peerAt(i); ok {
+				out = append(out, Wire{Port: portName(i), Product: p.Product})
+			}
+		}
+		return out, true
+	}
+	return nil, false
+}
+
+// portName is the name of the port at index i.
+func portName(i int) string { return fmt.Sprintf("ge%d", i+1) }
+
 // uplinkMbps is the uplink's rate.
 const uplinkMbps = 1000
 
@@ -179,7 +209,7 @@ func portsFor(r Row) []any {
 			host, mac = "{room-component:"+p.Product+"}", "{room-component:mac:"+p.Product+"}"
 		}
 		ports[i] = map[string]any{
-			"id": i + 1, "name": fmt.Sprintf("ge%d", i+1), "descr": fmt.Sprintf("Port %d", i+1),
+			"id": i + 1, "name": portName(i), "descr": fmt.Sprintf("Port %d", i+1),
 			"admin": "up", "link": "up", "uplink": i == r.Ports-1,
 			"poe_mw": 0, "in_errors": 0, "out_errors": 0,
 			"neighbor_host": host, "neighbor_mac": mac,
