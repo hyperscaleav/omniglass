@@ -273,9 +273,16 @@ func (a *Arbiter) Resolved() map[string]impair.Impairment {
 	return a.resolvedLocked()
 }
 
-func (a *Arbiter) resolvedLocked() map[string]impair.Impairment {
+func (a *Arbiter) resolvedLocked() map[string]impair.Impairment { return a.resolvedWithoutLocked("") }
+
+// resolvedWithoutLocked folds every source's network wants but one ("" for
+// none left out).
+func (a *Arbiter) resolvedWithoutLocked(left string) map[string]impair.Impairment {
 	per := map[string][]impair.Impairment{}
-	for _, byDev := range a.wants {
+	for source, byDev := range a.wants {
+		if source == left && left != "" {
+			continue
+		}
 		for id, w := range byDev {
 			if w.Impairment.Link() != (impair.Link{}) {
 				per[id] = append(per[id], w.Impairment)
@@ -298,6 +305,41 @@ func (a *Arbiter) HeldPin(id, path string) (string, bool) {
 	defer a.mu.Unlock()
 	h, ok := a.winnersLocked(id)[path]
 	return h.value, ok
+}
+
+// HeldPins is every path the pins hold on component id as the settle under way
+// leaves it, written yet or not: the winning pin's value, and for a path whose
+// last pin has let go since the settle before, the value it is put back to. A
+// derivation reads it to follow a pin, or its release, in the settle it lands
+// in. Call it from a derivation, which runs under the settle.
+func (a *Arbiter) HeldPins(id string) map[string]string {
+	a.mu.Lock()
+	best := a.winnersLocked(id)
+	a.mu.Unlock()
+	out := make(map[string]string, len(best))
+	for path, h := range best {
+		out[path] = h.value
+	}
+	if st := a.devs[id]; st != nil {
+		for path := range st.applied {
+			if _, held := best[path]; held {
+				continue
+			}
+			if prev := st.prev[path]; prev != nil && !strings.Contains(fmt.Sprint(prev), "{{") {
+				out[path] = fmt.Sprint(prev)
+			}
+		}
+	}
+	return out
+}
+
+// ResolvedWithout is Resolved over every source but one: what the others hold
+// of each component. A derivation that works out darkness reads it, so what it
+// wanted at the settle before is not read back as an input.
+func (a *Arbiter) ResolvedWithout(source string) map[string]impair.Impairment {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.resolvedWithoutLocked(source)
 }
 
 // winnersLocked is the pins held on one component, the newest winning within a path.

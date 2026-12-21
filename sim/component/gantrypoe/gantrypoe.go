@@ -289,7 +289,7 @@ func cableFaults(r Row) []spec.Fault {
 		out = append(out, spec.Fault{
 			Name:    fmt.Sprintf("cable-pulled-ge%d", i+1),
 			Summary: fmt.Sprintf("The cable is pulled out of port ge%d: the port has no link and whatever is plugged into it has no network", i+1),
-			Pins:    []spec.FaultPin{{Path: portPath(i, "link"), Value: "down"}, {Path: portPath(i, "cable"), Value: "pulled"}},
+			Pins:    []spec.FaultPin{{Path: portPath(i, "cable"), Value: "pulled"}},
 		})
 	}
 	return out
@@ -305,7 +305,7 @@ func poeFaults(r Row) []spec.Fault {
 		out = append(out, spec.Fault{
 			Name:    fmt.Sprintf("poe-off-ge%d", i+1),
 			Summary: fmt.Sprintf("Port ge%d stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops", i+1),
-			Pins:    []spec.FaultPin{{Path: portPath(i, "poe_mw"), Value: "0"}, {Path: portPath(i, "poe"), Value: "off"}},
+			Pins:    []spec.FaultPin{{Path: portPath(i, "poe"), Value: "off"}},
 		})
 	}
 	return out
