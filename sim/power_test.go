@@ -4,11 +4,11 @@ package sim
 
 import (
 	"fmt"
-	"github.com/hyperscaleav/omniglass/sim/impair"
 	"net/http"
 	"testing"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/sim/impair"
 	"github.com/hyperscaleav/omniglass/sim/simtest"
 	"github.com/hyperscaleav/omniglass/sim/spec"
 	"github.com/hyperscaleav/omniglass/sim/world"
