@@ -696,6 +696,13 @@ telemetry: {
 }
 
 collection: {
+  approval_rejection: {
+    shape: sql_table
+    key_id: uuid {constraint: primary_key}
+    kind: text {constraint: primary_key}
+    service_id: uuid {constraint: primary_key}
+    value: text {constraint: primary_key}
+  }
   deleted_endpoint_instance: {
     shape: sql_table
     component_id: uuid {constraint: primary_key}
@@ -973,16 +980,6 @@ audit: {
   }
 }
 
-unclustered: {
-  approval_rejection: {
-    shape: sql_table
-    key_id: uuid {constraint: primary_key}
-    kind: text {constraint: primary_key}
-    service_id: uuid {constraint: primary_key}
-    value: text {constraint: primary_key}
-  }
-}
-
 audit.audit_log.actor_user_id -> identity.users.id
 audit.audit_log.real_actor_user_id -> identity.users.id
 catalog.component_type.parent_id -> catalog.component_type.id
@@ -1000,6 +997,9 @@ catalog.standard_metric.standard_id -> catalog.standard.id
 catalog.standard_property.property_type_id -> telemetry.property_type.id
 catalog.standard_property.standard_id -> catalog.standard.id
 catalog.system_type.parent_id -> catalog.system_type.id
+collection.approval_rejection.key_id -> collection.service_record.key_id
+collection.approval_rejection.service_id -> collection.service_record.service_id
+collection.approval_rejection.value -> collection.service_record.value
 collection.deleted_endpoint_instance.component_id -> fleet.component.id
 collection.manages_match.relationship_id -> collection.manages_relationship.id
 collection.manages_relationship.downstream_component_id -> fleet.component.id
@@ -1277,9 +1277,6 @@ telemetry.system_event_rule_state.rule_id -> telemetry.system_event_rule.id
 telemetry.system_event_rule_state.system_id -> fleet.system.id
 telemetry.system_event_rule_variable_read.binding_id -> telemetry.system_event_rule_binding.id
 telemetry.system_event_rule_variable_read.rule_id -> telemetry.system_event_rule.id
-unclustered.approval_rejection.key_id -> collection.service_record.key_id
-unclustered.approval_rejection.service_id -> collection.service_record.service_id
-unclustered.approval_rejection.value -> collection.service_record.value
 ```
 
 <!-- erd:end -->
