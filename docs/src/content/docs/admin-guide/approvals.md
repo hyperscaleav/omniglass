@@ -51,7 +51,9 @@ page leaves it out.
 
 Approving makes the relationship the item proposes, marked `by: proposal`. From then on it is pinned
 like a link made by hand: the match never moves or ends it. Rejecting hides the item until the match
-finds something different for that record, so the same question is not asked twice.
+finds something different for that record, so the same question is not asked twice. A rejection
+answers only what the match found when you rejected it: if the match later changes its mind and then
+comes back to the same answer, the item waits again.
 
 Every approve and every reject writes a row in the [audit trail](/admin-guide/access/audit/), in the
 same step as the change: who decided, what kind of item it was, and the relationship it made.

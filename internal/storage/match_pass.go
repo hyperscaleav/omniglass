@@ -1019,6 +1019,21 @@ func writeMatches(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, err
 		outcomes, lines, fields, says = append(outcomes, r.outcome), append(lines, line), append(fields, field), append(says, r.fields[field])
 		kinds, found, cands = append(kinds, kind), append(found, int32(counted)), append(cands, pgTextArray(ids))
 	}
+	// A rejection answers one finding (#3761): where the finding changes, it
+	// goes, so the same finding coming back later waits again. The delete reads
+	// the records as they were before this update, the same snapshot.
+	if _, err := tx.Exec(ctx, `
+		with changed as (
+			select s.service_id, s.key_id, s.value from service_record s
+			join unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::text[]) as u(service, key_id, value, outcome, cands)
+				on s.service_id = u.service and s.key_id = u.key_id and s.value = u.value
+			where s.outcome is distinct from u.outcome or s.candidate_ids is distinct from u.cands::uuid[]
+		)
+		delete from approval_rejection j using changed c
+		where j.service_id = c.service_id and j.key_id = c.key_id and j.value = c.value`,
+		services, keyIDs, values, outcomes, cands); err != nil {
+		return 0, fmt.Errorf("storage: end the rejections of changed findings: %w", err)
+	}
 	if _, err := tx.Exec(ctx, `
 		update service_record s set outcome = u.outcome, line = nullif(u.line, ''), field_key_id = t.id, said_value = nullif(u.says, ''),
 			target_kind = nullif(u.kind, ''), found = u.found, candidate_ids = u.cands::uuid[],
