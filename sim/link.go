@@ -10,8 +10,9 @@ import (
 // A switch port's link follows what is plugged into it (#2875). A component
 // whose state lists its ports (status.ports, each naming the host on its far
 // end as neighbor_host, the Gantry PoE switch's shape) loses a port's link
-// while that host is dark: unplugged by an operator or a scripted problem, or
-// unpowered by its outlet (#2915). The engine wants the port's link pinned
+// while that host is dark: unplugged by an operator, unpowered by its outlet
+// (#2915), or offline under a scripted problem on the lab calendar (#3829), which
+// is read off the calendar at the settle's time because no want holds it. The engine wants the port's link pinned
 // down under LinkSource, derived afresh on every settle after the sources
 // that darken a component, and the switch reports the port down
 // (ifOperStatus) until the peer answers again. It darkens nothing itself.
@@ -21,10 +22,11 @@ const LinkSource = "link"
 
 // linkWants is what the dark peers want of the switches they are plugged
 // into now: each port whose neighbor_host is a component the arbiter
-// resolves unplugged, its link pinned down.
-func (e *Engine) linkWants(_ time.Time) map[string]Want {
+// resolves dark (held unplugged, or offline under a scripted problem), its link
+// pinned down.
+func (e *Engine) linkWants(now time.Time) map[string]Want {
 	comps := e.Components()
-	dark := e.arb.Resolved()
+	dark := e.darkNow(comps, now)
 	byHost := make(map[string]string, len(comps))
 	for _, d := range comps {
 		if d.Hostname != "" {
@@ -39,7 +41,7 @@ func (e *Engine) linkWants(_ time.Time) map[string]Want {
 			m, _ := p.(map[string]any)
 			host, _ := m["neighbor_host"].(string)
 			id, ok := byHost[host]
-			if !ok || id == d.ComponentID || !dark[id].Unplugged {
+			if !ok || id == d.ComponentID || !dark[id] {
 				continue
 			}
 			pins = append(pins, Pin{Path: fmt.Sprintf("status.ports.%d.link", i), Value: "down"})
