@@ -24,7 +24,7 @@ Creates a custom (non-official) component_type, optionally under a parent. Gated
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--abbrev` | string | (none) | A compact form of label; omit to inherit the parent's |
-| `--default-tags` | string | (none) | Tags every instance of this type starts with |
+| `--default-tags` | string | (none) | Tags every instance of this type starts with (a JSON array) |
 | `--icon` | string | (none) | A glyph key; omit to inherit the parent's |
 | `--label` | string | (none) | What an operator reads in pickers and lists |
 | `--label-rule` | string | (none) | A label rule, written in Go text/template, rendering the label of every instance of this type, over a closed map of that component's facts (Name, Ordinal, TypeName, TypeAbbrev, Stem, ProductName, VendorName, LocationLabel, SystemTypeLabel) and the functions title, upper, lower, slug and words (words turns a kebab or snake name into the words in it, so {{title (words .Name)}} reads north-wing as North Wing). Omit to inherit the parent's, then the global component rule. A rule that does not parse is refused here, 422. |
@@ -116,7 +116,7 @@ Patches a component_type's label, stem, icon, abbrev, label_rule, or default_tag
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--abbrev` | string | (none) | A new compact form; an empty string clears it, so this type inherits the nearest ancestor's again |
-| `--default-tags` | string | (none) | Replaces the default-tag set; omit to leave unchanged |
+| `--default-tags` | string | (none) | Replaces the default-tag set; omit to leave unchanged (a JSON array) |
 | `--icon` | string | (none) | A new glyph key; an empty string clears it, so this type inherits the nearest ancestor's again |
 | `--label` | string | (none) | A new operator-facing label |
 | `--label-rule` | string | (none) | A new label rule; an empty string clears it, so instances fall back to the nearest ancestor's rule and then the global component rule. Refused with 422 if it does not parse. |

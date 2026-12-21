@@ -157,8 +157,9 @@ type schema struct {
 }
 
 type property struct {
-	Description string   `json:"description"`
-	Type        jsonType `json:"type"`
+	Description string            `json:"description"`
+	Type        jsonType          `json:"type"`
+	Examples    []json.RawMessage `json:"examples"`
 }
 
 // jsonType is an OpenAPI `type` that may be a single string ("string") or, for a
@@ -242,6 +243,9 @@ type bodyField struct {
 	// before it enters the request body, so `--value 30` sends the number 30 and
 	// `--fields '{"k":"v"}'` sends the object, not their quoted-string forms.
 	JSON bool
+	// Container marks a JSON field the schema says is a list or an object, so the
+	// flag's help names the shape (see flagHelp).
+	Container bool
 }
 
 // flagShape maps one body property's schema type to the cobra flag that carries
@@ -614,6 +618,31 @@ func commandWords(path, method, opID string) []string {
 	return append(nouns, verb)
 }
 
+// isContainer reports whether a schema type is a list or an object.
+func isContainer(t jsonType) bool { return t.Name == "array" || t.Name == "object" }
+
+// flagHelp is a body flag's help. A list or an object has one string flag that is
+// parsed as JSON, so a bare word such as `--faults cable-pulled-ge2` is refused by
+// the server; the help says so, once, after the field's own doc (#3821). A doc that
+// already names JSON is left alone. When the Go field declares an `example:`, the
+// help shows it, compact, so the shape is in front of the operator.
+func flagHelp(desc string, t jsonType, examples []json.RawMessage) string {
+	if !isContainer(t) || strings.Contains(desc, "JSON") {
+		return desc
+	}
+	shape := "a JSON array"
+	if t.Name == "object" {
+		shape = "a JSON object"
+	}
+	if len(examples) > 0 {
+		var compact bytes.Buffer
+		if json.Compact(&compact, examples[0]) == nil {
+			return desc + " (" + shape + ", e.g. " + compact.String() + ")"
+		}
+	}
+	return desc + " (" + shape + ")"
+}
+
 func bodyFields(doc spec, op operation) []bodyField {
 	if op.RequestBody == nil {
 		return nil
@@ -644,15 +673,16 @@ func bodyFields(doc spec, op operation) []bodyField {
 	for _, k := range props {
 		goType, flagFunc, zero, asJSON := flagShape(sc.Properties[k].Type)
 		fields = append(fields, bodyField{
-			Name:     k,
-			Flag:     strings.ReplaceAll(k, "_", "-"),
-			Var:      "f" + goIdent(k),
-			Desc:     sc.Properties[k].Description,
-			Required: required[k],
-			GoType:   goType,
-			FlagFunc: flagFunc,
-			Zero:     zero,
-			JSON:     asJSON,
+			Name:      k,
+			Flag:      strings.ReplaceAll(k, "_", "-"),
+			Var:       "f" + goIdent(k),
+			Desc:      flagHelp(sc.Properties[k].Description, sc.Properties[k].Type, sc.Properties[k].Examples),
+			Required:  required[k],
+			GoType:    goType,
+			FlagFunc:  flagFunc,
+			Zero:      zero,
+			JSON:      asJSON,
+			Container: asJSON && isContainer(sc.Properties[k].Type),
 		})
 	}
 	return fields

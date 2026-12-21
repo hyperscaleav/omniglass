@@ -46,9 +46,9 @@ The what-if: runs the capacity model on the volumes in the body (systems by type
 | `--basis` | string | (none) | The load per system to size at, for what the body leaves out: install (this install's own polls and evaluations a second per system, the default) or bench (the evaluation bench's corporate fleet's samples and evaluations a second per system) |
 | `--deployment` | string | (none) | Overrides of the deployment the model sizes; a field left out keeps the running server's |
 | `--drivers` | int | `0` | Drivers in use; left out, the fleet's |
-| `--polls` | string | (none) | Driver tasks to size for, each with its samples per poll and polls a second; left out, the polls the fleet runs now, scaled to the systems asked for |
+| `--polls` | string | (none) | Driver tasks to size for, each with its samples per poll and polls a second; left out, the polls the fleet runs now, scaled to the systems asked for (a JSON array) |
 | `--standards` | int | `0` | Standards bound to each system; left out, the fleet's |
-| `--systems-by-type` | string | (none) | Systems to size for, by system type name |
+| `--systems-by-type` | string | (none) | Systems to size for, by system type name (a JSON object) |
 
 Example:
 
