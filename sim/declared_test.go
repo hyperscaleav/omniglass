@@ -3,10 +3,16 @@
 package sim
 
 import (
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/sim/calendar"
+	"github.com/hyperscaleav/omniglass/sim/component/gantrypoe"
+	"github.com/hyperscaleav/omniglass/sim/impair"
+	"github.com/hyperscaleav/omniglass/sim/simtest"
+	"github.com/hyperscaleav/omniglass/sim/spec"
 	"github.com/hyperscaleav/omniglass/sim/world"
 )
 
@@ -59,5 +65,56 @@ func TestAScriptedProblemOnAPDUDarkensWhatItsOutletsFeed(t *testing.T) {
 		if r.unplugged(id) {
 			t.Errorf("%s is still dark past its boot", id)
 		}
+	}
+}
+
+// A declaration whose values need each other cannot be worked out: here a
+// switch port that powers the camera only while the camera has power. The
+// engine refuses it, naming each component and port on the loop, and still
+// works out the rest of the fleet (#3831).
+func TestADeclaredLoopIsRefusedNamingItsComponentsAndPorts(t *testing.T) {
+	loop := gantrypoe.Spec()
+	loop.Name = "loop-poe"
+	m := loop.Models[0]
+	m.Product = "loop-poe-8"
+	ports := *m.Ports
+	ports.List = slices.Clone(ports.List)
+	ge2 := ports.List[1]
+	ge2.Values = slices.Clone(ge2.Values)
+	for i, v := range ge2.Values {
+		if v.Name == "power" {
+			ge2.Values[i].Expr = "powered && peer.powered"
+		}
+	}
+	ports.List[1] = ge2
+	m.Ports = &ports
+	loop.Models = []spec.Model{m}
+	e := NewEngineOver(shippedCatalog(t, loop))
+	e.SetPortMap(EphemeralPorts)
+	t.Cleanup(e.StopAll)
+	room := func(id, profile, product string) ComponentSnapshot {
+		return ComponentSnapshot{ComponentID: id, Hostname: id, LoopbackIP: simtest.ClaimLoopback(t), ProfileName: profile,
+			Product: product, Version: 1, SiteCode: "HQ", Building: "1", Room: "100"}
+	}
+	err := e.Sync([]ComponentSnapshot{room("sw-1", "loop-poe", "loop-poe-8"), room("bar-1", "kestrel-bar", "kestrel-vroom"),
+		room("cam-1", "kestrel-gaze", "kestrel-gaze-p2")})
+	if err == nil {
+		t.Fatal("a declared loop was not refused")
+	}
+	for _, want := range []string{"loop", "sw-1", "ge2", "cam-1"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal %q does not name %s", err, want)
+		}
+	}
+	if strings.Contains(err.Error(), "bar-1") {
+		t.Errorf("the refusal %q names bar-1, which is not on the loop", err)
+	}
+	// Off the loop the fleet still settles: the switch held dark darkens the
+	// bar it powers on ge1.
+	e.Arbiter().SetNet(&fakeSink{})
+	e.Arbiter().Set("operator", map[string]Want{"sw-1": {Impairment: impair.Impairment{Unplugged: true}}})
+	dark, _ := e.Arbiter().Settle(e.Components())
+	if !dark["bar-1"].Unplugged {
+		t.Error("the bar on ge1, off the loop, stayed up with its switch dark")
 	}
 }
