@@ -12643,6 +12643,39 @@
         ],
         "type": "object"
       },
+      "ListPortsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/ListPortsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "component": {
+            "description": "The component's name, as the request addressed it",
+            "type": "string"
+          },
+          "ports": {
+            "description": "Its ports in natural order (ge2 before ge10); empty when no driver of its endpoints declares ports",
+            "items": {
+              "$ref": "#/components/schemas/PortBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "component",
+          "ports"
+        ],
+        "type": "object"
+      },
       "ListProductMetricsOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -16776,6 +16809,219 @@
           "poll",
           "samples",
           "took_ms"
+        ],
+        "type": "object"
+      },
+      "PortBody": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The port's name: the instance its data is reported under (ge2, 3)",
+            "type": "string"
+          },
+          "plugged_in": {
+            "description": "The components plugged into the port that the reader can read, by name",
+            "items": {
+              "$ref": "#/components/schemas/PortEndBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "presence": {
+            "description": "live while its table's latest complete read saw it; missing once one no longer did",
+            "enum": [
+              "live",
+              "missing"
+            ],
+            "type": "string"
+          },
+          "protocols": {
+            "description": "What it carries, the logical side, as its driver declares them",
+            "items": {
+              "$ref": "#/components/schemas/PortProtocolBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "row": {
+            "description": "What one row of its table is, as its driver names it (port, outlet)",
+            "type": "string"
+          },
+          "rows": {
+            "description": "The live rows of other tables the driver maps to this port by its port_of lookup (an LLDP neighbor, a learned address)",
+            "items": {
+              "$ref": "#/components/schemas/PortRowBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "state_key": {
+            "description": "The key it reports its first protocol's fact under (link-state, outlet-state); omitted when it reports none",
+            "type": "string"
+          },
+          "type": {
+            "description": "Its port type, the physical side (rj45, iec-outlet)",
+            "type": "string"
+          },
+          "type_label": {
+            "description": "How the console names its port type (RJ45, IEC outlet)",
+            "type": "string"
+          },
+          "values": {
+            "description": "Every value reported under the port's instance, in the order its reads lay them out",
+            "items": {
+              "$ref": "#/components/schemas/PortValueBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "row",
+          "type",
+          "type_label",
+          "protocols",
+          "presence",
+          "values",
+          "rows",
+          "plugged_in"
+        ],
+        "type": "object"
+      },
+      "PortEndBody": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "description": "How it hangs off the port: path, reached through a switch port, or power, fed by an outlet",
+            "enum": [
+              "path",
+              "power"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "description": "Its label; empty when it has none",
+            "type": "string"
+          },
+          "name": {
+            "description": "The plugged-in component's name",
+            "type": "string"
+          },
+          "system_label": {
+            "description": "The label of the system it serves first, which tells two components of one label apart; empty when it serves none or the reader cannot read that system",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "system_label",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "PortProtocolBody": {
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "description": "The word rules use for what the port says about it: link (is the link up) or power (is power flowing)",
+            "enum": [
+              "link",
+              "power"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "description": "How the console names it (Network, PoE, AC power)",
+            "type": "string"
+          },
+          "name": {
+            "description": "The protocol, as a driver names it (network, poe, ac_power)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "fact"
+        ],
+        "type": "object"
+      },
+      "PortRowBody": {
+        "additionalProperties": false,
+        "properties": {
+          "instance": {
+            "description": "The row's own instance, as its table names it (0.3.1)",
+            "type": "string"
+          },
+          "row": {
+            "description": "What the row is, as its driver names it (neighbor, address)",
+            "type": "string"
+          },
+          "values": {
+            "description": "The row's latest values",
+            "items": {
+              "$ref": "#/components/schemas/PortValueBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "row",
+          "instance",
+          "values"
+        ],
+        "type": "object"
+      },
+      "PortValueBody": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "description": "The property or metric name",
+            "type": "string"
+          },
+          "label": {
+            "description": "The key's human label; omitted when unset",
+            "type": "string"
+          },
+          "lane": {
+            "description": "Which catalog the key is: a property (a state) or a metric (a number)",
+            "enum": [
+              "property",
+              "metric"
+            ],
+            "type": "string"
+          },
+          "ts": {
+            "description": "When that value was taken",
+            "format": "date-time",
+            "type": "string"
+          },
+          "unit": {
+            "description": "A metric's display unit; omitted when it names none",
+            "type": "string"
+          },
+          "value": {
+            "description": "Its latest value under the port's instance"
+          }
+        },
+        "required": [
+          "key",
+          "lane",
+          "value",
+          "ts"
         ],
         "type": "object"
       },
@@ -33797,6 +34043,51 @@
         },
         "summary": "Set a component's outpost",
         "x-omniglass-permission": "component:update"
+      }
+    },
+    "/components/{name}/ports": {
+      "get": {
+        "description": "Every port of the component: each row of a table one of its endpoints' drivers declares as ports (`port:` on the poll), named by the instance its data is reported under (ge2, 3), with its port type, the protocols it carries, every value reported under it, the rows of other tables the driver maps to it (`port_of:`, an LLDP neighbor), and the components plugged into it. Nothing is stored for a port: it is read from what the device reports. Gated by component:read; an out-of-scope component is a non-disclosing 404, and a plugged-in component the reader cannot read is left out.",
+        "operationId": "list-component-ports",
+        "parameters": [
+          {
+            "description": "The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+              "examples": [
+                "core-switch"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListPortsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List a component's ports",
+        "x-omniglass-permission": "component:read"
       }
     },
     "/components/{name}/properties": {

@@ -7686,6 +7686,144 @@ export type ListPersonalRulesOutputBody = {
   action_rules: PersonalRuleBody[] | null;
 };
 
+/**
+ * How it hangs off the port: path, reached through a switch port, or power, fed by an outlet
+ */
+export type PortEndBodyKind = typeof PortEndBodyKind[keyof typeof PortEndBodyKind];
+
+
+export const PortEndBodyKind = {
+  path: 'path',
+  power: 'power',
+} as const;
+
+export type PortEndBody = {
+  /** How it hangs off the port: path, reached through a switch port, or power, fed by an outlet */
+  kind: PortEndBodyKind;
+  /** Its label; empty when it has none */
+  label: string;
+  /** The plugged-in component's name */
+  name: string;
+  /** The label of the system it serves first, which tells two components of one label apart; empty when it serves none or the reader cannot read that system */
+  system_label: string;
+};
+
+/**
+ * live while its table's latest complete read saw it; missing once one no longer did
+ */
+export type PortBodyPresence = typeof PortBodyPresence[keyof typeof PortBodyPresence];
+
+
+export const PortBodyPresence = {
+  live: 'live',
+  missing: 'missing',
+} as const;
+
+/**
+ * The word rules use for what the port says about it: link (is the link up) or power (is power flowing)
+ */
+export type PortProtocolBodyFact = typeof PortProtocolBodyFact[keyof typeof PortProtocolBodyFact];
+
+
+export const PortProtocolBodyFact = {
+  link: 'link',
+  power: 'power',
+} as const;
+
+export type PortProtocolBody = {
+  /** The word rules use for what the port says about it: link (is the link up) or power (is power flowing) */
+  fact: PortProtocolBodyFact;
+  /** How the console names it (Network, PoE, AC power) */
+  label: string;
+  /** The protocol, as a driver names it (network, poe, ac_power) */
+  name: string;
+};
+
+/**
+ * Which catalog the key is: a property (a state) or a metric (a number)
+ */
+export type PortValueBodyLane = typeof PortValueBodyLane[keyof typeof PortValueBodyLane];
+
+
+export const PortValueBodyLane = {
+  property: 'property',
+  metric: 'metric',
+} as const;
+
+export type PortValueBody = {
+  /** The property or metric name */
+  key: string;
+  /** The key's human label; omitted when unset */
+  label?: string;
+  /** Which catalog the key is: a property (a state) or a metric (a number) */
+  lane: PortValueBodyLane;
+  /** When that value was taken */
+  ts: string;
+  /** A metric's display unit; omitted when it names none */
+  unit?: string;
+  /** Its latest value under the port's instance */
+  value: unknown;
+};
+
+export type PortRowBody = {
+  /** The row's own instance, as its table names it (0.3.1) */
+  instance: string;
+  /** What the row is, as its driver names it (neighbor, address) */
+  row: string;
+  /**
+     * The row's latest values
+     * @nullable
+     */
+  values: PortValueBody[] | null;
+};
+
+export type PortBody = {
+  /** The port's name: the instance its data is reported under (ge2, 3) */
+  name: string;
+  /**
+     * The components plugged into the port that the reader can read, by name
+     * @nullable
+     */
+  plugged_in: PortEndBody[] | null;
+  /** live while its table's latest complete read saw it; missing once one no longer did */
+  presence: PortBodyPresence;
+  /**
+     * What it carries, the logical side, as its driver declares them
+     * @nullable
+     */
+  protocols: PortProtocolBody[] | null;
+  /** What one row of its table is, as its driver names it (port, outlet) */
+  row: string;
+  /**
+     * The live rows of other tables the driver maps to this port by its port_of lookup (an LLDP neighbor, a learned address)
+     * @nullable
+     */
+  rows: PortRowBody[] | null;
+  /** The key it reports its first protocol's fact under (link-state, outlet-state); omitted when it reports none */
+  state_key?: string;
+  /** Its port type, the physical side (rj45, iec-outlet) */
+  type: string;
+  /** How the console names its port type (RJ45, IEC outlet) */
+  type_label: string;
+  /**
+     * Every value reported under the port's instance, in the order its reads lay them out
+     * @nullable
+     */
+  values: PortValueBody[] | null;
+};
+
+export type ListPortsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The component's name, as the request addressed it */
+  component: string;
+  /**
+     * Its ports in natural order (ge2 before ge10); empty when no driver of its endpoints declares ports
+     * @nullable
+     */
+  ports: PortBody[] | null;
+};
+
 export type ProductMetricBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -19539,6 +19677,50 @@ export const setComponentOutpostBinding = async (name: string,
   {
     ...options,
     ...jsonRequestOptions('PUT', setOutpostBindingBody, options?.headers)
+  }
+);}
+
+
+
+export type listComponentPortsResponse200 = {
+  data: ListPortsOutputBody
+  status: 200
+}
+
+export type listComponentPortsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listComponentPortsResponseSuccess = (listComponentPortsResponse200) & {
+  headers: Headers;
+};
+export type listComponentPortsResponseError = (listComponentPortsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listComponentPortsResponse = (listComponentPortsResponseSuccess | listComponentPortsResponseError)
+
+export const getListComponentPortsUrl = (name: string,) => {
+
+
+
+
+  return `/components/${name}/ports`
+}
+
+/**
+ * Every port of the component: each row of a table one of its endpoints' drivers declares as ports (`port:` on the poll), named by the instance its data is reported under (ge2, 3), with its port type, the protocols it carries, every value reported under it, the rows of other tables the driver maps to it (`port_of:`, an LLDP neighbor), and the components plugged into it. Nothing is stored for a port: it is read from what the device reports. Gated by component:read; an out-of-scope component is a non-disclosing 404, and a plugged-in component the reader cannot read is left out.
+ * @summary List a component's ports
+ */
+export const listComponentPorts = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentPortsResponse> => {
+
+  return ogFetch<listComponentPortsResponse>(getListComponentPortsUrl(name),
+  {
+    ...options,
+    method: 'GET'
+
+
   }
 );}
 

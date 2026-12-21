@@ -1000,6 +1000,16 @@ export interface paths {
       error: og.deleteComponentOutpostBindingResponseError["data"];
     };
   };
+  "/components/{name}/ports": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listComponentPortsResponseSuccess["data"];
+      error: og.listComponentPortsResponseError["data"];
+    };
+  };
   "/components/{name}/properties": {
     get: {
       path: { "name": string };
