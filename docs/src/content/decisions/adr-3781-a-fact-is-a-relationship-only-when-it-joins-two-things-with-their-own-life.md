@@ -48,6 +48,6 @@ refs: [3781, 3624, 3780, 3635, 3804, 3808, 3820]
   - A port as a relationship end with no entity of its own. It would have nothing to name, and its
     connector and protocols would have no home.
 - **Consequences:** a new fact is placed by the test, not by argument. The Relationships page carries
-  the test. The page describes only what is built, so the parts of this decision not yet built (the
-  removal of instance parents, data stored where reported, ports as entities) appear there as limits,
-  not as present behavior.
+  the test. The page describes only what is built: instance parents still in place is a limit there
+  today, and data stored where reported and ports as entities reach the page with the slices that build
+  them (#3820, #3808).
