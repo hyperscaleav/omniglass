@@ -105,6 +105,9 @@ type FleetReport struct {
 	BoundOwners map[storage.EvalKind]int      `json:"bound_owners"`
 	Driven      map[storage.EvalKind][]string `json:"driven_rules"`
 	Undriven    []Omission                    `json:"undriven_rules"`
+	// Records is how many components a platform service reports as its
+	// records (Config.Records), 0 on the fleet with none.
+	Records int `json:"records,omitempty"`
 }
 
 // Candidate is one evaluator's run.

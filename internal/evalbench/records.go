@@ -1,0 +1,111 @@
+package evalbench
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"slices"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/storage"
+)
+
+// The records fleet (#3820): a platform service reports most of the fleet's
+// components as its records, the way a meeting-room cloud reports every room
+// codec it runs. Each such component has a manages relationship from the
+// service, keyed by a record field, and the stream lands its collected keys
+// as the service's report about the record, not as the component's own. So
+// the run measures what a record's values cost to land and to evaluate, not
+// only what the feature costs a fleet with no records.
+
+// recordServiceName is the platform service the records fleet adds.
+const recordServiceName = "evalbench-cloud"
+
+// recordKey is the record field the service's relationships are keyed by.
+const recordKey = "ucc-room-id"
+
+// BenchRecord is one component the service reports as a record: the service,
+// the record's value (the component's own id, which is unique) and the
+// relationship that links the record to the component.
+type BenchRecord struct {
+	Service, ServiceName, Value, Relationship string
+}
+
+// pickRecordOwners is the components the service reports as records: the
+// first share of those with a collected key, in id order, so one fleet and
+// one share always pick the same ones. Pure.
+func pickRecordOwners(series []Series, share float64) []string {
+	var owners []string
+	for _, s := range series {
+		if s.Writer == WriterPush {
+			owners = append(owners, s.Owner)
+		}
+	}
+	slices.Sort(owners)
+	owners = slices.Compact(owners)
+	n := int(math.Ceil(min(max(share, 0), 1) * float64(len(owners))))
+	return owners[:n]
+}
+
+// seedRecords adds the platform service to the fleet at dsn and a manages
+// relationship from it to each component pickRecordOwners picks, once (a
+// fleet that has them is reused), and puts each on fleet.Records.
+func seedRecords(ctx context.Context, dsn string, fleet *Fleet, share float64) error {
+	gw, err := storage.NewPG(ctx, dsn, secretOption())
+	if err != nil {
+		return err
+	}
+	defer gw.Close()
+	all := scope.Set{All: true}
+	sc := storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	var service string
+	err = conn.QueryRow(ctx, `select id::text from component where name = $1`, recordServiceName).Scan(&service)
+	if err == pgx.ErrNoRows {
+		c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: recordServiceName}, all, all, all, all, all)
+		if err != nil {
+			return fmt.Errorf("evalbench: the records fleet's service: %w", err)
+		}
+		service = c.ID
+	} else if err != nil {
+		return fmt.Errorf("evalbench: the records fleet's service: %w", err)
+	}
+	have := map[string]string{}
+	rows, err := conn.Query(ctx, `select downstream_component_id::text, id::text from manages_relationship
+		where upstream_component_id = $1::uuid and ended_at is null and downstream_component_id is not null`, service)
+	if err != nil {
+		return fmt.Errorf("evalbench: the records fleet's relationships: %w", err)
+	}
+	for rows.Next() {
+		var comp, rel string
+		if err := rows.Scan(&comp, &rel); err != nil {
+			rows.Close()
+			return err
+		}
+		have[comp] = rel
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	fleet.Records = map[string]BenchRecord{}
+	for _, owner := range pickRecordOwners(fleet.Series, share) {
+		rel, ok := have[owner]
+		if !ok {
+			r, err := gw.CreateRelationship(ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: service, DownstreamKind: "component",
+				Downstream: owner, Key: recordKey, Value: owner, By: "seed"}, sc)
+			if err != nil {
+				return fmt.Errorf("evalbench: link record %s: %w", owner, err)
+			}
+			rel = r.ID
+		}
+		fleet.Records[owner] = BenchRecord{Service: service, ServiceName: recordServiceName, Value: owner, Relationship: rel}
+	}
+	return nil
+}

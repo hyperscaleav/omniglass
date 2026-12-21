@@ -55,6 +55,9 @@ type Fleet struct {
 	// rule id, a binding's override where it is longer: an outcome's
 	// lateness is its latency less its sustain.
 	Sustains map[string][2]float64
+	// Records are the components a platform service reports as its records
+	// on the records fleet (seedRecords), by component id; nil on any other.
+	Records map[string]BenchRecord
 }
 
 // Unit is one thing the script moves. Levels is how many values its series
