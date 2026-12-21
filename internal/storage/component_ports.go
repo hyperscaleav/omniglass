@@ -67,11 +67,11 @@ type PortRow struct {
 	Values        []PortValue
 }
 
-// PortEnd is a component plugged into a port: its name, label, the label of
-// the system it serves first (empty when it serves none, or one its reader
+// PortEnd is a component plugged into a port: its id, name, label, the label
+// of the system it serves first (empty when it serves none, or one its reader
 // cannot read), and how (path or power).
 type PortEnd struct {
-	Name, Label, SystemLabel, Kind string
+	ID, Name, Label, SystemLabel, Kind string
 }
 
 // portPoll is a poll of one of the component's endpoints that declares a
@@ -159,7 +159,7 @@ func portPollsOf(endpoint string, spec driver.Spec) []portPoll {
 // component $1 whose dependent the reader can read, with the label of the
 // system it serves first when the reader can read that system.
 func pluggedInSQL(cf, sf readFilter) string {
-	return joinReadFilters(cf, sf) + ` select coalesce(nullif(d.port, ''), d.outlet), d.kind, c.name, coalesce(c.label, ''),
+	return joinReadFilters(cf, sf) + ` select coalesce(nullif(d.port, ''), d.outlet), d.kind, c.id::text, c.name, coalesce(c.label, ''),
 		coalesce(case when s.id is not null and ` + sf.Pred("s.id") + ` then coalesce(nullif(s.label, ''), s.name) end, '')
 	from component_dependency d
 	join component c on c.id = d.component_id
@@ -185,7 +185,7 @@ func (p *PG) pluggedIn(ctx context.Context, arc string, read, systemRead scope.S
 	for rows.Next() {
 		var port string
 		var e PortEnd
-		if err := rows.Scan(&port, &e.Kind, &e.Name, &e.Label, &e.SystemLabel); err != nil {
+		if err := rows.Scan(&port, &e.Kind, &e.ID, &e.Name, &e.Label, &e.SystemLabel); err != nil {
 			return nil, fmt.Errorf("storage: what is plugged into the component's ports: %w", err)
 		}
 		out[port] = append(out[port], e)

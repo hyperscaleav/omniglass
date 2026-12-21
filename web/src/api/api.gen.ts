@@ -7698,6 +7698,8 @@ export const PortEndBodyKind = {
 } as const;
 
 export type PortEndBody = {
+  /** The plugged-in component's id, to open its page */
+  id: string;
   /** How it hangs off the port: path, reached through a switch port, or power, fed by an outlet */
   kind: PortEndBodyKind;
   /** Its label; empty when it has none */

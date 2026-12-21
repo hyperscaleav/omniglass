@@ -16900,6 +16900,11 @@
       "PortEndBody": {
         "additionalProperties": false,
         "properties": {
+          "id": {
+            "description": "The plugged-in component's id, to open its page",
+            "format": "uuid",
+            "type": "string"
+          },
           "kind": {
             "description": "How it hangs off the port: path, reached through a switch port, or power, fed by an outlet",
             "enum": [
@@ -16922,6 +16927,7 @@
           }
         },
         "required": [
+          "id",
           "name",
           "label",
           "system_label",

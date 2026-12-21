@@ -43,6 +43,7 @@ type portWire struct {
 	} `json:"values"`
 	Rows      []json.RawMessage `json:"rows"`
 	PluggedIn []struct {
+		ID          string `json:"id"`
 		Name        string `json:"name"`
 		Label       string `json:"label"`
 		SystemLabel string `json:"system_label"`
@@ -117,7 +118,7 @@ func TestTheAPIListsAComponentsPortsScopedAsTheComponent(t *testing.T) {
 		t.Fatalf("ge2 values = %+v, want its link and its fan speed", ge2.Values)
 	}
 	if ge2.Rows == nil || len(ge2.PluggedIn) != 1 || ge2.PluggedIn[0].Name != "cam-p" || ge2.PluggedIn[0].Label != "Camera" ||
-		ge2.PluggedIn[0].SystemLabel != "Room P" || ge2.PluggedIn[0].Kind != "path" {
+		ge2.PluggedIn[0].SystemLabel != "Room P" || ge2.PluggedIn[0].Kind != "path" || ge2.PluggedIn[0].ID == "" {
 		t.Fatalf("ge2 rows %v, plugged in %+v; want an empty rows list and the camera in Room P", ge2.Rows, ge2.PluggedIn)
 	}
 

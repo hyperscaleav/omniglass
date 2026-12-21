@@ -45,6 +45,7 @@ type portRowBody struct {
 }
 
 type portEndBody struct {
+	ID          string `json:"id" format:"uuid" doc:"The plugged-in component's id, to open its page"`
 	Name        string `json:"name" doc:"The plugged-in component's name"`
 	Label       string `json:"label" doc:"Its label; empty when it has none"`
 	SystemLabel string `json:"system_label" doc:"The label of the system it serves first, which tells two components of one label apart; empty when it serves none or the reader cannot read that system"`
@@ -92,7 +93,7 @@ func toPortBodies(in []storage.Port) []portBody {
 			b.Rows = append(b.Rows, portRowBody{Row: r.Row, Instance: r.Instance, Values: toPortValueBodies(r.Values)})
 		}
 		for _, e := range p.PluggedIn {
-			b.PluggedIn = append(b.PluggedIn, portEndBody{Name: e.Name, Label: e.Label, SystemLabel: e.SystemLabel, Kind: e.Kind})
+			b.PluggedIn = append(b.PluggedIn, portEndBody{ID: e.ID, Name: e.Name, Label: e.Label, SystemLabel: e.SystemLabel, Kind: e.Kind})
 		}
 		out = append(out, b)
 	}

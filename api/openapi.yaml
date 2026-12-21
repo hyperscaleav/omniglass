@@ -12599,6 +12599,10 @@ components:
     PortEndBody:
       additionalProperties: false
       properties:
+        id:
+          description: The plugged-in component's id, to open its page
+          format: uuid
+          type: string
         kind:
           description: "How it hangs off the port: path, reached through a switch port, or power, fed by an outlet"
           enum:
@@ -12615,6 +12619,7 @@ components:
           description: The label of the system it serves first, which tells two components of one label apart; empty when it serves none or the reader cannot read that system
           type: string
       required:
+        - id
         - name
         - label
         - system_label

@@ -4,6 +4,7 @@ import { keyPrefix, revalidated, useRead, useReads } from "../lib/read";
 import TabRail from "./TabRail";
 import ConfigureFace from "./ConfigureFace";
 import DependenciesPanel from "./DependenciesPanel";
+import PortsCard from "./PortsCard";
 import RelationshipsPanel from "./RelationshipsPanel";
 import SystemName from "./SystemName";
 import HealthBadge from "./HealthBadge";
@@ -548,6 +549,9 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 </ul>
               </Show>
             </section>
+            {/* Its ports, each with everything reported under it (#3808).
+                Nothing renders on a component with no ports. */}
+            <Show when={component()}>{(c) => <PortsCard component={c().id} />}</Show>
             {/* What it needs and what needs it (#2428). */}
             <Show when={component()}>
               {(c) => (
