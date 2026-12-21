@@ -404,3 +404,30 @@ func rawText(v json.RawMessage) string {
 	}
 	return string(v)
 }
+
+// ReconcilePortTypes holds port_type to the catalog's port types (#3808):
+// each upserted, and a row the catalog no longer ships deleted, in one
+// transaction. The table has no operator write path (relationship_type's
+// carve-out).
+func (p *PG) ReconcilePortTypes(ctx context.Context, types []connection.PortType) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("storage: begin reconcile port types: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	names := make([]string, 0, len(types))
+	for _, t := range types {
+		names = append(names, t.Name)
+		if _, err := tx.Exec(ctx, `insert into port_type (name, label, protocols) values ($1, $2, $3)
+			on conflict (name) do update set label = excluded.label, protocols = excluded.protocols`, t.Name, t.Label, t.Protocols); err != nil {
+			return fmt.Errorf("storage: seed port type %s: %w", t.Name, err)
+		}
+	}
+	if _, err := tx.Exec(ctx, `delete from port_type where name <> all($1::text[])`, names); err != nil {
+		return fmt.Errorf("storage: reconcile port types: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("storage: commit reconcile port types: %w", err)
+	}
+	return nil
+}

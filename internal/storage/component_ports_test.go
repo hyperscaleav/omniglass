@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
@@ -239,4 +240,44 @@ func componentID(t *testing.T, dsn, name string) string {
 		t.Fatalf("id of %s: %v", name, err)
 	}
 	return id
+}
+
+// The port type catalog (#3808) is boot seed: the table holds exactly the
+// catalog's port types, and a type the code no longer ships is deleted on
+// the next boot.
+func TestTheBootSeedHoldsThePortTypesToTheCatalog(t *testing.T) {
+	t.Parallel()
+	f := newDepFixture(t)
+	ctx := context.Background()
+	conn := connectDSN(t, f.dsn)
+	rows := func() []string {
+		t.Helper()
+		got, err := conn.Query(ctx, `select name || ':' || label || ':' || array_to_string(protocols, ',') from port_type order by name`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer got.Close()
+		var out []string
+		for got.Next() {
+			var s string
+			if err := got.Scan(&s); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, s)
+		}
+		return out
+	}
+	want := []string{"iec-outlet:IEC outlet:ac_power", "rj45:RJ45:network,poe", "sfp:SFP:network"}
+	if got := rows(); !slices.Equal(got, want) {
+		t.Fatalf("port_type rows = %v, want %v", got, want)
+	}
+	if _, err := conn.Exec(ctx, `insert into port_type (name, label, protocols) values ('retired', 'Retired', '{network}')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.ReconcilePortTypes(ctx, connection.PortTypes()); err != nil {
+		t.Fatal(err)
+	}
+	if got := rows(); !slices.Equal(got, want) {
+		t.Fatalf("after the reconcile port_type rows = %v, want %v (the retired type gone)", got, want)
+	}
 }

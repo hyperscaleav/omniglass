@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"encoding/json"
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/egress"
 	"github.com/hyperscaleav/omniglass/internal/relationship"
@@ -1105,6 +1106,9 @@ func (UnimplementedGateway) ListComponentDependencies(context.Context, string, s
 }
 func (UnimplementedGateway) ComponentPorts(context.Context, string, scope.Set, scope.Set) ([]Port, error) {
 	return nil, nil
+}
+func (UnimplementedGateway) ReconcilePortTypes(context.Context, []connection.PortType) error {
+	return nil
 }
 func (UnimplementedGateway) ListDependencyProposals(context.Context, DependencyProposalFilter, scope.Set) ([]DependencyProposal, error) {
 	return nil, nil
