@@ -678,7 +678,7 @@ jobs:
       # by the default branch's script, before anything here reads them.
       - name: Load the agent config from the base branch
         env:
-          AGENT_REVIEW_BASE_REF: origin/${{ needs.plan.outputs.base_ref }}
+          BASE_REF: ${{ needs.plan.outputs.base_ref }}
         run: |
           set -euo pipefail
           script=.agent-review-trusted/scripts/agent-review.sh
@@ -824,7 +824,7 @@ jobs:
       # by the default branch's script, before anything here reads them.
       - name: Load the agent config from the base branch
         env:
-          AGENT_REVIEW_BASE_REF: origin/${{ needs.plan.outputs.base_ref }}
+          BASE_REF: ${{ needs.plan.outputs.base_ref }}
         run: |
           set -euo pipefail
           script=.agent-review-trusted/scripts/agent-review.sh

@@ -34,8 +34,9 @@ type reviewStep struct {
 type reviewWorkflow struct {
 	On   map[string]yaml.Node `yaml:"on"`
 	Jobs map[string]struct {
-		Name  string       `yaml:"name"`
-		Steps []reviewStep `yaml:"steps"`
+		Name  string            `yaml:"name"`
+		Env   map[string]string `yaml:"env"`
+		Steps []reviewStep      `yaml:"steps"`
 	} `yaml:"jobs"`
 }
 
@@ -227,7 +228,8 @@ func layOutJob(t *testing.T, job, origin string) jobWorkspace {
 func (ws jobWorkspace) run(t *testing.T, job, name string, env ...string) {
 	t.Helper()
 	requireTools(t)
-	steps := readWorkflow(t, "agent-review.yml").Jobs[job].Steps
+	jobs := readWorkflow(t, "agent-review.yml").Jobs
+	steps := jobs[job].Steps
 	i := stepNamed(steps, name)
 	if i < 0 {
 		t.Fatalf("job %s has no step %q", job, name)
@@ -239,6 +241,16 @@ func (ws jobWorkspace) run(t *testing.T, job, name string, env ...string) {
 	}
 	cmd.Env = append(os.Environ(), "GITHUB_WORKSPACE="+ws.root, "RUNNER_TEMP="+ws.temp,
 		"GITHUB_OUTPUT="+filepath.Join(ws.temp, "output"), "GITHUB_STEP_SUMMARY="+filepath.Join(ws.temp, "summary"))
+	// Each variable the test hands the step must be one the step's or its
+	// job's env declares, or the test passes a value CI never sets.
+	for _, kv := range env {
+		k, _, _ := strings.Cut(kv, "=")
+		_, inStep := steps[i].Env[k]
+		_, inJob := jobs[job].Env[k]
+		if !inStep && !inJob {
+			t.Fatalf("job %s step %q: the test sets %s, but neither the step's nor the job's env declares it", job, name, k)
+		}
+	}
 	cmd.Env = append(cmd.Env, env...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("job %s, step %q: %v\n%s", job, name, err, out)
