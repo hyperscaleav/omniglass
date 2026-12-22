@@ -560,8 +560,12 @@ func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc Relatio
 		return ErrRelationshipEnded
 	}
 	// What the sweep owes the component from the record's values is paid
-	// while they still describe it (#3820).
-	if err := p.sweepLinkedDueStreaks(ctx, tx, before.ID, time.Now().UTC()); err != nil {
+	// while they still describe it (#3820). Its health locks wait for the
+	// end of the transaction, after every mark below, as the sweep's batch
+	// takes them (#3489).
+	hctx, deferred := deferHealth(ctx)
+	jctx, tb := withTransitions(hctx)
+	if err := p.sweepLinkedDueStreaks(jctx, tx, before.ID, time.Now().UTC()); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `update `+relationshipTable(before.Type)+` set ended_at = greatest(now(), created_at) where id = $1`, before.ID); err != nil {
@@ -574,6 +578,12 @@ func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc Relatio
 		return err
 	}
 	if err := wakeLinkedComponents(ctx, tx, []string{before.ID}); err != nil {
+		return err
+	}
+	if err := p.flushComponentTransitions(hctx, tx, tb); err != nil {
+		return err
+	}
+	if err := deferred.flush(ctx, p, tx); err != nil {
 		return err
 	}
 	after, err := readRelationship(ctx, tx, before.Type, before.ID)

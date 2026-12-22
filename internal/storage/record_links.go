@@ -747,8 +747,28 @@ func linkedStreaksSQL(cols string) string {
 // live, so the act reads the record's value as the component's, as the sweep
 // would have had it come first. Ending the relationship then ends only the
 // streaks not yet due (endLinkedStreaks), and never swallows what the sweep
-// owed.
+// owed. It takes its locks as the sweep's batch does: every linked streak's
+// rule row, shared, then every one's series lock, each set in order, so
+// endLinkedStreaks finds its series locks held. ctx must defer health
+// (deferHealth), so the caller takes its health locks once, last.
 func (p *PG) sweepLinkedDueStreaks(ctx context.Context, tx pgx.Tx, id string, now time.Time) error {
+	held, err := linkedStreaks(ctx, tx, id)
+	if err != nil || len(held) == 0 {
+		return err
+	}
+	ruleIDs := make([]string, 0, len(held))
+	locks := make([]string, 0, len(held))
+	for _, s := range held {
+		ruleIDs = append(ruleIDs, s.rule)
+		locks = append(locks, ruleSeriesLockKey(s.rule, s.component, ""))
+	}
+	slices.Sort(ruleIDs)
+	if _, err := tx.Exec(ctx, `select 1 from component_event_rule where id = any($1::uuid[]) order by id for share`, slices.Compact(ruleIDs)); err != nil {
+		return fmt.Errorf("storage: lock the linked record's rules: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended(k, 0)) from (select k from unnest($1::text[]) as t(k) order by k) s`, locks); err != nil {
+		return fmt.Errorf("storage: lock the linked record's series: %w", err)
+	}
 	rows, err := tx.Query(ctx, linkedStreaksSQL(`st.component_id::text, st.instance, st.pending, st.since, `+
 		componentBindingsSQL("st.component_id", "ru.id")+`, `+ruleCols("ru.")), id)
 	if err != nil {
@@ -766,6 +786,27 @@ func (p *PG) sweepLinkedDueStreaks(ctx context.Context, tx pgx.Tx, id string, no
 	return nil
 }
 
+// linkedStreak is a streak a record's relationship held: its rule and the
+// component it is on.
+type linkedStreak struct{ rule, component string }
+
+// linkedStreaks is the streaks the record the relationship id links held on
+// its component (linkedStreaksSQL), in lock order.
+func linkedStreaks(ctx context.Context, tx pgx.Tx, id string) ([]linkedStreak, error) {
+	rows, err := tx.Query(ctx, linkedStreaksSQL(`st.rule_id::text, st.component_id::text`), id)
+	if err != nil {
+		return nil, fmt.Errorf("storage: the linked record's streaks: %w", err)
+	}
+	held, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (linkedStreak, error) {
+		var s linkedStreak
+		return s, r.Scan(&s.rule, &s.component)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("storage: the linked record's streaks: %w", err)
+	}
+	return held, nil
+}
+
 // endLinkedStreaks ends, in tx, the streaks the record the relationship id
 // links held on its component (linkedStreaksSQL) (#3820). Once the
 // relationship ends, the record's values no longer describe the component, so
@@ -773,17 +814,9 @@ func (p *PG) sweepLinkedDueStreaks(ctx context.Context, tx pgx.Tx, id string, no
 // on first (sweepLinkedDueStreaks). Each streak's series lock is taken first,
 // in order, as an evaluation takes it.
 func endLinkedStreaks(ctx context.Context, tx pgx.Tx, id string) error {
-	rows, err := tx.Query(ctx, linkedStreaksSQL(`st.rule_id::text, st.component_id::text`), id)
+	held, err := linkedStreaks(ctx, tx, id)
 	if err != nil {
-		return fmt.Errorf("storage: the linked record's streaks: %w", err)
-	}
-	type streak struct{ rule, component string }
-	held, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (streak, error) {
-		var s streak
-		return s, r.Scan(&s.rule, &s.component)
-	})
-	if err != nil {
-		return fmt.Errorf("storage: the linked record's streaks: %w", err)
+		return err
 	}
 	for _, s := range held {
 		if err := lockRuleSeries(ctx, tx, s.rule, s.component, ""); err != nil {
