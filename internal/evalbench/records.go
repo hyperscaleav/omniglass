@@ -107,5 +107,27 @@ func seedRecords(ctx context.Context, dsn string, fleet *Fleet, share float64) e
 		}
 		fleet.Records[owner] = BenchRecord{Service: service, ServiceName: recordServiceName, Value: owner, Relationship: rel}
 	}
+	// The fleet's database is reused from run to run, so a run with a smaller
+	// share ends the links an earlier, larger one made: the fleet linked is
+	// the one the report names.
+	for _, comp := range staleRecordLinks(have, fleet.Records) {
+		if err := gw.EndRelationship(ctx, "", have[comp], sc); err != nil {
+			return fmt.Errorf("evalbench: end the record link of %s: %w", comp, err)
+		}
+	}
 	return nil
+}
+
+// staleRecordLinks is the components a live link names (have, component to
+// relationship) that this run's records (want, by component) do not, sorted.
+// Pure.
+func staleRecordLinks(have map[string]string, want map[string]BenchRecord) []string {
+	var out []string
+	for comp := range have {
+		if _, ok := want[comp]; !ok {
+			out = append(out, comp)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
