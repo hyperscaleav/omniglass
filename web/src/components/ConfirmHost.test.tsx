@@ -156,7 +156,7 @@ describe("a delete that costs other components their history", () => {
     expect(dialog().textContent).toContain("Checking what goes with it");
     answerWith(historyWarning(12, "component"));
     const note = await within(dialog()).findByTestId("delete-warning");
-    expect(note.textContent).toContain("12 other components lose history with it.");
+    expect(note.textContent).toContain("12 other components lose history if you delete this.");
     expect(note.textContent).toContain("end the relationships and keep this component");
     expect(warning).toHaveBeenCalledTimes(1);
     expect(button().disabled).toBe(false);
@@ -185,7 +185,7 @@ describe("a delete that costs other components their history", () => {
     await screen.findByRole("alertdialog");
     void confirmDelete({ kind: "tag", name: "floor-3" });
     await screen.findByRole("alertdialog", { name: 'Delete tag "floor-3"?' });
-    late("12 other components lose history with it.");
+    late("12 other components lose history if you delete this.");
     await Promise.resolve();
     flush();
     expect(within(dialog()).queryByTestId("delete-warning")).toBeNull();
@@ -199,7 +199,7 @@ describe("a delete that costs other components their history", () => {
     const list = await within(dialog()).findByTestId("delete-blockers");
     expect(previewDeleteComponent).not.toHaveBeenCalled();
     fireEvent.click(within(list).getByRole("button", { name: "Delete component Codec card" }));
-    expect((await within(list).findByTestId("delete-warning")).textContent).toContain("1 other component loses history with it.");
+    expect((await within(list).findByTestId("delete-warning")).textContent).toContain("1 other component loses history if you delete this.");
     expect(previewDeleteComponent).toHaveBeenCalledWith(CARD);
     expect(deleteComponent).not.toHaveBeenCalled();
   });

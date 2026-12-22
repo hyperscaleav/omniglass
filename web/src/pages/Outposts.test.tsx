@@ -218,7 +218,7 @@ describe("Outposts page", () => {
     const blade = await screen.findByRole("dialog");
     fireEvent.click(await within(blade).findByText("Delete"));
     const ask = await screen.findByRole("alertdialog");
-    expect((await within(ask).findByTestId("delete-warning")).textContent).toContain("4 other components lose history with it.");
+    expect((await within(ask).findByTestId("delete-warning")).textContent).toContain("4 other components lose history if you delete this.");
     expect(server.callsTo("GET", "/outposts/edge-hq:previewDelete")).toHaveLength(1);
     fireEvent.click(within(ask).getByRole("button", { name: "Cancel" }));
     expect(server.callsTo("DELETE", "/outposts/edge-hq")).toHaveLength(0);

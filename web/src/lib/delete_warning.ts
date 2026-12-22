@@ -8,12 +8,12 @@ export function historyWarning(count: number, kind: "component" | "outpost"): st
   const one = count === 1;
   const reporter = kind === "component" ? "this component" : "this outpost's platform component";
   return (
-    `${one ? "1 other component loses" : `${count} other components lose`} history with it. ` +
-    `What ${reporter} reported about ${one ? "that component" : "them"} is kept here, so it goes from ${one ? "its page" : "their pages"} too ` +
-    `and cannot be brought back. To keep it, end the ${one ? "relationship" : "relationships"} and keep this ${kind}.`
+    `${one ? "1 other component loses" : `${count} other components lose`} history if you delete this. ` +
+    `What ${reporter} reported about ${one ? "that component" : "them"} is stored on it, so it goes from ${one ? "its page" : "their pages"} too. ` +
+    `To keep that history, end the ${one ? "relationship" : "relationships"} and keep this ${kind}.`
   );
 }
 
 // WARNING_UNKNOWN is what the dialog says when the count could not be read:
 // the person may still delete, knowing that it was not checked.
-export const WARNING_UNKNOWN = "Could not check whether other components lose history with it.";
+export const WARNING_UNKNOWN = "Could not check whether other components lose history if you delete this.";

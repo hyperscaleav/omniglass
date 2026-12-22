@@ -522,7 +522,7 @@ describe("Delete, by the host's way out", () => {
     expect(r.server.callsTo("GET", `/components/${CID}:previewDelete`)).toHaveLength(0);
     await clickDelete(blade);
     const ask = await screen.findByRole("alertdialog");
-    expect((await within(ask).findByTestId("delete-warning")).textContent).toContain("7 other components lose history with it.");
+    expect((await within(ask).findByTestId("delete-warning")).textContent).toContain("7 other components lose history if you delete this.");
     expect(r.server.callsTo("GET", `/components/${CID}:previewDelete`)).toHaveLength(1);
     expect(r.server.callsTo("DELETE", `/components/${CID}`)).toHaveLength(0);
   });
