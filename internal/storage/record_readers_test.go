@@ -1002,6 +1002,11 @@ func TestDeletingAServiceSettlesItsLinksAFewSeriesAtATime(t *testing.T) {
 	if got := r.rows(t, `select 1 from component_event_rule_firing`); len(got) != 0 {
 		t.Errorf("%d firings left after the service was deleted, want none", len(got))
 	}
+	// Each part commits on its own, so each names who removed its links.
+	audited := r.rows(t, `select resource_id from audit_log where verb = 'delete' and resource = 'relationship' and resource_id = any($1) order by 1`, rels)
+	if want := slices.Sorted(slices.Values(rels)); !slices.Equal(audited, want) {
+		t.Errorf("audited relationship deletes = %v, want one for each of %v", audited, want)
+	}
 }
 
 // An outpost's platform component can be the service end of a relationship.

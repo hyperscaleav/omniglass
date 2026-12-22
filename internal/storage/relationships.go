@@ -659,7 +659,8 @@ var errDeleteInParts = errors.New("storage: the delete goes on in another transa
 // records reach more ends them in parts: this ends the first part and
 // returns errDeleteInParts, the delete commits it, and the delete runs
 // again, so each part is its own transaction. Each run checks the delete
-// is allowed before it ends anything, so a refused delete ends nothing.
+// is allowed before it ends anything, so a refused delete ends nothing. Each
+// link removed writes its own audit row, in the part that removes it.
 func (p *PG) endServiceLinks(ctx context.Context, tx pgx.Tx, actorID, service string) error {
 	limit := p.linkSeriesLimit()
 	// One more than a part can take, to know whether any are left after it.
@@ -673,6 +674,11 @@ func (p *PG) endServiceLinks(ctx context.Context, tx pgx.Tx, actorID, service st
 		byType := map[string][]string{}
 		for _, r := range part {
 			byType[r.Type] = append(byType[r.Type], r.ID)
+			// Each part commits on its own, so each link it removes names
+			// who removed it, as an end does.
+			if err := writeAuditRes(ctx, tx, actorID, "delete", "relationship", r.ID, r.audit(), nil); err != nil {
+				return err
+			}
 		}
 		for _, t := range slices.Sorted(maps.Keys(byType)) {
 			if _, err := tx.Exec(ctx, `delete from `+relationshipTable(t)+` where id = any($1::uuid[])`, byType[t]); err != nil {
