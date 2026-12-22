@@ -94,12 +94,15 @@ func (e *StandardShortfall) Error() string {
 	return fmt.Sprintf("storage: system %q is %s; slot %q wants a system built to %s", e.Child, built, e.Slot, strings.Join(e.WantStandards, " or "))
 }
 
-// ChildSystemAssigned is a move or delete of a child that fills a slot on
-// its parent: unassign it first.
+// ChildSystemAssigned is a second fill on one system, or a delete of a
+// system that fills a slot: unassign it first. Parent is the system whose
+// slot it fills, and ParentID its id, so a caller who cannot read that
+// system can be told less.
 type ChildSystemAssigned struct {
-	Child  string
-	Parent string
-	Slot   string
+	Child    string
+	Parent   string
+	ParentID string
+	Slot     string
 }
 
 func (e *ChildSystemAssigned) Error() string {
@@ -262,7 +265,7 @@ func (p *PG) assignChildOnce(ctx context.Context, actorID, systemName, slotName,
 	case err != nil:
 		return fmt.Errorf("storage: check where child %s is assigned: %w", child.Name, err)
 	default:
-		return &ChildSystemAssigned{Child: child.Name, Parent: sys.Name, Slot: held}
+		return &ChildSystemAssigned{Child: child.Name, Parent: sys.Name, ParentID: sys.ID, Slot: held}
 	}
 	var here bool
 	if err := tx.QueryRow(ctx, `select exists (select 1 from `+fillRows+` ra
@@ -395,20 +398,21 @@ func (p *PG) unassignChildOnce(ctx context.Context, actorID, systemName, slotNam
 }
 
 // refuseAssignedChild refuses a delete of a system that fills a slot, naming
-// the slot (#3657). The caller holds the system's row lock, so a fill racing
+// the slot and its system (#3657); the API names them only to a caller who
+// can read that system. The caller holds the system's row lock, so a fill racing
 // it is seen or waits.
 func refuseAssignedChild(ctx context.Context, q querier, systemID string) error {
-	var child, parent, slot string
-	err := q.QueryRow(ctx, `select c.name, s.name, r.name from `+fillRows+` ra
+	var child, parent, parentID, slot string
+	err := q.QueryRow(ctx, `select c.name, s.name, s.id::text, r.name from `+fillRows+` ra
 		join system c on c.id = ra.child_system_id join system s on s.id = ra.system_id join system_slot r on r.id = ra.slot_id
-		where ra.child_system_id = $1::uuid order by s.name, r.name limit 1`, systemID).Scan(&child, &parent, &slot)
+		where ra.child_system_id = $1::uuid order by s.name, r.name limit 1`, systemID).Scan(&child, &parent, &parentID, &slot)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("storage: check system %s fills no slot: %w", systemID, err)
 	}
-	return &ChildSystemAssigned{Child: child, Parent: parent, Slot: slot}
+	return &ChildSystemAssigned{Child: child, Parent: parent, ParentID: parentID, Slot: slot}
 }
 
 // markParentsOfFaults marks due each parent whose slot holds one of systems

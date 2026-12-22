@@ -14,15 +14,16 @@ import (
 
 // A slot that holds systems takes a system through the API
 // (#3657): the slot reads back what it holds and the child in it, the
-// refusals name both parties, a child in a slot cannot be moved or deleted,
-// and the unassign frees it again.
+// refusals name both parties, a child in a slot can move but cannot be
+// deleted, and the unassign frees it again.
 func TestAChildSystemFillsASlotThroughTheAPI(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
 	}
 	ctx := context.Background()
-	gw, err := storage.NewPG(ctx, seededDSN(t))
+	dsn := seededDSN(t)
+	gw, err := storage.NewPG(ctx, dsn)
 	if err != nil {
 		t.Fatalf("open gateway: %v", err)
 	}
@@ -100,6 +101,13 @@ func TestAChildSystemFillsASlotThroughTheAPI(t *testing.T) {
 		t.Fatalf("deleting the assigned child: %q, want it to name the codecs slot", d)
 	}
 	c.do(owner, http.MethodPatch, "/systems/room-1/slots/codecs", map[string]any{"holds": "components"}, http.StatusConflict)
+
+	// A caller who may delete codec-a but cannot read room-1 is refused
+	// without the slot or room-1 named: the 409 names only what it can read.
+	codecOnly := userWithGrants(t, ctx, dsn, "codec-admin", []grant{{role: "admin", scopeKind: "system", scopeID: entityID(t, c, owner, "/systems", "codec-a")}})
+	if d := detail(c.do(codecOnly, http.MethodDelete, "/systems/codec-a", nil, http.StatusConflict)); strings.Contains(d, "codecs") || strings.Contains(d, "room-1") || !strings.Contains(d, "codec-a") {
+		t.Fatalf("deleting codec-a with no read on room-1: %q, want it refused naming codec-a alone", d)
+	}
 
 	c.do(owner, http.MethodDelete, put+"codec-a", nil, http.StatusNoContent)
 	if d := detail(c.do(owner, http.MethodDelete, put+"codec-a", nil, http.StatusNotFound)); !strings.Contains(d, "system") {
