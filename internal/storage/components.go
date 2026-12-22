@@ -269,9 +269,16 @@ var componentConfig = scopedConfig[Component]{
 			return err
 		}
 		// A slot it fills is left with the delete (#3755): its admin may not be
-		// able to update the system that holds the slot. Its row first, as a
-		// system's delete takes it, so a membership an assignment is writing
-		// (whose foreign key shares this row) waits for the delete or is seen.
+		// able to update the system that holds the slot. The member-write locks
+		// first, the ones an assignment holds from its membership write to its
+		// commit: a fill placed on a membership the component already has key-locks
+		// no row of it, so only these make the delete read the fills after that
+		// assignment lands. Then its row, as a system's delete takes it, so a
+		// membership an assignment is inserting (whose foreign key shares this row)
+		// waits for the delete or is seen.
+		if err := lockMemberWrite(ctx, tx, before.ID); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `select 1 from component where id = $1 for update`, before.ID); err != nil {
 			return fmt.Errorf("storage: lock component %s for delete: %w", before.ID, err)
 		}

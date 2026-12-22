@@ -207,3 +207,107 @@ func TestComponentDeleteSeesAFillThatLandsWhileItRuns(t *testing.T) {
 		t.Errorf("fills left on race-room = %d, want the deleted component's fill ended", left)
 	}
 }
+
+// The same race when the component is already a member of the system: the
+// assign then reuses the membership and inserts only the fill, so nothing
+// key-locks the component row. The assign holds the member-write locks from its
+// membership write to commit; the delete must wait on them, so it reads the
+// fills after the assign lands and ends that one too.
+func TestComponentDeleteSeesAFillMadeOnAnExistingMembership(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	ctx := context.Background()
+	dsn := storagetest.NewDSN(t)
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatalf("open gateway: %v", err)
+	}
+	t.Cleanup(gw.Close)
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	all := scope.Set{All: true}
+
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "member-room"}, all, all, all); err != nil {
+		t.Fatalf("system: %v", err)
+	}
+	if _, err := gw.SetSystemSlot(ctx, "", "system", "member-room", storage.SystemSlotSpec{Name: "mic", Label: "Mic", Quorum: new(1)}); err != nil {
+		t.Fatalf("declare slot: %v", err)
+	}
+	product := storagetest.MintProduct(t, ctx, gw, "").Name
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "member-dsp", ProductName: &product}, all, all, all, all, all); err != nil {
+		t.Fatalf("component: %v", err)
+	}
+	if err := gw.AddMember(ctx, "", "member-room", "member-dsp", all, all, all, all); err != nil {
+		t.Fatalf("add member: %v", err)
+	}
+
+	open := func() *pgx.Conn {
+		c, err := pgx.Connect(ctx, dsn)
+		if err != nil {
+			t.Fatalf("connect: %v", err)
+		}
+		t.Cleanup(func() { _ = c.Close(ctx) })
+		return c
+	}
+	assign, watcher := open(), open()
+
+	var systemID, slotID, componentID, membershipID string
+	if err := assign.QueryRow(ctx, `select s.id::text, sl.id::text, c.id::text, m.id::text from system s
+		join system_slot sl on sl.name = 'mic' join component c on c.name = 'member-dsp'
+		join membership_relationship m on m.downstream_system_id = s.id and m.upstream_component_id = c.id
+		where s.name = 'member-room'`).Scan(&systemID, &slotID, &componentID, &membershipID); err != nil {
+		t.Fatalf("ids: %v", err)
+	}
+
+	// The assign, as AssignSlot issues it on an existing membership: the
+	// member-write locks, then only the fill, held open.
+	tx, err := assign.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin assign: %v", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := storage.ExportLockMemberWrite(ctx, tx, componentID); err != nil {
+		t.Fatalf("member lock: %v", err)
+	}
+	if _, err := tx.Exec(ctx, `insert into slot_fill (system_id, slot_id, membership_relationship_id, position)
+		values ($1::uuid, $2::uuid, $3::uuid, 1)`, systemID, slotID, membershipID); err != nil {
+		t.Fatalf("assign fill: %v", err)
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- gw.DeleteComponent(ctx, "", "member-dsp", all, all) }()
+
+	blocked := false
+	for range 400 {
+		var n int
+		if err := watcher.QueryRow(ctx, `
+			select count(*) from pg_stat_activity
+			where datname = current_database() and wait_event_type = 'Lock' and state = 'active' and pid <> pg_backend_pid()`).Scan(&n); err != nil {
+			t.Fatalf("watch: %v", err)
+		}
+		if n > 0 {
+			blocked = true
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !blocked {
+		t.Fatal("the delete never blocked on the assign, so the race window was never entered and this test proves nothing")
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatalf("commit assign: %v", err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("the component's delete failed on a fill made on an existing membership: %v", err)
+	}
+	var left int
+	if err := watcher.QueryRow(ctx, `select count(*) from slot_fill where system_id = $1::uuid`, systemID).Scan(&left); err != nil {
+		t.Fatalf("count fills: %v", err)
+	}
+	if left != 0 {
+		t.Errorf("fills left on member-room = %d, want the deleted component's fill ended", left)
+	}
+}
