@@ -408,7 +408,11 @@ test.describe("operator console", () => {
     // titled by the location, the place a card of context.
     await page.goto(`/web/locations/${buildingId}`);
     await page.waitForURL(new RegExp(`/web/systems/${systemId}$`));
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(buildingLabel);
+    // The title is the location's label, with the system's own name beside it
+    // since the label alone does not name the system (#3314).
+    const title = page.getByRole("heading", { level: 1 });
+    await expect(title).toContainText(buildingLabel);
+    await expect(title.locator("[data-system-address]")).toHaveText(`${campus}-sys`);
     await expect(page.getByTestId("location-card")).toBeVisible();
     // The Explore crumb goes back up to where you were: the outline opened
     // down to this row and selected. The crumb is a link (#875), its

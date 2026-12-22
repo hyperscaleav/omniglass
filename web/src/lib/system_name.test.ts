@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { wherePath, componentAddress, componentWithAddress, distinctTexts, systemAddress, systemWithAddress } from "./system_name";
+import { wherePath, componentAddress, componentWithAddress, distinctTexts, systemAddress, systemOwnName, systemWithAddress } from "./system_name";
 import { uuidFor } from "./testids";
 
 // A system is known by two things (#2757): the name a company gave its room
@@ -90,5 +90,19 @@ describe("wherePath", () => {
     const loose = { id: uuidFor("loose"), name: "loose", label: "Floor 12", location_id: uuidFor("f12") };
     expect(wherePath(loose, "component", systems, locations)).toEqual(["Headquarters", "Tower"]);
     expect(wherePath({ id: uuidFor("x"), name: "x", label: "X" }, "component", systems, locations)).toEqual([]);
+  });
+});
+
+describe("a system's own name, when its label is its place (#3314)", () => {
+  const place = { name: "floor-13", label: "Floor 13" };
+  it("is the name when the label is the place's label", () => {
+    expect(systemOwnName({ name: "board-room-13", label: "Floor 13" }, place)).toBe("board-room-13");
+  });
+  it("is nothing when the address already tells the two apart", () => {
+    expect(systemOwnName({ name: "board-room-13", label: "Board Room 13" }, place)).toBeUndefined();
+  });
+  it("is nothing when the name is the label, or there is no place", () => {
+    expect(systemOwnName({ name: "Floor 13" }, place)).toBeUndefined();
+    expect(systemOwnName({ name: "board-room-13", label: "Floor 13" }, undefined)).toBeUndefined();
   });
 });

@@ -22,9 +22,9 @@ import (
 // that the component's page reads the same, and that a second run changes
 // nothing.
 
-const recordMoveVersion = "20261221180000"
+const recordMoveVersion = "20261222081100"
 
-const recordMoveMigration = "20261221180000_record_values_stay_with_the_service.sql"
+const recordMoveMigration = "20261222081100_record_values_stay_with_the_service.sql"
 
 const recordMoveFile = "migrations/" + recordMoveMigration
 
@@ -70,7 +70,7 @@ func plantFannedStore(t *testing.T) fannedStore {
 	// The page reads here are today's, which read the records a service has
 	// kept rows under: a later table, made beside the old store as its own
 	// migration makes it.
-	raw, err := db.FS.ReadFile("migrations/20261222032331_kept_record.sql")
+	raw, err := db.FS.ReadFile("migrations/20261222081200_kept_record.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

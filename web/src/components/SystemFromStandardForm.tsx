@@ -10,6 +10,7 @@ import { useFormActions } from "../lib/formactions";
 import { useMe, can } from "../lib/auth";
 import { componentSlots } from "../lib/child_slots";
 import { entityLabel } from "../lib/entities";
+import { useLabelDraft } from "../lib/labeldraft";
 import { nameStemError } from "../lib/validate";
 import { standardsQuery } from "../lib/standards";
 import { systemsQuery } from "../lib/systems";
@@ -62,6 +63,13 @@ export default function SystemFromStandardForm(props: { location?: string; onDon
   const types = useRead(componentTypesQuery, () => can(me.data, "component_type", "read") && ([] as const));
   const [d, setD] = createSignal<Omit<StandardSystemDraft, "location">>({ standard: "", systemType: "", name: "", label: "", outpost: "", products: {}, addresses: {} });
   const set = <K extends keyof Omit<StandardSystemDraft, "location">>(k: K, v: StandardSystemDraft[K]) => setD({ ...d(), [k]: v });
+  // The label the platform will give when the Label field is left empty (#3314),
+  // asked once a type or a name says enough to render one.
+  const labelDraft = useLabelDraft(() => {
+    const x = d();
+    if (!x.systemType && !x.name.trim()) return null;
+    return { kind: "system" as const, body: { system_type_id: x.systemType || undefined, standard_id: x.standard || undefined, name: x.name.trim() || undefined, location: location.value() || undefined } };
+  });
   const declared = useHeldSlots(byName, () => d().standard);
   // A slot that holds systems takes no product, so the walk leaves it out (#3645).
   const slots = createMemo(() => { const all = declared(); return all && componentSlots(all); });
@@ -149,7 +157,7 @@ export default function SystemFromStandardForm(props: { location?: string; onDon
         <SystemTypeSelect types={systemTypes.data ?? []} value={d().systemType} onChange={(v) => set("systemType", v)} emptyLabel="Unclassified" />
       </FieldRow>
       <NameField value={d().name} onInput={(v) => set("name", v)} placeholder="minted from its type" info="Optional when a system type is chosen. Empty mints one from it." />
-      <LabelField value={d().label} onInput={(v) => set("label", v)} placeholder="" />
+      <LabelField value={d().label} onInput={(v) => set("label", v)} placeholder={labelDraft.data?.label ?? ""} />
       <Show when={staffed().length > 0}>
         <Show when={mayAttach()} fallback={<NoAttach />}>
           <OutpostSelect value={d().outpost} onChange={(v) => set("outpost", v)} needed={noOutpost()} />
