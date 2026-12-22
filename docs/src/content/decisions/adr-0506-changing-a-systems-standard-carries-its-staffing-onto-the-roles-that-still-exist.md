@@ -20,7 +20,9 @@ refs: [506, 504, 503]
      lowest positions first. A role of the same name that wants something else is a different
      requirement, so a component that no longer satisfies it is released, never staffed into a
      mismatch.
-  3. **Everything else is released, and released means a member with no role.** A role the new
+  3. **Everything else is released, and released means a member with no role.** (**Amended (#3636):**
+     this holds for a component only. A system is a member only while it fills a slot, so a released
+     system stops being a member; see [relationships](/concepts/fleet/relationships/).) A role the new
      standard does not declare, a component that no longer fits, and an occupant past the new
      capacity all lose the assignment and keep the membership, so the component can be unbound,
      restaffed or deleted at once. Clearing the standard (a one-off system) releases every

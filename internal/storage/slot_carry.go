@@ -65,8 +65,9 @@ type carryTarget struct {
 //     its history hold, and the move is audited as an update.
 //   - released otherwise (no such slot, a component that no longer fits, an
 //     occupant past the capacity), audited as a delete. A released component
-//     stays a member: giving up a slot never ends membership, so it can be
-//     unbound, restaffed or deleted at once.
+//     stays a member, so it can be unbound, restaffed or deleted at once. A
+//     released system stops being a member: a system is a member only while
+//     it fills a slot (#3636).
 //
 // A name means one slot in a system (ADR-0503), so the match by name cannot
 // restaff onto the wrong slot. standardID is the new standard, nil for a
