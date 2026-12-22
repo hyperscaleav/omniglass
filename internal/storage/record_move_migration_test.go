@@ -356,3 +356,29 @@ func TestMovingTheValuesTwiceChangesNothing(t *testing.T) {
 		}
 	}
 }
+
+// TestAMovedRecordStaysOffTheServiceOnceItsComponentGoes: a record the move
+// put rows under and that reports nothing after the upgrade is noted as a
+// record (kept_record), so deleting the component its relationship links to,
+// which takes the relationship, does not turn its moved rows into the
+// platform's own values (#3820).
+func TestAMovedRecordStaysOffTheServiceOnceItsComponentGoes(t *testing.T) {
+	t.Parallel()
+	f := plantFannedStore(t)
+	if err := migrate.Run(f.dsn); err != nil {
+		t.Fatalf("migrate forward: %v", err)
+	}
+	all := scope.Set{All: true}
+	if err := f.gw.DeleteComponent(context.Background(), "", "codec-1", all, all); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.scalar(t, `select count(*) from manages_relationship where downstream_component_id = $1`, f.codec1); n != 0 {
+		t.Fatalf("codec-1 still has %d relationships, so its delete took nothing", n)
+	}
+	page := codecPage(t, f.gw, "platform")
+	for _, leak := range []string{`"call 4 ended"`, `"line 4"`, `"standby"`, `"Value":47`} {
+		if strings.Contains(page, leak) {
+			t.Errorf("the platform's own page shows %s, a value it kept about codec-1:\n%s", leak, page)
+		}
+	}
+}
