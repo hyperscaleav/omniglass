@@ -959,15 +959,6 @@ export const ApprovalChoiceBodyKind = {
   system: 'system',
 } as const;
 
-export type ApprovalPlaceBody = {
-  /** The location's uuid, the address to navigate by */
-  id: string;
-  /** What an operator reads for it; absent when it has no label */
-  label?: string;
-  /** Its name */
-  name: string;
-};
-
 export type ApprovalChoiceBody = {
   /** Whether the caller may update it, so may approve the item by choosing it */
   can_choose: boolean;
@@ -977,8 +968,6 @@ export type ApprovalChoiceBody = {
   kind: ApprovalChoiceBodyKind;
   /** What an operator reads for it; absent when it has no label, and the name stands in */
   label?: string;
-  /** Where it is, with its name what tells two choices of one name apart; absent when it has no location or the caller may not read it */
-  location?: ApprovalPlaceBody;
   /** Its name */
   name: string;
 };
@@ -1000,6 +989,15 @@ export type MatchedThingBody = {
   /** What kind of thing it is */
   kind: MatchedThingBodyKind;
   /** What an operator reads for it; absent when it has no label, and the name stands in */
+  label?: string;
+  /** Its name */
+  name: string;
+};
+
+export type ApprovalPlaceBody = {
+  /** The location's uuid, the address to navigate by */
+  id: string;
+  /** What an operator reads for it; absent when it has no label */
   label?: string;
   /** Its name */
   name: string;

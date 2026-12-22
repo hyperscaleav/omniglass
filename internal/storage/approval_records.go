@@ -233,11 +233,7 @@ func describeWaitingRecords(ctx context.Context, q querier, ws []waitingRecord, 
 			if !ok || !t.read {
 				continue
 			}
-			c := ApprovalChoice{MatchedThing: t.MatchedThing, CanChoose: t.update}
-			if p, ok := places[t.place]; ok {
-				c.Location = &p
-			}
-			a.Choices = append(a.Choices, c)
+			a.Choices = append(a.Choices, ApprovalChoice{MatchedThing: t.MatchedThing, CanChoose: t.update})
 			canChoose = canChoose || t.update
 			addPlace(t)
 		}

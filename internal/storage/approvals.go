@@ -112,9 +112,6 @@ type ApprovalSubject struct{ Kind, Name, Label, Key string }
 type ApprovalChoice struct {
 	MatchedThing
 	CanChoose bool
-	// Location is where it is, when the caller may read that location: with
-	// the name, what tells two choices of one name apart (#3835).
-	Location *ApprovalPlace
 }
 
 // ApprovalPlace is a location by id, name and label.

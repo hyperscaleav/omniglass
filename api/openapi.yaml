@@ -983,9 +983,6 @@ components:
         label:
           description: What an operator reads for it; absent when it has no label, and the name stands in
           type: string
-        location:
-          $ref: "#/components/schemas/ApprovalPlaceBody"
-          description: Where it is, with its name what tells two choices of one name apart; absent when it has no location or the caller may not read it
         name:
           description: Its name
           type: string
