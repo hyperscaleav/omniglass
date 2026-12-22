@@ -6,7 +6,7 @@ summary: "A release binary carries a pinned Postgres build and runs it when no D
 refs: [3946, 19, 57, 3402, 2818, 3947]
 ---
 
-- **Date:** 2026-12-22 | **Status:** Accepted | **Pages:** [installation](/deployment/install/), [storage](/architecture/storage/), [scaling](/architecture/scaling/), [container image](/deployment/container-image/)
+- **Date:** 2026-12-22 | **Status:** Accepted | **Pages:** [installation](/deployment/install/), [storage](/developer/architecture/storage/), [scaling](/developer/architecture/scaling/), [container image](/deployment/container-image/)
 - **Decision:** `omniglass server` with no DSN starts a Postgres it brings with it. It is the default, not
   a flag. The build is inside the release binary, and one Postgres major is pinned for each Omniglass
   minor. A DSN turns all of it off. This was decided on #19, whose number is in the closed range, so it

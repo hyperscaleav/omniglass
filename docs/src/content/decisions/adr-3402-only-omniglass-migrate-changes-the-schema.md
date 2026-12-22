@@ -18,6 +18,6 @@ refs: [3402, 1289, 3221, 3273, 19, 3946]
   #3221. Rejected: keeping the automatic migration behind a flag (two ways to upgrade, and the unsafe
   one stays reachable).
 - **Amended (#19):** a database Omniglass makes for itself gets its tables in the same step, whichever
-  command made it ([ADR-3946](/architecture/decisions/adr-3946/)). Nothing holds that database yet: no
+  command made it ([ADR-3946](/developer/architecture/decisions/adr-3946/)). Nothing holds that database yet: no
   data, no running server, no older version. Every later change to it is still `omniglass migrate`, and
   `migrate` refuses while the server that owns it is running.
