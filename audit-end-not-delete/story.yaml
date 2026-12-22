@@ -1,0 +1,18 @@
+title: The audit log says end when a relationship ends
+description: Ending a relationship keeps its history, so the audit row reads end, not delete.
+setup:
+  - post: /relationships
+    body: { type: manages, upstream: hq-meeting-1, downstream_kind: system, downstream: branch-01-huddle-room-1, key: ucc-room-id, value: audit-story-room }
+steps:
+  - goto: /
+    caption: A person starts at the console.
+  - cli: { run: "omniglass relationship list --downstream branch-01-huddle-room-1 --downstream-kind system --type manages", shows: audit-story-room }
+    caption: A manages relationship is live.
+  - cli: { run: "omniglass relationship delete $(omniglass relationship list --downstream branch-01-huddle-room-1 --downstream-kind system --type manages | grep -o '\"id\": *\"[^\"]*\"' | head -1 | cut -d'\"' -f4) && echo ended", shows: ended }
+    caption: End it.
+  - goto: /audit
+    caption: Open Admin, then Audit.
+  - wait: { text: end }
+    caption: The row reads end, with an amber tag.
+  - wait: { text: relationship }
+    caption: Same relationship, now ended, not deleted.
