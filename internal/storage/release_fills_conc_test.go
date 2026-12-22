@@ -105,3 +105,105 @@ func TestFillerDeleteSurvivesAnUnassignThatEndedItsFill(t *testing.T) {
 		t.Fatalf("the component's delete failed because an unassign ended its fill first: %v", err)
 	}
 }
+
+// A component's delete ends its fills (#3755), so a fill that lands while the
+// delete runs must either wait for it or be seen by it. This drives the
+// assign by hand, holding open its membership and fill inserts until the
+// delete is blocked, then commits them: the delete must end that fill too,
+// not fail on the fill its cascade orphans.
+func TestComponentDeleteSeesAFillThatLandsWhileItRuns(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	ctx := context.Background()
+	dsn := storagetest.NewDSN(t)
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatalf("open gateway: %v", err)
+	}
+	t.Cleanup(gw.Close)
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	all := scope.Set{All: true}
+
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "race-room"}, all, all, all); err != nil {
+		t.Fatalf("system: %v", err)
+	}
+	if _, err := gw.SetSystemSlot(ctx, "", "system", "race-room", storage.SystemSlotSpec{Name: "mic", Label: "Mic", Quorum: new(1)}); err != nil {
+		t.Fatalf("declare slot: %v", err)
+	}
+	product := storagetest.MintProduct(t, ctx, gw, "").Name
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "race-dsp", ProductName: &product}, all, all, all, all, all); err != nil {
+		t.Fatalf("component: %v", err)
+	}
+
+	open := func() *pgx.Conn {
+		c, err := pgx.Connect(ctx, dsn)
+		if err != nil {
+			t.Fatalf("connect: %v", err)
+		}
+		t.Cleanup(func() { _ = c.Close(ctx) })
+		return c
+	}
+	assign, watcher := open(), open()
+
+	var systemID, slotID, componentID string
+	if err := assign.QueryRow(ctx, `select s.id::text, sl.id::text, c.id::text from system s
+		join system_slot sl on sl.name = 'mic' join component c on c.name = 'race-dsp'
+		where s.name = 'race-room'`).Scan(&systemID, &slotID, &componentID); err != nil {
+		t.Fatalf("ids: %v", err)
+	}
+
+	// The assign, as AssignSlot issues it: the membership, then the fill on
+	// it, held open.
+	tx, err := assign.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin assign: %v", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var membershipID string
+	if err := tx.QueryRow(ctx, `insert into membership_relationship (downstream_system_id, upstream_component_id, by)
+		values ($1::uuid, $2::uuid, 'hand') returning id::text`, systemID, componentID).Scan(&membershipID); err != nil {
+		t.Fatalf("assign membership: %v", err)
+	}
+	if _, err := tx.Exec(ctx, `insert into slot_fill (system_id, slot_id, membership_relationship_id, position)
+		values ($1::uuid, $2::uuid, $3::uuid, 1)`, systemID, slotID, membershipID); err != nil {
+		t.Fatalf("assign fill: %v", err)
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- gw.DeleteComponent(ctx, "", "race-dsp", all, all) }()
+
+	blocked := false
+	for range 400 {
+		var n int
+		if err := watcher.QueryRow(ctx, `
+			select count(*) from pg_stat_activity
+			where datname = current_database() and wait_event_type = 'Lock' and state = 'active' and pid <> pg_backend_pid()`).Scan(&n); err != nil {
+			t.Fatalf("watch: %v", err)
+		}
+		if n > 0 {
+			blocked = true
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !blocked {
+		t.Fatal("the delete never blocked on the assign, so the race window was never entered and this test proves nothing")
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatalf("commit assign: %v", err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("the component's delete failed on a fill that landed while it ran: %v", err)
+	}
+	var left int
+	if err := watcher.QueryRow(ctx, `select count(*) from slot_fill where system_id = $1::uuid`, systemID).Scan(&left); err != nil {
+		t.Fatalf("count fills: %v", err)
+	}
+	if left != 0 {
+		t.Errorf("fills left on race-room = %d, want the deleted component's fill ended", left)
+	}
+}
