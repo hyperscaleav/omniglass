@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -892,4 +893,77 @@ func TestAnItemKeepsToItsRecordsOwnKey(t *testing.T) {
 	if n := r.count(`select count(*) from manages_relationship where key_id = $1`, local); n != 0 {
 		t.Errorf("%d links under the operator's key, want none", n)
 	}
+}
+
+// Approving a move and deleting its service take the service before the link
+// (#3820), as a person's end does: an approval ends the old link and writes
+// rows that name the service, so taken the other way round the two would each
+// hold what the other waits on. Here the delete starts while the approval
+// ends the old link. It waits on the service's row, and both finish.
+func TestAnApprovedMoveAndAServiceDeleteTakeTheServiceFirst(t *testing.T) {
+	t.Parallel()
+	r := newMatchRig(t)
+	r.at("cloud", "platform", "")
+	r.at("codec-1", "", "")
+	r.at("codec-2", "", "")
+	r.says("codec-1", "serial-number", "SN1")
+	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
+	r.match()
+	r.says("codec-1", "serial-number", "SN9")
+	r.says("codec-2", "serial-number", "SN1")
+	r.match()
+	move := r.only("the serial number moved")
+
+	deleted := make(chan error, 1)
+	var waitedOn []string
+	var once sync.Once
+	r.gw.ExportSetLinkHook(func(stage string) {
+		if stage != "reach" {
+			return
+		}
+		once.Do(func() {
+			go func() { deleted <- r.gw.DeleteComponent(r.ctx, "", "cloud", all, all) }()
+			waitedOn = waitedRelations(r.ctx, r.conn)
+		})
+	})
+	res := r.approve(move.ID, "")
+	r.gw.ExportSetLinkHook(nil)
+	select {
+	case err := <-deleted:
+		if err != nil {
+			t.Fatalf("delete the service while a move on it is approved: %v", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the service was never deleted")
+	}
+	if res.Err != nil {
+		t.Errorf("approve the move while its service is deleted: %v", res.Err)
+	}
+	if !slices.Equal(waitedOn, []string{"component"}) {
+		t.Errorf("the delete waited on %v, want the service's row (component): an approval that takes the link first deadlocks with it", waitedOn)
+	}
+}
+
+// waitedRelations is the tables whose rows some session of this database
+// waits for a lock on, once any does, for up to ten seconds: a waiter holds
+// the tuple lock of the row it waits for.
+func waitedRelations(ctx context.Context, q interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}) []string {
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		rows, err := q.Query(ctx, `select l.relation::regclass::text from pg_locks l
+			where l.locktype = 'tuple' and l.pid in (select a.pid from pg_stat_activity a
+				where a.wait_event_type = 'Lock' and a.datname = current_database())`)
+		if err != nil {
+			return []string{err.Error()}
+		}
+		out, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return []string{err.Error()}
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	return nil
 }
