@@ -18,3 +18,8 @@ func ExportLinkedLogRead() string {
 		where ` + logArrival + ` >= now() - interval '1 hour'
 		order by ` + logArrival + ` desc, log_line.id desc limit 50`
 }
+
+// ExportLiveServiceLinks is the read each part of a service's delete makes
+// of its next live relationships of type t (#3820): $1 the service, $2 how
+// many, as liveServiceLinks passes them.
+func ExportLiveServiceLinks(t string) string { return liveServiceLinksSQL(t) }

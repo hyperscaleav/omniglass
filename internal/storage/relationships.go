@@ -705,9 +705,7 @@ func liveServiceLinks(ctx context.Context, tx pgx.Tx, service string, limit int)
 		if len(rels) >= limit {
 			break
 		}
-		rd := relationshipReads[t]
-		rows, err := tx.Query(ctx, `select `+rd.cols+rd.from+`
-			where r.upstream_component_id = $1 and r.ended_at is null order by r.id limit $2 for update of r`, service, limit-len(rels))
+		rows, err := tx.Query(ctx, liveServiceLinksSQL(t), service, limit-len(rels))
 		if err != nil {
 			return nil, fmt.Errorf("storage: the service's live relationships: %w", err)
 		}
@@ -718,6 +716,17 @@ func liveServiceLinks(ctx context.Context, tx pgx.Tx, service string, limit int)
 		rels = append(rels, got...)
 	}
 	return rels, nil
+}
+
+// liveServiceLinksSQL reads up to $2 live relationships of type t the
+// component service $1 is the upstream of, in id order, their rows locked.
+// Each part of a delete reads it again, so it searches the live rows by the
+// service and id (the *_relationship_live_upstream_idx partial indexes) and
+// stops after the rows it takes.
+func liveServiceLinksSQL(t string) string {
+	rd := relationshipReads[t]
+	return `select ` + rd.cols + rd.from + `
+		where r.upstream_component_id = $1 and r.ended_at is null order by r.id limit $2 for update of r`
 }
 
 // keepEnded remembers a manages relationship a person ended, whoever made it,

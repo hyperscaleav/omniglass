@@ -14,6 +14,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest/accesspath"
 )
 
 // An outpost delete that is refused ends none of its platform component's
@@ -148,5 +149,30 @@ func TestAComponentDeleteLocksItsRowBeforeTheRulesKeys(t *testing.T) {
 		}
 	case <-time.After(30 * time.Second):
 		t.Fatal("the delete never finished")
+	}
+}
+
+// Each part of a service's delete reads its next live links (#3820). It
+// searches them by the service and id among the live rows only, so a part
+// stops after the rows it takes, however many links the service ever had.
+func TestAServiceDeletePartSearchesOnlyItsLiveLinks(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	conn, err := pgx.Connect(r.ctx, r.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(r.ctx)
+	for typ, index := range map[string]string{
+		"manages":   "manages_relationship_live_upstream_idx",
+		"schedules": "schedules_relationship_live_upstream_idx",
+	} {
+		plan, err := accesspath.Explain(r.ctx, conn, storage.ExportLiveServiceLinks(typ), r.service, 501)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ok, why := plan.MustReach(typ+"_relationship", index); !ok {
+			t.Errorf("a part's read of the %s links: %s", typ, why)
+		}
 	}
 }

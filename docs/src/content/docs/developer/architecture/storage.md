@@ -375,6 +375,9 @@ added rows look like rows the service relayed to the component: an empty instanc
   fill it in one transaction, and every session would then fail with "out of shared memory". So one
   transaction locks at most 500 series (`linkSeriesCapDefault`). A delete that reaches more ends the
   first part, commits it, and runs again (`errDeleteInParts`), until the rest fit and the component goes.
+  Each run reads the next live links through a partial index on the service and id
+  (`manages_relationship_live_upstream_idx`, `schedules_relationship_live_upstream_idx`), so it stops after
+  the rows it takes instead of sorting every live link the service has.
   Each run makes every check the delete makes before it ends anything, a staffed slot included, so a
   refused delete ends no link. Each link a part removes writes its own audit row in that part, so a delete
   that stops half-way still names who removed what it removed. Deleting an outpost runs the same steps for
