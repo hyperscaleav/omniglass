@@ -336,6 +336,11 @@ describe("the component leaf", () => {
       const strip = screen.getByTestId("strip-systems");
       const label = within(strip).getByText(long, { selector: "[data-system-label]" });
       expect(label.className).toMatch(/truncate/);
+      // Every box between the label and the strip may shrink, or the name pushes past the card.
+      const link = within(strip).getByRole("link");
+      expect(link.className).toMatch(/\bmin-w-0\b/);
+      expect(link.className).toMatch(/\bmax-w-full\b/);
+      expect(label.closest("[data-testid=system-name]")!.className).toMatch(/\bmax-w-full\b/);
       expect(strip.className).not.toMatch(/overflow-visible/);
     });
   });

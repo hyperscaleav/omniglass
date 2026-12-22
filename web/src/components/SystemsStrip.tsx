@@ -49,10 +49,10 @@ export default function SystemsStrip(props: { systems: StripSystem[]; onOpen?: (
               <li data-testid="strip-system" class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                 <span class="inline-flex min-w-0 max-w-full items-center gap-2">
                   <SubjectIcon kind="system" size={16} />
-                  <Show when={s.href} fallback={<SystemName class="font-medium" label={s.label} address={s.address} />}>
+                  <Show when={s.href} fallback={<SystemName class="max-w-full font-medium" label={s.label} address={s.address} />}>
                     {(href) => (
-                      <Tooltip as="a" href={withBase(href())} class="min-w-0 hover:underline" content={s.label} onClick={(e: MouseEvent) => open(e, s)}>
-                        <SystemName class="font-medium" label={s.label} address={s.address} />
+                      <Tooltip as="a" href={withBase(href())} class="block min-w-0 max-w-full hover:underline" content={s.label} onClick={(e: MouseEvent) => open(e, s)}>
+                        <SystemName class="max-w-full font-medium" label={s.label} address={s.address} />
                       </Tooltip>
                     )}
                   </Show>
