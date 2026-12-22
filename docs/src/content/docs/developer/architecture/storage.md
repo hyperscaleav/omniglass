@@ -358,9 +358,12 @@ added rows look like rows the service relayed to the component: an empty instanc
   delete takes them (`endServiceLinks`), so their history reads deleted, as before. It reads them in one
   statement a type and deletes them in one, not one round trip a link. Both go through `endRecordLinks`.
   It takes every lock once, in order, before it reads what the records hold (`lockLinkedHolds`): the
-  rules' keys shared, the rows of the rules on a key the record carries, the due marks, then all the
-  series locks sorted, and no series lock after. Reading after the locks means a firing a batch wrote
-  under one of them is seen. A batch reads its samples before it takes any lock, so after its series
+  rules' keys shared, the rows of the rules on a key the record carries or bound to the component (by it
+  or its product), the due marks, then all the series locks sorted, and no series lock after. Reading after
+  the locks means a firing a batch wrote under one of them is seen. The bound rules count even on a key the
+  record has not reported yet: a batch that brings its first value of that key while the link ends waits
+  on the series lock, then judges no value of the ended link
+  (`TestALinkEndingAsItsRecordFirstReportsAKeyLeavesNoAlarm`). A batch reads its samples before it takes any lock, so after its series
   locks it checks, in a fresh statement, that the link a record's value came through still stands
   (`linksGone`), and judges no value whose link ended in between: the end already settled that series.
   Making one marks the record's series due on the component, so its rules read the current

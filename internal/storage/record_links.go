@@ -905,10 +905,16 @@ func wakeComponents(ctx context.Context, tx pgx.Tx, comps []string) error {
 
 // linkedSeriesSQL is the rule series the records the relationships $1 link
 // reach on their components (#3820): every rule on a key the service keeps
-// under a record, on the component's own value (the empty instance). Each
-// row is the relationship, the rule, the component, and whether the series
-// holds a streak. held narrows it to the series a rule holds something on:
-// a pending streak, a firing, or an open alarm.
+// under a record, and every enabled rule bound to the component (by the
+// component or its product), on the component's own value (the empty
+// instance). The bound rules count whether the record carries their key yet
+// or not: a batch that brings a record's first value of a key may land while
+// the link ends, after the end read what the record carries, and its rule's
+// series must be one the end locks, so the batch waits for the end and then
+// judges no value of a link that has ended. Each row is the relationship,
+// the rule, the component, and whether the series holds a streak. held
+// narrows it to the series a rule holds something on: a pending streak, a
+// firing, or an open alarm.
 func linkedSeriesSQL(held bool) string {
 	holds := ""
 	if held {
@@ -929,7 +935,10 @@ func linkedSeriesSQL(held bool) string {
 						and ms.upstream_component_id is null and mt.name = ru.sample_key))
 				or (ru.sample_lane = 'property' and exists (select 1 from property pr join property_type_in_effect() pt on pt.id = pr.property_type_id
 					where pr.component_id = r.upstream_component_id and pr.instance = ` + recordInstanceSQL("r") + `
-						and pr.upstream_component_id is null and pt.name = ru.sample_key)))
+						and pr.upstream_component_id is null and pt.name = ru.sample_key))
+				or (ru.enabled and ru.sample_lane in ('metric', 'property') and exists (select 1 from component_event_rule_binding b
+					where b.rule_id = ru.id and (b.component_id = r.downstream_component_id
+						or b.product_id = (select bc.product_id from component bc where bc.id = r.downstream_component_id)))))
 		order by r.downstream_component_id, ru.id, r.id`
 }
 

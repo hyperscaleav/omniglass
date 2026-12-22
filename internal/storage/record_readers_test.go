@@ -979,8 +979,15 @@ func (r *recordRig) advisoryLocks(t *testing.T) int {
 func TestDeletingAServiceSettlesItsLinksAFewSeriesAtATime(t *testing.T) {
 	t.Parallel()
 	r := newRecordRig(t)
-	comps, rels := []string{r.projectorN}, []string{r.rel}
-	for i, name := range []string{"dev-a", "dev-b", "dev-c"} {
+	// Four devices, each reaching two rule series: lamp-on, and the
+	// not-listed-by-service rule their product binds (an end locks the series
+	// of every rule bound to its component, #3820). proj-1's product binds
+	// more, so its link is ended first.
+	if err := r.gw.EndRelationship(r.ctx, "", r.rel, allRelScopes()); err != nil {
+		t.Fatal(err)
+	}
+	var comps, rels []string
+	for i, name := range []string{"dev-a", "dev-b", "dev-c", "dev-d"} {
 		if _, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: name}, r.all, r.all, r.all, r.all, r.all); err != nil {
 			t.Fatal(err)
 		}
@@ -996,7 +1003,7 @@ func TestDeletingAServiceSettlesItsLinksAFewSeriesAtATime(t *testing.T) {
 	}
 	bindComponents(t, r.gw, "lamp-on", comps...)
 	for i, rel := range rels {
-		r.keepPropertyFor(t, r.service, rel, "zr-"+strconv.Itoa(i+1), "power-state", "on")
+		r.keepPropertyFor(t, r.service, rel, "zr-"+strconv.Itoa(i+2), "power-state", "on")
 	}
 	r.tick(t)
 	alarms := `select coalesce(a.cleared_reason, 'open') from alarm a join component c on c.id = a.component_id where c.name = any($1) order by 1`
@@ -1015,9 +1022,10 @@ func TestDeletingAServiceSettlesItsLinksAFewSeriesAtATime(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.gw.ExportSetLinkHook(nil)
-	// One series lock a part, and the shared lock that holds the rules' keys.
-	if parts < 4 || most > 2 {
-		t.Errorf("the delete locked its four series in %d parts, holding at most %d advisory locks, want four parts of one series each", parts, most)
+	// One link's two series locks a part, and the shared lock that holds the
+	// rules' keys.
+	if parts < 4 || most > 3 {
+		t.Errorf("the delete locked its four links' series in %d parts, holding at most %d advisory locks, want four parts of one link each", parts, most)
 	}
 	if got := r.rows(t, alarms, comps); len(got) != 4 || slices.ContainsFunc(got, func(s string) bool { return s != storage.ClearReasonLinkEnded }) {
 		t.Errorf("the components' alarms = %v after the service was deleted, want all four cleared with their links", got)
@@ -1325,5 +1333,70 @@ func TestALinkEndAndAServiceDeleteTakeTheServiceFirst(t *testing.T) {
 	}
 	if !slices.Equal(waitedOn, []string{"component"}) {
 		t.Errorf("the delete waited on %v, want the service's row (component): an end that takes the link first deadlocks with it", waitedOn)
+	}
+}
+
+// A link that ends while its record first reports a key leaves no alarm on
+// that key behind (#3820). The end reads which rule series the record
+// reaches before the batch that brings the key commits, so it takes the
+// series of every rule bound to the component, not only those on keys the
+// record already carries: the batch waits for the end, then judges no value
+// of a link that has ended.
+func TestALinkEndingAsItsRecordFirstReportsAKeyLeavesNoAlarm(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	r.exec(t, `insert into product_property (product_id, property_type_id)
+		select c.product_id, pt.id from component c, property_type pt where c.id = $1::uuid and pt.name = 'power-state'
+		on conflict do nothing`, r.projector)
+	if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "lamp-on", SampleKey: "power-state",
+		Fire: exprCriteria(`value == "on"`), Severity: "warning", FireEventType: "rule-fired"}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	bindComponents(t, r.gw, "lamp-on", r.projectorN)
+	landed := make(chan error, 1)
+	var once sync.Once
+	r.gw.ExportSetLinkHook(func(stage string) {
+		if stage != "reach" {
+			return
+		}
+		once.Do(func() {
+			go func() {
+				err := r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.service,
+					Key: "power-state", Instance: r.rec(t, "zr-1"), Value: "on", Source: "feed", TS: time.Now().UTC(), Record: &storage.KeptRecord{Relationship: r.rel}}})
+				if err == nil {
+					_, err = r.gw.CalcTick(r.ctx)
+				}
+				landed <- err
+			}()
+			// The batch either finishes or waits on a lock the end holds.
+			for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+				if len(landed) > 0 {
+					break
+				}
+				if waits := r.rows(t, `select 1 from pg_locks where not granted
+					and database = (select oid from pg_database where datname = current_database())`); len(waits) > 0 {
+					break
+				}
+			}
+		})
+	})
+	if err := r.gw.EndRelationship(r.ctx, "", r.rel, allRelScopes()); err != nil {
+		t.Fatal(err)
+	}
+	r.gw.ExportSetLinkHook(nil)
+	select {
+	case err := <-landed:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the batch never landed")
+	}
+	r.tick(t)
+	if got := r.rows(t, `select a.id::text from alarm a where a.component_id = $1::uuid and a.cleared_at is null`, r.projector); len(got) != 0 {
+		t.Errorf("proj-1 has %d open alarms after the link ended, want none: the record's value no longer describes it", len(got))
+	}
+	if got := r.rows(t, `select 1 from component_event_rule_firing where component_id = $1::uuid`, r.projector); len(got) != 0 {
+		t.Errorf("proj-1 holds %d firings after the link ended, want none", len(got))
 	}
 }
