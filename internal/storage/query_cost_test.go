@@ -1379,3 +1379,81 @@ func TestQueryCostOfListingComponentsWithSomeBeingAdded(t *testing.T) {
 		},
 	})
 }
+
+// A codec reads the call state a service keeps under the codec's record
+// (#3820): its rules' newest value, its current value and a calc rule's input.
+// Each read is the newest row of each of the record's sources, so what it
+// reads stays the same however long the record's history grows; read as one
+// ordered list, it would read every row the record ever kept.
+func TestQueryCostOfReadingARecordsCurrentValue(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	var codec, typeID string
+	r := querycost.Check(t, querycost.Path{
+		Name: "read a linked record's current call state, the record's history 25 changes an item",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select n, (select id from product where name = 'generic-device') from unnest(array['ucc', 'codec-1', 'codec-2']) n`)
+			db.Exec(t, `insert into manages_relationship (upstream_component_id, upstream_instance, downstream_component_id, key_id, value, by)
+				select (select id from component where name = 'ucc'), r, (select id from component where name = c), (select id from property_type where name = 'ucc-room-id'), r, 'seed'
+				from (values ('zr-1', 'codec-1'), ('zr-2', 'codec-2')) v(r, c)`)
+			// 25 changes an item, from each of two sources, and a second
+			// record with as long a history, so a read that walks past its own
+			// record's rows shows.
+			db.Exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, instance, value, provenance, source)
+				select now() - n * interval '1 second', 'component', (select id from component where name = 'ucc'),
+					(select id from property_type where name = 'call-state'), r, to_jsonb(case when n % 2 = 1 then 'active' else 'idle' end), 'observed', s
+				from generate_series(1, $1::int * 25) n, unnest(array['zr-1', 'zr-2']) r, unnest(array['feed', 'poll']) s`, items)
+			if err := db.Conn.QueryRow(ctx, `select (select id::text from component where name = 'codec-1'), (select id::text from property_type where name = 'call-state')`).Scan(&codec, &typeID); err != nil {
+				t.Fatal(err)
+			}
+			pool := db.Pool(t)
+			return func() error {
+				var newest []byte
+				if err := pool.QueryRow(ctx, storage.ExportSeriesNewestSQL("property", true), codec, typeID, "").Scan(&newest); err != nil {
+					return err
+				}
+				if !strings.Contains(string(newest), `["ucc/feed", "active"`) || !strings.Contains(string(newest), `["ucc/poll", "active"`) {
+					return fmt.Errorf("the rule's newest values = %s, want each source's newest, active", newest)
+				}
+				cv, err := gw.LatestValue(ctx, "component", "codec-1", "call-state", "", "observed", scope.Set{All: true})
+				if err != nil {
+					return err
+				}
+				if cv == nil || !strings.Contains(string(cv.Value), "active") {
+					return fmt.Errorf("the current value = %+v, want active", cv)
+				}
+				tx, err := pool.Begin(ctx)
+				if err != nil {
+					return err
+				}
+				defer func() { _ = tx.Rollback(ctx) }()
+				vs, err := storage.ExportReadCalcInput(ctx, tx, codec, "call-state", typeID)
+				if err != nil {
+					return err
+				}
+				if len(vs) != 1 || fmt.Sprint(vs[0]) != "active" {
+					return fmt.Errorf("the calc input = %v, want [active]", vs)
+				}
+				return nil
+			}
+		},
+	})
+	pages := func(run querycost.Run) (n int64) {
+		for sql, c := range run.Costs {
+			if strings.Contains(sql, "from property") {
+				n += c.Pages
+			}
+		}
+		return n
+	}
+	small, large := pages(r.Small), pages(r.Large)
+	t.Logf("the reads of property: %d pages for %d items of history, %d for %d", small, r.Small.Items, large, r.Large.Items)
+	if large > 2*small && large-small >= 10 {
+		t.Errorf("reading the record's current value read %d pages for %d items of its history and %d for %d: it grows with the history",
+			small, r.Small.Items, large, r.Large.Items)
+	}
+}

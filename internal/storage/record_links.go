@@ -251,6 +251,29 @@ func propertiesOfSQL(match, types string, history bool) string {
 			and v.ts >= l.valid_from and v.ts < l.valid_to` + typeSQL("v.property_type_id", types) + `)`
 }
 
+// newestPropertiesOfSQL is propertiesOfSQL's current read for a reader that
+// wants one property type's newest row (types names one type): the
+// components' own rows, and of the rows a service keeps under a record a live
+// relationship links to one of them, only each relationship's newest row
+// that holds filter (an SQL predicate over the row v, and the relationship l,
+// a row of recordLinksWhereSQL), newest by order (over v). Each is one probe
+// of (service, type, record) for its newest row, so the read never grows with
+// the record's history (#3820), where an ordered read of propertiesOfSQL
+// sorts every row the record ever kept. The reader's own filter and order
+// must be filter's and order's, so the newest row it keeps is among these.
+func newestPropertiesOfSQL(match, types, filter, order string) string {
+	return `(select ` + propertyRowCols + ` from property where component_id ` + match + typeSQL("property_type_id", types) +
+		notKeptOwnSQL("component_id", "instance", "upstream_component_id") + `
+		union all
+		select v.id, v.ts, v.owner_kind, ''::text, v.provenance, ` + linkedSourceSQL("l", "v") + `, v.source_rule, v.source_rule_version,
+			v.event_id, l.component, v.system_id, v.location_id, v.outpost_id, v.property_type_id, v.value, v.command_id,
+			v.source_rule_id, l.service, v.cause, v.root_alarm_id
+		from ` + recordLinksWhereSQL("r.downstream_component_id "+match, false) + ` l
+		cross join lateral (select v.* from property v where v.component_id = l.service and v.instance = l.record
+			and v.upstream_component_id is null` + typeSQL("v.property_type_id", types) + ` and ` + filter + `
+			order by ` + order + ` limit 1) v)`
+}
+
 // metricSeriesOfSQL is ownerMetricSeriesSQL for the components that match
 // (match as componentEventsSQL takes it): their own series, for all time,
 // and each series a service keeps under a record that names one of them,

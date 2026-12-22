@@ -1311,7 +1311,8 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 	}
 	series := "metric_series"
 	if linked {
-		table, series = propertiesOfSQL("= $1::uuid", "= $2::uuid", false), metricSeriesOfSQL("= $1::uuid", "= $2::uuid", false)
+		table = newestPropertiesOfSQL("= $1::uuid", "= $2::uuid", "v.provenance in ('observed', 'calculated')", "v.ts desc, v.id desc")
+		series = metricSeriesOfSQL("= $1::uuid", "= $2::uuid", false)
 	}
 	one := ""
 	switch {

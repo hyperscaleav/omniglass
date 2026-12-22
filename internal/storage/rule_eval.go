@@ -799,7 +799,10 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string, 
 			sourceKeySQL("s.source", "s.upstream_component_id"), key, native)
 	}
 	// The component's own value a service reports under a record a live
-	// relationship links to it (#3820): each endpoint's newest. Left out for a
+	// relationship links to it (#3820): each endpoint's newest, found as the
+	// own arm finds them, a walk of the record's sources by
+	// property_source_series_idx and one probe of each for its newest row, so
+	// the read never grows with the record's history. Left out for a
 	// component no live relationship names, so its read plans as it always did.
 	linkedArm := ""
 	if linked {
@@ -807,10 +810,21 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string, 
 			select ln.source, ln.value, ln.observer, ln.upstream_component_id from (
 				select ` + linkedSourceSQL("l", "n") + ` as source, n.value, n.source as observer, l.service as upstream_component_id
 				from ` + recordLinksSQL(component, false) + ` l
-				cross join lateral (select distinct on (x.source) x.source, x.value #>> '{}' as value from property x
-					where x.component_id = l.service and x.property_type_id = %[2]s and x.provenance = 'observed'
-					  and x.instance = l.record and x.upstream_component_id is null
-					order by x.source, x.ts desc, x.id desc) n
+				cross join lateral (
+					with recursive lsrc(source) as (
+						(select x.source from property x
+							where x.component_id = l.service and x.property_type_id = %[2]s and x.provenance = 'observed'
+							  and x.instance = l.record and x.upstream_component_id is null
+							order by x.source limit 1)
+						union all
+						select nx.source from lsrc cross join lateral (select x.source from property x
+							where x.component_id = l.service and x.property_type_id = %[2]s and x.provenance = 'observed'
+							  and x.instance = l.record and x.upstream_component_id is null and x.source > lsrc.source
+							order by x.source limit 1) nx)
+					select lsrc.source, nv.value from lsrc cross join lateral (select x.value #>> '{}' as value from property x
+						where x.component_id = l.service and x.property_type_id = %[2]s and x.provenance = 'observed'
+						  and x.instance = l.record and x.upstream_component_id is null and x.source = lsrc.source
+						order by x.ts desc, x.id desc limit 1) nv) n
 				where %[3]s = '') ln
 			where %[5]s = any(%[6]s) or %[8]s`
 	}

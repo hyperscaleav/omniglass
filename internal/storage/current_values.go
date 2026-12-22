@@ -318,7 +318,8 @@ func (p *PG) latestValue(ctx context.Context, q querier, ownerKind, ownerID, key
 	// names it (#3820)
 	from := "property"
 	if col == "component_id" {
-		from = propertiesOfSQL("= $2::uuid", "= any(array(select id from property_type_in_effect() where name = $3))", false) + " property"
+		from = newestPropertiesOfSQL("= $2::uuid", "= (select id from property_type_in_effect() where name = $3)",
+			"v.provenance = $5 and ($6 = '' or "+linkedSourceSQL("l", "v")+" = $6)", seriesOrderSQLOf("v", provenance)) + " property"
 	}
 	sql := fmt.Sprintf(`select `+valueExpr+`, ts, provenance from `+from+`
 		where owner_kind = $1 and %s = $2
@@ -362,6 +363,14 @@ func seriesOrderSQL(provenance string) string {
 		return "id desc"
 	}
 	return "ts desc, id desc"
+}
+
+// seriesOrderSQLOf is seriesOrderSQL over the row alias a.
+func seriesOrderSQLOf(a, provenance string) string {
+	if insertionOrdered(provenance) {
+		return a + ".id desc"
+	}
+	return a + ".ts desc, " + a + ".id desc"
 }
 
 // insertionOrdered reports whether a provenance's series is ordered by
