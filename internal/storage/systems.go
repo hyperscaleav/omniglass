@@ -608,7 +608,7 @@ var systemConfig = scopedConfig[System]{
 	scan: scanSystem, idOf: func(s *System) string { return s.ID },
 	notFound: ErrSystemNotFound, forbidden: ErrSystemForbidden, occupied: ErrSystemOccupied,
 	attachPaths: attachSystemPaths,
-	beforeDelete: func(ctx context.Context, p *PG, tx pgx.Tx, before *System) error {
+	beforeDelete: func(ctx context.Context, p *PG, tx pgx.Tx, _ string, before *System) error {
 		// The platform system outlives every operator act (#1625).
 		if err := refusePlatformSystem(ctx, tx, before.ID); err != nil {
 			return err

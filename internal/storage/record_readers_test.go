@@ -890,3 +890,33 @@ func TestEndingALinkPaysAStreakAlreadyDue(t *testing.T) {
 		t.Errorf("proj-1 holds streaks %v after the record left it, want none", got)
 	}
 }
+
+// Deleting the service takes its relationships with it, and each goes as an
+// ended link goes (#3820): an alarm that stood on the record's value alone
+// clears with the reason link_ended, rather than staying open with nothing
+// left that could clear it.
+func TestDeletingTheServiceClearsAnAlarmItsRecordAloneHeld(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "lamp-on", SampleKey: "power-state",
+		Fire: exprCriteria(`value == "on"`), Severity: "warning", FireEventType: "rule-fired"}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	bindComponents(t, r.gw, "lamp-on", r.projectorN)
+	r.keepProperty(t, "power-state", "on", time.Now().UTC())
+	r.tick(t)
+	alarms := `select coalesce(a.cleared_reason, 'open') from alarm a where a.component_id = $1::uuid`
+	if got := r.rows(t, alarms, r.projector); len(got) != 1 || got[0] != "open" {
+		t.Fatalf("proj-1's alarms = %v, want lamp-on open from the platform's value", got)
+	}
+	if err := r.gw.DeleteComponent(r.ctx, "", "meetings-cloud", r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.rows(t, alarms, r.projector); len(got) != 1 || got[0] != storage.ClearReasonLinkEnded {
+		t.Errorf("proj-1's alarms = %v after the service was deleted, want lamp-on cleared with the link", got)
+	}
+	firings := `select 1 from component_event_rule_firing where component_id = $1::uuid`
+	if got := r.rows(t, firings, r.projector); len(got) != 0 {
+		t.Errorf("proj-1 holds %d firings after the service was deleted, want none", len(got))
+	}
+}

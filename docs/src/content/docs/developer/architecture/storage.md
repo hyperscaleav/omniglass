@@ -353,9 +353,12 @@ added rows look like rows the service relayed to the component: an empty instanc
   component, after acting on any whose sustain has already run out (`sweepLinkedDueStreaks`), as the
   sweep would, while the record still describes the component. Then it judges each of those series again
   with release (`endLinkedHold`), so an alarm that stood on the record's value alone clears with the
-  reason `link_ended`. It reads what the record holds once and takes every lock that needs once, in
-  order (`lockLinkedHold`): the rules' rows, the due marks, then all the series locks sorted, and no
-  series lock after. Making one marks the record's series due on the component, so its rules read the current
+  reason `link_ended`. Deleting the service runs the same steps for each of its live relationships
+  before the delete takes them (`endServiceLinks`), so their history reads deleted, as before. Both go
+  through `endRecordLinks`. It takes every lock once, in order, before it reads what the records hold
+  (`lockLinkedHolds`): the rows of the rules on a key the record carries, the due marks, then all the
+  series locks sorted, and no series lock after. Reading after the locks means a firing a batch wrote
+  under one of them is seen. Making one marks the record's series due on the component, so its rules read the current
   value on the next pass.
 
 - **A service's own reads leave its records out.** Its identity, its own values and their history (the charts of them too), its

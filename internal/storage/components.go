@@ -255,30 +255,42 @@ var componentConfig = scopedConfig[Component]{
 	scan: scanComponent, idOf: func(c *Component) string { return c.ID },
 	notFound: ErrComponentNotFound, forbidden: ErrComponentForbidden, occupied: ErrComponentOccupied,
 	attachPaths: attachComponentPaths,
-	// An outpost's platform component goes only with its outpost (#1625). A component
-	// that still owns endpoints is occupied too (#138): the FK would SET NULL
-	// their component and strand them, and their tasks, in the all-scope-only
-	// bucket, so the delete is refused instead of cascaded (#528 owns cascade).
-	// Its systems' rules read it whether it fills a slot or not (#3696), so
-	// each is marked due while its memberships still say which they are.
-	beforeDelete: func(ctx context.Context, p *PG, tx pgx.Tx, before *Component) error {
-		if err := refusePlatformComponent(ctx, tx, before.ID); err != nil {
-			return err
-		}
-		if err := refuseOwnedEndpoints(ctx, tx, before.ID); err != nil {
-			return err
-		}
-		rows, err := tx.Query(ctx, `select system_id::text from system_member where component_id = $1::uuid order by 1`, before.ID)
-		if err != nil {
-			return fmt.Errorf("storage: systems of component %s: %w", before.ID, err)
-		}
-		systems, err := scanNames(rows, "systems of a component")
-		if err != nil {
-			return err
-		}
-		return p.markSystemsChanged(ctx, tx, systems...)
-	},
 }
+
+// componentBeforeDelete is the component delete's beforeDelete. It is set in
+// init, not in componentConfig's literal: ending the service's links reaches
+// code that reads componentConfig, an initialization cycle otherwise.
+// An outpost's platform component goes only with its outpost (#1625). A component
+// that still owns endpoints is occupied too (#138): the FK would SET NULL
+// their component and strand them, and their tasks, in the all-scope-only
+// bucket, so the delete is refused instead of cascaded (#528 owns cascade).
+// Its systems' rules read it whether it fills a slot or not (#3696), so
+// each is marked due while its memberships still say which they are. The
+// relationships it is the upstream of go with it, each as an ended link
+// goes (#3820): what its records held on the components they link is
+// settled while the rows are there to read.
+func componentBeforeDelete(ctx context.Context, p *PG, tx pgx.Tx, actorID string, before *Component) error {
+	if err := refusePlatformComponent(ctx, tx, before.ID); err != nil {
+		return err
+	}
+	if err := refuseOwnedEndpoints(ctx, tx, before.ID); err != nil {
+		return err
+	}
+	rows, err := tx.Query(ctx, `select system_id::text from system_member where component_id = $1::uuid order by 1`, before.ID)
+	if err != nil {
+		return fmt.Errorf("storage: systems of component %s: %w", before.ID, err)
+	}
+	systems, err := scanNames(rows, "systems of a component")
+	if err != nil {
+		return err
+	}
+	if err := p.markSystemsChanged(ctx, tx, systems...); err != nil {
+		return err
+	}
+	return p.endServiceLinks(ctx, tx, actorID, before.ID)
+}
+
+func init() { componentConfig.beforeDelete = componentBeforeDelete }
 
 // refuseOwnedEndpoints is a *ComponentHasEndpointsError when any endpoint still
 // names componentID as its owner. The count is the whole fleet's, not the

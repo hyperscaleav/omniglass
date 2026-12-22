@@ -35,7 +35,8 @@ refs: [3820, 3634, 3739, 3760, 3778, 3781, 3773, 3839, 3840, 1282, 2865]
      names is evaluated by no rule, on the service or anywhere else. Ending a relationship ends the streaks the
      record held on the component, in the same transaction, after acting on any whose sustain has already run
      out, as the sweep would. Then each of those rules is evaluated again without the record, as a release
-     does, so an alarm that stood on the record's value alone clears (reason `link_ended`). Making one marks the record's series due and
+     does, so an alarm that stood on the record's value alone clears (reason `link_ended`). Deleting the service ends each of its
+     live relationships the same way before the delete takes them. Making one marks the record's series due and
      wakes the component's calc rules, so they read its current value at the next pass.
   5. **A part is not read through yet.** A sample about a part of a record stays on the service under
      `<value>/<part>` and does not show on the component. A managed command's reply about a part still lands
