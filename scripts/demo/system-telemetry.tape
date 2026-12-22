@@ -30,7 +30,7 @@ Type "clear"
 Enter
 Wait
 Show
-Type "# The primary path: a calc rule over the room's members writes a metric on the system"
+Type "# The primary path: a calc rule over the system's members writes a metric on the system"
 Enter
 Wait
 Type `omniglass metric-type create --name huddle-temp-mean --data-type float | jq -c '{name}'`

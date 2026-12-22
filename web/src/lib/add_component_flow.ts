@@ -166,8 +166,8 @@ export type SimPlan = {
 };
 export type SimChoice = { outpost: string; address: string; driver: string; inputs: Record<string, string> };
 
-// simChoice: what "use a simulated device" fills in, read off the server's plan
-// for a new simulated device of the product: the outpost beside the simulator,
+// simChoice: what "use a simulated component" fills in, read off the server's plan
+// for a new simulated component of the product: the outpost beside the simulator,
 // the address it would answer on, and the driver attach with its inputs (the
 // secret ones naming the platform secret the simulator answers to). A plan the
 // simulator can only probe offers nothing: this flow attaches a driver.
@@ -177,7 +177,7 @@ export function simChoice(plan: SimPlan): SimChoice | null {
   return { outpost: plan.outpost, address: plan.address, driver: ep.driver as string, inputs: { ...(ep.inputs ?? {}) } };
 }
 
-// withoutSimulated: the driver inputs with the ones "use a simulated device"
+// withoutSimulated: the driver inputs with the ones "use a simulated component"
 // filled taken out (a value equal to the simulation's own). What the operator
 // typed instead stays.
 export function withoutSimulated(inputs: Record<string, string>, sim: SimChoice): Record<string, string> {
@@ -192,7 +192,7 @@ export function collectorOf(pick: string, inherited: Placement): string {
   return pick || inherited.outpost || "";
 }
 
-// simOutpostFor: the outpost a new simulated device is planned on, the
+// simOutpostFor: the outpost a new simulated component is planned on, the
 // connected one nearest above the component's place (a lab runs one per site,
 // #2933, and only the simulator beside the site's outpost serves a device
 // placed there); with no place, or no outpost above it, the first connected.

@@ -95,7 +95,7 @@ to its own page (an endpoint has no page, so it is named, not linked). Each row 
 **Delete**, which asks once more on the row and then deletes that row by its own kind's delete,
 under its own permission; a row that is itself refused says why on the row. Once nothing is left,
 press the dialog's **Delete** again: the retry happens in place, and nothing needs the API. Where a
-blocker should move rather than go (a system that belongs in another room), follow its link and
+blocker should move rather than go (a system that belongs in another location), follow its link and
 move it there.
 
 The list names only what you may read. A blocker outside your scope is counted (**1 more you
@@ -153,7 +153,7 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
   The same slot is on the component's edit face as **Memberships**, so a system you chose at create is
   not a choice you are stuck with. Each system the component is in is a chip (the primary is marked)
   with a remove control, and three controls change them, one act each. **Also serves...** adds a
-  system and keeps the others (a shared device is in several), without touching the primary.
+  system and keeps the others (a shared component is in several), without touching the primary.
   **Primary system** chooses which of the component's systems is its default, and lists only systems it
   is in. Moving the component from one system to another is not here: it is **Move to...** under
   Placement, below. **Save** applies the memberships with the rest of the edit; if the server refuses
@@ -280,7 +280,7 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
   `component:move` or `system:move`. It is its own act, not a field **Save** carries: pick what to move
   to, press **Move**, and it happens at once, so the rest of your edit is untouched. A destination
   is a type-to-filter list whose second line says where each choice is (a location by the locations above
-  it, a system or component by the place it sits in), so two rooms named alike tell apart. What you
+  it, a system or component by the place it sits in), so two locations named alike tell apart. What you
   can move to:
   - **Another location**: relocates it to another location. The current location is shown but cannot be chosen.
   - **Another system** (a component, with `system:update`): joins the system, optionally in a slot
@@ -347,7 +347,7 @@ location owns no observed value.
 
 ## Where a value came from
 
-Every value the console shows says where it came from, so a number on a room's page is never an
+Every value the console shows says where it came from, so a number on a system's page is never an
 unexplained fact. The surfaces that show a value among others stay quiet: on a property row, a
 metric card and an event row a small source mark sits beside the value, and hovering it, or tabbing to it,
 tells one sentence of what collection did; on a component's Telemetry list it is the **Source** in each
@@ -442,8 +442,7 @@ every table of the component that holds it.
 
 ## Slots on a system
 
-A **system** carries one more panel: **Slots**, the places it needs filled. A slot (a room
-microphone, a main display) is a position, not a component, so the system can say what it needs before anything is
+A **system** carries one more panel: **Slots**, the places it needs filled. A slot (a microphone for the system, a main display) is a position, not a component, so the system can say what it needs before anything is
 assigned and an **empty slot stays visible**. A slot is not one of the
 [roles that grant people access](/admin-guide/access/roles/): a role is IAM's word, a slot the system's.
 
@@ -477,7 +476,7 @@ guard: assign a component of the wrong type and you get both parties named
 (`component "panel-1" is a display; slot "Table microphone" wants a video-bar`), which is either a
 sign you picked the wrong component or that the slot needs widening.
 
-**A slot can hold systems instead of components.** A meeting room with a codec system inside it can
+**A slot can hold systems instead of components.** A meeting system with a codec system inside it can
 have a slot for that codec system. Only the system's own child systems can fill it, and the slot can name
 the standards a child must be built to. The child counts the way a component does: the slot is working
 unless the child has an open alarm that means outage. Its picker lists only the child systems that fit and are not

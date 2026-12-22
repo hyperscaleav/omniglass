@@ -28,6 +28,7 @@ import (
 // each row a port named by its id, and the users the routes are driven as.
 type tableFixture struct {
 	c         *apiClient
+	dsn       string
 	gw        *storage.PG
 	conn      *pgx.Conn
 	ctx       context.Context
@@ -79,7 +80,7 @@ func newTableFixtureSpec(t *testing.T, spec []byte) *tableFixture {
 	t.Cleanup(srv.Close)
 	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
 	owner := userWithGrants(t, ctx, dsn, "owner-all", []grant{{role: "owner", scopeKind: "all"}})
-	f := &tableFixture{c: c, gw: gw, conn: conn, ctx: ctx, owner: owner, comp: "switch-t", otherComp: "switch-u"}
+	f := &tableFixture{c: c, dsn: dsn, gw: gw, conn: conn, ctx: ctx, owner: owner, comp: "switch-t", otherComp: "switch-u"}
 	for _, name := range []string{f.comp, f.otherComp} {
 		c.do(owner, http.MethodPost, "/components", map[string]any{"name": name, "product": "generic-device"}, http.StatusCreated)
 	}

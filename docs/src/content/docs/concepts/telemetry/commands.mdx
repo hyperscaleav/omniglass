@@ -124,7 +124,7 @@ one the target accepts (or, on a target with no validation, is typed as its data
 fixed value is one the target accepts, so an issue can never intend a value its target refuses.
 
 The fence is the **issue scope**, not the read scope:
-a user with a wide component read and a room-scoped command grant commands that room and no more. A
+a user with a wide component read and a command grant scoped to one location commands there and no further. A
 component outside the caller's read scope is a non-disclosing 404; one it can see but not command is
 a 403 ([the three-way split](/concepts/access/identity-access/#the-three-way-status-split)).
 

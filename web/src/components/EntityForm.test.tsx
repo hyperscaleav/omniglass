@@ -713,7 +713,7 @@ describe("the one form, empty", () => {
       },
     });
     const form = await screen.findByTestId("entity-create-form");
-    fireEvent.input(within(form).getByPlaceholderText("exec-boardroom"), { target: { value: "one-off" } });
+    fireEvent.input(within(form).getByPlaceholderText("main-stage"), { target: { value: "one-off" } });
     await waitFor(() => expect(asked.length).toBe(1));
     expect(asked[0].name).toBe("one-off");
     expect(asked[0].system_type_id).toBeUndefined();
@@ -736,7 +736,7 @@ describe("the one form, empty", () => {
     await waitFor(() => expect(within(form).getByText(/This type carries no name rule/)).toBeTruthy());
     expect(asked).toEqual([]);
 
-    fireEvent.input(within(form).getByPlaceholderText("boardroom"), { target: { value: "boardroom" } });
+    fireEvent.input(within(form).getByPlaceholderText("north-wing"), { target: { value: "boardroom" } });
     await waitFor(() => expect(asked.length).toBe(1));
     expect(asked[0].name).toBe("boardroom");
   });
@@ -792,7 +792,7 @@ describe("the one form, empty", () => {
     const said = await within(form).findByTestId("form-problems");
     expect(said.textContent).toContain(`fill in ${names}`);
     expect(vi.mocked(createSystem)).not.toHaveBeenCalled();
-    const first = kind === "location" ? within(form).getByRole("combobox", { name: /location type/i }) : kind === "component" ? within(form).getByRole("combobox", { name: /product/i }) : within(form).getByPlaceholderText("exec-boardroom");
+    const first = kind === "location" ? within(form).getByRole("combobox", { name: /location type/i }) : kind === "component" ? within(form).getByRole("combobox", { name: /product/i }) : within(form).getByPlaceholderText("main-stage");
     await waitFor(() => expect(document.activeElement).toBe(first));
   });
 
@@ -819,10 +819,10 @@ describe("the one form, empty", () => {
     fireEvent.click(create);
     expect((await within(form).findByTestId("form-problems")).textContent).toContain("Name");
 
-    fireEvent.input(within(form).getByPlaceholderText("exec-boardroom"), { target: { value: "my-system" } });
+    fireEvent.input(within(form).getByPlaceholderText("main-stage"), { target: { value: "my-system" } });
     await waitFor(() => expect(within(form).queryByTestId("form-problems")).toBeNull());
 
-    fireEvent.input(within(form).getByPlaceholderText("exec-boardroom"), { target: { value: "" } });
+    fireEvent.input(within(form).getByPlaceholderText("main-stage"), { target: { value: "" } });
     await waitFor(() => expect(within(form).getByTestId("form-problems")).toBeTruthy());
   });
 
@@ -835,7 +835,7 @@ describe("the one form, empty", () => {
     const form = await screen.findByTestId("entity-create-form");
     const create = within(form).getByRole("button", { name: /create system/i }) as HTMLButtonElement;
 
-    fireEvent.input(within(form).getByPlaceholderText("exec-boardroom"), { target: { value: "my-system" } });
+    fireEvent.input(within(form).getByPlaceholderText("main-stage"), { target: { value: "my-system" } });
 
     fireEvent.click(create);
     await waitFor(() => expect(create.disabled).toBe(true)); // busy
@@ -850,7 +850,7 @@ describe("the one form, empty", () => {
     // directly and verify the hidden button exists in the DOM.
     await mountCreate("system");
     const form = await screen.findByTestId("entity-create-form");
-    const nameInput = within(form).getByPlaceholderText("exec-boardroom");
+    const nameInput = within(form).getByPlaceholderText("main-stage");
     const hiddenSubmit = form.querySelector('button[type="submit"].sr-only') as HTMLButtonElement;
     expect(hiddenSubmit).toBeTruthy(); // the hidden button that makes Enter work
 

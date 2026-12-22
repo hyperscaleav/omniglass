@@ -11,7 +11,7 @@ import { applyFaultSteps, activeFaults, age, restoreSteps, skippedRestores, type
 import { componentSimQuery, getComponentSim, componentSimPollMs, toImpairment, type SimComponent } from "../lib/simulation";
 import Tooltip from "./ui/Tooltip";
 
-// SimFaultChip: what an operator has broken on a simulated device, as one chip
+// SimFaultChip: what an operator has broken on a simulated component, as one chip
 // with how long it has been so and a one-click clear (#2462). It reads the
 // simulator's own account (the impairment and the state paths it reports held
 // off their defaults), so a reload shows it; it renders nothing for a healthy
@@ -19,7 +19,7 @@ import Tooltip from "./ui/Tooltip";
 // back, and is offered only to a caller who may update the simulation (the
 // route's own permission), so a viewer sees the fault and cannot clear it.
 //
-// Plain props, so it mounts anywhere a simulated device is shown: the
+// Plain props, so it mounts anywhere a simulated component is shown: the
 // Simulation row, the drawer, and the component's page beside the alarm it
 // causes (SimFaultChipFor).
 export default function SimFaultChip(props: {
@@ -48,7 +48,7 @@ export default function SimFaultChip(props: {
       const left = skippedRestores(surfaces, held);
       if (left.length) pushToast({ tone: "warning", title: "Some values could not be set back", body: () => <>No route accepts the default for {left.join(", ")}.</> });
     } catch (e) {
-      pushToast({ tone: "error", title: `Could not clear the fault on ${props.name ?? "the device"}`, body: () => <>{describeError(e)}</> });
+      pushToast({ tone: "error", title: `Could not clear the fault on ${props.name ?? "the component"}`, body: () => <>{describeError(e)}</> });
     } finally {
       setBusy(false);
     }
@@ -77,7 +77,7 @@ export default function SimFaultChip(props: {
               icon={X}
               loading={busy()}
               class="h-4 min-h-0 w-4"
-              label={`Clear the fault on ${props.name ?? "the device"}`}
+              label={`Clear the fault on ${props.name ?? "the component"}`}
               title="Clear: repair the impairment and set every held value back to its default"
               onClick={(e) => {
                 e.stopPropagation();

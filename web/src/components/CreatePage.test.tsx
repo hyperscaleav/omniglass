@@ -113,7 +113,7 @@ describe("CreatePage's way back and its landing (#2465)", () => {
   it("lands a created row on its Overview, not in edit mode, with a created notice", async () => {
     await mount("/systems/create", admin, [], true, { "/systems": { id: uuidFor("sys-new"), name: "one-off", label: "One Off" } });
     const form = await screen.findByTestId("entity-create-form");
-    fireEvent.input(within(form).getByPlaceholderText("exec-boardroom"), { target: { value: "one-off" } });
+    fireEvent.input(within(form).getByPlaceholderText("main-stage"), { target: { value: "one-off" } });
     fireEvent.click(within(form).getByRole("button", { name: /create system/i }));
     await waitFor(() => expect(landed).toBe(`/systems/${uuidFor("sys-new")}`));
     expect(toasts().map((t) => t.title)).toEqual(["System created."]);

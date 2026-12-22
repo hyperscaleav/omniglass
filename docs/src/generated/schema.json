@@ -1622,6 +1622,27 @@
      }
     ]
    },
+   "port_type": {
+    "columns": [
+     {
+      "name": "name",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "protocols",
+      "type": "ARRAY",
+      "nullable": false
+     }
+    ],
+    "checks": [
+     {
+      "name": "port_type_protocols_check",
+      "expr": "CHECK ((cardinality(protocols) \u003e= 1))"
+     }
+    ]
+   },
    "property_observed": {
     "columns": [
      {

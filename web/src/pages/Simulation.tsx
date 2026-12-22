@@ -154,7 +154,7 @@ export default function Simulation(): JSX.Element {
   const canAddSystemNow = () => canAddSystem() && connectedOutposts(sim.data).length > 0;
   const AddButton = () => (
     <>
-      <AddComponentLink simulated label="Add and monitor a device" />
+      <AddComponentLink simulated label="Add and monitor a component" />
       <Show when={canAddSystem()}>
         <Button icon={Plus} disabled={!canAddSystemNow()} title={canAddSystemNow() ? undefined : "No simulator is connected"} onClick={() => setAddingSystem(true)}>
           Add simulated system

@@ -94,7 +94,7 @@ calendar:                       # what every room acts out on the simulator's cl
       walk_in_rate: 0.08        # the chance a free 15-minute cell holds a walk-in
       hours: { start: 8, end: 18 }   # hours of the scenario's clock meetings fall in; omit for the whole day
       recording_rate: 0.15      # the share of meetings that took place that are recorded
-      # How the room around its meetings behaves, read by every device in it through the room
+      # How the room around its meetings behaves, read by every component in it through the room
       # phase. All optional; omitted, they read the values shown.
       wake_lead_seconds: 120    # a room wakes this long before a booked meeting someone attends
       cooldown_seconds: 300     # and stays in use this long after a meeting that took place
@@ -201,7 +201,7 @@ cadence (`daily`; `weekly` on a `weekday`; `monthly` on a `day` of 1 to 28 or on
 and a `for` of up to a day, and a scope: any of a `standard`, a `site` (a site's name or its archetype's) and
 `rooms` (system names), which must all match, plus the `role`, the slot of the room the problem lands on
 (never a product). A problem sets exactly one impairment: `unplugged` (dark on every protocol), `loss_pct`
-(packets lost) or a `pin` (a state path held at a value). A named fault inside a component (`lamp-near-end`, `filter-due`, `no-sync`, `battery-low` and the rest its family declares) is not a calendar problem: a scene plants it, as `impairment: { faults: [{ name: no-sync, input: hdmi2 }] }` on one of its `faults`, checked against the faults the component's simulated family declares ([faults inside a component](/concepts/collection/simulation/#faults-inside-a-component)). The lamp and filter faults raise their shipped rules, as do the battery, storage, recorder, lamp-out and agent faults (#3220); `no-sync` lands `signal-state` `absent`, which the room's standard evaluates, raising no picture on the room (ADR-3200). A scope that names no standard, site or room, a
+(packets lost) or a `pin` (a state path held at a value). A named fault inside a component (`lamp-near-end`, `filter-due`, `no-sync`, `battery-low` and the rest its family declares) is not a calendar problem: a scene plants it, as `impairment: { faults: [{ name: no-sync, input: hdmi2 }] }` on one of its `faults`, checked against the faults the component's simulated family declares ([faults inside a component](/concepts/collection/simulation/#faults-inside-a-component)). The lamp and filter faults raise their shipped rules, as do the battery, storage, recorder, lamp-out and agent faults (#3220); `no-sync` lands `signal-state` `absent`, which the system's standard evaluates, raising no picture on the room (ADR-3200). A scope that names no standard, site or room, a
 role no standard in scope fills, a name used twice or a named room the plan lacks is refused, naming the
 problem and the field, as `calendar.problems.tuesday-display-dark.scope.role`. A scale lab hands each
 outpost's simulator the world its plan resolves to (below), problems included. The validator collects every problem at once and names

@@ -8,7 +8,7 @@ import { useMe } from "../lib/auth";
 import { endpointsQuery } from "../lib/endpoints";
 import { driversQuery } from "../lib/drivers";
 import { metricTypesQuery, type MetricRow } from "../lib/metric_types";
-import { awaitsProbe, classifyPollFailure, pollNames, readSample, runEndpointPoll, testPollRefusal, type PollFailure, type PollRun } from "../lib/poll_test";
+import { awaitsProbe, classifyPollFailure, pollNames, silentDevice, readSample, runEndpointPoll, testPollRefusal, type PollFailure, type PollRun } from "../lib/poll_test";
 
 // PollTest (#2427): the operator's proof that collection works. One button per
 // poll the endpoint's driver declares, and Test all, run the poll now through
@@ -69,6 +69,12 @@ export default function PollTest(props: { endpoint: string; autoRun?: boolean; r
       try {
         const run = await runEndpointPoll(props.endpoint, poll);
         if (!alive) return;
+        const silent = silentDevice(run);
+        if (silent) {
+          setResults((r) => { r[poll] = { state: silent.kind, failure: silent }; });
+          props.onResult?.(poll, { ok: false, failure: silent });
+          return;
+        }
         setResults((r) => { r[poll] = { state: "ok", run }; });
         props.onResult?.(poll, { ok: true, run });
         return;
