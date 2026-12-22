@@ -18,7 +18,7 @@ import (
 // (assigned_to, down, and the alarms with their ids and messages), is one the
 // reader's own component:read admits, so the read names nothing GET
 // /components/{name} would answer 404 for, save the root that caused its
-// outage, named by name and label alone (ADR-3633). The verdict and each slot's counts
+// outage, named by name and label alone (ADR-3869). The verdict and each slot's counts
 // are the system's own, counted over every assignee, the same for everyone who
 // may read the system (as a location's health counts systems its reader cannot
 // open, #2487).
@@ -143,7 +143,7 @@ func TestASystemHealthNamesOnlyTheComponentsItsReaderCanOpen(t *testing.T) {
 			}
 		}
 		// Nothing of a hidden display travels but the name and label of the
-		// one whose alarm caused the outage, in a root_alarm (ADR-3633, the
+		// one whose alarm caused the outage, in a root_alarm (ADR-3869, the
 		// guard's keyed exemption): not its id, its alarm's id or message, and
 		// not its name anywhere else.
 		var body any

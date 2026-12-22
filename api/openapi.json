@@ -786,7 +786,7 @@
             "type": "string"
           },
           "managed_by": {
-            "description": "The components that manage the alarm's owner and that values holding its rule firing came through (#3633), by current name: each reported a value the rule read. The last set the firing held, kept once the alarm clears. A component the caller may not read (component:read) is named by its name and label alone, as plain text with no id (ADR-3633). Absent for a hand-raised alarm, when the values were the owner's own, and when every such component schedules the owner (scheduled_by)",
+            "description": "The components that manage the alarm's owner and that values holding its rule firing came through (#3633), by current name: each reported a value the rule read. The last set the firing held, kept once the alarm clears. A component the caller may not read (component:read) is named by its name and label alone, as plain text with no id (ADR-3869). Absent for a hand-raised alarm, when the values were the owner's own, and when every such component schedules the owner (scheduled_by)",
             "items": {
               "$ref": "#/components/schemas/UpstreamComponentBody"
             },
@@ -833,7 +833,7 @@
           },
           "root_alarm": {
             "$ref": "#/components/schemas/AlarmRootBody",
-            "description": "The root alarm this one is (or, once promoted, was) caused by: the nearest alarm that caused it, a chain naming one root. When the root's component is outside the caller's component:read, it names that component by component and component_label alone, with no id, message or times (ADR-3633). Absent for a root"
+            "description": "The root alarm this one is (or, once promoted, was) caused by: the nearest alarm that caused it, a chain naming one root. When the root's component is outside the caller's component:read, it names that component by component and component_label alone, with no id, message or times (ADR-3869). Absent for a root"
           },
           "scheduled_by": {
             "description": "The components that schedule the alarm's owner and that values holding its rule firing came through (#3633), named as managed_by names its components. A component is in one list or the other, by the relationship its values came through",
@@ -932,7 +932,7 @@
         "additionalProperties": false,
         "properties": {
           "cleared_at": {
-            "description": "When the root alarm cleared; absent while it is open, and when the caller may not read the root's component (ADR-3633), so a root with neither time may be hidden, not open",
+            "description": "When the root alarm cleared; absent while it is open, and when the caller may not read the root's component (ADR-3869), so a root with neither time may be hidden, not open",
             "format": "date-time",
             "type": "string"
           },
@@ -941,7 +941,7 @@
             "type": "string"
           },
           "component_id": {
-            "description": "That component's uuid; absent for a system's own alarm, and when the caller may not read the component (component:read), which is then named by component and component_label alone (ADR-3633)",
+            "description": "That component's uuid; absent for a system's own alarm, and when the caller may not read the component (component:read), which is then named by component and component_label alone (ADR-3869)",
             "type": "string"
           },
           "component_label": {
@@ -957,7 +957,7 @@
             "type": "string"
           },
           "raised_at": {
-            "description": "When the root alarm was raised: the outage's start. Absent when the caller may not read the root's component (ADR-3633)",
+            "description": "When the root alarm was raised: the outage's start. Absent when the caller may not read the root's component (ADR-3869)",
             "format": "date-time",
             "type": "string"
           }
@@ -10251,7 +10251,7 @@
           },
           "root_alarm": {
             "$ref": "#/components/schemas/AlarmRootBody",
-            "description": "The root alarm behind the health. For a system, the root of the earliest-opened alarm holding it, own or impacted; an alarm that is a root names itself. Absent for none. When its component is outside the caller's component:read it is named by component and component_label alone (ADR-3633)"
+            "description": "The root alarm behind the health. For a system, the root of the earliest-opened alarm holding it, own or impacted; an alarm that is a root names itself. Absent for none. When its component is outside the caller's component:read it is named by component and component_label alone (ADR-3869)"
           },
           "slots": {
             "description": "Every slot the system needs filled, as information: who fills it, how many are working and healthy, and whether it counts. It does not decide the health; the alarms do. Empty for a location",
@@ -10746,7 +10746,7 @@
           },
           "root_alarm": {
             "$ref": "#/components/schemas/AlarmRootBody",
-            "description": "The root alarm this one is caused by; absent for a root. When the root's component is outside the caller's component:read it is named by component and component_label alone (ADR-3633)"
+            "description": "The root alarm this one is caused by; absent for a root. When the root's component is outside the caller's component:read it is named by component and component_label alone (ADR-3869)"
           },
           "severity": {
             "type": "string"
@@ -11014,7 +11014,7 @@
           },
           "root_alarm": {
             "$ref": "#/components/schemas/AlarmRootBody",
-            "description": "The earliest root alarm the owner sat under from this transition, impacted or mixed; absent for none. When its component is outside the caller's component:read it is named by component and component_label alone (ADR-3633)"
+            "description": "The earliest root alarm the owner sat under from this transition, impacted or mixed; absent for none. When its component is outside the caller's component:read it is named by component and component_label alone (ADR-3869)"
           },
           "ts": {
             "format": "date-time",
@@ -14954,7 +14954,7 @@
           },
           "root_alarm": {
             "$ref": "#/components/schemas/AlarmRootBody",
-            "description": "On a row suppressed because its alarm is caused by an upstream's outage: the root alarm that notifies for it. When the caller's component:read does not admit the root's component, it is named by component and component_label alone (ADR-3633)"
+            "description": "On a row suppressed because its alarm is caused by an upstream's outage: the root alarm that notifies for it. When the caller's component:read does not admit the root's component, it is named by component and component_label alone (ADR-3869)"
           },
           "sent_at": {
             "format": "date-time",
@@ -27532,7 +27532,7 @@
         "additionalProperties": false,
         "properties": {
           "id": {
-            "description": "The managing component's uuid, the stable form of name, so a link survives a rename; left out when the caller may not read the managing component (component:read), who then sees its name and label alone, as plain text (ADR-3633)",
+            "description": "The managing component's uuid, the stable form of name, so a link survives a rename; left out when the caller may not read the managing component (component:read), who then sees its name and label alone, as plain text (ADR-3869)",
             "type": "string"
           },
           "label": {

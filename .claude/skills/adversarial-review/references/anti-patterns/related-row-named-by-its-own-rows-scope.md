@@ -7,9 +7,13 @@
 - **Failure:** a grant that admits the row but not the row it names (a component `self` grant, a
   system grant, a location grant under an unreadable parent) reads the name and id of a system,
   location or parent that `GET` on it answers 404 for.
+- **Not a finding (ADR-3869):** a component's or a system's own fields, and what touched it (an alarm's
+  cause, a value's source, a command's sender), name a row the reader cannot open by its name and label
+  alone. An id, or any other field of that row beside the two, is the finding.
 - **Fix:** narrow the named rows to the caller's own read on their tier before the body leaves the
   API: `relatedReadsFor` and the `componentBody`, `systemBody`, `locationBody` and `keepOwner`
-  helpers (internal/api/related.go), one batched `InScopeIDs` per tier. A new response that names a
+  helpers (internal/api/related.go), one batched `InScopeIDs` per tier, and `NameRef`
+  (internal/api/name_ref.go) for a name-only reference. A new response that names a
   related row goes through them, and `TestNoReadNamesARowItsReaderCannotOpen` sweeps every GET
   route with three narrow readers to catch one that does not. The dotted address (`path`) is the
   row's own address and is exempt pending the architect's ruling on #3040.

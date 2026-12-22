@@ -5,7 +5,7 @@ import type { AlarmRootBody, FleetHealthOutputBody } from "../api/api.gen";
 // what an alarm caused under it (#3671), and an owner pulled down only by
 // such alarms reads impacted by the cause. Pure words and grouping; the server
 // decides what caused what. A cause on a component the reader may not open
-// arrives by its component's name and label alone, with no id (ADR-3633), so
+// arrives by its component's name and label alone, with no id (ADR-3869), so
 // it reads as plain words and links nowhere.
 
 export type AlarmRoot = AlarmRootBody;

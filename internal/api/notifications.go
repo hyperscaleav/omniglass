@@ -42,7 +42,7 @@ type notificationBody struct {
 	LastError     string         `json:"last_error,omitempty" doc:"Why the last attempt failed, or why a suppressed one was held back; never the URL or a credential"`
 	SentAt        *time.Time     `json:"sent_at,omitempty"`
 	CreatedAt     time.Time      `json:"created_at" doc:"When it was queued: the transition's own moment"`
-	RootAlarm     *alarmRootBody `json:"root_alarm,omitempty" doc:"On a row suppressed because its alarm is caused by an upstream's outage: the root alarm that notifies for it. When the caller's component:read does not admit the root's component, it is named by component and component_label alone (ADR-3633)"`
+	RootAlarm     *alarmRootBody `json:"root_alarm,omitempty" doc:"On a row suppressed because its alarm is caused by an upstream's outage: the root alarm that notifies for it. When the caller's component:read does not admit the root's component, it is named by component and component_label alone (ADR-3869)"`
 }
 
 func toNotificationBody(n *storage.Notification) notificationBody {

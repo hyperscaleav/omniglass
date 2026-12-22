@@ -689,7 +689,7 @@ export const AlarmBodyRaisedByRuleKind = {
 } as const;
 
 export type UpstreamComponentBody = {
-  /** The managing component's uuid, the stable form of name, so a link survives a rename; left out when the caller may not read the managing component (component:read), who then sees its name and label alone, as plain text (ADR-3633) */
+  /** The managing component's uuid, the stable form of name, so a link survives a rename; left out when the caller may not read the managing component (component:read), who then sees its name and label alone, as plain text (ADR-3869) */
   id?: string;
   /** What an operator reads for it; absent when it has no label, and the name stands in */
   label?: string;
@@ -698,11 +698,11 @@ export type UpstreamComponentBody = {
 };
 
 export type AlarmRootBody = {
-  /** When the root alarm cleared; absent while it is open, and when the caller may not read the root's component (ADR-3633), so a root with neither time may be hidden, not open */
+  /** When the root alarm cleared; absent while it is open, and when the caller may not read the root's component (ADR-3869), so a root with neither time may be hidden, not open */
   cleared_at?: string;
   /** The root alarm's component, by name; empty when the root is a system's own alarm (a system event rule's that explains this one, #3209) */
   component: string;
-  /** That component's uuid; absent for a system's own alarm, and when the caller may not read the component (component:read), which is then named by component and component_label alone (ADR-3633) */
+  /** That component's uuid; absent for a system's own alarm, and when the caller may not read the component (component:read), which is then named by component and component_label alone (ADR-3869) */
   component_id?: string;
   /** That component's current label; absent when it has none */
   component_label?: string;
@@ -710,7 +710,7 @@ export type AlarmRootBody = {
   id?: string;
   /** The root alarm's message; absent when the caller may not read the root's component */
   message?: string;
-  /** When the root alarm was raised: the outage's start. Absent when the caller may not read the root's component (ADR-3633) */
+  /** When the root alarm was raised: the outage's start. Absent when the caller may not read the root's component (ADR-3869) */
   raised_at?: string;
 };
 
@@ -762,7 +762,7 @@ export type AlarmBody = {
   /** That location's dotted ancestor path, root first (for example boi.17c) */
   location_path?: string;
   /**
-     * The components that manage the alarm's owner and that values holding its rule firing came through (#3633), by current name: each reported a value the rule read. The last set the firing held, kept once the alarm clears. A component the caller may not read (component:read) is named by its name and label alone, as plain text with no id (ADR-3633). Absent for a hand-raised alarm, when the values were the owner's own, and when every such component schedules the owner (scheduled_by)
+     * The components that manage the alarm's owner and that values holding its rule firing came through (#3633), by current name: each reported a value the rule read. The last set the firing held, kept once the alarm clears. A component the caller may not read (component:read) is named by its name and label alone, as plain text with no id (ADR-3869). Absent for a hand-raised alarm, when the values were the owner's own, and when every such component schedules the owner (scheduled_by)
      * @nullable
      */
   managed_by?: UpstreamComponentBody[] | null;
@@ -778,7 +778,7 @@ export type AlarmBody = {
   raised_by_rule_id?: string;
   /** The catalog the raising rule is in: component_event_rule (on a component's alarm) or system_event_rule (on a system's); absent when an operator raised it */
   raised_by_rule_kind?: AlarmBodyRaisedByRuleKind;
-  /** The root alarm this one is (or, once promoted, was) caused by: the nearest alarm that caused it, a chain naming one root. When the root's component is outside the caller's component:read, it names that component by component and component_label alone, with no id, message or times (ADR-3633). Absent for a root */
+  /** The root alarm this one is (or, once promoted, was) caused by: the nearest alarm that caused it, a chain naming one root. When the root's component is outside the caller's component:read, it names that component by component and component_label alone, with no id, message or times (ADR-3869). Absent for a root */
   root_alarm?: AlarmRootBody;
   /**
      * The components that schedule the alarm's owner and that values holding its rule firing came through (#3633), named as managed_by names its components. A component is in one list or the other, by the relationship its values came through
@@ -6379,7 +6379,7 @@ export type HealthAlarmBody = {
   instance?: string;
   message: string;
   raised_at: string;
-  /** The root alarm this one is caused by; absent for a root. When the root's component is outside the caller's component:read it is named by component and component_label alone (ADR-3633) */
+  /** The root alarm this one is caused by; absent for a root. When the root's component is outside the caller's component:read it is named by component and component_label alone (ADR-3869) */
   root_alarm?: AlarmRootBody;
   severity: string;
   /** Who snoozed the alarm, by name; empty while it is not snoozed, or once that user has been purged (the audit log keeps the name) */
@@ -6491,7 +6491,7 @@ export type HealthTransitionBody = {
   cause?: HealthTransitionBodyCause;
   /** healthy, degraded, or outage; a transition recorded by an older release may also read incomplete, a slot short of parts never put in, which is now the system-incomplete rule's alarm */
   health: string;
-  /** The earliest root alarm the owner sat under from this transition, impacted or mixed; absent for none. When its component is outside the caller's component:read it is named by component and component_label alone (ADR-3633) */
+  /** The earliest root alarm the owner sat under from this transition, impacted or mixed; absent for none. When its component is outside the caller's component:read it is named by component and component_label alone (ADR-3869) */
   root_alarm?: AlarmRootBody;
   ts: string;
 };
@@ -6521,7 +6521,7 @@ export type FleetHealthOutputBody = {
   owner_kind: string;
   /** A system's health in words: the earliest-opened alarm holding it, with its slots (for example: alarm on slot display: ...), else that nothing holds it. Absent for a location */
   reason?: string;
-  /** The root alarm behind the health. For a system, the root of the earliest-opened alarm holding it, own or impacted; an alarm that is a root names itself. Absent for none. When its component is outside the caller's component:read it is named by component and component_label alone (ADR-3633) */
+  /** The root alarm behind the health. For a system, the root of the earliest-opened alarm holding it, own or impacted; an alarm that is a root names itself. Absent for none. When its component is outside the caller's component:read it is named by component and component_label alone (ADR-3869) */
   root_alarm?: AlarmRootBody;
   /**
      * Every slot the system needs filled, as information: who fills it, how many are working and healthy, and whether it counts. It does not decide the health; the alarms do. Empty for a location
@@ -7331,7 +7331,7 @@ export type NotificationBody = {
   recipient?: string;
   /** True when the row is addressed to a person whose name the caller may not see */
   recipient_withheld?: boolean;
-  /** On a row suppressed because its alarm is caused by an upstream's outage: the root alarm that notifies for it. When the caller's component:read does not admit the root's component, it is named by component and component_label alone (ADR-3633) */
+  /** On a row suppressed because its alarm is caused by an upstream's outage: the root alarm that notifies for it. When the caller's component:read does not admit the root's component, it is named by component and component_label alone (ADR-3869) */
   root_alarm?: AlarmRootBody;
   sent_at?: string;
   /** queued: on its way (its next attempt at next_attempt_at); sent: the receiver answered 2xx; failed: its last attempt failed, or it was refused before one; suppressed: written but never sent, because its alarm was snoozed or is caused by an upstream outage (the reason in last_error, and the root in root_alarm) */
