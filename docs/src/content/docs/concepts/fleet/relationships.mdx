@@ -93,6 +93,10 @@ it reports about each of its ports the same way.
 The relationship says which component the record describes, and when. A component's page, its rules and
 the API read the service's rows through it:
 
+- **A time far ahead lands at arrival.** A record's value, event or log line dated more than five minutes
+  ahead of the server's clock is stored at the time it arrived. The record's values are one series, read
+  by whichever component it describes at the time, so a value dated a year ahead would otherwise read as
+  the newest value of the record's next component, ahead of every real report there.
 - **Current values** come through the live relationship, whatever their time. A power state that has not
   changed since before the relationship was made still shows.
 - **History** (a chart, the events and log lines, a rule's window over the last few minutes) comes

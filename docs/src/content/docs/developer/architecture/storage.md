@@ -341,6 +341,10 @@ added rows look like rows the service relayed to the component: an empty instanc
 - **The skip sees what the rules see.** A quiet system is passed over while its fingerprint holds. When a
   record links to a member, the fingerprint holds the newest value of each property the service keeps
   under that record, so a new kept value is evaluated on the next tick.
+- **A kept row's time is held to the clock.** A row a service keeps under a record (`Record` set on a
+  metric, property or event write, `Kept` on a log line) and dated more than five minutes ahead is stored
+  at the database's now (`sampleClock`), as an outpost-probe key's is: the record's rows are one series
+  that moves between components, and a row dated ahead would outrank the next component's reports.
 - **A link change is one transaction.** Ending a relationship ends the streaks its record held on the
   component, after acting on any whose sustain has already run out (`sweepLinkedDueStreaks`), as the
   sweep would, while the record still describes the component. Then it judges each of those series again

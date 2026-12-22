@@ -158,6 +158,54 @@ func TestARematchLeavesTheFirstComponentsPastWhereItWas(t *testing.T) {
 	}
 }
 
+// A value about a record dated far ahead is held to the server's clock when it
+// lands, so it stays in the past of the component the record described then.
+// Kept at its own date, it would read as the newest value of the record's
+// next component, ahead of every real report there, until that date came.
+func TestAFutureDatedRecordValueStaysWithTheComponentItDescribed(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newFanIngest(t)
+	f.codecs(t, "codec-a", "codec-b")
+	report := func(v float64, ts time.Time) {
+		t.Helper()
+		subject, ev := f.webhookLane(recordValue("zr-f", v, ts))
+		f.deliver(t, subject, ev, "")
+	}
+	a := f.manage(t, "meetings-cloud", "zr-f", "component", "codec-a")
+	ahead := time.Now().UTC().AddDate(1, 0, 0)
+	report(1, ahead)
+	subject, ev := f.webhookLane(&ogv1.TelemetryBatch{Logs: []*ogv1.LogLine{
+		{Message: "dated ahead", Ts: timestamppb.New(ahead), Identity: room("zr-f")}}})
+	f.deliver(t, subject, ev, "")
+	f.end(t, a)
+	f.manage(t, "meetings-cloud", "zr-f", "component", "codec-b")
+	report(2, time.Now().UTC().Add(time.Second))
+
+	var stored time.Time
+	if err := f.conn.QueryRow(f.ctx, `select m.ts from `+storagetest.MetricRows+` m
+		where m.component_id = $1::uuid and m.instance = 'zr-f' and m.value = 1`, f.managedBy).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if !stored.Before(ahead.Add(-24 * time.Hour)) {
+		t.Errorf("the value dated %v is stored at %v, want it held to the server's clock", ahead, stored)
+	}
+	if err := f.conn.QueryRow(f.ctx, `select l.ts from log_line l
+		where l.component_id = $1::uuid and l.instance = 'zr-f' and l.message = 'dated ahead'`, f.managedBy).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if !stored.Before(ahead.Add(-24 * time.Hour)) {
+		t.Errorf("the line dated %v is stored at %v, want it held to the server's clock", ahead, stored)
+	}
+	if got := f.componentSeries(t, "codec-b"); !slices.Equal(got, []float64{2}) {
+		t.Errorf("codec-b reads %v, want only its own report [2], not codec-a's future-dated value", got)
+	}
+	if got := f.componentSeries(t, "codec-a"); !slices.Equal(got, []float64{1}) {
+		t.Errorf("codec-a reads %v, want the value reported while the record described it, [1]", got)
+	}
+}
+
 // A rule bound on a codec raises from a value the platform reported about the
 // codec's record. A rule with a sustain holds a streak on the codec while it
 // waits; a re-match ends that streak, so the next codec starts its own.

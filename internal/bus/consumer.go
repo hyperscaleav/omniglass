@@ -900,6 +900,7 @@ func (s *Server) deriveSamples(ev *ogv1.TelemetryBatch, bind ingestBinding, reg 
 			// A line about a record stays under the record (#3820).
 			if st.record != "" {
 				w.Instance = recordInstance(st.record, st.line.GetInstance())
+				w.Kept = true
 			}
 			rows.Strays = append(rows.Strays, w)
 		}

@@ -477,16 +477,22 @@ func reservedName(name string) error {
 // stopped holding the endpoint (ADR-0161).
 const outpostClockSkew = 5 * time.Minute
 
-// sampleClock caps an outpost-probe sample's time at the database's now when it is
-// dated further ahead than outpostClockSkew, reading the clock once, on first
-// need. Any other key keeps the time its producer sent.
+// sampleClock caps a sample's time at the database's now when it is dated
+// further ahead than outpostClockSkew, reading the clock once, on first need,
+// for two kinds of row. An outpost-probe sample, whose latest row is the
+// outpost's current account of an endpoint (ADR-0161). And a row a service
+// keeps under one of its records (kept, #3820): the record's values form one
+// series, read by whichever component the record is linked to at the time,
+// so a row dated ahead would read as the newest value of the record's next
+// component, ahead of every real report there, until its date came. Any
+// other row keeps the time its producer sent.
 type sampleClock struct {
 	q   querier
 	now time.Time
 }
 
-func (c *sampleClock) cap(ctx context.Context, key string, ts time.Time) (time.Time, error) {
-	if class, ok := writerclass.Reserved(key); !ok || class != writerclass.OutpostProbe {
+func (c *sampleClock) cap(ctx context.Context, key string, ts time.Time, kept bool) (time.Time, error) {
+	if class, ok := writerclass.Reserved(key); !kept && (!ok || class != writerclass.OutpostProbe) {
 		return ts, nil
 	}
 	if c.now.IsZero() {

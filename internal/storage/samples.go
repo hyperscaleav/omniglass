@@ -362,7 +362,7 @@ func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) (
 		if ts.IsZero() {
 			ts = time.Now().UTC()
 		}
-		if stamps[i], err = clock.cap(ctx, ev.Key, ts); err != nil {
+		if stamps[i], err = clock.cap(ctx, ev.Key, ts, ev.Record != nil); err != nil {
 			return err
 		}
 		stamps[i] = metrictime.MetricTime(stamps[i])

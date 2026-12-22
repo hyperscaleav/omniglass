@@ -167,7 +167,7 @@ func (p *PG) writeEventSets(ctx context.Context, tx pgx.Tx, sets []eventSet) err
 		if at.IsZero() {
 			at = time.Now().UTC()
 		}
-		if ts[i], err = clock.cap(ctx, ev.Key, at); err != nil {
+		if ts[i], err = clock.cap(ctx, ev.Key, at, ev.Record != nil); err != nil {
 			return err
 		}
 		if len(ev.Attributes) > 0 {
