@@ -38,6 +38,7 @@ type componentBody struct {
 	Actions        []string          `json:"actions,omitempty" doc:"The scope-aware actions the caller may perform on this row (create a child, update, delete); a UI hint, the server still enforces."`
 	Placement      *placementBody    `json:"placement,omitempty" doc:"Who collects this component's unpinned endpoints, and where that came from (a binding on a component, a location or the platform, else the server by default). Set on a GET; an endpoint's own pin beats it and shows on the endpoint. Empty on a list and on a write response (refetch the row to see it)."`
 	EffectiveTags  map[string]string `json:"effective_tags,omitempty" doc:"The resolved effective tags (key -> winning value) that cascade onto this component; for the Tags column. Provenance is in the effective-tags detail view."`
+	BeingAdded     bool              `json:"being_added,omitempty" doc:"True while the component was made with being_added and has not been finished with :finishAdding. It is left out of the component list until then, and the server removes it with its endpoints if it is not finished within 30 minutes."`
 }
 
 func toComponentBody(c *storage.Component) componentBody {
@@ -46,6 +47,7 @@ func toComponentBody(c *storage.Component) componentBody {
 		ParentID: c.ParentID, Parent: c.ParentName, SystemID: c.PrimarySystemID, System: c.PrimarySystem, SystemCount: c.SystemCount, ReportsOnOthers: c.ReportsOnOthers, LocationID: c.LocationID, Location: c.LocationName, ProductID: c.ProductID, Product: c.ProductHandle,
 		NameGenerated: c.NameGenerated, LabelGenerated: c.LabelGenerated,
 		Path: c.Path, PathSegments: c.PathSegments, Renders: toRenderBody(c.Path, c.Renders),
+		BeingAdded: c.AddingSince != nil,
 	}
 }
 
@@ -133,6 +135,10 @@ type createComponentInputBody struct {
 	// the create leaves name empty, so the row stays name_generated and the
 	// pen never moves. A pointer, so "absent" is the only spelling of no
 	// expectation.
+	// BeingAdded is the Add a component page's mark (#3546, ADR-3546): the
+	// page makes the component before the operator is done, so the server
+	// removes it if the page never finishes it.
+	BeingAdded   bool    `json:"being_added,omitempty" doc:"Mark the component as still being added: it is left out of the component list until POST /components/{name}:finishAdding clears the mark, and the server removes it, with its endpoints, if that has not happened within 30 minutes. For a page that makes a component before the person is done, so a closed tab leaves nothing behind."`
 	ExpectedName *string `json:"expected_name,omitempty" minLength:"1" maxLength:"100" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The name a create form previewed (POST /components:renderLabel returns it). The create is refused with a 409 naming what it would produce instead, rather than silently landing a different name, if the number was taken or the type's stem moved while the form was open. It does not name the row (the platform still does, and the row is still name_generated): it only asserts what that name will be. Applies only when the platform names the row: sending it beside a name is a 422."`
 }
 
@@ -362,8 +368,24 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 			ProductName:  in.Body.Product,
 			ExpectedName: in.Body.ExpectedName,
 			Match:        a.matchUse(ctx),
+			BeingAdded:   in.Body.BeingAdded,
 		}, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "create"), a.scopeFor(ctx, "location", "read"),
 			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update"))
+		if err != nil {
+			return nil, mapComponentErr(err)
+		}
+		return a.componentOut(ctx, gw, c)
+	})
+
+	huma.Register(api, a.gated(huma.Operation{
+		OperationID: "finish-adding-component",
+		Method:      http.MethodPost,
+		Path:        "/components/{name}:finishAdding",
+		Summary:     "Finish adding a component",
+		Description: "Clears the mark a create with being_added put on the component, so it shows in the component list and the server no longer removes it. A component already finished, or never marked, is returned unchanged. One marked for longer than 30 minutes is refused (409): the server is removing it, so add it again. Gated by component:create, since it ends a create; read and create scopes drive the 404 versus 403 split.",
+	}, "component", "create"), func(ctx context.Context, in *componentPathInput) (*componentOutput, error) {
+		c, err := gw.FinishAddingComponent(ctx, actorID(ctx), in.Name,
+			a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "create"))
 		if err != nil {
 			return nil, mapComponentErr(err)
 		}
@@ -572,6 +594,8 @@ func mapComponentErr(err error) error {
 		return huma.Error403Forbidden(ErrComponentParentOutOfScope)
 	case errors.Is(err, storage.ErrComponentForbidden):
 		return huma.Error403Forbidden("forbidden")
+	case errors.Is(err, storage.ErrComponentAddingExpired):
+		return huma.Error409Conflict(strings.TrimPrefix(err.Error(), "storage: "))
 	case errors.Is(err, storage.ErrComponentOccupied):
 		return huma.Error409Conflict("component has child components")
 	case errors.Is(err, storage.ErrComponentHasEndpoints):

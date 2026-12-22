@@ -9,7 +9,7 @@ import { type Location } from "../lib/locations";
 import { type Standard } from "../lib/standards";
 import { uuidFor } from "../lib/testids";
 import { toasts, clearToasts } from "../lib/toast";
-import { treeValue } from "../components/TreeSelect.testkit";
+import { pickTree, treeValue } from "../components/TreeSelect.testkit";
 import { reply, serve, type Table } from "../testing/server";
 
 // The fleet create page's ways in (#1329, ADR-3287): from scratch (the default,
@@ -50,7 +50,7 @@ async function mount(path: string, me: Me = admin, standards: Standard[] = [], c
     "/locations": { locations: [hq, west] },
     "/location-types": { location_types: [] },
     "/systems": { systems: [] },
-    "/system-types": { system_types: [] },
+    "/system-types": { system_types: [{ id: uuidFor("st-board"), name: "board", label: "Board" }] },
     "/components": { components: [] },
     "/outposts": { outposts: [{ name: "lab-outpost", enrolled: true, effective_tags: {} }] },
     "/standards": { standards },
@@ -157,6 +157,17 @@ describe("CreatePage's From a standard (#3289, #3291)", () => {
     await waitFor(() => expect(select.options.length).toBeGreaterThan(1));
     return select;
   };
+
+  // #3314: the Label field says what it will get, so a blank one is no surprise.
+  it("shows the label the platform will give in the Label field's placeholder", async () => {
+    const server = await mount(`/systems/create?under=${west.id}`, admin, [mr55]);
+    server.set("POST /systems:renderLabel", () => ({ name: "board-1", ordinal: 1, label: "West", rule: "system" }));
+    await fromStandard();
+    const form = screen.getByTestId("create-from-standard");
+    await pickTree(within(form).getByLabelText("System type"), "Board");
+    await waitFor(() => expect((within(form).getByLabelText("Label") as HTMLInputElement).placeholder).toBe("West"));
+    expect(server.callsTo("POST", "/systems:renderLabel").at(-1)?.body).toMatchObject({ system_type_id: "board", location: "hq.west" });
+  });
 
   it("offers a system no template, only a standard", async () => {
     await mount("/systems/create", admin, [mr55]);

@@ -36,6 +36,7 @@ import {
   stepReady,
   stepsFor,
   undoCreated,
+  finishAdding,
   type Created,
   type FlowDraft,
   type FlowIO,
@@ -49,7 +50,7 @@ import { locationsQuery } from "../lib/locations";
 import { locationTypesQuery } from "../lib/location_types";
 import { outpostsQuery } from "../lib/outposts";
 import { locationEffectivePlacementQuery, outpostBindingsQuery, type Placement } from "../lib/placement";
-import { componentsQuery, createComponent, deleteComponent } from "../lib/components";
+import { componentsQuery, createComponent, deleteComponent, finishAddingComponent } from "../lib/components";
 import { endpointsQuery, createEndpoint, deleteEndpoint } from "../lib/endpoints";
 import { assignSlot, systemSlotsQuery } from "../lib/system_slots";
 import { fleetViewQuery } from "../lib/fleet";
@@ -96,6 +97,7 @@ const IO: FlowIO = {
   createEndpoint: (b) => createEndpoint(b),
   deleteEndpoint,
   deleteComponent,
+  finishAdding: finishAddingComponent,
 };
 
 export default function AddComponentFlow(): JSX.Element {
@@ -270,7 +272,9 @@ export default function AddComponentFlow(): JSX.Element {
       await revalidated([componentsQuery.key, endpointsQuery.key, fleetViewQuery.key]);
     }
   }
-  // Leaving the page before the end takes the half-made component with it.
+  // Leaving the page before the end takes the half-made component with it. A
+  // closed tab or a reload runs none of this: the server removes a component
+  // still marked as being added after a while (#3546).
   onCleanup(() => {
     const made = created();
     if (made && !finished()) void undoCreated(made, IO).catch(() => undefined);
@@ -301,7 +305,13 @@ export default function AddComponentFlow(): JSX.Element {
       // by) is not sent: the Where step said so, and the server would refuse it.
       const send = { ...draft, driver: sendsOwn() ? "" : draft.driver, system: mayBind() ? draft.system : "", slot: mayBind() ? draft.slot : "" };
       const made = sim ? await commitReplanning(send, IO, replan) : await commitFlow(send, IO);
-      if (!made.endpoint) return await finish(made);
+      if (!made.endpoint) {
+        // A refused finish takes the component back out, so a retry starts clean.
+        setCreated(made);
+        await finish(made);
+        if (!finished()) await undo();
+        return;
+      }
       await revalidated(endpointsQuery.key);
       setSimWait(sim);
       setCreated(made);
@@ -344,6 +354,16 @@ export default function AddComponentFlow(): JSX.Element {
 
   async function finish(made = created()) {
     if (!made) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      await finishAdding(made, IO);
+    } catch (e) {
+      setErr(describeError(e));
+      return;
+    } finally {
+      setBusy(false);
+    }
     setFinished(true);
     await revalidated([componentsQuery.key, fleetViewQuery.key]);
     // Its values are on Telemetry (#3093): the flow lands there.

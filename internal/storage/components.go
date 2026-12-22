@@ -133,6 +133,12 @@ type Component struct {
 	Renders      Renders
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
+	// AddingSince is when the Add a component page made this component, while
+	// that page has not finished it (#3546, ADR-3546); nil once finished, and
+	// for every component made any other way. A marked component is left out
+	// of lists, and the server removes it with its endpoints once it has been
+	// marked longer than AddingTimeout.
+	AddingSince *time.Time
 }
 
 // ComponentSpec is the create input. ParentName nil makes a root component;
@@ -162,6 +168,10 @@ type ComponentSpec struct {
 	// Match is the caller's update scopes, asked for when the component is a
 	// service whose driver matches records (guardMatchScope, #3760).
 	Match MatchUse
+	// BeingAdded marks the new component as still being added (#3546): the
+	// Add a component page sets it and clears it with FinishAddingComponent
+	// when it ends. One never finished is swept after AddingTimeout.
+	BeingAdded bool
 }
 
 // ComponentPatch is the update input: nil fields unchanged.
@@ -224,7 +234,7 @@ const componentCols = `id, name, coalesce(label, ''), parent_id,
 	(select l.name from location l where l.id = component.location_id) as location_name,
 	(select pr.name from product pr where pr.id = component.product_id) as product_handle,
 	name_generated, ordinal, label_generated,
-	created_at, updated_at,
+	created_at, updated_at, adding_since,
 	-- Whether it manages or schedules anything, or did, ended relationships too:
 	-- the fact a page needs to ask what it reported on others (#3739). One probe
 	-- on each table's upstream index; these are the types that route values.
@@ -234,7 +244,7 @@ const componentCols = `id, name, coalesce(label, ''), parent_id,
 func scanComponent(row pgx.Row) (*Component, error) {
 	var c Component
 	if err := row.Scan(&c.ID, &c.Name, &c.Label, &c.ParentID, &c.PrimarySystem, &c.PrimarySystemID, &c.SystemCount,
-		&c.LocationID, &c.ProductID, &c.ParentName, &c.LocationName, &c.ProductHandle, &c.NameGenerated, &c.Ordinal, &c.LabelGenerated, &c.CreatedAt, &c.UpdatedAt, &c.ReportsOnOthers); err != nil {
+		&c.LocationID, &c.ProductID, &c.ParentName, &c.LocationName, &c.ProductHandle, &c.NameGenerated, &c.Ordinal, &c.LabelGenerated, &c.CreatedAt, &c.UpdatedAt, &c.AddingSince, &c.ReportsOnOthers); err != nil {
 		return nil, err
 	}
 	return &c, nil
@@ -361,8 +371,21 @@ func attachComponentPaths(ctx context.Context, q querier, cs []*Component, full 
 	return nil
 }
 
+// ListComponents lists the components in read, leaving out any still being
+// added (#3546): the Add a component page has not finished it, and the server
+// removes it if that page never does.
 func (p *PG) ListComponents(ctx context.Context, read scope.Set) ([]Component, error) {
-	return scopedList(ctx, p, componentConfig, read)
+	cs, err := scopedList(ctx, p, componentConfig, read)
+	if err != nil {
+		return nil, err
+	}
+	kept := cs[:0]
+	for _, c := range cs {
+		if c.AddingSince == nil {
+			kept = append(kept, c)
+		}
+	}
+	return kept, nil
 }
 
 func (p *PG) GetComponent(ctx context.Context, name string, read scope.Set) (*Component, error) {
@@ -643,10 +666,11 @@ func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, s
 	// is inserted with no label and stamped below, once it exists and its
 	// classification is resolvable.
 	c, err := scanComponent(tx.QueryRow(ctx, `
-		insert into component (name, label, parent_id, location_id, product_id, name_generated, ordinal, label_generated)
-		values ($1, $2, $3, $4, coalesce($5::uuid, (select id from product where namespace = 'builtin' and name = 'generic-device')), $6, $7, $8)
+		insert into component (name, label, parent_id, location_id, product_id, name_generated, ordinal, label_generated, adding_since)
+		values ($1, $2, $3, $4, coalesce($5::uuid, (select id from product where namespace = 'builtin' and name = 'generic-device')), $6, $7, $8,
+			case when $9::bool then now() end)
 		returning `+componentCols,
-		name, labelOrNull(spec.Label), parentID, locationID, productID, generated, ordinal, strings.TrimSpace(spec.Label) == ""))
+		name, labelOrNull(spec.Label), parentID, locationID, productID, generated, ordinal, strings.TrimSpace(spec.Label) == "", spec.BeingAdded))
 	if err != nil {
 		return nil, mapComponentWriteErr(err)
 	}

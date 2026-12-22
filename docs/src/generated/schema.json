@@ -3929,6 +3929,11 @@
       "type": "boolean",
       "nullable": false,
       "default": "false"
+     },
+     {
+      "name": "adding_since",
+      "type": "timestamp with time zone",
+      "nullable": true
      }
     ],
     "checks": [

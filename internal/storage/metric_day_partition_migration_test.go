@@ -188,7 +188,11 @@ func TestMetricDayPartitionsKeepEveryRow(t *testing.T) {
 	spellSeries(t, conn, "node", "outpost")
 	spellSettings(t, conn, "setting_override", "principal_id", "setting_binding", "user_id")
 	stub := stubRelationshipTable(t, conn)
+	// A component read reads its being-added mark (#3546), a column added
+	// after the swap: below it the read takes an empty stand-in.
+	mustExec(t, conn, `alter table component add column adding_since timestamptz`)
 	reads := metricReads(t, gw)
+	mustExec(t, conn, `alter table component drop column adding_since`)
 	if stub {
 		mustExec(t, conn, `drop table manages_relationship`)
 		mustExec(t, conn, `drop table schedules_relationship`)

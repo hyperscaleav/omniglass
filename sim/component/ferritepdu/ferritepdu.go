@@ -451,6 +451,19 @@ func surfaceOf(d spec.Component) spec.Surface {
 	return spec.Surface{OIDs: oids, Subtrees: []surface.Subtree{outletTable(d)}}
 }
 
+// The outlet table's columns, as OutletColumnOID takes them.
+const (
+	ColumnName    = 1
+	ColumnState   = 2
+	ColumnCurrent = 3
+)
+
+// OutletColumnOID is the outlet table's column, .2.1.<column>; a cell is the
+// column's OID and the outlet's number, joined by a dot.
+func OutletColumnOID(column int) string {
+	return fmt.Sprintf("1.3.6.1.4.1.%d.2.1.%d", enterprise, column)
+}
+
 // outletTable is the outlet table at .2.1.<column>.<outlet>: column 1 the
 // name, 2 the state, 3 the current in milliamps, each as text.
 func outletTable(d spec.Component) surface.Subtree {
@@ -465,11 +478,11 @@ func outletTable(d spec.Component) surface.Subtree {
 		}
 	}
 	column := func(n int, field string) snmp.Column {
-		return snmp.Column{OID: fmt.Sprintf("1.3.6.1.4.1.%d.2.1.%d", enterprise, n), Kind: surface.KindOctetString, Get: cell(field)}
+		return snmp.Column{OID: OutletColumnOID(n), Kind: surface.KindOctetString, Get: cell(field)}
 	}
 	return snmp.Table{
 		Path:    pathOutlets,
-		Columns: []snmp.Column{column(1, "name"), column(2, "state"), column(3, "current_ma")},
+		Columns: []snmp.Column{column(ColumnName, "name"), column(ColumnState, "state"), column(ColumnCurrent, "current_ma")},
 		Rows: func() []string {
 			list := outletsOf(d)
 			out := make([]string, 0, len(list))

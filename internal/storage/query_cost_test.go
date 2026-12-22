@@ -1228,3 +1228,75 @@ func TestQueryCostOfSweepingManySystemFiringsWithFewRelationships(t *testing.T) 
 		t.Error("the sweep's check did not run")
 	}
 }
+
+// The sweep of unfinished adds runs every five minutes over a fleet where
+// nothing is being added (#3546): it reads only the marked rows, through their
+// partial index, whatever the fleet's size.
+func TestQueryCostOfSweepingAFleetWithNoUnfinishedAdds(t *testing.T) {
+	t.Parallel()
+	var gw *storage.PG
+	querycost.Check(t, querycost.Path{
+		Name: "sweep unfinished adds over a fleet with none",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw = db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'c-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+			db.Exec(t, `insert into component (name, product_id, adding_since) select 'fresh-' || n, (select id from product limit 1), now() from generate_series(1, 3) n`)
+			db.Exec(t, `analyze component`)
+			return func() error {
+				n, err := gw.SweepAbandonedAdds(ctx)
+				if err == nil && n != 0 {
+					err = fmt.Errorf("swept %d, want 0", n)
+				}
+				return err
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var n int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from component where name like 'c-%' or name like 'fresh-%'`).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if n != items+3 {
+				t.Errorf("%d components after the sweep, want %d kept", n, items+3)
+			}
+		},
+	})
+}
+
+// The component list leaves out the components still being added (#3546): the
+// list's statements do not grow with how many are marked.
+func TestQueryCostOfListingComponentsWithSomeBeingAdded(t *testing.T) {
+	t.Parallel()
+	var gw *storage.PG
+	var got int
+	querycost.Check(t, querycost.Path{
+		Name: "list components, some still being added",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw = db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id, adding_since)
+				select 'c-' || n, (select id from product limit 1), case when n % 10 = 0 then now() end from generate_series(1, $1::int) n`, items)
+			return func() error {
+				cs, err := gw.ListComponents(ctx, scope.Set{All: true})
+				got = 0
+				for _, c := range cs {
+					if strings.HasPrefix(c.Name, "c-") {
+						got++
+					}
+				}
+				return err
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			if want := items - items/10; got != want {
+				t.Errorf("listed %d, want %d (the marked ones left out)", got, want)
+			}
+		},
+	})
+}

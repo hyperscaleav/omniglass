@@ -797,6 +797,27 @@ describe("the location is context, the system the subject (#872)", () => {
     r.server.set("/views/fleet", { ...view, systems: (view.systems ?? []).map((s) => (s.id === uuidFor("szp-sys") ? { ...s, label: "Boardroom A" } : s)) });
     await revalidated();
     await r.server.settle();
+    // The label is the room's, so the system's own name rides beside it (#3314).
+    await waitFor(() => expect(within(screen.getByTestId("header-line-1")).getByRole("heading", { level: 1 }).textContent).toBe("Boardroom A·boardroom"));
+  });
+
+  // #3314: a system left without a label reads as its place. The page must
+  // still say which system it is, so its name sits where the address would.
+  it("shows the system's own name when its label is its place's label", async () => {
+    const r = await mount();
+    r.server.set("/views/fleet", { ...view, systems: (view.systems ?? []).map((s) => (s.id === uuidFor("szp-sys") ? { ...s, label: "Boardroom A" } : s)) });
+    await revalidated();
+    await r.server.settle();
+    const h1 = within(screen.getByTestId("header-line-1")).getByRole("heading", { level: 1 });
+    await waitFor(() => expect(within(h1).getByText("boardroom", { selector: "[data-system-address]" })).toBeTruthy());
+    expect(within(h1).getByText("Boardroom A", { selector: "[data-system-label]" })).toBeTruthy();
+  });
+
+  it("does not repeat the name when the label is already the name", async () => {
+    const r = await mount();
+    r.server.set("/views/fleet", { ...view, systems: (view.systems ?? []).map((s) => (s.id === uuidFor("szp-sys") ? { ...s, name: "Boardroom A", label: "Boardroom A" } : s)) });
+    await revalidated();
+    await r.server.settle();
     await waitFor(() => expect(within(screen.getByTestId("header-line-1")).getByRole("heading", { level: 1 }).textContent).toBe("Boardroom A"));
   });
 

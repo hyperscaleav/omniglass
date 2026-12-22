@@ -18,7 +18,7 @@ func TestTheServerHandsItsSingletonLoopsToTheClock(t *testing.T) {
 		names = append(names, j.Name)
 	}
 	slices.Sort(names)
-	if want := []string{"heartbeat", "server-collection", "sso-recheck"}; !slices.Equal(names, want) {
+	if want := []string{"abandoned-add-sweep", "heartbeat", "server-collection", "sso-recheck"}; !slices.Equal(names, want) {
 		t.Errorf("clock jobs = %v, want %v", names, want)
 	}
 }

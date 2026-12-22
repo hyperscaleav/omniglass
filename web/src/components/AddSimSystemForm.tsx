@@ -14,6 +14,7 @@ import { locationsQuery } from "../lib/locations";
 import LocationSelect from "./LocationSelect";
 import { standardsQuery } from "../lib/standards";
 import { systemTypesQuery } from "../lib/system_types";
+import { useLabelDraft } from "../lib/labeldraft";
 import {
   addSimSystem,
   addSystemBody,
@@ -52,6 +53,12 @@ export default function AddSimSystemForm(props: { outposts: string[]; close: () 
   const [touched, setTouched] = createSignal<Partial<Record<keyof AddSystemDraft, boolean>>>({});
   const [busy, setBusy] = createSignal(false);
   const [err, setErr] = createSignal<string | null>(null);
+  // The label the system will get, since the form leaves it to the platform (#3314).
+  const labelDraft = useLabelDraft(() => {
+    const d = draft();
+    if (!d.system_type) return null;
+    return { kind: "system" as const, body: { system_type_id: d.system_type, standard_id: d.standard || undefined, name: d.name.trim() || undefined, location: d.location || undefined } };
+  });
   const errors = createMemo(() => validateAddSystem(draft()));
   const shown = (k: keyof AddSystemDraft) => (touched()[k] ? errors()[k] : undefined);
   const set = (k: keyof AddSystemDraft, v: string) => {
@@ -151,6 +158,13 @@ export default function AddSimSystemForm(props: { outposts: string[]; close: () 
           disabled={busy()}
         />
       </FieldRow>
+      <Show when={labelDraft.data?.label}>
+        {(l) => (
+          <FieldRow bind="label" hint="Rendered by the platform from a label rule.">
+            <input class="input input-bordered input-locked w-full" readonly value={l()} data-testid="sim-system-label" aria-label="Label the system will get" />
+          </FieldRow>
+        )}
+      </Show>
     </form>
   );
 }
