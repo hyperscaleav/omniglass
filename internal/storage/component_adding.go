@@ -45,16 +45,18 @@ func (p *PG) FinishAddingComponent(ctx context.Context, actorID, name string, re
 	if err != nil {
 		return nil, err
 	}
-	var expired bool
-	// Locked, and judged by the database's clock, the same one the sweep reads.
-	if err := tx.QueryRow(ctx, `select coalesce(adding_since < now() - make_interval(secs => $2), false)
-		from component where id = $1 for update`, before.ID, AddingTimeout.Seconds()).Scan(&expired); err != nil {
+	var marked, expired bool
+	// Locked, so a finish racing another reads the mark the first one left, and
+	// judged by the database's clock, the one the sweep reads.
+	if err := tx.QueryRow(ctx, `select adding_since is not null, coalesce(adding_since < now() - make_interval(secs => $2), false)
+		from component where id = $1 for update`, before.ID, AddingTimeout.Seconds()).Scan(&marked, &expired); err != nil {
 		return nil, fmt.Errorf("storage: lock component to finish adding: %w", err)
 	}
 	if expired {
 		return nil, ErrComponentAddingExpired
 	}
-	if before.AddingSince == nil {
+	if !marked {
+		before.AddingSince = nil
 		return before, nil
 	}
 	after, err := scanComponent(tx.QueryRow(ctx,
