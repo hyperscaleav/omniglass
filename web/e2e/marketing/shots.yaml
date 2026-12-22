@@ -346,8 +346,10 @@ shots:
         focus: out
       - click: 'aside[data-blade] button[aria-label=Expand]'
       # Beat 2: the room's system, its components as a table.
-      - wait: { text: Scheduling Panel }
-        focus: '[data-testid=overview-tab] section:has(:text-is("Scheduling Panel"))'
+      # Uptime leads the Overview (#3802), so the components sit below the fold:
+      # the hover scrolls them into the frame.
+      - hover: '[data-testid=overview-tab] section:has(> div :text-is("Components")) >> nth=0'
+        focus: '[data-testid=overview-tab] section:has(> div :text-is("Components"))'
         expect: ["Main Display", "Scheduling Panel", "Touch Control", "Video Bar"]
         zoom: 1.4
         hold: 1300
@@ -388,12 +390,13 @@ shots:
         expect: ["Regional Office 06"]
         zoom: 1.5
         hold: 1000
-      # 3. One site opens: a regional office, its building, its floors. A site
-      # of one building is one row in the outline ("Regional Office 04 /
-      # Main"), so its floors open beneath it.
+      # 3. One site opens: a regional office, its building, its floors. The
+      # building is its own row under the campus, so it opens too.
       - click: '[role=treeitem][aria-level="1"]:has(:text-is("Regional Office 04")) svg >> nth=0'
         hold: 300
-      - wait: { selector: '[role=treeitem][aria-level="2"]:has(:text-is("Floor 1"))' }
+      - click: '[role=treeitem][aria-level="2"]:has(:text-is("Main")) svg >> nth=0'
+        hold: 300
+      - wait: { selector: '[role=treeitem][aria-level="3"]:has(:text-is("Floor 1"))' }
         focus: '[role=treeitem][aria-level="1"]:has(:text-is("Regional Office 04"))'
         expect: ["Regional Office 04", "Main"]
         zoom: 1.6
