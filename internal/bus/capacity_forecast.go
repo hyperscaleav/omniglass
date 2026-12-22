@@ -78,11 +78,19 @@ type queueForecastReader interface {
 // forecastAlarmEnder closes the forecast alarms of queues whose forecast is no
 // longer written (#3613). Asked of the store, as the reader above is.
 type forecastAlarmEnder interface {
-	EndQueueForecastAlarms(ctx context.Context, rule string, ends func(instance string) bool, reason, message string) error
+	EndQueueForecastAlarms(ctx context.Context, rule string, ends func(component, instance string) bool, reason, message string) error
 }
 
 // queueForecastRule is the seeded rule that alarms on a queue's forecast.
 const queueForecastRule = "queue-forecast-high"
+
+// queueSaturatingRule is the seeded rule that alarms on a queue's saturation
+// date, read from the same forecast.
+const queueSaturatingRule = "queue-saturating"
+
+// forecastMovedReason is why a forecast alarm on another server is closed: the
+// forecast job now runs on this one (#3435).
+const forecastMovedReason = "the forecast job moved to another server"
 
 // recordQueueForecast computes the forecast from the platform metric history
 // and writes it on the server's platform component.
@@ -94,9 +102,21 @@ func (s *Server) recordQueueForecast(ctx context.Context, now time.Time) error {
 	// would never clear, since its figure is no longer written: close it,
 	// saying why. The alarm stays as history.
 	if e, ok := s.store.(forecastAlarmEnder); ok {
-		if err := e.EndQueueForecastAlarms(ctx, queueForecastRule, func(i string) bool { return capacity.ForecastWithheld(capacity.Queue(i)) },
+		if err := e.EndQueueForecastAlarms(ctx, queueForecastRule, func(_, i string) bool { return capacity.ForecastWithheld(capacity.Queue(i)) },
 			capacity.ForecastNotProven, "the queue's forecast is hidden until it is proven"); err != nil {
 			return err
+		}
+	}
+	// One server writes the forecast, and an alarm is cleared only by a newer
+	// forecast on its own component. When the job moves here, what the last
+	// holder left open would never clear (#3435): close it, saying why. If the
+	// load is still high, this server's own alarm opens in its place.
+	if e, ok := s.store.(forecastAlarmEnder); ok {
+		others := func(component, _ string) bool { return component != s.platformComponentID }
+		for _, rule := range []string{queueForecastRule, queueSaturatingRule} {
+			if err := e.EndQueueForecastAlarms(ctx, rule, others, forecastMovedReason, "the forecast moved to another server"); err != nil {
+				return err
+			}
 		}
 	}
 	reader, ok := s.store.(queueForecastReader)

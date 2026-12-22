@@ -301,11 +301,13 @@ func BuildViewWith(live []QueueReading, volumes Volume, costs SizingCosts, dep D
 	if r, ok := byQueue[f.Bottleneck]; ok && f.Bottleneck != "" {
 		bu, rate = r.Utilization(), r.ArrivalPerSecond
 	}
-	// The reference is the evaluations a second at which the bottleneck
-	// fills, in the unit of the live arrival it stands in for when the
-	// bottleneck is the evaluation queue.
-	ref, hasRef := f.EvaluationsPerSecondCeiling, f.EvaluationsPerSecondCeiling > 0
+	// The reference is the arrival a second at which the bottleneck fills,
+	// in that queue's own unit, the unit of the live arrival it stands in for.
+	ref, hasRef := f.ReferencePerSecond, f.ReferencePerSecond > 0
 	v.Ceiling = Ceiling(rate, f.Bottleneck, bu, ref, hasRef)
+	if v.Ceiling.HasReference {
+		v.Ceiling.ReferenceUnit = f.ReferenceUnit
+	}
 	return v
 }
 

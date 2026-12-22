@@ -361,3 +361,17 @@ func TestFerritePDUDrifts(t *testing.T) {
 		}
 	}
 }
+
+// The console's fire reads a cell of the outlet table the way the agent
+// does (#3855): the table is a subtree, and the fire used to know only the
+// single OIDs, so every cell read "noSuchObject".
+func TestFerritePDUConsoleFireReadsAnOutletCell(t *testing.T) {
+	d := startPDU(t)
+	res := d.Operate(Operation{Kind: "snmp", OID: ferriteOutletOID(3, 3)})
+	if res.Error != "" || res.Body != "650" {
+		t.Fatalf("fire of outlet 3's current = %+v, want 650", res)
+	}
+	if res := d.Operate(Operation{Kind: "snmp", OID: ferriteOutletOID(3, 9)}); res.Error == "" {
+		t.Fatalf("fire of a row the table lacks answered %+v, want noSuchObject", res)
+	}
+}

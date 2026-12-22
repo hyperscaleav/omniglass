@@ -108,6 +108,7 @@ function stubFetch(answers: Record<string, unknown> = {}) {
     "/simulation/profiles": { profiles: [] },
     "/standards": { standards },
     "/system-types": { system_types: systemTypes },
+    "POST /systems:renderLabel": { name: "room-system-1", ordinal: 1, label: "Room system", rule: "system" },
     "/simulation/standards/{standard}:plan": notFound(),
     "/components/{name}/simulation": componentSim,
     "/components/{name}/impairment": { unplugged: false, latency_ms: 0, jitter_ms: 0, loss_pct: 0, rate_kbit: 0 },
@@ -940,6 +941,16 @@ describe("adding a simulated system", () => {
     expect(calls.some((c) => c.method === "GET" && c.path === "/simulation/standards/huddle-space:plan")).toBe(true);
   });
 
+  // #3314: the form leaves the label to the platform, so it says which one.
+  it("shows the label the system will get once a type is chosen", async () => {
+    stubFetch();
+    await openAddSystem();
+    expect(screen.queryByTestId("sim-system-label")).toBeNull();
+    await fill();
+    await waitFor(() => expect((screen.getByTestId("sim-system-label") as HTMLInputElement).value).toBe("Room system"));
+    expect(calls.filter((c) => c.path === "/systems:renderLabel").at(-1)?.body).toMatchObject({ system_type_id: "room-system" });
+  });
+
   it("refuses to add when nothing in the standard can be simulated", async () => {
     stubFetch();
     const empty: SimSystemPlan = { standard: "meeting-room", alternates: {}, components: 0, slots: [{ slot: "camera", count: 0, missing: 1, reason: "no simulated product is a camera" }] };
@@ -967,8 +978,8 @@ describe("adding a simulated system", () => {
     const add = screen.getByRole("button", { name: "Add system" }) as HTMLButtonElement;
     await waitFor(() => expect(add.disabled).toBe(false));
     fireEvent.click(add);
-    await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
-    const post = calls.find((c) => c.method === "POST")!;
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && !c.path.endsWith(":renderLabel"))).toBe(true));
+    const post = calls.find((c) => c.method === "POST" && !c.path.endsWith(":renderLabel"))!;
     expect(post.path).toBe("/outposts/edge-hq/simulation/systems");
     expect(post.body).toEqual({ standard: "meeting-room", system_type: "room-system" });
     await waitFor(() => expect(screen.queryByRole("button", { name: "Add system" })).toBeNull());
@@ -999,8 +1010,8 @@ describe("adding a simulated system", () => {
     const add = screen.getByRole("button", { name: "Add system" }) as HTMLButtonElement;
     await waitFor(() => expect(add.disabled).toBe(false));
     fireEvent.click(add);
-    await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
-    expect(calls.find((c) => c.method === "POST")!.body).toEqual({ standard: "meeting-room", system_type: "room-system", name: "lab-room", location: "hq.boardroom-a" });
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && !c.path.endsWith(":renderLabel"))).toBe(true));
+    expect(calls.find((c) => c.method === "POST" && !c.path.endsWith(":renderLabel"))!.body).toEqual({ standard: "meeting-room", system_type: "room-system", name: "lab-room", location: "hq.boardroom-a" });
   });
 
   for (const [status, title, detail] of [
