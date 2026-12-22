@@ -13,7 +13,7 @@ import (
 // two; the next pass counts it again under the new limit, so the inbox does
 // not offer the first three as if they were all. Driven from the embedded
 // migration text, so the test runs the statement the migration applies.
-const recountBackfill = "migrations/20261222120000_recount_several_records.sql"
+const recountBackfill = "migrations/20261222052500_recount_several_records.sql"
 
 func TestTheRecountBackfillMarksEveryRecordFoundSeveral(t *testing.T) {
 	t.Parallel()
