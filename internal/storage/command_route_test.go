@@ -835,4 +835,19 @@ func TestAMatchGivesNobodyACommand(t *testing.T) {
 	if _, err = r.gw.IssueComponentCommand(r.ctx, r.actor, id, "reboot", "", nil, nil, codecOnly); err != nil {
 		t.Errorf("with the codec alone once the outpost reads the value again = %v, want it sent", err)
 	}
+
+	// The second read of a newly compared field finds a newer pushed value
+	// than the one the outpost marked (a push that landed while the driver
+	// was saved, so no match_value row kept it): the value it writes is not
+	// the outpost's, so it is not polled.
+	_, err = r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: "pushed-while-saved", Writer: storage.PushWriter(), Properties: []storage.PropertySampleWrite{
+		{OwnerKind: "component", OwnerID: r.codec, Key: "ucc-room-id", Value: "D-3", TS: r.dbNow(t).AddDate(2, 0, 0)}}})
+	must(err)
+	r.exec(t, `update match_value set value = 'D-1', polled = true, seen_ts = now() where component_id = $1`, r.codec)
+	r.exec(t, `update match_key set refilled = false, added_at = now() - interval '1 minute'`)
+	_, err = r.gw.MatchRecords(r.ctx)
+	must(err)
+	if n := r.count(t, `select count(*) from match_value where component_id = $1 and value = 'D-3' and not polled`, r.codec); n != 1 {
+		t.Errorf("the refill left %d unpolled D-3 values, want the pushed value it read kept as pushed", n)
+	}
 }

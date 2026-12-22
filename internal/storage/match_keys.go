@@ -84,7 +84,8 @@ func syncMatchKeys(ctx context.Context, tx pgx.Tx) error {
 }
 
 // fillMatchValues reads the current value of each key on every component and
-// system that has one, as match_value_keep would have kept it.
+// system that has one, as match_value_keep would have kept it. A value it
+// changes is no longer the one the outpost read, so it clears polled (#3889).
 func fillMatchValues(ctx context.Context, tx pgx.Tx, keys []string) error {
 	if len(keys) == 0 {
 		return nil
@@ -98,7 +99,7 @@ func fillMatchValues(ctx context.Context, tx pgx.Tx, keys []string) error {
 		where p.property_type_id = any($1::uuid[]) and p.owner_kind in ('component', 'system') and p.instance = ''
 			and p.upstream_component_id is null and p.provenance in ('observed', 'declared')
 		order by coalesce(p.component_id, p.system_id), p.property_type_id, p.provenance, p.ts desc, p.id desc
-		on conflict (owner_id, key_id, declared) do update set value = excluded.value, seen_ts = excluded.seen_ts
+		on conflict (owner_id, key_id, declared) do update set value = excluded.value, seen_ts = excluded.seen_ts, polled = false
 			where excluded.seen_ts >= v.seen_ts and v.value is distinct from excluded.value`, keys); err != nil {
 		return fmt.Errorf("storage: read the values drivers compare: %w", err)
 	}
