@@ -439,28 +439,64 @@ func (p *PG) releaseFills(ctx context.Context, tx pgx.Tx, actorID, column, fille
 	if len(fills) == 0 {
 		return nil
 	}
-	parents := make([]string, 0, len(fills))
+	// The position lock the assign and unassign paths take, so a fill being
+	// placed or moved in the slot is not raced: every slot's at once, in one
+	// sorted statement, so two deletes cannot take them in crossed orders.
+	keys := make([]string, 0, len(fills))
+	ids := make([]string, 0, len(fills))
 	for _, x := range fills {
-		// The position lock the assign and unassign paths take, so a fill
-		// being placed or moved in the slot is not raced.
-		if err := lockAdvisory(ctx, tx, slotPositionLockKey(x.systemID, x.slotID)); err != nil {
-			return err
+		keys = append(keys, slotPositionLockKey(x.systemID, x.slotID))
+		ids = append(ids, x.ID)
+	}
+	slices.Sort(keys)
+	keys = slices.Compact(keys)
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended(k, 0)) from (select k from unnest($1::text[]) as t(k) order by k) s`, keys); err != nil {
+		return fmt.Errorf("storage: lock the slots of %s: %w", fillerID, err)
+	}
+	// The fills read above were read before their locks: an unassign that held
+	// one may have ended its fill since, so the delete takes only the fills
+	// still there, and one already gone counts as ended with no second row.
+	drows, err := tx.Query(ctx, `delete from slot_fill where id = any($1::uuid[]) returning id::text, position`, ids)
+	if err != nil {
+		return fmt.Errorf("storage: end the fills of %s: %w", fillerID, err)
+	}
+	ended := map[string]int{}
+	for drows.Next() {
+		var id string
+		var position int
+		if err := drows.Scan(&id, &position); err != nil {
+			drows.Close()
+			return fmt.Errorf("storage: scan ended fill of %s: %w", fillerID, err)
 		}
-		before := map[string]any{"system": x.system, "slot": x.slot, "assigned": true}
+		ended[id] = position
+	}
+	drows.Close()
+	if err := drows.Err(); err != nil {
+		return fmt.Errorf("storage: end the fills of %s: %w", fillerID, err)
+	}
+	auditIDs := make([]string, 0, len(ended))
+	befores := make([]any, 0, len(ended))
+	parents := make([]string, 0, len(ended))
+	for _, x := range fills {
+		position, ok := ended[x.ID]
+		if !ok {
+			continue
+		}
+		before := map[string]any{"system": x.system, "slot": x.slot, "assigned": true, "position": position}
 		if column == "upstream_component_id" {
 			before["component"] = x.filler
 		} else {
 			before["child_system"] = x.filler
 		}
-		var position int
-		if err := tx.QueryRow(ctx, `delete from slot_fill where id = $1::uuid returning position`, x.ID).Scan(&position); err != nil {
-			return fmt.Errorf("storage: end fill %s: %w", x.ID, err)
-		}
-		before["position"] = position
-		if err := writeAuditRes(ctx, tx, actorID, "delete", "slot_fill", x.ID, before, nil); err != nil {
-			return err
-		}
+		auditIDs = append(auditIDs, x.ID)
+		befores = append(befores, before)
 		parents = append(parents, x.systemID)
+	}
+	if len(parents) == 0 {
+		return nil
+	}
+	if err := writeAuditDeletes(ctx, tx, actorID, "slot_fill", auditIDs, befores); err != nil {
+		return err
 	}
 	slices.Sort(parents)
 	parents = slices.Compact(parents)

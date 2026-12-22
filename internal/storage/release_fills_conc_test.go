@@ -1,0 +1,107 @@
+package storage_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/seed"
+	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
+	"github.com/jackc/pgx/v5"
+)
+
+// A filler's delete ends its fills (#3755). An unassign of the same fill can
+// commit while the delete waits on the slot's position lock; the delete then
+// finds the fill already gone, and must treat it as ended, not fail. This drives
+// the unassign by hand, holding it open after its fill delete until the
+// component's delete is blocked on the lock, so the window is entered every run.
+func TestFillerDeleteSurvivesAnUnassignThatEndedItsFill(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	ctx := context.Background()
+	dsn := storagetest.NewDSN(t)
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatalf("open gateway: %v", err)
+	}
+	t.Cleanup(gw.Close)
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	all := scope.Set{All: true}
+
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "fill-room"}, all, all, all); err != nil {
+		t.Fatalf("system: %v", err)
+	}
+	if _, err := gw.SetSystemSlot(ctx, "", "system", "fill-room", storage.SystemSlotSpec{Name: "mic", Label: "Mic", Quorum: new(1)}); err != nil {
+		t.Fatalf("declare slot: %v", err)
+	}
+	product := storagetest.MintProduct(t, ctx, gw, "").Name
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "fill-dsp", ProductName: &product}, all, all, all, all, all); err != nil {
+		t.Fatalf("component: %v", err)
+	}
+	if err := gw.AssignSlot(ctx, "", "fill-room", "mic", "fill-dsp", all, all, all, all); err != nil {
+		t.Fatalf("assign: %v", err)
+	}
+
+	open := func() *pgx.Conn {
+		c, err := pgx.Connect(ctx, dsn)
+		if err != nil {
+			t.Fatalf("connect: %v", err)
+		}
+		t.Cleanup(func() { _ = c.Close(ctx) })
+		return c
+	}
+	unassign, watcher := open(), open()
+
+	var systemID, slotID string
+	if err := unassign.QueryRow(ctx, `select s.id::text, sl.id::text from system s join system_slot sl on sl.name = 'mic'
+		where s.name = 'fill-room'`).Scan(&systemID, &slotID); err != nil {
+		t.Fatalf("ids: %v", err)
+	}
+
+	// The unassign, as UnassignSlot issues it: the position lock, then the fill's
+	// delete, held open.
+	tx, err := unassign.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin unassign: %v", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, storage.ExportSlotPositionLockKey(systemID, slotID)); err != nil {
+		t.Fatalf("lock: %v", err)
+	}
+	if tag, err := tx.Exec(ctx, `delete from slot_fill where system_id = $1::uuid and slot_id = $2::uuid`, systemID, slotID); err != nil || tag.RowsAffected() != 1 {
+		t.Fatalf("unassign delete: %v (%d rows)", err, tag.RowsAffected())
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- gw.DeleteComponent(ctx, "", "fill-dsp", all, all) }()
+
+	blocked := false
+	for range 400 {
+		var n int
+		if err := watcher.QueryRow(ctx, `
+			select count(*) from pg_stat_activity
+			where datname = current_database() and wait_event_type = 'Lock' and state = 'active' and pid <> pg_backend_pid()`).Scan(&n); err != nil {
+			t.Fatalf("watch: %v", err)
+		}
+		if n > 0 {
+			blocked = true
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !blocked {
+		t.Fatal("the delete never blocked on the slot, so the race window was never entered and this test proves nothing")
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatalf("commit unassign: %v", err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("the component's delete failed because an unassign ended its fill first: %v", err)
+	}
+}
