@@ -84,11 +84,11 @@ func readFindings(ctx context.Context, q querier, asks []recordAsk, components, 
 		with += ", "
 	}
 	rows, err := q.Query(ctx, with+`ask as materialized (
-			select u.n, u.service, t.id as key_id, u.value from unnest($1::uuid[], $2::text[], $3::text[]) with ordinality as u(service, key, value, n)
-			cross join lateral (
-				select e.id from property_type_in_effect() e where e.name = u.key
-				union all
-				select p.id from property_type p where p.id::text = u.key) t
+			select u.n, u.service, coalesce(p.id, e.id) as key_id, u.value
+			from unnest($1::uuid[], $2::text[], $3::text[]) with ordinality as u(service, key, value, n)
+			left join property_type p on p.id = case when u.key ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then u.key::uuid end
+			left join property_type_in_effect() e on e.name = u.key
+			where coalesce(p.id, e.id) is not null
 		), svc as materialized (
 			select s.service as id, component_chain_place(s.service) is not null as at_location,
 				exists (select 1 from component c join product p on p.id = c.product_id join driver d on d.id = p.driver_id

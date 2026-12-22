@@ -96,13 +96,15 @@ func parseRecordItem(id string) (parsedRecordItem, bool) {
 // current link placed in one of them ($6), all ahead of the bound, so a
 // filter searches every item. placed works out where each distinct target
 // is once (a walk up its parents and systems), not once for each item that
-// names it. live is not materialized: each lookup in it folds into an index probe
+// names it. waiting is not materialized, so a record's filter ($2..$4)
+// still narrows each of its parts rather than every record of the service
+// being read first. live is not materialized: each lookup in it folds into an index probe
 // by the record or the service (manages_relationship_upstream_record_idx),
 // rather than reading every live link in the fleet once per item decided.
 var waitingRecordsSQL = `
 	with live as not materialized (
 		select r.* from manages_relationship r where r.ended_at is null
-	), waiting as (
+	), waiting as not materialized (
 		select 'ambiguous_match'::text as kind, s.service_id, s.key_id, s.value, null::uuid as link, s.candidate_ids as targets, s.decided_at
 		from service_record s
 		where s.outcome = 'several' and s.service_id = any($1::uuid[])
