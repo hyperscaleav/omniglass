@@ -174,8 +174,9 @@ func Spec() spec.Spec {
 			{Name: "icmp", Protocol: "icmp", Doc: wire.Doc{Summary: "ICMP ping reachability", Tags: []string{"monitoring"}}},
 		},
 		State: stateFor(Rows[0]),
-		// The PDU has lost its own power (#3807): every outlet is off, so
-		// everything it feeds goes dark, and so does the PDU.
+		// The PDU has lost its own power (#3807): every outlet is off and the
+		// PDU is held off, so it answers nothing and its outlets (portsOf)
+		// deliver nothing to what they feed.
 		Faults: []spec.Fault{{
 			Name: "mains-lost", Summary: "The PDU has lost its own power (its cord pulled, a breaker tripped): it answers nothing and every outlet is off",
 			Pins: mainsLostPins(), Dark: true,
@@ -193,7 +194,25 @@ func Spec() spec.Spec {
 		},
 		Surface: surfaceOf,
 		Outlets: outletFace,
+		Ports:   portsOf(),
 	}
+}
+
+// portsOf is the PDU's outlets as ports (#3831): each an IEC outlet carrying AC
+// power, named by its id as a power dependency names it, delivering while the
+// PDU has power and the outlet is switched on. A PDU held off (unplugged, a
+// scripted problem, its mains lost) delivers on none of them, so everything it
+// feeds goes dark with it.
+func portsOf() spec.Ports {
+	out := spec.Ports{List: make([]spec.Port, len(outlets))}
+	for i, o := range outlets {
+		out.List[i] = spec.Port{
+			Name: fmt.Sprint(o.ID), Type: "iec-outlet", Protocols: []string{"ac_power"},
+			Inputs: map[string]string{"state": outletPath(i, "state")},
+			Values: []spec.PortValue{{Name: "power", Expr: `powered && input.state == "on"`}},
+		}
+	}
+	return out
 }
 
 // outletFace is the PDU as a power source: each outlet by its id, whether it

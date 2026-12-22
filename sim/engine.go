@@ -55,6 +55,13 @@ type Engine struct {
 	// guarded by supplyMu (#2915).
 	supplyMu sync.Mutex
 	supply   map[string]supply
+	// forced is each outlet's last spell switched on with its source out of
+	// power, by source and outlet, guarded by supplyMu (#3831).
+	forced map[string]forcedSpell
+	// wiringGen advances whenever the fleet or its power dependencies change,
+	// and models keeps the declared model built for it (#3831).
+	wiringGen atomic.Int64
+	models    modelCache
 }
 
 // NewEngineOver creates a simulator engine over a catalog of Go families
@@ -67,20 +74,10 @@ func NewEngineOver(cat *spec.Catalog) *Engine {
 	}
 	e.arb = NewArbiter(e.Now) // stamps an unplugged-since on the simulated world's clock
 	e.arb.Derive("scripted-problem", e.scriptedOffline)
-	// What an outlet feeds is dark while it is off (#2915), wanted afresh on
-	// every settle from the outlets as they read then.
-	e.arb.DeriveWants(PowerSource, e.powerWants)
-	// What a dark switch powers over PoE, or a cut PoE port feeds, is dark
-	// (#3807), derived after the outlets that may darken the switch.
-	e.arb.DeriveWants(PoESource, e.poeWants)
-	// A pulled cable darkens what is plugged into its port (#3807).
-	e.arb.DeriveWants(CableSource, e.cableWants)
-	// A switch port's link follows its peer (#2875), derived after every
-	// source that darkens a peer.
-	e.arb.DeriveWants(LinkSource, e.linkWants)
-	// A component that has locked up is dark until it is rebooted (#3633),
-	// wanted afresh on every settle from the state its fault holds.
-	e.arb.DeriveWants(HangSource, e.hangWants)
+	// Power and port state are worked out from what each product declares
+	// (#3831), afresh on every settle: what an outlet or a PoE port feeds,
+	// a pulled cable's far end, a switch port's link, a locked-up component.
+	e.arb.DeriveWants(DeclaredSource, e.declaredWants)
 	return e
 }
 
@@ -171,6 +168,7 @@ func (e *Engine) LoadComponents(snapshots []ComponentSnapshot) error {
 		e.components = append(e.components, dev)
 		e.mu.Unlock()
 	}
+	e.rewired()
 	slog.Info("loaded devices", "count", len(e.Components()))
 	return nil
 }
@@ -248,6 +246,10 @@ func (e *Engine) buildComponent(snap ComponentSnapshot, peersByRoom map[roomKey]
 		}
 		dev.outlets = g.Handlers().Outlets
 		dev.managed, dev.hung = g.Handlers().Managed, g.Handlers().Hung
+		dev.ports = g.Handlers().Ports
+		if model.Ports != nil {
+			dev.ports = *model.Ports
+		}
 	}
 
 	// A family's shared protocol surfaces (sim/surface) are built for this
@@ -476,6 +478,10 @@ func (e *Engine) Sync(snapshots []ComponentSnapshot) error {
 	}
 	e.fleet.changing = false
 	e.mu.Unlock()
+	e.rewired()
+	// A declaration whose values need each other is refused, naming where it
+	// runs; the rest of the fleet serves and settles (#3831).
+	errs = append(errs, e.currentModel().loopErr())
 	return errors.Join(errs...)
 }
 

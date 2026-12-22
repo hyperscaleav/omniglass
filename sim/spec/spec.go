@@ -61,6 +61,10 @@ type Model struct {
 	// switch's cable fault for each port it has (#3807). Each is checked
 	// against the family's state with this model's State merged over it.
 	Faults []Fault
+	// Ports, when set, are this product's ports and power in place of the
+	// family's (#3831): a switch model's own port count. Checked against the
+	// family's state with this model's State merged over it.
+	Ports *Ports
 	// Row is the family's own typed row, the one the table was written in.
 	Row any
 }
@@ -328,6 +332,7 @@ type Handlers struct {
 	Faults   []Fault
 	Managed  *ManagedFace
 	Hung     func(d Component) bool
+	Ports    Ports
 }
 
 // ManagedFace is what a platform that manages the component can do to it
@@ -411,6 +416,10 @@ type Spec struct {
 	// network until it is rebooted (#3633), read from the state a fault holds.
 	// The engine keeps a hung component dark, as it does an unplugged one.
 	Hung func(d Component) bool
+	// Ports are the component's ports and its own power, as expressions the
+	// engine works out each settle (#3831); the zero Ports is a product with
+	// no ports of its own, powered by whatever feeds it.
+	Ports Ports
 }
 
 // validate refuses a family the engine could not serve faithfully.
@@ -445,9 +454,17 @@ func (s Spec) validate() error {
 	if err := validateFaults(s.Name, s.State, s.Faults); err != nil {
 		return err
 	}
+	if err := validatePorts(s.Name, s.State, s.Ports); err != nil {
+		return err
+	}
 	for _, m := range s.Models {
 		if err := validateFaults(s.Name+" "+m.Product, mergeState(s.State, m.State), m.Faults); err != nil {
 			return err
+		}
+		if m.Ports != nil {
+			if err := validatePorts(s.Name+" "+m.Product, mergeState(s.State, m.State), *m.Ports); err != nil {
+				return err
+			}
 		}
 	}
 	if s.Push != nil && (s.Push.Record == nil || s.Push.Key == "" || s.Push.Every < time.Second) {
