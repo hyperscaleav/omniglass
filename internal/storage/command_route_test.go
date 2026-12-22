@@ -723,8 +723,9 @@ func TestADeletedManagerLeavesTheCommand(t *testing.T) {
 // the command, as through a relationship made by hand (ADR-3889.2). A link
 // made before the typist was recorded is not: whoever may edit the component
 // could have typed it to point the platform at someone else's device, so the
-// command also needs command:issue on the platform, until the component
-// reports that value itself and the match finds the link again on its word.
+// command also needs command:issue on the platform. A push of the value is no
+// better, since whoever may push for the component could send it. Once the
+// component's own outpost reads it, the match finds the link again on proof.
 func TestAMatchGivesNobodyACommand(t *testing.T) {
 	t.Parallel()
 	r := newRouteRig(t, codecSpec)
@@ -789,7 +790,7 @@ func TestAMatchGivesNobodyACommand(t *testing.T) {
 	before := r.count(t, `select count(*) from command where component_id = $1`, r.codec)
 	err = reboot(codecOnly)
 	var refused *storage.CommandRouteRefusal
-	if !errors.As(err, &refused) || !refused.Forbidden || !strings.Contains(refused.Reason, "ucc-cloud manages this component only because of a value a person typed") {
+	if !errors.As(err, &refused) || !refused.Forbidden || !strings.Contains(refused.Reason, "ucc-cloud manages this component through a link that what the component reports does not confirm") {
 		t.Fatalf("with the codec alone over an untrusted link = %v, want a forbidden refusal naming the platform", err)
 	}
 	if strings.Contains(refused.Reason, "D-1") || strings.Contains(refused.Reason, r.uccEP) {
@@ -800,12 +801,32 @@ func TestAMatchGivesNobodyACommand(t *testing.T) {
 	}
 	must(reboot(scope.Set{IDs: []string{r.codec, r.ucc}}))
 
-	// The codec says the value itself, and the match finds the link again on
-	// its word: the codec alone sends it.
-	_, err = r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: "own-word", Writer: storage.PushWriter(), Properties: []storage.PropertySampleWrite{
-		{OwnerKind: "component", OwnerID: r.codec, Key: "ucc-room-id", Value: "D-1", TS: time.Now()}}})
+	// The value is typed again by someone who may not update the platform, and
+	// pushed as the codec's reading: neither proves anything, and the link
+	// from before stays, not trusted.
+	editor, err := r.gw.CreatePerson(r.ctx, "", storage.PersonSpec{Username: "codec-editor"}, all)
 	must(err)
-	_, err = r.gw.MatchRecords(r.ctx)
+	_, err = r.gw.CreateGrant(r.ctx, "", editor.ID, storage.GrantSpec{Role: "operator", ScopeKind: "component", ScopeID: r.codec}, all)
 	must(err)
+	for _, v := range []string{`"D-other"`, `"D-1"`} {
+		_, err = r.gw.SetProperty(r.ctx, editor.ID, "component", r.codec, "ucc-room-id", "", []byte(v), all, all)
+		must(err)
+	}
+	r.exec(t, `update manages_match set trusted = false`)
+	land := func(batch string, w storage.KeyWriter) {
+		t.Helper()
+		_, err := r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: batch, Writer: w, Properties: []storage.PropertySampleWrite{
+			{OwnerKind: "component", OwnerID: r.codec, Key: "ucc-room-id", Value: "D-1", Source: r.codecEP, TS: r.dbNow(t)}}})
+		must(err)
+		_, err = r.gw.MatchRecords(r.ctx)
+		must(err)
+	}
+	land("pushed", storage.PushWriter())
+	if err = reboot(codecOnly); !errors.As(err, &refused) || !refused.Forbidden {
+		t.Errorf("with the codec alone over a pushed value = %v, want a forbidden refusal", err)
+	}
+
+	// The codec's own outpost reads it: the codec alone sends the command.
+	land("read", storage.OutpostWriter(r.codec, r.codecEP))
 	must(reboot(codecOnly))
 }

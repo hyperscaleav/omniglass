@@ -28,8 +28,9 @@ import (
 // write a match costs there, which is what opens the service's unmatched
 // records too (ADR-3624 decision 9). Approving one also takes update on what
 // it links to, and for a move, on what it is linked to now: what making the
-// link by hand takes, so a record that waits because its typist could not make
-// the link (typed_match, #3889) is approved only by someone who could.
+// link by hand takes, so a record that waits because nobody who could make the
+// link is known to have typed its value (typed_match, #3889) is approved only
+// by someone who could.
 
 type recordApprovals struct{}
 

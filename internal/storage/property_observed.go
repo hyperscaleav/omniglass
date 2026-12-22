@@ -99,7 +99,7 @@ func observedSeriesOf(evs []PropertySampleWrite, arcs []string, stamps []time.Ti
 // observedEvery of this observation, or later, is left as it is, so a series
 // costs at most one row write per window however often it is read. The same
 // statement marks polled the match values an outpost's readings say
-// (markPolledSQL), so the outpost lane costs no statement more.
+// (markPolledCTEs), so the outpost lane costs no statement more.
 func stampObserved(ctx context.Context, tx pgx.Tx, series []observedSeries, provenance string, polled polledReadings) error {
 	if len(series) == 0 {
 		return markPolled(ctx, tx, polled)
@@ -113,11 +113,7 @@ func stampObserved(ctx context.Context, tx pgx.Tx, series []observedSeries, prov
 	for i, s := range series {
 		kinds[i], arcs[i], keys[i], instances[i], observers[i], ats[i] = s.kind, s.arc, s.key, s.instance, s.observer, s.at
 	}
-	empty := []string{}
-	if polled.owners == nil {
-		polled = polledReadings{empty, empty, empty, empty}
-	}
-	if _, err := tx.Exec(ctx, `with marked as (`+markPolledSQL(9)+`)
+	if _, err := tx.Exec(ctx, `with `+markPolledCTEs(9)+`
 		insert into property_observed
 			(component_id, system_id, location_id, outpost_id, property_type_id, instance, provenance, observer, observed_at)
 		select case when u.kind = 'component' then u.arc::uuid end, case when u.kind = 'system' then u.arc::uuid end,
@@ -129,8 +125,7 @@ func stampObserved(ctx context.Context, tx pgx.Tx, series []observedSeries, prov
 		order by u.ord
 		on conflict (owner_id, property_type_id, instance, provenance, observer) do update set observed_at = excluded.observed_at
 		where property_observed.observed_at < excluded.observed_at - $8::interval`,
-		kinds, arcs, keys, instances, observers, ats, provenance, observedEvery,
-		polled.owners, polled.keys, polled.namespaces, polled.values); err != nil {
+		append([]any{kinds, arcs, keys, instances, observers, ats, provenance, observedEvery}, polled.args()...)...); err != nil {
 		return fmt.Errorf("storage: stamp observed properties: %w", err)
 	}
 	return nil

@@ -316,6 +316,8 @@ func matchCostPath(name string, shared bool) querycost.Path {
 				select now(), 'component', id, (select id from property_type where name = 'serial-number'),
 					to_jsonb(case when $1 and substr(name, 7)::int <= $2 then 'N/A' else 'SN-' || substr(name, 7) end), 'observed', 'snmp'
 				from component where name like 'codec-%'`, shared, items)
+			// Each is what the codec's own outpost read.
+			db.Exec(t, `update match_value set polled = true`)
 			db.Exec(t, `insert into unmatched_record (upstream_component_id, key_id, value, heard_count, first_heard_at, last_heard_at)
 				select (select id from component where name = 'ucc'), (select id from property_type where name = 'ucc-device-id'), 'd' || n, 1, now(), now() from generate_series(1, $1::int) n`, items)
 			db.Exec(t, `insert into service_record (service_id, key_id, value) select upstream_component_id, key_id, value from unmatched_record`)
@@ -1368,6 +1370,8 @@ func waitingFleet(t testing.TB, db *querycost.DB, items int) *storage.PG {
 			select now(), 'component', id, (select id from property_type where name = 'serial-number'),
 				to_jsonb(case when name like 'c-%' then 'Y-' else 'X-' end || substr(name, 3)), 'observed', 'snmp'
 			from component where name ~ '^[abc]-'`)
+	// Each is what the component's own outpost read.
+	db.Exec(t, `update match_value set polled = true`)
 	db.Exec(t, `insert into unmatched_record (upstream_component_id, key_id, value, heard_count, first_heard_at, last_heard_at)
 			select (select id from component where name = 'ucc'), (select id from property_type where name = 'ucc-device-id'), p || '-' || n, 1, now(), now()
 			from generate_series(1, $1::int) n, unnest(array['d', 'e']) p`, items)

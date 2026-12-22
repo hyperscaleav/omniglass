@@ -24,13 +24,11 @@ import (
 // params) is the sending driver's to say, and is read when it is delivered.
 
 // CommandRouteRefusal is a command that would go through a managing component
-// and may not: the link to it is not trusted (it stands only on a value a
-// person typed who could not make it by hand, or was never recorded, see
-// linkMatched) and the caller may not command
-// the managing component (Forbidden), or the managing component cannot pass it
-// on now. Reason is written for the person asking. It
-// names the managing component by its name alone, since the caller may not be
-// able to read it (#3889).
+// and may not: the link to it is not trusted (restandLinks) and the caller may
+// not command the managing component (Forbidden), or the managing component
+// cannot pass it on now. Reason is written for the person asking. It names the
+// managing component by its name alone, since the caller may not be able to
+// read it (#3889).
 type CommandRouteRefusal struct {
 	Forbidden bool
 	Reason    string
@@ -66,13 +64,12 @@ func (r *commandRoute) columns() [6]any {
 // That is the whole check when the link to the manager is trusted: a command
 // the component hands to its manager is the component's, so the caller needs
 // nothing on the manager (#3889). A link made by hand, or approved, is
-// trusted, and a match link is while it stands as a new one would (ADR-3889.2:
-// the match makes none it could not make by hand, and checks each again every
-// time it finds it). The one case that also needs managerIssue, the caller's
-// command:issue, to reach the manager is a match link that is not trusted: it
-// stands only on a value a person typed who could not make the link by hand,
-// or whose typist was never recorded. Whoever may edit the component could
-// have typed it to point the platform at a device of someone else's.
+// trusted, and a match link is while it stands as a new one would (ADR-3889.2,
+// restandLinks). The one case that also needs managerIssue, the caller's
+// command:issue, to reach the manager is a match link that is not trusted: one
+// made before typists were kept, on a value no outpost has read since, or one
+// nothing holds up any more. Whoever may edit the component could have typed
+// the value to point the platform at a device of someone else's.
 func (p *PG) IssueComponentCommand(ctx context.Context, actorID, componentID, commandType, instance string, value, params json.RawMessage, managerIssue scope.Set) (*Command, error) {
 	ct, err := p.GetCommandType(ctx, commandType)
 	if err != nil {
@@ -158,7 +155,7 @@ func (p *PG) chooseManager(ctx context.Context, tx pgx.Tx, ct *CommandType, comp
 		m := &managers[i]
 		if !m.trusted && !issuable[m.id] {
 			if forbidden == nil {
-				forbidden = &CommandRouteRefusal{Forbidden: true, Reason: fmt.Sprintf("%s manages this component only because of a value a person typed on it, "+
+				forbidden = &CommandRouteRefusal{Forbidden: true, Reason: fmt.Sprintf("%s manages this component through a link that what the component reports does not confirm, "+
 					"so a command through %s needs your permission to send commands to %s too", m.name, m.name, m.name)}
 			}
 			continue
@@ -240,13 +237,12 @@ const commandTargetJoins = `left join property_type tp on tp.id = ct.target_prop
 //
 // A link is trusted when no match made it (a person who may update both ends
 // made it by hand, or approved it), or when its match says so (manages_match
-// trusted): every link the match makes now, and one it made before #3889 on a
-// value the component reports itself.
+// trusted): every link the match makes, while what made it still holds.
 func managersFor(ctx context.Context, tx pgx.Tx, ct *CommandType, componentID string) ([]commandManager, error) {
 	rows, err := tx.Query(ctx, `
 		select r.id::text, up.id::text, up.name, r.upstream_instance, k.name, r.key_id::text,
 			e.spec, coalesce(`+latestReachSQL("up.id", "e.name")+`, ''),
-			not exists (select 1 from manages_match mm where mm.relationship_id = r.id and not mm.trusted)
+			`+trustedLinkSQL("r.id")+`
 		from manages_relationship r
 		join component up on up.id = r.upstream_component_id
 		join property_type k on k.id = r.key_id

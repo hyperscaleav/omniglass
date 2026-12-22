@@ -394,7 +394,7 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 	// the component reading it now.
 	var polled polledReadings
 	if w.Kind == writerclass.Outpost {
-		polled = polledReadingsOf(evs, arcs)
+		polled = polledReadingsOf(evs, arcs, stamps)
 	}
 	if transitionOnly {
 		managedBy, _ := w.managedBy().(string)
@@ -408,36 +408,62 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 }
 
 // polledReadings is what a batch from a component's own outpost read on the
-// component itself (the empty instance), each reading's owner, key, namespace
-// and value. Its match values are the component's own word (#3889, ADR-3889
-// point 5).
-type polledReadings struct{ owners, keys, namespaces, values []string }
+// component itself (the empty instance): each reading's owner, key, namespace,
+// value and time. Its match values are the component's own word (#3889,
+// ADR-3889.2).
+type polledReadings struct {
+	owners, keys, namespaces, values []string
+	ats                              []time.Time
+}
+
+// args is the readings as markPolledCTEs takes them, never null.
+func (r polledReadings) args() []any {
+	if r.owners == nil {
+		none := []string{}
+		return []any{none, none, none, none, []time.Time{}}
+	}
+	return []any{r.owners, r.keys, r.namespaces, r.values, r.ats}
+}
 
 // polledReadingsOf picks a batch's readings on its components themselves,
 // landed or not. Pure.
-func polledReadingsOf(evs []PropertySampleWrite, arcs []string) polledReadings {
+func polledReadingsOf(evs []PropertySampleWrite, arcs []string, stamps []time.Time) polledReadings {
 	var out polledReadings
 	for i, ev := range evs {
 		if ev.OwnerKind == "component" && ev.Instance == "" {
 			out.owners, out.keys = append(out.owners, arcs[i]), append(out.keys, ev.Key)
 			out.namespaces, out.values = append(out.namespaces, ev.Namespace), append(out.values, ev.Value)
+			out.ats = append(out.ats, stamps[i])
 		}
 	}
 	return out
 }
 
-// markPolledSQL marks polled each match value one of the readings in its
-// four arrays (owner, key, namespace, value) says. Any other write of a value
-// cleared the mark (match_value_keep), so a typed or pushed value carries it
-// only while the outpost reads the same. It writes nothing once a value is
-// marked. Its placeholders start at the one named.
-func markPolledSQL(first int) string {
-	return fmt.Sprintf(`update match_value v set polled = true
-		from unnest($%d::text[], $%d::text[], $%d::text[], $%d::text[]) as u(owner, key, ns, value)
-		left join property_type_in_effect() it on it.name = u.key and u.ns = ''
-		left join property_type qt on qt.namespace = u.ns and qt.name = u.key and u.ns <> ''
-		where v.owner_id = u.owner::uuid and v.key_id = coalesce(it.id, qt.id)
-		  and not v.declared and not v.polled and v.value = u.value`, first, first+1, first+2, first+3)
+// markPolledCTEs is the WITH parts that make each match value what an outpost
+// read last, and mark it polled. A value that is not polled was pushed, or is
+// from before the mark: a reading takes its place, even one that says what the
+// outpost's last one did and so lands no row, unless it is older than that
+// value and says another. A value already polled is left to match_value_keep,
+// so a steady reading writes nothing. Its placeholders start at the one named.
+func markPolledCTEs(first int) string {
+	return fmt.Sprintf(`read_now as materialized (
+			select distinct on (u.owner, k.id) u.owner::uuid as owner_id, k.id as key_id, u.at,
+				case when char_length(u.value) between 1 and %d then u.value end as value
+			from unnest($%d::text[], $%d::text[], $%d::text[], $%d::text[], $%d::timestamptz[]) with ordinality as u(owner, key, ns, value, at, ord)
+			left join property_type_in_effect() it on it.name = u.key and u.ns = ''
+			left join property_type qt on qt.namespace = u.ns and qt.name = u.key and u.ns <> ''
+			join match_key k on k.id = coalesce(it.id, qt.id)
+			order by u.owner, k.id, u.at desc, u.ord desc
+		), unpolled as materialized (
+			-- Each found by its key, and locked in match_value_keep's order.
+			select v.owner_id, v.key_id, r.value, least(greatest(r.at, v.seen_ts), now()) as seen_ts
+			from read_now r cross join lateral (select v.owner_id, v.key_id, v.value, v.seen_ts from match_value v
+				where v.owner_id = r.owner_id and v.key_id = r.key_id and not v.declared and not v.polled for update) v
+			where r.at >= v.seen_ts or r.value is not distinct from v.value
+		), marked as (
+			update match_value v set value = u.value, seen_ts = u.seen_ts, polled = true
+			from unpolled u where v.owner_id = u.owner_id and v.key_id = u.key_id and not v.declared
+		)`, recordFieldMax, first, first+1, first+2, first+3, first+4)
 }
 
 // markPolled marks the readings' match values polled on its own, for a write
@@ -446,7 +472,7 @@ func markPolled(ctx context.Context, tx pgx.Tx, r polledReadings) error {
 	if len(r.owners) == 0 {
 		return nil
 	}
-	if _, err := tx.Exec(ctx, markPolledSQL(1), r.owners, r.keys, r.namespaces, r.values); err != nil {
+	if _, err := tx.Exec(ctx, `with `+markPolledCTEs(1)+` select 1`, r.args()...); err != nil {
 		return fmt.Errorf("storage: mark polled match values: %w", err)
 	}
 	return nil

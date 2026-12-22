@@ -20,18 +20,18 @@ func TestARecordTakesItsQuestionsAnswers(t *testing.T) {
 		{name: "nothing found", want: nil},
 		{
 			name:    "a candidate that says the value itself, in order",
-			answers: []matchAnswer{{target: "c2"}, {target: "c1", ownTorn: true}},
-			want:    []matchCandidate{{id: "c1", torn: true, sure: true}, {id: "c2", sure: true}},
+			answers: []matchAnswer{{target: "c2", proven: true}, {target: "c1", ownTorn: true, proven: true}},
+			want:    []matchCandidate{{id: "c1", torn: true}, {id: "c2"}},
 		},
 		{
 			name:    "a value another link sent stands on that link",
-			answers: []matchAnswer{{target: "c1", rel: "r9", through: []string{"r9"}}, {target: "c1", rel: "r3", through: []string{"r3", "r1"}}},
+			answers: []matchAnswer{{target: "c1", rel: "r9", through: []string{"r9"}, proven: true}, {target: "c1", rel: "r3", through: []string{"r3", "r1"}, proven: true}},
 			want:    []matchCandidate{{id: "c1", proof: "r3"}},
 		},
 		{
 			name:    "the candidate's own value counts before a link's",
-			answers: []matchAnswer{{target: "c1", rel: "r3", through: []string{"r3"}}, {target: "c1"}},
-			want:    []matchCandidate{{id: "c1", sure: true}},
+			answers: []matchAnswer{{target: "c1", rel: "r3", through: []string{"r3"}}, {target: "c1", proven: true}},
+			want:    []matchCandidate{{id: "c1"}},
 		},
 		{
 			name:    "a link that is not sound proof is no answer",
@@ -47,40 +47,45 @@ func TestARecordTakesItsQuestionsAnswers(t *testing.T) {
 		{
 			name:    "another link's other value counts, the record's own does not",
 			link:    "r5",
-			answers: []matchAnswer{{target: "c1", rel: "r3", through: []string{"r3"}, tornBy: []string{"r5"}}, {target: "c2", rel: "r4", through: []string{"r4"}, tornBy: []string{"r5", "r6"}}},
+			answers: []matchAnswer{{target: "c1", rel: "r3", through: []string{"r3"}, tornBy: []string{"r5"}, proven: true}, {target: "c2", rel: "r4", through: []string{"r4"}, tornBy: []string{"r5", "r6"}, proven: true}},
 			want:    []matchCandidate{{id: "c1", proof: "r3"}, {id: "c2", proof: "r4", torn: true}},
 		},
 		{
 			name:    "a candidate says two values only when every answer for it does",
-			answers: []matchAnswer{{target: "c1", ownTorn: true}, {target: "c1", rel: "r3", through: []string{"r3"}}},
-			want:    []matchCandidate{{id: "c1", sure: true}},
+			answers: []matchAnswer{{target: "c1", ownTorn: true, proven: true}, {target: "c1", rel: "r3", through: []string{"r3"}}},
+			want:    []matchCandidate{{id: "c1"}},
 		},
 		{
 			name:    "a candidate a person took the record off",
-			answers: []matchAnswer{{target: "c1"}, {target: "c2"}},
+			answers: []matchAnswer{{target: "c1", proven: true}, {target: "c2", proven: true}},
 			ended:   map[string]bool{"c2": true},
-			want:    []matchCandidate{{id: "c1", sure: true}, {id: "c2", ended: true, sure: true}},
+			want:    []matchCandidate{{id: "c1"}, {id: "c2", ended: true}},
 		},
 		// Whose word the value is (#3889).
 		{
-			name:    "a value a person typed is sure of nothing, and says who typed it",
-			answers: []matchAnswer{{target: "c1", typed: true, typist: "u1"}, {target: "c2", typed: true}},
-			want:    []matchCandidate{{id: "c1", typists: []string{"u1"}}, {id: "c2"}},
+			name:    "a typed value is its typist's word, a pushed one nobody's",
+			answers: []matchAnswer{{target: "c1", typist: "u1"}, {target: "c2"}},
+			want:    []matchCandidate{{id: "c1", words: [][]string{{"u1"}}}, {id: "c2", words: [][]string{nil}}},
 		},
 		{
-			name:    "a typed value beside the candidate's own report is sure",
-			answers: []matchAnswer{{target: "c1", typed: true, typist: "u1"}, {target: "c1"}},
-			want:    []matchCandidate{{id: "c1", sure: true, typists: []string{"u1"}}},
+			name:    "a typed value beside one an outpost read is proven",
+			answers: []matchAnswer{{target: "c1", typist: "u1"}, {target: "c1", proven: true}},
+			want:    []matchCandidate{{id: "c1"}},
 		},
 		{
-			name:    "a trusted link is the proof before one that is not, and is sure",
-			answers: []matchAnswer{{target: "c1", rel: "r1", through: []string{"r1"}}, {target: "c1", rel: "r3", through: []string{"r3"}, relTrusted: true}},
-			want:    []matchCandidate{{id: "c1", proof: "r3", sure: true}},
+			name:    "a system found on two components' typed values is either typist's word",
+			answers: []matchAnswer{{target: "s1", typist: "u1"}, {target: "s1", typist: "u2"}, {target: "s1", typist: "u1"}},
+			want:    []matchCandidate{{id: "s1", words: [][]string{{"u1", "u2"}}}},
 		},
 		{
-			name:    "a value through a link that is not trusted is sure of nothing",
+			name:    "a link that proves it comes before one that does not",
+			answers: []matchAnswer{{target: "c1", rel: "r1", through: []string{"r1"}}, {target: "c1", rel: "r3", through: []string{"r3"}, proven: true}},
+			want:    []matchCandidate{{id: "c1", proof: "r3"}},
+		},
+		{
+			name:    "a value through a link that is not trusted is nobody's word",
 			answers: []matchAnswer{{target: "c1", rel: "r1", through: []string{"r1"}}},
-			want:    []matchCandidate{{id: "c1", proof: "r1"}},
+			want:    []matchCandidate{{id: "c1", proof: "r1", words: [][]string{nil}}},
 		},
 	}
 	for _, c := range cases {

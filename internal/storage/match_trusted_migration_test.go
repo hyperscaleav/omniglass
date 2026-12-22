@@ -6,17 +6,18 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/migrate"
+	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
 // typedValueAuthorVersion is the migration that records who typed a value and
 // whether a link a match made is trusted (#3889).
 const typedValueAuthorVersion = "20261222201857"
 
-// The links a match made before #3889 keep what they did, with one gate: a
-// link that stands on a typed value, whose typist was never recorded, is not
-// trusted, so a command through it also needs the platform. One that stands
-// on a value the component reports itself is trusted.
-func TestTheMatchLinksMadeBeforeTheTypistWasKeptAreTrustedOnlyOnTheThingsOwnWord(t *testing.T) {
+// The links a match made before #3889 stay, and none is trusted: nothing kept
+// says who typed a value, or whether one was read or pushed. A command through
+// such a link also needs the platform, as it did before, until the thing's own
+// outpost reads the value again, though the reading says what the last did.
+func TestTheMatchLinksMadeBeforeTheTypistWasKeptAreTrustedOnceReadAgain(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
@@ -50,13 +51,28 @@ func TestTheMatchLinksMadeBeforeTheTypistWasKeptAreTrustedOnlyOnTheThingsOwnWord
 	if err := migrate.Run(r.dsn); err != nil {
 		t.Fatalf("migrate forward: %v", err)
 	}
-	if !r.trusted("cloud", "d-r") {
-		t.Error("the link the codec's own value made is not trusted after the migration")
-	}
-	if r.trusted("cloud", "d-t") {
-		t.Error("the link a typed value made is trusted after the migration, with its typist unknown")
+	gw, err = storage.NewPG(ctx, dsn)
+	r.must(err)
+	t.Cleanup(gw.Close)
+	r.gw = gw
+	for _, d := range []string{"d-r", "d-t"} {
+		if r.trusted("cloud", d) {
+			t.Errorf("the link of %s is trusted after the migration, with nothing to say what it stands on", d)
+		}
 	}
 	if n := r.count(`select count(*) from match_value where declared_by is not null`); n != 0 {
 		t.Errorf("%d typed values name a typist the database never recorded", n)
 	}
+
+	// A pass looks at both while nothing has been read again: both stay.
+	_, err = r.conn.Exec(r.ctx, `insert into match_due default values`)
+	r.must(err)
+	r.match()
+	r.wantLink("looked at again", "cloud", "d-r", "reports by match")
+	r.wantLink("looked at again", "cloud", "d-t", "typed by match")
+
+	r.says("reports", "serial-number", "SN-R")
+	r.match()
+	r.wantTrusted("read again", "cloud", "d-r", true)
+	r.wantTrusted("still only typed", "cloud", "d-t", false)
 }
