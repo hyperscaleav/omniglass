@@ -121,5 +121,6 @@ describe("silentDevice", () => {
     expect(silentDevice(run([], [`${p} emit "timeout": not found at $.timeout`]))).toBeNull();
     expect(silentDevice(run([], [`${p} emit "dial-tone" faulted on 2 of 2 records (all): not found at $.connect: x`]))).toBeNull();
     expect(silentDevice(run([], [`${p} record_key "host-unreachable": not found`]))).toBeNull();
+    expect(silentDevice(run([], ["model-number: not found at $.timeout"]))).toBeNull();
   });
 });

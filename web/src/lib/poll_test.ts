@@ -72,11 +72,12 @@ export function classifyPollFailure(e: unknown): PollFailure {
 // 200 but the device never did: no samples, and a fault that says the connect
 // or the wait failed. The device did not answer, so the test failed. A run
 // with no samples and only parse faults did answer, and stays a read. A parse
-// fault always names the emit or record key it missed (the driver interpreter
-// words it so), and that key may itself read like a network word, so a fault
-// that names one is never a no-answer.
+// fault names the emit or record key it missed (the driver interpreter words
+// it so) or the $. path it looked for, and either may itself read like a
+// network word, so a fault that names one is never a no-answer. A transport
+// fault names a host and port, never a $. path.
 const NO_ANSWER = /time(d)? ?out|connection refused|no route to host|network is unreachable|host is unreachable|connect:|dial /i;
-const PARSE_FAULT = /\b(emit|record_key) "/;
+const PARSE_FAULT = /\b(emit|record_key) "|\$\./;
 export function silentDevice(run: PollRun): PollFailure | null {
   if ((run.samples ?? []).length > 0) return null;
   const fault = (run.faults ?? []).find((f) => !PARSE_FAULT.test(f) && NO_ANSWER.test(f));
