@@ -355,8 +355,8 @@ has no strip. A system you cannot open is named as plain text, with no link and 
 
 Under it is the **location card**, saying whether the location is the component's own (**set
 here**) or its system's standing in for one it does not have (**from its system**). A component
-placed somewhere you cannot read shows no location card at all, rather than its system's in its
-place. Where the component sits in the room its system makes, there is no location card, since
+placed somewhere you cannot read shows no location card at all, rather than its system's one
+standing in. Where the component sits in the room its system makes, there is no location card, since
 the location and the system are one thing there. The title does not repeat the system.
 Then the component card: the health and since when
 (a component has no recorded transitions, so since-when is what took it down: the worst active
