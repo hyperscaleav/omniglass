@@ -442,7 +442,7 @@ func (e *Engine) work(m *model, now time.Time) worked {
 		var err error
 		switch n.kind {
 		case nodePowered:
-			in := spec.PowerInput{Cable: cable(n.comp)}
+			in := spec.PowerInput{Cable: cable(n.comp), Outlet: true, PoE: true}
 			if sup, ok := sups.read(n.comp, d.bootDelay); ok {
 				in.Fed, in.Outlet = true, !sup.dark
 				if sup.dark {
@@ -454,7 +454,7 @@ func (e *Engine) work(m *model, now time.Time) worked {
 			}
 			for _, r := range m.poe[n.comp] {
 				in.Fed = true
-				in.PoE = in.PoE || w.values[m.powerNode(r)]
+				in.PoE = in.PoE && w.values[m.powerNode(r)]
 			}
 			w.powered[n.comp], err = spec.EvalPowered(d.ports.PoweredExpr(), in)
 		case nodeAnswers:

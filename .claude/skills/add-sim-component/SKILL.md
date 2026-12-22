@@ -137,7 +137,7 @@ Write each test before the code it needs; watch it fail for the right reason.
   type and protocols in the platform's words, its far end's state path, its inputs, and its `link` and
   `power` as expressions, with what each holds while false. A fault only sets an input (a port's
   `cable`, its `poe`); never write a fault that pins an output the declarations work out. A product
-  with no ports of its own declares nothing: the defaults power it from whatever feeds it.
+  with no ports of its own declares nothing: the defaults power it while every feed into it (each outlet, each PoE port) delivers.
 
 ## 5. Ship it
 

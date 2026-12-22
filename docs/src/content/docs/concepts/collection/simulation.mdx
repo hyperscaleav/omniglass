@@ -59,7 +59,7 @@ A package is its model table, its `Spec`, and what answers on each surface, and 
 - **Ports and power** are `spec.Ports`, on the family or on a model: the component's ports and what each
   reports, and its own power, as expressions
   ([power and ports follow what each product declares](#power-and-ports-follow-what-each-product-declares)).
-  A family that declares none is powered by whatever feeds it.
+  A family that declares none has power while everything that feeds it delivers.
 - **JSON** is a typed struct encoded by `httpapi.Document`, or `httpapi.Status` for the identity block many
   families repeat. **Control routes** are `httpapi.Control`: the state paths a body field sets, its choices or a
   number or a flag, checked before anything is written, answering an acknowledgment built from the state it
@@ -563,8 +563,9 @@ What a product says:
   power (`powered`), the port's inputs (`input`, what a fault sets, such as `cable` or `poe`), and what is
   plugged in (`peer.powered`, `peer.answers`). While a fact is false, the port shows it on its own state: a
   switch port with no link reads link down, and a port sending no PoE reads 0 W.
-- **Its own power, and whether it answers.** By default a component has power unless something feeds it
-  and nothing that feeds it is delivering. It answers on the network while it has power and every cable
+- **Its own power, and whether it answers.** By default a component has power while everything that
+  feeds it is delivering. A video bar plugged into an outlet and into a PoE port goes dark when either
+  one is cut. It answers on the network while it has power and every cable
   into it is in. A product can say something else.
 
 What feeds a component is wiring, not product data. An outlet feeds what the platform's power dependencies

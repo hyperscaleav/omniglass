@@ -6,18 +6,19 @@ import (
 	"testing"
 )
 
-// A component with no declaration of its own is powered unless something
-// feeds it and none of it does, and answers while powered with its cables in
-// (#3831).
-func TestTheDefaultsPowerWhatNothingFeeds(t *testing.T) {
+// A component with no declaration of its own is powered while every feed
+// into it delivers, so one fed both ways goes dark when either is cut, and
+// answers while powered with its cables in (#3831). The engine reads a feed
+// that is not there as delivering.
+func TestTheDefaultsPowerWhatEveryFeedDelivers(t *testing.T) {
 	for _, c := range []struct {
 		in   PowerInput
 		want bool
 	}{
-		{PowerInput{}, true},
-		{PowerInput{Fed: true}, false},
-		{PowerInput{Fed: true, Outlet: true}, true},
-		{PowerInput{Fed: true, PoE: true}, true},
+		{PowerInput{Outlet: true, PoE: true}, true},
+		{PowerInput{Fed: true, Outlet: true, PoE: true}, true},
+		{PowerInput{Fed: true, Outlet: false, PoE: true}, false},
+		{PowerInput{Fed: true, Outlet: true, PoE: false}, false},
 	} {
 		got, err := EvalPowered(Ports{}.PoweredExpr(), c.in)
 		if err != nil {

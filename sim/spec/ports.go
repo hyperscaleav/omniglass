@@ -37,11 +37,12 @@ type Ports struct {
 	Answers string
 }
 
-// The defaults every product without its own declaration gets: powered unless
-// something feeds it and none of it does, and answering while powered with
-// every cable into it in.
+// The defaults every product without its own declaration gets: powered while
+// every feed into it delivers (a component fed by an outlet and by PoE goes
+// dark when either is cut), and answering while powered with every cable into
+// it in.
 const (
-	DefaultPowered = "!fed || outlet || poe"
+	DefaultPowered = "outlet && poe"
 	DefaultAnswers = "powered && cable"
 )
 
@@ -122,8 +123,8 @@ type PeerInput struct {
 // PowerInput is what a component's power expression reads.
 type PowerInput struct {
 	Fed    bool `expr:"fed" doc:"something feeds the component power: an outlet, or a port carrying PoE"`
-	Outlet bool `expr:"outlet" doc:"an outlet feeding it is on, and it has booted since"`
-	PoE    bool `expr:"poe" doc:"a port feeding it PoE delivers power"`
+	Outlet bool `expr:"outlet" doc:"every outlet feeding it is on, and it has booted since; true when no outlet feeds it"`
+	PoE    bool `expr:"poe" doc:"every port feeding it PoE delivers power; true when none does"`
 	Cable  bool `expr:"cable" doc:"every port it is plugged into has its cable in"`
 }
 
