@@ -317,7 +317,7 @@ clear: slot["control-system"]["selected-source"][slot.projection.route_instance]
   of the system, marks the systems it changes due at once
   ([reading a variable](/concepts/rules/expressions/#reading-a-variable)).
 - **Lists** let a rule read the whole system at once:
-  - `members` lists every component in the system, in a slot or not, and each child system that fills a
+  - `members` lists every component in the system, in a slot or not, and each system that fills a
     slot. Each has a `name`, a `slot` (empty when it fills none) and an `alarm_effect`, and reads its own
     values by key, `#["temperature"]`. A component that does not report a key is left out of a list read
     by that key.
@@ -502,11 +502,11 @@ Each standard's and each system's rules read with every field marked inherited (
 the binding at `platform`, `standard` or `system`. Writing a catalog rule needs `rule:create`, `rule:update` or
 `rule:delete` with an all-scope grant, as an event rule does, and writing its criteria also needs
 `component:read` and `system:read` with all-scope grants, since they evaluate every member of every
-system it is bound to, now and later, and a member can be a child system. Binding to a standard needs `rule:read`,
+system it is bound to, now and later, and a member can be a system that fills a slot. Binding to a standard needs `rule:read`,
 `standard:update` on any grant, and `system:update` on an all-scope grant, since it reaches every system
 built to the standard wherever it sits;
 binding to a system needs `rule:read` and `system:update` over that system, and an overriding criteria
-there also needs `component:read` over every component, and `system:read` over every child system,
+there also needs `component:read` over every component, and `system:read` over every system
 filling a slot it reads, since it evaluates them (on a standard binding, with all-scope grants, as the
 rule's own criteria do).
 Every binding write is audited.

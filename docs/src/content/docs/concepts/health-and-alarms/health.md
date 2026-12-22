@@ -39,9 +39,9 @@ an alarm on a system, raised by a system event rule
   is **working** unless it has an open alarm that means outage, and **healthy** unless it has one that
   means outage or degraded. The typed-slot guard (the component types a slot accepts, optionally pinned
   products) is checked once, at assignment, and plays no part in health.
-- A **child system** in a slot of its parent (one that holds systems) is working and healthy the same
+- A **system that fills a slot** (one that holds systems) is working and healthy the same
   way, by its own alarms. The parent counts the child's alarms, never its health, so health never moves
-  health. A child in no slot moves nothing above it.
+  health. A system in no slot moves nothing above it.
 - A fault reaches its system's health only through an alarm on the system. Three shipped rules pass
   component alarms up. The system takes the worst of its open alarms; a location takes the worst across
   its subtree.
@@ -335,7 +335,7 @@ an alarm and never moves health
 ([acknowledgement](/concepts/health-and-alarms/alarms-actions/#acknowledgement-a-fact-about-a-person)).
 
 It also lists `members`: every component bound into the system, with its own health, its open alarms and
-the slot it fills, or `outside_slot`, and every child system filling one of its slots, with `kind`
+the slot it fills, or `outside_slot`, and every system filling one of its slots, with `kind`
 `system` and its health by its own open alarms (what its slot counts). A child is listed only where the
 reader's system read scope admits it. A member outside every slot **counts**: nothing covers for it, so
 an alarm on it that means outage or degraded raises an alarm on the system
@@ -343,7 +343,7 @@ an alarm on it that means outage or degraded raises an alarm on the system
 
 The explanation names only what its reader may open. Every component it names, among the members and in
 a slot's assigned components, the ones down and their alarms, is one the caller's component read scope
-admits. A child system in a slot is named by the caller's system read scope the same way. The health, the reason and each slot's counts are the system's own, counted over every one
+admits. A system in a slot is named by the caller's system read scope the same way. The health, the reason and each slot's counts are the system's own, counted over every one
 assigned, so they are the same for everyone who may read the system. A reader who cannot open the
 component at fault sees the slot short with no name in `down`, and its `hidden` count says how many of those assigned the
 reader may not open: a number, never a name or an id, so the console draws those occupants as "N not

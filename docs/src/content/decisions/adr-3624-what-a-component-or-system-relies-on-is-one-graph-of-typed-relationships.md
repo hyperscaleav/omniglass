@@ -115,9 +115,11 @@ refs: [3624, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875, 2895,
       `observation` type and its table became `manages`, and its history rows now say manages.
       The phase 1 migration moved each identity binding to a relationship: a booking binding (key
       `sched-room-id` or `booking-room-id`, to a system) to a schedules row, every other one to a
-      manages row. Every relationship is on a record; none is on a port. The word follows the
+      manages row. Every relationship is on a record, except membership; none is on a port. The word follows the
       type: a value, firing or alarm names the service it came through as "managed by" over a
       manages row and "scheduled by" over a schedules row, by the service's label.
+      **Amended (#3755):** a membership is on no record: it joins a component or a system to the
+      system it is a member of, and carries no key or value.
 - **Note (2026-12-21, [#3755](https://github.com/hyperscaleav/omniglass/issues/3755)):** membership is
   built. `membership_relationship` replaces system members, and `slot_fill` replaces slot assignments;
   each fill hangs on a membership row. A service's record filling a `serves` slot through its manages
