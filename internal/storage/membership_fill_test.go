@@ -159,3 +159,28 @@ func TestMembershipWidensNoGrant(t *testing.T) {
 		t.Fatalf("a grant on hq reading proj-1, placed through room-101 = %v, want read", err)
 	}
 }
+
+// Withdrawing a slot that a system fills ends that system's membership with
+// the fill: a system is a member only while it fills a slot. Left behind, the
+// membership has no route that removes it, and putting the parent in the
+// child's slot reads as a loop.
+func TestWithdrawingASlotEndsItsSystemsMembership(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	hall := f.plainSystem(t, "hall")
+	f.systemSlot(t, "hall", "rooms")
+	booth := f.plainSystem(t, "booth")
+	f.systemSlot(t, "booth", "parts")
+	if err := f.gw.AssignChildSystem(f.ctx, "", "hall", "rooms", "booth", f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.DeleteSystemSlot(f.ctx, "", "system", hall, "rooms"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.rows(t, `select count(*)::text from membership_relationship where upstream_system_id = $1::uuid`, booth); got[0] != "0" {
+		t.Fatalf("booth keeps %s memberships after the rooms slot was withdrawn, want 0", got[0])
+	}
+	if err := f.gw.AssignChildSystem(f.ctx, "", "booth", "parts", "hall", f.all, f.all); err != nil {
+		t.Fatalf("hall into booth after booth left hall = %v, want filled", err)
+	}
+}
