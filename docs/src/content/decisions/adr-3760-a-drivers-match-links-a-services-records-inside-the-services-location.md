@@ -20,7 +20,7 @@ refs: [3760, 3624, 3639, 3761, 3087, 1395, 1282, 3294, 3062]
      compares every record with every component. Asks are made distinct by value first and counting stops at
      two, so a value hundreds share, such as `N/A`, costs one lookup. (Revised 2026-12-21, with the approvals
      inbox, [#3761](https://github.com/hyperscaleav/omniglass/issues/3761): counting now stops one past the 20
-     candidates a record keeps, so an admin choosing among them sees every one; a shared value still costs one
+     candidates a record keeps, so whoever approves sees every one; a shared value still costs one
      lookup per distinct value.) It keeps the compared values of every
      record, with no bound, so every record is matched. One not heard for seven days goes, unless a live link
      names it, a bounded batch at a time, when the service next reports a record no link names
