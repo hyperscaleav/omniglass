@@ -1,0 +1,44 @@
+title: A closed tab no longer leaves a half-made component behind
+description: Add a component marks what it makes until you finish, and the server removes an add nobody finished.
+setup:
+  - post: /secrets
+    body: { name: public, secret_type: snmp-community, owner_kind: platform, fields: { community: public } }
+steps:
+  - goto: /components/add
+    caption: Add a component
+  - type: { target: '[data-step=product] >> role=combobox', text: Generic Device }
+    caption: Choose a product
+  - click: '[role=option]:has-text("Generic Device")'
+    caption: Generic device
+  - click: { role: button, name: Next }
+    caption: Where it sits
+  - click: { role: button, name: Next }
+    caption: Its endpoint
+  - type: { target: '[data-step=endpoint] input[placeholder=host]', text: 192.0.2.10 }
+    caption: An address
+  - click: { role: button, name: Next }
+    caption: Its credential
+  - type: { target: '[data-step=credentials] [role=combobox]', text: public }
+    caption: Pick a secret
+  - click: '[role=option]:has-text("public")'
+    caption: Pick it
+  - click: { role: button, name: Create and test }
+    caption: Create and test
+  - wait: { selector: '[data-step=test] [data-testid=poll-result]', timeout: 30000 }
+    caption: The component exists now, but is not finished
+    hold: 1500
+  - goto: /explore
+    caption: Close the tab before the last step
+  - type: { target: 'input[placeholder^="filter by name"]', text: Generic Device }
+    caption: Look for it on Explore
+  - wait: { text: Headquarters, timeout: 15000 }
+    caption: Only the finished one is listed
+    hold: 1500
+  - cli:
+      run: "omniglass component get device-1 | grep -E '\"(name|label|being_added)\"'"
+      shows: '"being_added": true'
+    caption: The server marks it as being added
+  - cli:
+      run: "omniglass component finishAdding --help | head -1 | fold -s -w 72"
+      shows: 30 minutes
+    caption: Not finished in 30 minutes, the server removes it
