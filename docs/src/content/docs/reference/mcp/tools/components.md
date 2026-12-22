@@ -508,7 +508,7 @@ Composes, per endpoint, the latest reachability, the probe-layer signals that co
 
 List a component's relationships
 
-This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, and the components that manage it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by component:read; a component outside it is a non-disclosing 404.
+This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, the components that manage it, and the systems it is a member of. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by component:read; a component outside it is a non-disclosing 404.
 
 - Route: `GET /api/v1/components/{name}/relationships`
 - Gate: `component:read`
@@ -518,7 +518,7 @@ This component's live relationships at either end: the records it reports about 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `name` | string | yes | Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
-| `type` | string | no | Only relationships of this type, such as manages. The membership type needs an end named too (upstream or downstream), since every component is a member of some system |
+| `type` | string | no | Only relationships of this type, such as manages |
 
 ## `list-component-reported-events`
 

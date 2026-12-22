@@ -130,7 +130,9 @@ refs: [3624, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875, 2895,
   refuses A a member of B when B is already a member of A at any depth. Membership is made through the
   system's members and slots; `POST /relationships` refuses it. Until system parents come out
   ([#3780](https://github.com/hyperscaleav/omniglass/issues/3780)), which systems are inside a system
-  for an alarm's root still follows parents.
+  for an alarm's root still follows parents. Deleting a component or a system that fills a slot ends its
+  fills in the same step, each audited, where it was refused before
+  ([ADR-0051](/developer/architecture/decisions/adr-0051/) is amended to match).
 - **Rejected:**
   - Keeping the stores apart and adding another for clouds.
   - One generic relationship table: weak constraints, and every hot path filters by type.

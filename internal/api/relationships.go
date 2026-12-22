@@ -146,7 +146,7 @@ type listSystemRelationshipsOutput struct {
 
 type componentRelationshipsInput struct {
 	Name string `path:"name" doc:"Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)" example:"ucc-platform"`
-	Type string `query:"type" doc:"Only relationships of this type, such as manages. The membership type needs an end named too (upstream or downstream), since every component is a member of some system"`
+	Type string `query:"type" doc:"Only relationships of this type, such as manages"`
 }
 
 type listComponentRelationshipsOutput struct {
@@ -257,7 +257,7 @@ func registerRelationshipRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		Method:      http.MethodGet,
 		Path:        "/components/{name}/relationships",
 		Summary:     "List a component's relationships",
-		Description: "This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, and the components that manage it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by component:read; a component outside it is a non-disclosing 404.",
+		Description: "This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, the components that manage it, and the systems it is a member of. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by component:read; a component outside it is a non-disclosing 404.",
 	}, "component", "read"), func(ctx context.Context, in *componentRelationshipsInput) (*listComponentRelationshipsOutput, error) {
 		l, err := gw.ListComponentRelationships(ctx, in.Name, in.Type, relationshipScopes(ctx, a))
 		if err != nil {

@@ -464,7 +464,7 @@ var catalog = []tooldef.Def{
 	{
 		Name:        "list-component-relationships",
 		Title:       "List a component's relationships",
-		Description: "This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, and the components that manage it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by component:read; a component outside it is a non-disclosing 404.",
+		Description: "This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, the components that manage it, and the systems it is a member of. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by component:read; a component outside it is a non-disclosing 404.",
 		Method:      "GET",
 		Path:        "/components/{name}/relationships",
 		Permission:  "component:read",
@@ -472,7 +472,7 @@ var catalog = []tooldef.Def{
 		QueryParams: []string{"type"},
 		Annotations: tooldef.Annotations{ReadOnly: true, Destructive: false, Idempotent: true, OpenWorld: false},
 		Class:       tooldef.ClassRead,
-		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"name\":{\"description\":\"Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)\",\"examples\":[\"ucc-platform\"],\"type\":\"string\"},\"type\":{\"description\":\"Only relationships of this type, such as manages. The membership type needs an end named too (upstream or downstream), since every component is a member of some system\",\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}",
+		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"name\":{\"description\":\"Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)\",\"examples\":[\"ucc-platform\"],\"type\":\"string\"},\"type\":{\"description\":\"Only relationships of this type, such as manages\",\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}",
 	},
 	{
 		Name:        "list-component-reported-events",

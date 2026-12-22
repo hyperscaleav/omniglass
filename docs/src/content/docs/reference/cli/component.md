@@ -1121,14 +1121,14 @@ List a component's relationships
 omniglass component relationship list <name> [flags]
 ```
 
-This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, and the components that manage it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by component:read; a component outside it is a non-disclosing 404.
+This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, the components that manage it, and the systems it is a member of. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by component:read; a component outside it is a non-disclosing 404.
 
 Arguments:
   <name>  Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--type` | string | (none) | Only relationships of this type, such as manages. The membership type needs an end named too (upstream or downstream), since every component is a member of some system |
+| `--type` | string | (none) | Only relationships of this type, such as manages |
 
 Example:
 

@@ -13542,7 +13542,7 @@ export type ListComponentPropertySeriesParams = {
 };
 
 export type ListComponentRelationshipsParams = {
-  /** Only relationships of this type, such as manages. The membership type needs an end named too (upstream or downstream), since every component is a member of some system */
+  /** Only relationships of this type, such as manages */
   type?: string;
 };
 
@@ -19814,7 +19814,7 @@ export const getListComponentRelationshipsUrl = (name: string,
 }
 
 /**
- * This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, and the components that manage it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by component:read; a component outside it is a non-disclosing 404.
+ * This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, the components that manage it, and the systems it is a member of. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by component:read; a component outside it is a non-disclosing 404.
  * @summary List a component's relationships
  */
 export const listComponentRelationships = async (name: string,

@@ -468,8 +468,9 @@ Each row is one slot with **where it came from**, **who fills it**, and **how ma
   differ](/admin-guide/catalog/standards/#slots-what-a-conforming-system-needs-filled).
 - **Assign** picks a component to fill the slot; **unassign** takes it out and the slot goes back to
   understaffed. Assigning the same component twice changes nothing.
-- **A component staffing a slot cannot be deleted.** Unassign it first. The refusal is deliberate: a
-  delete that silently emptied a slot would leave the system quietly wrong.
+- **Deleting a component that fills a slot takes it out.** The delete ends its fills in the same step,
+  each one audited, and the slot goes back to understaffed. You do not need any right on the system that
+  holds the slot.
 
 **An assignment can be refused, and the refusal tells you why.** A slot's [accepted types and pinned
 products](/admin-guide/catalog/standards/#slots-what-a-conforming-system-needs-filled) are the typed-slot
@@ -492,8 +493,8 @@ omniglass system slot system-assignment update room-101 codecs codec-a
 omniglass system slot system-assignment delete room-101 codecs codec-a
 ```
 
-Both need `system:update` on both systems. A system in a slot can be moved; it cannot be deleted
-until you take it out.
+Both need `system:update` on both systems. A system in a slot can be moved. Deleting it takes it out
+of its slots, each one audited.
 
 Declaring the slots is on the [Standards guide](/admin-guide/catalog/standards/#slots-what-a-conforming-system-needs-filled);
 this panel is where they get staffed.

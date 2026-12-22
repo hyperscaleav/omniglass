@@ -106,13 +106,13 @@ CREATE TRIGGER membership_relationship_history
     FOR EACH ROW EXECUTE FUNCTION public.membership_relationship_history();
 
 -- A slot fill puts one filler in one position of a system's slot. The filler
--- is a membership (a component or a child system) or, from the next
--- migration on, a service's record through its manages row. Each names the
--- system with it, so a fill always hangs on a relationship to its own
--- system. A filler fills one slot per system. The relationship cannot go
--- while a fill hangs on it (the foreign keys are NO ACTION): a component or
--- a child system in a slot is refused its delete. A system's delete takes
--- its own fills and memberships in the same statement.
+-- is a membership (a component or a system); a service's record filling a
+-- serves slot comes with #3756. Each names the system with it, so a fill
+-- always hangs on a relationship to its own system. A filler fills one slot
+-- per system. The relationship cannot go while a fill hangs on it (the
+-- foreign keys are NO ACTION), so the delete of a component or a system in a
+-- slot ends its fills first, audited, in the same transaction. A system's
+-- delete takes its own fills and memberships in the same statement.
 CREATE TABLE IF NOT EXISTS public.slot_fill (
     id uuid DEFAULT uuidv7() NOT NULL PRIMARY KEY,
     system_id uuid NOT NULL REFERENCES public.system(id) ON DELETE CASCADE,

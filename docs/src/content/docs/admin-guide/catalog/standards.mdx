@@ -563,8 +563,8 @@ with where it came from.
    each system would be a member of the other, the slot says why and stays as it was. Taking the system
    out of its last slot here ends its membership; a child stays a child of this system.
 5. **Unassign when a component moves out.** The slot goes back to understaffed until something else
-   fills it. A component that is currently staffing a slot **cannot be deleted**; unassign it first, so
-   the system never silently loses a slot.
+   fills it. Deleting a component that fills a slot ends the fill in the same step: the slot goes
+   short, the delete is audited, and the system's rules run again.
 
 **Create a system with its components, a product per slot.** Pins say what may fill a slot, so a
 system can be created with its components in one write: `POST /systems` given `slots` (or `omniglass

@@ -14,8 +14,8 @@ import (
 
 // A slot that holds systems takes a system through the API
 // (#3657): the slot reads back what it holds and the child in it, the
-// refusals name both parties, a child in a slot can move but cannot be
-// deleted, and the unassign frees it again.
+// refusals name both parties, a child in a slot can move, its delete ends
+// its fill, and the unassign frees it again.
 func TestAChildSystemFillsASlotThroughTheAPI(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {

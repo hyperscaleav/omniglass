@@ -188,8 +188,8 @@ any system). It takes no types or products, and what a slot holds changes only w
 system fills at most one slot on a given system, and counts there by its alarms, as a component does: it
 works unless it has an open alarm that means outage. Filling a slot makes it a
 [member](#membership-what-a-slot-attaches-to) of that system, and a loop of members is refused (409). A
-system in a slot can move, but cannot be deleted until it is taken out, and the refusal names the slot
-when you can read the system it is on. Taking it out of its last slot there ends its membership.
+system in a slot can move. Deleting it ends its fills in the same step, each audited, and the slot it
+filled goes short. Taking it out of its last slot there ends its membership.
 Putting a system in a slot or taking it out
 (`PUT` and `DELETE /systems/{name}/slots/{slot}/system-assignments/{child}`) needs `system:update` on
 both systems and is audited. A system rule reads a child's values (a calc rule's output on it, say)
