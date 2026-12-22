@@ -3,6 +3,7 @@ package storage_test
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
+	"github.com/hyperscaleav/omniglass/internal/window"
 )
 
 // Before #3820 the server stored a matched record's values on the component
@@ -108,8 +110,8 @@ func plantFannedStore(t *testing.T) fannedStore {
 	link("CODEC-2", f.codec2, ended, nil)
 	link("CODEC-3", f.codec3, linkedAt, nil)
 
-	// What the old server stored on each codec from the platform: a metric
-	// series of 48 hourly samples, eight power-state changes, five call
+	// What the old server stored on each codec from the platform, all of it
+	// yesterday, so none is dated ahead: a metric series of 48 samples, eight power-state changes, five call
 	// events and five log lines, the first a day before the relationship.
 	first := linkedAt.Add(-24 * time.Hour)
 	for _, codec := range []string{f.codec1, f.codec2, f.codec3} {
@@ -134,28 +136,28 @@ func (f fannedStore) plantFanned(t *testing.T, codec, source string, first time.
 	t.Helper()
 	f.plantSeries(t, codec, source, first)
 	mustExec(t, f.conn, `insert into property (ts, owner_kind, component_id, property_type_id, instance, value, provenance, source, upstream_component_id)
-		select $1::timestamptz + i * interval '6 hours', 'component', $2, (select id from property_type where name = 't-power'), '',
+		select $1::timestamptz + i * interval '3 hours', 'component', $2, (select id from property_type where name = 't-power'), '',
 			to_jsonb(case when i % 2 = 0 then 'on' else 'standby' end), 'observed', $3, $4
 		from generate_series(0, 7) i`, first, codec, source, f.platform)
 	mustExec(t, f.conn, `insert into property_observed (component_id, property_type_id, instance, provenance, observer, observed_at)
 		values ($1, (select id from property_type where name = 't-power'), '', 'observed', $2::text || '/feed', $3)`,
-		codec, f.platform, first.Add(47*time.Hour))
+		codec, f.platform, first.Add(23*time.Hour))
 	mustExec(t, f.conn, `insert into event (ts, owner_kind, component_id, event_type_id, message, source, upstream_component_id)
-		select $1::timestamptz + i * interval '9 hours', 'component', $2, (select id from event_type where name = 't-call-ended'),
+		select $1::timestamptz + i * interval '4 hours', 'component', $2, (select id from event_type where name = 't-call-ended'),
 			'call ' || i || ' ended', $3, $4
 		from generate_series(0, 4) i`, first, codec, source, f.platform)
 	mustExec(t, f.conn, `insert into log_line (ts, received_at, component_id, source, severity, message, upstream_component_id)
-		select $1::timestamptz + i * interval '9 hours', $1::timestamptz + i * interval '9 hours' + interval '2 seconds', $2, 'syslog', 'info',
+		select $1::timestamptz + i * interval '4 hours', $1::timestamptz + i * interval '4 hours' + interval '2 seconds', $2, 'syslog', 'info',
 			'line ' || i, $3
 		from generate_series(0, 4) i`, first, codec, f.platform)
 }
 
-// plantSeries stores one metric series of 48 hourly samples on codec.
+// plantSeries stores one metric series of 48 half-hourly samples on codec.
 func (f fannedStore) plantSeries(t *testing.T, codec, source string, first time.Time) {
 	t.Helper()
 	mustExec(t, f.conn, `with s as (insert into metric_series (metric_type_id, owner_kind, component_id, provenance, source, upstream_component_id)
 			values ((select id from metric_type where name = 't-calls'), 'component', $2, 'observed', $3, $4) returning id)
-		insert into metric (series_id, ts, value) select s.id, $1::timestamptz + i * interval '1 hour', i from s, generate_series(0, 47) i`,
+		insert into metric (series_id, ts, value) select s.id, $1::timestamptz + i * interval '30 minutes', i from s, generate_series(0, 47) i`,
 		first, codec, source, f.platform)
 }
 
@@ -340,6 +342,8 @@ func TestMovingTheValuesTwiceChangesNothing(t *testing.T) {
 			(select string_agg(e::text, ',' order by id) from event e),
 			(select string_agg(g::text, ',' order by id) from log_line g),
 			(select string_agg(o::text, ',' order by owner_id, property_type_id, instance, observer) from property_observed o),
+			(select string_agg(d::text, ',' order by owner_id, property_type_id, instance, hour) from property_state_trend_dirty d),
+			(select string_agg(c::text, ',' order by owner_id, type_id, hour) from calc_fold_dirty c),
 			(select string_agg(r::text, ',' order by id) from manages_relationship r),
 			(select string_agg(h::text, ',' order by id) from relationship_history h)))`)
 	}
@@ -380,5 +384,230 @@ func TestAMovedRecordStaysOffTheServiceOnceItsComponentGoes(t *testing.T) {
 		if strings.Contains(page, leak) {
 			t.Errorf("the platform's own page shows %s, a value it kept about codec-1:\n%s", leak, page)
 		}
+	}
+}
+
+// stateRow is one change of a property on a component: value at at, from the
+// service up through its feed, or the component's own when up is "".
+type stateRow struct {
+	component, key, value, service, up string
+	at                                 time.Time
+}
+
+func (f fannedStore) plantStates(t *testing.T, rows ...stateRow) {
+	t.Helper()
+	for _, r := range rows {
+		source, up := "own-port", (*string)(nil)
+		if r.up != "" {
+			source, up = r.service+"/feed", &r.up
+		}
+		mustExec(t, f.conn, `insert into property (ts, owner_kind, component_id, property_type_id, instance, value, provenance, source, upstream_component_id)
+			values ($1, 'component', $2, (select id from property_type where name = $3), '', to_jsonb($4::text), 'observed', $5, $6)`,
+			r.at, r.component, r.key, r.value, source, up)
+	}
+}
+
+// compact closes every hour of the time-in-state rollup it can.
+func (f fannedStore) compact(t *testing.T) {
+	t.Helper()
+	if c, err := f.gw.CompactPropertyStateTrends(context.Background(), 10000, 30); err != nil || c.Behind {
+		t.Fatalf("compact the property states: %+v, %v", c, err)
+	}
+}
+
+// held is how long the rollup says component held each value of key at
+// instance over the whole hours of [from, to).
+func (f fannedStore) held(t *testing.T, component, key, instance string, from, to time.Time) map[string]time.Duration {
+	t.Helper()
+	h, err := f.gw.PropertyStateHeld(context.Background(), "component", component,
+		f.scalarText(t, `select id::text from property_type where name = $1`, key), instance, window.Span{Start: from, End: to})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !h.Through.Equal(to) {
+		t.Fatalf("the rollup answers through %v, want %v: the test reads hours that are not closed", h.Through, to)
+	}
+	return h.Held
+}
+
+// TestAMovedPropertysTimeInStateMovesWithIt: every value codec-3 holds of
+// t-mode came from the platform, so the time-in-state rollup moves with the
+// rows, the hours whose changes the retention has already pruned too. codec-3
+// is left with nothing: it no longer reads as holding the platform's last
+// value through every hour since (#3820).
+func TestAMovedPropertysTimeInStateMovesWithIt(t *testing.T) {
+	t.Parallel()
+	f := plantFannedStore(t)
+	mustExec(t, f.conn, `insert into property_type (name, official, data_type) values ('t-mode', false, 'string')`)
+	from, to := f.linkedAt.AddDate(0, 0, -6), f.linkedAt.AddDate(0, 0, -3)
+	row := func(value string, at time.Time) stateRow {
+		return stateRow{component: f.codec3, key: "t-mode", value: value, service: "platform", up: f.platform, at: at}
+	}
+	f.plantStates(t, row("idle", from), row("busy", from.Add(5*time.Hour)), row("idle", from.Add(30*time.Hour)))
+	f.compact(t)
+	mustExec(t, f.conn, `delete from property where component_id = $1 and value = '"busy"'`, f.codec3)
+	before := f.held(t, f.codec3, "t-mode", "", from, to)
+	if before["busy"] != 25*time.Hour || before["idle"] != 47*time.Hour {
+		t.Fatalf("codec-3 held %v before the move, want busy 25h and idle 47h", before)
+	}
+	if err := migrate.Run(f.dsn); err != nil {
+		t.Fatalf("migrate forward: %v", err)
+	}
+	f.compact(t)
+	if got := f.held(t, f.codec3, "t-mode", "", from, to); len(got) != 0 {
+		t.Errorf("codec-3 still holds %v after its values moved, want nothing", got)
+	}
+	if got := f.held(t, f.platform, "t-mode", f.record(t, "CODEC-3"), from, to); !maps.Equal(got, before) {
+		t.Errorf("the platform holds %v under CODEC-3, want what codec-3 held, %v", got, before)
+	}
+}
+
+// TestAPropertyFromTwoSourcesIsFoldedAgainOnBothSides: codec-1 reports t-mode
+// itself and the platform reports it too, so its rollup was folded from both.
+// After the move each side's rollup holds what its own values say.
+func TestAPropertyFromTwoSourcesIsFoldedAgainOnBothSides(t *testing.T) {
+	t.Parallel()
+	f := plantFannedStore(t)
+	mustExec(t, f.conn, `insert into property_type (name, official, data_type) values ('t-mode', false, 'string')`)
+	from, to := f.linkedAt.AddDate(0, 0, -6), f.linkedAt.AddDate(0, 0, -3)
+	f.plantStates(t,
+		stateRow{component: f.codec1, key: "t-mode", value: "own", at: from},
+		stateRow{component: f.codec1, key: "t-mode", value: "theirs", service: "platform", up: f.platform, at: from.Add(10 * time.Hour)})
+	f.compact(t)
+	if got := f.held(t, f.codec1, "t-mode", "", from, to); got["theirs"] != 62*time.Hour {
+		t.Fatalf("codec-1 held %v before the move, want the platform's value for 62h", got)
+	}
+	if err := migrate.Run(f.dsn); err != nil {
+		t.Fatalf("migrate forward: %v", err)
+	}
+	f.compact(t)
+	if got := f.held(t, f.codec1, "t-mode", "", from, to); len(got) != 1 || got["own"] != 72*time.Hour {
+		t.Errorf("codec-1 holds %v after the move, want its own value for all 72h", got)
+	}
+	if got := f.held(t, f.platform, "t-mode", f.record(t, "CODEC-1"), from, to); len(got) != 1 || got["theirs"] != 62*time.Hour {
+		t.Errorf("the platform holds %v under CODEC-1, want its value for 62h", got)
+	}
+}
+
+// TestAPropertyTwoServicesReportedLeavesItsComponentNone: two services each
+// report t-mode on codec-3, and each one's values move to it. codec-3 is left
+// with no value, so no hour carries one past the first that moved.
+func TestAPropertyTwoServicesReportedLeavesItsComponentNone(t *testing.T) {
+	t.Parallel()
+	f := plantFannedStore(t)
+	mustExec(t, f.conn, `insert into property_type (name, official, data_type) values ('t-mode', false, 'string')`)
+	mustExec(t, f.conn, `insert into component (name, product_id) values ('booking', (select id from product where name = 'generic-device'))`)
+	booking := f.scalarText(t, `select id::text from component where name = 'booking'`)
+	mustExec(t, f.conn, `insert into manages_relationship (upstream_component_id, upstream_instance, downstream_component_id, key_id, value, by)
+		values ($1, 'BOOK-3', $2, (select id from property_type where name = 't-device-id'), 'BOOK-3', 'match')`, booking, f.codec3)
+	from, to := f.linkedAt.AddDate(0, 0, -6), f.linkedAt.AddDate(0, 0, -3)
+	f.plantStates(t,
+		stateRow{component: f.codec3, key: "t-mode", value: "a", service: "platform", up: f.platform, at: from.Add(90 * time.Minute)},
+		stateRow{component: f.codec3, key: "t-mode", value: "b", service: "booking", up: booking, at: from.Add(20 * time.Hour)})
+	f.compact(t)
+	if err := migrate.Run(f.dsn); err != nil {
+		t.Fatalf("migrate forward: %v", err)
+	}
+	f.compact(t)
+	if got := f.held(t, f.codec3, "t-mode", "", from, to); len(got) != 0 {
+		t.Errorf("codec-3 holds %v after both services' values moved, want nothing", got)
+	}
+	if got := f.held(t, f.platform, "t-mode", f.record(t, "CODEC-3"), from, to); got["a"] != 72*time.Hour-90*time.Minute {
+		t.Errorf("the platform holds %v under CODEC-3, want a from when it reported it", got)
+	}
+	if got := f.held(t, booking, "t-mode", f.record(t, "BOOK-3"), from, to); got["b"] != 52*time.Hour {
+		t.Errorf("the booking service holds %v under BOOK-3, want b for 52h", got)
+	}
+}
+
+// TestAValueDatedAheadStaysWithTheComponentItWasAbout: codec-1's clock ran
+// ahead, so the old server stored values of it dated hours ahead. They stay
+// on codec-1, whose page reads the same, and do not follow the record to
+// codec-4, where they would outrank every real report until their date came.
+func TestAValueDatedAheadStaysWithTheComponentItWasAbout(t *testing.T) {
+	t.Parallel()
+	f := plantFannedStore(t)
+	ctx := context.Background()
+	mustExec(t, f.conn, `insert into property_type (name, official, data_type) values ('t-mode', false, 'string')`)
+	mustExec(t, f.conn, `insert into metric_type (name, data_type) values ('t-load', 'float')`)
+	mustExec(t, f.conn, `insert into component (name, product_id) values ('codec-4', (select id from product where name = 'generic-device'))`)
+	now := time.Now().UTC()
+	ahead := now.Add(20 * time.Hour)
+	f.plantStates(t,
+		stateRow{component: f.codec1, key: "t-mode", value: "before", service: "platform", up: f.platform, at: now.Add(-20 * time.Hour)},
+		stateRow{component: f.codec1, key: "t-mode", value: "ahead-mode", service: "platform", up: f.platform, at: ahead})
+	mustExec(t, f.conn, `with s as (insert into metric_series (metric_type_id, owner_kind, component_id, provenance, source, upstream_component_id)
+			values ((select id from metric_type where name = 't-load'), 'component', $1, 'observed', 'platform/feed', $2) returning id)
+		insert into metric (series_id, ts, value) select s.id, v.ts, v.value from s, (values ($3::timestamptz, 1), ($4::timestamptz, 99)) v(ts, value)`,
+		f.codec1, f.platform, now.Add(-2*time.Hour), ahead)
+	mustExec(t, f.conn, `insert into event (ts, owner_kind, component_id, event_type_id, message, source, upstream_component_id)
+		values ($1, 'component', $2, (select id from event_type where name = 't-call-ended'), 'ahead-event', 'platform/feed', $3)`, ahead, f.codec1, f.platform)
+	mustExec(t, f.conn, `insert into log_line (ts, component_id, source, severity, message, upstream_component_id)
+		values ($1, $2, 'syslog', 'info', 'ahead-line', $3)`, ahead, f.codec1, f.platform)
+	page := func(codec string) string {
+		t.Helper()
+		mode, err := f.gw.LatestProperty(ctx, codec, "t-mode", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		load, err := f.gw.LatestMetricInstance(ctx, codec, "t-load", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := json.Marshal([]any{mode, load})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return codecPage(t, f.gw, codec) + string(b)
+	}
+	before := page("codec-1")
+	for _, want := range []string{"ahead-mode", `"Value":99`, "ahead-event", "ahead-line"} {
+		if !strings.Contains(before, want) {
+			t.Fatalf("codec-1's page before the move lacks %s:\n%s", want, before)
+		}
+	}
+	if err := migrate.Run(f.dsn); err != nil {
+		t.Fatalf("migrate forward: %v", err)
+	}
+	if got := page("codec-1"); got != before {
+		t.Errorf("codec-1's page changed in the move\nbefore %s\n after %s", before, got)
+	}
+	if err := f.gw.EndRelationship(ctx, "", f.link, allRelScopes()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.gw.CreateRelationship(ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: "platform", DownstreamKind: "component", Downstream: "codec-4",
+		Key: "t-device-id", Value: "CODEC-1"}, allRelScopes()); err != nil {
+		t.Fatal(err)
+	}
+	got := page("codec-4")
+	if !strings.Contains(got, `"standby"`) {
+		t.Errorf("codec-4 does not read the record's current power state, so this proves nothing:\n%s", got)
+	}
+	for _, leak := range []string{"ahead-mode", `"Value":99`, "ahead-event", "ahead-line"} {
+		if strings.Contains(got, leak) {
+			t.Errorf("codec-4 shows %s, a value of codec-1 dated ahead:\n%s", leak, got)
+		}
+	}
+}
+
+// TestAMovedMetricIsFoldedAgain: a calc rule keeps the hours it has folded
+// of codec-1's metric while its series is there. The move takes the series, so
+// it writes what a series' delete writes: a generation every kept hour is
+// checked against, so none of them is used again.
+func TestAMovedMetricIsFoldedAgain(t *testing.T) {
+	t.Parallel()
+	f := plantFannedStore(t)
+	gone := `select count(*) from calc_fold_dirty where owner_id = $1 and hour = '-infinity' and type_id = (select id from metric_type where name = 't-calls')`
+	if n := f.scalar(t, gone, f.codec1); n != 0 {
+		t.Fatalf("codec-1 already holds %d generations for a series that went", n)
+	}
+	if err := migrate.Run(f.dsn); err != nil {
+		t.Fatalf("migrate forward: %v", err)
+	}
+	if n := f.scalar(t, gone, f.codec1); n != 1 {
+		t.Errorf("codec-1 holds %d generations for its moved series, want 1", n)
+	}
+	if n := f.scalar(t, gone, f.codec2); n != 0 {
+		t.Errorf("codec-2, whose series stayed, holds %d generations, want none", n)
 	}
 }
