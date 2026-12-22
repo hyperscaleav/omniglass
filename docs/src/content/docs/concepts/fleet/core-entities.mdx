@@ -187,7 +187,9 @@ inside this one. The slot can name the standards a filling system must be built 
 any system). It takes no types or products, and what a slot holds changes only while it is empty. A
 system fills at most one slot on a given system, and counts there by its alarms, as a component does: it
 works unless it has an open alarm that means outage. Filling a slot makes it a
-[member](#membership-what-a-slot-attaches-to) of that system, and a loop of members is refused (409). A
+[member](#membership-what-a-slot-attaches-to) of that system, and a loop of members is refused (409). The
+[platform system](/user-guide/platform/platform-health/) neither fills a slot nor takes a system in one of
+its own (409). A
 system in a slot can move. Deleting it ends its fills in the same step, each audited, and the slot it
 filled goes short. Taking it out of its last slot there ends its membership.
 Putting a system in a slot or taking it out

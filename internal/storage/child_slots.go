@@ -213,6 +213,15 @@ func (p *PG) assignChildOnce(ctx context.Context, actorID, systemName, slotName,
 	if err != nil {
 		return err
 	}
+	// A fill is a membership write (#3636): the platform system takes no
+	// operator system as a member, and joins no operator system (#1625).
+	for _, id := range []string{sys.ID, child.ID} {
+		if ok, err := isPlatformSystem(ctx, tx, id); err != nil {
+			return err
+		} else if ok {
+			return ErrPlatformMemberReserved
+		}
+	}
 	if err := lockSystemForStaffing(ctx, tx, sys.ID); err != nil {
 		return err
 	}
