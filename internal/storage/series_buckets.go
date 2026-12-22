@@ -257,9 +257,22 @@ var trendHiSQL = `greatest(` + trendLoSQL + `, least(` + bucketHiSQL + `,
 			where td.series_id = s.id and td.hour >= greatest(` + trendLoSQL + `, ` + bucketFloorSQL + `)), 'infinity')))`
 
 // metricBucketSeries is the series a bucketed metric read aggregates (alias
-// s): the type on the owner, measured rows only.
-const metricBucketSeries = `s.owner_id = $1::uuid and s.owner_kind = $6 and s.metric_type_id = $2::uuid
-	and s.provenance in ` + measuredProvenance
+// s): the type on the owner, measured rows only, and for a component none it
+// keeps under one of its records (#3820): those are read on the component the
+// record describes, held to the reader's scope of it.
+var metricBucketSeries = `s.owner_id = $1::uuid and s.owner_kind = $6 and s.metric_type_id = $2::uuid
+	and s.provenance in ` + measuredProvenance + `
+	and ($6 <> 'component' or not (s.upstream_component_id is null and ` + ownRecordInstanceSQL("s.owner_id", "s.instance") + `))`
+
+// notKeptPropertySQL is the predicate, after an and, that a bucketed property
+// read's row (alias pr, its owner on column col) is no row a component keeps
+// under one of its records (notKeptOwnSQL); nothing for any other owner kind.
+func notKeptPropertySQL(col string) string {
+	if col != "component_id" {
+		return ""
+	}
+	return notKeptOwnSQL("pr.component_id", "pr.instance", "pr.upstream_component_id")
+}
 
 // ListMetricBuckets reads one metric series as regular buckets over the last
 // window, oldest first: one instance's measured rows, at the resolution
@@ -421,7 +434,7 @@ func (p *PG) ListPropertyBuckets(ctx context.Context, ownerKind, ownerRef, key s
 		rows, err := p.pool.Query(ctx, fmt.Sprintf(`
 			select pr.instance from property pr
 			where pr.%s = $1::uuid and pr.property_type_id = $2::uuid
-			  and pr.provenance in `+measuredProvenance+`
+			  and pr.provenance in `+measuredProvenance+notKeptPropertySQL(col)+`
 			  and pr.ts >= `+bucketFloorSQL+` and pr.ts < `+bucketHiSQL+`
 			group by pr.instance
 			order by pr.instance`, col), args...)
@@ -456,7 +469,7 @@ func (p *PG) ListPropertyBuckets(ctx context.Context, ownerKind, ownerRef, key s
 				(array_agg(pr.value #>> '{}' order by pr.ts desc, pr.id desc))[1] as lst
 			from property pr
 			where pr.%s = $1::uuid and pr.property_type_id = $2::uuid
-			  and pr.instance = $6 and pr.provenance in `+measuredProvenance+`
+			  and pr.instance = $6 and pr.provenance in `+measuredProvenance+notKeptPropertySQL(col)+`
 			  and pr.ts >= `+bucketFloorSQL+` and pr.ts < `+bucketHiSQL+`
 			group by 1)`, col)+fmt.Sprintf(bucketJoinSQL, bucketFloorSQL, "agg.lst"),
 		append(args, inst)...)
@@ -493,7 +506,7 @@ func (p *PG) measuredPropertyInstances(ctx context.Context, col, fromSQL, toSQL 
 	rows, err := p.pool.Query(ctx, fmt.Sprintf(`
 		select pr.instance from property pr
 		where pr.%s = $1::uuid and pr.property_type_id = $2::uuid
-		  and pr.provenance in `+measuredProvenance+`
+		  and pr.provenance in `+measuredProvenance+notKeptPropertySQL(col)+`
 		  and pr.ts >= `+fromSQL+` and pr.ts < `+toSQL+`
 		group by pr.instance
 		order by pr.instance`, col), args...)
@@ -522,7 +535,7 @@ func (p *PG) propertyCarriedIn(ctx context.Context, col, loSQL, horizonSQL, inst
 	err := p.pool.QueryRow(ctx, fmt.Sprintf(`
 		select pr.value #>> '{}' from property pr
 		where pr.%s = $1::uuid and pr.property_type_id = $2::uuid
-		  and pr.instance = `+instParam+` and pr.provenance in `+measuredProvenance+`
+		  and pr.instance = `+instParam+` and pr.provenance in `+measuredProvenance+notKeptPropertySQL(col)+`
 		  and pr.ts >= `+horizonSQL+` and pr.ts < `+loSQL+`
 		order by pr.ts desc, pr.id desc
 		limit 1`, col), args...).Scan(&v)

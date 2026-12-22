@@ -637,6 +637,60 @@ func TestAServicesOwnHistoryLeavesOutItsRecords(t *testing.T) {
 	}
 }
 
+// A service's chart reads (the bucketed series and the carried-in value) leave
+// its records out too (#3820): a reader who may read the service but not the
+// component a record describes reads none of its samples by naming the
+// record's instance, and an unnamed read neither lists the record nor counts it
+// as a second instance.
+func TestAServicesBucketReadsLeaveOutItsRecords(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	now := time.Now().UTC().Add(-time.Minute)
+	r.keepMetric(t, "light-source-hours", 4242.125, now)
+	r.keepProperty(t, "power-state", "kept-linked", now)
+	r.keepProperty(t, "power-state", "kept-older", now.Add(-2*time.Hour))
+	if err := r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.service,
+		Key: "light-source-hours", Value: 11, Source: "feed", TS: now}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.service,
+		Key: "power-state", Value: "own-whole", Source: "feed", TS: now}}); err != nil {
+		t.Fatal(err)
+	}
+	record := "zr-1"
+	mb, err := r.gw.ListMetricBuckets(r.ctx, "component", "meetings-cloud", "light-source-hours", &record, 4*time.Hour, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range mb.Buckets {
+		if b.Count != 0 {
+			t.Errorf("the platform's light-source-hours buckets at zr-1 hold %+v, a value it keeps about proj-1", b)
+		}
+	}
+	pb, err := r.gw.ListPropertyBuckets(r.ctx, "component", "meetings-cloud", "power-state", &record, 4*time.Hour, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pb.CarriedIn != nil {
+		t.Errorf("the platform's power-state buckets at zr-1 carry in %q, a value it keeps about proj-1", *pb.CarriedIn)
+	}
+	for _, b := range pb.Buckets {
+		if b.Count != 0 {
+			t.Errorf("the platform's power-state buckets at zr-1 hold %+v, a value it keeps about proj-1", b)
+		}
+	}
+	if v, err := r.gw.PropertyCarriedIn(r.ctx, "component", "meetings-cloud", "power-state", &record, time.Hour); err != nil || v != nil {
+		t.Errorf("the platform's power-state at zr-1 carries in %v (%v), want nothing", v, err)
+	}
+	// Unnamed, the one instance is the platform's own: the record is no second.
+	if mb, err := r.gw.ListMetricBuckets(r.ctx, "component", "meetings-cloud", "light-source-hours", nil, 4*time.Hour, time.Hour); err != nil || mb.Instance != "" {
+		t.Errorf("the platform's unnamed light-source-hours read = %q (%v), want its own instance", mb.Instance, err)
+	}
+	if pb, err := r.gw.ListPropertyBuckets(r.ctx, "component", "meetings-cloud", "power-state", nil, 4*time.Hour, time.Hour); err != nil || pb.Instance != "" {
+		t.Errorf("the platform's unnamed power-state read = %q (%v), want its own instance", pb.Instance, err)
+	}
+}
+
 // A quiet system is passed over only while nothing its rules read moves
 // (#3820): a member's property the platform keeps under a record is one of
 // those inputs, so a new value of it is evaluated on the next tick, not when
