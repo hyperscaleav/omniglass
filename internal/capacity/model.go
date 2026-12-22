@@ -407,8 +407,12 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 	}
 	if bi >= 0 {
 		f.EvaluationsPerSecondCeiling = evaluations / f.Queues[bi].Forecast
-		f.ReferencePerSecond = f.Queues[bi].Arrival / f.Queues[bi].Forecast
-		f.ReferenceUnit = QueueUnit(f.Queues[bi].Queue)
+		// A reference is shown only with the unit it counts, so it is never
+		// read as some other queue's rate (#3418).
+		if unit := QueueUnit(f.Queues[bi].Queue); unit != "" {
+			f.ReferencePerSecond = f.Queues[bi].Arrival / f.Queues[bi].Forecast
+			f.ReferenceUnit = unit
+		}
 	}
 	if speed == 1 && dep.Speed.From == "" {
 		f.Estimated = append(f.Estimated, "speed_ratio")

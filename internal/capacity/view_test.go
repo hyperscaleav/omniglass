@@ -165,3 +165,16 @@ func TestQueueUnitNamesEachQueuesArrival(t *testing.T) {
 		}
 	}
 }
+
+// Every queue the model forecasts can be the bottleneck, so each names what its
+// arrival counts; a reference with no unit would be read as evaluations again.
+func TestEveryForecastQueueNamesItsUnit(t *testing.T) {
+	volume := vol(230, 10, 12)
+	volume.Rates = EvaluationRates{PerSystem: 0.4, From: EvaluationsMeasured}
+	f := Model(volume, fullCosts(), deployment(), nil)
+	for _, qq := range f.Queues {
+		if QueueUnit(qq.Queue) == "" {
+			t.Errorf("QueueUnit(%s) is empty, want what its arrival counts", qq.Queue)
+		}
+	}
+}

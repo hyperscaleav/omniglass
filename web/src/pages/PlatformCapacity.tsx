@@ -199,9 +199,9 @@ function Ceiling(props: { body: Capacity }) {
         fallback={
           <span class="text-base" data-testid="ceiling-state">
             <span class="block">Not enough load to estimate</span>
-            <Show when={c().reference_per_second !== undefined}>
+            <Show when={c().reference_per_second !== undefined && c().reference_unit}>
               <span class="mt-1 block text-sm font-normal text-muted" data-testid="ceiling-reference">
-                <span class="font-data tnum">{fmtRate(c().reference_per_second!)}</span> {c().reference_unit ?? "evaluations"} per second, {c().reference_label ?? "calibrated reference"}
+                <span class="font-data tnum">{fmtRate(c().reference_per_second!)}</span> {c().reference_unit} per second, {c().reference_label ?? "calibrated reference"}
               </span>
             </Show>
           </span>

@@ -12,6 +12,12 @@ func QueueUnit(q Queue) string {
 		return "calc evaluations"
 	case QueueDatabasePool:
 		return "database seconds"
+	case QueueSweep:
+		return "sweep passes"
+	case QueueOutbox:
+		return "outbox rows"
+	case QueueServerCPU:
+		return "CPU seconds"
 	}
 	return ""
 }

@@ -203,7 +203,7 @@ type capacityCeilingBody struct {
 	Message            string   `json:"message,omitempty" doc:"Why the ceiling is withheld"`
 	RatePerSecond      *float64 `json:"rate_per_second,omitempty" doc:"The arrival rate that saturates the bottleneck, derived from its live utilization; absent when withheld"`
 	ReferencePerSecond *float64 `json:"reference_per_second,omitempty" doc:"The calibrated reference rate, a second, in the unit reference_unit names; shown only while the live ceiling is withheld"`
-	ReferenceUnit      string   `json:"reference_unit,omitempty" doc:"What reference_per_second counts: the arrival unit of the bottleneck queue (samples, evaluations, calc evaluations or database seconds)" enum:"samples,evaluations,calc evaluations,database seconds"`
+	ReferenceUnit      string   `json:"reference_unit,omitempty" doc:"What reference_per_second counts: the arrival unit of the bottleneck queue (samples, evaluations, calc evaluations, database seconds, sweep passes, outbox rows or CPU seconds)" enum:"samples,evaluations,calc evaluations,database seconds,sweep passes,outbox rows,CPU seconds"`
 	ReferenceLabel     string   `json:"reference_label,omitempty" doc:"Labels the reference figure as calibrated, not live"`
 }
 

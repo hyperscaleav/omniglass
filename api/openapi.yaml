@@ -2211,12 +2211,15 @@ components:
           format: double
           type: number
         reference_unit:
-          description: "What reference_per_second counts: the arrival unit of the bottleneck queue (samples, evaluations, calc evaluations or database seconds)"
+          description: "What reference_per_second counts: the arrival unit of the bottleneck queue (samples, evaluations, calc evaluations, database seconds, sweep passes, outbox rows or CPU seconds)"
           enum:
             - samples
             - evaluations
             - calc evaluations
             - database seconds
+            - sweep passes
+            - outbox rows
+            - CPU seconds
           type: string
         withheld:
           description: True when the bottleneck runs under the 10 percent utilization floor, where a live ceiling would be noise
