@@ -46,7 +46,7 @@ relationship_types:
     per_upstream_instance: 1
     extra_columns: [key, value]
     upstream_permission: update
-    on_delete: { upstream: refused_while_filling, downstream: removed }
+    on_delete: { upstream: removed, downstream: removed }
     quorum_allowed: false
     # Phase 4 of #3624 turns slot filling on: fills_slots true and the
     # slot_fill scope of explains. Until then a manages row fills no slot.
@@ -68,7 +68,8 @@ relationship_types:
   # engine refuses a loop of members (a system a member of a system that is a
   # member of it). Membership is made and removed through a system's members
   # and slots, not the relationship routes. It widens no grant until system
-  # parents come out (phase 4b).
+  # parents come out (phase 4b). Deleting a member that fills a slot is not
+  # refused: the membership goes and its fills end with it, each audited.
   - name: membership
     upstream_verb: member of
     downstream_verb: has member
@@ -78,7 +79,7 @@ relationship_types:
     downstream_instances: []
     extra_columns: [is_primary]
     upstream_permission: update
-    on_delete: { upstream: refused_while_filling, downstream: removed }
+    on_delete: { upstream: removed, downstream: removed }
     quorum_allowed: false
     fills_slots: true
     proposals: false
