@@ -430,10 +430,17 @@ func (recordApprovals) Decide(ctx context.Context, tx pgx.Tx, actorID string, d 
 	} else if !ok {
 		return ApprovalDone{}, &RelationshipEndError{End: "upstream", Kind: relationship.KindComponent, Err: ErrComponentForbidden}
 	}
-	// The record's lock, which every write placing it takes, then its row,
-	// then what it waits for now.
+	// The record's lock, which every write placing it takes, then its rows in
+	// the matching pass's order (writeMatches): its unmatched record, which
+	// linking it lets go of, before what the pass keeps for it. Then what it
+	// waits for now.
 	if err := lockAdvisory(ctx, tx, recordLockKey(it.service, it.keyID, it.value)); err != nil {
 		return ApprovalDone{}, err
+	}
+	if _, err := tx.Exec(ctx, `
+		select 1 from unmatched_record where upstream_component_id = $1 and key_id = $2 and value = $3 for update`,
+		it.service, it.keyID, it.value); err != nil {
+		return ApprovalDone{}, fmt.Errorf("storage: hold the unmatched record: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `select 1 from service_record where service_id = $1 and key_id = $2 and value = $3 for update`,
 		it.service, it.keyID, it.value); err != nil {

@@ -773,3 +773,58 @@ func TestALocationFilterSearchesPastTheNewestTheListHolds(t *testing.T) {
 		t.Errorf("west lists %d items, want dw alone", len(west))
 	}
 }
+
+// An approval takes the record's rows in the matching pass's order: its
+// unmatched record first, then what the pass keeps for it (writeMatches). So
+// when a pass holds the unmatched record, the approval waits holding nothing
+// the pass wants next, rather than the two deadlocking.
+func TestAnApprovalTakesTheRecordsRowsInThePasssOrder(t *testing.T) {
+	t.Parallel()
+	r := newMatchRig(t)
+	r.at("cloud", "platform", "")
+	r.at("codec-1", "", "")
+	r.at("codec-2", "", "")
+	r.says("codec-1", "serial-number", "SN1")
+	r.says("codec-2", "serial-number", "SN1")
+	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
+	r.match()
+	a := r.only("two have it")
+
+	// The pass's side: the unmatched record FOR UPDATE, as writeMatches takes it.
+	pass, err := r.conn.Begin(r.ctx)
+	r.must(err)
+	defer func() { _ = pass.Rollback(r.ctx) }()
+	if n, err := pass.Exec(r.ctx, `select 1 from unmatched_record where upstream_component_id = $1 and value = 'd1' for update`, r.ids["cloud"]); err != nil || n.RowsAffected() != 1 {
+		t.Fatalf("hold the unmatched record: %v (%d rows)", err, n.RowsAffected())
+	}
+	done := make(chan storage.ApprovalResult, 1)
+	go func() {
+		res, err := r.gw.ApproveApprovals(r.ctx, "", []storage.ApprovalDecision{{ID: a.ID, Choice: r.ids["codec-1"]}}, allApprovalScopes())
+		if err != nil {
+			res = []storage.ApprovalResult{{Err: err}}
+		}
+		done <- res[0]
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for !waitsOnTx(t, pass) {
+		if time.Now().After(deadline) {
+			t.Fatal("the approval never waited on the unmatched record the pass holds")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	// Blocked there, the approval must hold no service_record row the pass
+	// wants next.
+	if _, err := pass.Exec(r.ctx, `select 1 from service_record where service_id = $1 and value = 'd1' for update nowait`, r.ids["cloud"]); err != nil {
+		t.Fatalf("the approval held the record's service_record row while it waited on its unmatched record: the pass would deadlock with it: %v", err)
+	}
+	r.must(pass.Rollback(r.ctx))
+	select {
+	case res := <-done:
+		if res.Err != nil {
+			t.Fatalf("approve once the pass let go: %v", res.Err)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("the approval never went through once the pass let go")
+	}
+	r.wantLink("approved", "cloud", "d1", "codec-1 by proposal")
+}
