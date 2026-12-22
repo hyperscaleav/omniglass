@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { awaitsProbe, classifyPollFailure, pollNames, readSample, runEndpointPoll, testPollRefusal } from "./poll_test";
+import { awaitsProbe, classifyPollFailure, silentDevice, pollNames, readSample, runEndpointPoll, testPollRefusal } from "./poll_test";
 
 // An operator's test of an endpoint's poll (#2427): the data layer holds what
 // the run answered and what each refusal means, so the component only draws.
@@ -96,5 +96,31 @@ describe("testPollRefusal", () => {
   it("names endpoint:run for a caller without it, nothing for one with it", () => {
     expect(testPollRefusal({ permissions: ["*:read"] } as never)).toMatch(/endpoint:run/);
     expect(testPollRefusal({ permissions: ["endpoint:run"] } as never)).toBeNull();
+  });
+});
+
+describe("silentDevice", () => {
+  const run = (samples: unknown[] | null, faults?: string[]) => ({ endpoint: "e", outpost: "o", poll: "scalars", took_ms: 5, samples, faults }) as never;
+  it("reads a timeout with no samples as a device that did not answer", () => {
+    const f = silentDevice(run([], ["snmp get 192.0.2.10:161: request timeout (after 0 retries): max retries exceeded"]));
+    expect(f?.kind).toBe("timeout");
+    expect(f?.reason).toMatch(/request timeout/);
+  });
+  it("reads a refused connection with no samples as a device that did not answer", () => {
+    expect(silentDevice(run(null, ["recvfrom: connection refused"]))?.kind).toBe("timeout");
+  });
+  it("leaves a run that read samples alone, even with a timeout fault", () => {
+    expect(silentDevice(run([{ name: "uptime", value: 1, ts: "t" }], ["snmp get x: request timeout"]))).toBeNull();
+  });
+  it("leaves a device that answered but did not match alone", () => {
+    expect(silentDevice(run([], ["model-number: not found at $.model"]))).toBeNull();
+    expect(silentDevice(run([]))).toBeNull();
+  });
+  it("leaves a parse fault alone even when the key it names reads like a network failure", () => {
+    const p = "collection: driver poll x/scalars: x/scalars:";
+    expect(silentDevice(run([], [`${p} emit "timeout": not found at $.timeout`]))).toBeNull();
+    expect(silentDevice(run([], [`${p} emit "dial-tone" faulted on 2 of 2 records (all): not found at $.connect: x`]))).toBeNull();
+    expect(silentDevice(run([], [`${p} record_key "host-unreachable": not found`]))).toBeNull();
+    expect(silentDevice(run([], ["model-number: not found at $.timeout"]))).toBeNull();
   });
 });
