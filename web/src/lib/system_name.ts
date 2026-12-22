@@ -17,6 +17,16 @@ export function systemAddress(system: Labelled, location: Labelled | null | unde
   return address === entityLabel(system) ? undefined : address;
 }
 
+// systemOwnName is what a header says when the address cannot (#3314). A system
+// made without a label is labelled after its place, so label and address are the
+// same words and the address is dropped; then nothing names the system itself.
+// This gives back its own name, only in that case and only when the name says
+// something the label does not.
+export function systemOwnName(system: Labelled, location: Labelled | null | undefined): string | undefined {
+  if (!location || systemAddress(system, location) !== undefined) return undefined;
+  return system.name !== entityLabel(system) ? system.name : undefined;
+}
+
 // systemWithAddress is the name and its address as one line of text, for a
 // surface that cannot lay out two spans (a <select> option, an aria-label).
 export function systemWithAddress(system: Labelled, location: Labelled | null | undefined): string {

@@ -60,6 +60,7 @@ server running it, so it runs on every server by design.
 | sample retention | 1 h, or 1 min while a lane is behind | clock | samples past their retention window ([storage](/developer/architecture/storage/#what-a-retention-pass-reports)) |
 | single sign-on re-check | the provider's recheck interval | clock | redeems each link's refresh token; a link is also claimed in Postgres first, so a pass the lease cut short never redeems a token twice |
 | outbound heartbeat | the heartbeat interval | clock | one signed beat per deployment, sent only after a liveness check passes ([self-monitoring](/developer/architecture/self-monitoring/#what-an-alarm-inside-the-platform-cannot-see)) |
+| unfinished add sweep | 5 min | clock | each component still marked as being added 30 minutes after [Add a component](/user-guide/fleet-setup/add-a-component/) made it, endpoints first, through the operator's own delete paths with no actor ([ADR-3546](/developer/architecture/decisions/adr-3546/)) |
 | worklist nudge | on change | clock, long-running | listens for worklist changes and nudges the outpost each names; it runs until the lease is lost, so only the holder listens |
 
 A silent outpost produces no message, so its liveness is read rather than drained: the check-in age

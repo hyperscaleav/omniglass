@@ -5,6 +5,7 @@ import { X } from "./icons";
 import FormActionBar from "./FormActionBar";
 import { FormActionsContext, createFormActions } from "../lib/formactions";
 import { BladeEditContext } from "../lib/blades";
+import { layerStyle } from "../lib/layers";
 
 // Drawer: a right slide-over on Kobalte Dialog. Kobalte owns focus-trap, focus
 // restore, Esc, scroll-lock, and the ARIA wiring; this styles the shell and owns
@@ -34,7 +35,7 @@ export default function Drawer(props: {
   // A Drawer opened from inside a blade (a detail body's Issue command or
   // Open simulation, #2423) rises over the stack too, or it opens behind it.
   const inBlade = useContext(BladeEditContext) !== null;
-  const layer = () => (props.above || inBlade ? { "z-index": 1000 } : undefined);
+  const layer = () => (props.above || inBlade ? layerStyle("drawerOverBlade") : undefined);
   const actions = createFormActions();
   return (
     <ModalDialog

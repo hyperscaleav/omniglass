@@ -174,8 +174,9 @@ func Spec() spec.Spec {
 			{Name: "icmp", Protocol: "icmp", Doc: wire.Doc{Summary: "ICMP ping reachability", Tags: []string{"monitoring"}}},
 		},
 		State: stateFor(Rows[0]),
-		// The PDU has lost its own power (#3807): every outlet is off, so
-		// everything it feeds goes dark, and so does the PDU.
+		// The PDU has lost its own power (#3807): every outlet is off and the
+		// PDU is held off, so it answers nothing and its outlets (portsOf)
+		// deliver nothing to what they feed.
 		Faults: []spec.Fault{{
 			Name: "mains-lost", Summary: "The PDU has lost its own power (its cord pulled, a breaker tripped): it answers nothing and every outlet is off",
 			Pins: mainsLostPins(), Dark: true,
@@ -193,7 +194,25 @@ func Spec() spec.Spec {
 		},
 		Surface: surfaceOf,
 		Outlets: outletFace,
+		Ports:   portsOf(),
 	}
+}
+
+// portsOf is the PDU's outlets as ports (#3831): each an IEC outlet carrying AC
+// power, named by its id as a power dependency names it, delivering while the
+// PDU has power and the outlet is switched on. A PDU held off (unplugged, a
+// scripted problem, its mains lost) delivers on none of them, so everything it
+// feeds goes dark with it.
+func portsOf() spec.Ports {
+	out := spec.Ports{List: make([]spec.Port, len(outlets))}
+	for i, o := range outlets {
+		out.List[i] = spec.Port{
+			Name: fmt.Sprint(o.ID), Type: "iec-outlet", Protocols: []string{"ac_power"},
+			Inputs: map[string]string{"state": outletPath(i, "state")},
+			Values: []spec.PortValue{{Name: "power", Expr: `powered && input.state == "on"`}},
+		}
+	}
+	return out
 }
 
 // outletFace is the PDU as a power source: each outlet by its id, whether it
@@ -432,6 +451,19 @@ func surfaceOf(d spec.Component) spec.Surface {
 	return spec.Surface{OIDs: oids, Subtrees: []surface.Subtree{outletTable(d)}}
 }
 
+// The outlet table's columns, as OutletColumnOID takes them.
+const (
+	ColumnName    = 1
+	ColumnState   = 2
+	ColumnCurrent = 3
+)
+
+// OutletColumnOID is the outlet table's column, .2.1.<column>; a cell is the
+// column's OID and the outlet's number, joined by a dot.
+func OutletColumnOID(column int) string {
+	return fmt.Sprintf("1.3.6.1.4.1.%d.2.1.%d", enterprise, column)
+}
+
 // outletTable is the outlet table at .2.1.<column>.<outlet>: column 1 the
 // name, 2 the state, 3 the current in milliamps, each as text.
 func outletTable(d spec.Component) surface.Subtree {
@@ -446,11 +478,11 @@ func outletTable(d spec.Component) surface.Subtree {
 		}
 	}
 	column := func(n int, field string) snmp.Column {
-		return snmp.Column{OID: fmt.Sprintf("1.3.6.1.4.1.%d.2.1.%d", enterprise, n), Kind: surface.KindOctetString, Get: cell(field)}
+		return snmp.Column{OID: OutletColumnOID(n), Kind: surface.KindOctetString, Get: cell(field)}
 	}
 	return snmp.Table{
 		Path:    pathOutlets,
-		Columns: []snmp.Column{column(1, "name"), column(2, "state"), column(3, "current_ma")},
+		Columns: []snmp.Column{column(ColumnName, "name"), column(ColumnState, "state"), column(ColumnCurrent, "current_ma")},
 		Rows: func() []string {
 			list := outletsOf(d)
 			out := make([]string, 0, len(list))
