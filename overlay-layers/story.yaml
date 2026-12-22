@@ -1,0 +1,44 @@
+title: A tooltip and a notice show over an open alarm
+description: With an alarm open in a drawer, the Send command tip and the command-sent notice stay on top.
+setup:
+  - post: /event-rules
+    body:
+      name: display-wrong-input
+      label: Display on the wrong input
+      description: A display is on an input other than hdmi1.
+      component: hq-divisible-conference-1-main-display-1
+      sample_key: video-input
+      fire_criteria: { op: ne, value: hdmi1 }
+      severity: high
+      fire_event_type: rule-fired
+      clear_event_type: rule-cleared
+  - post: /components/hq.hq-tower.hq-tower-12.hq-tower-12-01.$comp.hq-divisible-conference-1-main-display-1/simulation:fire
+    body: { surface: web-admin, method: POST, path: /api/display/input, body: '{"input": "hdmi2"}' }
+  - pause: 30
+steps:
+  - goto: /explore
+    caption: A display is on the wrong input
+  - type: { target: 'input[placeholder^="filter by name"]', text: hq-divisible-conference-1 }
+    caption: Find the room
+  - click: 'ul[role=list] li >> nth=0'
+    caption: Open it
+  - click: 'aside[data-blade] [data-testid=system-detail] [role=tab]:text-is("Overview")'
+    caption: Its alarms are on Overview
+  - click: '[data-testid=alarms-box] button:text-is("hq-divisible-conference-1-main-display-1")'
+    caption: Open the display
+  - click: { role: button, name: Display on the wrong input, exact: true }
+    caption: Open its alarm in a drawer
+  - hover: '[role=dialog]:has([data-testid=alarm-full-message]) button[aria-label="Send command"]'
+    caption: The tip shows over the drawer
+  - wait: { text: Send a command to hq-divisible-conference-1-main-display-1 }
+    caption: The tip is readable
+  - click: '[role=dialog]:has([data-testid=alarm-full-message]) button[aria-label="Send command"]'
+    caption: Send a command
+  - select: { target: { role: combobox, name: Command }, value: set-input }
+    caption: Set the input
+  - select: { target: 'form:has(option[value=set-input]) select >> nth=1', value: hdmi1 }
+    caption: To hdmi1
+  - click: { role: button, name: Issue }
+    caption: Send it
+  - wait: { selector: '[data-testid=command-toast]' }
+    caption: The notice shows over the drawer
