@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/jackc/pgx/v5"
 )
 
 // ErrScopeWiring is a scope resolved for a resource that cannot be checked
@@ -336,8 +337,8 @@ func placedCTEs(tbl scopeTable, arg int, name string) string {
 		` + name + `(id) as (
 			select c.id from component c
 			where c.location_id in (select id from ` + loc + `)
-			   or (c.location_id is null and exists(select 1 from system_member m
-				where m.component_id = c.id and m.is_primary and m.system_id in (select id from ` + sys + `)))
+			   or (c.location_id is null and exists(select 1 from membership_relationship m
+				where m.upstream_component_id = c.id and m.is_primary and m.downstream_system_id in (select id from ` + sys + `)))
 			union all
 			select t.id from component t join ` + name + ` on t.parent_id = ` + name + `.id
 		) cycle id set is_cycle using path`
@@ -417,6 +418,53 @@ type readFilter struct {
 
 // Pred is the WHERE fragment admitting col when its row is in scope.
 func (f readFilter) Pred(col string) string { return f.pred(col) }
+
+// inScopeTreeMany is inScopeTree for many targets in one statement: each id
+// of ids that set admits, by the same rules.
+func inScopeTreeMany(ctx context.Context, q querier, tbl scopeTable, ids []string, set scope.Set) (map[string]bool, error) {
+	out := make(map[string]bool, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	if set.All {
+		for _, id := range ids {
+			out[id] = true
+		}
+		return out, nil
+	}
+	roots := uuidRoots(set.IDs)
+	selfIDs := uuidRoots(set.SelfIDs)
+	locRoots := placedRoots(tbl, set)
+	if len(roots) == 0 && len(selfIDs) == 0 && len(locRoots) == 0 {
+		return out, nil
+	}
+	excluded := uuidRoots(set.ExcludeRootIDs)
+	inclusive := subtractRoots(roots, excluded)
+	args := []any{ids, inclusive, excluded, selfIDs}
+	placed, placedArm := "", ""
+	if len(locRoots) > 0 {
+		placed = ", " + placedCTEs(tbl, 5, "placed")
+		placedArm = ` union select id::text from placed where id = any($1::uuid[])`
+		args = append(args, locRoots)
+	}
+	rows, err := q.Query(ctx, `
+		with recursive anc(target, id, parent_id, depth) as (
+			select id, id, parent_id, 0 from `+string(tbl)+` where id = any($1::uuid[])
+			union all
+			select anc.target, t.id, t.parent_id, anc.depth + 1 from `+string(tbl)+` t join anc on t.id = anc.parent_id
+		) cycle id set is_cycle using path`+placed+`
+		select target::text from anc
+		where (depth = 0 and id = any($4::uuid[])) or id = any($2::uuid[]) or (depth > 0 and id = any($3::uuid[]))`+placedArm,
+		args...)
+	if err != nil {
+		return nil, fmt.Errorf("storage: scope check on %s: %w", tbl, err)
+	}
+	var id string
+	if _, err := pgx.ForEachRow(rows, []any{&id}, func() error { out[id] = true; return nil }); err != nil {
+		return nil, fmt.Errorf("storage: scope check on %s: %w", tbl, err)
+	}
+	return out, nil
+}
 
 // newReadFilter renders read over tbl, binding its roots from $first: an
 // all scope admits every row, a scope with no well-formed root admits none,

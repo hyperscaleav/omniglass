@@ -76,6 +76,9 @@ refs: [3331, 3645, 3656, 3657, 3697, 3648, 50, 1002, 2895, 3102, 3200, 3363, 362
   12. **A child system fills a slot by its alarms** (#3657). A slot holds components or systems. A child
       in a slot works unless it has an open alarm that means outage, the same test as a component, so
       health never moves health. A child in no slot moves nothing.
+      **Amended (#3755):** a slot is filled through membership, and any system may fill a slot on any
+      other, not only a child of it. The test above is unchanged: a system in a slot works unless it
+      has an open alarm that means outage.
 - **Listed changes on upgrade,** each proved by its own case in the before-and-after test over the lab
   fleet: a slot short because a component failed reads by that component's alarm, not by impact; a slot
   that had impact `none` no longer hides a fault until its quorum is set to 0; a component in no slot now
@@ -112,6 +115,6 @@ refs: [3331, 3645, 3656, 3657, 3697, 3648, 50, 1002, 2895, 3102, 3200, 3363, 362
   (the standard site reads the system as lists). Supersedes
   [ADR-0122](/developer/architecture/decisions/adr-0122/) (`incomplete`) and
   [ADR-2459](/developer/architecture/decisions/adr-2459/) (a component in no slot now counts). Built on
-  today's tables; #3624 phase 4 moves slot fills into relationships. A system with empty slots reads
+  today's tables. **Amended (#3755):** slot fills now hang on membership rows (`slot_fill`). A system with empty slots reads
   healthy while its Warning is open, until a "not in service" state arrives
   ([#3648](https://github.com/hyperscaleav/omniglass/issues/3648)).

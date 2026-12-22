@@ -79,9 +79,9 @@ type Component struct {
 	Label    string
 	ParentID *string
 	// PrimarySystem is the name of the component's default system, and SystemCount
-	// how many it belongs to in total. Both are derived from system_member rather
-	// than stored: a component can be in several systems, so there is no single
-	// pointer to keep. The name rather than an id, because a name is the address
+	// how many it belongs to in total. Both are derived from its memberships
+	// (membership_relationship) rather than stored: a component can be in several
+	// systems, so there is no single pointer to keep. The name rather than an id, because a name is the address
 	// the API speaks.
 	PrimarySystem   *string
 	PrimarySystemID *string
@@ -133,12 +133,6 @@ type Component struct {
 	Renders      Renders
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
-	// AddingSince is when the Add a component page made this component, while
-	// that page has not finished it (#3546, ADR-3546); nil once finished, and
-	// for every component made any other way. A marked component is left out
-	// of lists, and the server removes it with its endpoints once it has been
-	// marked longer than AddingTimeout.
-	AddingSince *time.Time
 }
 
 // ComponentSpec is the create input. ParentName nil makes a root component;
@@ -168,10 +162,6 @@ type ComponentSpec struct {
 	// Match is the caller's update scopes, asked for when the component is a
 	// service whose driver matches records (guardMatchScope, #3760).
 	Match MatchUse
-	// BeingAdded marks the new component as still being added (#3546): the
-	// Add a component page sets it and clears it with FinishAddingComponent
-	// when it ends. One never finished is swept after AddingTimeout.
-	BeingAdded bool
 }
 
 // ComponentPatch is the update input: nil fields unchanged.
@@ -223,10 +213,10 @@ type ComponentMove struct {
 const componentCols = `id, name, coalesce(label, ''), parent_id,
 	-- The primary membership, both forms: the name for display and the id as the
 	-- canonical handle. The arc points at the primary key, so the join is by id.
-	(select s.name from system s join system_member m on m.system_id = s.id
-	  where m.component_id = component.id and m.is_primary) as primary_system,
-	(select m.system_id from system_member m where m.component_id = component.id and m.is_primary) as primary_system_id,
-	(select count(*) from system_member m where m.component_id = component.id) as system_count,
+	(select s.name from system s join membership_relationship m on m.downstream_system_id = s.id
+	  where m.upstream_component_id = component.id and m.is_primary) as primary_system,
+	(select m.downstream_system_id from membership_relationship m where m.upstream_component_id = component.id and m.is_primary) as primary_system_id,
+	(select count(*) from membership_relationship m where m.upstream_component_id = component.id) as system_count,
 	location_id, product_id,
 	-- The names the API addresses these by. The ids stay for the scope walks and
 	-- tree joins, which are internal; a name is what leaves the process.
@@ -234,7 +224,7 @@ const componentCols = `id, name, coalesce(label, ''), parent_id,
 	(select l.name from location l where l.id = component.location_id) as location_name,
 	(select pr.name from product pr where pr.id = component.product_id) as product_handle,
 	name_generated, ordinal, label_generated,
-	created_at, updated_at, adding_since,
+	created_at, updated_at,
 	-- Whether it manages or schedules anything, or did, ended relationships too:
 	-- the fact a page needs to ask what it reported on others (#3739). One probe
 	-- on each table's upstream index; these are the types that route values.
@@ -244,7 +234,7 @@ const componentCols = `id, name, coalesce(label, ''), parent_id,
 func scanComponent(row pgx.Row) (*Component, error) {
 	var c Component
 	if err := row.Scan(&c.ID, &c.Name, &c.Label, &c.ParentID, &c.PrimarySystem, &c.PrimarySystemID, &c.SystemCount,
-		&c.LocationID, &c.ProductID, &c.ParentName, &c.LocationName, &c.ProductHandle, &c.NameGenerated, &c.Ordinal, &c.LabelGenerated, &c.CreatedAt, &c.UpdatedAt, &c.AddingSince, &c.ReportsOnOthers); err != nil {
+		&c.LocationID, &c.ProductID, &c.ParentName, &c.LocationName, &c.ProductHandle, &c.NameGenerated, &c.Ordinal, &c.LabelGenerated, &c.CreatedAt, &c.UpdatedAt, &c.ReportsOnOthers); err != nil {
 		return nil, err
 	}
 	return &c, nil
@@ -261,14 +251,32 @@ var componentConfig = scopedConfig[Component]{
 	// bucket, so the delete is refused instead of cascaded (#528 owns cascade).
 	// Its systems' rules read it whether it fills a slot or not (#3696), so
 	// each is marked due while its memberships still say which they are.
-	beforeDelete: func(ctx context.Context, p *PG, tx pgx.Tx, before *Component) error {
+	beforeDelete: func(ctx context.Context, p *PG, tx pgx.Tx, actorID string, before *Component) error {
 		if err := refusePlatformComponent(ctx, tx, before.ID); err != nil {
 			return err
 		}
 		if err := refuseOwnedEndpoints(ctx, tx, before.ID); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `select system_id::text from system_member where component_id = $1::uuid order by 1`, before.ID)
+		// A slot it fills is left with the delete (#3755): its admin may not be
+		// able to update the system that holds the slot. The lock order is the
+		// one an assignment uses: the position lock of each slot it fills, then
+		// the member-write locks, then its row. The fills are read again under
+		// the member-write locks (releaseFills), so a fill that lands on a
+		// membership it already has, once the assignment commits, is seen too.
+		if err := lockFillSlots(ctx, tx, "upstream_component_id", before.ID); err != nil {
+			return err
+		}
+		if err := lockMemberWrite(ctx, tx, before.ID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `select 1 from component where id = $1 for update`, before.ID); err != nil {
+			return fmt.Errorf("storage: lock component %s for delete: %w", before.ID, err)
+		}
+		if err := p.releaseFills(ctx, tx, actorID, "upstream_component_id", before.ID); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `select downstream_system_id::text from membership_relationship where upstream_component_id = $1::uuid order by 1`, before.ID)
 		if err != nil {
 			return fmt.Errorf("storage: systems of component %s: %w", before.ID, err)
 		}
@@ -361,21 +369,8 @@ func attachComponentPaths(ctx context.Context, q querier, cs []*Component, full 
 	return nil
 }
 
-// ListComponents lists the components in read, leaving out any still being
-// added (#3546): the Add a component page has not finished it, and the server
-// removes it if that page never does.
 func (p *PG) ListComponents(ctx context.Context, read scope.Set) ([]Component, error) {
-	cs, err := scopedList(ctx, p, componentConfig, read)
-	if err != nil {
-		return nil, err
-	}
-	kept := cs[:0]
-	for _, c := range cs {
-		if c.AddingSince == nil {
-			kept = append(kept, c)
-		}
-	}
-	return kept, nil
+	return scopedList(ctx, p, componentConfig, read)
 }
 
 func (p *PG) GetComponent(ctx context.Context, name string, read scope.Set) (*Component, error) {
@@ -459,7 +454,7 @@ func (p *PG) ComponentNameTaken(ctx context.Context, name string, parentRef, loc
 //
 // systemRead and systemUpdate are BOTH taken for the one system reference
 // (#707, and its review). A system named here is not decoration on this row, it
-// is a MEMBERSHIP insert into system_member, the same row PUT
+// is a MEMBERSHIP insert into membership_relationship, the same row PUT
 // /systems/{name}/members/{component} writes under the system:update permission
 // and the system:update scope, so what the bind requires is the update set. What
 // decides the REFUSAL is the read set: a caller that cannot see the row gets the
@@ -539,7 +534,7 @@ func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, s
 	}
 
 	// A system named at create becomes a MEMBERSHIP rather than a column on the
-	// component: the relation lives in system_member, and this is simply the first
+	// component: the relation lives in membership_relationship, and this is simply the first
 	// one. Resolved here so an unknown name is a 422 before anything is written,
 	// and its id is what the membership insert below binds (#627): the
 	// component's own name is not yet even the row's final resolved handle at
@@ -656,11 +651,10 @@ func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, s
 	// is inserted with no label and stamped below, once it exists and its
 	// classification is resolvable.
 	c, err := scanComponent(tx.QueryRow(ctx, `
-		insert into component (name, label, parent_id, location_id, product_id, name_generated, ordinal, label_generated, adding_since)
-		values ($1, $2, $3, $4, coalesce($5::uuid, (select id from product where namespace = 'builtin' and name = 'generic-device')), $6, $7, $8,
-			case when $9::bool then now() end)
+		insert into component (name, label, parent_id, location_id, product_id, name_generated, ordinal, label_generated)
+		values ($1, $2, $3, $4, coalesce($5::uuid, (select id from product where namespace = 'builtin' and name = 'generic-device')), $6, $7, $8)
 		returning `+componentCols,
-		name, labelOrNull(spec.Label), parentID, locationID, productID, generated, ordinal, strings.TrimSpace(spec.Label) == "", spec.BeingAdded))
+		name, labelOrNull(spec.Label), parentID, locationID, productID, generated, ordinal, strings.TrimSpace(spec.Label) == ""))
 	if err != nil {
 		return nil, mapComponentWriteErr(err)
 	}
@@ -673,7 +667,7 @@ func (p *PG) createComponentTx(ctx context.Context, tx pgx.Tx, actorID string, s
 	// above, c.ID from the insert just returned). Re-read so the returned
 	// component carries the primary it just gained.
 	if spec.SystemName != nil {
-		if err := addMemberTx(ctx, tx, sysID, c.ID); err != nil {
+		if _, err := addMemberTx(ctx, tx, sysID, c.ID); err != nil {
 			return nil, err
 		}
 		if c, err = scanComponent(tx.QueryRow(ctx,

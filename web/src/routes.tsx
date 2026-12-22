@@ -9,6 +9,7 @@ import Components from "./pages/Components";
 import Profile from "./pages/Profile";
 import Subscriptions from "./pages/Subscriptions";
 import Inbox from "./pages/Inbox";
+import Approvals from "./pages/Approvals";
 import Outposts from "./pages/Outposts";
 import PlatformHealth from "./pages/PlatformHealth";
 import PlatformCapacity from "./pages/PlatformCapacity";
@@ -63,6 +64,7 @@ export const PAGES: Record<string, Component> = {
   OAuthConsent,
   Subscriptions,
   Inbox,
+  Approvals,
   Outposts,
   PlatformHealth,
   PlatformCapacity,

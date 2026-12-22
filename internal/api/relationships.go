@@ -120,7 +120,7 @@ func toRelationshipTypeBody(t relationship.Type) relationshipTypeBody {
 }
 
 type listRelationshipsInput struct {
-	Type           string `query:"type" doc:"Only relationships of this type, such as manages"`
+	Type           string `query:"type" doc:"Only relationships of this type, such as manages. The membership type needs an end named too (upstream or downstream), since every component is a member of some system"`
 	UpstreamKind   string `query:"upstream_kind" enum:"component,system" doc:"The kind of the upstream named in upstream"`
 	Upstream       string `query:"upstream" doc:"Only relationships whose upstream is this component or system (by name, uuid or dotted address; set upstream_kind too)"`
 	DownstreamKind string `query:"downstream_kind" enum:"component,system" doc:"The kind of the downstream named in downstream"`
@@ -218,7 +218,7 @@ func registerRelationshipRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		Method:      http.MethodGet,
 		Path:        "/relationships",
 		Summary:     "List relationships",
-		Description: "The fleet's live relationships, such as a UCC platform that manages a system, narrowed by type and by either end (name the end and its kind). A row is listed only when the caller can read both its ends; the rest are left out, and not counted. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.",
+		Description: "The fleet's live relationships, such as a UCC platform that manages a system, narrowed by type and by either end (name the end and its kind). Memberships are listed only when an end is named, since every component is a member of some system: type=membership with no end is refused (422), so name a system or a component. A row is listed only when the caller can read both its ends; the rest are left out, and not counted. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.",
 	}, []string{"component", "read"}, []string{"system", "read"}), func(ctx context.Context, in *listRelationshipsInput) (*listRelationshipsOutput, error) {
 		if (in.Upstream != "") != (in.UpstreamKind != "") || (in.Downstream != "") != (in.DownstreamKind != "") {
 			return nil, huma.Error422UnprocessableEntity("name an end with its kind: upstream with upstream_kind, downstream with downstream_kind")
@@ -239,7 +239,7 @@ func registerRelationshipRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		Method:      http.MethodGet,
 		Path:        "/systems/{name}/relationships",
 		Summary:     "List a system's relationships",
-		Description: "This system's live relationships, such as the components that manage it and the booking service that schedules it, each read as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by system:read; a system outside it is a non-disclosing 404.",
+		Description: "This system's live relationships at either end, such as the components that manage it, the booking service that schedules it, the system it is a member of and its own members, each read as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by system:read; a system outside it is a non-disclosing 404.",
 	}, "system", "read"), func(ctx context.Context, in *systemRelationshipsInput) (*listSystemRelationshipsOutput, error) {
 		l, err := gw.ListSystemRelationships(ctx, in.Name, relationshipScopes(ctx, a))
 		if err != nil {
@@ -257,7 +257,7 @@ func registerRelationshipRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		Method:      http.MethodGet,
 		Path:        "/components/{name}/relationships",
 		Summary:     "List a component's relationships",
-		Description: "This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, and the components that manage it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by component:read; a component outside it is a non-disclosing 404.",
+		Description: "This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, the components that manage it, and the systems it is a member of. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by component:read; a component outside it is a non-disclosing 404.",
 	}, "component", "read"), func(ctx context.Context, in *componentRelationshipsInput) (*listComponentRelationshipsOutput, error) {
 		l, err := gw.ListComponentRelationships(ctx, in.Name, in.Type, relationshipScopes(ctx, a))
 		if err != nil {
@@ -363,6 +363,8 @@ func mapRelationshipErr(err error) error {
 		return huma.Error404NotFound("relationship not found")
 	case errors.Is(err, storage.ErrRelationshipTypeUnknown):
 		return huma.Error422UnprocessableEntity("unknown relationship type: GET /relationship-types lists them")
+	case errors.Is(err, storage.ErrMembershipListNeedsEnd):
+		return huma.Error422UnprocessableEntity("a list of memberships is one row per component, so name a system or a component: set upstream with upstream_kind, or downstream with downstream_kind")
 	case errors.Is(err, storage.ErrRelationshipEndKind):
 		return huma.Error422UnprocessableEntity("this relationship type does not allow that kind at that end: an upstream is a component; a manages relationship's downstream is a system or a component, and a schedules relationship's a system")
 	case errors.Is(err, storage.ErrRelationshipItself):
@@ -371,6 +373,8 @@ func mapRelationshipErr(err error) error {
 		return huma.Error422UnprocessableEntity("a relationship is on the record its value names: leave upstream_instance out, or set it to the value")
 	case errors.Is(err, storage.ErrRelationshipRecord):
 		return huma.Error422UnprocessableEntity("say which record of the upstream it is on: its key and its value")
+	case errors.Is(err, storage.ErrRelationshipMembership):
+		return huma.Error422UnprocessableEntity("a membership is made and removed through the system's members and slots: PUT or DELETE /systems/{name}/members/{component}")
 	case errors.Is(err, storage.ErrRelationshipCycle):
 		return huma.Error409Conflict("this would close a loop: the upstream is already managed by the downstream, directly or through others")
 	case errors.Is(err, storage.ErrRecordKeyUnregistered):

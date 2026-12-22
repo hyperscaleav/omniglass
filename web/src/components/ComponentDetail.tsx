@@ -7,7 +7,7 @@ import DependenciesPanel from "./DependenciesPanel";
 import PortsCard from "./PortsCard";
 import { portsQuery } from "../lib/ports";
 import RelationshipsPanel from "./RelationshipsPanel";
-import SystemName from "./SystemName";
+import SystemsStrip, { type StripSystem } from "./SystemsStrip";
 import HealthBadge from "./HealthBadge";
 import ImpactedBy from "./ImpactedBy";
 import CascadeSource from "./CascadeSource";
@@ -60,7 +60,7 @@ import { entityLabel } from "../lib/entities";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { systemSlotsQuery, SYSTEM_SLOTS_PREFIX } from "../lib/system_slots";
 import { SYSTEM_HEALTH_PREFIX, systemHealthsQuery, componentHealthQuery } from "../lib/health";
-import { isRoomOf, slotsOf } from "../lib/detail";
+import { slotsOf } from "../lib/detail";
 import { can, useMe } from "../lib/auth";
 import { describeError, fmtTime } from "../lib/format";
 import { useNavigate } from "../lib/base";
@@ -246,6 +246,20 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   };
 
   const primary = createMemo(() => rows().find((r) => r.primary) ?? rows()[0]);
+  // The strip's row for each system it is part of (#3803): its name and address, its
+  // health from the fleet view, the slot this component fills there, and whether it is
+  // the primary. A system the reader may not open has no id on the wire: its name alone.
+  const stripSystems = createMemo<StripSystem[]>(() =>
+    rows().map((r) => ({
+      key: r.systemId ?? r.system,
+      label: r.label,
+      address: r.where,
+      href: r.systemId ? `/systems/${r.systemId}` : undefined,
+      health: r.systemId ? (view.data?.systems ?? []).find((x) => x.id === r.systemId)?.health : undefined,
+      slots: slotsIn(r.systemId),
+      primary: r.primary,
+    })),
+  );
   // Its own location, or (when it has none) its primary system's standing in.
   // A location withheld from this reader is still its own: no stand-in (#3040).
   const systemLocation = createMemo(() => {
@@ -271,6 +285,13 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   });
   // A blade has no gate of its own above it: the body says pending and miss.
   const pending = () => view.isPending || components.isPending;
+  // Systems this component is in that the strip cannot show: those its reader
+  // may not read, or every one when the memberships read itself was refused.
+  const stripHidden = () => {
+    const count = component()?.system_count ?? rows().length;
+    if (memberships.error) return count;
+    return view.data && memberships.data ? count - rows().length : 0;
+  };
 
   return (
     <DetailGate
@@ -282,12 +303,13 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
       onRetry={() => { void components.refetch(); }}
     >
       <div data-testid="component-detail" data-host={props.host} class="@container flex flex-col gap-3">
-        {/* In the room a system it serves makes, the location and the system
-            are one thing, named under Systems it serves. A blade has no
-            breadcrumb, so its card says where the location sits. */}
-        <Show when={locationId() && !(view.data && isRoomOf(view.data, locationId(), rows().map((r) => r.systemId)))}>
-          <LocationCard locationId={locationId()!} showName provenance={provenance()} path={props.host === "blade"} />
-        </Show>
+        {/* The systems it is part of, then where it is: both cards always show,
+            reading None where there is nothing, so the page has the same shape
+            every time. A blade has no breadcrumb, so its location
+            strip says where the location sits. A plain click on a system
+            opens it over this view. */}
+        <SystemsStrip systems={stripSystems()} hidden={stripHidden()} loading={view.isPending || memberships.isPending} onOpen={(id) => blades.push({ kind: "system", id })} />
+        <LocationCard locationId={locationId() ?? undefined} withheld={!!component()?.location_withheld} showName provenance={provenance()} path={props.host === "blade"} />
           <section data-testid="component-card" class="card overflow-hidden border border-base-300 bg-base-200 p-0">
             {/* State, age, identity: the header every detail view opens with.
                 A component has no transitions read, so since-when is what
@@ -445,30 +467,6 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                           )}
                         </For>
                       </dl>
-                    </section>
-                  </Show>
-                  {/* In no system, no card: a quiet state takes no space (#3790). Adding to a system is on Configure. */}
-                  <Show when={rows().length > 0}>
-                    <section data-testid="leaf-memberships" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
-                      <Eyebrow label="Systems it serves" hint="Each system this component belongs to, and the slot it fills there. The primary is the system answered when a question names none." />
-                      <ul class="mt-2 divide-y divide-base-300 rounded-field border border-base-300">
-                        <For each={rows()}>
-                          {(row) => (
-                            <li class="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-3 py-1.5">
-                              {/* The system's name with its address beside it (#2757). */}
-                              <Show when={row.systemId} fallback={<SystemName label={row.label} address={row.where} />}>
-                                <button type="button" class="min-w-0 cursor-pointer text-left hover:underline" onClick={() => blades.push({ kind: "system", id: row.systemId! })}><SystemName label={row.label} address={row.where} /></button>
-                              </Show>
-                              <For each={slotsIn(row.systemId)}>
-                                {(r) => <span class="badge badge-ghost badge-sm">{r}</span>}
-                              </For>
-                              <Show when={row.primary && rows().length > 1}>
-                                <span class="ml-auto rounded-field border border-primary/40 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-primary">primary</span>
-                              </Show>
-                            </li>
-                          )}
-                        </For>
-                      </ul>
                     </section>
                   </Show>
                 </div>

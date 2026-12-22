@@ -89,12 +89,12 @@ func TestAChildSystemInItsParentsSlotCountsByItsAlarms(t *testing.T) {
 	}
 }
 
-// Only a system's own child can be assigned, only to a slot that holds
-// systems, and only if the slot accepts its standard: a slot naming no
-// standards accepts any child, and one naming standards accepts only a
-// child built to one of them. A component cannot fill a slot that holds
-// systems.
-func TestOnlyAnOwnChildBuiltToAnAcceptedStandardFillsASlotForSystems(t *testing.T) {
+// A system fills only a slot that holds systems, and only if the slot
+// accepts its standard: a slot naming no standards accepts any system, and
+// one naming standards accepts only a system built to one of them. A
+// component cannot fill a slot that holds systems. (Any system the caller may
+// write can fill it, inside or not: TestASystemFillsASlotOnAnySystemTheCallerMayWrite.)
+func TestOnlyASystemBuiltToAnAcceptedStandardFillsASlotForSystems(t *testing.T) {
 	t.Parallel()
 	f := newSysAlarmFixture(t)
 	f.childRoom(t)
@@ -106,10 +106,6 @@ func TestOnlyAnOwnChildBuiltToAnAcceptedStandardFillsASlotForSystems(t *testing.
 		if _, err := f.gw.CreateSystem(f.ctx, "", s, f.all, f.all, f.all); err != nil {
 			t.Fatal(err)
 		}
-	}
-	var notChild *storage.ChildSystemShortfall
-	if err := f.gw.AssignChildSystem(f.ctx, "", "room-101", "codecs", "elsewhere", f.all, f.all); !errors.As(err, &notChild) {
-		t.Fatalf("assigning a system that is not room-101's child = %v, want refused as not its child", err)
 	}
 	var holds *storage.SlotHoldsShortfall
 	if err := f.gw.AssignChildSystem(f.ctx, "", "room-101", "projection", "codec-b", f.all, f.all); !errors.As(err, &holds) {
@@ -145,23 +141,19 @@ func TestOnlyAnOwnChildBuiltToAnAcceptedStandardFillsASlotForSystems(t *testing.
 	}
 }
 
-// Moving or deleting an assigned child is refused, naming the slot.
-// system:update on only one of the two systems is refused. Each assignment
-// writes its audit row.
-func TestAnAssignedChildCannotBeMovedOrDeletedAndBothSystemsNeedUpdate(t *testing.T) {
+// Moving a child that fills a slot is allowed, since a fill no longer needs
+// the child inside (#3636).
+// system:update on only one of the two systems is refused. Each fill writes
+// its audit row.
+func TestAFillingChildMovesAndBothSystemsNeedUpdate(t *testing.T) {
 	t.Parallel()
 	f := newSysAlarmFixture(t)
 	a, b := f.childRoom(t)
 	if _, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "room-102"}, f.all, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
-	var held *storage.ChildSystemAssigned
-	_, err := f.gw.MoveSystem(f.ctx, "", "codec-a", storage.SystemMove{ParentName: strptr("room-102")}, f.all, f.all, f.all)
-	if !errors.As(err, &held) || !strings.Contains(err.Error(), "codecs") {
-		t.Fatalf("moving an assigned child = %v, want refused naming the codecs slot", err)
-	}
-	if err := f.gw.DeleteSystem(f.ctx, "", "codec-a", f.all, f.all); !errors.As(err, &held) || !strings.Contains(err.Error(), "codecs") {
-		t.Fatalf("deleting an assigned child = %v, want refused naming the codecs slot", err)
+	if _, err := f.gw.MoveSystem(f.ctx, "", "codec-a", storage.SystemMove{ParentName: strptr("room-102")}, f.all, f.all, f.all); err != nil {
+		t.Fatalf("moving a child that fills a slot = %v, want moved", err)
 	}
 	parentOnly := scope.Set{SelfIDs: []string{f.sysID}}
 	if err := f.gw.AssignChildSystem(f.ctx, "", "room-101", "codecs", "codec-b", f.all, parentOnly); !errors.Is(err, storage.ErrSystemForbidden) {
@@ -178,11 +170,8 @@ func TestAnAssignedChildCannotBeMovedOrDeletedAndBothSystemsNeedUpdate(t *testin
 		t.Fatal(err)
 	}
 	if got := f.rows(t, `select verb || ' ' || (coalesce(new, old)->>'child_system') from audit_log
-		where resource = 'system_slot_assignment' and coalesce(new, old) ? 'child_system' order by seq`); strings.Join(got, ",") != "update codec-a,delete codec-a" {
+		where resource = 'slot_fill' and coalesce(new, old) ? 'child_system' order by seq`); strings.Join(got, ",") != "update codec-a,delete codec-a" {
 		t.Fatalf("audit rows for one child's assign and unassign = %v, want update then delete, each naming codec-a", got)
-	}
-	if _, err := f.gw.MoveSystem(f.ctx, "", "codec-a", storage.SystemMove{ParentName: strptr("room-102")}, f.all, f.all, f.all); err != nil {
-		t.Fatalf("moving the child once unassigned = %v, want moved", err)
 	}
 	if err := f.gw.DeleteSystem(f.ctx, "", "codec-a", f.all, f.all); err != nil {
 		t.Fatalf("deleting the child once unassigned = %v, want deleted (id %s)", err, a)
@@ -542,7 +531,7 @@ func TestAnOpenAssignmentHoldsWhatItsSlotHolds(t *testing.T) {
 			held.release()
 			finish(t, map[string]chan error{"the assignment": assigned})
 			if err := <-switched; !errors.Is(err, storage.ErrSlotHoldsChange) {
-				wrong := f.rows(t, `select r.name || ' holds ' || r.holds from system_slot r join system_slot_assignment a on a.slot_id = r.id where r.name = $1`, c.slot)
+				wrong := f.rows(t, `select r.name || ' holds ' || r.holds from system_slot r join slot_fill a on a.slot_id = r.id where r.name = $1`, c.slot)
 				t.Fatalf("switching a slot %s is being assigned to = %v, want refused; now %v", c.what, err, wrong)
 			}
 		})

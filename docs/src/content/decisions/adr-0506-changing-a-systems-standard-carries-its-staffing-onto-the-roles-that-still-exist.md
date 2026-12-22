@@ -2,7 +2,7 @@
 title: "Changing a system's standard carries its staffing onto the roles that still exist"
 date: 2026-10-26
 status: "Folded into [Core entities](/concepts/fleet/core-entities/)"
-summary: "When a system's standard changes, each assignment to a role of the outgoing standard moves onto the role of the same name the new standard declares, keeping its position where it is free, when the component is still a typed match for that role and the role has room under its capacity; every other one is released. A released component stays a member (giving up a role never ends membership), so it is never wedged: it can be unbound, restaffed and deleted. Clearing the standard releases every inherited assignment; the system's own roles keep theirs. Each move and release is audited in the change's transaction and the system's health recomputes after it. Staffing writes take a per-system advisory lock shared and a standard change takes it exclusive, so they serialize, and a one-time backfill releases the assignments a change already stranded"
+summary: "When a system's standard changes, each assignment to a role of the outgoing standard moves onto the role of the same name the new standard declares, keeping its position where it is free, when the component is still a typed match for that role and the role has room under its capacity; every other one is released. A released component stays a member, so it is never wedged: it can be unbound, restaffed and deleted. A released system stops being a member, since a system is a member only while it fills a slot (amended by #3636). Clearing the standard releases every inherited assignment; the system's own roles keep theirs. Each move and release is audited in the change's transaction and the system's health recomputes after it. Staffing writes take a per-system advisory lock shared and a standard change takes it exclusive, so they serialize, and a one-time backfill releases the assignments a change already stranded"
 refs: [506, 504, 503]
 ---
 
@@ -20,7 +20,9 @@ refs: [506, 504, 503]
      lowest positions first. A role of the same name that wants something else is a different
      requirement, so a component that no longer satisfies it is released, never staffed into a
      mismatch.
-  3. **Everything else is released, and released means a member with no role.** A role the new
+  3. **Everything else is released, and released means a member with no role.** (**Amended (#3636):**
+     this holds for a component only. A system is a member only while it fills a slot, so a released
+     system stops being a member; see [relationships](/concepts/fleet/relationships/).) A role the new
      standard does not declare, a component that no longer fits, and an occupant past the new
      capacity all lose the assignment and keep the membership, so the component can be unbound,
      restaffed or deleted at once. Clearing the standard (a one-off system) releases every

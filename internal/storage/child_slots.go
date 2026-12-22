@@ -4,18 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/health"
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 )
 
-// A child system in a slot on its parent (#3657). A slot holds components or
-// systems; one that holds systems is filled by the system's own children,
-// each counting toward it by its alarms, the way a component does: it
+// A system in a slot on another system (#3657). A slot holds components or
+// systems; one that holds systems is filled by other systems through their
+// membership (#3636), any system the caller may write, each counting toward it by its alarms, the way a component does: it
 // satisfies the slot unless it has an open outage-level alarm. So a child's
 // health never moves its parent's; its alarms do, through the rules that
 // check the slot.
@@ -60,15 +62,20 @@ func (e *SlotHoldsShortfall) Error() string {
 	return fmt.Sprintf("storage: slot %q holds %s; %q is a %s", e.Slot, e.Holds, e.Member, e.Kind)
 }
 
-// ChildSystemShortfall is a system offered to a slot of a system it is not
-// a child of: only a system's own child fills its slot.
-type ChildSystemShortfall struct {
-	Child  string
-	Parent string
+// MembershipLoopError is a system offered to a slot of a system that is
+// already a member of it, directly or through other systems, or of itself
+// (#3636): a system cannot be a member of a system that is a member of it.
+type MembershipLoopError struct {
+	Member string
+	System string
 }
 
-func (e *ChildSystemShortfall) Error() string {
-	return fmt.Sprintf("storage: system %q is not a child of %q; only a system's own child can fill its slot", e.Child, e.Parent)
+func (e *MembershipLoopError) Error() string {
+	if e.Member == e.System {
+		return fmt.Sprintf("%s cannot fill a slot of its own", e.System)
+	}
+	return fmt.Sprintf("%s cannot be a member of %s: %s is already a member of %s, directly or through other systems",
+		e.Member, e.System, e.System, e.Member)
 }
 
 // StandardShortfall is a child offered to a slot whose accepted standards
@@ -88,12 +95,15 @@ func (e *StandardShortfall) Error() string {
 	return fmt.Sprintf("storage: system %q is %s; slot %q wants a system built to %s", e.Child, built, e.Slot, strings.Join(e.WantStandards, " or "))
 }
 
-// ChildSystemAssigned is a move or delete of a child that fills a slot on
-// its parent: unassign it first.
+// ChildSystemAssigned is a second fill on one system: a system fills at most
+// one slot on a given system. Parent is the system whose
+// slot it fills, and ParentID its id, so a caller who cannot read that
+// system can be told less.
 type ChildSystemAssigned struct {
-	Child  string
-	Parent string
-	Slot   string
+	Child    string
+	Parent   string
+	ParentID string
+	Slot     string
 }
 
 func (e *ChildSystemAssigned) Error() string {
@@ -151,8 +161,8 @@ func resolveChild(ctx context.Context, q querier, parentID, childRef string, rea
 func childAssignmentImage(ctx context.Context, q txQuerier, systemID, slotID, childID, systemName, slotName, childName string) (map[string]any, error) {
 	img := map[string]any{"system": systemName, "slot": slotName, "child_system": childName, "assigned": false}
 	var position int
-	err := q.QueryRow(ctx, `select position from system_slot_assignment
-		where system_id = $1::uuid and slot_id = $2 and child_system_id = $3::uuid`, systemID, slotID, childID).Scan(&position)
+	err := q.QueryRow(ctx, `select ra.position from `+fillRows+` ra
+		where ra.system_id = $1::uuid and ra.slot_id = $2 and ra.child_system_id = $3::uuid`, systemID, slotID, childID).Scan(&position)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return img, nil
@@ -163,9 +173,12 @@ func childAssignmentImage(ctx context.Context, q txQuerier, systemID, slotID, ch
 	return img, nil
 }
 
-// AssignChildSystem puts a child system in a slot of its parent (#3657).
-// Refused when the system is not the parent's own child
-// (ChildSystemShortfall), when the slot holds components
+// AssignChildSystem puts a system in a slot of another system (#3657), which
+// makes it a member of that system (#3636). It need not sit inside it: any
+// system the caller may write fills a slot on any other. A name is looked up
+// among the system's own children first. Refused when the system is already a
+// member of the one it would fill, at any depth, or is that system
+// (MembershipLoopError), when the slot holds components
 // (SlotHoldsShortfall), when the slot names standards and the child is
 // built to none of them (StandardShortfall), when the child already fills
 // another slot on the parent (ChildSystemAssigned), or when the slot is
@@ -200,6 +213,15 @@ func (p *PG) assignChildOnce(ctx context.Context, actorID, systemName, slotName,
 	if err != nil {
 		return err
 	}
+	// A fill is a membership write (#3636): the platform system takes no
+	// operator system as a member, and joins no operator system (#1625).
+	for _, id := range []string{sys.ID, child.ID} {
+		if ok, err := isPlatformSystem(ctx, tx, id); err != nil {
+			return err
+		} else if ok {
+			return ErrPlatformMemberReserved
+		}
+	}
 	if err := lockSystemForStaffing(ctx, tx, sys.ID); err != nil {
 		return err
 	}
@@ -210,13 +232,20 @@ func (p *PG) assignChildOnce(ctx context.Context, actorID, systemName, slotName,
 	if err := lockAdvisory(ctx, tx, slotPositionLockKey(sys.ID, slotID)); err != nil {
 		return err
 	}
-	var parentID, standardID, standardName *string
-	if err := tx.QueryRow(ctx, `select s.parent_id::text, s.standard_id::text, st.name from system s
-		left join standard st on st.id = s.standard_id where s.id = $1::uuid for share of s`, child.ID).Scan(&parentID, &standardID, &standardName); err != nil {
+	var standardID, standardName *string
+	if err := tx.QueryRow(ctx, `select s.standard_id::text, st.name from system s
+		left join standard st on st.id = s.standard_id where s.id = $1::uuid for share of s`, child.ID).Scan(&standardID, &standardName); err != nil {
 		return fmt.Errorf("storage: lock child system %s: %w", child.ID, err)
 	}
-	if parentID == nil || *parentID != sys.ID {
-		return &ChildSystemShortfall{Child: child.Name, Parent: sys.Name}
+	if err := relationshipLoopLock(ctx, tx, relationship.TypeMembership); err != nil {
+		return err
+	}
+	loop, err := relationshipLoop(ctx, tx, "membership_relationship", "upstream_system_id", "downstream_system_id", child.ID, sys.ID)
+	if err != nil {
+		return err
+	}
+	if loop {
+		return &MembershipLoopError{Member: child.Name, System: sys.Name}
 	}
 	holds, standards, err := lockSlotHolds(ctx, tx, slotID)
 	if err != nil {
@@ -239,18 +268,18 @@ func (p *PG) assignChildOnce(ctx context.Context, actorID, systemName, slotName,
 		}
 	}
 	var held string
-	err = tx.QueryRow(ctx, `select r.name from system_slot_assignment ra join system_slot r on r.id = ra.slot_id
+	err = tx.QueryRow(ctx, `select r.name from `+fillRows+` ra join system_slot r on r.id = ra.slot_id
 		where ra.system_id = $1::uuid and ra.child_system_id = $2::uuid and ra.slot_id <> $3`, sys.ID, child.ID, slotID).Scan(&held)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
 		return fmt.Errorf("storage: check where child %s is assigned: %w", child.Name, err)
 	default:
-		return &ChildSystemAssigned{Child: child.Name, Parent: sys.Name, Slot: held}
+		return &ChildSystemAssigned{Child: child.Name, Parent: sys.Name, ParentID: sys.ID, Slot: held}
 	}
 	var here bool
-	if err := tx.QueryRow(ctx, `select exists (select 1 from system_slot_assignment
-		where system_id = $1::uuid and slot_id = $2 and child_system_id = $3::uuid)`, sys.ID, slotID, child.ID).Scan(&here); err != nil {
+	if err := tx.QueryRow(ctx, `select exists (select 1 from `+fillRows+` ra
+		where ra.system_id = $1::uuid and ra.slot_id = $2 and ra.child_system_id = $3::uuid)`, sys.ID, slotID, child.ID).Scan(&here); err != nil {
 		return fmt.Errorf("storage: check child assignment %s/%s: %w", systemName, slotName, err)
 	}
 	if here {
@@ -258,7 +287,7 @@ func (p *PG) assignChildOnce(ctx context.Context, actorID, systemName, slotName,
 	}
 	var capacity *int
 	var have int
-	if err := tx.QueryRow(ctx, `select r.capacity, (select count(*) from system_slot_assignment ra where ra.system_id = $1::uuid and ra.slot_id = $2)
+	if err := tx.QueryRow(ctx, `select r.capacity, (select count(*) from slot_fill ra where ra.system_id = $1::uuid and ra.slot_id = $2)
 		from system_slot r where r.id = $2`, sys.ID, slotID).Scan(&capacity, &have); err != nil {
 		return fmt.Errorf("storage: slot capacity check %s/%s: %w", systemName, slotID, err)
 	}
@@ -269,19 +298,25 @@ func (p *PG) assignChildOnce(ctx context.Context, actorID, systemName, slotName,
 	if err != nil {
 		return err
 	}
-	// The lowest free position, as a component's assignment takes it.
-	if _, err := tx.Exec(ctx, `insert into system_slot_assignment (system_id, slot_id, child_system_id, position)
+	// The child becomes a member of the system whose slot it fills (#3636):
+	// the fill hangs on that membership. Then the lowest free position, as a
+	// component's fill takes it.
+	membershipID, err := addChildMemberTx(ctx, tx, sys.ID, child.ID)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `insert into slot_fill (system_id, slot_id, membership_relationship_id, position)
 		select $1::uuid, $2, $3::uuid, coalesce(min(g.n), 1)
-		from generate_series(1, (select count(*) + 1 from system_slot_assignment where system_id = $1::uuid and slot_id = $2)) g(n)
-		where not exists (select 1 from system_slot_assignment ra where ra.system_id = $1::uuid and ra.slot_id = $2 and ra.position = g.n)`,
-		sys.ID, slotID, child.ID); err != nil {
+		from generate_series(1, (select count(*) + 1 from slot_fill where system_id = $1::uuid and slot_id = $2)) g(n)
+		where not exists (select 1 from slot_fill ra where ra.system_id = $1::uuid and ra.slot_id = $2 and ra.position = g.n)`,
+		sys.ID, slotID, membershipID); err != nil {
 		return mapSlotWriteErr(err)
 	}
 	after, err := childAssignmentImage(ctx, tx, sys.ID, slotID, child.ID, sys.Name, slotName, child.Name)
 	if err != nil {
 		return err
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "update", "system_slot_assignment", slotID, before, after); err != nil {
+	if err := writeAuditRes(ctx, tx, actorID, "update", "slot_fill", slotID, before, after); err != nil {
 		return err
 	}
 	// The parent's slot gained a member its rules read: it is due.
@@ -337,15 +372,22 @@ func (p *PG) unassignChildOnce(ctx context.Context, actorID, systemName, slotNam
 	if err != nil {
 		return err
 	}
-	var assignmentID string
-	if err := tx.QueryRow(ctx, `delete from system_slot_assignment
-		where system_id = $1::uuid and slot_id = $2 and child_system_id = $3::uuid returning id`, sys.ID, slotID, child.ID).Scan(&assignmentID); err != nil {
+	// The fill goes, and with it the child's membership: a child system is a
+	// member of a system while it fills one of its slots.
+	var assignmentID, membershipID string
+	if err := tx.QueryRow(ctx, `delete from slot_fill f using membership_relationship m
+		where m.id = f.membership_relationship_id
+		  and f.system_id = $1::uuid and f.slot_id = $2 and m.upstream_system_id = $3::uuid
+		returning f.id, m.id`, sys.ID, slotID, child.ID).Scan(&assignmentID, &membershipID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrChildAssignmentMissing
 		}
 		return fmt.Errorf("storage: unassign child system: %w", err)
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "delete", "system_slot_assignment", assignmentID, before, nil); err != nil {
+	if _, err := tx.Exec(ctx, `delete from membership_relationship where id = $1::uuid`, membershipID); err != nil {
+		return fmt.Errorf("storage: end child membership: %w", err)
+	}
+	if err := writeAuditRes(ctx, tx, actorID, "delete", "slot_fill", assignmentID, before, nil); err != nil {
 		return err
 	}
 	hctx, deferred := deferHealth(ctx)
@@ -365,21 +407,143 @@ func (p *PG) unassignChildOnce(ctx context.Context, actorID, systemName, slotNam
 	return nil
 }
 
-// refuseAssignedChild refuses a move or delete of a system that fills a
-// slot on its parent, naming the slot (#3657). The caller holds the
-// system's row lock, so an assignment racing it is seen or waits.
-func refuseAssignedChild(ctx context.Context, q querier, systemID string) error {
-	var child, parent, slot string
-	err := q.QueryRow(ctx, `select c.name, s.name, r.name from system_slot_assignment ra
-		join system c on c.id = ra.child_system_id join system s on s.id = ra.system_id join system_slot r on r.id = ra.slot_id
-		where ra.child_system_id = $1::uuid order by s.name, r.name limit 1`, systemID).Scan(&child, &parent, &slot)
-	if errors.Is(err, pgx.ErrNoRows) {
+// errFillSlotBusy ends a delete attempt that found a slot to lock which an
+// assign holds. retryDeadlock runs the delete again, from lockFillSlots.
+var errFillSlotBusy = errors.New("storage: a slot a delete must lock is busy")
+
+// lockFillSlots takes the position lock of every slot the filler fills, in one
+// sorted statement, before the delete takes any other lock. An assign takes the
+// slot's position lock and then the label and member locks, so a delete that
+// took those first and the position locks after would wait on an assign that
+// waits on it. column is upstream_component_id or upstream_system_id. The fills
+// are read again under the member locks (releaseFills), so a fill that lands in
+// between is still seen.
+func lockFillSlots(ctx context.Context, tx pgx.Tx, column, fillerID string) error {
+	if column != "upstream_component_id" && column != "upstream_system_id" {
+		return fmt.Errorf("storage: lock fill slots of %q", column)
+	}
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended(k, 0)) from (
+		select distinct 'slot_fill/' || f.system_id::text || '/' || f.slot_id::text as k
+		from slot_fill f join membership_relationship m on m.id = f.membership_relationship_id
+		where m.`+column+` = $1::uuid order by 1) s`, fillerID); err != nil {
+		return fmt.Errorf("storage: lock the slots %s fills: %w", fillerID, err)
+	}
+	return nil
+}
+
+// releaseFills ends every slot fill the component or system given holds, in
+// the delete's own transaction (#3755). A system may fill a slot on any other,
+// so the one who fills it can sit where its admin has no write on the system
+// that holds the slot, and a delete must not wait on a step that admin cannot
+// take. Each ended fill gets its audit row, and the system that held the slot
+// is marked due, since its rules read the filler. The membership itself ends
+// with the delete, and relationship_history keeps it. column names the filler:
+// upstream_component_id or upstream_system_id. The caller holds the filler's
+// row lock.
+func (p *PG) releaseFills(ctx context.Context, tx pgx.Tx, actorID, column, fillerID string) error {
+	if column != "upstream_component_id" && column != "upstream_system_id" {
+		return fmt.Errorf("storage: release fills of %q", column)
+	}
+	rows, err := tx.Query(ctx, `select f.id::text, f.system_id::text, f.slot_id::text, s.name, sl.name, coalesce(c.name, cs.name)
+		from slot_fill f
+		join membership_relationship m on m.id = f.membership_relationship_id
+		join system s on s.id = f.system_id
+		join system_slot sl on sl.id = f.slot_id
+		left join component c on c.id = m.upstream_component_id
+		left join system cs on cs.id = m.upstream_system_id
+		where m.`+column+` = $1::uuid order by s.name, sl.name, f.id`, fillerID)
+	if err != nil {
+		return fmt.Errorf("storage: fills of %s: %w", fillerID, err)
+	}
+	type fill struct{ ID, systemID, slotID, system, slot, filler string }
+	var fills []fill
+	for rows.Next() {
+		var x fill
+		if err := rows.Scan(&x.ID, &x.systemID, &x.slotID, &x.system, &x.slot, &x.filler); err != nil {
+			rows.Close()
+			return fmt.Errorf("storage: scan fill of %s: %w", fillerID, err)
+		}
+		fills = append(fills, x)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("storage: fills of %s: %w", fillerID, err)
+	}
+	if len(fills) == 0 {
 		return nil
 	}
-	if err != nil {
-		return fmt.Errorf("storage: check system %s fills no slot: %w", systemID, err)
+	// The position locks the assign and unassign paths take, so a fill being
+	// placed or moved in the slot is not raced. lockFillSlots took the ones for
+	// the fills it saw, and asking again for those succeeds at once. A slot it
+	// did not see (a fill that landed since) is only tried: waiting for it now
+	// would hold the label lock against an assign that holds that slot, so a
+	// busy one ends the attempt and the delete starts over from lockFillSlots.
+	keys := make([]string, 0, len(fills))
+	ids := make([]string, 0, len(fills))
+	for _, x := range fills {
+		keys = append(keys, slotPositionLockKey(x.systemID, x.slotID))
+		ids = append(ids, x.ID)
 	}
-	return &ChildSystemAssigned{Child: child, Parent: parent, Slot: slot}
+	slices.Sort(keys)
+	keys = slices.Compact(keys)
+	var all bool
+	if err := tx.QueryRow(ctx, `select coalesce(bool_and(got), true) from (select pg_try_advisory_xact_lock(hashtextextended(k, 0)) as got from unnest($1::text[]) as t(k)) s`, keys).Scan(&all); err != nil {
+		return fmt.Errorf("storage: lock the slots of %s: %w", fillerID, err)
+	}
+	if !all {
+		return errFillSlotBusy
+	}
+	// The fills read above were read before their locks: an unassign that held
+	// one may have ended its fill since, so the delete takes only the fills
+	// still there, and one already gone counts as ended with no second row.
+	drows, err := tx.Query(ctx, `delete from slot_fill where id = any($1::uuid[]) returning id::text, position`, ids)
+	if err != nil {
+		return fmt.Errorf("storage: end the fills of %s: %w", fillerID, err)
+	}
+	ended := map[string]int{}
+	for drows.Next() {
+		var id string
+		var position int
+		if err := drows.Scan(&id, &position); err != nil {
+			drows.Close()
+			return fmt.Errorf("storage: scan ended fill of %s: %w", fillerID, err)
+		}
+		ended[id] = position
+	}
+	drows.Close()
+	if err := drows.Err(); err != nil {
+		return fmt.Errorf("storage: end the fills of %s: %w", fillerID, err)
+	}
+	auditIDs := make([]string, 0, len(ended))
+	befores := make([]any, 0, len(ended))
+	parents := make([]string, 0, len(ended))
+	for _, x := range fills {
+		position, ok := ended[x.ID]
+		if !ok {
+			continue
+		}
+		before := map[string]any{"system": x.system, "slot": x.slot, "assigned": true, "position": position}
+		if column == "upstream_component_id" {
+			before["component"] = x.filler
+		} else {
+			before["child_system"] = x.filler
+		}
+		auditIDs = append(auditIDs, x.ID)
+		befores = append(befores, before)
+		parents = append(parents, x.systemID)
+	}
+	if len(parents) == 0 {
+		return nil
+	}
+	if err := writeAuditDeletes(ctx, tx, actorID, "slot_fill", auditIDs, befores); err != nil {
+		return err
+	}
+	slices.Sort(parents)
+	parents = slices.Compact(parents)
+	if err := p.markSystemsChanged(ctx, tx, parents...); err != nil {
+		return err
+	}
+	return markSystemCalcRules(ctx, tx, parents...)
 }
 
 // markParentsOfFaults marks due each parent whose slot holds one of systems
@@ -389,7 +553,9 @@ func refuseAssignedChild(ctx context.Context, q querier, systemID string) error 
 // staffedMarkingFaults writes a member component's. It costs one statement
 // when no system given fills a slot.
 func (p *PG) markParentsOfFaults(ctx context.Context, q txQuerier, systems []string) error {
-	rows, err := q.Query(ctx, `select distinct child_system_id::text from system_slot_assignment where child_system_id = any($1::uuid[]) order by 1`, systems)
+	rows, err := q.Query(ctx, `select distinct m.upstream_system_id::text from membership_relationship m
+		join slot_fill f on f.membership_relationship_id = m.id
+		where m.upstream_system_id = any($1::uuid[]) order by 1`, systems)
 	if err != nil {
 		return fmt.Errorf("storage: children in slots among %d systems: %w", len(systems), err)
 	}
@@ -414,7 +580,7 @@ func (p *PG) markParentsOfFaults(ctx context.Context, q txQuerier, systems []str
 				  and p.instance = '' and p.provenance = 'calculated'
 				order by p.id desc limit 1) l on true),
 		parent as (
-			select distinct ra.system_id from system_slot_assignment ra join x on x.id = ra.child_system_id and x.faulty)
+			select distinct ra.system_id from `+fillRows+` ra join x on x.id = ra.child_system_id and x.faulty)
 		insert into system_event_rule_due (system_id, by_change)
 		select s.id, $5 from system s join parent f on f.system_id = s.id
 		where exists (select 1 from system_event_rule_binding b where b.platform or b.system_id = s.id or b.standard_id = s.standard_id)
@@ -451,7 +617,7 @@ func childStandardAccepted(ctx context.Context, q querier, childID string, stand
 func (p *PG) healthChildMembers(ctx context.Context, q txQuerier, systemID string, sysRead scope.Set) ([]HealthMember, error) {
 	f := newReadFilter(systemTable, sysRead, 2)
 	rows, err := q.Query(ctx, f.With+`
-		select cs.id::text, cs.name, r.name from system_slot_assignment ra
+		select cs.id::text, cs.name, r.name from `+fillRows+` ra
 		join system cs on cs.id = ra.child_system_id join system_slot r on r.id = ra.slot_id
 		where ra.system_id = $1::uuid and `+f.Pred("cs.id")+`
 		order by cs.name, cs.id`, append([]any{systemID}, f.Args...)...)
@@ -484,4 +650,23 @@ func (p *PG) healthChildMembers(ctx context.Context, q txQuerier, systemID strin
 		}
 	}
 	return out, nil
+}
+
+// addChildMemberTx makes a child system a member of a system, or finds the
+// membership it already has, and returns its id (#3636).
+func addChildMemberTx(ctx context.Context, q txQuerier, systemID, childID string) (string, error) {
+	var id string
+	if err := q.QueryRow(ctx, `
+		with ins as (
+			insert into membership_relationship (downstream_system_id, upstream_system_id, by)
+			values ($1::uuid, $2::uuid, 'hand')
+			on conflict (downstream_system_id, upstream_system_id) where upstream_system_id is not null do nothing
+			returning id
+		)
+		select coalesce((select id from ins), (select id from membership_relationship
+			where downstream_system_id = $1::uuid and upstream_system_id = $2::uuid))::text`,
+		systemID, childID).Scan(&id); err != nil {
+		return "", fmt.Errorf("storage: make %s a member of %s: %w", childID, systemID, err)
+	}
+	return id, nil
 }

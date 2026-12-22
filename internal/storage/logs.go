@@ -490,7 +490,8 @@ func (p *PG) ListSystemLogs(ctx context.Context, systemID string, rng HistoryRan
 			instance, source,
 			coalesce(severity, ''), coalesce(facility, ''), message, attributes, labels, coalesce(correlation_id, ''), received_at, %s
 		from log_line
-		where log_line.component_id in (select m.component_id from system_member m where m.system_id = $1::uuid)
+		where log_line.component_id in (select m.upstream_component_id from membership_relationship m
+			where m.downstream_system_id = $1::uuid and m.upstream_component_id is not null)
 		  and %s
 		  and %s%s
 		order by %s desc, log_line.id desc
@@ -523,7 +524,8 @@ func (p *PG) ListSystemLogSources(ctx context.Context, systemID string, rng Hist
 	args = append(args, f.Args...)
 	return p.logSources(ctx, f.With+fmt.Sprintf(`
 		select distinct source from log_line
-		where log_line.component_id in (select m.component_id from system_member m where m.system_id = $1::uuid)
+		where log_line.component_id in (select m.upstream_component_id from membership_relationship m
+			where m.downstream_system_id = $1::uuid and m.upstream_component_id is not null)
 		  and %s
 		  and source <> '' and %s
 		order by source limit 50`, f.Pred("log_line.component_id"), bound), args)

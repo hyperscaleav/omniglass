@@ -186,7 +186,7 @@ func TestRelationshipRoundTripsOverHTTP(t *testing.T) {
 	for _, ty := range types.RelationshipTypes {
 		typeVerbs = append(typeVerbs, ty.Name+"/"+ty.UpstreamVerb+"/"+ty.DownstreamVerb)
 	}
-	if !slices.Equal(typeVerbs, []string{"manages/manages/managed by", "schedules/schedules/scheduled by"}) {
+	if !slices.Equal(typeVerbs, []string{"manages/manages/managed by", "membership/member of/has member", "schedules/schedules/scheduled by"}) {
 		t.Fatalf("relationship types = %v", typeVerbs)
 	}
 }
@@ -222,6 +222,21 @@ func TestRelationshipRefusalsOverHTTP(t *testing.T) {
 	if st, raw := f.c.send(f.owner, http.MethodPost, "/relationships", manageSystemBody("ucc-cloud", "R-2", "room-a")); st != http.StatusConflict {
 		t.Errorf("a second subject for one record = %d %s, want 409", st, raw)
 	}
+}
+
+// The fleet list refuses type=membership with no end named (#3755): every
+// component is a member of some system, so it would be one unpaged answer
+// with a row per component. Naming a system or a component lists its own.
+func TestTheFleetListRefusesMembershipsWithNoEndNamed(t *testing.T) {
+	t.Parallel()
+	f := newRelationshipE2E(t)
+	st, raw := f.c.send(f.owner, http.MethodGet, "/relationships?type=membership", nil)
+	if st != http.StatusUnprocessableEntity || !strings.Contains(string(raw), "name a system or a component") {
+		t.Fatalf("memberships with no end named = %d %s, want 422 saying to name a system or a component", st, raw)
+	}
+	f.relationships(f.owner, "/relationships?type=membership&downstream_kind=system&downstream=room-a")
+	f.relationships(f.owner, "/relationships?type=membership&upstream_kind=component&upstream=ucc-cloud")
+	f.relationships(f.owner, "/relationships?type=manages")
 }
 
 // Reads leave out what the caller cannot read, with no count of it (#3633): a

@@ -108,6 +108,7 @@ describe("resourceLabel", () => {
 
   it("labels a slot assignment by the slot, a grant by its role", () => {
     expect(resourceLabel(labelEv("system_slot_assignment", { system: "boardroom", slot: "camera", component: "cam-1" }))).toBe("camera");
+    expect(resourceLabel(labelEv("slot_fill", { system: "boardroom", slot: "camera", component: "cam-1" }))).toBe("camera");
     expect(resourceLabel(labelEv("user_grant", { Role: "admin", ScopeKind: "all" }))).toBe("admin");
   });
 

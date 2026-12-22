@@ -78,7 +78,7 @@ type scopedConfig[T any] struct {
 	// the hook needs those rows in hand: once the cascade has fired there is
 	// nothing left to read them from. Optional; nil for entities whose removal
 	// takes nothing else with it.
-	beforeDelete func(ctx context.Context, p *PG, tx pgx.Tx, before *T) error
+	beforeDelete func(ctx context.Context, p *PG, tx pgx.Tx, actorID string, before *T) error
 	// afterDelete runs inside the delete's transaction, after the row is gone and
 	// before the commit, receiving the entity as it was. It exists for the ripples
 	// a delete causes elsewhere: removing a degraded system improves the health of
@@ -922,7 +922,7 @@ func scopedDelete[T any](ctx context.Context, p *PG, cfg scopedConfig[T], actorI
 		return err
 	}
 	if cfg.beforeDelete != nil {
-		if err := cfg.beforeDelete(ctx, p, tx, before); err != nil {
+		if err := cfg.beforeDelete(ctx, p, tx, actorID, before); err != nil {
 			return err
 		}
 	}

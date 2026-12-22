@@ -117,7 +117,7 @@ func TestCreatePlanLandsWhole(t *testing.T) {
 	if made.Locations[1].ParentID == nil || *made.Locations[1].ParentID != made.Locations[0].ID {
 		t.Fatalf("the floor's parent is %v, want the building", made.Locations[1].ParentID)
 	}
-	if got := count(`select count(*) from system_slot_assignment`); got != 2 {
+	if got := count(`select count(*) from slot_fill`); got != 2 {
 		t.Fatalf("slot assignments = %d, want 2", got)
 	}
 	if got := count(`select count(*) from property where provenance = 'declared' and component_id is not null`); got != 1 {

@@ -934,6 +934,187 @@ export type AppendAssistantConversationInputBody = {
   usage?: AssistantUsage;
 };
 
+/**
+ * How the current link was made: hand by a person or a token, proposal by a person approving an item here, match by the driver's match, seed by the lab seed
+ */
+export type ApprovalBodyCurrentBy = typeof ApprovalBodyCurrentBy[keyof typeof ApprovalBodyCurrentBy];
+
+
+export const ApprovalBodyCurrentBy = {
+  hand: 'hand',
+  proposal: 'proposal',
+  match: 'match',
+  derived: 'derived',
+  seed: 'seed',
+} as const;
+
+/**
+ * What kind of thing it is
+ */
+export type ApprovalChoiceBodyKind = typeof ApprovalChoiceBodyKind[keyof typeof ApprovalChoiceBodyKind];
+
+
+export const ApprovalChoiceBodyKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+export type ApprovalChoiceBody = {
+  /** Whether the caller may update it, so may approve the item by choosing it */
+  can_choose: boolean;
+  /** Its uuid, the address to navigate by, and what an approval names as its choice */
+  id: string;
+  /** What kind of thing it is */
+  kind: ApprovalChoiceBodyKind;
+  /** What an operator reads for it; absent when it has no label, and the name stands in */
+  label?: string;
+  /** Its name */
+  name: string;
+};
+
+/**
+ * What kind of thing it is
+ */
+export type MatchedThingBodyKind = typeof MatchedThingBodyKind[keyof typeof MatchedThingBodyKind];
+
+
+export const MatchedThingBodyKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+export type MatchedThingBody = {
+  /** Its uuid, the address to navigate by */
+  id: string;
+  /** What kind of thing it is */
+  kind: MatchedThingBodyKind;
+  /** What an operator reads for it; absent when it has no label, and the name stands in */
+  label?: string;
+  /** Its name */
+  name: string;
+};
+
+export type ApprovalPlaceBody = {
+  /** The location's uuid, the address to navigate by */
+  id: string;
+  /** What an operator reads for it; absent when it has no label */
+  label?: string;
+  /** Its name */
+  name: string;
+};
+
+export type ApprovalSubjectBody = {
+  /** For a record, its key: the property type naming what kind of ID its name is (e.g. ucc-device-id) */
+  key?: string;
+  /** What kind of thing it is about: record, a record a service reports */
+  kind: string;
+  /** What the service says it is, its make and model; absent when it says neither */
+  label?: string;
+  /** Its name: for a record, the service's own ID for the thing */
+  name: string;
+};
+
+/**
+ * A change that waits for someone who may approve it to say yes or no, such as a record the driver's match found two or more candidates for, or a link the match says belongs to something else.
+ */
+export type ApprovalBody = {
+  /** Whether the caller holds it on at least one choice, and on what the subject is linked to now. An item it cannot approve is refused */
+  can_approve: boolean;
+  /**
+     * What approving links the subject to: the one for a link_move or a re_point, the candidates to choose from for an ambiguous_match. Only those the caller can read are named
+     * @nullable
+     */
+  choices: ApprovalChoiceBody[] | null;
+  /** What the subject is linked to now; absent when nothing is, or when the caller cannot read it */
+  current?: MatchedThingBody;
+  /** How the current link was made: hand by a person or a token, proposal by a person approving an item here, match by the driver's match, seed by the lab seed */
+  current_by?: ApprovalBodyCurrentBy;
+  /** Whether the subject is linked to something the caller cannot read, so is not named */
+  current_hidden: boolean;
+  /** How many choices there are, those the caller cannot read too. With more, the match stopped counting here */
+  found: number;
+  /** The item's address for a decision. It says what was read, so deciding an item that changed since is refused */
+  id: string;
+  /** What waits: ambiguous_match is a record the driver's match found two or more candidates for, which a person chooses between; link_move is a linked record the match now finds another thing for, which moves only on approval (a link made by a person is pinned, so this is how the match proposes a change to it); re_point is a record with no link that matches what another record of the same service is linked to, as when the service gives a thing a new ID */
+  kind: string;
+  /**
+     * Where its choices and current link are, among those the caller can read: what the location filter looks at
+     * @nullable
+     */
+  locations: ApprovalPlaceBody[] | null;
+  /** Whether the match found more things than it names: the choices are the first it found, and found counts one past them */
+  more: boolean;
+  /** The permission approving it needs on what it links to (component:update or system:update), beyond component:update on the subject's service, which every item listed needs */
+  permission: string;
+  /** Why it waits, in a sentence */
+  reason: string;
+  /** For a re_point, the record whose link moves to this one */
+  replaces?: string;
+  /** What the item is about */
+  subject: ApprovalSubjectBody;
+  /** The component the subject is on: for a record, the service that reports it */
+  upstream?: MatchedThingBody;
+  /** Since when the driver's match has found what the item says: it moves only when that finding changes */
+  waiting_since: string;
+};
+
+export type ApprovalDecisionBody = {
+  /** The uuid of the choice to link it to, as the list gives it, never its name. Needed for an item with several choices; one with one choice links to it. Anything else, a name or the uuid of something that is not one of the choices the caller can see, is refused */
+  choice?: string;
+  /**
+     * The item's id, as the list gave it
+     * @minLength 1
+     */
+  id: string;
+};
+
+/**
+ * What became of it: approved, rejected, or refused with a reason, leaving it as it was
+ */
+export type ApprovalResultBodyOutcome = typeof ApprovalResultBodyOutcome[keyof typeof ApprovalResultBodyOutcome];
+
+
+export const ApprovalResultBodyOutcome = {
+  approved: 'approved',
+  rejected: 'rejected',
+  refused: 'refused',
+} as const;
+
+export type ApprovalResultBody = {
+  /** The item's id */
+  id: string;
+  /** What became of it: approved, rejected, or refused with a reason, leaving it as it was */
+  outcome: ApprovalResultBodyOutcome;
+  /** For a refused item, why */
+  reason?: string;
+  /** For an approved item, the relationship it made */
+  relationship_id?: string;
+  /** For a refused item, the HTTP status the refusal would have on its own: 403 a permission the caller lacks (the reason names it), 404 an item that is gone or outside the caller's read, 409 one that changed since it was read, 422 a choice it needs */
+  status?: number;
+};
+
+export type ApprovalResultsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * One result for each item, in the order asked
+     * @nullable
+     */
+  results: ApprovalResultBody[] | null;
+};
+
+export type ApproveApprovalsInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * The items to approve, at most 500
+     * @minItems 1
+     * @maxItems 500
+     * @nullable
+     */
+  items: ApprovalDecisionBody[] | null;
+};
+
 export type AssistantConversation = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -1155,8 +1336,6 @@ export type AvatarOutputBody = {
 export type CreateComponentInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** Mark the component as still being added: it is left out of the component list until POST /components/{name}:finishAdding clears the mark, and the server removes it, with its endpoints, if that has not happened within 30 minutes. For a page that makes a component before the person is done, so a closed tab leaves nothing behind. */
-  being_added?: boolean;
   /**
      * The name a create form previewed (POST /components:renderLabel returns it). The create is refused with a 409 naming what it would produce instead, rather than silently landing a different name, if the number was taken or the type's stem moved while the form was open. It does not name the row (the platform still does, and the row is still name_generated): it only asserts what that name will be. Applies only when the platform names the row: sending it beside a name is a 422.
      * @minLength 1
@@ -1249,8 +1428,6 @@ export type ComponentBody = {
      * @nullable
      */
   actions?: string[] | null;
-  /** True while the component was made with being_added and has not been finished with :finishAdding. It is left out of the component list until then, and the server removes it with its endpoints if it is not finished within 30 minutes. */
-  being_added?: boolean;
   /** The resolved effective tags (key -> winning value) that cascade onto this component; for the Tags column. Provenance is in the effective-tags detail view. */
   effective_tags?: ComponentBodyEffectiveTags;
   id: string;
@@ -5260,7 +5437,7 @@ export type EffectiveSecretsOutputBody = {
 };
 
 /**
- * What fills the slot: components, or child systems of the system (systems that sit inside it). A child system in a slot counts as satisfying unless it has an outage-level alarm
+ * What fills the slot: components, or systems. Any system the caller may update can fill it, not only one that sits inside this system. A system in a slot counts as satisfying unless it has an outage-level alarm
  */
 export type EffectiveSlotBodyHolds = typeof EffectiveSlotBodyHolds[keyof typeof EffectiveSlotBodyHolds];
 
@@ -5272,7 +5449,7 @@ export const EffectiveSlotBodyHolds = {
 
 export type EffectiveSlotBody = {
   /**
-     * For a slot that holds systems: the standards a filling child system must be built to; empty accepts any child, built to a standard or not
+     * For a slot that holds systems: the standards a filling system must be built to; empty accepts any system, built to a standard or not
      * @nullable
      */
   accepted_standards: string[] | null;
@@ -5286,7 +5463,7 @@ export type EffectiveSlotBody = {
   /** How many components fill the slot, including any the caller may not read */
   assigned: number;
   /**
-     * The members filling this slot in this system that the caller may read, by name: components (component:read) in a slot that holds components, child systems (system:read) in one that holds systems; assigned and understaffed count every one
+     * The members filling this slot in this system that the caller may read, by name: components (component:read) in a slot that holds components, systems (system:read) in one that holds systems; assigned and understaffed count every one
      * @nullable
      */
   assigned_to: string[] | null;
@@ -5300,7 +5477,7 @@ export type EffectiveSlotBody = {
   expected_input_overridden?: boolean;
   /** True when the slot is inherited from the system's standard; false when declared on the system */
   from_standard: boolean;
-  /** What fills the slot: components, or child systems of the system (systems that sit inside it). A child system in a slot counts as satisfying unless it has an outage-level alarm */
+  /** What fills the slot: components, or systems. Any system the caller may update can fill it, not only one that sits inside this system. A system in a slot counts as satisfying unless it has an outage-level alarm */
   holds: EffectiveSlotBodyHolds;
   label: string;
   name: string;
@@ -6681,6 +6858,16 @@ export type ListAlarmsOutputBody = {
   health: string;
 };
 
+export type ListApprovalsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * Every item waiting for the caller, newest first, at most 1000
+     * @nullable
+     */
+  approvals: ApprovalBody[] | null;
+};
+
 export type ListAssistantConversationsOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -6804,28 +6991,6 @@ export const RelationshipBodyDownstreamKind = {
 } as const;
 
 /**
- * What kind of thing it is
- */
-export type MatchedThingBodyKind = typeof MatchedThingBodyKind[keyof typeof MatchedThingBodyKind];
-
-
-export const MatchedThingBodyKind = {
-  component: 'component',
-  system: 'system',
-} as const;
-
-export type MatchedThingBody = {
-  /** Its uuid, the address to navigate by */
-  id: string;
-  /** What kind of thing it is */
-  kind: MatchedThingBodyKind;
-  /** What an operator reads for it; absent when it has no label, and the name stands in */
-  label?: string;
-  /** Its name */
-  name: string;
-};
-
-/**
  * What the driver's match found: matched is one, none is nothing, several is more than one, which never links, shared is one that another record of the same service also matches or is linked to, so neither links, disagrees is one that says two different values of itself, no_field is that the service said nothing the driver compares, unlinked is one that a person ended the link to, no_location is that the service has no location to match in, loop is one component that already manages the service, which it does not manage back
  */
 export type RecordMatchBodyOutcome = typeof RecordMatchBodyOutcome[keyof typeof RecordMatchBodyOutcome];
@@ -6853,7 +7018,7 @@ export type RecordMatchBody = {
   differs_from_link: boolean;
   /** The property that line looks things up by, as an operator reads it, such as Serial number */
   field?: string;
-  /** How many components or systems the line found, those the caller cannot read too. Counting stops at two, so 2 means two or more */
+  /** How many components or systems the line found, those the caller cannot read too. Counting stops past 20, so 21 means more than 20 */
   found: number;
   /** The driver's match line that decided, or the first one tried; on a relationship a match made, the line that made it */
   line?: string;
@@ -8326,7 +8491,7 @@ export type ListStandardPropertiesOutputBody = {
 };
 
 /**
- * What fills the slot: components, or child systems of the system (systems that sit inside it). A child system in a slot counts as satisfying unless it has an outage-level alarm
+ * What fills the slot: components, or systems. Any system the caller may update can fill it, not only one that sits inside this system. A system in a slot counts as satisfying unless it has an outage-level alarm
  */
 export type SystemSlotBodyHolds = typeof SystemSlotBodyHolds[keyof typeof SystemSlotBodyHolds];
 
@@ -8340,7 +8505,7 @@ export type SystemSlotBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * For a slot that holds systems: the standards a filling child system must be built to; empty accepts any child, built to a standard or not
+     * For a slot that holds systems: the standards a filling system must be built to; empty accepts any system, built to a standard or not
      * @nullable
      */
   accepted_standards: string[] | null;
@@ -8355,7 +8520,7 @@ export type SystemSlotBody = {
   capacity?: number;
   /** The input a display or projector slot is expected to show (for example hdmi1), a declaration a system event rule reads as slot.<name>.expected_input; absent when none is declared. A system may override it */
   expected_input?: string;
-  /** What fills the slot: components, or child systems of the system (systems that sit inside it). A child system in a slot counts as satisfying unless it has an outage-level alarm */
+  /** What fills the slot: components, or systems. Any system the caller may update can fill it, not only one that sits inside this system. A system in a slot counts as satisfying unless it has an outage-level alarm */
   holds: SystemSlotBodyHolds;
   /** The slot's human label */
   label: string;
@@ -10669,6 +10834,18 @@ export type RecordValueBody = {
   value: string;
 };
 
+export type RejectApprovalsInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * The ids of the items to reject, at most 500
+     * @minItems 1
+     * @maxItems 500
+     * @nullable
+     */
+  ids: string[] | null;
+};
+
 export type RenameCalcRuleInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -11943,7 +12120,7 @@ export type SlotOverrideInputBody = {
 };
 
 /**
- * What fills the slot: components (the default on first declare) or child systems of the system. It changes only while the slot is empty; a slot that holds systems takes no accepted_types or pinned_products
+ * What fills the slot: components (the default on first declare) or systems. It changes only while the slot is empty; a slot that holds systems takes no accepted_types or pinned_products
  */
 export type SlotSpecBodyHolds = typeof SlotSpecBodyHolds[keyof typeof SlotSpecBodyHolds];
 
@@ -11957,7 +12134,7 @@ export type SlotSpecBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * For a slot that holds systems: the standards, by name or uuid, a filling child system must be built to; replaces the set wholesale when written, and an empty set accepts any child. Clearing it means naming accepted_standards in update_mask
+     * For a slot that holds systems: the standards, by name or uuid, a filling system must be built to; replaces the set wholesale when written, and an empty set accepts any system. Clearing it means naming accepted_standards in update_mask
      * @nullable
      */
   accepted_standards?: string[] | null;
@@ -11975,7 +12152,7 @@ export type SlotSpecBody = {
   capacity?: number;
   /** The input a display or projector slot is expected to show (for example hdmi1), which a system event rule reads as slot.<name>.expected_input. Clearing it means naming expected_input in update_mask */
   expected_input?: string;
-  /** What fills the slot: components (the default on first declare) or child systems of the system. It changes only while the slot is empty; a slot that holds systems takes no accepted_types or pinned_products */
+  /** What fills the slot: components (the default on first declare) or systems. It changes only while the slot is empty; a slot that holds systems takes no accepted_types or pinned_products */
   holds?: SlotSpecBodyHolds;
   /** The slot's human label; defaults to the slot name on first declare */
   label?: string;
@@ -13467,6 +13644,13 @@ export const ListAlarmsSnoozed = {
   false: 'false',
 } as const;
 
+export type ListApprovalsParams = {
+  /** Only items of this kind, as an item's kind names it. A kind no item can have is refused with the kinds there are */
+  kind?: string;
+  /** Only items whose choices or current link sit at this location or below it, by name, uuid or dotted address */
+  location?: string;
+};
+
 export type ListAuditLogParams = {
   /** Max rows to return, newest first (default 100, capped at 500) */
   limit?: number;
@@ -13882,7 +14066,7 @@ export type ListProductsParams = {
 };
 
 export type ListRelationshipsParams = {
-  /** Only relationships of this type, such as manages */
+  /** Only relationships of this type, such as manages. The membership type needs an end named too (upstream or downstream), since every component is a member of some system */
   type?: string;
   /** The kind of the upstream named in upstream */
   upstream_kind?: ListRelationshipsUpstreamKind;
@@ -15200,6 +15384,141 @@ export const listAlarms = async (params?: ListAlarmsParams, options?: Parameters
     method: 'GET'
 
 
+  }
+);}
+
+
+
+export type listApprovalsResponse200 = {
+  data: ListApprovalsOutputBody
+  status: 200
+}
+
+export type listApprovalsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listApprovalsResponseSuccess = (listApprovalsResponse200) & {
+  headers: Headers;
+};
+export type listApprovalsResponseError = (listApprovalsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listApprovalsResponse = (listApprovalsResponseSuccess | listApprovalsResponseError)
+
+export const getListApprovalsUrl = (params?: ListApprovalsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/approvals?${stringifiedParams}` : `/approvals`
+}
+
+/**
+ * The approvals inbox: every change that waits for someone who may approve it, newest first, each with its kind, its subject, why it waits, what approving it does, and the permission that approves it. Today its items come from the driver's match: a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). An item goes when its record links or the match finds something else. Gated by component:update: an item about a record lists only when the caller may update the service that reports it, and its choices and current link are named only within the caller's read. can_approve says whether the caller may also update what it would link to; POST /approvals:approve refuses an item it may not.
+ * @summary List what waits for someone to approve or reject
+ */
+export const listApprovals = async (params?: ListApprovalsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listApprovalsResponse> => {
+
+  return ogFetch<listApprovalsResponse>(getListApprovalsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type approveApprovalsResponse200 = {
+  data: ApprovalResultsOutputBody
+  status: 200
+}
+
+export type approveApprovalsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type approveApprovalsResponseSuccess = (approveApprovalsResponse200) & {
+  headers: Headers;
+};
+export type approveApprovalsResponseError = (approveApprovalsResponseDefault) & {
+  headers: Headers;
+};
+
+export type approveApprovalsResponse = (approveApprovalsResponseSuccess | approveApprovalsResponseError)
+
+export const getApproveApprovalsUrl = () => {
+
+
+
+
+  return `/approvals:approve`
+}
+
+/**
+ * Approves each item, each on its own: one refused leaves the rest to go through, and the results say what became of each. Approving a record's item makes the manages relationship it proposes, made by proposal: an ambiguous_match links to the choice named, a link_move and a re_point end the link they replace (its row kept as history, and the driver's match never makes it again) and link to their one choice. Each approval writes its audit rows in the same transaction: the approval, and each relationship it ends or makes. Gated by component:update on the item's service; approving also needs update on what it links to (component:update or system:update, the item's permission) and on what it ends. An item that changed since it was read is refused, and the list read again shows what waits now.
+ * @summary Approve several waiting items at once
+ */
+export const approveApprovals = async (approveApprovalsInputBody: NonReadonly<ApproveApprovalsInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<approveApprovalsResponse> => {
+
+  return ogFetch<approveApprovalsResponse>(getApproveApprovalsUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', approveApprovalsInputBody, options?.headers)
+  }
+);}
+
+
+
+export type rejectApprovalsResponse200 = {
+  data: ApprovalResultsOutputBody
+  status: 200
+}
+
+export type rejectApprovalsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type rejectApprovalsResponseSuccess = (rejectApprovalsResponse200) & {
+  headers: Headers;
+};
+export type rejectApprovalsResponseError = (rejectApprovalsResponseDefault) & {
+  headers: Headers;
+};
+
+export type rejectApprovalsResponse = (rejectApprovalsResponseSuccess | rejectApprovalsResponseError)
+
+export const getRejectApprovalsUrl = () => {
+
+
+
+
+  return `/approvals:reject`
+}
+
+/**
+ * Rejects each item, each on its own, as :approve approves them. Rejecting changes nothing in the fleet: a record stays as it is, linked or not, and its item stays gone until the driver's match finds something else for it. Each rejection writes an audit row in the same transaction. Gated by component:update on the item's service.
+ * @summary Reject several waiting items at once
+ */
+export const rejectApprovals = async (rejectApprovalsInputBody: NonReadonly<RejectApprovalsInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<rejectApprovalsResponse> => {
+
+  return ogFetch<rejectApprovalsResponse>(getRejectApprovalsUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', rejectApprovalsInputBody, options?.headers)
   }
 );}
 
@@ -18140,7 +18459,7 @@ export const getDeleteComponentUrl = (name: string,) => {
 }
 
 /**
- * Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere, such as by a system slot it staffs. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.
+ * Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere. A slot it fills is left with the delete, and the fill is audited. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.
  * @summary Delete a component
  */
 export const deleteComponent = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteComponentResponse> => {
@@ -20025,7 +20344,7 @@ export const getListComponentRelationshipsUrl = (name: string,
 }
 
 /**
- * This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, and the components that manage it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by component:read; a component outside it is a non-disclosing 404.
+ * This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, the components that manage it, and the systems it is a member of. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by component:read; a component outside it is a non-disclosing 404.
  * @summary List a component's relationships
  */
 export const listComponentRelationships = async (name: string,
@@ -20325,50 +20644,6 @@ export const listUnmatchedRecords = async (name: string, options?: Parameters<ty
   {
     ...options,
     method: 'GET'
-
-
-  }
-);}
-
-
-
-export type finishAddingComponentResponse200 = {
-  data: ComponentBody
-  status: 200
-}
-
-export type finishAddingComponentResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 200>
-}
-
-export type finishAddingComponentResponseSuccess = (finishAddingComponentResponse200) & {
-  headers: Headers;
-};
-export type finishAddingComponentResponseError = (finishAddingComponentResponseDefault) & {
-  headers: Headers;
-};
-
-export type finishAddingComponentResponse = (finishAddingComponentResponseSuccess | finishAddingComponentResponseError)
-
-export const getFinishAddingComponentUrl = (name: string,) => {
-
-
-
-
-  return `/components/${name}:finishAdding`
-}
-
-/**
- * Clears the mark a create with being_added put on the component, so it shows in the component list and the server no longer removes it. A component already finished, or never marked, is returned unchanged. One marked for longer than 30 minutes is refused (409): the server is removing it, so add it again. Gated by component:create, since it ends a create; read and create scopes drive the 404 versus 403 split.
- * @summary Finish adding a component
- */
-export const finishAddingComponent = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<finishAddingComponentResponse> => {
-
-  return ogFetch<finishAddingComponentResponse>(getFinishAddingComponentUrl(name),
-  {
-    ...options,
-    method: 'POST'
 
 
   }
@@ -27512,7 +27787,7 @@ export const getListRelationshipsUrl = (params?: ListRelationshipsParams,) => {
 }
 
 /**
- * The fleet's live relationships, such as a UCC platform that manages a system, narrowed by type and by either end (name the end and its kind). A row is listed only when the caller can read both its ends; the rest are left out, and not counted. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.
+ * The fleet's live relationships, such as a UCC platform that manages a system, narrowed by type and by either end (name the end and its kind). Memberships are listed only when an end is named, since every component is a member of some system: type=membership with no end is refused (422), so name a system or a component. A row is listed only when the caller can read both its ends; the rest are left out, and not counted. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.
  * @summary List relationships
  */
 export const listRelationships = async (params?: ListRelationshipsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listRelationshipsResponse> => {
@@ -30959,7 +31234,7 @@ export const getUpdateSystemUrl = (name: string,) => {
 }
 
 /**
- * Patches a system's label, standard, or system_type. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. The standard and system_type fields both follow the three-state convention: an omitted field is unchanged, an explicit empty string clears (a one-off system, an unclassified system), a name sets. A new standard declaring a slot name the system declares itself is a 409 naming the slot, since a slot name must mean one slot in a system. A standard change carries the system's staffing in the same transaction: each occupant of an inherited slot moves onto the new standard's slot of the same name when it is still a typed match and the slot has room, and is released, staying a member, otherwise; clearing the standard releases every inherited assignment. Admission: a change to a standard whose calc rules the system does not already run carries them onto the calc tick, so when that takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues) the response carries capacity_warnings, and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by system:update; read and update scopes drive the 404 versus 403 split. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.
+ * Patches a system's label, standard, or system_type. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. The standard and system_type fields both follow the three-state convention: an omitted field is unchanged, an explicit empty string clears (a one-off system, an unclassified system), a name sets. A new standard declaring a slot name the system declares itself is a 409 naming the slot, since a slot name must mean one slot in a system. A standard change carries the system's staffing in the same transaction: each occupant of an inherited slot moves onto the new standard's slot of the same name when it is still a typed match and the slot has room, and is released otherwise (a released component stays a member; a released system stops being one, since a system is a member only while it fills a slot); clearing the standard releases every inherited assignment. Admission: a change to a standard whose calc rules the system does not already run carries them onto the calc tick, so when that takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues) the response carries capacity_warnings, and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by system:update; read and update scopes drive the 404 versus 403 split. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.
  * @summary Update a system
  */
 export const updateSystem = async (name: string,
@@ -31822,7 +32097,7 @@ export const getListSystemRelationshipsUrl = (name: string,) => {
 }
 
 /**
- * This system's live relationships, such as the components that manage it and the booking service that schedules it, each read as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by system:read; a system outside it is a non-disclosing 404.
+ * This system's live relationships at either end, such as the components that manage it, the booking service that schedules it, the system it is a member of and its own members, each read as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by system:read; a system outside it is a non-disclosing 404.
  * @summary List a system's relationships
  */
 export const listSystemRelationships = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listSystemRelationshipsResponse> => {
@@ -32146,8 +32421,8 @@ export const getUnassignSystemSlotChildUrl = (name: string,
 }
 
 /**
- * Takes a child system out of the slot, leaving the slot short until another fills it. The child stays a child of the system; it just moves nothing any more. A child that was not filling the slot is a 404. Audited. Gated by system:update, needed on both systems, as assigning does. Hard delete: the row is removed.
- * @summary Unassign a child system from a slot
+ * Takes a system out of the slot, leaving the slot short until another fills it. Taking it out of its last slot on this system ends its membership; a child stays a child of this system. A system that was not filling the slot is a 404. Audited. Gated by system:update, needed on both systems, as assigning does. Hard delete: the row is removed.
+ * @summary Take a system out of a slot
  */
 export const unassignSystemSlotChild = async (name: string,
     slot: string,
@@ -32194,8 +32469,8 @@ export const getAssignSystemSlotChildUrl = (name: string,
 }
 
 /**
- * Puts one of this system's own child systems in a slot that holds systems. The child counts as satisfying the slot unless it has an outage-level open alarm, so the shipped system rules raise on the parent when the child is in outage; its own health never moves the parent's directly. Refused with a 422 naming both systems when the child is not this system's own child, when the slot holds components, or when the slot names standards and the child is built to none of them (a slot naming no standards takes any child). A child fills at most one slot on its parent: one already in another slot is a 409. Idempotent. Audited. Gated by system:update, needed on both systems: each resolves in the caller's system:read scope, so one outside it is a non-disclosing 404, and one readable but outside system:update a 403.
- * @summary Assign a child system to a slot
+ * Puts a system in a slot that holds systems, which makes it a member of this system. It need not sit inside this system: any system the caller may update fills a slot on any other. The child counts as satisfying the slot unless it has an outage-level open alarm, so the shipped system rules raise on the parent when the child is in outage; its own health never moves the parent's directly. Refused with a 409 naming both systems when this system is already a member of the child, directly or through other systems, or is the child (a loop of members). Refused with a 409 when either system is the platform system, which takes no system as a member and joins none. Refused with a 422 when the slot holds components, or when the slot names standards and the child is built to none of them (a slot naming no standards takes any child). A child fills at most one slot on its parent: one already in another slot is a 409. Idempotent. Audited. Gated by system:update, needed on both systems: each resolves in the caller's system:read scope, so one outside it is a non-disclosing 404, and one readable but outside system:update a 403.
+ * @summary Put a system in a slot
  */
 export const assignSystemSlotChild = async (name: string,
     slot: string,

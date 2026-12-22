@@ -24,7 +24,7 @@ change.
 
 ## Two ways in, one API
 
-- **The console.** Its **Admin** group holds Users, Roles, User groups, Settings and Audit; Secrets,
+- **The console.** Its **Admin** group holds Users, Roles, User groups, Audit, Approvals, Outposts, Platform health and Settings; Secrets,
   Variables and Files sit under **Values**, and the catalog has a **Catalog** group of its own. A page you have no read grant for is hidden and its route
   refused, so the console never paints a page you cannot use.
 - **The CLI.** The same surfaces are generated commands on the [`omniglass` CLI](/developer/integration/cli/)
@@ -40,6 +40,8 @@ change.
   anchors, and the grant builder that assigns a role at a scope.
 - **[The audit trail](/admin-guide/access/audit/)**: the read-only record of every privileged action and every
   sign-in, including who acted behind an impersonation.
+- **[Approvals](/admin-guide/approvals/)**: the changes that wait for a person, such as a record the driver's
+  match found more than one thing for, approved or rejected several at a time.
 - **[Secrets](/admin-guide/values/secrets/)** and **[variables](/admin-guide/values/variables/)**: the credentials and config
   the fleet resolves down the [cascade](/concepts/values/cascade/), owned at a scope and resolved
   most-specific-wins onto a component, and the secret types that shape them.

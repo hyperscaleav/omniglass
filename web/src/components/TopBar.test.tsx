@@ -38,29 +38,21 @@ describe("the top bar's omnibot button", () => {
   });
 });
 
-// The path's own links: the phone-only lead system is not a crumb.
-const crumbLinks = (el: HTMLElement) => within(el).getAllByRole("link").filter((a) => !a.closest('[data-testid="lead-system"]'));
+const crumbLinks = (el: HTMLElement) => within(el).getAllByRole("link");
 
 describe("TopBar two-line header (#2575)", () => {
   const crumbs = (n: number) => Array.from({ length: n }, (_, i) => ({ key: `c${i}`, label: `Place number ${i}`, href: `/locations/c${i}` }));
   const kind = { key: "kind", label: "Components", href: "/components" };
-  const system = { key: "sys", label: "System ABC", href: "/systems/sys" };
-  const mount = (n: number, withSystem = true) =>
-    render(() => <TopBar section="" title="Amplifier-1" kind={kind} system={withSystem ? system : undefined} trail={crumbs(n)} onOpenPalette={() => {}} />);
+  const mount = (n: number) =>
+    render(() => <TopBar section="" title="Amplifier-1" kind={kind} trail={crumbs(n)} onOpenPalette={() => {}} />);
 
-  it("line 1 is the kind link, the one h1, then the system as a link in parentheses", () => {
+  it("line 1 is the kind link and the one h1, with no system after the title (#3803)", () => {
     mount(2);
     const line1 = screen.getByTestId("header-line-1");
     expect(within(line1).getByRole("link", { name: "Components" }).getAttribute("href")).toContain("/components");
     expect(within(line1).getByRole("heading", { level: 1 }).textContent).toBe("Amplifier-1");
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
-    expect(line1.textContent).toBe("Components/Amplifier-1(System ABC)");
-    expect(within(line1).getByRole("link", { name: "System ABC" })).toBeTruthy();
-  });
-
-  it("no system suffix when the entity has no primary system", () => {
-    mount(2, false);
-    expect(screen.getByTestId("header-line-1").textContent).toBe("Components/Amplifier-1");
+    expect(line1.textContent).toBe("Components/Amplifier-1");
   });
 
   it("line 2 is the location path, each crumb a link, not part of line 1", () => {
@@ -71,13 +63,10 @@ describe("TopBar two-line header (#2575)", () => {
     expect(screen.queryByRole("button", { name: "Show hidden path" })).toBeNull();
   });
 
-  it("on a phone the system leads line 2 and line 1 drops the kind prefix", () => {
+  it("on a phone line 1 drops the kind prefix", () => {
     mount(2);
     const line1 = screen.getByTestId("header-line-1");
     expect(within(line1).getByRole("link", { name: "Components" }).closest("[data-kind]")!.className).toMatch(/hidden.*sm:flex/);
-    const lead = within(screen.getByTestId("header-line-2")).getByTestId("lead-system");
-    expect(lead.className).toContain("sm:hidden");
-    expect(lead.textContent).toContain("System ABC");
   });
 
   it("the last crumb truncates with an ellipsis instead of clipping", () => {

@@ -111,8 +111,8 @@ func (p *PG) ListOutpostEndpoints(ctx context.Context, name string, outpostRead,
 		from endpoint i
 		`+placementForSQL("i", "pl", candidateEndpointsSQL("$1"))+`
 		left join component c on c.id = i.component
-		left join system_member m on m.component_id = c.id and m.is_primary
-		left join system s on s.id = m.system_id
+		left join membership_relationship m on m.upstream_component_id = c.id and m.is_primary
+		left join system s on s.id = m.downstream_system_id
 		left join location l on l.id = c.location_id
 		left join endpoint_live el on el.endpoint_id = i.id
 		left join lateral (

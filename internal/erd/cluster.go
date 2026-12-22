@@ -9,7 +9,7 @@ var Subsystems = []Cluster{
 	{Name: "identity", Tables: []string{
 		"users", "person", "machine", "user_grant", "user_group",
 		"user_group_member", "user_group_idp_mapping", "impersonation_session",
-		"role", "system_slot", "system_slot_assignment",
+		"role", "system_slot", "slot_fill",
 		"system_slot_type", "system_slot_product", "system_slot_standard",
 		"slot_choice", "choice_alternate",
 		// A system's own value of a slot declaration over its standard's
@@ -18,7 +18,7 @@ var Subsystems = []Cluster{
 	}},
 	{Name: "fleet", Tables: []string{
 		"location", "location_type", "location_type_property", "location_type_metric",
-		"system", "system_member",
+		"system",
 		"component", "component_dependency", "dependency_proposal",
 		"endpoint", "endpoint_live",
 		// A component that only pushes its values (#3633): when it last
@@ -84,7 +84,7 @@ var Subsystems = []Cluster{
 		// booking service scheduling a system), when each managed record was
 		// last reported, the records no relationship names (#3633), and the
 		// history every relationship write leaves.
-		"relationship_type", "manages_relationship", "manages_relationship_live", "schedules_relationship", "unmatched_record", "relationship_history",
+		"relationship_type", "manages_relationship", "manages_relationship_live", "schedules_relationship", "membership_relationship", "unmatched_record", "relationship_history",
 		// The port type catalog (#3808): what a component's port can be and
 		// the protocols it may carry. A port itself is a row of a table read.
 		"port_type",
@@ -96,6 +96,9 @@ var Subsystems = []Cluster{
 		// components and systems, each record a service reported with the same
 		// fields and what was found for it, and what to look at again.
 		"match_key", "match_value", "service_record", "service_record_field", "match_due", "manages_match", "match_ended",
+		// An approvals inbox item a person rejected, kept until what the
+		// match found changes (#3761).
+		"approval_rejection",
 		// table_read and table_instance are which rows each table a task
 		// reads last saw (#2886, ADR-2877): a table row is live while the
 		// latest complete read of its table saw it.

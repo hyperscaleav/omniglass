@@ -621,28 +621,28 @@ const systemPrintSQL = `select s.id::text, coalesce(s.standard_id::text, '') || 
 		(select coalesce(string_agg(r.id::text || ':' || r.version || ':' || r.updated_at::text, ',' order by r.id), '') from system_event_rule r) || '|' ||
 		(select coalesce(string_agg(b.id::text || ':' || b.updated_at::text, ',' order by b.id), '') from system_event_rule_binding b
 			where b.platform or b.system_id = s.id or b.standard_id = s.standard_id) || '|' ||
-		coalesce((select string_agg(m.component_id::text || '/' || c.name || '/' || coalesce(sa.slot_id::text, '') || '/' || coalesce(sa.route_instance, ''), ','
-				order by m.component_id, sa.slot_id)
-			from system_member m join component c on c.id = m.component_id
-			left join system_slot_assignment sa on sa.system_id = m.system_id and sa.component_id = m.component_id
-			where m.system_id = s.id), '') || '|' ||
-		coalesce((select string_agg(a.component_id::text || '/' || k.name || '/' || i.instance || '=' || coalesce(x.v, ''), ','
-				order by a.component_id, k.name, i.instance)
-			from system_member a
+		coalesce((select string_agg(m.upstream_component_id::text || '/' || c.name || '/' || coalesce(sa.slot_id::text, '') || '/' || coalesce(sa.route_instance, ''), ','
+				order by m.upstream_component_id, sa.slot_id)
+			from membership_relationship m join component c on c.id = m.upstream_component_id
+			left join slot_fill sa on sa.membership_relationship_id = m.id
+			where m.downstream_system_id = s.id and m.upstream_component_id is not null), '') || '|' ||
+		coalesce((select string_agg(a.upstream_component_id::text || '/' || k.name || '/' || i.instance || '=' || coalesce(x.v, ''), ','
+				order by a.upstream_component_id, k.name, i.instance)
+			from membership_relationship a
 			cross join (select t.id, t.name from property_type_in_effect() t where t.name in (select key from system_event_rule_read)) k
 			cross join lateral (
 				with recursive i(instance) as (
-					(select p.instance from property p where p.component_id = a.component_id and p.property_type_id = k.id order by p.instance limit 1)
+					(select p.instance from property p where p.component_id = a.upstream_component_id and p.property_type_id = k.id order by p.instance limit 1)
 					union all
-					select (select p.instance from property p where p.component_id = a.component_id and p.property_type_id = k.id and p.instance > i.instance order by p.instance limit 1)
+					select (select p.instance from property p where p.component_id = a.upstream_component_id and p.property_type_id = k.id and p.instance > i.instance order by p.instance limit 1)
 					from i where i.instance is not null)
 				select instance from i where instance is not null) i
 			cross join lateral (
 				select p.value #>> '{}' as v from property p
-				where p.component_id = a.component_id and p.property_type_id = k.id and p.instance = i.instance
+				where p.component_id = a.upstream_component_id and p.property_type_id = k.id and p.instance = i.instance
 				  and p.provenance in ('observed', 'calculated')
 				order by p.ts desc, p.id desc limit 1) x
-			where a.system_id = s.id), '')
+			where a.downstream_system_id = s.id and a.upstream_component_id is not null), '')
 	from system s
 	where s.id = any($1::uuid[])
 	  and not exists (select 1 from system_event_rule_state st where st.system_id = s.id and (st.due_at is null or st.due_at <= $2))
@@ -716,7 +716,8 @@ func metricPrints(ctx context.Context, tx pgx.Tx, p *PG, systems, keys []string)
 	if len(systems) == 0 || len(keys) == 0 {
 		return out, nil
 	}
-	rows, err := tx.Query(ctx, `select system_id::text, component_id::text from system_member where system_id = any($1::uuid[])`, systems)
+	rows, err := tx.Query(ctx, `select downstream_system_id::text, upstream_component_id::text from membership_relationship
+		where downstream_system_id = any($1::uuid[]) and upstream_component_id is not null`, systems)
 	if err != nil {
 		return nil, fmt.Errorf("storage: system fingerprint members: %w", err)
 	}
@@ -1432,7 +1433,8 @@ func (p *PG) markSystemValueReaders(ctx context.Context, tx txQuerier, systems, 
 				and (rr.binding_id is null or rr.binding_id = b.id)
 			union
 			select s.id from unnest($1::uuid[], $2::text[]) as w(system_id, key)
-			join system_slot_assignment a on a.child_system_id = w.system_id
+			join membership_relationship am on am.upstream_system_id = w.system_id
+			join slot_fill a on a.membership_relationship_id = am.id
 			join system s on s.id = a.system_id
 			join system_slot sl on sl.id = a.slot_id and `+slotOfSystemSQL("sl", "s")+`
 			join system_event_rule_read rr on rr.key = w.key and rr.slot_name in (sl.name, '') and rr.reach <> 'system'
@@ -1544,9 +1546,10 @@ func (p *PG) prefetchCalc(ctx context.Context, tx pgx.Tx, t calcTier, owners []s
 	comps := owners
 	if t.kind == rules.OwnerSystem {
 		rows, err := tx.Query(ctx, `select distinct s.id::text, c.id::text, c.name from system s
-			join system_slot_assignment ra on ra.system_id = s.id
+			join slot_fill ra on ra.system_id = s.id
+			join membership_relationship ram on ram.id = ra.membership_relationship_id
 			join system_slot r on r.id = ra.slot_id and `+slotOfSystemSQL("r", "s")+`
-			join component c on c.id = ra.component_id
+			join component c on c.id = ram.upstream_component_id
 			where s.id = any($1::uuid[]) order by 1, 2`, owners)
 		if err != nil {
 			return nil, fmt.Errorf("storage: prefetch members: %w", err)

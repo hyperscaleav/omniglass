@@ -12,17 +12,18 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// A slot that holds systems takes a system's own child through the API
+// A slot that holds systems takes a system through the API
 // (#3657): the slot reads back what it holds and the child in it, the
-// refusals name both parties, a child in a slot cannot be moved or deleted,
-// and the unassign frees it again.
+// refusals name both parties, a child in a slot can move, its delete ends
+// its fill, and the unassign frees it again.
 func TestAChildSystemFillsASlotThroughTheAPI(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
 	}
 	ctx := context.Background()
-	gw, err := storage.NewPG(ctx, seededDSN(t))
+	dsn := seededDSN(t)
+	gw, err := storage.NewPG(ctx, dsn)
 	if err != nil {
 		t.Fatalf("open gateway: %v", err)
 	}
@@ -53,8 +54,8 @@ func TestAChildSystemFillsASlotThroughTheAPI(t *testing.T) {
 		map[string]any{"accepted_types": []string{"display"}}, http.StatusUnprocessableEntity)
 
 	put := "/systems/room-1/slots/codecs/system-assignments/"
-	if d := detail(c.do(owner, http.MethodPut, put+"stray", nil, http.StatusUnprocessableEntity)); !strings.Contains(d, "stray") || !strings.Contains(d, "room-1") {
-		t.Fatalf("assigning a system that is not room-1's child: %q, want it to name both", d)
+	if d := detail(c.do(owner, http.MethodPut, put+"room-1", nil, http.StatusConflict)); !strings.Contains(d, "room-1") {
+		t.Fatalf("room-1 filling its own slot: %q, want refused naming room-1", d)
 	}
 	c.do(owner, http.MethodPut, put+"codec-a", nil, http.StatusNoContent)
 	c.do(owner, http.MethodPut, put+"codec-a", nil, http.StatusNoContent) // idempotent
@@ -93,17 +94,21 @@ func TestAChildSystemFillsASlotThroughTheAPI(t *testing.T) {
 		t.Fatalf("room-1's health members = %+v, want codec-a as a system in codecs", report.Members)
 	}
 
-	if d := detail(c.do(owner, http.MethodPost, "/systems/codec-a:move", map[string]any{"parent": ""}, http.StatusConflict)); !strings.Contains(d, "codecs") {
-		t.Fatalf("moving the assigned child: %q, want it to name the codecs slot", d)
-	}
-	if d := detail(c.do(owner, http.MethodDelete, "/systems/codec-a", nil, http.StatusConflict)); !strings.Contains(d, "codecs") {
-		t.Fatalf("deleting the assigned child: %q, want it to name the codecs slot", d)
-	}
+	// A fill does not need the child inside the system, so it can move out
+	// and keep filling the slot (#3636).
+	c.do(owner, http.MethodPost, "/systems/codec-a:move", map[string]any{"parent": ""}, http.StatusOK)
 	c.do(owner, http.MethodPatch, "/systems/room-1/slots/codecs", map[string]any{"holds": "components"}, http.StatusConflict)
 
 	c.do(owner, http.MethodDelete, put+"codec-a", nil, http.StatusNoContent)
 	if d := detail(c.do(owner, http.MethodDelete, put+"codec-a", nil, http.StatusNotFound)); !strings.Contains(d, "system") {
 		t.Fatalf("unassigning a child not in the slot: %q, want it to say the system is not filling it", d)
 	}
-	c.do(owner, http.MethodDelete, "/systems/codec-a", nil, http.StatusNoContent)
+
+	// Put it back, then let a caller who may delete codec-a but cannot read
+	// room-1 delete it: the delete ends the fill, so the admin of the filler
+	// is never stuck behind a slot on a system they cannot see (#3755).
+	c.do(owner, http.MethodPut, put+"codec-a", nil, http.StatusNoContent)
+	codecOnly := userWithGrants(t, ctx, dsn, "codec-admin", []grant{{role: "admin", scopeKind: "system", scopeID: entityID(t, c, owner, "/systems", "codec-a")}})
+	c.do(codecOnly, http.MethodGet, "/systems/room-1", nil, http.StatusNotFound)
+	c.do(codecOnly, http.MethodDelete, "/systems/codec-a", nil, http.StatusNoContent)
 }

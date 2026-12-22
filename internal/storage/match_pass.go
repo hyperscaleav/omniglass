@@ -336,7 +336,8 @@ func dueRecords(ctx context.Context, tx pgx.Tx, marks []int64, drivers []matchDr
 		touched(component_id, system_id) as materialized (
 			select component_id, system_id from due where component_id is not null or system_id is not null
 			union
-			select m.component_id, null from due join system_member m on m.system_id = due.system_id),
+			select m.upstream_component_id, null from due
+			join membership_relationship m on m.downstream_system_id = due.system_id and m.upstream_component_id is not null),
 		vals(cand, says) as materialized (
 			select field_key_id, said_value from due where said_value is not null
 			union select v.key_id, v.value from touched t join match_value v on v.component_id = t.component_id where v.value is not null
@@ -487,9 +488,10 @@ func (r *matchRecord) decide(line *match.Line, found []matchCandidate, crowded b
 }
 
 // matchCountedMost is how many candidates a lookup counts before it stops:
-// two is already several. A record a person took off some of them counts
-// that many more.
-const matchCountedMost = 2
+// as many as a record keeps, so whoever approves sees every one
+// (#3761); one past it is more than that. A record a person took off some of
+// them counts that many more.
+const matchCountedMost = matchCandidatesKept
 
 // inMatchScopeSQL is a WITH body that keeps, of a relation aimed with columns
 // service, component and system, the rows whose component or system is in
@@ -515,8 +517,8 @@ const inMatchScopeSQL = `svc_place as materialized (
 	), sysneed as materialized (
 		select distinct system as id from aimed where system is not null
 		union
-		select m.system_id from (select distinct component from aimed where component is not null) a
-		join system_member m on m.component_id = a.component and m.is_primary
+		select m.downstream_system_id from (select distinct component from aimed where component is not null) a
+		join membership_relationship m on m.upstream_component_id = a.component and m.is_primary
 		where not exists (select 1 from cplace where cplace.target = a.component)
 	), sup(target, parent_id, location_id, n) as (
 		select s.id, s.parent_id, s.location_id, 1 from sysneed x join system s on s.id = x.id
@@ -526,7 +528,7 @@ const inMatchScopeSQL = `svc_place as materialized (
 		select distinct on (target) target, location_id from sup where location_id is not null order by target, n
 	), placed as materialized (
 		select a.*, case when a.component is not null then coalesce(cp.location_id,
-				(select sp.location_id from system_member m join splace sp on sp.target = m.system_id where m.component_id = a.component and m.is_primary limit 1))
+				(select sp.location_id from membership_relationship m join splace sp on sp.target = m.downstream_system_id where m.upstream_component_id = a.component and m.is_primary limit 1))
 			else sp.location_id end as place
 		from aimed a left join cplace cp on cp.target = a.component left join splace sp on sp.target = a.system
 	), scoped as materialized (
@@ -604,8 +606,8 @@ func lookupCandidates(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int
 			union all
 			select h.qn, h.most, h.service, h.cand, h.says, h.rel, h.system_id, null, h.system_id from hits h where h.kind = 'system' and not h.members
 			union all
-			select h.qn, h.most, h.service, h.cand, h.says, h.rel, h.component_id, null, m.system_id
-			from hits h join system_member m on m.component_id = h.component_id where h.members
+			select h.qn, h.most, h.service, h.cand, h.says, h.rel, h.component_id, null, m.downstream_system_id
+			from hits h join membership_relationship m on m.upstream_component_id = h.component_id where h.members
 		), `+inMatchScopeSQL+`, ranked as materialized (
 			select s.*, coalesce(s.component, s.system) as target, dense_rank() over (partition by s.qn order by coalesce(s.component, s.system)) as k
 			from scoped s
@@ -772,9 +774,9 @@ func holdWholeLine(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int, h
 			select u.n, nullif(u.link, '')::uuid as link, u.cand, u.cand as owner, false as member, t.id as key_id, t.name
 			from unnest($1::bigint[], $2::text[], $3::uuid[], $5::text[]) as u(n, link, cand, key) join property_type_in_effect() t on t.name = u.key
 			union all
-			select u.n, nullif(u.link, '')::uuid, u.cand, m.component_id, true, t.id, t.name
+			select u.n, nullif(u.link, '')::uuid, u.cand, m.upstream_component_id, true, t.id, t.name
 			from unnest($1::bigint[], $2::text[], $3::uuid[], $4::text[], $5::text[]) as u(n, link, cand, kind, key) join property_type_in_effect() t on t.name = u.key
-			join system_member m on m.system_id = u.cand where u.kind = 'system'
+			join membership_relationship m on m.downstream_system_id = u.cand and m.upstream_component_id is not null where u.kind = 'system'
 		), hits as materialized (
 			select w.*, v.value as says, null::uuid as rel from want w join match_value v on v.owner_id = w.owner and v.key_id = w.key_id where v.value is not null
 			union all
@@ -1002,6 +1004,7 @@ func writeMatches(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, err
 	}
 	var outcomes, lines, fields, says, kinds, cands []string
 	var found []int32
+	var moved []bool
 	for _, r := range recs {
 		line, field, kind := "", "", ""
 		if r.line != nil {
@@ -1013,22 +1016,40 @@ func writeMatches(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, err
 		for _, c := range r.found[:min(len(r.found), matchCandidatesKept)] {
 			ids = append(ids, c.id)
 		}
-		counted := len(r.found)
-		if r.outcome == MatchSeveral {
-			// Counting stops at two.
-			counted = matchCountedMost
-		}
+		// Counting stops one past what is kept.
+		counted := min(len(r.found), matchCountedMost+1)
 		outcomes, lines, fields, says = append(outcomes, r.outcome), append(lines, line), append(fields, field), append(says, r.fields[field])
 		kinds, found, cands = append(kinds, kind), append(found, int32(counted)), append(cands, pgTextArray(ids))
+		// A move waits for an approver: the match finds one target and the live
+		// link leads to another.
+		moved = append(moved, r.outcome == MatchMatched && r.link != "" && r.target != r.found[0].id)
+	}
+	// A rejection answers one finding (#3761): where the finding changes, it
+	// goes, so the same finding coming back later waits again. The delete reads
+	// the records as they were before this update, the same snapshot.
+	if _, err := tx.Exec(ctx, `
+		with changed as (
+			select s.service_id, s.key_id, s.value from service_record s
+			join unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::text[]) as u(service, key_id, value, outcome, cands)
+				on s.service_id = u.service and s.key_id = u.key_id and s.value = u.value
+			where s.outcome is distinct from u.outcome or s.candidate_ids is distinct from u.cands::uuid[]
+		)
+		delete from approval_rejection j using changed c
+		where j.service_id = c.service_id and j.key_id = c.key_id and j.value = c.value`,
+		services, keyIDs, values, outcomes, cands); err != nil {
+		return 0, fmt.Errorf("storage: end the rejections of changed findings: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `
 		update service_record s set outcome = u.outcome, line = nullif(u.line, ''), field_key_id = t.id, said_value = nullif(u.says, ''),
-			target_kind = nullif(u.kind, ''), found = u.found, candidate_ids = u.cands::uuid[], decided_at = now()
-		from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::int[], $10::text[])
-			as u(service, key_id, value, outcome, line, field, says, kind, found, cands)
+			target_kind = nullif(u.kind, ''), found = u.found, candidate_ids = u.cands::uuid[], moved = u.moved,
+			-- When the finding last changed, so an approval waits since it first stood (#3761).
+			decided_at = case when s.outcome is distinct from u.outcome or s.candidate_ids is distinct from u.cands::uuid[]
+				then now() else s.decided_at end
+		from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::int[], $10::text[], $11::bool[])
+			as u(service, key_id, value, outcome, line, field, says, kind, found, cands, moved)
 		left join property_type_in_effect() t on t.name = u.field
 		where s.service_id = u.service and s.key_id = u.key_id and s.value = u.value`,
-		services, keyIDs, values, outcomes, lines, fields, says, kinds, found, cands); err != nil {
+		services, keyIDs, values, outcomes, lines, fields, says, kinds, found, cands, moved); err != nil {
 		return 0, fmt.Errorf("storage: keep what the records matched: %w", err)
 	}
 	return linked, nil

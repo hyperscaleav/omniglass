@@ -419,11 +419,6 @@ type Gateway interface {
 	ResetComponentName(ctx context.Context, actorID, name string, read, action scope.Set) (*Component, error)
 	ComponentNameTaken(ctx context.Context, name string, parentRef, locationRef *string, read, locationRead scope.Set) (bool, error)
 	DeleteComponent(ctx context.Context, actorID, name string, read, action scope.Set) error
-	// FinishAddingComponent clears a component's being-added mark (#3546).
-	FinishAddingComponent(ctx context.Context, actorID, name string, read, action scope.Set) (*Component, error)
-	// SweepAbandonedAdds removes components marked as being added for longer
-	// than AddingTimeout, with their endpoints (#3546).
-	SweepAbandonedAdds(ctx context.Context) (int, error)
 	// DeleteBlockersOf names what stands in the way of a refused delete of a
 	// component, system or location (#2463): the rows the caller may read on
 	// each blocker's own kind, and a count of the rest. Read-only.
@@ -838,6 +833,12 @@ type Gateway interface {
 	// ListUnmatchedRecords reads the records a service reported that no
 	// relationship names (#1282, #3633), scoped by component read on it.
 	ListUnmatchedRecords(ctx context.Context, serviceRef string, read, systemRead scope.Set) ([]UnmatchedRecord, error)
+	// The approvals inbox (#3761): every item waiting for an approver that the
+	// caller may see, and the decisions on several at once, each item in its
+	// own transaction with its audit rows.
+	ListApprovals(ctx context.Context, f ApprovalFilter, sc ApprovalScopes) ([]Approval, error)
+	ApproveApprovals(ctx context.Context, actorID string, ds []ApprovalDecision, sc ApprovalScopes) ([]ApprovalResult, error)
+	RejectApprovals(ctx context.Context, actorID string, ids []string, sc ApprovalScopes) ([]ApprovalResult, error)
 	// ResolveRecordOwners resolves the records one ingest batch names on each
 	// service against that service's live manages relationships, every
 	// service in one read (#1282, #1582, #3633), in system mode.
@@ -1365,8 +1366,9 @@ type Gateway interface {
 	// (#3206).
 	SetAssignmentRoute(ctx context.Context, actorID, systemName, slotName, componentName, route string, read, action, componentRead, componentAction scope.Set) error
 	UnassignSlot(ctx context.Context, actorID, systemName, slotName, componentName string, read, action, componentRead, componentAction scope.Set) error
-	// AssignChildSystem puts a system's own child in a slot of it that
-	// holds systems (#3657); UnassignChildSystem takes it out. Both systems
+	// AssignChildSystem puts a system in a slot of another system that
+	// holds systems (#3657), through a membership (#3636); UnassignChildSystem
+	// takes it out and ends the membership. Both systems
 	// resolve in read and must be inside action; audited.
 	AssignChildSystem(ctx context.Context, actorID, systemName, slotName, childName string, read, action scope.Set) error
 	UnassignChildSystem(ctx context.Context, actorID, systemName, slotName, childName string, read, action scope.Set) error

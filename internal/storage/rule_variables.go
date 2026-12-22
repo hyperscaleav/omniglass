@@ -468,7 +468,7 @@ func componentsUnderSQL(kind string) string {
 	case "location":
 		return `c.location_id in ` + subtreeSQL("location")
 	case "system":
-		return `exists (select 1 from system_member m where m.component_id = c.id and m.is_primary and m.system_id in ` + subtreeSQL("system") + `)`
+		return `exists (select 1 from membership_relationship m where m.upstream_component_id = c.id and m.is_primary and m.downstream_system_id in ` + subtreeSQL("system") + `)`
 	case "component":
 		return `c.id in ` + subtreeSQL("component")
 	}
@@ -706,7 +706,8 @@ func (p *PG) ownersMoved(ctx context.Context, tx pgx.Tx, comps, systems []string
 		seed(id) as (
 			select unnest($1::uuid[])
 			union
-			select m.component_id from system_member m join sys on sys.id = m.system_id where m.is_primary
+			select m.upstream_component_id from membership_relationship m join sys on sys.id = m.downstream_system_id
+			where m.is_primary and m.upstream_component_id is not null
 		),
 		comp(id) as (
 			select id from seed
@@ -850,7 +851,8 @@ func (p *PG) lockOwnerVariables(ctx context.Context, tx pgx.Tx, table, id string
 	var err error
 	switch table {
 	case "system":
-		g.comps, err = queryIDs(ctx, tx, `select component_id::text from system_member where system_id = $1::uuid and is_primary`, id)
+		g.comps, err = queryIDs(ctx, tx, `select upstream_component_id::text from membership_relationship
+			where downstream_system_id = $1::uuid and upstream_component_id is not null and is_primary`, id)
 	case "location":
 		if g.comps, err = queryIDs(ctx, tx, `select id::text from component where location_id = $1::uuid`, id); err == nil {
 			g.system, err = queryIDs(ctx, tx, `select id::text from system where location_id = $1::uuid`, id)
@@ -935,7 +937,7 @@ tgt as (
     select s.id, null::uuid, s.id, s.location_id from system s where s.id = any($2::uuid[])
 ),
 seed_sys as (
-    select t.owner, m.system_id as id from tgt t join system_member m on m.component_id = t.comp_id where m.is_primary
+    select t.owner, m.downstream_system_id as id from tgt t join membership_relationship m on m.upstream_component_id = t.comp_id where m.is_primary
     union all
     select owner, sys_id from tgt where sys_id is not null
 ),

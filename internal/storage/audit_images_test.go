@@ -489,8 +489,9 @@ func TestMemberAuditRowsCarryTheirImages(t *testing.T) {
 	if err := gw.AddMember(ctx, "", "room-b", "dsp", all, all, all, all); err != nil {
 		t.Fatalf("add b: %v", err)
 	}
-	b := sysID(t, dsn, "room-b")
-	add := latestAudit(t, dsn, "system_member", b, "update")
+	// A membership is a relationship, audited under its own id (#3636).
+	b := memberID(t, dsn, "room-b", "dsp")
+	add := latestAudit(t, dsn, "relationship", b, "update")
 	add.wantMoved(t, "member add", "member")
 	add.wantHeld(t, "member add", "member", false)
 	add.wantHeld(t, "member add", "is_primary", false)
@@ -498,18 +499,36 @@ func TestMemberAuditRowsCarryTheirImages(t *testing.T) {
 	if err := gw.SetPrimaryMember(ctx, "", "room-b", "dsp", all, all, all, all); err != nil {
 		t.Fatalf("set primary: %v", err)
 	}
-	prim := latestAudit(t, dsn, "system_member", b, "update")
+	prim := latestAudit(t, dsn, "relationship", b, "update")
 	prim.wantMoved(t, "member primary", "is_primary")
 	prim.wantHeld(t, "member primary", "component", "dsp")
 
 	if err := gw.RemoveMember(ctx, "", "room-b", "dsp", all, all, all, all); err != nil {
 		t.Fatalf("remove: %v", err)
 	}
-	del := latestAudit(t, dsn, "system_member", b, "delete")
+	del := latestAudit(t, dsn, "relationship", b, "delete")
 	del.wantHeld(t, "member remove", "system", "room-b")
 	del.wantHeld(t, "member remove", "component", "dsp")
 	del.wantHeld(t, "member remove", "member", true)
 	del.wantHeld(t, "member remove", "is_primary", true)
+}
+
+// memberID reads the id of a component's membership in a system, by name.
+func memberID(t *testing.T, dsn, system, component string) string {
+	t.Helper()
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer conn.Close(ctx)
+	var id string
+	if err := conn.QueryRow(ctx, `select m.id::text from membership_relationship m
+		join system s on s.id = m.downstream_system_id join component c on c.id = m.upstream_component_id
+		where s.name = $1 and c.name = $2`, system, component).Scan(&id); err != nil {
+		t.Fatalf("membership %s/%s id: %v", system, component, err)
+	}
+	return id
 }
 
 // sysID reads a system's id by name.
@@ -543,7 +562,7 @@ func TestRoleAssignmentAuditRowsCarryTheirImages(t *testing.T) {
 			t.Fatalf("assign %s: %v", c, err)
 		}
 	}
-	assign := latestAuditOf(t, dsn, "system_slot_assignment", "update")
+	assign := latestAuditOf(t, dsn, "slot_fill", "update")
 	assign.wantMoved(t, "assign", "assigned")
 	assign.wantHeld(t, "assign", "assigned", false)
 	assign.wantHeld(t, "assign", "component", "amp")
@@ -552,7 +571,7 @@ func TestRoleAssignmentAuditRowsCarryTheirImages(t *testing.T) {
 	if err := gw.SwapPositions(ctx, "", "room-a", "mic", 1, 2, all, all, all); err != nil {
 		t.Fatalf("swap: %v", err)
 	}
-	swap := latestAuditOf(t, dsn, "system_slot_assignment", "update")
+	swap := latestAuditOf(t, dsn, "slot_fill", "update")
 	swap.wantMoved(t, "swap", "occupants")
 	swap.wantHeld(t, "swap", "occupants", []map[string]any{
 		{"position": 1, "component": "dsp"}, {"position": 2, "component": "amp"},
@@ -561,7 +580,7 @@ func TestRoleAssignmentAuditRowsCarryTheirImages(t *testing.T) {
 	if err := gw.UnassignSlot(ctx, "", "room-a", "mic", "dsp", all, all, all, all); err != nil {
 		t.Fatalf("unassign: %v", err)
 	}
-	del := latestAuditOf(t, dsn, "system_slot_assignment", "delete")
+	del := latestAuditOf(t, dsn, "slot_fill", "delete")
 	del.wantHeld(t, "unassign", "component", "dsp")
 	del.wantHeld(t, "unassign", "slot", "mic")
 	del.wantHeld(t, "unassign", "assigned", true)
