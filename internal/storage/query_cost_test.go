@@ -1256,33 +1256,7 @@ func TestQueryCostOfApprovingABatch(t *testing.T) {
 		},
 		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
 			ctx := context.Background()
-			gw := db.Gateway(t)
-			if err := seed.Run(ctx, gw); err != nil {
-				t.Fatal(err)
-			}
-			db.Exec(t, `insert into component (name, product_id) values ('ucc', (select id from product where name = 'generic-device'))`)
-			db.Exec(t, `insert into component (name, product_id) select p || '-' || n, (select id from product where name = 'generic-device')
-				from generate_series(1, $1::int) n, unnest(array['a', 'b', 'c']) p`, items)
-			matchingService(t, db, gw, "ucc")
-			// a-n and b-n both say X-n, so d-n is ambiguous; c-n alone says Y-n, so e-n links.
-			db.Exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, value, provenance, source)
-				select now(), 'component', id, (select id from property_type where name = 'serial-number'),
-					to_jsonb(case when name like 'c-%' then 'Y-' else 'X-' end || substr(name, 3)), 'observed', 'snmp'
-				from component where name ~ '^[abc]-'`)
-			db.Exec(t, `insert into unmatched_record (upstream_component_id, key_id, value, heard_count, first_heard_at, last_heard_at)
-				select (select id from component where name = 'ucc'), (select id from property_type where name = 'ucc-device-id'), p || '-' || n, 1, now(), now()
-				from generate_series(1, $1::int) n, unnest(array['d', 'e']) p`, items)
-			db.Exec(t, `insert into service_record (service_id, key_id, value) select upstream_component_id, key_id, value from unmatched_record`)
-			db.Exec(t, `insert into service_record_field (service_id, key_id, value, property_type_id, compared, said_value)
-				select upstream_component_id, key_id, value, (select id from property_type where name = 'serial-number'), true,
-					case when value like 'd-%' then 'X-' else 'Y-' end || substr(value, 3) from unmatched_record`)
-			db.Exec(t, `update match_key set refilled = true`)
-			if _, err := gw.MatchRecords(ctx); err != nil {
-				t.Fatal(err)
-			}
-			for _, table := range []string{"component", "service_record", "manages_relationship", "approval_rejection"} {
-				db.Exec(t, `analyze `+table)
-			}
+			gw := waitingFleet(t, db, items)
 			sc := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}, LocationRead: all}
 			items_, err := gw.ListApprovals(ctx, storage.ApprovalFilter{}, sc)
 			if err != nil {
@@ -1308,8 +1282,74 @@ func TestQueryCostOfApprovingABatch(t *testing.T) {
 				from manages_relationship where ended_at is null`).Scan(&proposed, &matched); err != nil {
 				t.Fatal(err)
 			}
-			if proposed != items || matched != items {
-				t.Errorf("%d approved and %d matched links, want %d each", proposed, matched, items)
+			// The batch is what the list showed, and it shows the newest 1,000.
+			if proposed != min(items, 1000) || matched != items {
+				t.Errorf("%d approved and %d matched links, want %d and %d", proposed, matched, min(items, 1000), items)
+			}
+		},
+	})
+}
+
+// waitingFleet is a service with items records of each of two kinds among 3
+// times as many components: d-n fits a-n and b-n, so it waits as an
+// ambiguous match, and e-n fits c-n alone, so it links (#3761).
+func waitingFleet(t testing.TB, db *querycost.DB, items int) *storage.PG {
+	ctx := context.Background()
+	gw := db.Gateway(t)
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatal(err)
+	}
+	db.Exec(t, `insert into component (name, product_id) values ('ucc', (select id from product where name = 'generic-device'))`)
+	db.Exec(t, `insert into component (name, product_id) select p || '-' || n, (select id from product where name = 'generic-device')
+			from generate_series(1, $1::int) n, unnest(array['a', 'b', 'c']) p`, items)
+	matchingService(t, db, gw, "ucc")
+	// a-n and b-n both say X-n, so d-n is ambiguous; c-n alone says Y-n, so e-n links.
+	db.Exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, value, provenance, source)
+			select now(), 'component', id, (select id from property_type where name = 'serial-number'),
+				to_jsonb(case when name like 'c-%' then 'Y-' else 'X-' end || substr(name, 3)), 'observed', 'snmp'
+			from component where name ~ '^[abc]-'`)
+	db.Exec(t, `insert into unmatched_record (upstream_component_id, key_id, value, heard_count, first_heard_at, last_heard_at)
+			select (select id from component where name = 'ucc'), (select id from property_type where name = 'ucc-device-id'), p || '-' || n, 1, now(), now()
+			from generate_series(1, $1::int) n, unnest(array['d', 'e']) p`, items)
+	db.Exec(t, `insert into service_record (service_id, key_id, value) select upstream_component_id, key_id, value from unmatched_record`)
+	db.Exec(t, `insert into service_record_field (service_id, key_id, value, property_type_id, compared, said_value)
+			select upstream_component_id, key_id, value, (select id from property_type where name = 'serial-number'), true,
+				case when value like 'd-%' then 'X-' else 'Y-' end || substr(value, 3) from unmatched_record`)
+	db.Exec(t, `update match_key set refilled = true`)
+	if _, err := gw.MatchRecords(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"component", "service_record", "manages_relationship", "approval_rejection"} {
+		db.Exec(t, `analyze `+table)
+	}
+	return gw
+}
+
+// An admin opens Approvals with a batch of ambiguous matches waiting
+// (#3761). The list is read in a fixed number of statements whatever the
+// count: each one reads the whole list at once, bounded at the newest 1,000.
+func TestQueryCostOfListingApprovals(t *testing.T) {
+	t.Parallel()
+	sc := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}, LocationRead: all}
+	querycost.Check(t, querycost.Path{
+		Name: "list the approvals waiting",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw := waitingFleet(t, db, items)
+			return func() error {
+				got, err := gw.ListApprovals(context.Background(), storage.ApprovalFilter{}, sc)
+				if err == nil && len(got) != min(items, 1000) {
+					err = fmt.Errorf("%d items listed, want %d", len(got), min(items, 1000))
+				}
+				return err
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var n int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from service_record where outcome = 'several'`).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if n != items {
+				t.Errorf("%d records wait, want %d", n, items)
 			}
 		},
 	})
