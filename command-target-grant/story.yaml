@@ -1,0 +1,46 @@
+# #3889: a person with command:issue on one codec, and nothing on the meeting
+# platform that manages it, reboots the codec through the platform, and still
+# cannot open the platform. The codec is hung first (off camera), so its own
+# endpoint reads down and the reboot has to go through the platform.
+title: Reboot one codec through its platform, with no grant on the platform
+description: A technician allowed to command one codec reboots it through the meeting platform that manages it, and still cannot open the platform.
+setup:
+  - post: /users
+    body: { username: codec-tech, label: Codec Tech, password: Delegated-Service-42 }
+  - post: /users/codec-tech/grants
+    body: { role: operator, scope_kind: component, scope_id: hq-divisible-conference-1-codec-1 }
+  - put: /components/hq-divisible-conference-1-codec-1/impairment
+    body: { faults: [{ name: hangs }] }
+  - until: { get: /components/hq-divisible-conference-1-codec-1/reachability, contains: '"value":"down"', timeout: 300000 }
+steps:
+  - goto: /components/hq-meeting-1
+    caption: The meeting platform, as the owner sees it. It manages the conference room's codec.
+  - click: { role: button, name: Sign out }
+    caption: Sign in as Codec Tech, an operator on that one codec and nothing else.
+  - type: { target: '#login-username', text: codec-tech }
+    caption: Codec Tech.
+  - type: { target: '#login-password', text: Delegated-Service-42 }
+    caption: Their password.
+  - click: { role: button, name: Sign in, exact: true }
+    caption: Sign in.
+  - goto: /components/hq-divisible-conference-1-codec-1?tab=timeline
+    caption: The codec is hung, so the platform has to send its reboot.
+  - click: { role: button, name: Issue a command }
+    caption: Issue a command.
+  - select: { target: 'form select', value: reboot }
+    caption: Reboot.
+  - click: { role: button, name: Issue, exact: true }
+    caption: Issue it. A grant on the codec is all it takes.
+  - wait: { selector: '[data-testid=command-toast]', timeout: 20000 }
+    caption: The platform sent it, and its reply settled it.
+  - click: { role: button, name: Open }
+    caption: Open it.
+  - wait: { text: a component you cannot see }
+    caption: It went through the platform, which Codec Tech may not see, so it is not named.
+    poster: true
+  - goto: /components/hq-meeting-1
+    caption: Now open the platform itself.
+  - wait: { text: No component answers this address }
+    caption: Not found. The codec grant gives nothing else on the platform.
+  - cli: { run: "omniglass audit-log list --resource command --verb issue --limit 1 | grep -E '\"(actor_name|command_type|owner|via)\"'", shows: codec-tech, lines: 6 }
+    caption: The audit row names the person, the codec (owner) and the platform it went through (via).
