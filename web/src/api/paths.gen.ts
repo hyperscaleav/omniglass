@@ -76,6 +76,36 @@ export interface paths {
       error: og.listAlarmsResponseError["data"];
     };
   };
+  "/approvals": {
+    get: {
+      path: never;
+      query: NonNullable<Parameters<typeof og.listApprovals>[0]>;
+      body: never;
+      bodyRequired: false;
+      data: og.listApprovalsResponseSuccess["data"];
+      error: og.listApprovalsResponseError["data"];
+    };
+  };
+  "/approvals:approve": {
+    post: {
+      path: never;
+      query: never;
+      body: NonNullable<Parameters<typeof og.approveApprovals>[0]>;
+      bodyRequired: true;
+      data: og.approveApprovalsResponseSuccess["data"];
+      error: og.approveApprovalsResponseError["data"];
+    };
+  };
+  "/approvals:reject": {
+    post: {
+      path: never;
+      query: never;
+      body: NonNullable<Parameters<typeof og.rejectApprovals>[0]>;
+      bodyRequired: true;
+      data: og.rejectApprovalsResponseSuccess["data"];
+      error: og.rejectApprovalsResponseError["data"];
+    };
+  };
   "/assistant/conversations": {
     get: {
       path: never;
