@@ -375,12 +375,15 @@ through the relationship still goes while the record is missing.
 
 ## Making and ending a relationship
 
+`POST /relationships` makes a **manages** or a **schedules** relationship. A membership is not made
+here: see [Membership](#membership-a-component-or-system-is-a-member-of-a-system) for how one is made.
+
 A relationship writes onto both of its ends, so making one **costs a write on both**: update on the
 downstream (`system:update` for a system, `component:update` for a component) and the type's permission
-on the upstream (`component:update` for both types so far). An end you cannot read is answered as if it
+on the upstream (`component:update` for manages and schedules). An end you cannot read is answered as if it
 does not exist (404);
-an end you can read but not update is refused (403), naming that end's kind. A relationship is always
-on a record, so making one needs its `key` and `value` (422 without them).
+an end you can read but not update is refused (403), naming that end's kind. A manages or schedules
+relationship is on a record, so making one needs its `key` and `value` (422 without them).
 
 | What | Route | What it does |
 |---|---|---|
