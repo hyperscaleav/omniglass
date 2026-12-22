@@ -1,0 +1,36 @@
+title: A saved component is kept, whether or not its test passes
+description: Create and test saves a real component. It shows on Explore at once, and leaving the page keeps it.
+setup:
+  - post: /secrets
+    body: { name: public, secret_type: snmp-community, owner_kind: platform, fields: { community: public } }
+steps:
+  - goto: /components/add
+    caption: Add a component
+  - type: { target: '[data-step=product] >> role=combobox', text: Generic Device }
+    caption: Choose a product
+  - click: '[role=option]:has-text("Generic Device")'
+    caption: Generic device
+  - click: { role: button, name: Next }
+    caption: Where it sits
+  - click: { role: button, name: Next }
+    caption: Its endpoint
+  - type: { target: '[data-step=endpoint] input[placeholder=host]', text: 192.0.2.10 }
+    caption: An address with no device
+  - click: { role: button, name: Next }
+    caption: Its credential
+  - type: { target: '[data-step=credentials] [role=combobox]', text: public }
+    caption: Pick a secret
+  - click: '[role=option]:has-text("public")'
+    caption: Pick it
+  - click: { role: button, name: Create and test }
+    caption: Create and test saves it
+  - wait: { selector: '[data-step=test] [data-testid=poll-result]', timeout: 30000 }
+    caption: Saved. Its test runs now
+    hold: 1500
+  - click: { role: button, name: Cancel }
+    caption: Leave the page
+  - type: { target: 'input[placeholder^="filter by name"]', text: Generic Device }
+    caption: Look for it on Explore
+  - wait: { text: Generic Device 1, timeout: 15000 }
+    caption: It is listed, and it stays
+    hold: 2000
