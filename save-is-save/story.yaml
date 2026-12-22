@@ -1,5 +1,5 @@
-title: A saved component is kept, whether or not its test passes
-description: Create and test saves a real component. It shows on Explore at once, and leaving the page keeps it.
+title: A saved component is only deleted by a Delete you press
+description: Create and test saves a real component. Back saves on top of it, and Cancel asks before it deletes anything.
 setup:
   - post: /secrets
     body: { name: public, secret_type: snmp-community, owner_kind: platform, fields: { community: public } }
@@ -7,17 +7,17 @@ steps:
   - goto: /components/add
     caption: Add a component
   - type: { target: '[data-step=product] >> role=combobox', text: Generic Device }
-    caption: Choose a product
+    caption: Pick a product
   - click: '[role=option]:has-text("Generic Device")'
     caption: Generic device
   - click: { role: button, name: Next }
-    caption: Where it sits
+    caption: Next
   - click: { role: button, name: Next }
-    caption: Its endpoint
+    caption: Next
   - type: { target: '[data-step=endpoint] input[placeholder=host]', text: 192.0.2.10 }
-    caption: An address with no device
+    caption: A wrong address
   - click: { role: button, name: Next }
-    caption: Its credential
+    caption: Next
   - type: { target: '[data-step=credentials] [role=combobox]', text: public }
     caption: Pick a secret
   - click: '[role=option]:has-text("public")'
@@ -25,12 +25,22 @@ steps:
   - click: { role: button, name: Create and test }
     caption: Create and test saves it
   - wait: { selector: '[data-step=test] [data-testid=poll-result]', timeout: 30000 }
-    caption: Saved. Its test runs now
-    hold: 1500
+    caption: Saved, and tested
+  - click: { role: button, name: Back }
+    caption: Back keeps it
+  - click: { role: button, name: Save and test }
+    caption: Save and test updates it
+  - wait: { selector: '[data-step=test] [data-testid=poll-result]', timeout: 30000 }
+    caption: Tested again
   - click: { role: button, name: Cancel }
-    caption: Leave the page
+    caption: Cancel asks first
+  - wait: { selector: '[role=alertdialog]', timeout: 5000 }
+    caption: Delete it, or keep it?
+    hold: 800
+  - click: { role: button, name: Keep it }
+    caption: Keep it
   - type: { target: 'input[placeholder^="filter by name"]', text: Generic Device }
-    caption: Look for it on Explore
+    caption: Look on Explore
   - wait: { text: Generic Device 1, timeout: 15000 }
-    caption: It is listed, and it stays
-    hold: 2000
+    caption: Still there
+    hold: 1500
