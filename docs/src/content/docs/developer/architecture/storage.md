@@ -376,7 +376,16 @@ added rows look like rows the service relayed to the component: an empty instanc
   transaction locks at most 500 series (`linkSeriesCapDefault`). A delete that reaches more ends the
   first part, commits it, and runs again (`errDeleteInParts`), until the rest fit and the component goes.
   Each run makes every check the delete makes before it ends anything, a staffed slot included, so a
-  refused delete ends no link. Deleting an outpost runs the same steps for its platform component first.
+  refused delete ends no link. Each link a part removes writes its own audit row in that part, so a delete
+  that stops half-way still names who removed what it removed. Deleting an outpost runs the same steps for
+  its platform component first. Its checks come first too: the platform component staffing a slot, and the
+  secret:bind its fallen-back endpoints need, tried under a savepoint and rolled back
+  (`refuseOutpostDelete`, `TestARefusedOutpostDeleteEndsNoLinkEvenInParts`).
+- **A delete locks the component's row before the rules' keys.** A rule write bound to the component locks
+  its row, then the rules' keys. A delete holding the keys while it waited on the row would deadlock with it,
+  so a component delete and an outpost delete lock the row first (`lockComponentForDelete`,
+  `TestAComponentDeleteLocksItsRowBeforeTheRulesKeys`). An outpost delete is retried whole on a deadlock
+  abort, as a component delete is.
 
 - **A service's own reads leave its records out.** Its identity, its own values and their history (the charts of them too), its
   events, its log lines and its instance lists skip a row whose instance is one of its records, or a part of one (`ownRecordInstanceSQL`): a record of

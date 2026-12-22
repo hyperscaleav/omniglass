@@ -367,6 +367,8 @@ func mapOutpostErr(err error) error {
 		return huma.Error409Conflict("outpost name already exists")
 	case errors.Is(err, storage.ErrOutpostForbidden):
 		return huma.Error403Forbidden("forbidden")
+	case errors.Is(err, storage.ErrReferenced):
+		return huma.Error409Conflict("the outpost's platform component staffs a system slot; unassign it first")
 	case errors.Is(err, storage.ErrEnrollmentInvalid):
 		return huma.Error401Unauthorized("invalid enrollment token")
 	case errors.Is(err, storage.ErrEntityNameIsUUID):

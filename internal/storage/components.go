@@ -271,8 +271,13 @@ var componentConfig = scopedConfig[Component]{
 // settled while the rows are there to read. Many links end in parts, each
 // its own transaction (endServiceLinks), so every refusal comes first: a
 // component staffing a slot too, which the delete's foreign key would
-// otherwise refuse only after a part had ended.
+// otherwise refuse only after a part had ended. Its row is locked first,
+// before the rules' keys: a rule write bound to it locks the row and then
+// the keys, so the other order could deadlock with it.
 func componentBeforeDelete(ctx context.Context, p *PG, tx pgx.Tx, actorID string, before *Component) error {
+	if err := lockComponentForDelete(ctx, tx, before.ID); err != nil {
+		return err
+	}
 	if err := refusePlatformComponent(ctx, tx, before.ID); err != nil {
 		return err
 	}
@@ -306,6 +311,18 @@ func componentBeforeDelete(ctx context.Context, p *PG, tx pgx.Tx, actorID string
 }
 
 func init() { componentConfig.beforeDelete = componentBeforeDelete }
+
+// lockComponentForDelete locks, in tx, the row of the component id a delete
+// takes, ahead of the rules' keys (lockRuleKeys) and the locks ending its
+// links takes. A rule write bound to the component locks its row before the
+// keys; a landing that names it as a record's service waits here, not
+// half-way through the end.
+func lockComponentForDelete(ctx context.Context, tx pgx.Tx, id string) error {
+	if _, err := tx.Exec(ctx, `select 1 from component where id = $1::uuid for update`, id); err != nil {
+		return fmt.Errorf("storage: lock component %s for its delete: %w", id, err)
+	}
+	return nil
+}
 
 // refuseOwnedEndpoints is a *ComponentHasEndpointsError when any endpoint still
 // names componentID as its owner. The count is the whole fleet's, not the

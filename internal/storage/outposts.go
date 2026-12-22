@@ -293,7 +293,8 @@ func (p *PG) UpdateOutpost(ctx context.Context, actorID, name string, patch Outp
 // Its platform component may be a service end: its live links end first, as
 // a service's do when it is deleted (endServiceLinks, #3820). Many links end
 // in parts, each its own transaction, and the delete runs again for the
-// rest.
+// rest. Each run makes every refusal first, so a refused delete ends no
+// link, and is retried whole on a deadlock abort (retryDeadlock).
 func (p *PG) DeleteOutpost(ctx context.Context, actorID, name string, read, action scope.Set, use SecretUse) error {
 	if err := RejectAddressForm("outpost", name); err != nil {
 		return err
@@ -302,7 +303,10 @@ func (p *PG) DeleteOutpost(ctx context.Context, actorID, name string, read, acti
 		return ErrOutpostForbidden
 	}
 	for {
-		if err := p.deleteOutpost(ctx, actorID, name, use); !errors.Is(err, errDeleteInParts) {
+		_, err := retryDeadlock(ctx, func() (struct{}, error) {
+			return struct{}{}, p.deleteOutpost(ctx, actorID, name, use)
+		})
+		if !errors.Is(err, errDeleteInParts) {
 			return err
 		}
 	}
@@ -330,8 +334,15 @@ func (p *PG) deleteOutpost(ctx context.Context, actorID, name string, use Secret
 	}
 	// What its platform component's records held on the components they
 	// link is settled before anything else goes, so a part committed alone
-	// leaves the outpost as it was.
+	// leaves the outpost as it was. A part commits alone, so every refusal
+	// the rest of the delete can make comes first.
 	if componentID != nil {
+		if err := lockComponentForDelete(ctx, tx, *componentID); err != nil {
+			return err
+		}
+		if err := p.refuseOutpostDelete(ctx, tx, pid, *componentID, use); err != nil {
+			return err
+		}
 		if err := p.endServiceLinks(ctx, tx, actorID, *componentID); errors.Is(err, errDeleteInParts) {
 			if err := tx.Commit(ctx); err != nil {
 				return fmt.Errorf("storage: commit part of delete outpost: %w", err)
@@ -349,32 +360,8 @@ func (p *PG) deleteOutpost(ctx context.Context, actorID, name string, use Secret
 	if err := writeAuditRes(ctx, tx, actorID, "delete", "outpost", pid, before, nil); err != nil {
 		return err
 	}
-	// The endpoints it holds, by pin or by a placement binding (#3514): its
-	// bindings go with it, so they fall back to what resolves above, and the
-	// collectors that take them are told below.
-	held, err := queryIDs(ctx, tx, `select e.id::text from endpoint e `+placementJoinSQL("e", "pl")+` where pl.outpost_id = $1`, pid)
+	held, err := p.deleteOutpostUser(ctx, tx, pid, use)
 	if err != nil {
-		return err
-	}
-	reachBefore, err := placementReachOf(ctx, tx, held)
-	if err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `delete from users where id = $1`, pid); err != nil {
-		return fmt.Errorf("storage: delete outpost user: %w", err)
-	}
-	// The endpoints that fell back go to a different collector, and their
-	// attached secrets go with them, so the delete takes secret:bind over each
-	// (#3514). An endpoint pinned to the outpost is deleted with it and moves
-	// nowhere.
-	reachAfter, err := placementReachOf(ctx, tx, held)
-	if err != nil {
-		return err
-	}
-	if err := p.guardMovedSecrets(ctx, tx, reachBefore, reachAfter, use); err != nil {
-		return err
-	}
-	if err := claimMovedSimAddresses(ctx, tx, reachBefore, reachAfter); err != nil {
 		return err
 	}
 	if err := notifyWorklistChanged(ctx, tx, held...); err != nil {
@@ -397,6 +384,72 @@ func (p *PG) deleteOutpost(ctx context.Context, actorID, name string, use Secret
 		return fmt.Errorf("storage: commit delete outpost: %w", err)
 	}
 	return nil
+}
+
+// deleteOutpostUser deletes, in tx, the outpost's user pid, and with it the
+// outpost and its placement bindings, and says which endpoints it held.
+//
+// The endpoints it holds, by pin or by a placement binding (#3514): its
+// bindings go with it, so they fall back to what resolves above, and the
+// collectors that take them are told by the caller. The endpoints that fell
+// back go to a different collector, and their attached secrets go with them,
+// so the delete takes secret:bind over each. An endpoint pinned to the
+// outpost is deleted with it and moves nowhere.
+func (p *PG) deleteOutpostUser(ctx context.Context, tx pgx.Tx, pid string, use SecretUse) ([]string, error) {
+	held, err := queryIDs(ctx, tx, `select e.id::text from endpoint e `+placementJoinSQL("e", "pl")+` where pl.outpost_id = $1`, pid)
+	if err != nil {
+		return nil, err
+	}
+	reachBefore, err := placementReachOf(ctx, tx, held)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `delete from users where id = $1`, pid); err != nil {
+		return nil, fmt.Errorf("storage: delete outpost user: %w", err)
+	}
+	reachAfter, err := placementReachOf(ctx, tx, held)
+	if err != nil {
+		return nil, err
+	}
+	if err := p.guardMovedSecrets(ctx, tx, reachBefore, reachAfter, use); err != nil {
+		return nil, err
+	}
+	if err := claimMovedSimAddresses(ctx, tx, reachBefore, reachAfter); err != nil {
+		return nil, err
+	}
+	return held, nil
+}
+
+// refuseOutpostDelete makes, in tx, every refusal the delete of the outpost
+// whose user is pid can make after its platform component's links start to
+// end (#3820): a part of them commits alone, so a refusal after it would
+// leave links ended by a delete that never happened. Its platform component
+// staffing a slot is ErrReferenced. The rest are the user delete's own (the
+// secret:bind over the endpoints that move, the simulated addresses they
+// land on), tried under a savepoint and rolled back. With no live link to
+// end, nothing commits early, and the delete's own run refuses in one
+// transaction.
+func (p *PG) refuseOutpostDelete(ctx context.Context, tx pgx.Tx, pid, component string, use SecretUse) error {
+	var staffs, links bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from system_slot_assignment where component_id = $1::uuid),
+		exists (select 1 from manages_relationship where upstream_component_id = $1::uuid and ended_at is null)
+		or exists (select 1 from schedules_relationship where upstream_component_id = $1::uuid and ended_at is null)`, component).Scan(&staffs, &links); err != nil {
+		return fmt.Errorf("storage: whether outpost's platform component %s can go: %w", component, err)
+	}
+	if staffs {
+		return ErrReferenced
+	}
+	if !links {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `savepoint outpost_delete_check`); err != nil {
+		return fmt.Errorf("storage: savepoint the outpost delete's checks: %w", err)
+	}
+	_, refused := p.deleteOutpostUser(ctx, tx, pid, use)
+	if _, err := tx.Exec(ctx, `rollback to savepoint outpost_delete_check`); err != nil {
+		return fmt.Errorf("storage: roll back the outpost delete's checks: %w", err)
+	}
+	return refused
 }
 
 // SetEnrollmentToken installs the outpost's enrollment secret as a bearer

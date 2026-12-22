@@ -38,8 +38,9 @@ refs: [3820, 3634, 3739, 3760, 3778, 3781, 3773, 3839, 3840, 1282, 2865]
      does, so an alarm that stood on the record's value alone clears (reason `link_ended`). Deleting the service ends each of its
      live relationships the same way before the delete takes them, and so does deleting an outpost, for its
      platform component. A service with many links ends them in parts, each its own transaction, so no one
-     transaction holds more than a fixed number of locks. Making one marks the record's series due and
-     wakes the component's calc rules, so they read its current value at the next pass.
+     transaction holds more than a fixed number of locks. Each part writes an audit row for every link it
+     removes, and every refusal the delete can make comes before the first part, so a refused delete ends no link.
+     Making a relationship marks the record's series due and wakes the component's calc rules, so they read its current value at the next pass.
   5. **A part is not read through yet.** A sample about a part of a record stays on the service under
      `<value>/<part>` and does not show on the component. A managed command's reply about a part still lands
      on the component, naming the service, as before.

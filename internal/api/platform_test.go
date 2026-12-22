@@ -34,3 +34,15 @@ func TestPlatformRefusalsAnswerConflictOnEveryRoute(t *testing.T) {
 		}
 	}
 }
+
+// An outpost delete whose platform component staffs a system slot is
+// refused before any of its links end (#3820), and answers as a conflict,
+// not a 500.
+func TestAnOutpostDeleteRefusedForAStaffedSlotIsAConflict(t *testing.T) {
+	t.Parallel()
+	var se huma.StatusError
+	got := mapOutpostErr(fmt.Errorf("wrapped: %w", storage.ErrReferenced))
+	if !errors.As(got, &se) || se.GetStatus() != http.StatusConflict {
+		t.Errorf("mapOutpostErr(ErrReferenced) = %v, want 409", got)
+	}
+}
