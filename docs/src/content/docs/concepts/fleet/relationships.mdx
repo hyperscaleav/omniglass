@@ -62,8 +62,9 @@ the upstream's instance. From then on, the service's values for that record show
   and its `source` names the service and how it came in: the endpoint a poll read it through
   (`<service>/<endpoint>`), or for a push the sender's name (`<service>/<sender>`), or `<service>/push`
   when the push names no sender.
-- The values show on its page and are read by its rules and
-  [calc rules](/concepts/rules/calculations/), the same as any of its own values.
+- The values show on its page and are read by its rules and most of its
+  [calc rules](/concepts/rules/calculations/), the same as its own values. Calc rules that fold values
+  over time, and event rules on log lines, do not read them yet (see [Limits today](#limits-today)).
 - The relationship keeps when the service last reported its record (`last_reported_at`). It is
   stamped by the server's clock each time a batch names the record.
 
@@ -748,8 +749,8 @@ generated from them.
 - **Some values an older release stored on a component stay there.** An older release stored a matched
   record's values on the component. The upgrade moves them onto the service, except where the service had
   more than one relationship to that component, since the rows do not say which record each came from.
-  Those still show on the component as its own
-  ([#3840](https://github.com/hyperscaleav/omniglass/issues/3840)).
+  Those still show on the component as its own, and stay that way: the upgrade does not guess which record
+  a value came from ([ADR-3820](/developer/architecture/decisions/adr-3820/), point 8).
 - **A log line about a system stays on the managing component.** A system has no log of its own yet
   ([#3772](https://github.com/hyperscaleav/omniglass/issues/3772)).
 - **A system's own values show one service for each key.** When two services report the same key on a
