@@ -8,7 +8,34 @@
 import facts from '../generated/simulation.json';
 
 type Fault = { name: string; summary: string; inputs?: string[]; holds: string[] };
-const rows = facts.families.flatMap((f) => ((f as { faults?: Fault[] }).faults ?? []).map((x) => ({ family: f.package, ...x })));
+type Model = { product: string; faults?: Fault[] };
+const familyRows = facts.families.flatMap((f) => ((f as { faults?: Fault[] }).faults ?? []).map((x) => ({ family: f.package, ...x })));
+
+// A product's own faults (#3807) come one for each numbered thing it has (a
+// switch's cable fault for each port), so a run of them is one row: the name
+// with its number as N, the fewest and most any model has, and the first
+// one's summary and paths as the example.
+const modelRows = facts.families.flatMap((f) => {
+  const runs = new Map<string, { family: string; first: Fault; counts: number[] }>();
+  for (const m of (f.models ?? []) as Model[]) {
+    const byRun = new Map<string, Fault[]>();
+    for (const x of m.faults ?? []) {
+      const key = x.name.replace(/\d+$/, 'N');
+      byRun.set(key, [...(byRun.get(key) ?? []), x]);
+    }
+    for (const [key, list] of byRun) {
+      const run = runs.get(key) ?? { family: f.package, first: list[0], counts: [] };
+      run.counts.push(list.length);
+      runs.set(key, run);
+    }
+  }
+  return [...runs].map(([key, r]) => {
+    const lo = Math.min(...r.counts), hi = Math.max(...r.counts);
+    const many = key.endsWith('N');
+    return { family: r.family, ...r.first, name: key, summary: many ? `${r.first.summary} (the first of ${lo === hi ? lo : `${lo} to ${hi}`}, one for each numbered port the model has)` : r.first.summary };
+  });
+});
+const rows = [...familyRows, ...modelRows];
 ---
 
 <table class="sim-faults">

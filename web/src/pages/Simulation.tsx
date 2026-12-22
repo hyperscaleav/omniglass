@@ -154,7 +154,7 @@ export default function Simulation(): JSX.Element {
   const canAddSystemNow = () => canAddSystem() && connectedOutposts(sim.data).length > 0;
   const AddButton = () => (
     <>
-      <AddComponentLink simulated label="Add and monitor a device" />
+      <AddComponentLink simulated label="Add and monitor a component" />
       <Show when={canAddSystem()}>
         <Button icon={Plus} disabled={!canAddSystemNow()} title={canAddSystemNow() ? undefined : "No simulator is connected"} onClick={() => setAddingSystem(true)}>
           Add simulated system
@@ -498,8 +498,8 @@ function SimRow(props: { id: string; row: SimRowData; component?: FleetComponent
       <td class="py-1.5">
         <SimStatusBadge sim={d()} chip={false} />
       </td>
-      {/* The fault chip and its menu: clicks here are not a click on the row. */}
-      <td class="py-1.5" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+      {/* The fault chip and its menu: clicks here are not a click on the row, and Enter or Space here does not open it. Other keys, like Ctrl-K, pass on. */}
+      <td class="py-1.5" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); }}>
         <span class="flex min-w-0 items-center gap-1.5">
           <SimFaultChip componentId={props.id} sim={d()} name={props.component?.name ?? d().component} />
           <span class="ml-auto flex-none"><SimFaultMenu componentId={props.id} sim={d()} name={props.component?.name ?? d().component} /></span>

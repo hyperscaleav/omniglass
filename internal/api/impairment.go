@@ -19,7 +19,7 @@ type impairmentFields struct {
 	JitterMs  int                  `json:"jitter_ms" required:"false" minimum:"0" doc:"Variation on the delay, in milliseconds; at most the latency"`
 	LossPct   float64              `json:"loss_pct" required:"false" minimum:"0" maximum:"100" doc:"Share of packets toward the device dropped, in percent, to hundredths"`
 	RateKbit  int                  `json:"rate_kbit" required:"false" minimum:"0" maximum:"10000000" doc:"Bandwidth limit on the device's link, both ways, in kilobits per second; 0 is unlimited"`
-	Faults    []componentFaultBody `json:"faults,omitempty" required:"false" maxItems:"8" doc:"Named faults planted inside the device, not on its link (a lamp near the end of its life, no signal on an input), each by a name its simulated family declares (the simulation view's fault_choices), at most once; the simulator holds the state each one sets until it is cleared"`
+	Faults    []componentFaultBody `json:"faults,omitempty" required:"false" maxItems:"8" example:"[{\"name\":\"lamp-near-end\"}]" doc:"Named faults planted inside the device, not on its link (a lamp near the end of its life, no signal on an input), each by a name its simulated family declares (the simulation view's fault_choices), at most once; the simulator holds the state each one sets until it is cleared"`
 }
 
 type componentFaultBody struct {
@@ -64,7 +64,7 @@ func faultChoices(product string) []faultChoiceBody {
 		return nil
 	}
 	var out []faultChoiceBody
-	for _, f := range spec.FaultsOf(r.Definition) {
+	for _, f := range spec.FaultsOfProduct(r) {
 		out = append(out, faultChoiceBody{Name: f.Name, Summary: f.Summary, Inputs: f.Inputs})
 	}
 	return out
@@ -83,7 +83,7 @@ func checkFaults(product string, faults []impair.ComponentFault) error {
 		if !ok {
 			return fmt.Errorf("fault %s: the component is of no product the simulator serves", f.Name)
 		}
-		if err := spec.CheckFault(r.Definition, f.Name, f.Input); err != nil {
+		if err := spec.CheckFaultIn(spec.FaultsOfProduct(r), f.Name, f.Input); err != nil {
 			return err
 		}
 	}

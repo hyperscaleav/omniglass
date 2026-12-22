@@ -576,7 +576,14 @@ var operatorStrings = []string{
 	filepath.Join("..", "..", "web", "src", "pages", "Roles.tsx"),
 	filepath.Join("..", "..", "web", "src", "pages", "RoleDetail.tsx"),
 	filepath.Join("..", "..", "web", "src", "pages", "Profile.tsx"),
-	filepath.Join("..", "..", "web", "src", "components", "IdentitiesPanel.tsx"),
+	filepath.Join("..", "..", "web", "src", "components", "RelationshipsPanel.tsx"),
+	// The system and component words (#3789): these surfaces said room and device
+	// for the system and the component until the sweep.
+	filepath.Join("..", "..", "web", "src", "components", "AddComponentFlow.tsx"),
+	filepath.Join("..", "..", "web", "src", "components", "MembershipsField.tsx"),
+	filepath.Join("..", "..", "web", "src", "components", "SystemDetail.tsx"),
+	filepath.Join("..", "..", "web", "src", "components", "SimFaultChip.tsx"),
+	filepath.Join("..", "..", "web", "src", "components", "SimFaultMenu.tsx"),
 	filepath.Join("..", "..", "web", "src", "lib", "users.ts"),
 	filepath.Join("..", "..", "web", "src", "lib", "groups.ts"),
 	filepath.Join("..", "..", "README.md"),

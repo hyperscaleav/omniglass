@@ -2,6 +2,7 @@ package capacity
 
 import (
 	"math"
+	"sync"
 	"testing"
 	"time"
 )
@@ -86,4 +87,20 @@ func TestSpeedTrackerRecoversFromAnUnusableFirstTiming(t *testing.T) {
 	if tr.Best() != 800 {
 		t.Errorf("best %v, want the first usable timing 800", tr.Best())
 	}
+}
+
+// Two servers that start at once in one process both time the work. The
+// timing must not share unlocked memory (#3735): run under -race.
+func TestSpeedLoopNanosConcurrent(t *testing.T) {
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if got := SpeedLoopNanos(); got <= 0 {
+				t.Errorf("SpeedLoopNanos = %v, want a positive time", got)
+			}
+		}()
+	}
+	wg.Wait()
 }

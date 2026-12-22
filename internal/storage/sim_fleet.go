@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"sync"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -74,16 +75,40 @@ const simAddressLockKey = "omniglass.sim_address"
 // address. The lock is a session advisory lock on a connection of its own,
 // so fn's own writes run on their usual paths.
 func (p *PG) WithSimAddressLock(ctx context.Context, fn func() error) error {
+	return p.withSessionLock(ctx, simAddressLockKey, nil, fn)
+}
+
+// systemCountLockKey names the advisory lock that serializes the plan-limit
+// check and the insert of a write that adds systems (#3434).
+const systemCountLockKey = "omniglass.system_count"
+
+// WithSystemCountLock runs fn holding the lock every write that adds systems
+// takes around its max_systems check and its insert, so two creates at once
+// cannot both read room for one more. Waiters queue in this process first, so
+// they hold no connection while they wait, and the advisory lock then keeps
+// other servers out too.
+func (p *PG) WithSystemCountLock(ctx context.Context, fn func() error) error {
+	return p.withSessionLock(ctx, systemCountLockKey, &p.systemCountMu, fn)
+}
+
+// withSessionLock runs fn holding a session advisory lock on a connection of
+// its own. A non-nil mu is taken first, so waiters in this process do not each
+// hold a pool connection while they wait for the lock.
+func (p *PG) withSessionLock(ctx context.Context, key string, mu *sync.Mutex, fn func() error) error {
+	if mu != nil {
+		mu.Lock()
+		defer mu.Unlock()
+	}
 	conn, err := p.pool.Acquire(ctx)
 	if err != nil {
-		return fmt.Errorf("storage: acquire sim address lock: %w", err)
+		return fmt.Errorf("storage: acquire lock %s: %w", key, err)
 	}
 	defer conn.Release()
-	if _, err := conn.Exec(ctx, `select pg_advisory_lock(hashtext($1))`, simAddressLockKey); err != nil {
-		return fmt.Errorf("storage: take sim address lock: %w", err)
+	if _, err := conn.Exec(ctx, `select pg_advisory_lock(hashtext($1))`, key); err != nil {
+		return fmt.Errorf("storage: take lock %s: %w", key, err)
 	}
 	defer func() {
-		_, _ = conn.Exec(context.WithoutCancel(ctx), `select pg_advisory_unlock(hashtext($1))`, simAddressLockKey)
+		_, _ = conn.Exec(context.WithoutCancel(ctx), `select pg_advisory_unlock(hashtext($1))`, key)
 	}()
 	return fn()
 }

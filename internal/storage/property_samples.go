@@ -200,7 +200,7 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 	// series, in one statement, and marks each row it wrote in landed. The
 	// transition guard is the insert's own condition: the series' latest row
 	// (ts, then id, the latest-value read's order) holding the row's value
-	// means it is not written, the series keyed on its source and conduit as
+	// means it is not written, the series keyed on its source and managing component as
 	// the metric lane's series rows are. An unknown type name fails the insert on
 	// property_type_id's NOT NULL, as one row's did.
 	landed := make([]bool, len(evs))
@@ -228,10 +228,10 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 					where owner_kind = $7 and %s = u.owner
 					  and property_type_id = u.type_id
 					  and instance = u.instance and provenance = %s
-					  and source_conduit_id is not distinct from $12::uuid and %s
+					  and %s
 					order by ts desc, id desc
 					limit 1) latest
-				where latest.value = to_jsonb(u.value))`, col, prov, sameObserverSQL)
+				where latest.value = to_jsonb(u.value))`, col, prov, sameObserverSQL(w.managedBy() != nil))
 		}
 		sql := fmt.Sprintf(`with u as (
 				select u.ts, u.owner::uuid as owner, pt.id as type_id, u.instance, u.value, u.source, u.ord
@@ -242,7 +242,7 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 				cross join lateral (select coalesce(it.id, qt.id) as id) pt
 			),
 			ins as (
-				insert into property (ts, owner_kind, %[1]s, property_type_id, instance, value, provenance, source, source_rule, source_rule_version, source_rule_id, source_conduit_id)
+				insert into property (ts, owner_kind, %[1]s, property_type_id, instance, value, provenance, source, source_rule, source_rule_version, source_rule_id, upstream_component_id)
 				select u.ts, $7::text, u.owner, u.type_id, u.instance, to_jsonb(u.value),
 					$8::text, u.source, $9::text, $10::bigint, $11::uuid, $12::uuid
 				from u%[2]s
@@ -260,7 +260,7 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 			ts[j], owners[j], keys[j] = stamps[i], arcs[i], evs[i].Key
 			instances[j], values[j], sources[j], namespaces[j] = evs[i].Instance, evs[i].Value, evs[i].Source, evs[i].Namespace
 		}
-		rows, err := tx.Query(ctx, sql, ts, owners, keys, instances, values, sources, kind, provenance, sourceRule, sourceVersion, sourceRuleID, w.sourceConduit(), namespaces)
+		rows, err := tx.Query(ctx, sql, ts, owners, keys, instances, values, sources, kind, provenance, sourceRule, sourceVersion, sourceRuleID, w.managedBy(), namespaces)
 		if err == nil {
 			for rows.Next() {
 				var ord, id int64
@@ -364,7 +364,7 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 		// reads the key by its bare name, which reaches another row (#1433).
 		if ev.judgedBare() {
 			noteDue(ctx, rules.LaneProperty, ev.OwnerKind, arcs[i], ev.Key, ev.Instance, ev.Source, stamps[i], ev.Value)
-			if err := eval.observe(ctx, tx, rules.LaneProperty, ev.OwnerKind, arcs[i], ev.Key, ev.Instance, ev.Source, stamps[i], ev.Value); err != nil {
+			if err := eval.observe(ctx, tx, rules.LaneProperty, ev.OwnerKind, arcs[i], ev.Key, ev.Instance, ev.Source, managedByID(w), stamps[i], ev.Value); err != nil {
 				return 0, err
 			}
 		}
@@ -389,8 +389,8 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 	// an unchanged value out of the series, so the stamp is what says it was
 	// seen. A calc rule's write is no observation and lands every row.
 	if transitionOnly {
-		conduit, _ := w.sourceConduit().(string)
-		if err := stampObserved(ctx, tx, observedSeriesOf(evs, arcs, stamps, conduit), provenance); err != nil {
+		managedBy, _ := w.managedBy().(string)
+		if err := stampObserved(ctx, tx, observedSeriesOf(evs, arcs, stamps, managedBy), provenance); err != nil {
 			return 0, err
 		}
 	}
@@ -398,13 +398,20 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 }
 
 // sameObserverSQL is the transition guard's test that a stored row (its
-// source and source_conduit_id unqualified) has the observer of the row
-// being written (u.source, the batch's conduit $12): the same source, or for
-// a fanned row the same endpoint of the same conduit, its source's name
-// prefix being whatever the conduit was called when it was written
-// (observerKeySQL).
-const sameObserverSQL = `(case when $12::uuid is null then source = u.source
-						else regexp_replace(source, '^.*/', '') = regexp_replace(u.source, '^.*/', '') end)`
+// source and upstream_component_id unqualified) has the observer of the row
+// being written (u.source, the batch's managing component $12). With a
+// managing component set, the same one and the same endpoint of it: its
+// source's name prefix is whatever that component was called when the row was
+// written, so only what follows the last slash is compared (sourceKeySQL).
+// With none, the same source, on a row that names no upstream component. It
+// states the component as an equality, never "is not distinct from", so an
+// index on upstream_component_id answers it as a condition.
+func sameObserverSQL(managed bool) string {
+	if managed {
+		return `upstream_component_id = $12::uuid and regexp_replace(source, '^.*/', '') = regexp_replace(u.source, '^.*/', '')`
+	}
+	return `upstream_component_id is null and source = u.source`
+}
 
 // lockPropertySeries takes the transition lock of every property series the
 // batch writes, for the rest of the caller's transaction, in sorted order (so
@@ -453,7 +460,7 @@ func propertySeriesLockKeys(evs []PropertySampleWrite, arcs []string) []string {
 // is its id, never its name, so two owners sharing a name never share a lock
 // (#627), and the source is the series' observer (ADR-2877), so two observers
 // of one row take two locks as they are two series. An instance or a source
-// holding a slash (a fanned row's `<conduit>/<endpoint>`) can make two series
+// holding a slash (a fanned row's `<component>/<endpoint>`) can make two series
 // share a key, which only serializes them.
 func propertySeriesLockKey(ownerKind, ownerID, key, instance, source string) string {
 	return "property/" + ownerKind + "/" + ownerID + "/" + key + "/" + instance + "/" + source
@@ -558,7 +565,7 @@ func (p *PG) PropertyTransitions(ctx context.Context, componentRef, key, instanc
 // source is not judged.
 func liveObserverOfSQL(table, arc, key, transports, native string) string {
 	return "(" + key + " = any(" + native + "::text[]) or " +
-		observerLiveSQL(table+".instance", table+".source", table+".source_conduit_id", "'component'", arc, transports, key, native) + ")"
+		observerLiveSQL(table+".instance", table+".source", table+".upstream_component_id", "'component'", arc, transports, key, native) + ")"
 }
 
 // ListPropertySeries returns one property series' change history newest

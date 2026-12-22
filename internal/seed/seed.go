@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"io"
@@ -273,6 +274,11 @@ func Run(ctx context.Context, gw storage.Gateway) error {
 	// path, so the table is held to exactly the shipped types.
 	if err := gw.ReconcileRelationshipTypes(ctx, relationship.Catalog()); err != nil {
 		return fmt.Errorf("seed: relationship types: %w", err)
+	}
+	// The port type catalog (#3808): code-owned, no operator write path, so
+	// the table is held to exactly the shipped port types.
+	if err := gw.ReconcilePortTypes(ctx, connection.PortTypes()); err != nil {
+		return fmt.Errorf("seed: port types: %w", err)
 	}
 	if err := seedNotificationTypes(ctx, gw); err != nil {
 		return err

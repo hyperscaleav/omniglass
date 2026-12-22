@@ -87,6 +87,42 @@ func TestAStatementPerItemIsReportedAndOneForAllIsNot(t *testing.T) {
 	}
 }
 
+// Running once per item can be right. Reading the whole list on each of those
+// runs never is, so the reason for the first does not excuse the second.
+func TestAReadOfTheWholeListPerItemIsReportedWhateverTheReason(t *testing.T) {
+	t.Parallel()
+	takeEach := func(sql string) Path {
+		return Path{
+			Name:    "take each",
+			PerItem: map[string]string{"from wide": "each has to land alone"},
+			Setup: func(t testing.TB, db *DB, items int) func() error {
+				// Wide rows, so that a list this short already fills many pages.
+				db.Exec(t, `create table wide (id int primary key, pad char(2000) not null default '')`)
+				db.Exec(t, `insert into wide (id) select generate_series(1, $1::int)`, items)
+				pool := db.Pool(t)
+				return func() error {
+					for id := 1; id <= items; id++ {
+						if _, err := pool.Exec(context.Background(), sql, id); err != nil {
+							return err
+						}
+					}
+					return nil
+				}
+			},
+		}
+	}
+	r := both(t, takeEach(`select id from wide where id + 0 = $1`))
+	if g := r.Growing(); len(g) != 1 || !strings.Contains(g[0], "reads more on every run") {
+		t.Errorf("growing = %q, want the read of the whole list alone", g)
+	}
+	if !strings.Contains(r.Markdown(), "**and reads more each time**") {
+		t.Errorf("the table does not show the growing read:\n%s", r.Markdown())
+	}
+	if g := both(t, takeEach(`select id from wide where id = $1`)).Growing(); len(g) != 0 {
+		t.Errorf("growing = %q for a read by key, want none", g)
+	}
+}
+
 func TestALockPerItemIsReported(t *testing.T) {
 	t.Parallel()
 	r := both(t, probe(false, true))

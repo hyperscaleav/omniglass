@@ -1,11 +1,11 @@
 ---
 title: Component onboarding
-description: "Adding a device in one flow: its product and name, the system it serves and its location, its endpoint and driver, the credential it accepts, a test that reads its first values, and its own page."
+description: "Adding a component in one flow: its product and name, the system it serves and its location, its endpoint and driver, the credential it accepts, a test that reads its first values, and its own page."
 sidebar:
   order: 301
 ---
 
-Adding a device is one flow that ends with data. **Add a component** walks six steps on one page:
+Adding a component is one flow that ends with data. **Add a component** walks six steps on one page:
 what it is, where it sits, how the outpost reaches it, the credential it accepts, a test that reads
 it now, and the component's own page with its first values. Each step is a piece of the console you
 also meet elsewhere (the create form's naming, the placement pickers, a driver's inputs, the secret
@@ -18,8 +18,8 @@ pieces is [the model in one pass](/getting-started/the-model/) and [data collect
 
 - **Explore**, **New**, **Component** (or a location row's **+**, which starts it at that location).
 - A **system's** page: **Add a component** beside its Components, which starts it in that system.
-- In a lab, the **Simulation** page: **Add and monitor a device**, which starts it on a simulated
-  device (below).
+- In a lab, the **Simulation** page: **Add and monitor a component**, which starts it on a simulated
+  component (below).
 
 It needs `component:create` and `endpoint:create`; joining a system also needs `system:update` on it.
 The plain create form, which creates the component alone, stays one link away as **Use the plain
@@ -56,9 +56,21 @@ form (advanced)**.
    already collected. If the device is not answering yet and you want to keep it anyway, **Keep it
    untested** does the same.
 
-Nothing is created before **Create and test**. **Cancel**, **Back** from the test, or leaving the
-page before the last step removes the component and endpoint the flow created, so an abandoned add
-leaves nothing behind.
+Nothing is created before **Create and test**. **Cancel**, **Back** from the test, or moving to
+another page of the console before the last step removes the component and endpoint the flow
+created at once.
+
+Closing the tab, reloading it, or a laptop going to sleep gives the page no chance to clean up, so
+the server does it on a timer. Until the last step, the new component is marked as being added: it
+stays out of the component list and the Explore canvas, and its own page still opens. **Open the
+component** or **Keep it untested** clears the mark. A component still marked after 30 minutes is
+removed by the server, with its endpoint, within a few minutes more, so an abandoned add leaves
+nothing behind. Past those 30 minutes the add can no longer be finished: the last step says so, and
+you add the component again. The removal is the server's, so the audit log shows it with no person
+named.
+
+From the API, a create with `being_added` sets the mark and `POST /components/{name}:finishAdding`
+clears it, for any tool that makes a component before its person is done.
 
 ## A simulated component
 

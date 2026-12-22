@@ -151,3 +151,41 @@ func TestAFaultHoldsAListElementByItsIndex(t *testing.T) {
 		}
 	}
 }
+
+// A product may declare faults of its own (#3807): checked against the
+// family's state with its own state merged over it, so a model with more list
+// elements may hold the later ones and another may not. A product's component
+// is offered the family's faults and its own.
+func TestAProductDeclaresFaultsOnItsOwnState(t *testing.T) {
+	strip := func(n int) spec.Fault {
+		return spec.Fault{Name: "clip", Pins: []spec.FaultPin{{Path: "status.strips." + string(rune('0'+n)) + ".peak_db", Value: "0"}}}
+	}
+	build := func(onModel spec.Fault) (*spec.Catalog, error) {
+		s := withFaults(noSync)
+		s.State["status"].(map[string]any)["strips"] = []any{map[string]any{"peak_db": -42}}
+		s.Models[0].State = map[string]any{"status": map[string]any{"strips": []any{map[string]any{"peak_db": -42}, map[string]any{"peak_db": -38}}}}
+		s.Models[0].Faults = []spec.Fault{onModel}
+		return spec.NewCatalog(s)
+	}
+	cat, err := build(strip(1))
+	if err != nil {
+		t.Fatalf("a model fault on a strip its own state holds refused: %v", err)
+	}
+	if _, err := build(strip(2)); err == nil {
+		t.Error("a model fault on a strip no state holds built")
+	}
+	r, _ := cat.ForProduct(spectest.Rows[0].Product)
+	var names []string
+	for _, f := range spec.FaultsOfProduct(r) {
+		names = append(names, f.Name)
+	}
+	if !reflect.DeepEqual(names, []string{"no-sync", "clip"}) {
+		t.Errorf("the product's faults = %v, want the family's then its own", names)
+	}
+	if err := spec.CheckFaultIn(spec.FaultsOfProduct(r), "clip", ""); err != nil {
+		t.Errorf("the product's own fault refused: %v", err)
+	}
+	if err := spec.CheckFaultIn(spec.FaultsOf(r.Definition), "clip", ""); err == nil {
+		t.Error("the family alone offers the product's fault")
+	}
+}

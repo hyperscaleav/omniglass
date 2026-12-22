@@ -65,3 +65,30 @@ func TestCheckGoPin(t *testing.T) {
 		}
 	}
 }
+
+// Docker's build check warns when a global ARG has no default and a FROM line
+// uses it (#3143). The Go version has no default on purpose, so the Dockerfile
+// says so in a parser directive. Directives only count before any other line.
+func TestDockerfileSilencesEmptyArgWarning(t *testing.T) {
+	b, err := os.ReadFile("../Dockerfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, l := range strings.Split(string(b), "\n") {
+		l = strings.TrimSpace(l)
+		if !strings.HasPrefix(l, "#") {
+			break
+		}
+		if strings.HasPrefix(l, "# check=") && strings.Contains(l, "skip=InvalidDefaultArgInFrom") {
+			found = true
+			break
+		}
+		if !strings.Contains(l, "=") {
+			break // a plain comment ends the directive block
+		}
+	}
+	if !found {
+		t.Fatal("Dockerfile needs '# check=skip=InvalidDefaultArgInFrom' as a parser directive on its first lines")
+	}
+}

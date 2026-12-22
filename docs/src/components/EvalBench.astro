@@ -5,7 +5,7 @@
 import facts from '../generated/eval-bench.json';
 
 interface Props {
-  part: 'host' | 'latency' | 'cost' | 'resources' | 'window' | 'entities' | 'actions' | 'capacity' | 'drops' | 'replicas' | 'correctness' | 'notes';
+  part: 'host' | 'latency' | 'cost' | 'resources' | 'window' | 'entities' | 'actions' | 'capacity' | 'drops' | 'replicas' | 'correctness' | 'notes' | 'standards';
 }
 
 const { part } = Astro.props;
@@ -126,11 +126,18 @@ const runLine = (r: Run) =>
           {facts.host_class.summary}.
         </p>
         <ul>
-          {facts.sections.map((s) => (
+          {facts.sections.filter((s) => s.id !== 'standards').map((s) => (
             <li>
               <strong>{s.title}:</strong> {s.runs.map(runLine).join('; ')}
             </li>
           ))}
+          {byId.get('standards') && (
+            <li>
+              <strong>Standards:</strong> {byId.get('standards')!.runs.length} runs of{' '}
+              {new Set(byId.get('standards')!.runs.map((r: Any) => r.settings.standard)).size} standards, each stepping a fleet of
+              one standard on the wall clock, on 1 replica
+            </li>
+          )}
         </ul>
         {removed.length > 0 && (
           <p>
@@ -400,6 +407,56 @@ const runLine = (r: Run) =>
       })()
   }
 
+  {
+    part === 'standards' &&
+      (() => {
+        const s = optional('standards');
+        if (!s) return <p>{notYet}</p>;
+        const pct = (v: number) => `${Math.round(v * 100)}%`;
+        const dial = (r: Any) =>
+          [
+            ...(r.settings.stream?.fault_rate && r.settings.stream.fault_rate !== 1 ? [`faults x${r.settings.stream.fault_rate}`] : []),
+            ...(r.settings.churn_rate && r.settings.churn_rate !== 1 ? [`changes x${r.settings.churn_rate}`] : []),
+          ].join(', ') || 'as measured';
+        const rows = (s.runs as Any[])
+          .map((r) => ({ r, c: (r.capacity ?? [])[0] as Any }))
+          .filter((x) => x.c)
+          .sort((a, b) => a.r.settings.standard.localeCompare(b.r.settings.standard) || dial(a.r).localeCompare(dial(b.r)) || a.r.date.localeCompare(b.r.date));
+        return (
+          <div class="eval-bench-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Standard</th>
+                  <th>Run</th>
+                  <th>Systems (busy share) that held</th>
+                  <th>Fell behind at</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map(({ r, c }) => (
+                  <tr>
+                    <td>
+                      <code>{r.settings.standard}</code>
+                    </td>
+                    <td>
+                      {dial(r)}, {r.date}
+                    </td>
+                    <td>
+                      {(c.steps as Any[])
+                        .filter((st) => st.held && st.systems > 0)
+                        .map((st) => `${count(st.systems)} (${pct(st.tick_busy_share)})`)
+                        .join(', ')}
+                    </td>
+                    <td>{c.stops_holding_at_systems ? `${count(c.stops_holding_at_systems)} systems` : 'all held'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+      })()
+  }
   {
     part === 'capacity' &&
       (() => {

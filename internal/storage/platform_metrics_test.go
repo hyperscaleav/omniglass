@@ -84,6 +84,9 @@ func TestOutpostCheckinsReadsEveryClaimedOutpost(t *testing.T) {
 		if !ok || c.ComponentID != w.ComponentID || !c.Since.Equal(w.Since) {
 			t.Errorf("checkin %+v, want %+v", c, w)
 		}
+		if d := time.Since(c.Now); d < -time.Minute || d > time.Minute {
+			t.Errorf("checkin %s Now = %s, want the database's now()", c.Outpost, c.Now)
+		}
 	}
 }
 

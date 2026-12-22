@@ -130,7 +130,7 @@ func boots(receipts []Receipt) [][]Receipt {
 
 // Reconcile is the ingest hop over a window: per kind, in is the declared
 // items of the window's receipts plus the items of the gaps the window owns
-// that the outpost shipped, out is their stored, coalesced and unbound items,
+// that the outpost shipped, out is their stored, coalesced and unmatched items,
 // and missing is those gap items plus any shortfall the ingest counted
 // between declared and decoded. A gap's items the outpost's runs account for
 // (dropped at the spool, refused by the bus) are the outpost hop's loss

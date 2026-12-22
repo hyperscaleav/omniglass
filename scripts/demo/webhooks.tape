@@ -5,7 +5,7 @@
 # a sender by its address, which is its outpost's, so the service joins a branch's outpost: the
 # world's own webhook sender posts from headquarters' and its signed posts would let that row go.
 # Claiming it is creating its webhook endpoint through the shipped ucc-webhook driver, which mints
-# the URL, and binding each room it names to the system it is; given the URL and its signing key,
+# the URL, and relating each room it names to the system it is; given the URL and its signing key,
 # the service's signed post lands as call-started on that system's timeline, its call-state property
 # and a log line, and the inbox lets the sender go. A post signed with the wrong key answers 401,
 # is counted on the endpoint, and lands nothing (#1024).
@@ -63,10 +63,10 @@ Wait
 Type `omniglass endpoint create --component "$ucc" --driver ucc-webhook --inputs '{"signing-key":"meetings-cloud-signing"}' | jq -c '{name, webhook: (.webhook | {path, scheme, signed})}'`
 Enter
 Wait
-Type "# It names each post's room: bind the huddle's room to the huddle system, where its calls land"
+Type "# It names each post's room: relate the huddle's room to the huddle system, where its calls land"
 Enter
 Wait
-Type `omniglass component identity-binding update "$ucc" ucc-room-id zr-huddle-north --owner-kind system --owner "$huddle" | jq -c '{key, value, owner: .owner_name}'`
+Type `omniglass relationship create --type observation --upstream "$ucc" --key ucc-room-id --value zr-huddle-north --downstream-kind system --downstream "$huddle" | jq -c '{upstream_verb, downstream, key, value}'`
 Enter
 Wait
 Hide

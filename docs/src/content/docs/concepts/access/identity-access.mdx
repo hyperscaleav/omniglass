@@ -242,8 +242,8 @@ canDo(P, action, E)  iff  some grant g of P has
 ```
 
 The action and the entity are satisfied by the **same** grant. Flattening every permission into one
-set and every scope into another would over-permit: `operator @ room-A` plus `viewer @ all` must not
-acknowledge an alarm in room B. So the gateway's set is resolved per action:
+set and every scope into another would over-permit: `operator @ site-A` plus `viewer @ all` must not
+acknowledge an alarm at site B. So the gateway's set is resolved per action:
 `visible_set(P, action)` is the union of the scopes of only the grants whose role carries that action
 (`internal/scope`, pure). Reading is the widest set, since every grant carries the read floor, so a
 user can read a row it cannot act on, never the reverse.
@@ -295,9 +295,20 @@ sits under; whether they should is the open question of #3040. A filter that nam
 within read too: `GET /alarms?location=` naming a location the caller cannot read narrows to nothing, as
 a location that does not exist does.
 
+What touched a row the caller can read is the one exception
+([ADR-3633](/developer/architecture/decisions/adr-3633/)). A reader of a component or a system sees all
+of its data, and each outside thing that touched it by that thing's name and label, as plain text: the
+component whose alarm caused one of its alarms (`root_alarm`, on the alarm, health and notification
+reads) and each service that reported the values behind an alarm (`managed_by` and `scheduled_by`). Neither
+carries an id, so the console links nowhere, and nothing else of the outside thing travels: not its
+alarm's id, message or times, not its location. The reader still cannot open it or read its other data.
+A list of relationships leaves out each one whose other end the reader cannot read, with no count; a
+slot still counts the occupants it hides (`hidden`). The guard exempts these two fields by key, so an id
+or any other field of a hidden root or managing component still fails it.
+
 Each resource registers which grant kinds can contain it (`applicableKinds` in `internal/scope`): a
-tier (an alarm, a command or an endpoint on the component tier; pushed telemetry on the component and
-system tiers), or fleet-wide, which only an `all` grant confers. `TestEveryGatedResourceRegistersItsScope`
+tier (an alarm, a command or an endpoint on the component tier; pushed telemetry on the component
+tier), or fleet-wide, which only an `all` grant confers. `TestEveryGatedResourceRegistersItsScope`
 reads every permission stamp in the generated spec and fails on a resource registered nowhere, and the
 gateway answers a set resolved for the wrong tier with a wiring error, a 500, never the 404 an empty
 grant would earn.
@@ -445,7 +456,7 @@ the empty position's 404.
 A location, system or component may be addressed by uuid, bare name or dotted address,
 and every form goes through one resolver before the decision above: **scope decides before ambiguity
 does**. A bare name is narrowed to the caller's scope first, then judged ambiguous only within it, so
-an operator scoped to one room can say `display-1` while an unrelated room holds the same name, and an
+an operator scoped to one location can say `display-1` while an unrelated location holds the same name, and an
 ambiguity refusal lists only candidates the caller can read. The same rule reaches every resource
 whose name is unique only inside something else: an endpoint (`<component>/<name>`), a secret or a
 variable (`<owner>/<name>`), a file, a user group and its members.
@@ -468,6 +479,21 @@ scope by:
 - **Settings**: the permission alone gates them, a recorded carve-out
   ([ADR-0034](/developer/architecture/decisions/adr-0034/),
   [settings](/concepts/values/settings/)).
+
+### Placing a service that links things by itself
+
+A service whose driver [matches its records](/concepts/fleet/relationships/#a-service-only-matches-where-it-is)
+links them to components and systems at its own location and below. So where the service sits decides where
+its values can land, and whom it can be asked to send commands for. A write that gives it more to match takes
+`component:update` and `system:update` over everything it newly reaches, on top of the write's own permission.
+That is making it, moving it, or giving a component its product. It is also moving a location or a system under
+its location, and adding or changing a driver's match lines or giving a product such a driver. Without it the
+write is refused (403), and the reason names what is missing. Admin and Owner hold update over the whole fleet,
+so for them this asks nothing more.
+
+A match gives no one a right they did not have. Sending a command through a service still takes
+`command:issue` on the component and on the service
+([commands](/concepts/telemetry/commands/#sent-through-another-component)).
 
 ### Coverage grows with the surface, by test
 
@@ -499,7 +525,8 @@ A person subscribes themselves with `notification:subscribe`, which `viewer` car
 ## Impersonation
 
 An owner or all-scope admin holding `user:impersonate` can see or act through another user, for
-troubleshooting. **View-as** resolves reads under the target's scope and refuses every write;
+troubleshooting. **View-as** resolves reads under the target's scope and refuses every write (a read whose query
+rides in a `POST` body, such as the charts' `/views:run`, is a read, by the same rule as the guest below);
 **act-as** is full, and every write records both the target and the real actor.
 `POST /users/{id}:impersonate` mints a bounded token (30 minutes by default) held in
 `impersonation_session`, apart from credentials. An owner cannot be impersonated by anyone, a caller
@@ -523,7 +550,8 @@ their own.
 **A guest changes nothing, its own account included.** A user whose every grant is the
 `guest` role is read-only on every route, enforced in authentication beside the view-as rule, so the
 self-service lanes no permission gates are refused too: its profile, password, avatar, tokens,
-sessions and identity links belong to a login every visitor shares. A request reads when it is a
+sessions and identity links belong to a login every visitor shares. The session says so itself: `GET /auth/me`
+reports `read_only`, and the profile page offers none of those writes while it is true. A request reads when it is a
 `GET` or `HEAD`, or a `POST` gated by a `<resource>:read` permission whose query rides in the body
 (`/views:run`, a preview, a validate) outside the caller's own `/auth/me` state; every other request
 is a 403. One grant of any other role makes the user an ordinary one again, whose permissions

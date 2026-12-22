@@ -84,8 +84,15 @@ func calendarTick() spec.Tick {
 		Run: func(d spec.Component, c spec.TickContext) []surface.Change {
 			world := spec.RoomsOf(d)
 			rooms := map[string]any{}
+			listed := world.Listed()
+			signedIn := map[string]bool{}
+			for _, l := range listed {
+				signedIn[l.System] = signedIn[l.System] || Manages(l.Type)
+			}
 			for _, s := range world.Served() {
-				if s.System != "" {
+				// A room is on the account because something in it is signed in: a
+				// sign's room is not (#3760). A world that lists nothing says neither.
+				if s.System != "" && (len(listed) == 0 || signedIn[s.System]) {
 					rooms[s.System] = placedRoom(world, s)
 				}
 			}

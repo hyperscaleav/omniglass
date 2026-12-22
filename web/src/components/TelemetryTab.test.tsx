@@ -317,6 +317,48 @@ describe("TelemetryTab", () => {
     expect((await screen.findByTestId("value-drawer-title")).textContent).toBe("Firmware");
   });
 
+  // A value that came in through a managing component says so in a Source
+  // column (#3739): "managed by" its label, a link when the reader may view
+  // it, plain text with no id when not; a value the component polled itself
+  // leaves the cell blank, and a list with none has no Source column at all.
+  describe("the Source column", () => {
+    const PID = uuidFor("tt-platform");
+    const through = (props: object[]) => ({ "/components/{name}/properties": { properties: props } });
+    const relayed = (name: string, label: string, by: object) => ({
+      property_type_name: name, label, value: "on", is_set: false, from_contract: true, observed_at: iso(20),
+      value_origin: { kind: "polled", label: "x", summary: "Read by ucc-rooms' rooms poll.", ...by },
+    });
+
+    it("says managed by the managing component, linked when the reader may view it, plain when not, and blank for its own polls", async () => {
+      await mount({
+        over: through([
+          relayed("meeting-active", "Meeting Active", { managed_by: { name: "ucc-platform", label: "UCC Platform", id: PID } }),
+          relayed("room-booked", "Room Booked", { managed_by: { name: "hidden-platform", label: "Hidden Platform" } }),
+          ...properties(),
+        ]),
+      });
+      expect(await screen.findByRole("columnheader", { name: "Source" })).toBeInTheDocument();
+      const seen = within(await screen.findByTestId("key-row-meeting-active")).getByTestId("upstream-link");
+      expect(seen.textContent).toBe("managed by UCC Platform");
+      expect(within(seen).getByRole("link").getAttribute("href")).toMatch(new RegExp(`/components/${PID}$`));
+      const hidden = within(screen.getByTestId("key-row-room-booked")).getByTestId("upstream-link");
+      expect(hidden.textContent).toBe("managed by Hidden Platform");
+      expect(within(hidden).queryByRole("link")).toBeNull();
+      expect(within(screen.getByTestId("key-row-firmware")).queryByTestId("upstream-link")).toBeNull();
+    });
+
+    it("says scheduled by for a value that came through a schedules relationship", async () => {
+      await mount({ over: through([relayed("room-booked", "Room Booked", { scheduled_by: { name: "booking-calendar", label: "Booking Calendar", id: PID } }), ...properties()]) });
+      expect((await within(await screen.findByTestId("key-row-room-booked")).findByTestId("upstream-link")).textContent).toBe("scheduled by Booking Calendar");
+    });
+
+    it("has no Source column when every value is the component's own", async () => {
+      await mount();
+      await screen.findByTestId("key-row-firmware");
+      expect(screen.queryByRole("columnheader", { name: "Source" })).toBeNull();
+    });
+  });
+
   it("opens Source in the menu with the sentence of what collection did", async () => {
     await mount();
     const menu = await openMenu(await screen.findByTestId("key-row-firmware"));

@@ -23,8 +23,8 @@ Adds a destination a notification can be sent to: a webhook, its URL and, option
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--addresses` | string | (none) | An email target's recipient addresses |
-| `--channels` | string | (none) | A group, person or role target's channels: inbox, email |
+| `--addresses` | string | (none) | An email target's recipient addresses (a JSON array) |
+| `--channels` | string | (none) | A group, person or role target's channels: inbox, email (a JSON array) |
 | `--enabled` | bool | `false` | Whether deliveries go to it (default true) |
 | `--kind` | string | (none) | The target kind |
 | `--label` | string | (none) | A human label |
@@ -133,8 +133,8 @@ Patches a target's label, URL, secret or enabled flag (an absent field is unchan
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--addresses` | string | (none) | An email target's recipient addresses |
-| `--channels` | string | (none) | A group, person or role target's channels: inbox, email; refused on a shipped (official) target |
+| `--addresses` | string | (none) | An email target's recipient addresses (a JSON array) |
+| `--channels` | string | (none) | A group, person or role target's channels: inbox, email; refused on a shipped (official) target (a JSON array) |
 | `--enabled` | bool | `false` | Whether deliveries go to it |
 | `--label` | string | (none) | A human label (empty clears it) |
 | `--secret` | string | (none) | A platform secret by name or uuid; empty unbinds it |

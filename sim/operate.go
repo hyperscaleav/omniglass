@@ -145,7 +145,11 @@ func (d *Component) operateCommand(op Operation) OperationResult {
 func (d *Component) operateSNMP(op Operation) OperationResult {
 	oid := strings.TrimPrefix(strings.TrimSpace(op.OID), ".")
 	path, ok := d.OIDMap[oid]
-	if g, found := d.goOID(oid); !ok && found {
+	g, found := d.goOID(oid)
+	if !found {
+		g, found = d.goSubtreeOID(oid)
+	}
+	if !ok && found {
 		d.publishOperation("snmp", "GET", oid, 200)
 		return OperationResult{Body: fmt.Sprint(g.Get())}
 	}

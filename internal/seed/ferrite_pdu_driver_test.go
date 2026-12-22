@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 
@@ -88,13 +89,25 @@ func TestTheShippedFerritePDUAPIDriverSwitchesAnOutlet(t *testing.T) {
 		return fmt.Sprint(dev.ReadPath(fmt.Sprintf("status.outlets.%d.state", outlet-1)))
 	}
 
+	current := func(outlet int) int64 {
+		n, _ := strconv.ParseInt(fmt.Sprint(dev.ReadPath(fmt.Sprintf("status.outlets.%d.current_ma", outlet-1))), 10, 64)
+		return n
+	}
 	send(off)
+	if got := current(2); got != 0 {
+		t.Fatalf("outlet 2 draws %d mA the moment set-outlet off lands, want 0", got)
+	}
 	if got := []string{state(1), state(2), state(3)}; got[0] != "on" || got[1] != "off" || got[2] != "on" {
 		t.Fatalf("outlets 1 to 3 after set-outlet off on 2 = %v, want [on off on]", got)
 	}
 	send(render("on"))
 	if got := state(2); got != "on" {
 		t.Fatalf("outlet 2 after set-outlet on = %q, want on", got)
+	}
+	// Back on, the current is the load model's, at once, not 0 until the next
+	// 30 s tick (#3771).
+	if got := current(2); got <= 0 {
+		t.Fatalf("outlet 2 draws %d mA the moment set-outlet on lands, want its load", got)
 	}
 
 	// Its one poll, the login's carrier to the outpost, reads the document's
@@ -104,7 +117,7 @@ func TestTheShippedFerritePDUAPIDriverSwitchesAnOutlet(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, poll.Request.Path, nil)
 	r.SetBasicAuth("ferrite", "ferrite")
 	dev.ServeHTTP(rec, r)
-	got, faults := bake(poll.Name, poll.Records, poll.Identity, poll.Emits).Interpret(driver.HTTPPayload(rec.Body.Bytes(), &poll.Request), time.Now())
+	got, faults := bake(poll.Name, poll.Records, poll.RecordKey, poll.Emits).Interpret(driver.HTTPPayload(rec.Body.Bytes(), &poll.Request), time.Now())
 	if len(faults) > 0 {
 		t.Fatalf("identity poll faulted: %v", faults)
 	}

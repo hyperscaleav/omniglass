@@ -22,13 +22,14 @@ const (
 
 // checkinAges is the check-in age of each outpost at now: the seconds since it
 // last spoke (its last heartbeat, else its claim), as a checkin-age row on its
-// platform component. An outpost whose clock reads ahead of the database's reads
-// zero, never a negative age. Pure.
-func checkinAges(outposts []storage.OutpostCheckin, now time.Time) []storage.PlatformMetric {
+// platform component. The age is the database's clock at the read minus the
+// database's stamp, so it is right whatever the server's own clock says (#3738).
+// A stamp ahead of the database's clock reads zero, never a negative age. Pure.
+func checkinAges(outposts []storage.OutpostCheckin) []storage.PlatformMetric {
 	out := make([]storage.PlatformMetric, 0, len(outposts))
 	for _, n := range outposts {
 		out = append(out, storage.PlatformMetric{ComponentID: n.ComponentID, Key: writerclass.CheckinAge,
-			Value: max(now.Sub(n.Since).Seconds(), 0), TS: now})
+			Value: max(n.Now.Sub(n.Since).Seconds(), 0), TS: n.Now})
 	}
 	return out
 }
@@ -37,14 +38,14 @@ func checkinAges(outposts []storage.OutpostCheckin, now time.Time) []storage.Pla
 // named a release (#3421): the server's account of whether it can work with
 // the outpost. Outposts that have not, or that name no release, get no reading.
 // Pure.
-func releaseSkews(server string, outposts []storage.OutpostCheckin, now time.Time) []storage.PlatformMetric {
+func releaseSkews(server string, outposts []storage.OutpostCheckin) []storage.PlatformMetric {
 	var out []storage.PlatformMetric
 	for _, n := range outposts {
 		if !n.Heard || n.Release == "" {
 			continue
 		}
 		out = append(out, storage.PlatformMetric{ComponentID: n.ComponentID, Key: writerclass.ReleaseSkew,
-			Value: releaseSkew(server, n.Release), TS: now})
+			Value: releaseSkew(server, n.Release), TS: n.Now})
 	}
 	return out
 }
@@ -63,11 +64,11 @@ func releaseSkew(server, outpost string) float64 {
 	return 0
 }
 
-// recordCheckinAges writes every claimed outpost's check-in age at now, the
-// server's word for how long each outpost has been silent. The age grows while
+// recordCheckinAges writes every claimed outpost's check-in age at the
+// database's time, the server's word for how long each outpost has been silent. The age grows while
 // an outpost sends nothing, which is the series an outpost-silent rule reads.
 // It writes each outpost's release skew in the same pass (#3421).
-func (s *Server) recordCheckinAges(ctx context.Context, now time.Time) error {
+func (s *Server) recordCheckinAges(ctx context.Context) error {
 	outposts, err := s.store.OutpostCheckins(ctx)
 	if err != nil {
 		return err
@@ -75,7 +76,7 @@ func (s *Server) recordCheckinAges(ctx context.Context, now time.Time) error {
 	if len(outposts) == 0 {
 		return nil
 	}
-	return s.store.RecordPlatformMetrics(ctx, append(checkinAges(outposts, now), releaseSkews(s.release, outposts, now)...))
+	return s.store.RecordPlatformMetrics(ctx, append(checkinAges(outposts), releaseSkews(s.release, outposts)...))
 }
 
 // checkinAgeJob is the clock's name for the check-in age write.
@@ -89,7 +90,7 @@ const checkinAgeJob = "checkin-age"
 func (s *Server) startCheckinAge() error {
 	return s.clock.Register(clock.Job{Name: checkinAgeJob, Every: checkinAgeEvery, Run: func(ctx context.Context, _ clock.Fire) time.Duration {
 		pass, done := context.WithTimeout(ctx, checkinAgeTimeout)
-		err := s.recordCheckinAges(pass, time.Now())
+		err := s.recordCheckinAges(pass)
 		done()
 		if err != nil && ctx.Err() == nil {
 			slog.Warn("checkin age write failed", "facility", "outpost", "error", err.Error())

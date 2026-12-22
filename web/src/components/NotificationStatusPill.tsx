@@ -8,9 +8,9 @@ import Tooltip from "./ui/Tooltip";
 // a snooze suppressed (#1318) was deliberately not sent: it reads "snoozed" in
 // the neutral pill (PILL_NEUTRAL's tone), never as a failure. Each word's hint
 // teaches what the status means for the message. A row suppressed because its
-// alarm is a consequence of an upstream outage (#3100) reads "held back": no
+// alarm is caused by an upstream outage (#3100) reads "held back": no
 // snooze was involved, its root alarm notified for it. The reason tells them
-// apart (the server's neutral consequence reason).
+// apart (the server's neutral reason).
 const STATUS: Record<Notification["status"], { word: string; tone: string; tip: string }> = {
   queued: { word: "on its way", tone: "badge-soft badge-info", tip: "Queued: the worker delivers it shortly, retrying with backoff if the target refuses" },
   sent: { word: "sent", tone: "badge-soft badge-success", tip: "Sent: the target accepted the message" },
@@ -18,12 +18,12 @@ const STATUS: Record<Notification["status"], { word: string; tone: string; tip: 
   suppressed: { word: "snoozed", tone: "badge-ghost", tip: "Snoozed: the alarm was snoozed, so the message was recorded and deliberately not sent" },
 };
 
-const CONSEQUENCE = { word: "held back", tone: "badge-ghost", tip: "Held back: the alarm is a consequence of an upstream outage, so the message was recorded and not sent; the root alarm notifies for it" };
+const CAUSED = { word: "held back", tone: "badge-ghost", tip: "Held back: an upstream outage caused this alarm, so the message was recorded and not sent; the upstream's alarm notifies for it" };
 
-export const isConsequenceReason = (reason?: string | null) => !!reason && reason.startsWith("a consequence of an upstream outage");
+export const isCausedReason = (reason?: string | null) => !!reason && reason.startsWith("caused by an upstream outage");
 
 export default function NotificationStatusPill(props: { status: string; reason?: string | null; size?: "xs" | "sm" }): JSX.Element {
-  const look = () => (props.status === "suppressed" && isConsequenceReason(props.reason) ? CONSEQUENCE : STATUS[props.status as Notification["status"]]);
+  const look = () => (props.status === "suppressed" && isCausedReason(props.reason) ? CAUSED : STATUS[props.status as Notification["status"]]);
   return (
     <Tooltip as="span" tabIndex={0}
       class={`badge badge-${props.size ?? "sm"} ${look()?.tone ?? "badge-ghost"}`}

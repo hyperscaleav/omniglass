@@ -1,9 +1,9 @@
 # A scale lab pushes on its own: each site's booking service and meeting platform report unasked
 #
-# A corporate lab declares one booking service a site (#1743). Each run mints every pusher its
-# token, the seed grants its service user telemetry:push on its site's systems and nothing
-# else, and the simulator on the site's outpost posts each system's bookings to POST /telemetry:push
-# every 30 seconds. It also declares one meeting platform a site (#1747): a component with a signed
+# A corporate lab declares one booking service a site (#1743, #3633), a component nothing polls. Each
+# run mints it a token, the seed grants its user telemetry:push on that one component and nothing
+# else, and the simulator on the site's outpost posts a record of each system's bookings to
+# POST /telemetry:push every 30 seconds. A manages relationship lands each record on its system. It also declares one meeting platform a site (#1747): a component with a signed
 # webhook endpoint, a signing key minted for the run and never shown, and the site's systems bound
 # as its rooms, which the simulator adds and reports on every 30 seconds. Nobody pushes by hand
 # here, yet lab measure reads the push lane, bookings and webhook posts both, at a loss of 0.
@@ -25,19 +25,19 @@ Enter
 Wait
 Show
 
-Type "# The scenario declares its outside actors like its devices: a booking service and a meeting platform at each of 3 sites"
+Type "# The scenario declares the services that send their own data: a booking service and a meeting platform at each of 3 sites"
 Enter
 Wait
 Type "omniglass lab run --scenario corporate --systems 3 --plan | sed -n '/^PUSHER/,/^$/p'"
 Enter
 Wait
-Type "# Each is a service user that may push to its site's systems and do nothing else"
+Type "# Each booking service may push as its own component and do nothing else"
 Enter
 Wait
 Type `omniglass user list | jq -c '.users[] | select(.machine.name // "" | test("-booking-")) | {service: .machine.name, grants: [.grants[] | {role, scope_kind}]}'`
 Enter
 Wait
-Type "# Nobody pushes by hand: the simulator posts each room's bookings with that user's token"
+Type "# Nobody pushes by hand: the simulator posts a record of each system's bookings with that user's token"
 Enter
 Wait
 
@@ -62,10 +62,10 @@ Wait
 Type `omniglass secret list | jq -c '.secrets[] | select(.name | endswith("-signing")) | {name, secret_type, owner_kind}'`
 Enter
 Wait
-Type "# Each site's systems are bound as the platform's rooms, so each room's post lands on its system"
+Type "# The platform manages each site's systems by room id, so each room's post lands on its system"
 Enter
 Wait
-Type `for id in $(omniglass endpoint list | jq -r '.endpoints[] | select(.driver == "ucc-webhook") | .component_id'); do omniglass component identity-binding list "$id" | jq -c '[.bindings[] | {room: .value, system: .owner_name}]'; done`
+Type `for id in $(omniglass endpoint list | jq -r '.endpoints[] | select(.driver == "ucc-webhook") | .component_id'); do omniglass component relationship list "$id" | jq -c '[.relationships[] | {room: .value, system: .downstream}]'; done`
 Enter
 Wait
 Type "# lab measure reads the push lane: a window long enough for a later push to settle the first"

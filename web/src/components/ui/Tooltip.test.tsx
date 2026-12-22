@@ -49,6 +49,15 @@ describe("Tooltip keyboard contract", () => {
     expect(chip.tabIndex).toBe(0);
   });
 
+  it("lets the pointer through when asked, for a button in a column of them", async () => {
+    render(() => <Tooltip through aria-label="Snooze" content="Silence this alarm">i</Tooltip>);
+    focusIn(screen.getByRole("button", { name: "Snooze" }));
+    const tip = await screen.findByRole("tooltip");
+    expect(tip.className).toContain("tip-through");
+    // app.css names this parent to take it out of the pointer's way.
+    expect(tip.parentElement!.hasAttribute("data-popper-positioner")).toBe(true);
+  });
+
   it("is held shut when controlled closed", async () => {
     render(() => <Tooltip open={false} aria-label="Held" content="Never">i</Tooltip>);
     focusIn(screen.getByRole("button", { name: "Held" }));

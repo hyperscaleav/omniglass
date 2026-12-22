@@ -12,19 +12,19 @@ setup:
     body: { severity: high, message: Touch controller resetting, dedup_key: walkthrough-snooze }
 steps:
   - goto: /components/hq-mr86-1-touch-control-1
-    caption: The Hubble room's touch panel has a High alarm, and every rule that watches it pages someone on each raise and clear.
+    caption: A touch panel has a High alarm, and people are told each time it raises and clears.
   - click: { role: button, name: Snooze Touch controller resetting, exact: true }
-    caption: Snooze silences the alarm for a while. Unlike acknowledging, it says nothing about who has looked.
+    caption: Snooze silences it for a while.
   - click: { role: button, name: 1 hour }
-    caption: An hour. Every notification about this alarm, on any channel, is held back until then.
-  - wait: { selector: '[data-testid="alarms-box"] >> text=snoozed until' }
-    caption: The alarm wears its snooze. It is still raised and still unacknowledged; only its notifications are quiet.
+    caption: For an hour, nobody is told about this alarm.
+  - wait: { selector: '[data-testid="alarms-box"] >> text=snoozed >> visible=true' }
+    caption: The alarm shows its snooze. It is still raised.
     poster: true
-  - click: { role: button, name: Timeline of Touch controller resetting }
-    caption: Its timeline records who snoozed it and when, and would show each message it held back.
+  - click: { role: button, name: Touch controller resetting, exact: true }
+    caption: Open the alarm. Its timeline says who snoozed it and when.
   - wait: { selector: 'role=list[name="Timeline of Touch controller resetting"] >> text="snoozed"' }
-    caption: The snooze is an audit line, beside the raise.
-  - click: { role: button, name: Unsnooze Touch controller resetting, exact: true }
-    caption: End it early. If the alarm is still raised, the people its rules reach are told again.
-  - wait: { role: button, name: Snooze Touch controller resetting, exact: true }
+    caption: The snooze is on the timeline, after the raise.
+  - click: '[data-testid=alarm-detail] >> role=button[name="Unsnooze Touch controller resetting"]'
+    caption: End it early. The alarm is still raised, so people are told again.
+  - wait: { selector: '[data-testid=alarm-detail] >> role=button[name="Snooze Touch controller resetting"]' }
     caption: Unsnoozed, and the timeline records that too.

@@ -80,10 +80,10 @@ func generatedCommands() []*cobra.Command {
 				_ = cmd.MarkFlagRequired("name")
 				cmd.Flags().StringVar(&fNamespace, "namespace", "", "The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows")
 				cmd.Flags().StringVar(&fNotificationType, "notification-type", "", "The notification type to send, by name or uuid; absent sends the official one for the transition")
-				cmd.Flags().StringVar(&fOn, "on", "", "The alarm transitions it fires on: raised, cleared, or both. Acknowledging an alarm is never one")
+				cmd.Flags().StringVar(&fOn, "on", "", "The alarm transitions it fires on: raised, cleared, or both. Acknowledging an alarm is never one (a JSON array)")
 				_ = cmd.MarkFlagRequired("on")
 				cmd.Flags().BoolVar(&fOptOutAllowed, "opt-out-allowed", false, "Let a member of a group it targets opt out of it for themselves (default false)")
-				cmd.Flags().StringVar(&fTargets, "targets", "", "The notification targets to send to, by name or uuid")
+				cmd.Flags().StringVar(&fTargets, "targets", "", "The notification targets to send to, by name or uuid (a JSON array)")
 				_ = cmd.MarkFlagRequired("targets")
 				cmd.Flags().StringVar(&fWhen, "when", "", "A predicate over the alarm facts at the action expression site (component, location, severity, severity_rank, platform, message, transition, rule, ...; see /expressions:validate with site action); absent always holds. A refusal is a 422 with its line and column")
 				return cmd
@@ -245,9 +245,9 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether it fires: a disabled rule queues nothing on a transition, and what it queued before still delivers; re-enabled, it acts on the next transition")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A human label (empty clears it)")
 				cmd.Flags().StringVar(&fNotificationType, "notification-type", "", "The type to send (empty returns to the official one per transition)")
-				cmd.Flags().StringVar(&fOn, "on", "", "The transitions it fires on (replaces the set)")
+				cmd.Flags().StringVar(&fOn, "on", "", "The transitions it fires on (replaces the set) (a JSON array)")
 				cmd.Flags().BoolVar(&fOptOutAllowed, "opt-out-allowed", false, "Let a member of a group it targets opt out of it; false withdraws every opt-out from the next transition")
-				cmd.Flags().StringVar(&fTargets, "targets", "", "The targets (replaces the set)")
+				cmd.Flags().StringVar(&fTargets, "targets", "", "The targets (replaces the set) (a JSON array)")
 				cmd.Flags().StringVar(&fWhen, "when", "", "The predicate (empty always holds)")
 				return cmd
 			}()
@@ -377,7 +377,7 @@ func generatedCommands() []*cobra.Command {
 					}
 					cmd.Flags().IntVar(&fAfter, "after", 0, "The seq of the last message you saw (0 for an empty conversation); anything else is a 409")
 					_ = cmd.MarkFlagRequired("after")
-					cmd.Flags().StringVar(&fMessages, "messages", "", "The new messages, in order")
+					cmd.Flags().StringVar(&fMessages, "messages", "", "The new messages, in order (a JSON array)")
 					_ = cmd.MarkFlagRequired("messages")
 					cmd.Flags().StringVar(&fPending, "pending", "", "The write the run paused on, waiting on you; absent clears it")
 					cmd.Flags().StringVar(&fUsage, "usage", "", "The tokens this turn spent, added to the total")
@@ -497,10 +497,10 @@ func generatedCommands() []*cobra.Command {
 							return runAPICommand(cmd, "POST", path, body)
 						},
 					}
-					cmd.Flags().StringVar(&fContext, "context", "", "What the person handed over with the prompt, read as data ahead of it; ignored on a resume")
+					cmd.Flags().StringVar(&fContext, "context", "", "What the person handed over with the prompt, read as data ahead of it; ignored on a resume (a JSON array)")
 					cmd.Flags().StringVar(&fForwardedProps, "forwardedProps", "", "An embedded skill to run; ignored on a resume")
-					cmd.Flags().StringVar(&fMessages, "messages", "", "The client's view of the conversation; only its last user message is read, as the prompt")
-					cmd.Flags().StringVar(&fResume, "resume", "", "The answer to the interrupt the last run ended on")
+					cmd.Flags().StringVar(&fMessages, "messages", "", "The client's view of the conversation; only its last user message is read, as the prompt (a JSON array)")
+					cmd.Flags().StringVar(&fResume, "resume", "", "The answer to the interrupt the last run ended on (a JSON array)")
 					cmd.Flags().StringVar(&fRunId, "runId", "", "The run's id, echoed in its events")
 					cmd.Flags().StringVar(&fThreadId, "threadId", "", "Ignored: the conversation is the thread")
 					return cmd
@@ -678,10 +678,10 @@ func generatedCommands() []*cobra.Command {
 					},
 				}
 				cmd.Flags().StringVar(&fAgent, "agent", "", "Mint an agent token: the name of the agent that will act on your behalf. Every row it writes is marked with this name; it can never reveal or use a credential, mint a token, change your password, or impersonate.")
-				cmd.Flags().StringVar(&fChannels, "channels", "", "The channels an agent token is accepted on: api (direct calls), mcp (the MCP server), or omnibot alone (the built-in assistant, which reaches the MCP server and audits as omnibot). Omit to accept api and mcp.")
+				cmd.Flags().StringVar(&fChannels, "channels", "", "The channels an agent token is accepted on: api (direct calls), mcp (the MCP server), or omnibot alone (the built-in assistant, which reaches the MCP server and audits as omnibot). Omit to accept api and mcp. (a JSON array)")
 				cmd.Flags().StringVar(&fDescription, "description", "", "What the token is for (required)")
 				_ = cmd.MarkFlagRequired("description")
-				cmd.Flags().StringVar(&fRoles, "roles", "", "An agent token's own roles: it holds only what these roles AND you hold, re-checked on every request. Each must be a role you cover. Omit for your own grants, still under the agent ceiling.")
+				cmd.Flags().StringVar(&fRoles, "roles", "", "An agent token's own roles: it holds only what these roles AND you hold, re-checked on every request. Each must be a role you cover. Omit for your own grants, still under the agent ceiling. (a JSON array)")
 				cmd.Flags().IntVar(&fTtlDays, "ttl-days", 0, "Days until the token expires (default 90, maximum 365; required for an agent token)")
 				return cmd
 			}()
@@ -821,7 +821,7 @@ func generatedCommands() []*cobra.Command {
 								return runAPICommand(cmd, "POST", path, body)
 							},
 						}
-						cmd.Flags().StringVar(&fChannels, "channels", "", "How it tells you: inbox, email (your directory email)")
+						cmd.Flags().StringVar(&fChannels, "channels", "", "How it tells you: inbox, email (your directory email) (a JSON array)")
 						_ = cmd.MarkFlagRequired("channels")
 						cmd.Flags().StringVar(&fDescription, "description", "", "What it is for")
 						cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether it fires (default true)")
@@ -829,9 +829,9 @@ func generatedCommands() []*cobra.Command {
 						cmd.Flags().StringVar(&fName, "name", "", "The rule's name (lowercase kebab), unique among your own rules")
 						_ = cmd.MarkFlagRequired("name")
 						cmd.Flags().StringVar(&fNotificationType, "notification-type", "", "The notification type to send, by name or uuid; absent sends the official one for the transition")
-						cmd.Flags().StringVar(&fOn, "on", "", "The alarm transitions it fires on: raised, cleared, or both")
+						cmd.Flags().StringVar(&fOn, "on", "", "The alarm transitions it fires on: raised, cleared, or both (a JSON array)")
 						_ = cmd.MarkFlagRequired("on")
-						cmd.Flags().StringVar(&fTargets, "targets", "", "Refused when set (a 422): a personal rule tells you alone and names no target")
+						cmd.Flags().StringVar(&fTargets, "targets", "", "Refused when set (a 422): a personal rule tells you alone and names no target (a JSON array)")
 						cmd.Flags().StringVar(&fWhen, "when", "", "A predicate over the alarm facts (component, location, severity, severity_rank, message, rule, ...); absent always holds. Judged only for alarms on components you can read")
 						return cmd
 					}()
@@ -915,7 +915,7 @@ func generatedCommands() []*cobra.Command {
 							},
 						}
 						cmd.Flags().IntVar(&fLimit, "limit", 0, "How many of your most recent alarms to judge (default 20)")
-						cmd.Flags().StringVar(&fOn, "on", "", "A draft of the transitions to judge with, in place of the rule's own")
+						cmd.Flags().StringVar(&fOn, "on", "", "A draft of the transitions to judge with, in place of the rule's own (a JSON array)")
 						cmd.Flags().StringVar(&fWhen, "when", "", "A draft of the predicate to judge with, in place of the rule's own")
 						return cmd
 					}()
@@ -948,7 +948,7 @@ func generatedCommands() []*cobra.Command {
 							},
 						}
 						cmd.Flags().IntVar(&fLimit, "limit", 0, "How many of your most recent alarms to judge (default 20)")
-						cmd.Flags().StringVar(&fOn, "on", "", "The transitions to judge (default raised)")
+						cmd.Flags().StringVar(&fOn, "on", "", "The transitions to judge (default raised) (a JSON array)")
 						cmd.Flags().StringVar(&fWhen, "when", "", "The predicate to judge (default always)")
 						return cmd
 					}()
@@ -996,12 +996,12 @@ func generatedCommands() []*cobra.Command {
 								return runAPICommand(cmd, "PATCH", path, body)
 							},
 						}
-						cmd.Flags().StringVar(&fChannels, "channels", "", "How it tells you (replaces the set)")
+						cmd.Flags().StringVar(&fChannels, "channels", "", "How it tells you (replaces the set) (a JSON array)")
 						cmd.Flags().StringVar(&fDescription, "description", "", "What it is for")
 						cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether it fires: false pauses it, true resumes it from the next transition")
 						cmd.Flags().StringVar(&fLabel, "label", "", "A human label (empty clears it)")
 						cmd.Flags().StringVar(&fNotificationType, "notification-type", "", "The type to send (empty returns to the official one per transition)")
-						cmd.Flags().StringVar(&fOn, "on", "", "The transitions it fires on (replaces the set)")
+						cmd.Flags().StringVar(&fOn, "on", "", "The transitions it fires on (replaces the set) (a JSON array)")
 						cmd.Flags().StringVar(&fWhen, "when", "", "The predicate (empty always holds)")
 						return cmd
 					}()
@@ -1217,7 +1217,7 @@ func generatedCommands() []*cobra.Command {
 					_ = cmd.MarkFlagRequired("redirect-uri")
 					cmd.Flags().StringVar(&fResource, "resource", "", "The resource the token is for: this server's MCP endpoint")
 					_ = cmd.MarkFlagRequired("resource")
-					cmd.Flags().StringVar(&fRoles, "roles", "", "The roles to approve; each must be one whose capabilities you hold. Required when approved")
+					cmd.Flags().StringVar(&fRoles, "roles", "", "The roles to approve; each must be one whose capabilities you hold. Required when approved (a JSON array)")
 					cmd.Flags().StringVar(&fState, "state", "", "The client's state, echoed back")
 					return cmd
 				}()
@@ -1544,7 +1544,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fComponent, "component", "", "Bind the new rule to this component, by name, in the same write")
 				cmd.Flags().StringVar(&fDescription, "description", "", "What the rule derives and why")
 				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Defaults to true")
-				cmd.Flags().StringVar(&fInputs, "inputs", "", "The keys the rule reads, each by a unique alias its reduce uses; health may not be one")
+				cmd.Flags().StringVar(&fInputs, "inputs", "", "The keys the rule reads, each by a unique alias its reduce uses; health may not be one (a JSON array)")
 				_ = cmd.MarkFlagRequired("inputs")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A human label")
 				cmd.Flags().StringVar(&fName, "name", "", "The rule's name (lowercase letters, digits, hyphens)")
@@ -1657,7 +1657,7 @@ func generatedCommands() []*cobra.Command {
 					},
 				}
 				cmd.Flags().StringVar(&fComponent, "component", "", "Compute on this component, by name")
-				cmd.Flags().StringVar(&fInputs, "inputs", "", "The keys the rule reads, each by a unique alias its reduce uses; required for a new rule")
+				cmd.Flags().StringVar(&fInputs, "inputs", "", "The keys the rule reads, each by a unique alias its reduce uses; required for a new rule (a JSON array)")
 				cmd.Flags().StringVar(&fName, "name", "", "A saved rule to preview, by name: computed where its bindings reach unless a point is given, its own inputs, reduce and output standing in for any the body leaves out; absent for a new rule")
 				cmd.Flags().StringVar(&fOutputKey, "output-key", "", "The property or metric the rule would write; required for a new rule")
 				cmd.Flags().StringVar(&fProduct, "product", "", "Compute on the components of this product, by name or uuid")
@@ -1775,7 +1775,7 @@ func generatedCommands() []*cobra.Command {
 				}
 				cmd.Flags().StringVar(&fDescription, "description", "", "What the rule derives and why")
 				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether the rule runs; an enabled rule is part of the key graph")
-				cmd.Flags().StringVar(&fInputs, "inputs", "", "Replace the keys the rule reads")
+				cmd.Flags().StringVar(&fInputs, "inputs", "", "Replace the keys the rule reads (a JSON array)")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A human label")
 				cmd.Flags().StringVar(&fOutputKey, "output-key", "", "The property or metric the rule writes")
 				cmd.Flags().StringVar(&fReduce, "reduce", "", "Replace the reduce's expression")
@@ -1889,11 +1889,11 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fParamsSchema, "params-schema", "", "A JSON Schema fragment for the params")
 				cmd.Flags().StringVar(&fPowerOutletParam, "power-outlet-param", "", "Marks a power command: the name of the param that carries the outlet, so its hold set is what that outlet feeds. Only on a disruptive type")
 				cmd.Flags().IntVar(&fQuietSeconds, "quiet-seconds", 0, "A disruptive type's quiet period in seconds: no poll, probe or session dial runs against the held endpoints. Only on a disruptive type")
-				cmd.Flags().IntVar(&fSettleAfterSeconds, "settle-after-seconds", 0, "A delay in seconds before an observation settles an issue: it settles only once a complete table read confirms its instance at or after issue plus this, so only on a target some driver reads as a table (an snmp walk or a records poll with no identity), since a property is stored only when it changes. Below the settle window")
+				cmd.Flags().IntVar(&fSettleAfterSeconds, "settle-after-seconds", 0, "A delay in seconds before an observation settles an issue: it settles only once a complete table read confirms its instance at or after issue plus this, so only on a target some driver reads as a table (an snmp walk or a records poll with no record key), since a property is stored only when it changes. Below the settle window")
 				cmd.Flags().IntVar(&fSettleWindowSeconds, "settle-window-seconds", 0, "The actuation window in seconds: how long the device is given to actuate before a mismatch is a failed command. 0 means settle immediately (a fire-and-forget command, or a settleable one judged at the moment of issue). A duration has no negative, so the schema floors it at 0 rather than accepting a value that behaves as 0 with no refusal to say so.")
 				cmd.Flags().StringVar(&fTargetMetricType, "target-metric-type", "", "The metric this command sets, for settlement (at most one target arm)")
 				cmd.Flags().StringVar(&fTargetPropertyType, "target-property-type", "", "The property this command sets, for settlement (at most one target arm)")
-				cmd.Flags().StringVar(&fValueMap, "value-map", "", "Maps a value_param value to the value it intends, one it must be observed passing through since issue, and its own delay (set-outlet maps reboot to intended on, through off, after 10 s). A command with a through value never settles on an old matching reading, and times out saying the cycle was not seen. Only beside a value_param")
+				cmd.Flags().StringVar(&fValueMap, "value-map", "", "Maps a value_param value to the value it intends, one it must be observed passing through since issue, and its own delay (set-outlet maps reboot to intended on, through off, after 10 s). A command with a through value never settles on an old matching reading, and times out saying the cycle was not seen. Only beside a value_param (a JSON object)")
 				cmd.Flags().StringVar(&fValueParam, "value-param", "", "The param that carries the intended value (set-outlet's state): an issue opens that param's value on the target, and a body value beside it is a 422. A param params_schema declares and requires, other than instance_param, whose every value the target accepts (an enum each member of which the target's validation accepts, or a param typed as the target's data type when it has none). Needs a target; exclusive with intended_value")
 				return cmd
 			}()
@@ -2058,8 +2058,8 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().IntVar(&fSettleWindowSeconds, "settle-window-seconds", 0, "The actuation window in seconds, floored at 0 (a duration has no negative; 0 means settle immediately)")
 				cmd.Flags().StringVar(&fTargetMetricType, "target-metric-type", "", "The metric this command sets (empty clears it; a non-empty arm clears the other)")
 				cmd.Flags().StringVar(&fTargetPropertyType, "target-property-type", "", "The property this command sets (empty clears it; a non-empty arm clears the other)")
-				cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (params_schema back to unset); send [\"*\"] for full replacement. A field this resource does not patch is a 422 naming it")
-				cmd.Flags().StringVar(&fValueMap, "value-map", "", "The value map (replaces wholesale); omit to leave unchanged, or name value_map in update_mask with no value here to CLEAR it. Checked against value_param, the target and the window on the merged row")
+				cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (params_schema back to unset); send [\"*\"] for full replacement. A field this resource does not patch is a 422 naming it (a JSON array)")
+				cmd.Flags().StringVar(&fValueMap, "value-map", "", "The value map (replaces wholesale); omit to leave unchanged, or name value_map in update_mask with no value here to CLEAR it. Checked against value_param, the target and the window on the merged row (a JSON object)")
 				cmd.Flags().StringVar(&fValueParam, "value-param", "", "The param that carries the intended value (empty clears it); checked against params_schema, the target and intended_value on the merged row")
 				return cmd
 			}()
@@ -2268,7 +2268,7 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fRequests, "requests", "", "The components to create, each the body POST /components takes, in order: a parent before its children")
+				cmd.Flags().StringVar(&fRequests, "requests", "", "The components to create, each the body POST /components takes, in order: a parent before its children (a JSON array)")
 				_ = cmd.MarkFlagRequired("requests")
 				cmd.Flags().BoolVar(&fValidateOnly, "validate-only", false, "Run every request in the transaction and roll it back: the response is what the write would create (names minted, ids empty), or the row that would refuse it, and nothing is written")
 				return cmd
@@ -2366,7 +2366,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "issue <name>",
 						Short:   "Issue a command to a component",
-						Long:    "Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Long:    "Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer), which needs command:issue on that component too (else a 403). A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 						Example: "  omniglass component command issue <name> --command-type command_type",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -2453,6 +2453,7 @@ func generatedCommands() []*cobra.Command {
 		}())
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
+				var fBeingAdded bool
 				var fExpectedName string
 				var fLabel string
 				var fLocation string
@@ -2464,11 +2465,14 @@ func generatedCommands() []*cobra.Command {
 					Use:     "create",
 					Short:   "Create a component",
 					Long:    "Creates a component, optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped component:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), bound to a system and a location, and classified by a product (required; naming a generic is fine until a real product is modeled). Gated by component:create. The parent resolves within the caller's component:read scope before its component:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and one outside that scope is refused (422) exactly as :renderLabel refuses to preview it. Naming a system additionally requires system:update, and resolves within that scope, because the component's primary membership is inserted from it: it is the same row the membership route writes, so the two paths cost the same permission. A system outside that scope is refused with a 403 naming it when the caller may read the system (denying its existence to someone who can GET it would be a lie) and with the non-disclosing 422 when the caller may not.",
-					Example: "  omniglass component create",
+					Example: "  omniglass component create --product generic-device --name lobby-display",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
 						path := fmt.Sprintf("/api/v1/components")
 						body := map[string]any{}
+						if cmd.Flags().Changed("being-added") {
+							body["being_added"] = fBeingAdded
+						}
 						if cmd.Flags().Changed("expected-name") {
 							body["expected_name"] = fExpectedName
 						}
@@ -2493,6 +2497,7 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
+				cmd.Flags().BoolVar(&fBeingAdded, "being-added", false, "Mark the component as still being added: it is left out of the component list until POST /components/{name}:finishAdding clears the mark, and the server removes it, with its endpoints, if that has not happened within 30 minutes. For a page that makes a component before the person is done, so a closed tab leaves nothing behind.")
 				cmd.Flags().StringVar(&fExpectedName, "expected-name", "", "The name a create form previewed (POST /components:renderLabel returns it). The create is refused with a 409 naming what it would produce instead, rather than silently landing a different name, if the number was taken or the type's stem moved while the form was open. It does not name the row (the platform still does, and the row is still name_generated): it only asserts what that name will be. Applies only when the platform names the row: sending it beside a name is a 422.")
 				cmd.Flags().StringVar(&fLabel, "label", "", "What an operator reads; the name is the address")
 				cmd.Flags().StringVar(&fLocation, "location", "", "Location name this component is placed at")
@@ -2666,7 +2671,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "list <name>",
 						Short:   "Effective tags for a component",
-						Long:    "Resolves the tags that cascade onto a component (platform -> location -> system -> component): keys union and the most specific binding shadows the rest, with the winner and the shadowed candidates. A non-propagating key resolves only from a binding on the component itself. The system band comes from MEMBERSHIP: pass ?system= (a name or a uuid, ADR-0062) to resolve against one the component belongs to (a shared device answers differently for each), within the caller's system:read, so a system it cannot read resolves an empty band as one that does not exist does, or omit it to resolve against its primary membership. Gated by component:read; the component must be in the caller's component read scope.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Long:    "Resolves the tags that cascade onto a component (platform -> location -> system -> component): keys union and the most specific binding shadows the rest, with the winner and the shadowed candidates. A non-propagating key resolves only from a binding on the component itself. The system band comes from MEMBERSHIP: pass ?system= (a name or a uuid, ADR-0062) to resolve against one the component belongs to (a shared component answers differently for each), within the caller's system:read, so a system it cannot read resolves an empty band as one that does not exist does, or omit it to resolve against its primary membership. Gated by component:read; the component must be in the caller's component read scope.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 						Example: "  omniglass component effective-tag list <name>",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -2792,6 +2797,23 @@ func generatedCommands() []*cobra.Command {
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
 				cmd := &cobra.Command{
+					Use:     "finishAdding <name>",
+					Short:   "Finish adding a component",
+					Long:    "Clears the mark a create with being_added put on the component, so it shows in the component list and the server no longer removes it. A component already finished, or never marked, is returned unchanged. One marked for longer than 30 minutes is refused (409): the server is removing it, so add it again. Gated by component:create, since it ends a create; read and create scopes drive the 404 versus 403 split.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+					Example: "  omniglass component finishAdding <name>",
+					Args:    pathArgs(1),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/components/%s:finishAdding", pathSegment(args[0]))
+						return runAPICommand(cmd, "POST", path, nil)
+					},
+				}
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				cmd := &cobra.Command{
 					Use:     "get <name>",
 					Short:   "Get a component",
 					Long:    "Fetches a component by name within the caller's read scope. Out of scope is a non-disclosing 404. Gated by component:read.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
@@ -2811,7 +2833,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "glance <name>",
 					Short:   "Read a component's values worth seeing first",
-					Long:    "The component's At a glance: every key some value of which the driver that produced it stars (its own endpoints' drivers, and a conduit's driver for a value it fanned out here), ordered by that driver's name then its star order, with the component's property, metric and instance rows for those keys exactly as its properties, metrics and instances reads answer them. Starring is worked out from each value's stored provenance, so the caller needs no driver:read. Gated by component:read; an out-of-scope component is a non-disclosing 404.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+					Long:    "The component's At a glance: every key some value of which the driver that produced it stars (its own endpoints' drivers, and a managing component's driver for a value it fanned out here), ordered by that driver's name then its star order, with the component's property, metric and instance rows for those keys exactly as its properties, metrics and instances reads answer them. Starring is worked out from each value's stored provenance, so the caller needs no driver:read. Gated by component:read; an out-of-scope component is a non-disclosing 404.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 					Example: "  omniglass component glance <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -2855,77 +2877,6 @@ func generatedCommands() []*cobra.Command {
 					}
 					cmd.Flags().StringVar(&qSince, "since", "", "Only the transitions recorded at or after this RFC 3339 time. Defaults to 30 days before until, or before now when until is absent")
 					cmd.Flags().StringVar(&qUntil, "until", "", "Only the transitions recorded at or before this RFC 3339 time. Defaults to now; must not be earlier than since")
-					return cmd
-				}()
-				return cmd
-			}())
-			return parent
-		}())
-		parent.AddCommand(func() *cobra.Command {
-			parent := &cobra.Command{
-				Use:   "identity-binding",
-				Short: "Commands for the identity-binding resource",
-			}
-			parent.AddCommand(func() *cobra.Command {
-				cmd := func() *cobra.Command {
-					cmd := &cobra.Command{
-						Use:     "delete <name> <key> <value>",
-						Short:   "Unbind an identity a conduit reports",
-						Long:    "Removes the binding of this value, reported by the conduit component under this match key, so its samples no longer land on the owner it named. Unbinding writes onto both ends, so it costs a write on both: gated by component:update on the conduit, and it also needs update on the binding's owner (component:update, or system:update for a system), a 403 naming it when the caller reads the owner but cannot write it. A binding whose owner the caller cannot read is a 404, as one that does not exist is: the list does not name it either. Hard delete: the row is removed.\n\nArguments:\n  <name>  Name of the conduit component, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
-						Example: "  omniglass component identity-binding delete ucc-platform ucc-room-id room-17c-415a",
-						Args:    pathArgs(3),
-						RunE: func(cmd *cobra.Command, args []string) error {
-							path := fmt.Sprintf("/api/v1/components/%s/identity-bindings/%s/%s", pathSegment(args[0]), pathSegment(args[1]), pathSegment(args[2]))
-							return runAPICommand(cmd, "DELETE", path, nil)
-						},
-					}
-					return cmd
-				}()
-				return cmd
-			}())
-			parent.AddCommand(func() *cobra.Command {
-				cmd := func() *cobra.Command {
-					cmd := &cobra.Command{
-						Use:     "list <name>",
-						Short:   "List the identities a conduit component fans out",
-						Long:    "The identity bindings of this conduit component: each value it reports under a match key (a registered property type, such as ucc-room-id) and the one system or component that value's samples land on. A component that speaks for many owners (a cloud service, a controller fronting many components) is the conduit, the path rather than the owner. Each binding is named only when its owner is inside the caller's read on its tier (system:read for a system owner, component:read for a component owner); the rest are counted in hidden, never named. Gated by component:read; a conduit outside it is a non-disclosing 404.\n\nArguments:\n  <name>  Name of the conduit component, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
-						Example: "  omniglass component identity-binding list ucc-platform",
-						Args:    pathArgs(1),
-						RunE: func(cmd *cobra.Command, args []string) error {
-							path := fmt.Sprintf("/api/v1/components/%s/identity-bindings", pathSegment(args[0]))
-							return runAPICommand(cmd, "GET", path, nil)
-						},
-					}
-					return cmd
-				}()
-				return cmd
-			}())
-			parent.AddCommand(func() *cobra.Command {
-				cmd := func() *cobra.Command {
-					var fOwner string
-					var fOwnerKind string
-					cmd := &cobra.Command{
-						Use:     "update <name> <key> <value>",
-						Short:   "Bind an identity a conduit reports to its owner",
-						Long:    "Ties this value, reported by the conduit component under this match key, to one owner, a system or a component, so the conduit's samples naming it land on that owner. One identity on one conduit has exactly one owner: a put naming the owner it is already bound to changes nothing, and one naming a different owner moves it. The match key must be a registered property type (422 otherwise), and the owner a component or a system other than the conduit itself (a location or an outpost owns no observed sample, and a value with no identity already lands on the conduit: each a 422). The value rides the path as one percent-encoded segment, so a value carrying a slash, a space or another reserved character is escaped (room%2F1) and round-trips. A binding writes onto both of its ends, so it costs a write on both: gated by component:update on the conduit, and it also needs the owner's update (component:update, or system:update for a system, refused with a 403 naming it before anything resolves). Each end resolves in its own tier's read scope and must be inside its update scope: an end outside the read scope is a non-disclosing 404, one readable but not writable a 403. A move also needs update on the owner it leaves; refused, it says the identity is bound to another owner but never which one.\n\nArguments:\n  <name>  Name of the conduit component, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
-						Example: "  omniglass component identity-binding update ucc-platform ucc-room-id room-17c-415a --owner owner --owner-kind owner_kind",
-						Args:    pathArgs(3),
-						RunE: func(cmd *cobra.Command, args []string) error {
-							path := fmt.Sprintf("/api/v1/components/%s/identity-bindings/%s/%s", pathSegment(args[0]), pathSegment(args[1]), pathSegment(args[2]))
-							body := map[string]any{}
-							if cmd.Flags().Changed("owner") {
-								body["owner"] = fOwner
-							}
-							if cmd.Flags().Changed("owner-kind") {
-								body["owner_kind"] = fOwnerKind
-							}
-							return runAPICommand(cmd, "PUT", path, body)
-						},
-					}
-					cmd.Flags().StringVar(&fOwner, "owner", "", "Name or uuid of the owner the identity's values land on, or a dotted address")
-					_ = cmd.MarkFlagRequired("owner")
-					cmd.Flags().StringVar(&fOwnerKind, "owner-kind", "", "What kind of owner the identity names. A component or a system; a location or an outpost owns no observed sample, so neither is an owner here")
-					_ = cmd.MarkFlagRequired("owner-kind")
 					return cmd
 				}()
 				return cmd
@@ -2992,7 +2943,7 @@ func generatedCommands() []*cobra.Command {
 							return runAPICommand(cmd, "PUT", path, body)
 						},
 					}
-					cmd.Flags().StringVar(&fFaults, "faults", "", "Named faults planted inside the device, not on its link (a lamp near the end of its life, no signal on an input), each by a name its simulated family declares (the simulation view's fault_choices), at most once; the simulator holds the state each one sets until it is cleared")
+					cmd.Flags().StringVar(&fFaults, "faults", "", "Named faults planted inside the device, not on its link (a lamp near the end of its life, no signal on an input), each by a name its simulated family declares (the simulation view's fault_choices), at most once; the simulator holds the state each one sets until it is cleared (a JSON array, e.g. [{\"name\":\"lamp-near-end\"}])")
 					cmd.Flags().IntVar(&fJitterMs, "jitter-ms", 0, "Variation on the delay, in milliseconds; at most the latency")
 					cmd.Flags().IntVar(&fLatencyMs, "latency-ms", 0, "Delay added to traffic toward the device, in milliseconds")
 					cmd.Flags().Float64Var(&fLossPct, "loss-pct", 0, "Share of packets toward the device dropped, in percent, to hundredths")
@@ -3302,7 +3253,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "move <name>",
 					Short:   "Move a component",
-					Long:    "Relocates and/or re-parents a component: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a component for read and create only). A separate act from update, and a separately grantable one (component:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. Does not recompute health: a component's own health is purely its active alarms, unaffected by where it sits. A taken name at the destination is a 409. Gated by component:move; read and move scopes drive the 404 versus 403 split, for the component moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422).\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+					Long:    "Relocates and/or re-parents a component: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a component for read and create only). A separate act from update, and a separately grantable one (component:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. Does not recompute health: a component's own health is purely its active alarms, unaffected by where it sits. A taken name at the destination is a 409. Gated by component:move; read and move scopes drive the 404 versus 403 split, for the component moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422). A service whose driver matches records to components and systems by itself matches what is at its location and below, and the whole fleet with no location, so a move that lets one match more also needs component:update and system:update over what is added (403).\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 					Example: "  omniglass component move <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -3369,6 +3320,30 @@ func generatedCommands() []*cobra.Command {
 					}
 					cmd.Flags().StringVar(&fOutpost, "outpost", "", "The outpost that collects every unpinned endpoint under this owner, by name. Give this or server_collects, not both")
 					cmd.Flags().BoolVar(&fServerCollects, "server-collects", false, "true makes the server collect under this owner, whatever is bound above. Give this or outpost, not both")
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "port",
+				Short: "Commands for the port resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "list <name>",
+						Short:   "List a component's ports",
+						Long:    "Every port of the component: each row of a table one of its endpoints' drivers declares as ports (`port:` on the poll), named by the instance its data is reported under (ge2, 3), with its port type, the protocols it carries, every value reported under it, the rows of other tables the driver maps to it (`port_of:`, an LLDP neighbor), and the components plugged into it. Nothing is stored for a port: it is read from what the device reports. Gated by component:read; an out-of-scope component is a non-disclosing 404, and a plugged-in component the reader cannot read is left out.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass component port list core-switch",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/components/%s/ports", pathSegment(args[0]))
+							return runAPICommand(cmd, "GET", path, nil)
+						},
+					}
 					return cmd
 				}()
 				return cmd
@@ -3547,6 +3522,39 @@ func generatedCommands() []*cobra.Command {
 			return cmd
 		}())
 		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "relationship",
+				Short: "Commands for the relationship resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var qType string
+					cmd := &cobra.Command{
+						Use:     "list <name>",
+						Short:   "List a component's relationships",
+						Long:    "This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, and the components that manage it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by component:read; a component outside it is a non-disclosing 404.\n\nArguments:\n  <name>  Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass component relationship list ucc-platform",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/components/%s/relationships", pathSegment(args[0]))
+							q := url.Values{}
+							if cmd.Flags().Changed("type") {
+								q.Set("type", fmt.Sprintf("%v", qType))
+							}
+							if enc := q.Encode(); enc != "" {
+								path += "?" + enc
+							}
+							return runAPICommand(cmd, "GET", path, nil)
+						},
+					}
+					cmd.Flags().StringVar(&qType, "type", "", "Only relationships of this type, such as manages")
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
+		}())
+		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
 				var fKey string
 				cmd := &cobra.Command{
@@ -3642,6 +3650,162 @@ func generatedCommands() []*cobra.Command {
 				return cmd
 			}()
 			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "reported",
+				Short: "Commands for the reported resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				parent := &cobra.Command{
+					Use:   "event",
+					Short: "Commands for the event resource",
+				}
+				parent.AddCommand(func() *cobra.Command {
+					cmd := func() *cobra.Command {
+						var qSince string
+						var qUntil string
+						var qOwnerKind string
+						var qOwner string
+						cmd := &cobra.Command{
+							Use:     "list <name>",
+							Short:   "List the events a component reported on others",
+							Long:    "Returns the occurrences the component reported on the components and systems it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), past relationships that have ended included. Gated by component:read on the managing component; each owner is held to its own tier's view, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.\n\nArguments:\n  <name>  The managing component's name, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+							Example: "  omniglass component reported event list <name>",
+							Args:    pathArgs(1),
+							RunE: func(cmd *cobra.Command, args []string) error {
+								path := fmt.Sprintf("/api/v1/components/%s/reported/events", pathSegment(args[0]))
+								q := url.Values{}
+								if cmd.Flags().Changed("since") {
+									q.Set("since", fmt.Sprintf("%v", qSince))
+								}
+								if cmd.Flags().Changed("until") {
+									q.Set("until", fmt.Sprintf("%v", qUntil))
+								}
+								if cmd.Flags().Changed("owner-kind") {
+									q.Set("owner_kind", fmt.Sprintf("%v", qOwnerKind))
+								}
+								if cmd.Flags().Changed("owner") {
+									q.Set("owner", fmt.Sprintf("%v", qOwner))
+								}
+								if enc := q.Encode(); enc != "" {
+									path += "?" + enc
+								}
+								return runAPICommand(cmd, "GET", path, nil)
+							},
+						}
+						cmd.Flags().StringVar(&qSince, "since", "", "Only the occurrences at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent")
+						cmd.Flags().StringVar(&qUntil, "until", "", "Only the occurrences at or before this RFC 3339 time. Defaults to now; must not be earlier than since")
+						cmd.Flags().StringVar(&qOwnerKind, "owner-kind", "", "Narrow to what the component reported on one thing: its kind. Needs owner")
+						cmd.Flags().StringVar(&qOwner, "owner", "", "Narrow to what the component reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist")
+						return cmd
+					}()
+					return cmd
+				}())
+				return parent
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				parent := &cobra.Command{
+					Use:   "log",
+					Short: "Commands for the log resource",
+				}
+				parent.AddCommand(func() *cobra.Command {
+					cmd := func() *cobra.Command {
+						var qSeverity string
+						var qQ string
+						var qSince string
+						var qUntil string
+						var qOwnerKind string
+						var qOwner string
+						cmd := &cobra.Command{
+							Use:     "list <name>",
+							Short:   "List the log lines a component reported on others",
+							Long:    "Returns the log lines the component reported on the components it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. A line about a system stays on the managing component and is not here. Gated by component:read on the managing component; each component is held to component:read, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.\n\nArguments:\n  <name>  The managing component's name, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+							Example: "  omniglass component reported log list <name>",
+							Args:    pathArgs(1),
+							RunE: func(cmd *cobra.Command, args []string) error {
+								path := fmt.Sprintf("/api/v1/components/%s/reported/logs", pathSegment(args[0]))
+								q := url.Values{}
+								if cmd.Flags().Changed("severity") {
+									q.Set("severity", fmt.Sprintf("%v", qSeverity))
+								}
+								if cmd.Flags().Changed("q") {
+									q.Set("q", fmt.Sprintf("%v", qQ))
+								}
+								if cmd.Flags().Changed("since") {
+									q.Set("since", fmt.Sprintf("%v", qSince))
+								}
+								if cmd.Flags().Changed("until") {
+									q.Set("until", fmt.Sprintf("%v", qUntil))
+								}
+								if cmd.Flags().Changed("owner-kind") {
+									q.Set("owner_kind", fmt.Sprintf("%v", qOwnerKind))
+								}
+								if cmd.Flags().Changed("owner") {
+									q.Set("owner", fmt.Sprintf("%v", qOwner))
+								}
+								if enc := q.Encode(); enc != "" {
+									path += "?" + enc
+								}
+								return runAPICommand(cmd, "GET", path, nil)
+							},
+						}
+						cmd.Flags().StringVar(&qSeverity, "severity", "", "Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out")
+						cmd.Flags().StringVar(&qQ, "q", "", "Only lines whose message contains this text, case-insensitively")
+						cmd.Flags().StringVar(&qSince, "since", "", "Only the lines at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent")
+						cmd.Flags().StringVar(&qUntil, "until", "", "Only the lines at or before this RFC 3339 time. Defaults to now; must not be earlier than since")
+						cmd.Flags().StringVar(&qOwnerKind, "owner-kind", "", "Narrow to what the component reported on one thing: its kind. Needs owner")
+						cmd.Flags().StringVar(&qOwner, "owner", "", "Narrow to what the component reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist")
+						return cmd
+					}()
+					return cmd
+				}())
+				return parent
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				parent := &cobra.Command{
+					Use:   "value",
+					Short: "Commands for the value resource",
+				}
+				parent.AddCommand(func() *cobra.Command {
+					cmd := func() *cobra.Command {
+						var qLimit int
+						var qOwnerKind string
+						var qOwner string
+						cmd := &cobra.Command{
+							Use:     "list <name>",
+							Short:   "List the values a component reported on others",
+							Long:    "Returns the newest value of each metric and property the component reported on the components and systems it manages or schedules, by owner, key and instance, past relationships that have ended included. The value's own page names this component as the one it came through (managed_by or scheduled_by). Gated by component:read on the managing component; each owner is held to its own tier's view (component:read or system:read), and what landed on one the caller cannot view is left out, with no count of it.\n\nArguments:\n  <name>  The managing component's name, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+							Example: "  omniglass component reported value list <name>",
+							Args:    pathArgs(1),
+							RunE: func(cmd *cobra.Command, args []string) error {
+								path := fmt.Sprintf("/api/v1/components/%s/reported/values", pathSegment(args[0]))
+								q := url.Values{}
+								if cmd.Flags().Changed("limit") {
+									q.Set("limit", fmt.Sprintf("%v", qLimit))
+								}
+								if cmd.Flags().Changed("owner-kind") {
+									q.Set("owner_kind", fmt.Sprintf("%v", qOwnerKind))
+								}
+								if cmd.Flags().Changed("owner") {
+									q.Set("owner", fmt.Sprintf("%v", qOwner))
+								}
+								if enc := q.Encode(); enc != "" {
+									path += "?" + enc
+								}
+								return runAPICommand(cmd, "GET", path, nil)
+							},
+						}
+						cmd.Flags().IntVar(&qLimit, "limit", 0, "The most rows to return, by owner, key and instance")
+						cmd.Flags().StringVar(&qOwnerKind, "owner-kind", "", "Narrow to what the component reported on one thing: its kind. Needs owner")
+						cmd.Flags().StringVar(&qOwner, "owner", "", "Narrow to what the component reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist")
+						return cmd
+					}()
+					return cmd
+				}())
+				return parent
+			}())
+			return parent
 		}())
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
@@ -3765,19 +3929,19 @@ func generatedCommands() []*cobra.Command {
 		}())
 		parent.AddCommand(func() *cobra.Command {
 			parent := &cobra.Command{
-				Use:   "unbound-identity",
-				Short: "Commands for the unbound-identity resource",
+				Use:   "unmatched",
+				Short: "Commands for the unmatched resource",
 			}
 			parent.AddCommand(func() *cobra.Command {
 				cmd := func() *cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "list <name>",
-						Short:   "List the identities a conduit reported that no binding places",
-						Long:    "A component that speaks for many owners (a conduit) lands each value its driver identifies on the owner an identity binding names; a value naming an identity it has no binding for lands on no owner and is kept here, one row per match key and value (a count, first and last heard, the keys it carried), bounded at 1024 per conduit with the least recently heard evicted, and aged out after seven days. Binding one (PUT .../identity-bindings/{key}/{value}) makes the next value naming it land on its owner. Gated by component:read; an out-of-scope conduit is a non-disclosing 404.\n\nArguments:\n  <name>  The conduit component's name, or a dotted address (e.g. hq.$comp.ucc-platform); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
-						Example: "  omniglass component unbound-identity list 'hq.$comp.ucc-platform'",
+						Short:   "List the records a service reported that no relationship names",
+						Long:    "A service reports records about other systems and components. A record's values land on the system or component its relationship (manages or schedules) names. A record with no relationship lands on nothing and is kept here, one row per key and value, with how many samples named it, when it was first and last heard, what its samples carried, what the service says the thing is, the latest value of each metric and property it sent, and, when the service's driver matches records to components and systems by itself, why this one did not match. A component or system it found that the caller cannot read is counted, never named. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making a relationship for a record (POST /relationships) takes it off this list, and its next values land. Only someone who can match a record sees the list, its values included: gated by component:update on the service, the write a match costs there. A service outside the caller's read is a non-disclosing 404, and one it reads but cannot update a 403.\n\nArguments:\n  <name>  The service's name, or a dotted address (e.g. hq.$comp.ucc-platform); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass component unmatched list 'hq.$comp.ucc-platform'",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
-							path := fmt.Sprintf("/api/v1/components/%s/unbound-identities", pathSegment(args[0]))
+							path := fmt.Sprintf("/api/v1/components/%s/unmatched", pathSegment(args[0]))
 							return runAPICommand(cmd, "GET", path, nil)
 						},
 					}
@@ -3794,7 +3958,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "update <name>",
 					Short:   "Update a component",
-					Long:    "Patches a component's label or product. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. Product is required, so it is unchanged when omitted and reclassified when named, but an explicit empty string is refused (422), not a clear. Gated by component:update; read and update scopes drive the 404 versus 403 split.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+					Long:    "Patches a component's label or product. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. Product is required, so it is unchanged when omitted and reclassified when named, but an explicit empty string is refused (422), not a clear. A product whose driver matches records to components and systems by itself lets the component match what is at its location and below, or the whole fleet with no location, so setting one also needs system:update over that (403). Gated by component:update; read and update scopes drive the 404 versus 403 split.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 					Example: "  omniglass component update <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -3873,7 +4037,7 @@ func generatedCommands() []*cobra.Command {
 					},
 				}
 				cmd.Flags().StringVar(&fAbbrev, "abbrev", "", "A compact form of label; omit to inherit the parent's")
-				cmd.Flags().StringVar(&fDefaultTags, "default-tags", "", "Tags every instance of this type starts with")
+				cmd.Flags().StringVar(&fDefaultTags, "default-tags", "", "Tags every instance of this type starts with (a JSON array)")
 				cmd.Flags().StringVar(&fIcon, "icon", "", "A glyph key; omit to inherit the parent's")
 				cmd.Flags().StringVar(&fLabel, "label", "", "What an operator reads in pickers and lists")
 				_ = cmd.MarkFlagRequired("label")
@@ -4010,7 +4174,7 @@ func generatedCommands() []*cobra.Command {
 					},
 				}
 				cmd.Flags().StringVar(&fAbbrev, "abbrev", "", "A new compact form; an empty string clears it, so this type inherits the nearest ancestor's again")
-				cmd.Flags().StringVar(&fDefaultTags, "default-tags", "", "Replaces the default-tag set; omit to leave unchanged")
+				cmd.Flags().StringVar(&fDefaultTags, "default-tags", "", "Replaces the default-tag set; omit to leave unchanged (a JSON array)")
 				cmd.Flags().StringVar(&fIcon, "icon", "", "A new glyph key; an empty string clears it, so this type inherits the nearest ancestor's again")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A new operator-facing label")
 				cmd.Flags().StringVar(&fLabelRule, "label-rule", "", "A new label rule; an empty string clears it, so instances fall back to the nearest ancestor's rule and then the global component rule. Refused with 422 if it does not parse.")
@@ -4241,10 +4405,10 @@ func generatedCommands() []*cobra.Command {
 					},
 				}
 				cmd.Flags().StringVar(&fDriver, "driver", "", "A stored driver to preview, by name; or give spec")
-				cmd.Flags().StringVar(&fInputs, "inputs", "", "The inputs an attach would take (host, port, a secret by name); a secret must be one you may bind (secret:bind), since a preview hands it to the target")
+				cmd.Flags().StringVar(&fInputs, "inputs", "", "The inputs an attach would take (host, port, a secret by name); a secret must be one you may bind (secret:bind), since a preview hands it to the target (a JSON object)")
 				cmd.Flags().StringVar(&fOutpost, "outpost", "", "The outpost that runs the preview, by name: the one that reaches the target")
 				_ = cmd.MarkFlagRequired("outpost")
-				cmd.Flags().StringVar(&fPolls, "polls", "", "The polls to run, by name; absent runs every poll")
+				cmd.Flags().StringVar(&fPolls, "polls", "", "The polls to run, by name; absent runs every poll (a JSON array)")
 				cmd.Flags().StringVar(&fSpec, "spec", "", "A driver spec to preview inline, unsaved; or give driver")
 				cmd.Flags().IntVar(&fTimeoutSeconds, "timeout-seconds", 0, "How long the outpost may take for the whole preview (default 15, at most 30)")
 				return cmd
@@ -4399,7 +4563,7 @@ func generatedCommands() []*cobra.Command {
 				}
 				cmd.Flags().StringVar(&fComponent, "component", "", "Owning component, by name or id; omit for a server-hosted endpoint (needs an all-scoped grant)")
 				cmd.Flags().StringVar(&fDriver, "driver", "", "Attach this driver (by name or id): the spec derives the transport and params, and the endpoint's tasks derive from the spec's functions")
-				cmd.Flags().StringVar(&fInputs, "inputs", "", "The inputs the driver's spec declares (host, port, credentials as secret reference names); required ones must be supplied, defaults fill the rest")
+				cmd.Flags().StringVar(&fInputs, "inputs", "", "The inputs the driver's spec declares (host, port, credentials as secret reference names); required ones must be supplied, defaults fill the rest (a JSON object)")
 				cmd.Flags().StringVar(&fLabel, "label", "", "What an operator reads in lists (Control processor). Settable here because the name is derived from the transport, so it says how the device is reached and never what the connection is for")
 				cmd.Flags().BoolVar(&fOutOfBand, "out-of-band", false, "Mark the endpoint a management path (a BMC, a management port) that answers through a reboot of its device, so a reboot's hold leaves its gate open")
 				cmd.Flags().StringVar(&fOutpost, "outpost", "", "Outpost placement, by name or id. Omit it to leave the endpoint to the outpost bound above it, or to the server when nothing is bound there")
@@ -4581,7 +4745,7 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "PATCH", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fInputs, "inputs", "", "A driver-attached endpoint's inputs, edited in place (#1061): the host, the port, an attached secret's reference name, any input the driver declares. Merged over the stored inputs and validated against the driver; a value it refuses is a 400 naming the input. Changing where a credential is sent needs the caller to hold secret:bind on it, a 403 naming secret:bind without it")
+				cmd.Flags().StringVar(&fInputs, "inputs", "", "A driver-attached endpoint's inputs, edited in place (#1061): the host, the port, an attached secret's reference name, any input the driver declares. Merged over the stored inputs and validated against the driver; a value it refuses is a 400 naming the input. Changing where a credential is sent needs the caller to hold secret:bind on it, a 403 naming secret:bind without it (a JSON object)")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A new label; an empty string clears it, and the surface falls back to the derived name. Omit to leave it alone")
 				cmd.Flags().BoolVar(&fOutOfBand, "out-of-band", false, "Mark the endpoint a management path that answers through a reboot of its device (true), or an ordinary one (false). Omit to leave it alone")
 				cmd.Flags().StringVar(&fOutpost, "outpost", "", "Pin the endpoint to an outpost, by name or id. An empty string clears the endpoint's own outpost pin, so it follows its location, component and platform bindings again. Not with pinned_to_server true")
@@ -5291,7 +5455,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fDescription, "description", "", "What the occurrence means")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A human label")
 				cmd.Flags().StringVar(&fPayloadSchema, "payload-schema", "", "A JSON Schema fragment (replaces wholesale); omit to leave unchanged, or name payload_schema in update_mask with no value here to CLEAR it")
-				cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (payload_schema back to unset); send [\"*\"] for full replacement. A field this resource does not patch is a 422 naming it")
+				cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (payload_schema back to unset); send [\"*\"] for full replacement. A field this resource does not patch is a 422 naming it (a JSON array)")
 				return cmd
 			}()
 			return cmd
@@ -5341,7 +5505,7 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fInputs, "inputs", "", "For calc (required there), the rule's inputs: each bound by its alias, typed by its key (by name or uuid)")
+				cmd.Flags().StringVar(&fInputs, "inputs", "", "For calc (required there), the rule's inputs: each bound by its alias, typed by its key (by name or uuid) (a JSON array)")
 				cmd.Flags().StringVar(&fKey, "key", "", "The sample key that types the expression (required at both sites). For criteria, the key the rule reads: its lane and data type type the value (a metric is a number; a property is text, or a bool for a bool property). For calc, the rule's output key: its type is the result the reduce must yield")
 				cmd.Flags().StringVar(&fOwnerKind, "owner-kind", "", "Deprecated: the older name of tier, read when tier is absent; a body giving both, differently, is a 422")
 				cmd.Flags().StringVar(&fSite, "site", "", "Where the expression is written: action, an action rule's when; calc, a calc rule's reduce; criteria, an event rule's fire_criteria or clear_criteria")
@@ -5582,7 +5746,7 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fRequests, "requests", "", "The locations to create, each the body POST /locations takes, in order: a parent before its children, which then name it as their parent")
+				cmd.Flags().StringVar(&fRequests, "requests", "", "The locations to create, each the body POST /locations takes, in order: a parent before its children, which then name it as their parent (a JSON array)")
 				_ = cmd.MarkFlagRequired("requests")
 				cmd.Flags().BoolVar(&fValidateOnly, "validate-only", false, "Run every request in the transaction and roll it back: the response is what the write would create (names minted, ids empty), or the row that would refuse it, and nothing is written")
 				return cmd
@@ -5634,7 +5798,7 @@ func generatedCommands() []*cobra.Command {
 					Use:     "create",
 					Short:   "Create a location",
 					Long:    "Creates a location, optionally under a parent (a root needs an all-scoped grant). Omit name and the platform generates one from the location_type's name rule, taking the lowest free ordinal among the siblings in that placement; a type carrying no name rule refuses (422), since a building's real name is not something the platform can know. The parent resolves within the caller's location:read scope before its location:create scope: a parent the caller cannot read is the same 404 as one that does not exist, so the answer never discloses a location outside the caller's read, and a parent the caller can read but not create under is a 403. Gated by location:create.",
-					Example: "  omniglass location create --location-type location_type",
+					Example: "  omniglass location create --location-type campus --name main-campus",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
 						path := fmt.Sprintf("/api/v1/locations")
@@ -6206,7 +6370,7 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fAllowedParentTypes, "allowed-parent-types", "", "location_type names and/or the reserved root sentinel this type may be placed under; empty means unconstrained")
+				cmd.Flags().StringVar(&fAllowedParentTypes, "allowed-parent-types", "", "location_type names and/or the reserved root sentinel this type may be placed under; empty means unconstrained (a JSON array)")
 				cmd.Flags().StringVar(&fIcon, "icon", "", "A glyph key; the console falls back to map-pin when empty")
 				cmd.Flags().StringVar(&fLabel, "label", "", "What an operator reads in pickers and lists")
 				_ = cmd.MarkFlagRequired("label")
@@ -6547,12 +6711,12 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "PATCH", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fAllowedParentTypes, "allowed-parent-types", "", "Replaces the allowed-parent set; omit to leave unchanged, [] to clear back to unconstrained")
+				cmd.Flags().StringVar(&fAllowedParentTypes, "allowed-parent-types", "", "Replaces the allowed-parent set; omit to leave unchanged, [] to clear back to unconstrained (a JSON array)")
 				cmd.Flags().StringVar(&fIcon, "icon", "", "A new glyph key; the console falls back to map-pin when empty")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A new operator-facing label")
 				cmd.Flags().StringVar(&fLabelRule, "label-rule", "", "A new label rule for locations of this type; omit to leave unchanged, \"\" to clear back to the global rule. Refused (422) if it does not compile. Editing it does not restamp anything: apply it with /locations:recomputeLabels, having seen the blast radius with :previewLabels")
 				cmd.Flags().StringVar(&fNameRule, "name-rule", "", "A new name rule for locations of this type; omit to leave unchanged, or name name_rule in update_mask with no rule here to CLEAR it back to operator-named. Refused (422) if it cannot mint a legal name. Setting it renames nothing that already exists: it decides how the NEXT nameless create, :resetName, move or reclassify names a row")
-				cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (name_rule back to operator-named); send [\"*\"] for full replacement. A field this resource does not patch is a 422 naming it")
+				cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (name_rule back to operator-named); send [\"*\"] for full replacement. A field this resource does not patch is a 422 naming it (a JSON array)")
 				return cmd
 			}()
 			return cmd
@@ -6748,7 +6912,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fLabel, "label", "", "A human label")
 				cmd.Flags().IntVar(&fPrecision, "precision", 0, "Decimal places a rendered value keeps; omit to leave unchanged, or name precision in update_mask with no value here to CLEAR it back to unset")
 				cmd.Flags().StringVar(&fUnit, "unit", "", "The display unit of the series")
-				cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (precision back to unset); send [\"*\"] for full replacement. A field this resource does not patch is a 422 naming it")
+				cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (precision back to unset); send [\"*\"] for full replacement. A field this resource does not patch is a 422 naming it (a JSON array)")
 				return cmd
 			}()
 			return cmd
@@ -6823,7 +6987,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "retry <id>",
 					Short:   "Retry a failed notification",
-					Long:    "Re-queues a failed notification for a fresh run of attempts, sending the same rendered message with the same Idempotency-Key. One that is queued, sent or suppressed (its alarm was snoozed, or is a consequence of an upstream outage), or one that failed before any attempt (its rule's when did not run, or its type did not render, so it holds no message), is a 409. Audited as retry. Gated by notification:retry, whose scope resolves on the component tier; a component outside the caller's component read scope is a non-disclosing 404, one it reads but may not retry on a 403.",
+					Long:    "Re-queues a failed notification for a fresh run of attempts, sending the same rendered message with the same Idempotency-Key. One that is queued, sent or suppressed (its alarm was snoozed, or is caused by an upstream outage), or one that failed before any attempt (its rule's when did not run, or its type did not render, so it holds no message), is a 409. Audited as retry. Gated by notification:retry, whose scope resolves on the component tier; a component outside the caller's component read scope is a non-disclosing 404, one it reads but may not retry on a 403.",
 					Example: "  omniglass notification retry <id>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -6900,8 +7064,8 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fAddresses, "addresses", "", "An email target's recipient addresses")
-				cmd.Flags().StringVar(&fChannels, "channels", "", "A group, person or role target's channels: inbox, email")
+				cmd.Flags().StringVar(&fAddresses, "addresses", "", "An email target's recipient addresses (a JSON array)")
+				cmd.Flags().StringVar(&fChannels, "channels", "", "A group, person or role target's channels: inbox, email (a JSON array)")
 				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether deliveries go to it (default true)")
 				cmd.Flags().StringVar(&fKind, "kind", "", "The target kind")
 				_ = cmd.MarkFlagRequired("kind")
@@ -7040,8 +7204,8 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "PATCH", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fAddresses, "addresses", "", "An email target's recipient addresses")
-				cmd.Flags().StringVar(&fChannels, "channels", "", "A group, person or role target's channels: inbox, email; refused on a shipped (official) target")
+				cmd.Flags().StringVar(&fAddresses, "addresses", "", "An email target's recipient addresses (a JSON array)")
+				cmd.Flags().StringVar(&fChannels, "channels", "", "A group, person or role target's channels: inbox, email; refused on a shipped (official) target (a JSON array)")
 				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether deliveries go to it")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A human label (empty clears it)")
 				cmd.Flags().StringVar(&fSecret, "secret", "", "A platform secret by name or uuid; empty unbinds it")
@@ -7716,9 +7880,9 @@ func generatedCommands() []*cobra.Command {
 					cmd.Flags().StringVar(&fBasis, "basis", "", "The load per system to size at, for what the body leaves out: install (this install's own polls and evaluations a second per system, the default) or bench (the evaluation bench's corporate fleet's samples and evaluations a second per system)")
 					cmd.Flags().StringVar(&fDeployment, "deployment", "", "Overrides of the deployment the model sizes; a field left out keeps the running server's")
 					cmd.Flags().IntVar(&fDrivers, "drivers", 0, "Drivers in use; left out, the fleet's")
-					cmd.Flags().StringVar(&fPolls, "polls", "", "Driver tasks to size for, each with its samples per poll and polls a second; left out, the polls the fleet runs now, scaled to the systems asked for")
+					cmd.Flags().StringVar(&fPolls, "polls", "", "Driver tasks to size for, each with its samples per poll and polls a second; left out, the polls the fleet runs now, scaled to the systems asked for (a JSON array)")
 					cmd.Flags().IntVar(&fStandards, "standards", 0, "Standards bound to each system; left out, the fleet's")
-					cmd.Flags().StringVar(&fSystemsByType, "systems-by-type", "", "Systems to size for, by system type name")
+					cmd.Flags().StringVar(&fSystemsByType, "systems-by-type", "", "Systems to size for, by system type name (a JSON object)")
 					return cmd
 				}()
 				return cmd
@@ -8315,7 +8479,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <name>",
 					Short:   "Delete a property",
-					Long:    "Removes a custom property by name. Official properties are read-only. A property a calc rule writes is a 409 naming the rule, and one identity bindings use as their match key is a 409 counting them. Gated by property_type:delete. Hard delete: the row is removed.",
+					Long:    "Removes a custom property by name. Official properties are read-only. A property a calc rule writes is a 409 naming the rule, and one relationships use as their record's key is a 409 counting them. Gated by property_type:delete. Hard delete: the row is removed.",
 					Example: "  omniglass property-type delete <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -8433,7 +8597,7 @@ func generatedCommands() []*cobra.Command {
 				}
 				cmd.Flags().StringVar(&fDescription, "description", "", "What the property means")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A human label")
-				cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (validation back to unset); send [\"*\"] for full replacement. A field this resource does not patch is a 422 naming it")
+				cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (validation back to unset); send [\"*\"] for full replacement. A field this resource does not patch is a 422 naming it (a JSON array)")
 				cmd.Flags().StringVar(&fValidation, "validation", "", "A JSON Schema fragment (replaces wholesale); omit to leave unchanged, or name validation in update_mask with no value here to CLEAR it")
 				return cmd
 			}()
@@ -8459,8 +8623,8 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Make a relationship",
-					Long:    "Makes one relationship. Today that is an observation: a service component (such as a UCC platform) observes a system on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on the system. One record has one subject: a record that already has a live observation relationship on this service is a 409, and so is one an identity binding already routes. An observation relationship to a component is a 422 until the component's Relationships panel ships. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system) and on the upstream service (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new relationship lets go of its record's row in the service's unbound list.",
-					Example: "  omniglass relationship create --downstream downstream --downstream-kind downstream_kind --type type --upstream upstream",
+					Long:    "Makes one relationship on one record the upstream reports, named by its key (a registered property type) and value, so the upstream's values for that record land on the downstream. manages: a component (such as a UCC platform) manages a system or another component; a managed component's commands and declared values can also be sent through it, as its driver allows. schedules: a booking service schedules a system, the value its calendar resource ID. A component does not manage itself (422): its own values already land on it. A record has one subject: one that already has a live relationship of either type on this upstream is a 409. A manages relationship that would close a loop of managing components is a 409. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system, component:update for a component) and on the upstream (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new relationship takes its record off the upstream's unmatched records.",
+					Example: "  omniglass relationship create --downstream downstream --downstream-kind downstream_kind --key key --type type --upstream upstream --value value",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
 						path := fmt.Sprintf("/api/v1/relationships")
@@ -8492,18 +8656,20 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fDownstream, "downstream", "", "Name, uuid or dotted address of the downstream: for an observation, the system the record describes")
+				cmd.Flags().StringVar(&fDownstream, "downstream", "", "Name, uuid or dotted address of the downstream: the system or component the record describes")
 				_ = cmd.MarkFlagRequired("downstream")
-				cmd.Flags().StringVar(&fDownstreamKind, "downstream-kind", "", "What kind of thing the downstream is; an observation points to a system for now")
+				cmd.Flags().StringVar(&fDownstreamKind, "downstream-kind", "", "What kind of thing the downstream is: a system or a component for manages, a system for schedules")
 				_ = cmd.MarkFlagRequired("downstream-kind")
-				cmd.Flags().StringVar(&fKey, "key", "", "For an observation, the record's key: a registered property type naming what kind of id the value is")
-				cmd.Flags().StringVar(&fType, "type", "", "The relationship type; observation is the one that can be made today")
+				cmd.Flags().StringVar(&fKey, "key", "", "The record's key: a registered property type naming what kind of id the value is")
+				_ = cmd.MarkFlagRequired("key")
+				cmd.Flags().StringVar(&fType, "type", "", "The relationship type: manages (a component manages a system or another component: its values come in, and commands go out) or schedules (a booking service schedules a system)")
 				_ = cmd.MarkFlagRequired("type")
-				cmd.Flags().StringVar(&fUpstream, "upstream", "", "Name, uuid or dotted address of the upstream: for an observation, the service component that reports the record")
+				cmd.Flags().StringVar(&fUpstream, "upstream", "", "Name, uuid or dotted address of the upstream: the component that reports the record and manages or schedules what it describes")
 				_ = cmd.MarkFlagRequired("upstream")
-				cmd.Flags().StringVar(&fUpstreamInstance, "upstream-instance", "", "The row of the upstream it is on: for an observation, the record, which is its value (the default when omitted)")
+				cmd.Flags().StringVar(&fUpstreamInstance, "upstream-instance", "", "The row of the upstream it is on: a record, named by its value (the default when omitted)")
 				cmd.Flags().StringVar(&fUpstreamKind, "upstream-kind", "", "What kind of thing the upstream is; component when omitted")
-				cmd.Flags().StringVar(&fValue, "value", "", "For an observation, the record's value: the service's own id for the system, 1 to 256 characters")
+				cmd.Flags().StringVar(&fValue, "value", "", "The record's value: the upstream's own id for the system or component, 1 to 256 characters")
+				_ = cmd.MarkFlagRequired("value")
 				return cmd
 			}()
 			return cmd
@@ -8513,7 +8679,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <id>",
 					Short:   "End a relationship",
-					Long:    "Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended observation lands no more of its record's values). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs update on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409. Soft delete: the row is kept, marked removed, so its history stays readable.",
+					Long:    "Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended relationship lands no more of its record's values, and no command goes through an ended manages relationship). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs update on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409. Soft delete: the row is kept, marked removed, so its history stays readable.",
 					Example: "  omniglass relationship delete <id>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -8535,7 +8701,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "list",
 					Short:   "List relationships",
-					Long:    "The fleet's live relationships, such as a UCC platform that observes a system, narrowed by type and by either end (name the end and its kind). A row is kept only when the caller can read its downstream; one whose upstream the caller cannot read is counted in hidden, never named. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.",
+					Long:    "The fleet's live relationships, such as a UCC platform that manages a system, narrowed by type and by either end (name the end and its kind). A row is listed only when the caller can read both its ends; the rest are left out, and not counted. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.",
 					Example: "  omniglass relationship list",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -8562,7 +8728,7 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "GET", path, nil)
 					},
 				}
-				cmd.Flags().StringVar(&qType, "type", "", "Only relationships of this type, such as observation")
+				cmd.Flags().StringVar(&qType, "type", "", "Only relationships of this type, such as manages")
 				cmd.Flags().StringVar(&qUpstreamKind, "upstream-kind", "", "The kind of the upstream named in upstream")
 				cmd.Flags().StringVar(&qUpstream, "upstream", "", "Only relationships whose upstream is this component or system (by name, uuid or dotted address; set upstream_kind too)")
 				cmd.Flags().StringVar(&qDownstreamKind, "downstream-kind", "", "The kind of the downstream named in downstream")
@@ -8576,7 +8742,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "purge <id>",
 					Short:   "Purge an ended relationship",
-					Long:    "Removes an ended relationship and its whole history, for one that was never true (made by mistake). An audit row records who purged it. A live relationship is a 409: end it with DELETE first. Gated by component:update or system:update, with the same checks on both ends as ending it. Purge: the soft-deleted resource is removed permanently and cannot be undeleted.",
+					Long:    "Removes an ended relationship and its whole history, for one that was never true (made by mistake). An audit row records who purged it. A live relationship is a 409: end it with DELETE first. One that a command not settled yet was sent through is a 409 naming the command. Gated by component:update or system:update, with the same checks on both ends as ending it. Purge: the soft-deleted resource is removed permanently and cannot be undeleted.",
 					Example: "  omniglass relationship purge <id>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -8741,7 +8907,7 @@ func generatedCommands() []*cobra.Command {
 					},
 				}
 				cmd.Flags().BoolVar(&fAdminSensitive, "admin-sensitive", false, "Admin-only visibility; omit to use the type default. Setting true requires the admin tier")
-				cmd.Flags().StringVar(&fFields, "fields", "", "The operator field map, validated against the type shape")
+				cmd.Flags().StringVar(&fFields, "fields", "", "The operator field map, validated against the type shape (a JSON object)")
 				_ = cmd.MarkFlagRequired("fields")
 				cmd.Flags().StringVar(&fLabel, "label", "", "What an operator reads in lists and pickers (Polling community); omit to fall back to the name")
 				cmd.Flags().StringVar(&fName, "name", "", "The cascade name (lowercase letters, digits, and hyphens); unique per owner")
@@ -8828,7 +8994,7 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "PATCH", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fFields, "fields", "", "The field values to replace; an omitted field keeps its value")
+				cmd.Flags().StringVar(&fFields, "fields", "", "The field values to replace; an omitted field keeps its value (a JSON object)")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A new label; an empty string clears it, and the surface falls back to the name. Omit to leave it alone")
 				return cmd
 			}()
@@ -9813,17 +9979,17 @@ func generatedCommands() []*cobra.Command {
 							return runAPICommand(cmd, "PATCH", path, body)
 						},
 					}
-					cmd.Flags().StringVar(&fAcceptedStandards, "accepted-standards", "", "For a slot that holds systems: the standards, by name or uuid, a filling child system must be built to; replaces the set wholesale when written, and an empty set accepts any child. Clearing it means naming accepted_standards in update_mask")
-					cmd.Flags().StringVar(&fAcceptedTypes, "accepted-types", "", "The component_types a filling component's product must be classified within (self or a descendant); replaces the accepted set wholesale when written, and an empty set accepts any type. Clearing it means naming accepted_types in update_mask")
+					cmd.Flags().StringVar(&fAcceptedStandards, "accepted-standards", "", "For a slot that holds systems: the standards, by name or uuid, a filling child system must be built to; replaces the set wholesale when written, and an empty set accepts any child. Clearing it means naming accepted_standards in update_mask (a JSON array)")
+					cmd.Flags().StringVar(&fAcceptedTypes, "accepted-types", "", "The component_types a filling component's product must be classified within (self or a descendant); replaces the accepted set wholesale when written, and an empty set accepts any type. Clearing it means naming accepted_types in update_mask (a JSON array)")
 					cmd.Flags().StringVar(&fAlternate, "alternate", "", "The choice/alternate this slot joins, addressed as \"choice-name/alternate-name\" (#626). An empty string detaches the slot, making it unconditional; an unknown choice or alternate is a 422")
 					cmd.Flags().IntVar(&fCapacity, "capacity", 0, "The most components the slot will accept; must be at least quorum, and unbounded on first declare. Name capacity in update_mask with no value here to clear it back to unbounded")
 					cmd.Flags().StringVar(&fExpectedInput, "expected-input", "", "The input a display or projector slot is expected to show (for example hdmi1), which a system event rule reads as slot.<name>.expected_input. Clearing it means naming expected_input in update_mask")
 					cmd.Flags().StringVar(&fHolds, "holds", "", "What fills the slot: components (the default on first declare) or child systems of the system. It changes only while the slot is empty; a slot that holds systems takes no accepted_types or pinned_products")
 					cmd.Flags().StringVar(&fLabel, "label", "", "The slot's human label; defaults to the slot name on first declare")
-					cmd.Flags().StringVar(&fPinnedProducts, "pinned-products", "", "If set, a filling component's product must be one of these; replaces the pinned set wholesale when written, and an empty set accepts any product of an accepted type. Clearing it means naming pinned_products in update_mask")
-					cmd.Flags().StringVar(&fPositionLabels, "position-labels", "", "Human labels for each position within the slot, by index; replaces the label set wholesale when written. An empty list is not a populated field, so clearing the labels means naming position_labels in update_mask")
+					cmd.Flags().StringVar(&fPinnedProducts, "pinned-products", "", "If set, a filling component's product must be one of these; replaces the pinned set wholesale when written, and an empty set accepts any product of an accepted type. Clearing it means naming pinned_products in update_mask (a JSON array)")
+					cmd.Flags().StringVar(&fPositionLabels, "position-labels", "", "Human labels for each position within the slot, by index; replaces the label set wholesale when written. An empty list is not a populated field, so clearing the labels means naming position_labels in update_mask (a JSON array)")
 					cmd.Flags().IntVar(&fQuorum, "quorum", 0, "How many working members the slot needs; 1 on first declare. 0 makes the slot optional: neither an empty slot nor a fault in it raises an alarm on the system")
-					cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED; send [\"*\"] for full replacement, where every field the body omits goes back to its default. A field this resource does not patch is a 422 naming it")
+					cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED; send [\"*\"] for full replacement, where every field the body omits goes back to its default. A field this resource does not patch is a 422 naming it (a JSON array)")
 					return cmd
 				}()
 				return cmd
@@ -9940,7 +10106,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "acknowledge <name> <id>",
 						Short:   "Acknowledge a system's alarm",
-						Long:    "Records that a human has seen a system's own alarm (a system event rule's), as acknowledging a component's alarm does: nothing else changes, health is not recomputed, and acknowledging twice keeps the first person and time. Gated by alarm:acknowledge, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, and one it can read but not acknowledge on is a 403.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Long:    "Records that a human has seen a system's own alarm (a system event rule's), as acknowledging a component's alarm does: nothing else changes, health is not recomputed, and acknowledging twice keeps the first person and time. Gated by alarm:acknowledge, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, and one it can read but not acknowledge on is a 403.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 						Example: "  omniglass system alarm acknowledge <name> <id>",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -9989,7 +10155,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "snooze <name> <id>",
 						Short:   "Snooze a system's alarm",
-						Long:    "Snoozes a system's own alarm (a system event rule's), by its system and dedup_key, for a duration from now (1m to 7d), exactly as snoozing a component's alarm does: its notifications are written suppressed until the snooze ends, and an alarm still raised when it ends is announced again. Gated by alarm:snooze, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, one it can read but not snooze on a 403.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Long:    "Snoozes a system's own alarm (a system event rule's), by its system and dedup_key, for a duration from now (1m to 7d), exactly as snoozing a component's alarm does: its notifications are written suppressed until the snooze ends, and an alarm still raised when it ends is announced again. Gated by alarm:snooze, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, one it can read but not snooze on a 403.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 						Example: "  omniglass system alarm snooze <name> <id> --duration duration",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -10012,7 +10178,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "unsnooze <name> <id>",
 						Short:   "End a system alarm's snooze",
-						Long:    "Ends the snooze on a system's own alarm early; an alarm of that dedup key still raised is announced again as raised. A snooze already ended changes nothing. Gated by alarm:snooze on the system tier, as snoozing is.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Long:    "Ends the snooze on a system's own alarm early; an alarm of that dedup key still raised is announced again as raised. A snooze already ended changes nothing. Gated by alarm:snooze on the system tier, as snoozing is.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 						Example: "  omniglass system alarm unsnooze <name> <id>",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -10048,7 +10214,7 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fRequests, "requests", "", "The systems to create, each the body POST /systems takes, in order: a parent before its children")
+				cmd.Flags().StringVar(&fRequests, "requests", "", "The systems to create, each the body POST /systems takes, in order: a parent before its children (a JSON array)")
 				_ = cmd.MarkFlagRequired("requests")
 				cmd.Flags().BoolVar(&fValidateOnly, "validate-only", false, "Run every request in the transaction and roll it back: the response is what the write would create (names minted, ids empty), or the row that would refuse it, and nothing is written")
 				return cmd
@@ -10104,7 +10270,7 @@ func generatedCommands() []*cobra.Command {
 					Use:     "create",
 					Short:   "Create a system",
 					Long:    "Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs component:create, component:update, system:read and system:update, endpoint:create when a slot attaches, and secret:bind on any secret an attach input names, resolved as an endpoint attach resolves it), optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it. Admission: the create is checked with the drivers its slots attach (each an attach, as POST /endpoints is); when it takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the create would exceed it. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.",
-					Example: "  omniglass system create",
+					Example: "  omniglass system create --name boardroom-a",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
 						path := fmt.Sprintf("/api/v1/systems")
@@ -10145,7 +10311,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fName, "name", "", "Name, unique within its placement (the address; lowercase letters, digits, hyphens). Omit to have the platform generate one from the system_type's stem.")
 				cmd.Flags().StringVar(&fOutpost, "outpost", "", "The outpost the endpoints of the slots' components are placed on; needed when any slot attaches")
 				cmd.Flags().StringVar(&fParent, "parent", "", "Parent system name; omit for a root system")
-				cmd.Flags().StringVar(&fSlots, "slots", "", "A product per slot of the standard the system is built to, by slot name: each slot named gets a component of its product, filled to the slot's quorum and assigned, in the same transaction; a slot left out lands empty and understaffed. The product must be one of the slot's pinned products when it pins any, else a product of a type it accepts (a 422 naming the slot otherwise). Needs standard_id naming a standard you hold, and component:create, component:update, system:read and system:update beside system:create")
+				cmd.Flags().StringVar(&fSlots, "slots", "", "A product per slot of the standard the system is built to, by slot name: each slot named gets a component of its product, filled to the slot's quorum and assigned, in the same transaction; a slot left out lands empty and understaffed. The product must be one of the slot's pinned products when it pins any, else a product of a type it accepts (a 422 naming the slot otherwise). Needs standard_id naming a standard you hold, and component:create, component:update, system:read and system:update beside system:create (a JSON object)")
 				cmd.Flags().StringVar(&fStandardId, "standard-id", "", "The standard it conforms to, by handle or uuid; omit for a one-off system")
 				cmd.Flags().StringVar(&fSystemTypeId, "system-type-id", "", "The system_type it is classified as (what it is for), by name or uuid; omit to leave it unclassified")
 				return cmd
@@ -10244,7 +10410,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "glance <name>",
 					Short:   "Read a system's values worth seeing first, and each member's",
-					Long:    "The system's At a glance: its own starred values (a value a conduit's driver stars and fanned out to the system, a room's call state say) and, for each member the caller's component:read admits, that member's, each as the component glance view answers it. A member holding no starred value is left out. Gated by system:read; an out-of-scope system is a non-disclosing 404.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+					Long:    "The system's At a glance: its own starred values (a value a managing component's driver stars and fanned out to the system, a system's call state say) and, for each member the caller's component:read admits, that member's, each as the component glance view answers it. A member holding no starred value is left out. Gated by system:read; an out-of-scope system is a non-disclosing 404.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 					Example: "  omniglass system glance <name>",
 					Args:    pathArgs(1),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -10759,7 +10925,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "list <name>",
 						Short:   "List a system's relationships",
-						Long:    "This system's live relationships, such as the services that observe it, each read as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted in hidden, never named. Gated by system:read; a system outside it is a non-disclosing 404.\n\nArguments:\n  <name>  Name of the system, or a dotted address (e.g. hq.west.level-2.boardroom-a.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Long:    "This system's live relationships, such as the components that manage it and the booking service that schedules it, each read as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by system:read; a system outside it is a non-disclosing 404.\n\nArguments:\n  <name>  Name of the system, or a dotted address (e.g. hq.west.level-2.boardroom-a.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 						Example: "  omniglass system relationship list av",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -11047,7 +11213,7 @@ func generatedCommands() []*cobra.Command {
 					}
 					cmd.Flags().StringVar(&fExpectedInput, "expected-input", "", "The input this slot is expected to show in this system, overriding the declaration's (for example hdmi3 where the room's projector is cabled differently); absent leaves it as it is")
 					cmd.Flags().IntVar(&fQuorum, "quorum", 0, "How many working members the slot needs in this system, overriding the declaration's; at most the slot's capacity, and 0 makes the slot optional here; absent leaves it as it is")
-					cmd.Flags().StringVar(&fWithdraw, "withdraw", "", "The fields whose override this write withdraws, returning each to the declaration's; withdrawing one leaves the others")
+					cmd.Flags().StringVar(&fWithdraw, "withdraw", "", "The fields whose override this write withdraws, returning each to the declaration's; withdrawing one leaves the others (a JSON array)")
 					return cmd
 				}()
 				return cmd
@@ -11181,17 +11347,17 @@ func generatedCommands() []*cobra.Command {
 							return runAPICommand(cmd, "PATCH", path, body)
 						},
 					}
-					cmd.Flags().StringVar(&fAcceptedStandards, "accepted-standards", "", "For a slot that holds systems: the standards, by name or uuid, a filling child system must be built to; replaces the set wholesale when written, and an empty set accepts any child. Clearing it means naming accepted_standards in update_mask")
-					cmd.Flags().StringVar(&fAcceptedTypes, "accepted-types", "", "The component_types a filling component's product must be classified within (self or a descendant); replaces the accepted set wholesale when written, and an empty set accepts any type. Clearing it means naming accepted_types in update_mask")
+					cmd.Flags().StringVar(&fAcceptedStandards, "accepted-standards", "", "For a slot that holds systems: the standards, by name or uuid, a filling child system must be built to; replaces the set wholesale when written, and an empty set accepts any child. Clearing it means naming accepted_standards in update_mask (a JSON array)")
+					cmd.Flags().StringVar(&fAcceptedTypes, "accepted-types", "", "The component_types a filling component's product must be classified within (self or a descendant); replaces the accepted set wholesale when written, and an empty set accepts any type. Clearing it means naming accepted_types in update_mask (a JSON array)")
 					cmd.Flags().StringVar(&fAlternate, "alternate", "", "The choice/alternate this slot joins, addressed as \"choice-name/alternate-name\" (#626). An empty string detaches the slot, making it unconditional; an unknown choice or alternate is a 422")
 					cmd.Flags().IntVar(&fCapacity, "capacity", 0, "The most components the slot will accept; must be at least quorum, and unbounded on first declare. Name capacity in update_mask with no value here to clear it back to unbounded")
 					cmd.Flags().StringVar(&fExpectedInput, "expected-input", "", "The input a display or projector slot is expected to show (for example hdmi1), which a system event rule reads as slot.<name>.expected_input. Clearing it means naming expected_input in update_mask")
 					cmd.Flags().StringVar(&fHolds, "holds", "", "What fills the slot: components (the default on first declare) or child systems of the system. It changes only while the slot is empty; a slot that holds systems takes no accepted_types or pinned_products")
 					cmd.Flags().StringVar(&fLabel, "label", "", "The slot's human label; defaults to the slot name on first declare")
-					cmd.Flags().StringVar(&fPinnedProducts, "pinned-products", "", "If set, a filling component's product must be one of these; replaces the pinned set wholesale when written, and an empty set accepts any product of an accepted type. Clearing it means naming pinned_products in update_mask")
-					cmd.Flags().StringVar(&fPositionLabels, "position-labels", "", "Human labels for each position within the slot, by index; replaces the label set wholesale when written. An empty list is not a populated field, so clearing the labels means naming position_labels in update_mask")
+					cmd.Flags().StringVar(&fPinnedProducts, "pinned-products", "", "If set, a filling component's product must be one of these; replaces the pinned set wholesale when written, and an empty set accepts any product of an accepted type. Clearing it means naming pinned_products in update_mask (a JSON array)")
+					cmd.Flags().StringVar(&fPositionLabels, "position-labels", "", "Human labels for each position within the slot, by index; replaces the label set wholesale when written. An empty list is not a populated field, so clearing the labels means naming position_labels in update_mask (a JSON array)")
 					cmd.Flags().IntVar(&fQuorum, "quorum", 0, "How many working members the slot needs; 1 on first declare. 0 makes the slot optional: neither an empty slot nor a fault in it raises an alarm on the system")
-					cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED; send [\"*\"] for full replacement, where every field the body omits goes back to its default. A field this resource does not patch is a 422 naming it")
+					cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED; send [\"*\"] for full replacement, where every field the body omits goes back to its default. A field this resource does not patch is a 422 naming it (a JSON array)")
 					return cmd
 				}()
 				return cmd
@@ -11475,7 +11641,7 @@ func generatedCommands() []*cobra.Command {
 				}
 				cmd.Flags().StringVar(&fDescription, "description", "", "What the rule derives and why")
 				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Defaults to true")
-				cmd.Flags().StringVar(&fInputs, "inputs", "", "The keys the rule reads, each by a unique alias its reduce uses; health may not be one")
+				cmd.Flags().StringVar(&fInputs, "inputs", "", "The keys the rule reads, each by a unique alias its reduce uses; health may not be one (a JSON array)")
 				_ = cmd.MarkFlagRequired("inputs")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A human label")
 				cmd.Flags().StringVar(&fName, "name", "", "The rule's name (lowercase letters, digits, hyphens)")
@@ -11588,7 +11754,7 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fInputs, "inputs", "", "The keys the rule reads, each by a unique alias its reduce uses; required for a new rule")
+				cmd.Flags().StringVar(&fInputs, "inputs", "", "The keys the rule reads, each by a unique alias its reduce uses; required for a new rule (a JSON array)")
 				cmd.Flags().StringVar(&fName, "name", "", "A saved rule to preview, by name: computed where its bindings reach unless a point is given, its own inputs, reduce and output standing in for any the body leaves out; absent for a new rule")
 				cmd.Flags().StringVar(&fOutputKey, "output-key", "", "The property or metric the rule would write; required for a new rule")
 				cmd.Flags().StringVar(&fReduce, "reduce", "", "An expression over the inputs by alias; required for a new rule")
@@ -11707,7 +11873,7 @@ func generatedCommands() []*cobra.Command {
 				}
 				cmd.Flags().StringVar(&fDescription, "description", "", "What the rule derives and why")
 				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether the rule runs; an enabled rule is part of the key graph")
-				cmd.Flags().StringVar(&fInputs, "inputs", "", "Replace the keys the rule reads")
+				cmd.Flags().StringVar(&fInputs, "inputs", "", "Replace the keys the rule reads (a JSON array)")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A human label")
 				cmd.Flags().StringVar(&fOutputKey, "output-key", "", "The property or metric the rule writes")
 				cmd.Flags().StringVar(&fReduce, "reduce", "", "Replace the reduce's expression")
@@ -11977,7 +12143,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fClearSustain, "clear-sustain", "", "How long clear must hold before the rule clears, a Go duration; empty is 0s")
 				cmd.Flags().StringVar(&fDescription, "description", "", "What the rule says about a room, in a sentence")
 				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether the rule evaluates where it is bound; true on create. Disabling it ends what it holds")
-				cmd.Flags().StringVar(&fExplains, "explains", "", "The rules (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another system event rule is a 422")
+				cmd.Flags().StringVar(&fExplains, "explains", "", "The rules (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another system event rule is a 422 (a JSON array)")
 				cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "When the rule fires (required on create), {expr}: an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column")
 				cmd.Flags().StringVar(&fFireEventType, "fire-event-type", "", "The event type the rule writes when it fires, by name (required on create; rule-fired is the generic one)")
 				cmd.Flags().StringVar(&fFireSustain, "fire-sustain", "", "How long fire must hold before the rule fires, a Go duration; empty is 0s")
@@ -12233,7 +12399,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fClearSustain, "clear-sustain", "", "How long clear must hold before the rule clears, a Go duration; empty is 0s")
 				cmd.Flags().StringVar(&fDescription, "description", "", "What the rule says about a room, in a sentence")
 				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether the rule evaluates where it is bound; true on create. Disabling it ends what it holds")
-				cmd.Flags().StringVar(&fExplains, "explains", "", "The rules (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another system event rule is a 422")
+				cmd.Flags().StringVar(&fExplains, "explains", "", "The rules (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another system event rule is a 422 (a JSON array)")
 				cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "When the rule fires (required on create), {expr}: an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column")
 				cmd.Flags().StringVar(&fFireEventType, "fire-event-type", "", "The event type the rule writes when it fires, by name (required on create; rule-fired is the generic one)")
 				cmd.Flags().StringVar(&fFireSustain, "fire-sustain", "", "How long fire must hold before the rule fires, a Go duration; empty is 0s")
@@ -12454,8 +12620,8 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fAllowedValues, "allowed-values", "", "The value enum a bound value must belong to; omit for free text")
-				cmd.Flags().StringVar(&fAppliesTo, "applies-to", "", "Entity kinds this key may bind to (component, system, location); omit for universal")
+				cmd.Flags().StringVar(&fAllowedValues, "allowed-values", "", "The value enum a bound value must belong to; omit for free text (a JSON array)")
+				cmd.Flags().StringVar(&fAppliesTo, "applies-to", "", "Entity kinds this key may bind to (component, system, location); omit for universal (a JSON array)")
 				cmd.Flags().StringVar(&fLabel, "label", "", "What an operator reads in lists and pickers (Cost Center); omit to fall back to the name")
 				cmd.Flags().StringVar(&fName, "name", "", "The normalized name (lowercase letters, digits, and hyphens), unique tenant-wide")
 				_ = cmd.MarkFlagRequired("name")
@@ -12552,8 +12718,8 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "PATCH", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fAllowedValues, "allowed-values", "", "The value enum a bound value must belong to; omit for free text")
-				cmd.Flags().StringVar(&fAppliesTo, "applies-to", "", "Entity kinds this key may bind to; omit for universal")
+				cmd.Flags().StringVar(&fAllowedValues, "allowed-values", "", "The value enum a bound value must belong to; omit for free text (a JSON array)")
+				cmd.Flags().StringVar(&fAppliesTo, "applies-to", "", "Entity kinds this key may bind to; omit for universal (a JSON array)")
 				cmd.Flags().StringVar(&fLabel, "label", "", "A new label; an empty string clears it, and the surface falls back to the name. Omit to leave it alone")
 				cmd.Flags().BoolVar(&fPropagates, "propagates", false, "Whether bindings cascade to descendants; defaults true")
 				return cmd
@@ -12632,12 +12798,13 @@ func generatedCommands() []*cobra.Command {
 				var fMetrics string
 				var fOwner string
 				var fProperties string
+				var fRecords string
 				var fSource string
 				var fTs string
 				cmd := &cobra.Command{
 					Use:     "push",
-					Short:   "Push telemetry for an owner",
-					Long:    "Accepts per-lane observations (metrics, properties, events) and raw log lines for one owner and publishes them onto the ingest lane. Each lane validates against its own catalog: an unregistered name is rejected and reported in the response rather than silently dropped, and a property or event payload violating its type's schema refuses the batch with a 422. Every key has one writer class, and a push writes only a collected key: a built-in key an outpost writes (a reachability or rung, a probe metric or timing, a held session's state, collection-failed, an endpoint's collection telemetry) is an outpost's own observation and a platform key (health, the webhook receiver's counts) is the platform's, each rejected by name on every lane; a key a calc rule outputs is rejected naming the rule. The owner is a component or a system; a system batch carries no log lines (a log line is component-owned), refused with a 422. The batch's source is its observer: a source naming a transport claims one of the owner's endpoints, so one naming no endpoint on the owner refuses the batch with a 422 naming it and listing the owner's endpoints (a system has none), while a sender's own name or no source lands. An observation's instance names which value of the key it is (a port, an outlet), or none for the owner's own value; one naming a transport is read as that endpoint's, so it too must name an endpoint of the owner. Gated by telemetry:push, whose scope must cover the declared owner on its own tier (one check per batch): the push scope alone is enough to see the owner (no component:read or system:read is needed), an owner outside both the push scope and the caller's read of that kind is a non-disclosing 404, and one the caller can read but may not push to is a 403.",
+					Short:   "Push telemetry for a component",
+					Long:    "Accepts per-lane observations (metrics, properties, events) and raw log lines for one component and publishes them onto the ingest lane. Each lane validates against its own catalog: an unregistered name is rejected and reported in the response rather than silently dropped, and a property or event payload violating its type's schema refuses the batch with a 422. Every key has one writer class, and a push writes only a collected key: a built-in key an outpost writes (a reachability or rung, a probe metric or timing, a held session's state, collection-failed, an endpoint's collection telemetry) is an outpost's own observation and a platform key (health, the webhook receiver's counts) is the platform's, each rejected by name on every lane; a key a calc rule outputs is rejected naming the rule. The owner is the component that sends the batch. A system as the owner is refused with a 422: what a service knows about a system goes in its records. Each record names itself with a record_key, and the service's manages relationship for that key and value says where its values land. A record no relationship matches lands nowhere and waits in the service's unmatched records, and the sender never chooses where a record goes. Only a component whose product is a service may send records. The batch's source is its observer: a source naming a transport claims one of the owner's endpoints, so one naming no endpoint on the owner refuses the batch with a 422 naming it and listing the owner's endpoints, while a sender's own name or no source lands. A batch that carries records may not name an endpoint as its source at all (a 422): a record is observed by the push, not by an endpoint. An observation's instance names which value of the key it is (a port, an outlet), or none for the owner's own value; one naming a transport is read as that endpoint's, so it too must name an endpoint of the owner. Gated by telemetry:push, whose scope must cover the component (one check per batch): the push scope alone is enough to see it (no component:read is needed), a component outside both the push scope and the caller's component:read is a non-disclosing 404, and one the caller can read but may not push to is a 403.",
 					Example: "  omniglass telemetry push --owner <json>",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -12658,6 +12825,9 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("properties") {
 							body["properties"] = jsonOrString(fProperties)
 						}
+						if cmd.Flags().Changed("records") {
+							body["records"] = jsonOrString(fRecords)
+						}
 						if cmd.Flags().Changed("source") {
 							body["source"] = fSource
 						}
@@ -12667,13 +12837,14 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fEvents, "events", "", "Natively caught occurrences, validated against event_type")
-				cmd.Flags().StringVar(&fLogs, "logs", "", "Raw untyped log lines. No catalog gate. Component owners only: a system batch carrying one is refused with a 422")
-				cmd.Flags().StringVar(&fMetrics, "metrics", "", "Numeric observations, validated against metric_type")
-				cmd.Flags().StringVar(&fOwner, "owner", "", "The entity every row in the batch lands under")
+				cmd.Flags().StringVar(&fEvents, "events", "", "Natively caught occurrences, validated against event_type (a JSON array)")
+				cmd.Flags().StringVar(&fLogs, "logs", "", "Raw untyped log lines. No catalog gate (a JSON array)")
+				cmd.Flags().StringVar(&fMetrics, "metrics", "", "Numeric observations, validated against metric_type (a JSON array)")
+				cmd.Flags().StringVar(&fOwner, "owner", "", "The component that sent the batch. Its own values and log lines land on it, and its records on what it manages")
 				_ = cmd.MarkFlagRequired("owner")
-				cmd.Flags().StringVar(&fProperties, "properties", "", "Categorical observations, validated against property_type and each type's validation schema")
-				cmd.Flags().StringVar(&fSource, "source", "", "Who observed this batch, recorded as the source on every row: an endpoint of the owner by name (an endpoint is named by its transport), or the sender's own name (a cloud service). A source naming a transport the owner has no endpoint of refuses the batch with a 422")
+				cmd.Flags().StringVar(&fProperties, "properties", "", "Categorical observations, validated against property_type and each type's validation schema (a JSON array)")
+				cmd.Flags().StringVar(&fRecords, "records", "", "What a service says about the systems and components it manages, one record each. Only a component whose product is a service may send them. A record that matches no manages relationship lands nowhere and waits in the service's unmatched records (a JSON array)")
+				cmd.Flags().StringVar(&fSource, "source", "", "Who observed this batch, recorded as the source on every row: an endpoint of the owner by name (an endpoint is named by its transport), or the sender's own name (a cloud service). A source naming a transport the owner has no endpoint of refuses the batch with a 422, and so does one naming any endpoint when the batch carries records")
 				cmd.Flags().StringVar(&fTs, "ts", "", "Batch timestamp; a per-item timestamp overrides it")
 				return cmd
 			}()
@@ -14378,7 +14549,7 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fBindings, "bindings", "", "The bindings read, all from one snapshot")
+				cmd.Flags().StringVar(&fBindings, "bindings", "", "The bindings read, all from one snapshot (a JSON array)")
 				_ = cmd.MarkFlagRequired("bindings")
 				return cmd
 			}()

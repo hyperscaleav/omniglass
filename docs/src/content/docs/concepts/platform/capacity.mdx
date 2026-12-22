@@ -101,7 +101,11 @@ The forecast counts three kinds of work, each as a rate a second:
   small lab would read as if each system brought the platform's rules with it, and every what-if would
   say a server holds far fewer systems than it does.
 - **Calc rule evaluations**: the calc rules' share of those evaluations, which the calculation tick
-  runs, plus once a tick each calc rule a write would add.
+  runs. A calc rule a write would add (binding a standard to a system) is priced at the share the
+  pipeline is measured to run: the measured calc evaluations a second per system, over the calc rules
+  bound per system. That load lands on both the calc tick and the evaluation queue, so a bind and the
+  forecast agree on the same rules. With no measured rate, or no rules bound yet to divide by, each
+  added rule is counted once every tick, an upper bound.
 
 Only when no rate is known at all (no reading and no bench rate) is every sample counted as an
 evaluation. That is an upper bound, far above what the server runs, and the page labels the figure
@@ -197,7 +201,7 @@ from: *measured on this install*, *projected from this install's rate per system
 rate per system*, or *upper bound, every sample counted*. Projected is the what-if's label when you size
 a fleet other than this install's own: the rate measured here for each system, multiplied up to the
 systems you asked for. It is a projection, not a reading.
-The calibrated reference under the ceiling is the evaluations a second at which the bottleneck would fill.
+The calibrated reference under the ceiling is the rate at which the bottleneck would fill. It counts what that queue counts: samples a second when ingest fills first, evaluations a second for the evaluation queue, and so on. The page names the unit beside the figure, and the API names it in `reference_unit`.
 
 **Systems per server** is how many systems one server holds before one of its queues (ingest, the
 pipeline, the server's CPU) reaches its target. The model grows each queue with the systems: a fixed part,
@@ -252,6 +256,11 @@ them, raising one alarm per queue:
   days reaches 100 percent within `capacity-saturation-horizon-days` (7 by default), and clears a day
   past it. The line is fitted once 3 days of data exist; before that the figure is not written.
 
+The forecast job can move to another server. The server that now holds it closes the forecast and
+saturation alarms still open on the other servers' components, with the reason "the forecast job moved to
+another server", and keeps them as history. If the queue is still hot, the alarm opens again on the new
+server, so one alarm is open per queue. See [ADR-3435](/developer/architecture/decisions/adr-3435/).
+
 Both are platform variables, so changing one moves the alarm. See [Set the forecast
 thresholds](/user-guide/platform/capacity/#set-the-forecast-thresholds).
 
@@ -268,11 +277,11 @@ bound.
 The **plan limit** is the instance setting `capacity.plan_limit`, empty by default. Set, a write that
 would push a queue past its `max_utilization`, or the install past `max_systems`, is refused with a 409
 `PlanLimitRefusal` naming the limit, the queue and what the write would have brought it to; nothing is
-written. A queue with no forecast neither warns nor refuses: that includes the evaluation queue, the database pool and the server CPU, whose forecasts
+written. Writes that add systems take turns at the check, so two creates sent at once cannot both pass `max_systems` by one. A queue with no forecast neither warns nor refuses: that includes the evaluation queue, the database pool and the server CPU, whose forecasts
 are hidden until they are proven (see [Limits today](#limits-today)), so a `max_utilization` set for them
 refuses nothing. The calc tick and the sweep keep their forecasts on the page, but a write is checked
 against the evaluation queue they are part of, not against them one by one, so they neither warn nor
-refuse either. The outbox has no forecast yet. So today the ingest queue is the only one a write is
+refuse either. The outbox has no forecast yet, so the setting refuses a `max_utilization` for it. So today the ingest queue is the only one a write is
 checked against. `max_systems` is not affected. See
 [the plan limit](/admin-guide/values/settings/#the-plan-limit).
 

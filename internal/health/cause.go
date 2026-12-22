@@ -3,7 +3,7 @@ package health
 import "time"
 
 // Cause is why an owner's health is what it is, beside the value (#3102,
-// ADR-2895): Impacted when every alarm pulling it down is a consequence of
+// ADR-2895): Impacted when every alarm pulling it down is caused by
 // an upstream outage, own otherwise. Root names the earliest root alarm it
 // sits under, impacted or mixed ("" for none), RootSince that root's start.
 // The worst-wins order of the values is unchanged: a cause never moves one.
@@ -22,7 +22,7 @@ func (c Cause) Word() string {
 }
 
 // CauseAlarm is one active alarm as the cause reads it: its level's health
-// effect, and its root while it is a consequence ("" for a root).
+// effect, and its root while it is a caused alarm ("" for a root).
 type CauseAlarm struct {
 	Effect    string
 	Root      string

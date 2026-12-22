@@ -165,8 +165,8 @@ func TestPushedBatchCarriesItsLedger(t *testing.T) {
 }
 
 // TestPushedBatchWithheldReadsMissing: a pushed batch the stream stored and
-// the ingest Termed (a system owns no log lines, so the whole batch is
-// dropped) leaves no receipt, a hole in the server boot's seq read from its
+// the ingest Termed (only a component owns a push, so one naming a system is
+// dropped whole) leaves no receipt, a hole in the server boot's seq read from its
 // neighbors' offsets as missing. A batch beside it refused in part (a metric
 // no catalog registers) reads that part under its own outcome, still a loss.
 func TestPushedBatchWithheldReadsMissing(t *testing.T) {

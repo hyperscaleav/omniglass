@@ -255,6 +255,25 @@ func runCalendar(f *spectest.Fake) {
 	}
 }
 
+// A room is on the account because something in it is signed in to the platform
+// (#3760): a sign's room, which holds nothing the platform manages, is not one of
+// its rooms, so no room waits for a match that can never come.
+func TestTheAccountHoldsOnlyRoomsWithAManagedComponent(t *testing.T) {
+	f := spectest.NewFake(Spec(), Name)
+	f.RoomsRead = rooms{listed: []spec.ListedComponent{
+		{ID: "dev-a", Name: "bar", Type: "bar", System: "sys-a"},
+		{ID: "dev-b", Name: "camera", Type: "camera", System: "sys-b"},
+	}}
+	runCalendar(f)
+	held, _ := f.Read(pathRooms).(map[string]any)
+	if _, ok := held["sys-a"]; !ok {
+		t.Errorf("the room with a bar is not on the account: %v", held)
+	}
+	if _, ok := held["sys-b"]; ok {
+		t.Errorf("the room with only a camera is on the account: %v", held)
+	}
+}
+
 // The calendar tick reads each placed room off the calendar and announces a boundary
 // once subscribed: nothing for a room it has just learned, a started when a meeting
 // begins, an ended when it ends, and a room it does not place keeps its state.
@@ -625,7 +644,7 @@ func TestTheComponentListMergesTheWorldAndWhatThePlatformHolds(t *testing.T) {
 	call(t, f, "POST /api/devices/status", `{"device": "hq-reported", "room": "sys-a", "status": "offline"}`)
 	_ = f.Write("status.devices.hq-mic.type", "microphone")
 	f.RoomsRead = listing{}
-	res := route(t, "GET /api/devices").Handle(f, spec.HTTPRequest{Query: map[string]string{"page_size": "3"}})
+	res := route(t, "GET /api/devices").Handle(f, spec.HTTPRequest{Query: map[string]string{"page_size": "4"}})
 	var doc struct {
 		Components []struct {
 			ID       string `json:"device_id"`
@@ -640,12 +659,12 @@ func TestTheComponentListMergesTheWorldAndWhatThePlatformHolds(t *testing.T) {
 		} `json:"devices"`
 		Next string `json:"next_page_token"`
 	}
-	if err := json.Unmarshal(res.Body.([]byte), &doc); err != nil || len(doc.Components) != 3 || doc.Next != "" {
+	if err := json.Unmarshal(res.Body.([]byte), &doc); err != nil || len(doc.Components) != 4 || doc.Next != "" {
 		t.Fatalf("devices = %+v (%v) from %s", doc, err, res.Body)
 	}
 	// The world's managed components and one a route reported, never a
 	// microphone (a peripheral) nor the dev fleet's fixture components once a
-	// world lists any (#2932), each in the reference's numbers.
+	// world lists any (#2932) but the spare bar nobody added (#3760), each in the reference's numbers.
 	now := f.Clock.UTC().Format(time.RFC3339)
 	for i, want := range []struct {
 		id           string

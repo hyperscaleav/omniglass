@@ -16,6 +16,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
+	"github.com/hyperscaleav/omniglass/sim/impair"
 )
 
 // TestSimRoundTrip proves the simulator's wire over a real in-process NATS
@@ -46,8 +47,16 @@ func TestSimRoundTrip(t *testing.T) {
 	if _, err := gw.SetEnrollmentToken(ctx, "", "outpost-a", hashHex("secret-a"), all); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []string{"dsp-1", "dsp-2"} {
-		if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: c}, all, all, all, all, all); err != nil {
+	// Each is broken: dsp-1 and dsp-2 hold endpoints, so only their own
+	// outpost's list says so, and booking-1 only pushes, so it is asked for by
+	// name (#3633).
+	fault := impair.Impairment{Faults: []impair.ComponentFault{{Name: "stops-pushing"}}}
+	for _, c := range []string{"dsp-1", "dsp-2", "booking-1"} {
+		comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: c}, all, all, all, all, all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := gw.SetSimImpairment(ctx, "", comp.ID, fault); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -83,7 +92,8 @@ func TestSimRoundTrip(t *testing.T) {
 	}
 	defer nc.Close()
 
-	req, _ := json.Marshal(collection.SimlistRequest{Capabilities: collection.SimCapabilities{NetAdmin: true, PortOffset: 20000}})
+	req, _ := json.Marshal(collection.SimlistRequest{Capabilities: collection.SimCapabilities{NetAdmin: true, PortOffset: 20000},
+		Pushers: []string{"booking-1", "dsp-2", "no-such-service"}})
 	msg, err := nc.Request(collection.SimlistSubject("outpost-a"), req, 3*time.Second)
 	if err != nil {
 		t.Fatalf("simlist request: %v", err)
@@ -96,6 +106,9 @@ func TestSimRoundTrip(t *testing.T) {
 		t.Fatalf("simlist = %+v, want dsp-1 at 127.21.0.5", reply.Components)
 	}
 	dsp1 := reply.Components[0].ComponentID
+	if got := reply.Pushers["booking-1"].Faults; len(reply.Pushers) != 1 || len(got) != 1 || got[0].Name != "stops-pushing" {
+		t.Fatalf("pushers = %+v, want booking-1's fault and nothing of another outpost's dsp-2", reply.Pushers)
+	}
 
 	batch, _ := json.Marshal(collection.SimHitBatch{
 		Serving: []string{dsp1},

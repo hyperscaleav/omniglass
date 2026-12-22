@@ -18,7 +18,7 @@
 // id to offer, and the first dot wins, which is the honest limit until the
 // assignment wire grows one.
 
-import type { AlarmRoot } from "./consequence";
+import type { AlarmRoot } from "./caused";
 import type { EffectiveSlotBody, FleetHealthOutputBody, HealthSlotBody } from "../api/api.gen";
 import type { FleetView } from "./fleet";
 import { entityLabel } from "./entities";
@@ -228,7 +228,7 @@ export type AlarmRow = {
   snoozedBy: string;
   // Dependency correlation (#3102): whether an upstream's outage explains
   // it, and the root as far as the reader may open it (null otherwise).
-  consequential: boolean;
+  caused: boolean;
   root: AlarmRoot | null;
   // Who owns it (#3200): a component, a child system in a slot (#3645), or the
   // system itself for a rule's evaluation over its slots together
@@ -241,8 +241,6 @@ export type AlarmRow = {
   // The slots by name alone, what the strip shows; slots carries the members
   // too, for its tooltip.
   slotNames: string;
-  // Drawn under its root: a consequence whose root is on the strip.
-  nested: boolean;
 };
 
 // onMember reads who a member's alarm is on: its component, or the child system
@@ -304,12 +302,11 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
         acknowledgedBy: a.acknowledged_by ?? "",
         snoozedUntil: a.snoozed_until ?? null,
         snoozedBy: a.snoozed_by ?? "",
-        consequential: a.consequential ?? false,
+        caused: a.caused ?? false,
         root: a.root_alarm ?? null,
         rule: "",
         slots: "",
         slotNames: "",
-        nested: false,
       });
     }
   }
@@ -338,12 +335,11 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
         acknowledgedBy: a.acknowledged_by ?? "",
         snoozedUntil: a.snoozed_until ?? null,
         snoozedBy: a.snoozed_by ?? "",
-        consequential: a.consequential ?? false,
+        caused: a.caused ?? false,
         root: a.root_alarm ?? null,
         rule: "",
         slots: "",
         slotNames: "",
-        nested: false,
       });
     }
   }
@@ -366,13 +362,12 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
       acknowledgedBy: a.acknowledged_by ?? "",
       snoozedUntil: a.snoozed_until ?? null,
       snoozedBy: a.snoozed_by ?? "",
-      consequential: a.consequential ?? false,
+      caused: a.caused ?? false,
       root: a.root_alarm ?? null,
       owner: "system",
       rule: a.raised_by_rule ?? "",
       slots: slotWords(a.slots),
       slotNames: slotNameWords(a.slots),
-      nested: false,
     });
   }
   // The wire repeats an alarm under every slot its down component staffs;
@@ -380,33 +375,7 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
   // occurrence after the worst-first sort wins.
   const sorted = sortAlarms(rows.map((r) => ({ ...r, raised_at: r.raisedAt })), levels).map(({ raised_at: _, ...r }) => r as AlarmRow);
   const seen = new Set<string>();
-  return nestUnderRoots(sorted.filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true))));
-}
-
-// nestUnderRoots draws a consequence directly under its root when the root
-// is on the strip (#3102, #3209), marked nested; one whose root is not keeps
-// its place in the worst-first order. Roots keep that order too.
-export function nestUnderRoots(rows: AlarmRow[]): AlarmRow[] {
-  const here = new Set(rows.map((r) => r.id));
-  const under = new Map<string, AlarmRow[]>();
-  for (const r of rows) {
-    const rid = r.consequential ? r.root?.id : undefined;
-    if (rid && rid !== r.id && here.has(rid)) under.set(rid, [...(under.get(rid) ?? []), { ...r, nested: true }]);
-  }
-  const placed = new Set([...under.values()].flat().map((r) => r.id));
-  const out: AlarmRow[] = [];
-  const done = new Set<string>();
-  const place = (r: AlarmRow): void => {
-    if (done.has(r.id)) return;
-    done.add(r.id);
-    out.push(r);
-    under.get(r.id)?.forEach(place);
-  };
-  rows.filter((r) => !placed.has(r.id)).forEach(place);
-  // Two that name each other have no top: they keep their own place, so the
-  // list never loses an alarm.
-  rows.forEach(place);
-  return out;
+  return sorted.filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true)));
 }
 
 // The header's since-when (#785): the last recorded transition and its age. Null

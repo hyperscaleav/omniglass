@@ -29,6 +29,9 @@ type Fault struct {
 	Inputs []string
 	// Pins are the state paths it holds.
 	Pins []FaultPin
+	// Dark says the component itself answers nothing while the fault is
+	// planted, as a PDU does that has lost its mains (#3807).
+	Dark bool
 }
 
 // FaultPin holds one state path at a value, written as a pin is (a number, a
@@ -74,28 +77,7 @@ func (f Fault) Resolve(input string, read func(path string) any) ([]FaultPin, er
 // (each input's, for one that takes an input; a list's element is named by its
 // index), or "{input}" in a fault that takes none.
 func validateFaults(family string, state map[string]any, faults []Fault) error {
-	has := func(path string) bool {
-		var cur any = state
-		for _, seg := range strings.Split(path, ".") {
-			switch node := cur.(type) {
-			case map[string]any:
-				var ok bool
-				if cur, ok = node[seg]; !ok {
-					return false
-				}
-			case []any:
-				// An element of a list, by its index (#3220: a DSP's strip).
-				i, err := strconv.Atoi(seg)
-				if err != nil || i < 0 || i >= len(node) {
-					return false
-				}
-				cur = node[i]
-			default:
-				return false
-			}
-		}
-		return true
-	}
+	has := func(path string) bool { return stateHas(state, path) }
 	seen := map[string]bool{}
 	for _, f := range faults {
 		switch {
@@ -127,6 +109,55 @@ func validateFaults(family string, state map[string]any, faults []Fault) error {
 	return nil
 }
 
+// stateHas says whether the state tree holds a dotted path; a list's element
+// is named by its index (#3220: a DSP's strip).
+func stateHas(state map[string]any, path string) bool {
+	var cur any = state
+	for _, seg := range strings.Split(path, ".") {
+		switch node := cur.(type) {
+		case map[string]any:
+			var ok bool
+			if cur, ok = node[seg]; !ok {
+				return false
+			}
+		case []any:
+			i, err := strconv.Atoi(seg)
+			if err != nil || i < 0 || i >= len(node) {
+				return false
+			}
+			cur = node[i]
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// mergeState is src deep-merged over a copy of dst: maps merge, any other
+// value (a list too) is replaced, as a model's state is over its family's.
+func mergeState(dst, src map[string]any) map[string]any {
+	out := make(map[string]any, len(dst)+len(src))
+	for k, v := range dst {
+		out[k] = v
+	}
+	for k, v := range src {
+		sm, sok := v.(map[string]any)
+		dm, dok := out[k].(map[string]any)
+		if sok && dok {
+			out[k] = mergeState(dm, sm)
+			continue
+		}
+		out[k] = v
+	}
+	return out
+}
+
+// FaultsOfProduct is the faults a product's component may be planted with: the
+// family's and the product's own.
+func FaultsOfProduct(r Resolved) []Fault {
+	return append(FaultsOf(r.Definition), slices.Clone(r.Model.Faults)...)
+}
+
 // FaultsOf is the faults a definition declares, none for one that declares
 // none.
 func FaultsOf(d Definition) []Fault {
@@ -141,7 +172,12 @@ func FaultsOf(d Definition) []Fault {
 // input on a fault that needs one named (it reads no selected input), or an
 // input its fault does not offer, naming what it offers.
 func CheckFault(d Definition, name, input string) error {
-	faults := FaultsOf(d)
+	return CheckFaultIn(FaultsOf(d), name, input)
+}
+
+// CheckFaultIn is CheckFault against the faults a component offers (a
+// product's, FaultsOfProduct).
+func CheckFaultIn(faults []Fault, name, input string) error {
 	names := make([]string, len(faults))
 	for i, f := range faults {
 		names[i] = f.Name

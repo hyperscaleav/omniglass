@@ -135,12 +135,12 @@ From the CLI the contract is `omniglass standard property list meeting-room`,
 
 ## Slots: what a conforming system needs filled
 
-A contract says what a system **carries**. A **slot** says what it **needs filled**: a room microphone, a
+A contract says what a system **carries**. A **slot** says what it **needs filled**: a microphone, a
 main display, a confidence monitor. Declare a slot on a standard and **every conforming system inherits
 it**, the same live inheritance the contract has, so a standard is not only a shape but a **checklist**
-that says which rooms are short a component.
+that says which systems are short a component.
 
-A slot is a **position in a room**, and it has nothing to do with the
+A slot is a **position in a system**, and it has nothing to do with the
 [roles under Admin](/admin-guide/access/roles/) that grant people access. Different word, different namespace,
 no overlap.
 
@@ -157,7 +157,7 @@ The standard's blade carries a **Slots** panel beside its contract. Each slot ha
   but not a display.
 
 **A slot can hold systems.** Set **Holds** to **Systems** and the slot is filled by one of the system's own
-child systems instead of a component: a codec system inside a meeting room, say. Instead of types and
+child systems instead of a component: a codec system inside a meeting system, say. Instead of types and
 products, such a slot can name **accepted standards**, the standards a child must be built to; none named
 accepts any child. The child counts the way a component does: it is a working member unless it has an
 open alarm that means outage, so a child's trouble reaches its parent only through the shipped rules. What a slot holds
@@ -201,7 +201,7 @@ Declaring is **idempotent**, so saving a slot that already exists revises it in 
 types and pinned products each **replace** the previous set wholesale (drop one by leaving it out).
 **Withdrawing** a slot (with `standard:delete`, from edit mode like every contract control) also removes
 every assignment conforming systems made to it, so withdraw only when the slot itself is gone, not when
-one room's component changed. Changing a quorum **re-evaluates every conforming system**:
+one system's component changed. Changing a quorum **re-evaluates every conforming system**:
 the shipped rules run again on the next evaluation tick (every second), so a retune shows up in the
 fleet's health without waiting for anything to poll.
 
@@ -227,7 +227,7 @@ omniglass system slot override room-101 room-mic --withdraw quorum
 
 A standard created from a template arrives with the template's slots, and they are the worked example:
 `meeting-room`'s **Video Bar** (accepts `video-bar`) and **Main Display** (accepts `display`), among
-others. Like the standard itself they are yours once created, so retuning a quorum to what your rooms
+others. Like the standard itself they are yours once created, so retuning a quorum to what your systems
 actually run is never reverted by a restart or a release.
 
 From the CLI: `omniglass standard slot list meeting-room`,
@@ -240,13 +240,13 @@ A slot can also declare what it **should be**, so a [system event rule](#system-
 members report against it. The set is small and fixed:
 
 - **`expected_input`**, on the slot: the input a display or projector slot is expected to show, for
-  example `hdmi1` for a classroom's `projection` slot. A system can **override** it (a room whose
+  example `hdmi1` for a classroom's `projection` slot. A system can **override** it (a system whose
   projector is cabled to `hdmi3`), and the override survives a change of the standard's default, the
   same live conformance the contract has. The system's **Slots** panel shows the input in force, marks it
   when the system overrides it, and shows the standard's own value beside it. The override is
   [set there](#slots-what-a-conforming-system-needs-filled), like quorum.
 - **`route_instance`**, on a system's **assignment**: the control processor output feeding that member
-  (`out1`, `out2`), because output numbering is per installation and the two displays of a training room
+  (`out1`, `out2`), because output numbering is per installation and the two displays of a training space
   are fed by different outputs.
 
 ```bash
@@ -309,7 +309,7 @@ clear: slot["control-system"]["selected-source"][slot.projection.route_instance]
   hyphen is written `slot["confidence-monitor"]`.
 - `var["<name>"]` reads a number [variable](/admin-guide/values/variables/) resolved for the system
   (platform, its location, the system): `slot.projection["light-source-hours"] > var["lamp-hours"]` lets
-  one room retire its lamps earlier. A name that resolves to no number where the rule evaluates is
+  one system retire its lamps earlier. A name that resolves to no number where the rule evaluates is
   refused at save with its line and column (a number only for now,
   [#3294](https://github.com/hyperscaleav/omniglass/issues/3294)), and a write of the variable, or a move
   of the system, marks the systems it changes due at once
@@ -368,15 +368,15 @@ clear: slot["control-system"]["selected-source"][slot.projection.route_instance]
   by a slot's route, `[slot.projection.route_instance]`. A rule a later slot withdrawal breaks on a
   standard reads why there (`criteria_error` on the standard's rules, with the criteria, line and column), evaluates nothing there, and can
   still be disabled or deleted.
-- **Clear means resolved.** A rule that gates on what the room's schedule moves (power, occupancy) carries
-  its own clear on the fault's reading, so the alarm holds when the room empties or the projector powers
+- **Clear means resolved.** A rule that gates on what the system's schedule moves (power, occupancy) carries
+  its own clear on the fault's reading, so the alarm holds when the space empties or the projector powers
   off, and is still open at the next meeting if the picture is still missing.
 
 **Overrides.** A binding may override the rule where it binds: whether it is **enabled**, its
 **severity**, its **criteria** and its **sustains**. The most specific binding wins, field by field: a
 system's own binding over its standard's, its standard's over the platform's, the platform's over the
 rule. Turning a platform rule off for one system holds up no other system's rule round. A system's override changes
-that system alone; the standard's other rooms are untouched. An overriding criteria is held to the
+that system alone; the standard's other systems are untouched. An overriding criteria is held to the
 standard as the rule is. A binding change evaluates again in place, as an edit does: what still holds
 on a system is kept, and every system the binding reaches is evaluated again; only a binding that
 disables the rule on a system, one deleted where no other level reaches, or one that leaves the
@@ -386,9 +386,9 @@ platform ships, is never edited, only overridden on its bindings.
 
 **One root, not two alarms.** A rule may declare the rules it **explains** (`explains`): a routing
 mismatch explains the no-picture it causes. When both fire on a slot and member they share, the
-routing alarm is the **root** and the no-picture alarm its **consequence**, grouped under it, its
-notifications written suppressed. The room's health cause still reads `own`, since the root is on the
-room itself; the same root model a
+routing alarm is the **root** and the no-picture alarm is **caused** by it, grouped under it, its
+notifications written suppressed. The system's health cause still reads `own`, since the root is on the
+system itself; the same root model a
 parent's outage gives its dependents
 ([alarms and actions](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)).
 Fix the route and the picture still missing, and the no-picture alarm becomes a root of its own,
@@ -396,12 +396,12 @@ announced as raised. Correlation is by declaration only, never inferred from tim
 
 **The rules that ship.** A standard created from a shipped template arrives with them bound to it, as
 your own catalog rules: **no picture on the expected input** (`no-picture-<slot>`) on every display and
-projector slot that shows the room's content (`projection`, `main-display`, `class-display`,
+projector slot that shows the system's content (`projection`, `main-display`, `class-display`,
 `front-display`, `confidence-display`), and **routing mismatch** (`routing-<slot>`) on each of those when
 the standard has a `control-system` slot, declared to explain the no-picture on the same slot. Each such
-slot expects `hdmi1`; a room cabled otherwise overrides it. Both hold fire for 15 seconds and clear at
+slot expects `hdmi1`; a system cabled otherwise overrides it. Both hold fire for 15 seconds and clear at
 once, writing `rule-fired` and `rule-cleared`; a confidence monitor's rules raise at `average`, the rest
-at `high`. Two templates that ship the same rule share one catalog rule bound to both, so every room
+at `high`. Two templates that ship the same rule share one catalog rule bound to both, so every system
 with a `projection` slot carries one `no-picture-projection`; a template whose rule of that name differs
 in any field gets its own, named for the standard that first wrote it (`<standard>-<rule>`).
 
@@ -473,7 +473,7 @@ asks which tier first (**On systems**) and writes a rule bound nowhere; bind it 
 form, on create and edit alike, takes the **Fire event type** and **Clear event type** from the event
 type catalog (`rule-fired` and `rule-cleared` until you pick others), and the rules it **Explains**;
 a changed **Name** on edit renames the rule, the other changes saved first and the rename last. A
-system's alarm, in the queue, its drawer and the system's **Alarms** box, links to its rule there.
+system's alarm links to its rule there, from the alarm's side panel.
 
 From the CLI:
 
@@ -552,7 +552,7 @@ with where it came from.
    refused with the scope named, and the same holds for unassigning one.
 3. **Read the understaffed count.** A slot wanting two components with one assigned reads as short by
    one, immediately, without any monitoring running: staffing is a fact about what you have entered. The
-   room's **[health](/user-guide/daily-work/alarms/#health-on-a-system-or-location)** asks the second question,
+   system's **[health](/user-guide/daily-work/alarms/#health-on-a-system-or-location)** asks the second question,
    of the components that **are** assigned, how many can currently do the job; when too few can, the
    [shipped rules](#the-rules-that-ship) raise an alarm on the system.
 4. **Put a child system in a slot that holds systems.** Such a slot offers this system's own child
@@ -594,25 +594,25 @@ That is the whole point of the typed-slot guard. Your next move is in the messag
 picked the wrong component, or the slot's accepted types (or pinned products) need widening.
 
 Slots declared **directly on a system** work identically and are edited from the same panel; use them for
-what one room needs and the standard does not. A slot inherited from the standard is withdrawn on the
+what one system needs and the standard does not. A slot inherited from the standard is withdrawn on the
 **standard**, not on the system that inherits it. A slot declared on the system **cannot reuse a name** its standard
 already declares, since a slot is addressed by its name within the system and the name has to mean one
-slot there: declaring one, declaring the same name on the standard after a room took it, or moving a room
-onto a standard that declares a name the room declares itself is refused, naming both. A second slot
+slot there: declaring one, declaring the same name on the standard after a system took it, or moving a system
+onto a standard that declares a name the system declares itself is refused, naming both. A second slot
 takes a second name.
 
-**Moving a room to another standard keeps it staffed.** Change a system's **Standard** and each
+**Moving a system to another standard keeps it staffed.** Change a system's **Standard** and each
 component filling an inherited slot carries across to the new standard's slot of the same name, as long
 as it is still the kind of component that slot accepts and the slot has room. Anything else is
-released: it stays a member of the room with no slot, ready to be restaffed, unbound or deleted, and the
-room's slots panel and health read the new standard at once. Clearing the Standard (making the room a
-one-off) releases every inherited slot's staffing; slots declared on the room itself keep theirs. Moving
+released: it stays a member of the system with no slot, ready to be restaffed, unbound or deleted, and the
+system's slots panel and health read the new standard at once. Clearing the Standard (making the system a
+one-off) releases every inherited slot's staffing; slots declared on the system itself keep theirs. Moving
 back later reactivates nothing, so restaff what you want back.
 
 From the CLI: `omniglass system slot list <name>`, `omniglass system slot update <name> <slot>`,
 `omniglass system slot delete <name> <slot>`, `omniglass system slot assignment update <name> <slot> <component>`,
 and `omniglass system slot assignment delete <name> <slot> <component>`.
 
-Once the slots are declared and staffed, the whole loop (raise an alarm, watch the room go degraded, find
+Once the slots are declared and staffed, the whole loop (raise an alarm, watch the system go degraded, find
 the cause, clear it, read the history) is on
 [Work with an entity](/user-guide/daily-work/alarms/#health-on-a-system-or-location).

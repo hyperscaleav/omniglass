@@ -72,7 +72,7 @@ func TestTheShippedPortRuleRootsWhatIsPluggedIntoTheDownPort(t *testing.T) {
 	if len(ports) != 1 || ports[0].Instance() != "ge2" {
 		t.Fatalf("ge2 down with speaker-1 on it raised %+v, want one alarm about ge2", ports)
 	}
-	speaker := f.raise(t, "speaker-1", "high", "unreachable")
+	speaker := f.down(t, "speaker-1")
 	if a := f.alarm(t, "speaker-1", speaker.ID); a.RootAlarmID != ports[0].ID {
 		t.Errorf("speaker-1's alarm = root %q, want the port alarm %s", a.RootAlarmID, ports[0].ID)
 	}
@@ -141,5 +141,61 @@ func TestAPortRuleIsJudgedAgainWhenAnEdgeOnItsPortIsWritten(t *testing.T) {
 	}
 	if n := open(); n != 0 {
 		t.Errorf("with nothing declared on ge2 any more, %d port alarms stay open", n)
+	}
+}
+
+// A move approved from a discovery proposal leaves the old port empty, so
+// the port rule is judged again on the old port too (#3805): no further link
+// reading comes while the port stays down, and the old port's alarm would
+// stay open for a port that feeds nothing.
+func TestAnApprovedMoveJudgesTheOldPortAgain(t *testing.T) {
+	t.Parallel()
+	f := newCorrFixture(t)
+	conn, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close(f.ctx) })
+	if err := insertProperties(f.ctx, f.gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: "switch-1",
+		Key: storage.PortLinkKey, Instance: "ge2", Value: "down", TS: time.Now().UTC()}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.gw.CreateComponentDependency(f.ctx, "", "speaker-1", storage.ComponentDependencySpec{Upstream: "switch-1", Kind: "path", Port: "ge2"}, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(f.ctx, `update component_event_rule_state set since = since - interval '20 seconds'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.SweepEventRules(f.ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	open := func() int {
+		t.Helper()
+		as, err := f.gw.ListAlarms(f.ctx, "switch-1", storage.AlarmFilter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, a := range as {
+			if a.RaisedByRule != nil && *a.RaisedByRule == storage.PortLinkRule && a.Instance() == "ge2" {
+				n++
+			}
+		}
+		return n
+	}
+	if n := open(); n != 1 {
+		t.Fatalf("ge2 down with speaker-1 on it holds %d port alarms, want 1", n)
+	}
+	var id string
+	if err := conn.QueryRow(f.ctx, `insert into dependency_proposal (component_id, upstream_id, kind, port, source)
+		values ($1::uuid, $2::uuid, 'path', 'ge3', 'switch-tables') returning id::text`,
+		f.comps["speaker-1"], f.comps["switch-1"]).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if _, d, err := f.gw.AcceptDependencyProposal(f.ctx, "", id, f.all, f.all); err != nil || d.Port != "ge3" {
+		t.Fatalf("accept the move = %+v %v, want the edge on ge3", d, err)
+	}
+	if n := open(); n != 0 {
+		t.Errorf("speaker-1 moved off ge2, yet %d port alarms stay open on it", n)
 	}
 }

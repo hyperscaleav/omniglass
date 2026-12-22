@@ -43,7 +43,7 @@ type Induced struct {
 // the device collects everything it did and the one key besides.
 func InduceSpec(sp driver.Spec, key string, isProperty func(string) bool) (out driver.Spec, from string, ok bool) {
 	for _, p := range sp.Polls {
-		if p.Records != "" || p.Identity != nil || p.Request.Walk != nil {
+		if p.Records != "" || p.RecordKey != nil || p.Request.Walk != nil {
 			continue
 		}
 		for _, em := range p.Emits {

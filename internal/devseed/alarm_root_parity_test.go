@@ -26,11 +26,12 @@ import (
 // shows: a PDU dark under the displays it feeds, a switch going down under
 // alarms already open, a switch port going dark under what is plugged into
 // it, a PDU, the switch it powers and what the switch reaches all down at
-// once, a hand-raised alarm under an open outage, and the training room's
-// routing fault, whose system rule explains the no-picture rule, and a PDU
-// outlet switched off on purpose, which holds what it feeds. Each phase
-// records the root of every alarm it raised, as "<owner> <rule>" ("" for a
-// root), and the record is the one the chooser kept before it was one
+// once, a hand-raised alarm under an open outage, which stands alone since no
+// rule says what it is about (#3737), the training room's routing fault, whose
+// system rule explains the no-picture rule, and a PDU outlet switched off on
+// purpose, which holds what it feeds. Each phase records the root of every
+// alarm it raised, as "<owner> <rule>" ("" for a root), and but for the
+// hand-raised alarm the record is the one the chooser kept before it was one
 // function. A root is named by owner and rule, not instance: alarms raised on
 // one component's endpoints in one round are equal in age, and which of them
 // the others name is the tie-break on id.
@@ -44,11 +45,10 @@ func TestTheLabFleetsAlarmsKeepTheirRoots(t *testing.T) {
 	c := func(slot string) string { return room + "-" + slot + "-1" }
 	pdu, sw := c("power"), c("network-switch")
 	fed := []string{c("video-bar"), c("codec"), c("main-display"), room + "-main-display-2", c("dsp"), c("control-system"), c("amplifier")}
-	// The rack's switch reaches the room's network devices, port by port, and
-	// is itself powered from the PDU's fourth outlet.
-	for port, dep := range map[string]string{"ge1": c("display-endpoint"), "ge2": c("touch-control"), "ge3": c("scheduling-panel"), "ge4": c("people-counter"), "ge5": c("camera")} {
-		r.depend(t, dep, storage.ComponentDependencySpec{Upstream: sw, Kind: "path", Port: port})
-	}
+	// The rack's switch reaches the room's network devices, port by port, as
+	// the seed wired them from the simulator's own rule (#3807): the camera
+	// on ge2, the touch panel on ge4, the scheduling panel on ge5 and the
+	// people counter on ge6. It is itself powered from the PDU's fourth outlet.
 	r.depend(t, sw, storage.ComponentDependencySpec{Upstream: pdu, Kind: "power", Outlet: "4"})
 
 	got := map[string]map[string]string{}
@@ -57,7 +57,8 @@ func TestTheLabFleetsAlarmsKeepTheirRoots(t *testing.T) {
 	from := r.now(t)
 	r.reach(t, "down", append([]string{pdu}, fed...)...)
 	r.sweep(t)
-	// A hand-raised alarm on a fed component, while its PDU is out.
+	// A hand-raised alarm on a fed component, while its PDU is out: nothing
+	// defines what caused it.
 	r.raise(t, c("codec"), "hand-check")
 	got["pdu under its displays"] = r.roots(t, from)
 	r.reach(t, "up", append([]string{pdu}, fed...)...)
@@ -65,30 +66,30 @@ func TestTheLabFleetsAlarmsKeepTheirRoots(t *testing.T) {
 
 	// A switch going down under alarms already open: it adopts them.
 	from = r.now(t)
-	r.reach(t, "down", c("display-endpoint"), c("touch-control"), c("scheduling-panel"))
+	r.reach(t, "down", c("people-counter"), c("touch-control"), c("scheduling-panel"))
 	r.sweep(t)
 	r.reach(t, "down", sw)
 	r.sweep(t)
 	got["switch adopts what it reaches"] = r.roots(t, from)
-	r.reach(t, "up", sw, c("display-endpoint"), c("touch-control"), c("scheduling-panel"))
+	r.reach(t, "up", sw, c("people-counter"), c("touch-control"), c("scheduling-panel"))
 
 	// A switch port going dark under what is plugged into it: the port's
 	// alarm roots it, and nothing on another port.
 	from = r.now(t)
-	r.link(t, sw, "ge2", "down")
+	r.link(t, sw, "ge4", "down")
 	r.reach(t, "down", c("touch-control"), c("people-counter"))
 	r.sweep(t)
 	got["a dark port"] = r.roots(t, from)
-	r.link(t, sw, "ge2", "up")
+	r.link(t, sw, "ge4", "up")
 	r.reach(t, "up", c("touch-control"), c("people-counter"))
 
 	// A PDU, the switch it powers and what the switch reaches, all down in
 	// one round: the chain names one root.
 	from = r.now(t)
-	r.reach(t, "down", pdu, sw, c("display-endpoint"), c("camera"), c("amplifier"))
+	r.reach(t, "down", pdu, sw, c("people-counter"), c("camera"), c("amplifier"))
 	r.sweep(t)
 	got["a chain in one round"] = r.roots(t, from)
-	r.reach(t, "up", pdu, sw, c("display-endpoint"), c("camera"), c("amplifier"))
+	r.reach(t, "up", pdu, sw, c("people-counter"), c("camera"), c("amplifier"))
 
 	// The training room's routing fault: the control processor sends the
 	// front displays another source than the one they show, so no picture
@@ -110,7 +111,7 @@ func TestTheLabFleetsAlarmsKeepTheirRoots(t *testing.T) {
 	want := map[string]map[string]string{
 		"pdu under its displays": {
 			c("amplifier") + " reachability-lost":      pdu + " reachability-lost",
-			c("codec") + " hand":                       pdu + " reachability-lost",
+			c("codec") + " hand":                       "",
 			c("codec") + " reachability-lost":          pdu + " reachability-lost",
 			c("control-system") + " reachability-lost": pdu + " reachability-lost",
 			c("dsp") + " reachability-lost":            pdu + " reachability-lost",
@@ -120,7 +121,7 @@ func TestTheLabFleetsAlarmsKeepTheirRoots(t *testing.T) {
 			pdu + " reachability-lost":                 "",
 		},
 		"switch adopts what it reaches": {
-			c("display-endpoint") + " reachability-lost": sw + " reachability-lost",
+			c("people-counter") + " reachability-lost":   sw + " reachability-lost",
 			c("scheduling-panel") + " reachability-lost": sw + " reachability-lost",
 			c("touch-control") + " reachability-lost":    sw + " reachability-lost",
 			sw + " reachability-lost":                    "",
@@ -131,11 +132,11 @@ func TestTheLabFleetsAlarmsKeepTheirRoots(t *testing.T) {
 			sw + " port-link-down":                     "",
 		},
 		"a chain in one round": {
-			c("amplifier") + " reachability-lost":        pdu + " reachability-lost",
-			c("camera") + " reachability-lost":           pdu + " reachability-lost",
-			c("display-endpoint") + " reachability-lost": pdu + " reachability-lost",
-			pdu + " reachability-lost":                   "",
-			sw + " reachability-lost":                    pdu + " reachability-lost",
+			c("amplifier") + " reachability-lost":      pdu + " reachability-lost",
+			c("camera") + " reachability-lost":         pdu + " reachability-lost",
+			c("people-counter") + " reachability-lost": pdu + " reachability-lost",
+			pdu + " reachability-lost":                 "",
+			sw + " reachability-lost":                  pdu + " reachability-lost",
 		},
 		"routing explains no picture": {
 			train + " no-picture-front-display": train + " routing-front-display",
@@ -249,6 +250,26 @@ func (r *rootRig) reach(t *testing.T, value string, comps ...string) {
 	res, err := r.gw.LandBatch(r.ctx, b)
 	if err != nil || !res.Landed || len(res.Refused) > 0 {
 		t.Fatalf("land %s on %v: %+v %v", value, comps, res, err)
+	}
+}
+
+// outage has the probe of each component read down, one after another, and its
+// "Reachability lost" alarm open: what one component's outage causes on
+// another (ADR-3737). These components have no endpoint, through
+// which the shipped rule reaches a component, so it is bound to each.
+func (r *rootRig) outage(t *testing.T, comps ...string) {
+	t.Helper()
+	for _, comp := range comps {
+		id := r.idOf(t, comp)
+		if _, err := r.gw.CreateEventRuleBinding(r.ctx, "", "reachability-lost", storage.EventRuleBindingSpec{Component: comp, VariableRead: r.all}, r.all, r.all); err != nil {
+			t.Fatalf("bind reachability-lost to %s: %v", comp, err)
+		}
+		r.clock = later(r.clock)
+		if err := r.gw.InsertPropertySamples(r.ctx, storage.OutpostWriter(id, "tcp"), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: id,
+			Key: probekeys.EndpointReachable, Instance: "tcp", Value: "down", TS: r.clock}}); err != nil {
+			t.Fatalf("%s reads down: %v", comp, err)
+		}
+		r.sweep(t)
 	}
 }
 

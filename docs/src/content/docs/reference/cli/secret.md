@@ -43,7 +43,7 @@ Seals a secret at an owner scope. Fields are validated and encrypted against the
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--admin-sensitive` | bool | `false` | Admin-only visibility; omit to use the type default. Setting true requires the admin tier |
-| `--fields` | string | (none) | The operator field map, validated against the type shape |
+| `--fields` | string | (none) | The operator field map, validated against the type shape (a JSON object) |
 | `--label` | string | (none) | What an operator reads in lists and pickers (Polling community); omit to fall back to the name |
 | `--name` | string | (none) | The cascade name (lowercase letters, digits, and hyphens); unique per owner |
 | `--owner` | string | (none) | The owning entity's name; omit for a platform secret |
@@ -125,7 +125,7 @@ Arguments:
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--fields` | string | (none) | The field values to replace; an omitted field keeps its value |
+| `--fields` | string | (none) | The field values to replace; an omitted field keeps its value (a JSON object) |
 | `--label` | string | (none) | A new label; an empty string clears it, and the surface falls back to the name. Omit to leave it alone |
 
 Example:

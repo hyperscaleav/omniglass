@@ -48,19 +48,22 @@ archetypes:
     systems:
       huddle-room: 40
       mr65: 25
-pushers:                        # outside actors that report by pushing, placed at every site
+pushers:                        # services that send their own data, placed at every site
   - name: booking               # each placed one is <site>-booking-<k>
     profile: booking-service    # a simulator profile with a push face
+    label: Booking Service      # optional: what its component reads as in a console
     per_site: 1                 # how many each site has
-    systems: 4                  # how many of the site's systems each one pushes for
+    systems: 4                  # how many of the site's systems each one pushes a record for
 services:                       # polled cloud services: one account for the whole scenario (#2765)
   - name: scheduling            # placed once, at the headquarters, as <hq>-scheduling-1
     profile: scheduling-service # a product the simulator serves; it covers every room of every site, a shared room once
-    label: Scheduling Platform  # optional: what its component reads as in a console (#2757)
+    label: Booking Calendar     # optional: what its component reads as in a console (#2757)
   - name: meeting               # <hq>-meeting-1
     profile: ucc-platform       # a profile with a webhook face is a signed-webhook sender as well (#2790)
   - name: recording             # <hq>-recording-1, the one recording service for every room (#2757)
     profile: recording-service  # its list is paged, one record per room; no standard carries a recorder slot
+  - name: support               # <hq>-support-1: pushes on change, polled only for its health (#3633)
+    profile: support-desk       # a profile with a push face pushes as well
 lifecycle:                      # optional: the refresh wave every room sits in (#3052)
   wave: { new: 20, mid: 65, past: 15 }   # percent of rooms in each band, adding to 100
   standards:                    # every standard of the scenario, its rooms' refresh cycle in years
@@ -91,7 +94,7 @@ calendar:                       # what every room acts out on the simulator's cl
       walk_in_rate: 0.08        # the chance a free 15-minute cell holds a walk-in
       hours: { start: 8, end: 18 }   # hours of the scenario's clock meetings fall in; omit for the whole day
       recording_rate: 0.15      # the share of meetings that took place that are recorded
-      # How the room around its meetings behaves, read by every device in it through the room
+      # How the room around its meetings behaves, read by every component in it through the room
       # phase. All optional; omitted, they read the values shown.
       wake_lead_seconds: 120    # a room wakes this long before a booked meeting someone attends
       cooldown_seconds: 300     # and stays in use this long after a meeting that took place
@@ -121,16 +124,15 @@ naming the slots of one alternate. Every product is a catalog product a simulato
 the lab can simulate every component it plans. Exactly one archetype is the headquarters, which takes
 no weight; every other archetype repeats and takes one. The site bounds must have a minimum of at least
 one and a maximum no lower than the minimum. A pusher is declared like the devices are: its profile
-must have a [push face](/concepts/collection/simulation/#a-pusher-pushes-on-its-own-cadence), and it needs
-at least one a site and at least one system to push for, since a pusher scoped to nothing could
-push nowhere; omit `systems` and it is scoped to every system of its site. The profile's face says
-which kind of actor it is. A push face makes a token pusher: a machine user granted
-`telemetry:push` on its systems alone, whose token the lab mints on every run and hands only to the
-simulator that runs it, never the plan or a log. A webhook face (one naming the driver of its
+must have a [push face](/concepts/collection/simulation/#a-service-sends-its-own-data), and it needs
+at least one a site and at least one system to speak for; omit `systems` and it speaks for every system of its site. Each one is a component. The profile's face says
+how its data arrives. A push face sends it: the lab seeds a user granted
+`telemetry:push` on that one component, whose token it mints on every run and hands only to the
+simulator that runs it, never the plan or a log, and a relationship for each system, so each record has somewhere to land (of the type the service's driver provides for its key: schedules for a booking service, manages for anything else). A webhook face (one naming the driver of its
 endpoint and the route that adds a room, [simulation](/concepts/collection/simulation/#a-simulated-service-posts-from-the-start))
 makes a webhook sender: a component with an endpoint of that driver, a signing secret minted on
-every run and sealed in the server, and an identity binding per system on the driver's room
-identity, named for the system. A standard's `control` names the slots whose devices also take
+every run and sealed in the server, and a manages relationship to each system by the
+driver's room id, named for the system. A standard's `control` names the slots whose components also take
 commands: each is wired with its product's control face beside the driver that reads it (the Boreal
 displays' web admin beside their SNMP agent, behind the simulated login), so a demo can fix a fault
 from the console. Name few: each is one more endpoint polling every such device across every site.
@@ -160,7 +162,16 @@ switching API (`ferrite-pdu-api`) is wired beside its SNMP agent. Rebooting outl
 PDU's 5 s cycle and each one's boot delay after (20 s, 30 s and 40 s), and the command holds their
 endpoints until each reads up again. None of them raises **Reachability lost**: the bar and the codec,
 dark past `set-outlet`'s 15 s quiet, are read down once it ends, but the rule does not fire while the
-command's hold stands, and each one's own up reading ends it. The `calendar` block is optional: each of its
+command's hold stands, and each one's own up reading ends it. A `feeds` line is not the only wiring the seed records. A room's
+network switch (`gantry-poe-8`) also gets a `path` [dependency](/concepts/telemetry/commands/#the-hold-set-follows-dependency-edges)
+from each port to the component plugged into it, with the port named (`ge1`, `ge2`). Nothing in the manifest says
+which port: the seed reads the switch simulator's own wiring rule, the component of each wired product in the switch's
+room, so the links and the switch's neighbor table cannot disagree. A port the room has no peer for has no link. Pulling a
+cable (the switch's `cable-pulled-ge2` fault, planted like any [device fault](/concepts/collection/simulation/#faults-inside-a-component))
+drops that port's link and darkens what is plugged into it, so the switch raises **Port link down** for the port and the
+component's own alarm is shown as caused by it. The switch also powers its bar, camera and panels over PoE: a dark switch darkens them, and the `poe-off-ge2` fault cuts
+one port's power, so the camera goes dark and its alarm is shown as caused by the port's. A PDU's `mains-lost` fault goes dark with every outlet off, and each
+component on its outlets goes dark with it, their alarms shown as caused by the PDU's. The `calendar` block is optional: each of its
 `meetings` names a standard of the scenario, with its knobs checked at load (a rate between 0 and 1, a
 slot mix of 15, 30 and 60 minutes, an attendance range from at least one, hours inside the day); a
 refusal names the field, as `calendar.meetings.mr65.booking_rate`. A standard's `timetable` names one
@@ -190,7 +201,7 @@ cadence (`daily`; `weekly` on a `weekday`; `monthly` on a `day` of 1 to 28 or on
 and a `for` of up to a day, and a scope: any of a `standard`, a `site` (a site's name or its archetype's) and
 `rooms` (system names), which must all match, plus the `role`, the slot of the room the problem lands on
 (never a product). A problem sets exactly one impairment: `unplugged` (dark on every protocol), `loss_pct`
-(packets lost) or a `pin` (a state path held at a value). A named fault inside a component (`lamp-near-end`, `filter-due`, `no-sync`, `battery-low` and the rest its family declares) is not a calendar problem: a scene plants it, as `impairment: { faults: [{ name: no-sync, input: hdmi2 }] }` on one of its `faults`, checked against the faults the component's simulated family declares ([faults inside a component](/concepts/collection/simulation/#faults-inside-a-component)). The lamp and filter faults raise their shipped rules, as do the battery, storage, recorder, lamp-out and agent faults (#3220); `no-sync` lands `signal-state` `absent`, which the room's standard evaluates, raising no picture on the room (ADR-3200). A scope that names no standard, site or room, a
+(packets lost) or a `pin` (a state path held at a value). A named fault inside a component (`lamp-near-end`, `filter-due`, `no-sync`, `battery-low` and the rest its family declares) is not a calendar problem: a scene plants it, as `impairment: { faults: [{ name: no-sync, input: hdmi2 }] }` on one of its `faults`, checked against the faults the component's simulated family declares ([faults inside a component](/concepts/collection/simulation/#faults-inside-a-component)). The lamp and filter faults raise their shipped rules, as do the battery, storage, recorder, lamp-out and agent faults (#3220); `no-sync` lands `signal-state` `absent`, which the system's standard evaluates, raising no picture on the room (ADR-3200). A scope that names no standard, site or room, a
 role no standard in scope fills, a name used twice or a named room the plan lacks is refused, naming the
 problem and the field, as `calendar.problems.tuesday-display-dark.scope.role`. A scale lab hands each
 outpost's simulator the world its plan resolves to (below), problems included. The validator collects every problem at once and names
@@ -210,8 +221,7 @@ reach a running simulator without the server saying anything about them
 ([the world it holds](/concepts/collection/simulation/#the-world-it-holds)). One pure function turns the plan
 into each site's world (`scenario.SiteWorlds`): the site's rooms with their standard, system and capacity
 (the largest attendance their standard's meeting knobs declare), each room's planned devices by the
-name the world gives them (`<system>-<slot>-<n>`, unique across the plan) and the simulator profile that serves them, the services (a pusher
-or a webhook sender) with the systems each speaks for, the `calendar.meetings` knobs per standard, and a
+name the world gives them (`<system>-<slot>-<n>`, unique across the plan) and the simulator profile that serves them, the services with the systems each speaks for, the `calendar.meetings` knobs per standard, and a
 calendar seed taken from the scenario's name, so a room's meetings do not move when the lab is resized.
 The file is versioned (`version: 1`) and sized to the site, not the fleet.
 

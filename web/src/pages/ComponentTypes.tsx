@@ -35,7 +35,7 @@ import { confirmAction } from "../lib/confirm";
 import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
 import CatalogKey from "../components/CatalogKey";
 
-// Component Types (Catalog > Components: Types): the device-class type
+// Component Types (Catalog > Components: Types): the component type
 // catalog (ADR-0085, the component_type catalog's partial reversal of
 // ADR-0047). It classifies the PRODUCT (`product.component_type_id`), so a
 // component's shape comes through the product it is; this catalog is not a
@@ -74,7 +74,7 @@ function NameCell(p: { row: ComponentType & { depth: number } }): JSX.Element {
       <span class="flex min-w-0 flex-col gap-0.5">
         <span class="truncate" style={{ "font-weight": 500 }}>{p.row.label}</span>
         <span class="truncate font-data text-[11px] text-faint">
-          <span class="opacity-70">{p.row.namespace}/</span>
+          <span>{p.row.namespace}/</span>
           {p.row.name}
         </span>
       </span>

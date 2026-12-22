@@ -68,6 +68,35 @@ describe("Profile avatar", () => {
   });
 });
 
+// A read-only session (the guest login on a public lab, #3236) can change
+// nothing, so its page offers no write. The server reports it on /auth/me; a
+// normal user's page keeps every action.
+describe("Profile on a read-only session", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const guestMe = (): Me => ({
+    user: { id: "u-guest", kind: "person" },
+    person: { username: "guest", label: "Guest" },
+    permissions: ["location:read"],
+    grants: [{ role: "guest", scope_kind: "all" }],
+    read_only: true,
+  });
+  const writes = ["Save profile", "Change password", "Upload", "Create token"];
+
+  it("offers no Save, Upload, Change password or token action", async () => {
+    await mount(false, undefined, { "/auth/me": guestMe() });
+    expect(await screen.findByDisplayValue("Guest")).toBeTruthy();
+    for (const name of writes) expect(screen.queryByRole("button", { name })).toBeNull();
+    expect(screen.queryByRole("button", { name: /revoke|sign out/i })).toBeNull();
+    expect((screen.getByLabelText("Label") as HTMLInputElement).disabled).toBe(true);
+  });
+
+  it("keeps every action for a normal user", async () => {
+    await mount(false);
+    for (const name of writes) expect(await screen.findByRole("button", { name })).toBeTruthy();
+  });
+});
+
 describe("Profile bulk revoke", () => {
   afterEach(() => vi.restoreAllMocks());
 

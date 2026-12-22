@@ -38,16 +38,12 @@ func TestAPIBindingRequiresAnAddressableOwner(t *testing.T) {
 		{"no owner at all", &ogv1.TelemetryBatch{}},
 		{"owner with no kind", &ogv1.TelemetryBatch{Owner: &ogv1.Owner{Ref: "disp-1"}}},
 		{"owner with no ref", &ogv1.TelemetryBatch{Owner: &ogv1.Owner{Kind: "component"}}},
-		// A push names a component or a system (ADR-0422). No route pushes for a
-		// location or an outpost, so a batch naming one is refused rather than landed
-		// on an arc nothing authorized.
+		// Only a component can own a push (#3633). A batch naming anything else
+		// is refused rather than landed on an arc nothing authorized.
+		{"system owner", &ogv1.TelemetryBatch{Owner: &ogv1.Owner{Kind: "system", Ref: "boardroom-a"},
+			Metrics: []*ogv1.MetricSample{{Name: "audio-level", Value: 1}}}},
 		{"location owner, never pushed", &ogv1.TelemetryBatch{Owner: &ogv1.Owner{Kind: "location", Ref: "hq-west"}}},
 		{"outpost owner, never pushed", &ogv1.TelemetryBatch{Owner: &ogv1.Owner{Kind: "outpost", Ref: "edge-hq"}}},
-		// A log line is component-owned (#589), so a system batch carrying one
-		// has nowhere to land it: the route refuses it with a 422, and the
-		// consumer refuses it again rather than land half a batch.
-		{"system owner with log lines", &ogv1.TelemetryBatch{Owner: &ogv1.Owner{Kind: "system", Ref: "boardroom-a"},
-			Logs: []*ogv1.LogLine{{Message: "a line"}}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -82,31 +78,6 @@ func TestAPIBindingOwnsBothLanesOfTheBatch(t *testing.T) {
 	// to (ADR-0161).
 	if bind.Writer.Kind != writerclass.Push {
 		t.Fatalf("push binding writer = %q, want the push lane", bind.Writer.Kind)
-	}
-}
-
-// A system push (ADR-0422) lands every sample on the system's arc: the
-// binding names the system, carries no log destination (a log line is
-// component-owned, #589) and no endpoint, and speaks for the push lane.
-func TestAPIBindingLandsASystemOwnerOnTheSystemArc(t *testing.T) {
-	bind, ok := apiBinding(&ogv1.TelemetryBatch{
-		Owner:   &ogv1.Owner{Kind: "system", Ref: "boardroom-a"},
-		Metrics: []*ogv1.MetricSample{{Name: "audio-level", Value: 1}},
-	})
-	if !ok {
-		t.Fatal("apiBinding refused a well-formed system owner")
-	}
-	if bind.Arc != (sampleArc{Kind: "system", ID: "boardroom-a"}) {
-		t.Fatalf("sample arc = %+v, want system boardroom-a", bind.Arc)
-	}
-	if bind.LogComponent != "" || bind.LogOutpost != "" {
-		t.Fatalf("a system batch named a log destination: component %q / outpost %q", bind.LogComponent, bind.LogOutpost)
-	}
-	if bind.SampleOwner == nil || bind.SampleOwner.ComponentID != "" || bind.SampleOwner.EndpointName != "" || bind.SampleOwner.EndpointID != "" {
-		t.Fatalf("sample owner = %+v, want one with no component and no endpoint", bind.SampleOwner)
-	}
-	if bind.Writer.Kind != writerclass.Push {
-		t.Fatalf("system binding writer = %q, want the push lane", bind.Writer.Kind)
 	}
 }
 

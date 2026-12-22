@@ -5,6 +5,7 @@ import {
   alarmTip,
   clusterMarkers,
   healthSpans,
+  historyBegins,
   markersInRange,
   changedPropertyKeys,
   cursorStep,
@@ -244,5 +245,17 @@ describe("lane defaults", () => {
     expect(cursorStep(undefined, range, -1)).toBe(range.to);
     expect(cursorStep(range.to, range, -1)).toBe(range.to - 36_000);
     expect(cursorStep(range.from, range, -1)).toBe(range.from);
+  });
+});
+
+describe("historyBegins", () => {
+  it("is the first record when it falls inside the window", () => {
+    expect(historyBegins(at(20), range)).toBe(T0 + 20 * MIN);
+  });
+  it("is nothing when the window starts at or after the first record, or none was recorded", () => {
+    expect(historyBegins(at(0), range)).toBeUndefined();
+    expect(historyBegins(at(-5), range)).toBeUndefined();
+    expect(historyBegins(undefined, range)).toBeUndefined();
+    expect(historyBegins("not a time", range)).toBeUndefined();
   });
 });

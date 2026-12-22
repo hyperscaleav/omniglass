@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/api"
@@ -266,4 +267,15 @@ func TestAdmissionSlotAttachIsADriverAttach(t *testing.T) {
 		"outpost": "edge-1", "slots": map[string]any{"touch": map[string]any{"product": "newtron-panel-7", "attach": []map[string]string{{"host": "10.30.0.6"}}}}}}},
 		http.StatusConflict)
 	r.c.do(r.owner, http.MethodGet, "/systems/batched", nil, http.StatusNotFound)
+}
+
+// TestAdmissionRefusesAnOutboxPlanLimit: the outbox has no forecast (#3411),
+// so a ceiling on it would refuse nothing; the setting is refused instead.
+func TestAdmissionRefusesAnOutboxPlanLimit(t *testing.T) {
+	t.Parallel()
+	r := newAdmissionRig(t, api.WithCapacityCosts(calibratedCosts()), api.WithCapacityDeployment(calibratedDeployment()))
+	body := r.c.do(r.owner, http.MethodPatch, "/settings/capacity", map[string]any{"plan_limit": map[string]any{"max_utilization": map[string]any{"outbox": 0.5}}}, http.StatusUnprocessableEntity)
+	if !strings.Contains(string(body), "outbox") {
+		t.Errorf("refusal does not name the outbox: %s", body)
+	}
 }

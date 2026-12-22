@@ -310,7 +310,7 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway, ad
 
 	huma.Register(api, a.conditionalGated(a.gated(withPlanLimitRefusal(api, huma.Operation{
 		OperationID:   "create-system",
-		Extensions:    mcpExposed(),
+		Extensions:    cliExample(mcpExposed(), "omniglass system create --name boardroom-a"),
 		Method:        http.MethodPost,
 		Path:          "/systems",
 		DefaultStatus: http.StatusCreated,
@@ -320,7 +320,7 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway, ad
 		if len(in.Body.Slots) > 0 {
 			return createSystemWithSlots(ctx, a, gw, adm, in.Body)
 		}
-		s, warnings, err := admitted(ctx, adm, func(ctx context.Context) (*storage.System, error) {
+		s, warnings, err := admittedSystems(ctx, adm, func(ctx context.Context) (*storage.System, error) {
 			s, err := gw.CreateSystem(ctx, actorID(ctx), systemSpecOf(in.Body), a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "create"), a.scopeFor(ctx, "location", "read"))
 			if err != nil {
 				return nil, mapSystemErr(err)
@@ -405,6 +405,7 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway, ad
 		s, err := gw.MoveSystem(ctx, actorID(ctx), in.Name, storage.SystemMove{
 			LocationName: in.Body.Location,
 			ParentName:   in.Body.Parent,
+			Match:        a.matchUse(ctx),
 		}, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "move"), a.scopeFor(ctx, "location", "read"))
 		if err != nil {
 			switch {
@@ -524,6 +525,10 @@ const (
 // mapSystemErr translates the gateway's system sentinels into HTTP status,
 // mirroring locations.
 func mapSystemErr(err error) error {
+	// More for a service to match takes update over what is added (#3760).
+	if errors.Is(err, storage.ErrMatchScopeForbidden) {
+		return huma.Error403Forbidden(err.Error())
+	}
 	if platErr, ok := mapPlatformErr(err); ok {
 		return platErr
 	}

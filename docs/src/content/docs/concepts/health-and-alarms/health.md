@@ -90,8 +90,9 @@ someone then takes the spare away, the system's alarm opens when the spare left,
 `healthy` there would be a false green: a device created a moment ago, behind an endpoint no outpost has
 probed yet, has had no chance to be wrong (#1454).
 
-A component counts as observed once an alarm was ever raised on it (a cleared one counts) or one of its
-endpoints has delivered a batch of anything (its `last_seen` stamp). Until then the component's health
+A component counts as observed once an alarm was ever raised on it (a cleared one counts), one of its
+endpoints has delivered a batch of anything (its `last_seen` stamp), or it has pushed its own data, as a
+booking service does. Until then the component's health
 read, its alarm list, the Explore outline and a system's member list all say `unknown`, so no two
 surfaces disagree about the same device. A recorded health always wins, since recording one means the
 component was observed.
@@ -178,7 +179,7 @@ over it, so the newest row is still the platform's own), and exist on no other i
 ([ADR-2726](/developer/architecture/decisions/adr-2726/)).
 
 Computing health on read would keep no history at all. Computing on read and writing the result through
-is worse: the history looks real but is sampled by whoever opens a page, so a room that broke on Friday
+is worse: the history looks real but is sampled by whoever opens a page, so a system that broke on Friday
 night and was opened on Monday reads as breaking on Monday.
 
 ### Health carries its cause
@@ -186,15 +187,17 @@ night and was opened on Monday reads as breaking on Monday.
 Health is severity plus a structured **cause** (#3102,
 [ADR-2895](/developer/architecture/decisions/adr-2895/)).
 Each recorded transition gains `cause` and `root_alarm_id`: `impacted` when everything holding the owner at
-its health is a [consequence of an upstream outage](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms),
+its health is [caused by an upstream outage](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms),
 `own` otherwise, and the root alarm it sits under (its id, the component read through it). A healthy row carries neither. The worst-wins order is
 unchanged: a cause never moves a value, so an outage is an outage whoever caused it.
 
-- **A component** is impacted when every active alarm at the level of its health is a consequence.
-- **A system** is impacted when every open alarm holding it at its health is a consequence of a
+- **A component** is impacted when every active alarm at the level of its health is a caused alarm. A
+  display that stopped answering behind a dead switch reads `impacted`; give it a second alarm as severe that
+  the switch did not cause, and it reads `own`.
+- **A system** is impacted when every open alarm holding it at its health is caused by a
   root **outside** the system. Outside means not on the system, not on a member of it (in a slot or
   not, so a PDU in the system that fills no slot is inside), not on a system inside it at any depth, and not
-  on a member of one of those. A system alarm is a consequence of an outside root only when every
+  on a member of one of those. A system alarm is caused by an outside root only when every
   component alarm behind it has an outside root; otherwise it names the earliest inside root. So a display
   down because a PDU outside the system went down reads `impacted`, and a second display dead on its own
   beside it makes the system `own`, whichever failed first. The row names the root of the earliest-opened
@@ -203,17 +206,19 @@ unchanged: a cause never moves a value, so an outage is an outage whoever caused
 - **A dependent rooted after its own alarm opened** (an outage adopting it, the delivery tick
   catching a race) is marked and recomputed by the rule sweep, so its transition lands a sweep later.
 - **A change of cause is a transition.** The row is written when the value, the cause or the root
-  changes, so the series says when an outage stopped being the switch's and became the room's own.
+  changes, so the series says when an outage stopped being the switch's and became the system's own.
 
-The reads carry it: `cause` and `root_alarm` on the health explanation and on each transition, the root
-named only when the reader's `component:read` admits its component. The console reads **Outage ·
-impacted by switch-1**, linked.
+The reads carry it: `cause` and `root_alarm` on the health explanation and on each transition. A reader
+whose `component:read` admits the root's component gets it in full; any other reader gets the
+component's name and label alone, with no id
+([ADR-3633](/developer/architecture/decisions/adr-3633/)). The console reads **Outage · impacted by
+switch-1**, linked when the reader can open switch-1 and plain text when not.
 
 The stored shape is what service levels read ([#2607](#where-health-goes-next)), with no second
 record: **experienced availability** is the share of a window an owner read `healthy`; **attributable
 availability** is the share it read `healthy` or was `impacted` (what the owner's own team answers for);
 **minutes lost by root** groups the non-healthy stretches by `root_alarm_id`, so one switch's outage is
-charged once across every room it took down. Rows recorded before causes existed read `own`.
+charged once across every system it took down. Rows recorded before causes existed read `own`.
 
 A system's experienced availability is computed today by a calc rule: a [system rule folding the
 system's own `health`](/concepts/rules/calculations/#system-rules) over a standard window,
@@ -231,7 +236,7 @@ health commit together or not at all:
 | the write | why it can move health |
 |---|---|
 | raise or clear an alarm; change a severity level's health effect | a component's or a system's own health can flip, and a member's change marks its systems for the shipped rules |
-| an upstream outage explains an open alarm, or a consequence is promoted | a component's cause, and its owners', can flip |
+| an upstream outage explains an open alarm, or a caused alarm is promoted | a component's cause, and its owners', can flip |
 | assign or unassign a component | a slot reaches or falls below its quorum |
 | declare or withdraw a slot | a system gains or loses a slot it can be short of |
 | change a slot's quorum, or one system's override of it | the same staffing crosses a different line |
@@ -260,7 +265,7 @@ A recompute takes a transaction-scoped advisory lock on every owner it visits an
 a concurrent recompute of the same owner reads this one's committed result. Two recomputes with
 overlapping chains therefore contend, and what keeps contention from becoming deadlock is that both
 visit owners in one order: **components, then systems, then locations, each ascending by id**. The key
-is the id because names are unique only within their parent: two rooms under different buildings may
+is the id because names are unique only within their parent: two locations under different parents may
 both be `415a`, and an order that can tie is no order at all.
 
 The order holds inside one recompute, so **a transaction recomputes once**. A transaction that ran two
@@ -343,7 +348,10 @@ assigned, so they are the same for everyone who may read the system. A reader wh
 component at fault sees the slot short with no name in `down`, and its `hidden` count says how many of those assigned the
 reader may not open: a number, never a name or an id, so the console draws those occupants as "N not
 visible to you" rather than as empty (#3021, #3033; the rule a
-location's explanation follows for the systems beneath it).
+location's explanation follows for the systems beneath it). The one exception is the root that caused
+the system's health: `root_alarm` names that component by name and label alone, with no id, so the
+reader sees what is hurting the system
+([ADR-3633](/developer/architecture/decisions/adr-3633/)).
 
 **A location's explanation** is its health plus every system beneath it with its own health: a map, not
 a duplicated explanation. The map follows the caller's system read scope, so it names exactly the

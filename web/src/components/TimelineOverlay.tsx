@@ -1,4 +1,4 @@
-import { For, Show, createMemo, createSignal, createTrackedEffect, onCleanup } from "solid-js";
+import { For, Show, createMemo, createSignal, createTrackedEffect } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
 import Popover from "./ui/Popover";
@@ -12,7 +12,7 @@ import { ChevronDown, ChevronRight, Sliders } from "./icons";
 import { useCursor } from "../lib/cursor";
 import { addAll, createLanePicks, laneDefault, ownedPicks, starredKeys } from "../lib/lane_picks";
 import type { StarredKey } from "../lib/glance";
-import { createClock } from "../lib/clock";
+import { CLOCK_TICK_MS, createClock, createMinuteClock } from "../lib/clock";
 import { fmtClock, fmtDay, fmtTime } from "../lib/format";
 import { durationText } from "../lib/timeline";
 import { nearestByTime } from "../lib/chart";
@@ -51,6 +51,7 @@ import {
   clusterMarkers,
   cursorStep,
   healthSpans,
+  historyBegins,
   markersInRange,
   metricLine,
   propertyBands,
@@ -64,8 +65,10 @@ import {
   type TimeWindow,
   type ValueSpan,
 } from "../lib/timeline_lanes";
+import UpstreamLink from "./UpstreamLink";
 import Tooltip from "./ui/Tooltip";
 import { withBase } from "../lib/base";
+import { createSizeWatch } from "../lib/size_watch";
 
 // TimelineOverlay (#2425): one component's or one system's history on one time
 // axis. Lanes stack top down: health (a system adds a row per member), every
@@ -143,9 +146,11 @@ export default function TimelineOverlay(props: {
   // each lane re-reads once a minute without a poll of its own; an absolute
   // range holds still and is read once. A preset ends at the next whole
   // minute, not the last one, so what happened seconds ago (the command just
-  // sent, the alarm it cleared) is inside the window the moment it opens.
-  const now = createClock(60_000);
-  const win = createMemo<TimeWindow>(() => resolveRange(props.range, Math.ceil(now() / 60_000) * 60_000), {
+  // sent, the alarm it cleared) is inside the window. The clock ticks when the
+  // minute turns, so the window moves before anything can fall outside it. The
+  // end is always after now, so a tick on the exact minute still looks ahead.
+  const now = createMinuteClock();
+  const win = createMemo<TimeWindow>(() => resolveRange(props.range, (Math.floor(now() / 60_000) + 1) * 60_000), {
     equals: (a, b) => a.from === b.from && a.to === b.to,
   });
   const isComponent = () => props.kind === "components";
@@ -163,12 +168,7 @@ export default function TimelineOverlay(props: {
   // The plot's width, measured, so a drawer and a page draw at 1:1.
   const [width, setWidth] = createSignal(FRAME.width);
   const frame = createMemo<LaneFrame>(() => ({ ...FRAME, width: width() }));
-  const measure = (el: HTMLElement) => {
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(([e]) => setWidth(Math.max(Math.round(e.contentRect.width), 120)));
-    ro.observe(el);
-    onCleanup(() => ro.disconnect());
-  };
+  const measure = createSizeWatch((e) => setWidth(Math.max(Math.round(e.contentRect.width), 120)));
   const x = (t: number) => xOf(t, win(), frame());
 
   // ---- reads ---------------------------------------------------------------
@@ -186,6 +186,14 @@ export default function TimelineOverlay(props: {
     const c = (componentsQ.data ?? []).find((x) => x.id === id);
     return c ? entityLabel(c) : name;
   };
+  // A system's alarm lane reads by the member's label (its full name shares the
+  // system's prefix and truncates), or "This system" for a system-level alarm.
+  const alarmLabel = (a: { component: string; componentId?: string; rule?: string; message: string }) => {
+    const what = a.rule ?? a.message;
+    if (isComponent()) return what;
+    return `${a.component ? memberLabel(a.componentId ?? "", a.component) : "This system"} · ${what}`;
+  };
+  const alarmTitle = (a: { component: string; message: string }) => (isComponent() || !a.component ? a.message : `${a.component}: ${a.message}`);
   const memberHealthQ = useReads(healthOverQuery, () => members().map((m) => ["components", m.component_id, win().from, win().to] as const), live);
   // A component's own commands; a system's are its members'.
   const commandOwners = () => (isComponent() ? [props.id] : members().map((m) => m.component_id));
@@ -214,9 +222,15 @@ export default function TimelineOverlay(props: {
   const memberRows = createMemo(() =>
     members().map((m, i) => {
       const d = memberHealthQ()[i]?.data;
-      return { name: m.component, label: memberLabel(m.component_id, m.component), id: m.component_id, spans: healthSpans(d?.transitions ?? [], win(), { carriedIn: d?.carriedIn, current: d?.health ?? m.component_health, now: now() }) };
+      return { name: m.component, begins: historyBegins(d?.firstRecordedAt, win()) ?? null, label: memberLabel(m.component_id, m.component), id: m.component_id, spans: healthSpans(d?.transitions ?? [], win(), { carriedIn: d?.carriedIn, current: d?.health ?? m.component_health, now: now() }) };
     }),
   );
+  // Where the owner's history begins, when that is inside the window (#3573):
+  // the time before it is "before recording", not missing data. A member
+  // lane marks its own first record: null there means no band (an older
+  // member, or its read not back yet), never the system's band. Only the
+  // owner's own rows leave begins unset and fall back to the owner's start.
+  const firstAt = createMemo(() => historyBegins(healthQ.data?.firstRecordedAt, win()));
   const alarms = createMemo(() => alarmSpans(alarmsQ.data?.alarms ?? [], win(), now()));
   const [allAlarms, setAllAlarms] = createSignal(false);
   const shownAlarms = () => (allAlarms() ? alarms() : alarms().slice(-ALARM_ROWS_SHOWN));
@@ -372,6 +386,8 @@ export default function TimelineOverlay(props: {
     const t = cursor.at();
     if (t === undefined || t < win().from || t > win().to) return undefined;
     const parts = [fmt(new Date(t).toISOString())];
+    const begins = firstAt();
+    if (begins !== undefined && t < begins) return `${parts[0]} · before this ${isComponent() ? "component" : "system"}'s history began`;
     const h = spanAt(health(), t);
     if (h) parts.push(`health ${h.value}`);
     const up = alarms().filter((a) => t >= a.from && t <= a.to);
@@ -394,12 +410,23 @@ export default function TimelineOverlay(props: {
 
   // ---- drawing helpers -----------------------------------------------------
   // A lane row: its label, and a plot strip that carries the crosshair.
-  const Row = (p: { label: JSX.Element; height: number; testid?: string; children?: JSX.Element; title?: string }) => (
+  const Row = (p: { label: JSX.Element; height: number; testid?: string; children?: JSX.Element; title?: string; begins?: number | null }) => (
     <div class="flex items-stretch" data-testid={p.testid}>
       <Tooltip as="div" class="flex w-24 shrink-0 @lg:w-36 items-center gap-1 truncate pr-2 text-[11px] text-base-content/70" content={p.title} style={{ height: `${p.height}px` }}>
         {p.label}
       </Tooltip>
       <svg class="block min-w-0 flex-1 overflow-visible" height={p.height} viewBox={`0 0 ${width()} ${p.height}`} preserveAspectRatio="none" onMouseMove={onMove}>
+        <Show when={p.begins === undefined ? firstAt() : p.begins}>
+          {(b) => (
+            <>
+              <rect data-testid="timeline-history-band" x={0} y={0} width={x(b())} height={p.height} class="fill-base-content/10">
+                <title>History begins {fmt(new Date(b()).toISOString())}</title>
+              </rect>
+              <rect x={0} y={0} width={x(b())} height={p.height} fill="url(#og-before-history)" pointer-events="none" />
+              <line x1={x(b())} x2={x(b())} y1="0" y2={p.height} class="stroke-base-content/50" stroke-width="1" pointer-events="none" />
+            </>
+          )}
+        </Show>
         {p.children}
         <Show when={cursorX() !== undefined}>
           <line data-testid="timeline-cursor" x1={cursorX()} x2={cursorX()} y1="0" y2={p.height} class="stroke-base-content/45" stroke-width="1" stroke-dasharray="3 2" pointer-events="none" />
@@ -573,7 +600,7 @@ export default function TimelineOverlay(props: {
           <Show when={isOpen("members")}>
             <For each={memberRows()} keyed={(m) => m.id}>
               {(m) => (
-                <Row label={<a href={withBase(`/components/${m().id}`)} class="link-hover truncate">{m().label}</a>} height={11} title={m().name} testid="timeline-member-row">
+                <Row label={<a href={withBase(`/components/${m().id}`)} class="link-hover truncate">{m().label}</a>} height={11} title={m().name} begins={m().begins} testid="timeline-member-row">
                   <Spans spans={m().spans} height={11} fill={healthFill} />
                 </Row>
               )}
@@ -604,7 +631,7 @@ export default function TimelineOverlay(props: {
                   setSelected({ kind: "alarm", span: a });
                 };
                 return (
-                  <Row label={<span class="truncate">{isComponent() ? (a.rule ?? a.message) : `${a.component} · ${a.rule ?? a.message}`}</span>} title={a.message} height={14} testid="timeline-alarm-row">
+                  <Row label={<span class="truncate">{alarmLabel(a)}</span>} title={alarmTitle(a)} height={14} testid="timeline-alarm-row">
                     <g
                       role="button"
                       tabindex="0"
@@ -779,6 +806,11 @@ export default function TimelineOverlay(props: {
         <div class="mt-1 flex">
           <div class="w-24 shrink-0 @lg:w-36" />
           <svg class="block min-w-0 flex-1 overflow-visible" height="14" viewBox={`0 0 ${width()} 14`} preserveAspectRatio="none">
+            <defs>
+              <pattern id="og-before-history" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                <line x1="0" y1="0" x2="0" y2="6" class="stroke-base-content/25" stroke-width="2" />
+              </pattern>
+            </defs>
             <line x1="0" x2={width()} y1="0.5" y2="0.5" class="stroke-base-content/15" />
             <For each={axisTicks()}>
               {(t) => (
@@ -797,7 +829,6 @@ export default function TimelineOverlay(props: {
             sel={sel()}
             onClose={() => setSelected(undefined)}
             fmt={fmt}
-            now={now()}
             command={(id) => commands().find((c) => c.id === id)}
             opened={opened()}
             toggleOpen={toggleOpen}
@@ -878,12 +909,15 @@ function Detail(props: {
   sel: Selected;
   onClose: () => void;
   fmt: (iso: string) => string;
-  now: number;
   command: (id: number) => Command | undefined;
   opened: ReadonlySet<number>;
   toggleOpen: (id: number) => void;
 }): JSX.Element {
   const s = () => props.sel;
+  // The ages in the opened list read a clock of their own, a second grain, so
+  // a command sent seconds ago says how long ago. The range's clock only moves
+  // once a minute and would put a fresh command in the future.
+  const ageNow = createClock(CLOCK_TICK_MS);
   return (
     <div data-testid="timeline-detail" class="mt-2 flex flex-col gap-1.5 rounded-box border border-base-300 bg-base-100 p-2.5">
       <div class="flex items-center gap-2">
@@ -911,6 +945,7 @@ function Detail(props: {
                   <span class="shrink-0 tabular-nums text-faint">{props.fmt(e.ts)}</span>
                   <span class="shrink-0 font-data">{e.key}</span>
                   <span class="min-w-0 truncate text-base-content/70">{e.message}</span>
+                  <UpstreamLink of={e} />
                 </li>
               )}
             </For>
@@ -926,6 +961,7 @@ function Detail(props: {
                   <span class="shrink-0 tabular-nums text-faint">{props.fmt(l.ts)}</span>
                   <span class="shrink-0 font-data" style={{ color: logFill(l.severity) }}>{l.severity ?? "-"}</span>
                   <Tooltip as="span" class="min-w-0 truncate text-base-content/70" content={l.message}>{l.message}</Tooltip>
+                  <UpstreamLink of={l} />
                 </li>
               )}
             </For>
@@ -941,7 +977,7 @@ function Detail(props: {
                   {(c) => (
                     <CommandItem
                       c={c()}
-                      now={props.now}
+                      now={ageNow()}
                       open={props.opened.has(id)}
                       onToggle={() => props.toggleOpen(id)}
                       id={`timeline-command-${id}`}

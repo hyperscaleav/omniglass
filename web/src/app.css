@@ -105,6 +105,7 @@
   --og-code-string: var(--color-success); --og-code-number: var(--color-info);
   --og-code-function: var(--color-accent);
   --og-up: #21cab9; --og-unknown: #8aa0c0; --og-snoozed: #a78bfa;
+  --og-subject-system: #60a5fa; --og-subject-component: #fbbf24;
   --og-healthy: var(--color-success);
   --og-average: #fb923c; --og-disaster: #e11d48;
   /* the badge TEXT of a verdict hue where the fill hue is under AA as text on its own
@@ -131,6 +132,7 @@
   --og-code-string: #0e7a51; --og-code-number: #2c5bc4;
   --og-code-function: #0a6e64;
   --og-up: #11a294; --og-unknown: #6b7f99; --og-snoozed: #7c5cd6;
+  --og-subject-system: #2563eb; --og-subject-component: #b45309;
   /* darker than the light success hue, which falls short as text here */
   --og-healthy: #0e7a51;
   --og-average: #d97516; --og-disaster: #c81e3f;
@@ -430,4 +432,10 @@ tr.og-blink > td:first-child { box-shadow: inset 3px 0 0 var(--color-primary); }
   border-color: transparent !important;
   box-shadow: none !important;
   cursor: not-allowed;
+}
+
+/* A tip for a button in a column of them (Tooltip's `through`): the pointer goes
+   through the card and the box that places it, to the row underneath. */
+[data-popper-positioner]:has(> .tip-through) {
+  pointer-events: none !important;
 }

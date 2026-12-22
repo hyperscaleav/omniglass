@@ -36,6 +36,13 @@ func capacityRun(rtt float64) Report {
 	return r
 }
 
+// standardRun is a capacity run of a fleet of one standard.
+func standardRun(standard string, rtt float64) Report {
+	r := capacityRun(rtt)
+	r.Settings.Standard = standard
+	return r
+}
+
 // checkOf is the merged digest check of candidate name in section id.
 func checkOf(t *testing.T, m Merged, id, name string) Candidate {
 	t.Helper()
@@ -175,6 +182,7 @@ func TestMergeIsDeterministic(t *testing.T) {
 		{SectionCapacity, []Report{capacityRun(2.3)}},
 		{SectionNoActions, []Report{mergeRun("per-mark-serial", true, 2.3, "production")}},
 		{SectionCorrectness, []Report{mergeRun("per-mark-serial", false, 2.1)}},
+		{SectionStandards, []Report{standardRun("classroom/small", 2.5)}},
 	}
 	dir := t.TempDir()
 	var files [2][]byte
@@ -257,5 +265,24 @@ func TestMergeNamesTheCandidatesInCode(t *testing.T) {
 	}
 	if got, want := strings.Join(m.CandidatesInCode, ","), strings.Join(storage.EvaluatorNames(), ","); got != want || want == "" {
 		t.Fatalf("candidates_in_code %q, want storage.EvaluatorNames %q", got, want)
+	}
+}
+
+// The standards section holds the campaign's runs, one standard each (#3618):
+// capacity steps with no candidate digest, so nothing is held to a baseline,
+// and a run that names no standard is refused, since a curve is read by its
+// standard.
+func TestMergeTakesTheStandardsCampaign(t *testing.T) {
+	t.Parallel()
+	small := standardRun("classroom/small", 2)
+	if _, err := Merge([]SectionInput{{SectionStandards, []Report{small}}}, "VM", ""); err != nil {
+		t.Fatalf("a standards run of classroom/small: %v", err)
+	}
+	mixed := capacityRun(2)
+	if _, err := Merge([]SectionInput{{SectionStandards, []Report{small, mixed}}}, "VM", ""); err == nil || !strings.Contains(err.Error(), "standard") {
+		t.Fatalf("a run of the scenario's mix in the standards section: %v, want refused", err)
+	}
+	if got := SectionOrder(); got[len(got)-1] != SectionStandards {
+		t.Fatalf("section order %v, want standards last so the shipped sections keep their place", got)
 	}
 }

@@ -1,9 +1,9 @@
 package sim
 
 import (
+	"slices"
 	"time"
 
-	"github.com/hyperscaleav/omniglass/sim/impair"
 	"github.com/hyperscaleav/omniglass/sim/spec"
 )
 
@@ -16,9 +16,11 @@ import (
 // of its product) and then answers again. Several outlets feeding one
 // component keep it up while any of them is on.
 //
-// Dark is the network's unplugged, wanted of the impairment arbiter under the
-// source "power" (PowerSource) and applied by the impairer like an operator's
-// unplug, so it needs what every unplug needs (NET_ADMIN, --impairments).
+// The engine reads the outlets as each PDU declares them (#3831, declared.go):
+// an outlet delivers while its PDU has power and it is switched on. Dark is the
+// network's unplugged, wanted of the impairment arbiter under DeclaredSource
+// and applied by the impairer like an operator's unplug, so it needs what
+// every unplug needs (NET_ADMIN, --impairments).
 
 // Feed is one outlet that powers a component: the component id of the power
 // source and the outlet's id as the source numbers it.
@@ -26,9 +28,6 @@ type Feed struct {
 	Source string `json:"source"`
 	Outlet string `json:"outlet"`
 }
-
-// PowerSource is the arbiter source the outlets' darkness is wanted under.
-const PowerSource = "power"
 
 // supply is a fed component's power as last read: whether an outlet feeding
 // it is on, when the run of supply that reaches then began (Back, zero for all
@@ -148,71 +147,20 @@ func powerDark(outlets []spec.Outlet, boot time.Duration, now time.Time) (since 
 	return supplyFrom(outlets, now).dark(boot, now)
 }
 
-// powerWants is what the outlets want of the components they feed now: each
-// fed component dark by its supply (nextSupply over the one read at the settle
-// before), unplugged since its cut. A feed whose source
-// this simulator does not serve, or whose outlet the source does not have,
-// counts for nothing.
-func (e *Engine) powerWants(now time.Time) map[string]Want {
-	wiring := e.wiring()
-	if len(wiring) == 0 {
-		return nil
-	}
-	comps := e.Components()
-	byID := make(map[string]*Component, len(comps))
-	for _, d := range comps {
-		byID[d.ComponentID] = d
-	}
-	read := map[string][]spec.Outlet{}
-	outletsOf := func(id string) []spec.Outlet {
-		if os, ok := read[id]; ok {
-			return os
-		}
-		var os []spec.Outlet
-		if d := byID[id]; d != nil {
-			os = d.Outlets()
-		}
-		read[id] = os
-		return os
-	}
-	// Each fed component's supply as the settle before read it, so a run of
-	// supply the outlets' stamps no longer show is kept (nextSupply).
-	e.supplyMu.Lock()
-	prev := e.supply
-	e.supplyMu.Unlock()
-	next := make(map[string]supply, len(wiring))
-	out := map[string]Want{}
-	for id, feeds := range wiring {
-		d := byID[id]
-		if d == nil {
+// heldOutlets is the outlets as the pins held on them make them: an outlet
+// whose state path a pin holds reads on or off by the pin, whether or not the
+// settle has written it yet, so what it feeds goes dark in the settle the pin
+// lands in (#3807). Pure.
+func heldOutlets(outlets []spec.Outlet, held func(path string) (string, bool)) []spec.Outlet {
+	out := slices.Clone(outlets)
+	for i, o := range out {
+		if o.StatePath == "" {
 			continue
 		}
-		var found []spec.Outlet
-		for _, f := range feeds {
-			for _, o := range outletsOf(f.Source) {
-				if o.ID == f.Outlet {
-					found = append(found, o)
-					break
-				}
-			}
-		}
-		if len(found) == 0 {
-			delete(next, id)
-			continue
-		}
-		var before *supply
-		if s, ok := prev[id]; ok {
-			before = &s
-		}
-		sup := nextSupply(before, found, now)
-		next[id] = sup
-		if since, dark := sup.dark(d.bootDelay, now); dark {
-			out[id] = Want{Impairment: impair.Impairment{Unplugged: true}, Since: since}
+		if v, ok := held(o.StatePath); ok {
+			out[i].On = v == "on"
 		}
 	}
-	e.supplyMu.Lock()
-	e.supply = next
-	e.supplyMu.Unlock()
 	return out
 }
 
@@ -238,6 +186,7 @@ func (e *Engine) setWiring(snapshots []ComponentSnapshot) {
 		}
 	}
 	e.power.Store(&w)
+	e.rewired()
 }
 
 // Outlets is the component's outlets as its power face reads them now, nil

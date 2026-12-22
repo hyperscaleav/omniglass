@@ -95,7 +95,7 @@ to its own page (an endpoint has no page, so it is named, not linked). Each row 
 **Delete**, which asks once more on the row and then deletes that row by its own kind's delete,
 under its own permission; a row that is itself refused says why on the row. Once nothing is left,
 press the dialog's **Delete** again: the retry happens in place, and nothing needs the API. Where a
-blocker should move rather than go (a system that belongs in another room), follow its link and
+blocker should move rather than go (a system that belongs in another location), follow its link and
 move it there.
 
 The list names only what you may read. A blocker outside your scope is counted (**1 more you
@@ -153,7 +153,7 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
   The same slot is on the component's edit face as **Memberships**, so a system you chose at create is
   not a choice you are stuck with. Each system the component is in is a chip (the primary is marked)
   with a remove control, and three controls change them, one act each. **Also serves...** adds a
-  system and keeps the others (a shared device is in several), without touching the primary.
+  system and keeps the others (a shared component is in several), without touching the primary.
   **Primary system** chooses which of the component's systems is its default, and lists only systems it
   is in. Moving the component from one system to another is not here: it is **Move to...** under
   Placement, below. **Save** applies the memberships with the rest of the edit; if the server refuses
@@ -222,6 +222,13 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
   with a number in it means a name with the same number in it, and neither is a guess: both are read
   from the placement you have just picked. A system with no location reads its type.
 
+  A system left without a label therefore wears its location's label, so its **name** would not show
+  anywhere. Wherever the label is the location's label, the system's page header and its blade put the name
+  beside it, set off by a dot (**Boardroom 204B · board-meeting**). Every form that creates a system shows the
+  label it will get before you create it: the locked Label field here, the **Label** placeholder on **From a
+  standard**, and a read-only **Label** on **Add simulated system**. Type a label of your own in
+  any of them to name the system something else.
+
   A name is **required** only where nothing will generate one, and there the field arrives unlocked
   with no lock to close: a system with no type (or a type whose chain sets no stem), a location whose
   type carries no name rule, a product whose type chain carries no stem. The form names the missing
@@ -280,7 +287,7 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
   `component:move` or `system:move`. It is its own act, not a field **Save** carries: pick what to move
   to, press **Move**, and it happens at once, so the rest of your edit is untouched. A destination
   is a type-to-filter list whose second line says where each choice is (a location by the locations above
-  it, a system or component by the place it sits in), so two rooms named alike tell apart. What you
+  it, a system or component by the place it sits in), so two locations named alike tell apart. What you
   can move to:
   - **Another location**: relocates it to another location. The current location is shown but cannot be chosen.
   - **Another system** (a component, with `system:update`): joins the system, optionally in a slot
@@ -347,7 +354,7 @@ location owns no observed value.
 
 ## Where a value came from
 
-Every value the console shows says where it came from, so a number on a room's page is never an
+Every value the console shows says where it came from, so a number on a system's page is never an
 unexplained fact. The surfaces that show a value among others stay quiet: on a property row, a
 metric card and an event row a small source mark sits beside the value, and hovering it, or tabbing to it,
 tells one sentence of what collection did; on a component's Telemetry list it is the **Source** in each
@@ -362,21 +369,37 @@ the origin is in the reconciliation, beside it.
 | **by calc rule *name*** | a [calc rule](/admin-guide/automation/calc-rules/) derived it, linked to the rule | *Calculated by calc rule room-occupancy.* |
 | ***driver*, poll *name*** | a driver's poll read it over the component's own endpoint | *Read by ucc-rooms' rooms poll over https.* |
 | ***driver*, listener *name*** | a driver's listener heard it (a webhook or a held session) | *Heard by ucc-webhook's meeting-started listener over webhook.* |
-| ***driver*, poll *name*, via *conduit*** | a [conduit](/concepts/collection/) component's poll read it for many owners and fanned it out to this one | *Read by ucc-rooms' rooms poll, via Meeting Platform, which fans each record out to the owner bound to it.* |
+| ***driver*, poll *name*, managed by *component*** | a [service](/concepts/collection/#shared-api-collection-one-component-many-owners)'s poll read it, and the service manages this one | *Read by ucc-rooms' rooms poll. Managed by Meeting Platform, which reports on this as one of its records.* |
+| ***driver*, poll *name*, scheduled by *component*** | a booking service's poll read it, and the service schedules this system | *Read by scheduling-service-api's rooms poll. Scheduled by Booking Calendar, which reports on this as one of its records.* |
 | **pushed by *sender*** | a sender wrote it to the push API | |
 | **seeded by the training scene** | a demo scene wrote it; no device observed it | *Seeded by the training scene, not observed by a device.* |
 | **outpost, *endpoint*** | the outpost itself reported it (a probe, a failed collection), not a driver's function | *Reported by the outpost itself over https, not by a driver's function.* |
 
-A booking count on a system reads *via* the platform component it came through, because the system
-has no endpoint of its own: the platform's one poll read every room and passed each room's values to
-the system its room id is bound to. An event row names the same way; one an event rule derived is
+A booking count on a system names the booking service it came through, because the system
+has no endpoint of its own: the service's one poll read every record, and each record's values landed on
+the system the service schedules by that room id. The word follows the relationship the value came
+through: **managed by** for a service that manages this one, **scheduled by** for one that schedules
+it. The service is named by its label, as on the Manages card, or by its name when it has no
+label. An event row names the same way; one an event rule derived is
 named by its rule, as before. A sample records who observed it, not which function of the driver
 produced the value, so when several functions of one driver emit the same key the line names each of
-them. A value that came through a conduit you cannot read names the conduit and nothing of its
-driver, endpoint or poll, as a conduit's own page does for you.
+them. A value that came through a component you cannot read names that component and nothing of its
+driver, endpoint or poll, as its own page does for you.
+
+The service's name in that line is a link, when you may view the service. It takes you to the
+service's page. There, the Telemetry tab lists what the service reported on others, and the
+Timeline lists the events and log lines it reported, each linked to the component or system it
+landed on. A row you may not view is left out, and nothing counts it. A service that reported nothing
+on others shows no list.
+
+On the Manages card, each thing a service manages is one row, in a Systems or a Components tab, with
+its location, its record, what comes through it and a **manages** badge. Click a row, or press Enter on
+it, to open a side panel with the values, events and log lines the service reported on that thing and
+the records it uses. The button to end the relationship is at its foot. The same panel opens from the
+thing's own page. See [Relationships](/concepts/fleet/relationships/#the-side-panel).
 
 The line is not worked out in the browser: every read that returns a value carries a `value_origin`
-block (kind, label, summary, driver, polls, listeners, endpoint, conduit, rule) generated on the server from
+block (kind, label, summary, driver, polls, listeners, endpoint, managed by or scheduled by, rule) generated on the server from
 the sample and the driver catalog, so the API, the CLI and the console say the same thing.
 
 ## A key's instances
@@ -426,8 +449,7 @@ every table of the component that holds it.
 
 ## Slots on a system
 
-A **system** carries one more panel: **Slots**, the places it needs filled. A slot (a room
-microphone, a main display) is a position, not a component, so the system can say what it needs before anything is
+A **system** carries one more panel: **Slots**, the places it needs filled. A slot (a microphone for the system, a main display) is a position, not a component, so the system can say what it needs before anything is
 assigned and an **empty slot stays visible**. A slot is not one of the
 [roles that grant people access](/admin-guide/access/roles/): a role is IAM's word, a slot the system's.
 
@@ -461,7 +483,7 @@ guard: assign a component of the wrong type and you get both parties named
 (`component "panel-1" is a display; slot "Table microphone" wants a video-bar`), which is either a
 sign you picked the wrong component or that the slot needs widening.
 
-**A slot can hold systems instead of components.** A meeting room with a codec system inside it can
+**A slot can hold systems instead of components.** A meeting system with a codec system inside it can
 have a slot for that codec system. Only the system's own child systems can fill it, and the slot can name
 the standards a child must be built to. The child counts the way a component does: the slot is working
 unless the child has an open alarm that means outage. Its picker lists only the child systems that fit and are not

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -51,6 +52,111 @@ type transitionsKey struct{}
 type transitionBuffer struct {
 	comp []compTransition
 	sys  []sysTransition
+	// sets are the changes to the managers a firing already in the database
+	// names (#3633), the newest of each series, written once with the batch.
+	sets []managerChange
+	// sysSets are the same for system firings, keyed by rule, system and
+	// identity.
+	sysSets []managerChange
+}
+
+// managerChange is a new set of managing components for one firing.
+type managerChange struct {
+	rule, owner, instance string
+	managers              []string
+}
+
+// setComp records a component firing's new managers. A firing the batch
+// opens (its newest buffered transition is a fire) takes them there, so
+// the row is written once with them; one already in the database is updated
+// once at the batch's flush, however many times its managers moved.
+func (b *transitionBuffer) setComp(rule, comp, instance string, managers []string) {
+	for i := len(b.comp) - 1; i >= 0; i-- {
+		if e := &b.comp[i]; e.r.ID == rule && e.compID == comp && e.instance == instance {
+			if e.fire {
+				e.s.managers = managers
+				return
+			}
+			break
+		}
+	}
+	for i := range b.sets {
+		if c := &b.sets[i]; c.rule == rule && c.owner == comp && c.instance == instance {
+			c.managers = managers
+			return
+		}
+	}
+	b.sets = append(b.sets, managerChange{rule, comp, instance, managers})
+}
+
+// setSys is setComp for a system firing.
+func (b *transitionBuffer) setSys(rule, system, identity string, managers []string) {
+	for i := len(b.sys) - 1; i >= 0; i-- {
+		if e := &b.sys[i]; e.r.ID == rule && e.sys == system && e.identity == identity {
+			if e.fire {
+				e.managers = managers
+				return
+			}
+			break
+		}
+	}
+	for i := range b.sysSets {
+		if c := &b.sysSets[i]; c.rule == rule && c.owner == system && c.instance == identity {
+			c.managers = managers
+			return
+		}
+	}
+	b.sysSets = append(b.sysSets, managerChange{rule, system, identity, managers})
+}
+
+// managerArray is a list of ids as the text of a uuid array, for a statement
+// that writes one array a row from a text array.
+func managerArray(ids []string) string {
+	return "{" + strings.Join(ids, ",") + "}"
+}
+
+// managerArrays is managerArray of each list.
+func managerArrays(lists [][]string) []string {
+	out := make([]string, len(lists))
+	for i, l := range lists {
+		out[i] = managerArray(l)
+	}
+	return out
+}
+
+// setFiringManagers records a component firing's new managers: with the
+// batch's other writes when the transitions are held, else at once, on the
+// firing and on its open alarm's copy.
+func (p *PG) setFiringManagers(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, instance string, managers []string) error {
+	if tb := transitionsFrom(ctx); tb != nil {
+		tb.setComp(r.ID, comp.ID, instance, managers)
+		return nil
+	}
+	return writeComponentManagers(ctx, tx, []managerChange{{r.ID, comp.ID, instance, managers}})
+}
+
+// writeComponentManagers writes new managers on component firings and the
+// open alarms they hold, one statement each however many there are; a row
+// whose managers are already those is not written.
+func writeComponentManagers(ctx context.Context, tx pgx.Tx, changes []managerChange) error {
+	if len(changes) == 0 {
+		return nil
+	}
+	rs, cs, is, os := make([]string, len(changes)), make([]string, len(changes)), make([]string, len(changes)), make([]string, len(changes))
+	for i, c := range changes {
+		rs[i], cs[i], is[i], os[i] = c.rule, c.owner, c.instance, managerArray(c.managers)
+	}
+	if _, err := tx.Exec(ctx, `update component_event_rule_firing f set upstream_component_ids = t.o::uuid[]
+		from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[]) as t(r, c, i, o)
+		where f.rule_id = t.r and f.component_id = t.c and f.instance = t.i and f.upstream_component_ids is distinct from t.o::uuid[]`, rs, cs, is, os); err != nil {
+		return fmt.Errorf("storage: write the managers of %d rule firings: %w", len(changes), err)
+	}
+	if _, err := tx.Exec(ctx, `update alarm a set upstream_component_ids = t.o::uuid[]
+		from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[]) as t(r, c, i, o)
+		where a.component_id = t.c and a.cleared_at is null and `+ruleAlarmOn("t.r", "t.i")+` and a.upstream_component_ids is distinct from t.o::uuid[]`, rs, cs, is, os); err != nil {
+		return fmt.Errorf("storage: write the managers of %d rule alarms: %w", len(changes), err)
+	}
+	return nil
 }
 
 // transitionsFrom is the batch's buffer, nil when a transition writes at once.
@@ -97,6 +203,9 @@ type sysTransition struct {
 	why     string
 	// members is the fill's member names by slot, nil for a release.
 	members map[string]string
+	// managers are the managing components behind the values a fire read
+	// (#3633).
+	managers []string
 }
 
 func (e compTransition) series() string {
@@ -186,7 +295,13 @@ func alarmSeverityErr(err error) error {
 // ---- the component tier ----
 
 // flushComponentTransitions writes the batch's component transitions.
-func (p *PG) flushComponentTransitions(ctx context.Context, tx pgx.Tx, transitions []compTransition) error {
+func (p *PG) flushComponentTransitions(ctx context.Context, tx pgx.Tx, tb *transitionBuffer) error {
+	transitions := tb.comp
+	// The firings already there that changed managers, before any round ends
+	// one: an update of a firing that ends is no write.
+	if err := writeComponentManagers(ctx, tx, tb.sets); err != nil {
+		return err
+	}
 	if len(transitions) == 0 {
 		return nil
 	}
@@ -225,14 +340,14 @@ func (p *PG) writeComponentRound(ctx context.Context, tx pgx.Tx, round []compTra
 
 	// Fires: the firings, then the alarms they raise.
 	if len(fires) > 0 {
-		rs, cs, is := make([]string, len(fires)), make([]string, len(fires)), make([]string, len(fires))
+		rs, cs, is, obs := make([]string, len(fires)), make([]string, len(fires)), make([]string, len(fires)), make([]string, len(fires))
 		for i, e := range fires {
-			rs[i], cs[i], is[i] = e.r.ID, e.compID, e.instance
+			rs[i], cs[i], is[i], obs[i] = e.r.ID, e.compID, e.instance, managerArray(e.s.managers)
 		}
-		rows, err := tx.Query(ctx, `insert into component_event_rule_firing (rule_id, component_id, instance, since)
-			select t.r, t.c, t.i, now() from unnest($1::uuid[], $2::uuid[], $3::text[]) as t(r, c, i)
+		rows, err := tx.Query(ctx, `insert into component_event_rule_firing (rule_id, component_id, instance, since, upstream_component_ids)
+			select t.r, t.c, t.i, now(), t.o::uuid[] from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[]) as t(r, c, i, o)
 			on conflict (rule_id, component_id, instance) do nothing
-			returning rule_id::text, component_id::text, instance`, rs, cs, is)
+			returning rule_id::text, component_id::text, instance`, rs, cs, is, obs)
 		if err != nil {
 			return fmt.Errorf("storage: record %d rule firings: %w", len(fires), err)
 		}
@@ -258,19 +373,19 @@ func (p *PG) writeComponentRound(ctx context.Context, tx pgx.Tx, round []compTra
 		}
 		alarms := map[string]string{} // component/dedup key -> alarm id
 		var newAlarms []string        // "component/dedup" of those this round opened
-		var rc, rsev, rmsg, rkey, rrule []string
+		var rc, rsev, rmsg, rkey, rrule, robs []string
 		for _, e := range raising {
 			if e.r.Severity == "" {
 				continue
 			}
 			rc, rsev, rmsg = append(rc, e.compID), append(rsev, e.r.Severity), append(rmsg, ruleMessage(e.r))
-			rkey, rrule = append(rkey, ruleDedupKey(e.r.ID, e.instance)), append(rrule, e.r.ID)
+			rkey, rrule, robs = append(rkey, ruleDedupKey(e.r.ID, e.instance)), append(rrule, e.r.ID), append(robs, managerArray(e.s.managers))
 		}
 		if len(rc) > 0 {
-			rows, err := tx.Query(ctx, `insert into alarm (component_id, severity, message, dedup_key, raised_by_rule_id)
-				select t.c, t.sev, t.msg, t.k, t.r from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::uuid[]) as t(c, sev, msg, k, r)
+			rows, err := tx.Query(ctx, `insert into alarm (component_id, severity, message, dedup_key, raised_by_rule_id, upstream_component_ids)
+				select t.c, t.sev, t.msg, t.k, t.r, t.o::uuid[] from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::uuid[], $6::text[]) as t(c, sev, msg, k, r, o)
 				on conflict (component_id, dedup_key) where cleared_at is null do nothing
-				returning id::text, component_id::text, dedup_key`, rc, rsev, rmsg, rkey, rrule)
+				returning id::text, component_id::text, dedup_key`, rc, rsev, rmsg, rkey, rrule, robs)
 			if err != nil {
 				return alarmSeverityErr(fmt.Errorf("storage: raise %d rule alarms: %w", len(rc), err))
 			}
@@ -512,7 +627,13 @@ func writeRuleEvents(ctx context.Context, tx pgx.Tx, events []compEvent) error {
 // notifications are written suppressed; it sees what its system stepped
 // before it, as the per-transition path did, because it opens a round of its
 // own (sysRounds). A batch with no such fire is one round.
-func (p *PG) flushSystemTransitions(ctx context.Context, tx pgx.Tx, transitions []sysTransition) error {
+func (p *PG) flushSystemTransitions(ctx context.Context, tx pgx.Tx, tb *transitionBuffer) error {
+	transitions := tb.sys
+	// The firings already there that changed managers, before any round ends
+	// one (#3633).
+	if err := writeSystemManagers(ctx, tx, tb.sysSets); err != nil {
+		return err
+	}
 	if len(transitions) == 0 {
 		return nil
 	}
@@ -623,7 +744,7 @@ func askArgs(asks []rootAsk) (fi []int32, fs, fn []string, fw []bool, si []int32
 
 // failingMemberRoots is, for each ask, the roots of its failing members
 // (#3656): each member it names offers the root each alarm behind its fault
-// stands under while it is an unpromoted consequence, or the alarm itself,
+// stands under while it is an unpromoted caused alarm, or the alarm itself,
 // with whether that root is outside the ask's system. For an alarm about the
 // whole system those are the member's open alarms at its strongest health
 // effect (#3696), so a degraded member explains a degraded system; for a rule
@@ -759,12 +880,13 @@ func (p *PG) writeSystemRound(ctx context.Context, tx pgx.Tx, transitions []sysT
 		}
 	}
 	if len(all) > 0 {
-		rs, ss, is := make([]string, len(all)), make([]string, len(all)), make([]string, len(all))
+		rs, ss, is, obs := make([]string, len(all)), make([]string, len(all)), make([]string, len(all)), make([]string, len(all))
 		for i, e := range all {
-			rs[i], ss[i], is[i] = e.r.ID, e.sys, e.identity
+			rs[i], ss[i], is[i], obs[i] = e.r.ID, e.sys, e.identity, managerArray(e.managers)
 		}
-		tag, err := tx.Exec(ctx, `insert into system_event_rule_firing (rule_id, system_id, identity)
-			select * from unnest($1::uuid[], $2::uuid[], $3::text[]) on conflict do nothing`, rs, ss, is)
+		tag, err := tx.Exec(ctx, `insert into system_event_rule_firing (rule_id, system_id, identity, upstream_component_ids)
+			select t.r, t.s, t.i, t.o::uuid[] from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[]) as t(r, s, i, o)
+			on conflict do nothing`, rs, ss, is, obs)
 		if err != nil {
 			return fmt.Errorf("storage: record %d rule firings: %w", len(all), err)
 		}
@@ -783,21 +905,22 @@ func (p *PG) writeSystemRound(ctx context.Context, tx pgx.Tx, transitions []sysT
 		if err != nil {
 			return err
 		}
-		var sc, ssev, smsg, skey, srule []string
+		var sc, ssev, smsg, skey, srule, sobs []string
 		var sat []*time.Time
 		slotOf := map[string][]AlarmSlot{}
 		for _, e := range fires {
 			key := standardRuleDedup(e.r.ID, e.identity)
 			sc, ssev, smsg, skey, srule = append(sc, e.sys), append(ssev, e.r.Severity), append(smsg, standardRuleMessage(*e.r)), append(skey, key), append(srule, e.r.ID)
 			sat = append(sat, inputTime(e.at))
+			sobs = append(sobs, managerArray(e.managers))
 			slotOf[e.sys+"/"+key] = e.slots
 		}
 		if len(sc) > 0 {
-			rows, err := tx.Query(ctx, `insert into alarm (owner_kind, system_id, severity, message, dedup_key, system_event_rule_id, root_alarm_id, raised_at)
-				select 'system', t.s, t.sev, t.msg, t.k, t.r, nullif(t.root, '')::uuid, `+systemAlarmOpensSQL+`
-				from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::uuid[], $6::text[], $7::timestamptz[]) as t(s, sev, msg, k, r, root, at)
+			rows, err := tx.Query(ctx, `insert into alarm (owner_kind, system_id, severity, message, dedup_key, system_event_rule_id, root_alarm_id, raised_at, upstream_component_ids)
+				select 'system', t.s, t.sev, t.msg, t.k, t.r, nullif(t.root, '')::uuid, `+systemAlarmOpensSQL+`, t.o::uuid[]
+				from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::uuid[], $6::text[], $7::timestamptz[], $8::text[]) as t(s, sev, msg, k, r, root, at, o)
 				on conflict (system_id, dedup_key) where cleared_at is null and system_id is not null do nothing
-				returning id::text, system_id::text, dedup_key`, sc, ssev, smsg, skey, srule, roots, sat)
+				returning id::text, system_id::text, dedup_key`, sc, ssev, smsg, skey, srule, roots, sat, sobs)
 			if err != nil {
 				return alarmSeverityErr(fmt.Errorf("storage: raise %d system alarms: %w", len(sc), err))
 			}

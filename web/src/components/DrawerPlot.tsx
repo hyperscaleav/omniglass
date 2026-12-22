@@ -1,4 +1,4 @@
-import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
+import { For, Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { niceTicks, timeStep, timeTickLabel, timeTicks } from "../lib/axis";
 import type { Cursor } from "../lib/cursor";
@@ -8,6 +8,7 @@ import type { ValueSpan } from "../lib/timeline_lanes";
 import { shareOverTime, trendBuckets, type EnvelopePoint } from "../lib/trends";
 import { formatValue, valueWords } from "../lib/value_format";
 import type { ColorOf } from "./TelemetryTrend";
+import { createSizeWatch } from "../lib/size_watch";
 
 // DrawerPlot is the value drawer's one plot (#3095, the #3061 design). Three
 // shapes share one frame, a time x-axis along the bottom:
@@ -56,12 +57,7 @@ export default function DrawerPlot(p: {
   onHighlight?: (id: string | undefined) => void;
 }): JSX.Element {
   const [w, setW] = createSignal(600);
-  const measure = (el: HTMLElement) => {
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(([e]) => setW(Math.max(200, Math.round(e.contentRect.width))));
-    ro.observe(el);
-    onCleanup(() => ro.disconnect());
-  };
+  const measure = createSizeWatch((e) => setW(Math.max(200, Math.round(e.contentRect.width))));
   const [drag, setDrag] = createSignal(false);
   const padL = () => (p.mode === "lines" ? 52 : p.mode === "lanes" ? 72 : 8);
   const padR = 12;

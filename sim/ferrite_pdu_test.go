@@ -226,8 +226,8 @@ func pduOutput(t *testing.T, d *Component, n int) (state, current int) {
 
 // TestFerritePDUSwitchesAnOutlet (#1653): the http-api face's control route
 // switches one outlet by its id; SNMP and the document both read the cut, the
-// next drift step zeroes the outlet's current and the total follows, and on
-// restores it. Only the named outlet moves.
+// outlet's current drops to 0 at once and rises again the moment it is
+// switched on (#3771), and the total follows. Only the named outlet moves.
 func TestFerritePDUSwitchesAnOutlet(t *testing.T) {
 	d := startPDU(t)
 	stateOID := ferriteOutletOID(2, 2)
@@ -256,6 +256,9 @@ func TestFerritePDUSwitchesAnOutlet(t *testing.T) {
 		}
 	}
 
+	if _, current := pduOutput(t, d, 2); current != 0 {
+		t.Errorf("outlet 2 draws %d mA the moment it is switched off, want 0", current)
+	}
 	pduTickLoad(t, d)
 	if _, current := pduOutput(t, d, 2); current != 0 {
 		t.Errorf("outlet 2 draws %d mA after a drift step while off, want 0", current)
@@ -271,6 +274,10 @@ func TestFerritePDUSwitchesAnOutlet(t *testing.T) {
 
 	if code, body := pduSwitch(t, d, "ferrite", `{"outlet": 2, "state": "on"}`); code != http.StatusOK {
 		t.Fatalf("switch outlet 2 on: %d %s", code, body)
+	}
+	// Back on, it draws at once (#3771), before the next load tick.
+	if state, current := pduOutput(t, d, 2); state != 1 || current < 100 {
+		t.Errorf("outlet 2 the moment it is switched on: state %d, %d mA; want on and drawing", state, current)
 	}
 	pduTickLoad(t, d)
 	if got := pduSNMP(t, d, stateOID)[stateOID]; got != "on" {
@@ -352,5 +359,19 @@ func TestFerritePDUDrifts(t *testing.T) {
 		if got := read("status.load.total_current_ma"); got != total {
 			t.Fatalf("total after %d ticks = %v mA, the outlets draw %v", i+1, got, total)
 		}
+	}
+}
+
+// The console's fire reads a cell of the outlet table the way the agent
+// does (#3855): the table is a subtree, and the fire used to know only the
+// single OIDs, so every cell read "noSuchObject".
+func TestFerritePDUConsoleFireReadsAnOutletCell(t *testing.T) {
+	d := startPDU(t)
+	res := d.Operate(Operation{Kind: "snmp", OID: ferriteOutletOID(3, 3)})
+	if res.Error != "" || res.Body != "650" {
+		t.Fatalf("fire of outlet 3's current = %+v, want 650", res)
+	}
+	if res := d.Operate(Operation{Kind: "snmp", OID: ferriteOutletOID(3, 9)}); res.Error == "" {
+		t.Fatalf("fire of a row the table lacks answered %+v, want noSuchObject", res)
 	}
 }

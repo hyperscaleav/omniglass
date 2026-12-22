@@ -4,8 +4,8 @@
 // plane, where one API key reads every room and one webhook subscription hears about
 // all of them. It is the proving sim for the fan-out (ADR-1282): a driver polling GET
 // /api/rooms reads the room list as records, each naming its room by id, and the
-// webhook posts name the room in their body, so each value lands on the system its
-// room id is bound to and an unbound room lands in the conduit's inbox.
+// webhook posts name the room in their body, so each value lands on the system the
+// service manages by that id and any other room stays an unmatched record.
 //
 // It answers the shapes a real cloud UCC platform's reference documents (#2865,
 // reference/README.md), under our own names: a room list, the dashboard's rooms
@@ -36,9 +36,9 @@
 // The account is one component for the whole fleet and speaks for every room the
 // world covers, and lists every component of those rooms the world says a meeting
 // platform manages. The ids are the world's (a room is its system's name, a component
-// has the stable id the world gives it); the lab seed binds each id to its system or
-// component as an installer would, and an id nobody bound lands in the conduit's
-// unbound inbox. The rooms the world places read off the lab calendar: a room is in a
+// has the stable id the world gives it); the driver's match makes the manages
+// relationship from each id to its system or component, by the serial number each
+// component says (#3760), and an id it cannot place stays an unmatched record. The rooms the world places read off the lab calendar: a room is in a
 // call exactly when its meeting has somebody in it, a booked meeting nobody came to
 // leaves the room available but still booked, and the platform posts
 // room.meeting.started and room.meeting.ended at each boundary. A room or a component the
@@ -84,6 +84,7 @@ const (
 	pathScheme     = "configuration.webhook.scheme"
 	pathSecret     = "configuration.webhook.secret"
 	pathFault      = "configuration.webhook.fault"
+	pathLeftOut    = "configuration.listing.left_out"
 	pathModel      = "configuration.device.model"
 )
 
@@ -92,8 +93,9 @@ func roomPath(id, field string) string      { return pathRooms + "." + id + "." 
 func componentPath(id, field string) string { return pathComponents + "." + id + "." + field }
 
 // The rooms on the account when no world places any (the dev fleet's, which has
-// none). The dev seed binds the first four ids to the lab's conference systems; zr-boardroom-b is a room the platform knows and nobody bound,
-// so its values land in the conduit's unbound inbox until an operator binds it.
+// none). The dev seed relates the first four ids to the lab's conference systems;
+// zr-boardroom-b is a room the platform knows and no relationship names, so it stays an
+// unmatched record until an operator makes one.
 func seedRooms() map[string]any {
 	room := func(name, state, meeting string, participants int) map[string]any {
 		return map[string]any{"name": name, "state": state, "meeting": meeting, "participants": participants}
@@ -121,12 +123,17 @@ func fixtureComponent(id string) bool {
 	return ok
 }
 
-// Components the platform lists that no room of the world places: zd-spare-bar is one
-// nobody bound, so its values land in the conduit's unbound inbox until an operator
-// binds it.
+// spareComponent is a bar in a drawer that somebody enrolled on the account and
+// nobody added to Omniglass. The platform lists it in every world, in no room, so
+// a lab always has one record whose serial number nothing has (#3760).
+const spareComponent = "zd-spare-bar"
+
+// Components the platform lists that no room of the world places. Nothing matches
+// either of them, so each stays unmatched until an operator relates it.
 func seedComponents() map[string]any {
 	return map[string]any{
-		"zd-spare-bar":   map[string]any{"name": "Spare video bar", "room_id": "zr-boardroom-b", "type": "bar", "status": "online", "firmware": "2.6.1", "last_seen": 0},
+		spareComponent: map[string]any{"name": "Spare video bar", "room_id": "zr-boardroom-b", "type": "bar", "status": "online", "firmware": "2.6.1", "last_seen": 0,
+			"vendor": "Kestrel", "model": "Vroom", "serial": "SN-0000SPARE1", "mac": "02:00:5e:00:53:01"},
 		"zd-annex-codec": map[string]any{"name": "Annex codec", "room_id": "zr-annex-2", "type": "codec", "status": "offline", "firmware": "2.6.1", "last_seen": 0},
 	}
 }
@@ -148,6 +155,9 @@ func stateFor(r Row) map[string]any {
 			"firmware": map[string]any{"version": r.Firmware},
 			"network":  map[string]any{"hostname": ""},
 			"webhook":  map[string]any{"target_url": "", "scheme": "hmac", "secret": "", "fault": ""},
+			// Ids of components the managed list leaves out, as a fault: the
+			// platform still has them, it just stops listing them (#3633).
+			"listing": map[string]any{"left_out": ""},
 		},
 	}
 }
@@ -189,8 +199,8 @@ func Spec() spec.Spec {
 		// own admin would. A lab's posts flow from the start. The driver and the
 		// provision route make it a scale lab's webhook sender (#1747): the lab seeds
 		// a ucc-webhook endpoint on its component, and the simulator adds each room
-		// bound on that endpoint to the account through the provision route, so the
-		// account's periodic report names every bound room.
+		// the component manages to the account through the provision route, so the
+		// account's periodic report names every room it manages.
 		Webhook: &wire.WebhookSubscribe{Subscribe: "/api/webhooks", Driver: "ucc-webhook", Provision: "/api/rooms"},
 	}
 }

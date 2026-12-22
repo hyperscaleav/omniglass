@@ -7,7 +7,10 @@ import (
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/lab"
+	labscenario "github.com/hyperscaleav/omniglass/internal/lab/scenario"
 	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/secret"
+	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
@@ -82,15 +85,23 @@ func TestSeedDevSeedsTheCorporateWorldWithTheTrainingScene(t *testing.T) {
 		}
 	}
 	// No seeded endpoint is pinned: the site binding alone places it, so
-	// re-binding a place below the site moves its endpoints (#3514).
+	// re-binding a location below the site moves its endpoints (#3514). The
+	// meeting platform is at no location, so that its driver's match covers the
+	// whole fleet (#3760), and no binding can place it: its site's outpost is
+	// named on its polled endpoint.
 	eps, err := gw.ListEndpoints(ctx, all)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var probe *storage.Endpoint
+	platform := 0
 	for i := range eps {
 		e := eps[i]
 		if e.Component == nil || e.Placement == nil {
+			continue
+		}
+		if *e.Component == "hq-meeting-1" && e.Outpost != nil && *e.Outpost == "edge-hq" {
+			platform++
 			continue
 		}
 		if e.OutpostID != nil || e.PinnedToServer {
@@ -99,6 +110,9 @@ func TestSeedDevSeedsTheCorporateWorldWithTheTrainingScene(t *testing.T) {
 		if *e.Component == "hq-divisible-conference-1-main-display-1" {
 			probe = &eps[i]
 		}
+	}
+	if platform != 1 {
+		t.Errorf("%d of the platform's endpoints are on its site's outpost, want its one polled endpoint", platform)
 	}
 	if probe == nil {
 		t.Fatal("the lab holds no endpoint on hq-divisible-conference-1-main-display-1")
@@ -171,5 +185,86 @@ func TestSeedDevRefusesRetiredScenariosAndSeedsEmpty(t *testing.T) {
 	var out bytes.Buffer
 	if err := runSeedDev(ctx, &out, seedDevFlags{scenario: lab.EmptyScenario}); err != nil {
 		t.Fatalf("seed-dev --scenario empty: %v", err)
+	}
+}
+
+// seed-dev marks its database a lab (#3285), so a server started with --lab
+// takes it and serves the lab's templates. A re-run keeps the same mark, and
+// the empty install, which is no lab, stays unmarked.
+func TestSeedDevMarksItsDatabaseALab(t *testing.T) {
+	ctx := context.Background()
+	dsn := storagetest.NewDSN(t)
+	t.Setenv("OMNIGLASS_DSN", dsn)
+	t.Setenv("OMNIGLASS_DATA_DIR", t.TempDir())
+	seed := func(f seedDevFlags) {
+		t.Helper()
+		var out bytes.Buffer
+		if err := runSeedDev(ctx, &out, f); err != nil {
+			t.Fatalf("seed-dev: %v\n%s", err, out.String())
+		}
+	}
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+
+	seed(seedDevFlags{scenario: lab.EmptyScenario})
+	if st, err := gw.LabState(ctx); err != nil || st.Marked {
+		t.Fatalf("after the empty install the lab state is %+v (err %v), want no mark", st, err)
+	}
+
+	seed(seedDevFlags{scenario: lab.DefaultScenario, scene: lab.DefaultScene, simFleet: true})
+	first, err := gw.LabState(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !first.Marked {
+		t.Fatal("seed-dev left its database unmarked, so server --lab refuses it")
+	}
+	if err := storage.CheckLabMark(true, first.Marked, first.HoldsData); err != nil {
+		t.Errorf("a lab server refuses the seed-dev database: %v", err)
+	}
+
+	seed(seedDevFlags{scenario: lab.DefaultScenario, scene: lab.DefaultScene, simFleet: true})
+	again, err := gw.LabState(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !again.Marked || !again.MarkedAt.Equal(first.MarkedAt) {
+		t.Errorf("a second seed-dev changed the mark: %+v then %+v", first, again)
+	}
+}
+
+// A refused seed-dev leaves the database unmarked (#3285): the mark is what
+// lets server --lab take a database, so a refusal must not grant it.
+func TestSeedDevRefusalLeavesTheDatabaseUnmarked(t *testing.T) {
+	ctx := context.Background()
+	dsn := storagetest.NewDSN(t)
+	t.Setenv("OMNIGLASS_DSN", dsn)
+	t.Setenv("OMNIGLASS_DATA_DIR", t.TempDir())
+	gw, err := storage.NewPG(ctx, dsn, storage.WithSecretProvider(secret.NewStaticProvider(bytes.Repeat([]byte{0x7}, 32))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatal(err)
+	}
+	m, err := labscenario.Shipped(lab.DefaultScenario)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A fleet at another size, laid without the mark.
+	var out bytes.Buffer
+	if err := seedDevPlan(ctx, &out, gw, m, seedDevFlags{systems: 3, simFleet: true}); err != nil {
+		t.Fatalf("seed the other fleet: %v", err)
+	}
+	err = runSeedDev(ctx, &out, seedDevFlags{scenario: lab.DefaultScenario, simFleet: true})
+	if err == nil || !strings.Contains(err.Error(), "seed an empty database") {
+		t.Fatalf("seed-dev over another fleet = %v, want a refusal", err)
+	}
+	if st, err := gw.LabState(ctx); err != nil || st.Marked {
+		t.Fatalf("after a refused seed-dev the lab state is %+v (err %v), want no mark", st, err)
 	}
 }

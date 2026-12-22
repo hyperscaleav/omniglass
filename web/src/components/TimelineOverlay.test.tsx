@@ -17,6 +17,7 @@ const starred = { properties: [] as string[], metrics: [] as string[] };
 // The owner's starred keys, as the page hands them to the overlay (#3161).
 const starredProp = () => [...starred.properties.map((key) => ({ key, lane: "property" as const })), ...starred.metrics.map((key) => ({ key, lane: "metric" as const }))];
 beforeEach(() => {
+  firstRecorded = undefined;
   starred.properties = ["endpoint-reachable", "power"];
   starred.metrics = [];
 });
@@ -33,6 +34,8 @@ const ago = (m: number) => agoMs(m * MIN);
 
 type Read = { path: string; search: URLSearchParams; body?: { bindings: { primitive: string; from?: string; to?: string; keys?: string[] }[] } };
 
+// When the stubbed component's health was first recorded; unset reads as long ago.
+let firstRecorded: string | undefined;
 function stub(reads: Read[], permissions: string[] = ["*:*"]) {
   const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { "content-type": "application/json" } });
   vi.stubGlobal(
@@ -44,7 +47,7 @@ function stub(reads: Read[], permissions: string[] = ["*:*"]) {
       const body = req.method === "POST" ? await req.clone().json() : undefined;
       reads.push({ path, search: u.searchParams, body });
       if (path === "/components/disp/health")
-        return json({ owner: "disp", owner_kind: "component", health: "healthy", carried_in: "healthy", slots: [], systems: [], transitions: [{ ts: ago(40), health: "outage" }, { ts: ago(26), health: "healthy" }] });
+        return json({ owner: "disp", owner_kind: "component", health: "healthy", carried_in: "healthy", first_recorded_at: firstRecorded, slots: [], systems: [], transitions: [{ ts: ago(40), health: "outage" }, { ts: ago(26), health: "healthy" }] });
       if (path === "/components/disp/alarms")
         return json({
           component: "disp",
@@ -65,7 +68,7 @@ function stub(reads: Read[], permissions: string[] = ["*:*"]) {
       if (path === "/views:run") {
         const b = body!.bindings[0];
         const result = { covered_from: ago(10000), cursor: "b.1", entities: [], from: b.from, to: b.to } as Record<string, unknown>;
-        if (b.primitive === "event") result.events = [{ id: 1, entity: "disp", key: "power-changed", message: "power off", origin: "caught", ts: ago(41) }];
+        if (b.primitive === "event") result.events = [{ id: 1, entity: "disp", key: "power-changed", message: "power off", origin: "caught", ts: ago(41), managed_by: { name: "meetings-cloud", label: "UCC Platform", id: uuidFor("tl-svc") } }];
         if (b.primitive === "log") result.logs = [
             { id: 2, entity: "disp", message: "link down", severity: "error", ts: ago(39) },
             // A device clock hours behind: read by arrival, so it sits at its arrival.
@@ -147,6 +150,17 @@ describe("TimelineOverlay", () => {
     expect(fills(reach)).toEqual(["rgb(198, 117, 68)", "rgb(54, 144, 227)", "rgb(198, 117, 68)"]);
   });
 
+  it("names the managing component an event came through where the event opens, linked to it (#3739)", async () => {
+    stub([]);
+    mount(() => hour);
+    await waitFor(() => expect(screen.getByTestId("timeline-events-row").querySelector("[role=button]")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("timeline-events-row").querySelector("[role=button]")!);
+    const link = await screen.findByRole("link", { name: /UCC Platform/ });
+    expect(screen.getByTestId("timeline-detail").textContent).toContain("managed by UCC Platform");
+    expect(link.getAttribute("href")).toMatch(new RegExp(`/components/${uuidFor("tl-svc")}$`));
+    expect(screen.getByTestId("timeline-detail").textContent).not.toContain("meetings-cloud");
+  });
+
   it("opens a command's arc and an alarm's history from their marks", async () => {
     stub([]);
     mount(() => hour);
@@ -176,10 +190,39 @@ describe("TimelineOverlay", () => {
     expect(readout).toContain("power off");
   });
 
+  // #3573: the blank before an owner's first record is "before recording".
+  it("shades the time before the first record, marks it, and says so under the cursor", async () => {
+    firstRecorded = ago(30);
+    stub([]);
+    const cursor = mount(() => hour);
+    const bands = await screen.findAllByTestId("timeline-history-band");
+    // Every lane shows it, from the window's start to the first record (a third of the way in).
+    expect(bands.length).toBeGreaterThan(1);
+    // The hour ends a minute past now, so it starts 59m back: 29m of it is before the first record.
+    expect(bands[0].getAttribute("width")).toBe(String((640 * 29) / 60));
+    // The start time shows on hover of the band, not as page text.
+    expect(bands[0].querySelector("title")?.textContent).toMatch(/^History begins /);
+    expect(screen.queryByTestId("timeline-history-begins")).toBeNull();
+    cursor.set(now - 50 * MIN);
+    await waitFor(() => expect(screen.getByTestId("timeline-readout").textContent).toContain("before this component's history began"));
+    expect(screen.getByTestId("timeline-readout").textContent).not.toContain("no alarm raised");
+    cursor.set(now - 10 * MIN);
+    await waitFor(() => expect(screen.getByTestId("timeline-readout").textContent).not.toContain("history began"));
+  });
+
+  it("draws no band when the range starts after the first record", async () => {
+    firstRecorded = ago(90);
+    stub([]);
+    mount(() => hour);
+    await screen.findByTestId("timeline-alarm-span");
+    expect(screen.queryByTestId("timeline-history-band")).toBeNull();
+  });
+
   it("reads a preset through now, so what happened seconds ago is on it", async () => {
     const reads: Read[] = [];
     stub(reads);
-    const opened = FROZEN_NOW;
+    // The window ends at the next whole minute after now; on the exact minute, the one after.
+    const opened = FROZEN_NOW + 60_000;
     mount(() => hour);
     await waitFor(() => expect(reads.some((r) => r.path === "/components/disp/commands")).toBe(true));
     for (const r of reads.filter((r) => r.path === "/components/disp/commands" || r.path === "/components/disp/health")) {

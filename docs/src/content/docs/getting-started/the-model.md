@@ -13,7 +13,7 @@ the [glossary](/reference/glossary/); the sections that follow this one go deep 
 
 The **fleet** is everything an install manages.
 
-- A **component** is one managed device or service: a display, a DSP, a cloud meeting service. Each
+- A **component** is one managed piece of equipment or service: a display, a DSP, a cloud meeting service. Each
   is an instance of a **product**, a model a **vendor** sells, classified by its **component type**
   (display, projector, microphone).
 - A **system** is the unit Omniglass monitors: a set of components in one location that works as one,
@@ -73,8 +73,8 @@ An **action rule** decides when a **notification** about an alarm is sent and to
 instruction sent to a component (power on, select an input), typed by a **command type**, with its
 outcome recorded.
 
-An alarm storm behind one dead switch pages once already: the dependency graph makes every alarm it
-causes downstream a consequence of the switch's outage, grouped under it and never paged on its own.
+An alarm storm behind one dead switch pages once already: when what is behind the switch stops answering,
+those alarms are grouped under the switch's, as caused alarms that are not paged on their own.
 
 ## Seeing it
 

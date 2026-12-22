@@ -77,9 +77,9 @@ Mints a CLI/API token for the caller and returns it once (store it now; it canno
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--agent` | string | (none) | Mint an agent token: the name of the agent that will act on your behalf. Every row it writes is marked with this name; it can never reveal or use a credential, mint a token, change your password, or impersonate. |
-| `--channels` | string | (none) | The channels an agent token is accepted on: api (direct calls), mcp (the MCP server), or omnibot alone (the built-in assistant, which reaches the MCP server and audits as omnibot). Omit to accept api and mcp. |
+| `--channels` | string | (none) | The channels an agent token is accepted on: api (direct calls), mcp (the MCP server), or omnibot alone (the built-in assistant, which reaches the MCP server and audits as omnibot). Omit to accept api and mcp. (a JSON array) |
 | `--description` | string | (none) | What the token is for (required) |
-| `--roles` | string | (none) | An agent token's own roles: it holds only what these roles AND you hold, re-checked on every request. Each must be a role you cover. Omit for your own grants, still under the agent ceiling. |
+| `--roles` | string | (none) | An agent token's own roles: it holds only what these roles AND you hold, re-checked on every request. Each must be a role you cover. Omit for your own grants, still under the agent ceiling. (a JSON array) |
 | `--ttl-days` | int | `0` | Days until the token expires (default 90, maximum 365; required for an agent token) |
 
 Example:
@@ -173,14 +173,14 @@ Creates a personal action rule: on which alarm transitions, when, what to send, 
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--channels` | string | (none) | How it tells you: inbox, email (your directory email) |
+| `--channels` | string | (none) | How it tells you: inbox, email (your directory email) (a JSON array) |
 | `--description` | string | (none) | What it is for |
 | `--enabled` | bool | `false` | Whether it fires (default true) |
 | `--label` | string | (none) | A human label |
 | `--name` | string | (none) | The rule's name (lowercase kebab), unique among your own rules |
 | `--notification-type` | string | (none) | The notification type to send, by name or uuid; absent sends the official one for the transition |
-| `--on` | string | (none) | The alarm transitions it fires on: raised, cleared, or both |
-| `--targets` | string | (none) | Refused when set (a 422): a personal rule tells you alone and names no target |
+| `--on` | string | (none) | The alarm transitions it fires on: raised, cleared, or both (a JSON array) |
+| `--targets` | string | (none) | Refused when set (a 422): a personal rule tells you alone and names no target (a JSON array) |
 | `--when` | string | (none) | A predicate over the alarm facts (component, location, severity, severity_rank, message, rule, ...); absent always holds. Judged only for alarms on components you can read |
 
 Example:
@@ -250,7 +250,7 @@ Judges one of your own personal action rules, or a draft of its on and when, aga
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--limit` | int | `0` | How many of your most recent alarms to judge (default 20) |
-| `--on` | string | (none) | A draft of the transitions to judge with, in place of the rule's own |
+| `--on` | string | (none) | A draft of the transitions to judge with, in place of the rule's own (a JSON array) |
 | `--when` | string | (none) | A draft of the predicate to judge with, in place of the rule's own |
 
 Example:
@@ -272,7 +272,7 @@ Judges a draft's on (default raised) and when (default always) against your most
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--limit` | int | `0` | How many of your most recent alarms to judge (default 20) |
-| `--on` | string | (none) | The transitions to judge (default raised) |
+| `--on` | string | (none) | The transitions to judge (default raised) (a JSON array) |
 | `--when` | string | (none) | The predicate to judge (default always) |
 
 Example:
@@ -293,12 +293,12 @@ Patches one of your own personal action rules (an absent field is unchanged); en
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--channels` | string | (none) | How it tells you (replaces the set) |
+| `--channels` | string | (none) | How it tells you (replaces the set) (a JSON array) |
 | `--description` | string | (none) | What it is for |
 | `--enabled` | bool | `false` | Whether it fires: false pauses it, true resumes it from the next transition |
 | `--label` | string | (none) | A human label (empty clears it) |
 | `--notification-type` | string | (none) | The type to send (empty returns to the official one per transition) |
-| `--on` | string | (none) | The transitions it fires on (replaces the set) |
+| `--on` | string | (none) | The transitions it fires on (replaces the set) (a JSON array) |
 | `--when` | string | (none) | The predicate (empty always holds) |
 
 Example:
@@ -446,7 +446,7 @@ Answers an OAuth client's authorization request as you. Approved, it issues a on
 | `--code-challenge-method` | string | (none) | The PKCE method; S256 only |
 | `--redirect-uri` | string | (none) | The redirect URI from the authorization request; one the client registered |
 | `--resource` | string | (none) | The resource the token is for: this server's MCP endpoint |
-| `--roles` | string | (none) | The roles to approve; each must be one whose capabilities you hold. Required when approved |
+| `--roles` | string | (none) | The roles to approve; each must be one whose capabilities you hold. Required when approved (a JSON array) |
 | `--state` | string | (none) | The client's state, echoed back |
 
 Example:

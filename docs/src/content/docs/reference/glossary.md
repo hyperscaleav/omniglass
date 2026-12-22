@@ -14,15 +14,15 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | Term | Meaning | API | Permission | Formerly |
 | --- | --- | --- | --- | --- |
 | **alarm** | A raised problem on a component, with a severity, from the moment it raises until it clears. | `/alarms` | `alarm` | incident, alert |
-| **alarm correlation** | Reading the dependency graph to tell which alarms an upstream alarm explains, so one root alarm stands for an alarm storm. |  |  |  |
+| **alarm correlation** | Using the dependencies and a short list of defined causes to tell which alarms another alarm caused, so one root alarm stands for an alarm storm. |  |  |  |
+| **caused alarm** | An alarm that a root alarm caused, by one of the defined causes. It is kept as its own alarm, grouped under the root, and its notifications are held back while it is one. |  |  | consequential |
 | **command** | One instruction sent to a component, typed by a command type, and its outcome. |  | `command` |  |
-| **component** | One managed device or service, an instance of a product, placed at a location and usually a member of a system. | `/components` | `component` |  |
-| **consequential alarm** | An alarm a root alarm explains, kept as its own alarm and grouped under the root, whose notifications are held back by design while it is one. |  |  |  |
+| **component** | One managed piece of equipment or service, an instance of a product, placed at a location and usually a member of a system. | `/components` | `component` | device as a component |
 | **declared value** | The state an operator declares a component or system should hold, which reconcile compares with what the device reports. |  |  | declared config, desired state, desired value, set the config, config drift, override on value |
 | **degraded** | The health of a system that still works but has lost something it should have. |  |  |  |
 | **dependency proposal** | A dependency between two components that discovery found evidence for, such as a component plugged into a switch port, waiting for an operator to accept or dismiss it. | `/dependency-proposals` |  |  |
 | **detail view** | An entity's own page, a system with its location as context, or a location or component on its own. |  |  | workspace |
-| **downstream** | The thing a relationship points to, such as the system a UCC platform observes. |  |  |  |
+| **downstream** | The thing a relationship points to, such as the system a UCC platform manages. |  |  |  |
 | **endpoint** | A connection to a component over one transport, the API Omniglass reaches it through. | `/endpoints` | `endpoint` | interface |
 | **event** | One point-in-time occurrence on a component, typed by an event type. |  |  |  |
 | **file** | Uploaded content kept with the fleet, such as a firmware image, a config dump or a runbook. | `/files` | `file` |  |
@@ -32,20 +32,21 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **incomplete** | A health an older version recorded for a system short of components nobody had put in. It shows only in old history; a Warning from the system-incomplete rule says it now and changes no health. |  |  |  |
 | **instance** | One row of a value a component reports many of, such as outlet 3 of a power unit or port ge5 of a switch, read and alarmed on like any value of its own. |  |  |  |
 | **label** | The optional friendly string a person reads in place of a name. |  |  | display name, label template |
-| **location** | A place the fleet occupies, from a campus down to a room, nested under the location it sits in. | `/locations` | `location` |  |
+| **location** | A place the fleet occupies, at any depth, nested under the location it sits in. | `/locations` | `location` |  |
+| **manages** | A relationship type where one component reports on a system or another component under one of its records, and can pass commands and values on for it, such as a UCC platform that manages a codec. |  |  | conduit, observation relationship, management relationship, observed_by, service component |
 | **notification** | One message about an alarm sent on one channel, such as a webhook, an email or the inbox. | `/notifications` | `notification` |  |
-| **observation** | A relationship type where one component reports the actual state of a system, such as a UCC platform observing a system's call state. |  |  |  |
 | **outage** | The health of a system that cannot do its job. |  |  |  |
+| **port** | What a cable plugs into on a component, such as port ge2 of a switch or outlet 3 of a power unit, found by its driver in what the device reports and holding every value reported under its name. |  |  |  |
 | **presence** | Whether a reported row, such as an outlet, a port or a record, is still reported (live, missing, ended, never reported or unknown). |  |  |  |
-| **record** | One row a driver reads from a list, such as a UCC platform's entry for a system, named by the service's own ID. |  |  |  |
-| **relationship** | How two things in the fleet are joined, such as a UCC platform that observes a system. | `/relationships` |  |  |
-| **root alarm** | An alarm on an upstream component that explains the alarms of what depends on it; it pages for them. |  |  |  |
+| **relationship** | How two things in the fleet are joined, such as a UCC platform that manages a system. | `/relationships` |  |  |
+| **root alarm** | An alarm that caused others on the components that depend on its own; it pages for them. |  |  |  |
+| **schedules** | A relationship type where a booking service places one of its calendar records on a system, so the system's bookings land there. |  |  |  |
 | **secret** | An encrypted credential set at one level of the fleet and inherited below it. | `/secrets` | `secret` |  |
-| **system** | The unit Omniglass monitors, a set of components in one location that works as one, with one health of its own. | `/systems` | `system` |  |
+| **system** | The unit Omniglass monitors, a set of components in one location that works as one, with one health of its own. | `/systems` | `system` | the room as a system |
 | **tag** | An operator's key and value on a location, system or component, its key governed install-wide. | `/tags` | `tag` |  |
 | **template** | An example standard you clone to start a standard of your own, then own what you get. A system is created from a standard instead, a component from its product. | `/templates` | `template` |  |
 | **transition** | One moment an alarm, a rule or a health state turned, such as a system going from healthy to degraded, recorded on the timeline. |  |  | recorded edge |
-| **upstream** | The thing a relationship starts from, such as the UCC platform that observes a system. |  |  |  |
+| **upstream** | The thing a relationship starts from, such as the UCC platform that manages a system. |  |  |  |
 | **variable** | A named value set at one level of the fleet and inherited below it, written into text as $var. | `/variables` | `variable` |  |
 
 ## Admin terms
@@ -59,7 +60,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **capacity** | How much more load the deployment can take before a queue falls behind, read from each queue's measured load and the costs measured on a test machine. |  |  |  |
 | **catalog** | The rows the fleet is typed by, the types, products, vendors and drivers an install ships and an admin extends. |  |  | registry |
 | **command type** | Something a component can be told to do in the catalog, with its target and how long it takes to settle. | `/command-types` | `command_type` |  |
-| **component type** | The device class a product belongs to, such as display, projector or microphone. | `/component-types` | `component_type` |  |
+| **component type** | The class a product belongs to, such as display, projector or microphone. | `/component-types` | `component_type` |  |
 | **driver** | The declared recipe that collects from a product, what to fetch, how to read it and what it can set. | `/drivers` | `driver` |  |
 | **evaluation key** | The system, location or fleet whose rules a component's readings are evaluated under, which decides the partition that evaluates them. |  |  | owner key |
 | **event rule** | A rule that watches signals and fires when its criteria hold, raising an alarm if it carries a severity. | `/event-rules` | `rule` |  |
@@ -76,10 +77,12 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **notification type** | What a notification about an alarm says, as a subject and a text. | `/notification-types` | `notification_type` |  |
 | **outpost** | A collection process placed near the fleet that runs tasks and commands over endpoints and reports back. | `/outposts` | `outpost` | node |
 | **partition** | A fixed set of buckets that evaluation keys hash into. Each partition is evaluated by its holder. |  |  |  |
+| **port type** | The kind of connector a port is, such as RJ45, SFP or an IEC outlet, and what it can carry, such as network, PoE or AC power. |  |  |  |
 | **product** | A concrete model a vendor sells, with the driver that collects from it and the component type it is classified under. | `/products` | `product` |  |
 | **property type** | A categorical signal in the catalog, a value a component reports or is declared to have. | `/property-types` | `property_type` |  |
 | **quorum** | How many working components a system slot needs. While a slot has them, a fault in it raises no alarm on the system, so a spare covers a failure. A quorum of 0 makes the slot optional. |  |  |  |
-| **relationship type** | The kind of a relationship, such as observation, and what it passes on. | `/relationship-types` | `relationship_type` |  |
+| **record** | One entry in what a service sends, about one thing and under the service's own ID for it, such as a UCC platform's entry for a codec. A driver and the API use the word; the console does not. |  |  |  |
+| **relationship type** | The kind of a relationship, such as manages, and what it passes on. | `/relationship-types` | `relationship_type` |  |
 | **role** | A named bundle of permissions granted to users, which may inherit another role's. | `/roles` | `role` |  |
 | **row noun** | The word a table read gives its rows, such as outlet or port, which the console shows in place of instance. |  |  |  |
 | **scene** | Content layered onto a scenario's world, such as the training scene's people, rules and planted faults, which a lab asks for by name. |  |  |  |
@@ -98,6 +101,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **task** | An outpost's unit of collection, a poll it runs or a listener it holds on one endpoint. | `/tasks` | `task` |  |
 | **transport** | The wire an endpoint speaks over, such as ssh, https or snmp, built into Omniglass. | `/transports` | `endpoint` |  |
 | **unclaimed source** | A device an outpost heard from that no endpoint claims yet, waiting to be adopted or ignored. | `/unclaimed-sources` | `outpost` |  |
+| **unmatched record** | A record a service reported that has no relationship yet, so its values land nowhere until an operator says which system or component it is about. The console lists it under Unmatched. |  |  | identity binding, unbound identity |
 | **user** | Who a role is granted to, a person who signs in or a machine user that holds tokens. | `/users` | `user` | principal, service account, human |
 | **user group** | A set of users granted roles together, each member inheriting the group's grants. | `/user-groups` | `user_group` | principal group |
 | **vendor** | An organization behind products, a manufacturer, an integrator or a developer. | `/vendors` | `vendor` |  |

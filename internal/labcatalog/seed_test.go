@@ -77,6 +77,9 @@ func labNames() map[string][]string {
 	for _, d := range labcatalog.Drivers() {
 		out["driver"] = append(out["driver"], d.Name)
 	}
+	for _, pt := range labcatalog.PropertyTypes() {
+		out["property_type"] = append(out["property_type"], pt.Name)
+	}
 	return out
 }
 

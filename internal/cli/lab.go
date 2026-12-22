@@ -1226,7 +1226,7 @@ func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, system
 			return fmt.Errorf("lab seed: %s carries no token hash for the outpost %s", lab.SiteOutpostTokenHashesEnv, outpost)
 		}
 		for _, p := range site.Pushers {
-			if p.IsComponent() {
+			if !p.Pushes {
 				continue // a webhook sender signs its posts, a polled service is read: neither needs a bearer token
 			}
 			if _, ok := pushers[p.Name]; !ok {

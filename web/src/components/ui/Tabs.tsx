@@ -1,4 +1,4 @@
-import { For } from "solid-js";
+import { createMemo, For } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Content, List, Root, Trigger } from "@kobalte/core/tabs";
 
@@ -38,20 +38,25 @@ export default function Tabs(props: TabsProps) {
   return (
     <Root value={props.value} onChange={props.onChange} class={props.class}>
       <List aria-label={props.label} class={`tabs ${VARIANT[props.variant ?? "box"]} ${SIZE[props.size ?? "sm"]} w-fit`}>
-        <For each={props.tabs}>
+        <For each={props.tabs} keyed={(t) => t.value}>
           {(t) => (
-            <Trigger value={t.value} disabled={t.disabled} class={["tab", { "tab-active": props.value === t.value }]}>
-              {t.label}
+            <Trigger value={t().value} disabled={t().disabled} class={["tab", { "tab-active": props.value === t().value }]}>
+              {t().label}
             </Trigger>
           )}
         </For>
       </List>
-      <For each={props.tabs}>
-        {(t) => (
-          <Content value={t.value} class={props.panelClass ?? "focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/60"}>
-            {props.children(t.value)}
-          </Content>
-        )}
+      <For each={props.tabs} keyed={(t) => t.value}>
+        {(t) => {
+          // A memo, so a refresh that changes only a label does not tell the
+          // panel to build again.
+          const value = createMemo(() => t().value);
+          return (
+            <Content value={value()} class={props.panelClass ?? "focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/60"}>
+              {props.children(value())}
+            </Content>
+          );
+        }}
       </For>
     </Root>
   );

@@ -918,3 +918,78 @@ func TestADR3224KeepsTheRetiredAuditResources(t *testing.T) {
 		t.Error("the bare table name passed")
 	}
 }
+
+// TestADR3624ConduitFires pins the retired word: the component a value came
+// through is called observed by, in the docs, the API and the console.
+func TestADR3624ConduitFires(t *testing.T) {
+	for _, line := range []string{
+		"the conduit component reports the room",
+		"each conduit has an inbox",
+		"a fanned value names its conduit_id",
+		"the `source_conduit_id` column",
+		"Conduits report many rooms.",
+	} {
+		var hit bool
+		for _, b := range Banned {
+			if b.Origin == "ADR-3624" && b.Pattern.MatchString(line) {
+				hit = true
+			}
+		}
+		if !hit {
+			t.Errorf("no ADR-3624 entry matched: %q", line)
+		}
+	}
+	// Words that only look alike stay clear.
+	for _, line := range []string{"the upstream_component_id column", "an observer reports the room"} {
+		for _, b := range Banned {
+			if b.Origin == "ADR-3624" && b.Pattern.MatchString(line) && strings.Contains(b.Replacement, "observed by") {
+				t.Errorf("the conduit entry matched %q", line)
+			}
+		}
+	}
+}
+
+// TestSystemComponentWordsFire pins the #3789 entries on the real phrases the
+// console and docs carried before the sweep, and pins the senses that stay
+// legal: the physical box that answers on the wire, a vendor field and a lab
+// name.
+func TestSystemComponentWordsFire(t *testing.T) {
+	fires := func(line string) bool {
+		for _, b := range Banned {
+			if b.Origin == "#3789" && b.Matches(line) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, line := range []string{
+		"Set an outpost on a location once, and every device there uses it.",
+		"a shared device is in several",
+		"a value a platform fans out to the room",
+		"The device-class type catalog: display, projector, mic",
+		"Add and monitor a device",
+		"so it is the room's standard that evaluates it",
+		"from a campus down to a room, in the customer's own tree",
+		"A slot is a position in a room",
+		"it takes on a new device at its next pull",
+		"grant a field tech the rooms inside a building",
+		"no picture on the input a room expects is a condition across the room's components",
+		"the room's gear and the room's members",
+	} {
+		if !fires(line) {
+			t.Errorf("no #3789 entry matched %q", line)
+		}
+	}
+	for _, line := range []string{
+		"The device refused the credential.",
+		"A management path to the device that answers through a reboot",
+		"a key such as `ucc-room-id`, and the platform's `/api/devices`",
+		"Huddle 1 and Boardroom A are lab names",
+		"the slot has room",
+		"A Huddle Room standard",
+	} {
+		if fires(line) {
+			t.Errorf("a kept sense fired: %q", line)
+		}
+	}
+}

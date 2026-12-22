@@ -97,6 +97,17 @@ func spellSeries(t *testing.T, conn *pgx.Conn, from, to string) {
 					regexp_replace(c, '(^|_)`+from+`(_|$)', '\1`+to+`\2', 'g'));
 			end loop;
 		end $$`)
+	// The component a value came through was source_conduit_id below the
+	// upstream component rename (#3633); the readers spell it upstream_component_id.
+	oldName, newName := "source_conduit_id", "upstream_component_id"
+	if to == "node" {
+		oldName, newName = newName, oldName
+	}
+	mustExec(t, conn, `do $$ begin
+		if exists (select 1 from information_schema.columns where table_name = 'metric_series' and column_name = '`+oldName+`') then
+			alter table metric_series rename column `+oldName+` to `+newName+`;
+		end if;
+	end $$`)
 }
 
 // spellSettings respells the settings table and its user column. Below #2075
@@ -107,6 +118,25 @@ func spellSettings(t *testing.T, conn *pgx.Conn, fromTable, fromCol, toTable, to
 	t.Helper()
 	mustExec(t, conn, `alter table `+fromTable+` rename column `+fromCol+` to `+toCol)
 	mustExec(t, conn, `alter table `+fromTable+` rename to `+toTable)
+}
+
+// stubRelationshipTable gives the old schema an empty manages_relationship and
+// schedules_relationship when it has none, because a component read asks
+// whether the component manages or schedules anything (#3739). It reports
+// whether it made them, so the caller drops them before the migrations that
+// create the real tables run.
+func stubRelationshipTable(t *testing.T, conn *pgx.Conn) bool {
+	t.Helper()
+	var has bool
+	if err := conn.QueryRow(context.Background(), `select to_regclass('public.manages_relationship') is not null`).Scan(&has); err != nil {
+		t.Fatalf("look for manages_relationship: %v", err)
+	}
+	if has {
+		return false
+	}
+	mustExec(t, conn, `create table manages_relationship (upstream_component_id uuid)`)
+	mustExec(t, conn, `create table schedules_relationship (upstream_component_id uuid)`)
+	return true
 }
 
 // metricReads is every metric reader's answer over the planted series, as
@@ -153,7 +183,16 @@ func TestMetricDayPartitionsKeepEveryRow(t *testing.T) {
 		value float8[], source_rule text, source_rule_version bigint, source_rule_id uuid)`)
 	spellSeries(t, conn, "node", "outpost")
 	spellSettings(t, conn, "setting_override", "principal_id", "setting_binding", "user_id")
+	stub := stubRelationshipTable(t, conn)
+	// A component read reads its being-added mark (#3546), a column added
+	// after the swap: below it the read takes an empty stand-in.
+	mustExec(t, conn, `alter table component add column adding_since timestamptz`)
 	reads := metricReads(t, gw)
+	mustExec(t, conn, `alter table component drop column adding_since`)
+	if stub {
+		mustExec(t, conn, `drop table manages_relationship`)
+		mustExec(t, conn, `drop table schedules_relationship`)
+	}
 	spellSettings(t, conn, "setting_binding", "user_id", "setting_override", "principal_id")
 	spellSeries(t, conn, "outpost", "node")
 	mustExec(t, conn, `drop table metric_block`)

@@ -1,6 +1,7 @@
 package scripts
 
 import (
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -30,6 +31,23 @@ var privateTargets = []string{"lab", "test-lab", "scale-lab", "scale-measure", "
 	"lab-footprint", "test-e2e", "walkthroughs", "test-walkthroughs", "marketing-shots", "test-marketing-shots",
 	"demo", "story", "test-demos", "probe", "dev", "docs-shots", "docs-shots-check"}
 
+// cleanMakeEnv is the caller's environment without what steers make: the
+// SHARED_TAG switch and the flags a parent make passes down. The test asks
+// what a plain make does, so a caller running with SHARED_TAG=0 must not
+// change the answer.
+func cleanMakeEnv() []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		switch name {
+		case "SHARED_TAG", "MAKEFLAGS", "MAKEOVERRIDES", "MFLAGS", "MAKELEVEL":
+			continue
+		}
+		env = append(env, kv)
+	}
+	return env
+}
+
 // Many sessions on one Docker host share the omniglass:dev tag, and the newest
 // build anywhere wins it. These targets run a lab on their own build's
 // omniglass:dev-<build id> image, so none of them may move the shared tag;
@@ -37,7 +55,9 @@ var privateTargets = []string{"lab", "test-lab", "scale-lab", "scale-measure", "
 func TestMakeLabTargetsKeepTheSharedImageTag(t *testing.T) {
 	dry := func(args ...string) []string {
 		t.Helper()
-		out, err := exec.Command("make", append([]string{"-n", "-C", ".."}, args...)...).CombinedOutput()
+		cmd := exec.Command("make", append([]string{"-n", "-C", ".."}, args...)...)
+		cmd.Env = cleanMakeEnv()
+		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("make %v: %v\n%s", args, err, out)
 		}

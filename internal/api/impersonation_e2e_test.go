@@ -148,6 +148,22 @@ func TestImpersonationAPI(t *testing.T) {
 	if code, _ := c.send(viewTok, http.MethodPost, "/auth/me:changePassword", map[string]any{"current_password": "x", "new_password": "yyyyyyyyyyyy"}); code != http.StatusForbidden {
 		t.Fatalf("view-as change-password: want 403, got %d", code)
 	}
+	// A read whose query rides in a POST body (the charts' /views:run) still reads,
+	// so it works while viewing as a user who may read views (#3239); a POST that
+	// writes stays refused, and so does a body-carrying write on the caller's own
+	// /auth/me state.
+	adminID := meID(t, c, adminTok)
+	viewAdminTok := begin(adminID, "view_as", http.StatusCreated)
+	runBody := map[string]any{"bindings": []map[string]any{{"primitive": "log", "kind": "component", "refs": []string{"none"}, "window_seconds": 60}}}
+	if code, b := c.send(viewAdminTok, http.MethodPost, "/views:run", runBody); code == http.StatusForbidden || code == http.StatusUnauthorized {
+		t.Fatalf("view-as views:run: want it to run, got %d (%s)", code, b)
+	}
+	if code, _ := c.send(viewAdminTok, http.MethodPost, "/locations", body("viewed-write", "")); code != http.StatusForbidden {
+		t.Fatalf("view-as create: want 403 read-only, got %d", code)
+	}
+	if code, _ := c.send(viewAdminTok, http.MethodPost, "/auth/me/notifications:markAllRead", nil); code != http.StatusForbidden {
+		t.Fatalf("view-as mark all read: want 403 read-only, got %d", code)
+	}
 	// But GET /auth/me still reads, and the session may end itself.
 	c.do(viewTok, http.MethodGet, "/auth/me", nil, http.StatusOK)
 	if code, _ := c.send(viewTok, http.MethodPost, "/auth/me:stopImpersonation", nil); code != http.StatusNoContent {

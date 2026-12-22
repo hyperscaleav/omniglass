@@ -32,7 +32,7 @@ func settlingFrom(ctx context.Context) *ruleSettling {
 //   - A series of those rules takes no lock of its own (lockRuleSeries). Every
 //     other writer of a series shares its rule's row before it locks the series,
 //     so the row alone keeps them all out. The one that does not is a
-//     consequence's promotion (promoteOne): it locks the alarm's row and checks
+//     caused alarm's promotion (promoteOne): it locks the alarm's row and checks
 //     the alarm again, so it and this write take turns on that row.
 //   - Each health recompute waits for one at the end, which locks the fleet once
 //     past maxHealthLocks owners.

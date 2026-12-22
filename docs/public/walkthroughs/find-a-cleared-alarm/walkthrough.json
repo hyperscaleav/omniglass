@@ -18,7 +18,7 @@
     {
       "n": 3,
       "kind": "click",
-      "caption": "Clear the alarm. The row is kept rather than deleted, under Recently cleared.",
+      "caption": "Clear the alarm. It is kept, under Recently cleared.",
       "still": "step-03.png"
     },
     {
@@ -30,33 +30,33 @@
     {
       "n": 5,
       "kind": "goto",
-      "caption": "The alarm page's Cleared filter is the fleet's history. The address carries the filter, so a link to it shows the same list.",
+      "caption": "Cleared, on the Alarms page, is the fleet's history. A link to it shows the same list.",
       "still": "step-05.png"
     },
     {
       "n": 6,
       "kind": "wait",
-      "caption": "Raised, when it cleared and how long it lasted, one row each. Sort by Duration to find the long ones.",
+      "caption": "When it cleared and how long it lasted, one line each. Sort by Lasted to find the long ones.",
       "still": "step-06.png"
     },
     {
       "n": 7,
       "kind": "click",
-      "caption": "Open the row for the same drawer the queue uses, with the alarm's history.",
+      "caption": "Click it to open it, with its history.",
       "still": "step-07.png"
     },
     {
       "n": 8,
       "kind": "wait",
-      "caption": "Its raise and its clear, with the time between them as Lasted.",
+      "caption": "Its raise and its clear, and how long it lasted.",
       "still": "step-08.png"
     }
   ],
   "poster": "step-06.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 28.5,
-    "bytes": 476355,
-    "previewBytes": 318118
+    "seconds": 57,
+    "bytes": 622100,
+    "previewBytes": 539502
   }
 }

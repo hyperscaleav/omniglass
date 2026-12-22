@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -756,5 +757,42 @@ func TestStepsCarryTheResourcesMeasuredAndTheLateCause(t *testing.T) {
 		if s.Systems == 2000 && (s.Met || s.Phase != "calc_tick") {
 			t.Errorf("step at 2,000 %+v, want late on its calc tick", s)
 		}
+	}
+}
+
+// The standards campaign's runs (#3618) sit in eval-bench.json beside the
+// shipped sections, but no unit cost reads them until the cost model is fitted
+// on them (#3619): a later, busier standards run leaves the file unchanged.
+func TestStandardsRunsLeaveTheUnitCostsAlone(t *testing.T) {
+	in := fixture(t)
+	want, err := Generate(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var eb map[string]any
+	if err := json.Unmarshal(in.EvalBench.Data, &eb); err != nil {
+		t.Fatal(err)
+	}
+	secs := eb["sections"].([]any)
+	var std map[string]any
+	b, _ := json.Marshal(secs[len(secs)-1])
+	if err := json.Unmarshal(b, &std); err != nil {
+		t.Fatal(err)
+	}
+	if std["id"] != "capacity" {
+		t.Fatalf("the fixture's last section is %v, want capacity to copy", std["id"])
+	}
+	std["id"], std["title"] = "standards", "Standards"
+	for _, r := range std["runs"].([]any) {
+		r.(map[string]any)["date"] = "2099-01-01"
+	}
+	eb["sections"] = append(secs, std)
+	in.EvalBench.Data, _ = json.Marshal(eb)
+	got, err := Generate(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatal("a standards section moved the unit costs")
 	}
 }

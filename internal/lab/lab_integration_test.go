@@ -86,7 +86,7 @@ func corporateLabConfig(t *testing.T, systems int) Config {
 		token := "lab-it-" + name
 		cfg.SiteOutposts = append(cfg.SiteOutposts, SiteOutpost{Name: name, Token: token, TokenHash: tokenHash(token), Components: site.Simulated()})
 		for _, p := range site.Pushers {
-			if p.IsComponent() {
+			if !p.Pushes {
 				continue
 			}
 			tok := "lab-it-push-" + p.Name
@@ -118,10 +118,10 @@ func corporateLabConfig(t *testing.T, systems int) Config {
 
 // corporateTierGaps are devseed.TierGaps as the corporate world holds them
 // (#2932, with the dev fleet gone in #2935 this is the only list in use): the
-// account-wide scheduling service is a conduit like the meeting platform, its
-// room values fanning out to the systems (#1515), and the gooseneck carries a
-// collected class signal in the corporate rooms (the check reads one on every
-// placed one), so its collected gap is closed there.
+// account-wide scheduling service is a managing component like the meeting platform, its
+// room values fanning out to the systems (#1515). The gooseneck keeps its
+// collected gap: it is passive gear, and nothing lands a reading on it until
+// its feeder's per-channel telemetry does (#1367), the same as the speaker (#3783).
 func corporateTierGaps() map[devseed.Tier]map[string]devseed.TierGap {
 	out := map[devseed.Tier]map[string]devseed.TierGap{}
 	for tier, gaps := range devseed.TierGaps {
@@ -131,7 +131,6 @@ func corporateTierGaps() map[devseed.Tier]map[string]devseed.TierGap {
 		}
 	}
 	out[devseed.TierCollected]["scheduling-service"] = devseed.TierGap{Issue: "#1515"}
-	delete(out[devseed.TierCollected], "lyra-gn-12")
 	return out
 }
 
