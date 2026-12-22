@@ -52,6 +52,9 @@ refs: [1659, 1641, 1623, 1625, 1627, 1628, 1644, 1646, 1692, 1712]
   the service's unmatched records. The outcome in point 7 is now `unmatched` (`unbound` before): a record
   a service reports that no relationship names is still accounted for, not loss, and is counted in the
   service's unmatched records.
+- **Amended (#3820):** nothing counts `unmatched` now. A service keeps a value whose record no relationship
+  names under the record, so it counts `stored`
+  ([ADR-3820](/developer/architecture/decisions/adr-3820/)). The outcome stays so an older ledger still reads.
 - **Context:** #1641 defined one loss ratio per kind per hop and read the ingest hop from receipts.
   The node and server still reported their drops as bespoke counts, in batches rather than items,
   each needing knowledge of its reasons to read. Folding them into the uniform keys lets #1646's

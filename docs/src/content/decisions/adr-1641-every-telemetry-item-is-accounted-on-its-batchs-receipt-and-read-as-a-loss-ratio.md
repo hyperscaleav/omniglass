@@ -74,6 +74,9 @@ refs: [1641, 1623, 453, 1595, 1639, 1640, 1625, 1628, 1691, 1692, 1696, 1698, 16
 - **Amended (#3633):** the outcome `unbound` is now `unmatched`, a record no relationship
   names, counted in the service's unmatched records. It still counts as out, not loss
   ([ADR-1659](/developer/architecture/decisions/adr-1659/)).
+- **Amended (#3820):** nothing counts `unmatched` now. A service keeps a value whose record no relationship
+  names under the record, so it counts `stored`
+  ([ADR-3820](/developer/architecture/decisions/adr-3820/)). The outcome stays so an older ledger still reads.
 - **Not chosen:**
   - **Counting refusals as out.** A fleet refusing a third of its samples would read 0.
   - **New accounting rows.** They perturb the footprint they measure (#1639); columns on the receipt
