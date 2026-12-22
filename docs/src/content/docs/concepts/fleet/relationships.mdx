@@ -1,6 +1,6 @@
 ---
 title: Relationships
-description: "How components and systems are tied together: a relationship has two ends and a type, and the two types built so far are a component managing a system or another component, and a booking service scheduling a system."
+description: "How components and systems are tied together: a relationship has two ends and a type, and the three types built so far are a component managing a system or another component, a booking service scheduling a system, and a component or system being a member of a system."
 sidebar:
   order: 104
 ---
@@ -20,8 +20,8 @@ Every relationship has the same parts:
   it (the upstream **manages**, the downstream is **managed by**), what each end may be, and what
   making one costs. `GET /relationship-types` (`relationship_type:read`) lists every type with all of
   those facts; the code holds the list, so it is the same on every install.
-- **A record**: the row of the upstream the relationship is on, named by a key and a value. Every
-  relationship built so far is on a record.
+- **A record**: the row of the upstream the relationship is on, named by a key and a value. A manages
+  or schedules relationship is always on a record; a membership never is.
 - **How it was made**, in `by`: by hand, from a proposal, by a [match](#when-a-driver-links-things-by-itself),
   derived, or by a seed.
 
@@ -217,6 +217,44 @@ Both lab booking services use it: the one that sends its own records and the pol
 `scheduling-service`. When the one that sends its own records goes quiet, the
 [Not heard](#when-a-service-goes-quiet) rule raises on the service itself, not on its systems.
 
+## Membership: a component or system is a member of a system
+
+A system is made of the things that do a job in it: a codec, a display, a microphone, or a whole
+smaller system, such as the codec system of a meeting room. Each one is a **member of** the system, and
+the system **has** it as a member. A **membership relationship** writes that down. Its upstream is the
+member, a component or a system, and its downstream is the system.
+
+- **A component can be a member of many systems.** A DSP in a rack that feeds three rooms is a member of
+  all three. `is_primary` marks the one membership that seeds the
+  [cascade](/concepts/values/cascade/#structural-multi-membership-a-component-in-n-systems) for a caller
+  with no system in hand.
+- **A system is a member of another only while it fills one of its slots.** Taking it out of its last
+  slot there removes the membership.
+- **Membership is made through the system's members and slots**, not through `POST /relationships`,
+  which refuses one (422), and so do ending and removing one there. Adding a component to a system
+  (`/systems/{name}/members`) or filling a slot makes it. Taking the member out deletes it, and its
+  history keeps that it went.
+- **A membership is on no record.** It has no key and no value.
+- **Membership widens no grant.** Being able to read a system does not let you read a member you could
+  not read before.
+
+**Any system can fill a slot on any system you may change.** It does not have to sit inside it. It
+takes `system:update` on both systems. A loop is refused (409): when room B is already a member of room A,
+directly or through other systems, room A cannot become a member of room B. The refusal says why:
+
+```
+room-a cannot be a member of room-b: room-b is already a member of room-a, directly or through other systems
+```
+
+A system cannot fill a slot of its own (409).
+
+### How a slot is filled
+
+A slot is filled by a `slot_fill` row. A component or a system fills it through its membership in the
+system, so a fill cannot outlive the membership it hangs on. Deleting a component or a system that
+fills a slot ends its fills in the same step, and each ended fill is audited. The admin of the one
+deleted does not need any right on the system that holds the slot ([ADR-0051](/developer/architecture/decisions/adr-0051/), amended).
+
 ## A service that sends its own records
 
 Some services are never polled. A booking service sends what it knows to Omniglass with
@@ -348,12 +386,15 @@ through the relationship still goes while the record is missing.
 
 ## Making and ending a relationship
 
+`POST /relationships` makes a **manages** or a **schedules** relationship. A membership is not made
+here: see [Membership](#membership-a-component-or-system-is-a-member-of-a-system) for how one is made.
+
 A relationship writes onto both of its ends, so making one **costs a write on both**: update on the
 downstream (`system:update` for a system, `component:update` for a component) and the type's permission
-on the upstream (`component:update` for both types so far). An end you cannot read is answered as if it
+on the upstream (`component:update` for manages and schedules). An end you cannot read is answered as if it
 does not exist (404);
-an end you can read but not update is refused (403), naming that end's kind. A relationship is always
-on a record, so making one needs its `key` and `value` (422 without them).
+an end you can read but not update is refused (403), naming that end's kind. A manages or schedules
+relationship is on a record, so making one needs its `key` and `value` (422 without them).
 
 | What | Route | What it does |
 |---|---|---|
@@ -370,10 +411,14 @@ history keeps the names even after an end is gone.
 
 ## Reading relationships
 
-`GET /systems/{name}/relationships` (`system:read`) lists a system's live relationships.
+`GET /systems/{name}/relationships` (`system:read`) lists a system's live relationships, at either end:
+what manages or schedules it, its members, and the system it is a member of.
 `GET /components/{name}/relationships` (`component:read`) lists a component's, at either end: what it
-manages or schedules, and what manages it (`?type=manages` narrows it to one type). `GET /relationships`
-lists them across the fleet, filtered by type or by either end. You see a relationship only when you can
+manages or schedules, what manages it, and the systems it is a member of (`?type=manages` narrows it to
+one type). `GET /relationships`
+lists them across the fleet, filtered by type or by either end. It lists memberships only when you name
+an end, since every component is a member of some system: `?type=membership` with no end is refused
+(422), so name a system or a component. You see a relationship only when you can
 read both of its ends. One whose other end is outside your read is left out, and the list says nothing
 about it: no name and no count.
 
@@ -534,8 +579,9 @@ and the roots they sit under, are the alarm's roots. A root is **outside**
 the system when it is not on the system, not on a member of it (in a slot or not), not on a system
 inside it at any depth, and not on a member of one of those. A system whose holding alarms are all
 rooted outside reads `impacted`; any root inside makes it `own`
-([health](/concepts/health-and-alarms/health/#health-carries-its-cause)). Today these facts come from
-slot assignments and system membership, not from relationships.
+([health](/concepts/health-and-alarms/health/#health-carries-its-cause)). The members and the slots they
+fill come from membership relationships. Which systems are inside a system still comes from system
+parents.
 
 ### Which services reported the values behind an alarm
 
@@ -643,6 +689,28 @@ generated from them.
 />
 
 <SchemaTable
+  table="membership_relationship"
+  notes={{
+    upstream_component_id: 'The component that is a member',
+    upstream_system_id: 'The system that is a member; exactly one of the two is set',
+    downstream_system_id: 'The system it is a member of',
+    is_primary: 'The membership that seeds the cascade for a caller with no system in hand; one per component',
+    by: 'How the relationship was made: hand, proposal, match, derived or seed',
+    ended_at: 'Always empty: a membership is removed, not ended',
+  }}
+/>
+
+<SchemaTable
+  table="slot_fill"
+  notes={{
+    slot_id: 'The slot it fills',
+    system_id: 'The system the slot is on',
+    membership_relationship_id: 'The membership of the component or system that fills it',
+    position: 'Its position within the slot',
+  }}
+/>
+
+<SchemaTable
   table="service_record"
   notes={{
     service_id: 'The service that reports the record',
@@ -679,12 +747,15 @@ generated from them.
 ## Limits today
 
 - **Instance parents are still in place.** System parents and component parents still exist beside relationships.
-  They come out with membership ([#3780](https://github.com/hyperscaleav/omniglass/issues/3780)) and runtime bays
-  ([#3635](https://github.com/hyperscaleav/omniglass/issues/3635)).
-- **Manages and schedules are the only types.** Membership, runtime and connection relationships
+  System parents come out in [#3780](https://github.com/hyperscaleav/omniglass/issues/3780), and component
+  parents with runtime bays ([#3635](https://github.com/hyperscaleav/omniglass/issues/3635)).
+- **Manages, schedules and membership are the only types.** Runtime and connection relationships
   (power, network and signal ride on a connection), and moving dependencies into relationships, come
   in later phases of
   [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
+- **Which systems are inside a system still follows system parents.** A system that fills a slot but
+  is not a child counts as outside it when an alarm is read for `own` or `impacted`. System parents come
+  out in [#3780](https://github.com/hyperscaleav/omniglass/issues/3780).
 - **Moving a record by hand takes two steps.** You end its relationship, then make the new one. Values
   that arrive in between do not land, and they are not kept to land later. A move the match proposes is
   one step, in [Approvals](/admin-guide/approvals/). Moving one without the match in one step comes with
@@ -724,6 +795,6 @@ generated from them.
   system, but the shipped rule watches components only
   ([#3748](https://github.com/hyperscaleav/omniglass/issues/3748)).
 - **A service does not fill a slot yet.** A system's rules can read what a service reports about the
-  system, but a slot filled through a relationship to a service comes with the health model work
-  ([#3636](https://github.com/hyperscaleav/omniglass/issues/3636)). A booking service's slot comes with
+  system, but a slot filled by a service's record comes with
+  [#3756](https://github.com/hyperscaleav/omniglass/issues/3756). A booking service's slot comes with
   the bookings work ([#3062](https://github.com/hyperscaleav/omniglass/issues/3062)).

@@ -466,8 +466,8 @@ func TestQueryCostOfEndingExpiredSnoozes(t *testing.T) {
 			}
 			db.Exec(t, `insert into component (name, product_id) select 'leaf-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
 			db.Exec(t, `insert into system (name) select 'room-' || n from generate_series(1, $1::int) n`, items/10)
-			db.Exec(t, `insert into system_member (system_id, component_id)
-				select y.id, c.id from component c join system y on y.name = 'room-' || (1 + substr(c.name, 6)::int % $1::int)`, items/10)
+			db.Exec(t, `insert into membership_relationship (downstream_system_id, upstream_component_id, by)
+				select y.id, c.id, 'hand' from component c join system y on y.name = 'room-' || (1 + substr(c.name, 6)::int % $1::int)`, items/10)
 			db.Exec(t, `insert into alarm (owner_kind, component_id, severity, message, dedup_key)
 				select 'component', id, 'high', 'down', 'hand' from component`)
 			db.Exec(t, `insert into alarm_snooze (component_id, dedup_key, snoozed_until)
@@ -478,13 +478,13 @@ func TestQueryCostOfEndingExpiredSnoozes(t *testing.T) {
 			}
 		},
 		PerItem: map[string]string{
-			"select $3 from alarm_snooze":           own,
-			"with lockable_rule as":                 own,
-			"select id::text from alarm where":      own,
-			"delete from alarm_snooze where":        own,
-			"from system_member where component_id": own,
-			"from unnest($1::uuid[]) as t(o) where": own,
-			"advisory_xact_lock(hashtextextended(":  own,
+			"select $3 from alarm_snooze":                              own,
+			"with lockable_rule as":                                    own,
+			"select id::text from alarm where":                         own,
+			"delete from alarm_snooze where":                           own,
+			"from membership_relationship where upstream_component_id": own,
+			"from unnest($1::uuid[]) as t(o) where":                    own,
+			"advisory_xact_lock(hashtextextended(":                     own,
 		},
 		Verify: func(t testing.TB, db *querycost.DB, items int) {
 			var left int
@@ -1129,7 +1129,7 @@ func TestQueryCostOfSweepingTheServicesOnSystemFirings(t *testing.T) {
 			db.Exec(t, `insert into component (name, product_id) select 'ucc', id from product where name = 'generic-service'`)
 			db.Exec(t, `insert into system (name) select 'sys-' || n from generate_series(1, $1::int) n`, systems)
 			db.Exec(t, `insert into component (name, product_id) select 'bar-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, systems)
-			db.Exec(t, `insert into system_member (system_id, component_id) select s.id, c.id from system s join component c on c.name = 'bar-' || substr(s.name, 5)`)
+			db.Exec(t, `insert into membership_relationship (downstream_system_id, upstream_component_id, by) select s.id, c.id, 'hand' from system s join component c on c.name = 'bar-' || substr(s.name, 5)`)
 			db.Exec(t, `insert into manages_relationship (upstream_component_id, upstream_instance, downstream_component_id, key_id, value, by)
 				select u.id, c.name, c.id, k.id, c.name, 'seed' from component u, component c, property_type k
 				where u.name = 'ucc' and c.name like 'bar-%' and k.name = 'ucc-room-id'`)
@@ -1186,7 +1186,7 @@ func TestQueryCostOfSweepingManySystemFiringsWithFewRelationships(t *testing.T) 
 			db.Exec(t, `insert into component (name, product_id) select 'ucc', id from product where name = 'generic-service'`)
 			db.Exec(t, `insert into system (name) select 'sys-' || n from generate_series(1, $1::int) n`, items)
 			db.Exec(t, `insert into component (name, product_id) select 'bar-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
-			db.Exec(t, `insert into system_member (system_id, component_id) select s.id, c.id from system s join component c on c.name = 'bar-' || substr(s.name, 5)`)
+			db.Exec(t, `insert into membership_relationship (downstream_system_id, upstream_component_id, by) select s.id, c.id, 'hand' from system s join component c on c.name = 'bar-' || substr(s.name, 5)`)
 			db.Exec(t, `insert into manages_relationship (upstream_component_id, upstream_instance, downstream_component_id, key_id, value, by)
 				select u.id, c.name, c.id, k.id, c.name, 'seed' from component u, component c, property_type k
 				where u.name = 'ucc' and c.name like 'bar-%' and k.name = 'ucc-room-id'`)

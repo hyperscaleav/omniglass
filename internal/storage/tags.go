@@ -563,8 +563,8 @@ target as (
 seed_sys as (
     select s.id
     from system s
-    join system_member m on m.system_id = s.id
-    join target t on t.id = m.component_id
+    join membership_relationship m on m.downstream_system_id = s.id
+    join target t on t.id = m.upstream_component_id
     where case when $2::text = '' then m.is_primary else s.id = $2::uuid end
 ),
 comp_chain(id, depth) as (
@@ -683,8 +683,8 @@ targets as (
 seed_sys as (
     select t.target_id, s.id
     from system s
-    join system_member m on m.system_id = s.id
-    join targets t on t.id = m.component_id
+    join membership_relationship m on m.downstream_system_id = s.id
+    join targets t on t.id = m.upstream_component_id
     where m.is_primary
 ),
 comp_chain(target_id, id, depth) as (

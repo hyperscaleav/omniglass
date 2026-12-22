@@ -85,7 +85,7 @@ func lockHealthComponents(ctx context.Context, q txQuerier, ids []string, others
 	if err := q.QueryRow(ctx, `
 		with n as materialized (
 			select count(*) + $4::int + cardinality($1::uuid[]) > $5::int as alone
-			from (select distinct system_id from system_member where component_id = any($1::uuid[]) limit $5::int + 1) m),
+			from (select distinct downstream_system_id from membership_relationship where upstream_component_id = any($1::uuid[]) limit $5::int + 1) m),
 		fleet as materialized (
 			select n.alone, case when n.alone then pg_advisory_xact_lock(hashtextextended($3, 0))::text
 				else pg_advisory_xact_lock_shared(hashtextextended($3, 0))::text end as taken from n),
@@ -241,7 +241,8 @@ func systemAlarmInputsMany(ctx context.Context, q txQuerier, ids []string) (map[
 		select a.system_id::text, a.id::text, a.raised_at, l.health_effect, a.message,
 			coalesce(case when a.promoted_at is null then a.root_alarm_id::text end, ''), r.raised_at,
 			r.id is not null and not exists (select 1 from inside i where i.top = a.system_id
-				and (r.system_id = i.id or r.component_id in (select m.component_id from system_member m where m.system_id = i.id))),
+				and (r.system_id = i.id or r.component_id in (select m.upstream_component_id from membership_relationship m
+					where m.downstream_system_id = i.id and m.upstream_component_id is not null))),
 			coalesce((select array_agg(distinct x.slot_name order by x.slot_name) from alarm_slot x where x.alarm_id = a.id and x.slot_name <> ''), '{}')
 		from alarm a join severity_level l on l.name = a.severity
 		left join alarm r on r.id = a.root_alarm_id and a.promoted_at is null

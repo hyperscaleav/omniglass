@@ -375,7 +375,7 @@ func (p *PG) setSystemSlotOnce(ctx context.Context, actorID, ownerKind, ownerID 
 	// that caller may read (#1216).
 	if capacity != nil && prior != nil {
 		rows, err := tx.Query(ctx, `
-			select s.id, s.name, count(*) from system_slot_assignment ra
+			select s.id, s.name, count(*) from slot_fill ra
 			  join system s on s.id = ra.system_id
 			 where ra.slot_id = $1
 			 group by s.id, s.name having count(*) > $2
@@ -450,7 +450,7 @@ func (p *PG) setSystemSlotOnce(ctx context.Context, actorID, ownerKind, ownerID 
 	// left in a slot for the other kind (#3657).
 	if prior != nil && prior.Holds != r.Holds {
 		var assigned bool
-		if err := tx.QueryRow(ctx, `select exists (select 1 from system_slot_assignment where slot_id = $1)`, r.ID).Scan(&assigned); err != nil {
+		if err := tx.QueryRow(ctx, `select exists (select 1 from slot_fill where slot_id = $1)`, r.ID).Scan(&assigned); err != nil {
 			return nil, fmt.Errorf("storage: check slot %s is empty: %w", r.ID, err)
 		}
 		if assigned {
@@ -577,7 +577,8 @@ func (p *PG) setSystemSlotOnce(ctx context.Context, actorID, ownerKind, ownerID 
 }
 
 // DeleteSystemSlot withdraws a slot from its owner, taking its typed-slot
-// requirement and every assignment to it with it (both cascade). A slot the
+// requirement and every assignment to it with it (both cascade). A system
+// filling it leaves its membership too (#3636). A slot the
 // owner does not declare is ErrSlotNotFound, so withdrawing twice is an
 // explicit miss rather than a silent no-op.
 func (p *PG) DeleteSystemSlot(ctx context.Context, actorID, ownerKind, ownerID, name string) error {
@@ -607,6 +608,14 @@ func (p *PG) deleteSystemSlotOnce(ctx context.Context, actorID, ownerKind, owner
 	// Resolved once (see SetSystemSlot / slotOwnerArg).
 	ownerArg, err := p.slotOwnerArg(ctx, tx, ownerKind, ownerID)
 	if err != nil {
+		return err
+	}
+
+	// A system is a member of another only while it fills one of its slots
+	// (#3636), so the system fills go first and their memberships with them,
+	// as releaseAssignment ends one. The slot's own delete below would cascade
+	// the fills but leave the memberships, which no route can then remove.
+	if err := endSlotSystemMemberships(ctx, tx, ownerKind, col, ownerArg, name); err != nil {
 		return err
 	}
 
@@ -646,6 +655,31 @@ func (p *PG) deleteSystemSlotOnce(ctx context.Context, actorID, ownerKind, owner
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("storage: commit delete slot: %w", err)
+	}
+	return nil
+}
+
+// endSlotSystemMemberships removes the fills a system holds in the named slot
+// and ends the memberships they hung on. A component's fill is left to the
+// slot's cascade: a component stays a member when it leaves a slot.
+func endSlotSystemMemberships(ctx context.Context, tx pgx.Tx, ownerKind, col string, ownerArg any, name string) error {
+	rows, err := tx.Query(ctx, fmt.Sprintf(`
+		delete from slot_fill f using membership_relationship m, system_slot r
+		where m.id = f.membership_relationship_id and m.upstream_system_id is not null
+		  and r.id = f.slot_id and r.owner_kind = $1 and r.%s = %s and r.name = $3
+		returning f.membership_relationship_id::text`, col, slotOwnerExpr(ownerKind)), ownerKind, ownerArg, name)
+	if err != nil {
+		return fmt.Errorf("storage: release system fills of slot %s: %w", name, err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return fmt.Errorf("storage: release system fills of slot %s: %w", name, err)
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `delete from membership_relationship where id = any($1::uuid[])`, ids); err != nil {
+		return fmt.Errorf("storage: end system memberships of slot %s: %w", name, err)
 	}
 	return nil
 }

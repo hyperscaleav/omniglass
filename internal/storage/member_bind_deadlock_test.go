@@ -6,9 +6,9 @@ import (
 	"testing"
 )
 
-// A first-time bind inserts into system_member, whose foreign key on system_id
-// takes the system's row FOR KEY SHARE, and then restamps the component's label,
-// which waits for the label lock. A label cascade holds the label lock and waits
+// A first-time bind inserts into membership_relationship, whose foreign key on
+// downstream_system_id takes the system's row FOR KEY SHARE, and then restamps
+// the component's label, which waits for the label lock. A label cascade holds the label lock and waits
 // for the same system row FOR UPDATE, so a bind that held the row while it waited
 // for the lock closed a cycle with every cascade (#1214). The lock order is the
 // label lock, then the system row, on every bind path.
@@ -60,7 +60,7 @@ func TestFirstTimeBindNeverDeadlocksALabelCascade(t *testing.T) {
 		bindRound(t, ctx, f, "a first-time bind", func() error {
 			return f.gw.AddMember(ctx, "", "hq-huddle", name, f.all, f.all, f.all, f.all)
 		})
-		if n := f.count(t, ctx, `select count(*) from system_member where component_id = (select id from component where name = $1)`, name); n != 1 {
+		if n := f.count(t, ctx, `select count(*) from membership_relationship where upstream_component_id = (select id from component where name = $1)`, name); n != 1 {
 			t.Fatalf("round %d: %s has %d memberships, want 1", i, name, n)
 		}
 	}
@@ -78,7 +78,7 @@ func TestSlotAssignmentBindNeverDeadlocksALabelCascade(t *testing.T) {
 		bindRound(t, ctx, f, "a slot assignment binding a non-member", func() error {
 			return f.gw.AssignSlot(ctx, "", "hq-huddle", "table-mic", name, f.all, f.all, f.all, f.all)
 		})
-		if n := f.count(t, ctx, `select count(*) from system_member where component_id = (select id from component where name = $1)`, name); n != 1 {
+		if n := f.count(t, ctx, `select count(*) from membership_relationship where upstream_component_id = (select id from component where name = $1)`, name); n != 1 {
 			t.Fatalf("round %d: %s has %d memberships, want 1", i, name, n)
 		}
 	}

@@ -45,8 +45,8 @@ func TestListOutpostEndpoints(t *testing.T) {
 	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "oe-huddle", LocationName: &east.Name}, all, all, all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.Exec(ctx, `insert into system_member (component_id, system_id, is_primary)
-		values ($1, (select id from system where name = 'oe-huddle'), true)`, codec.ID); err != nil {
+	if _, err := conn.Exec(ctx, `insert into membership_relationship (upstream_component_id, downstream_system_id, is_primary, by)
+		values ($1, (select id from system where name = 'oe-huddle'), true, 'hand')`, codec.ID); err != nil {
 		t.Fatal(err)
 	}
 	mk := func(comp, outpost, target string) *storage.Endpoint {

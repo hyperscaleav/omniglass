@@ -48,8 +48,8 @@ func (p *PG) PlatformAlarmCount(ctx context.Context) (int, error) {
 	var n int
 	if err := p.pool.QueryRow(ctx, `
 		select count(*) from alarm a
-		join system_member m on m.component_id = a.component_id
-		where m.system_id = $1 and a.cleared_at is null`, *id).Scan(&n); err != nil {
+		join membership_relationship m on m.upstream_component_id = a.component_id
+		where m.downstream_system_id = $1 and a.cleared_at is null`, *id).Scan(&n); err != nil {
 		return 0, fmt.Errorf("storage: count open platform alarms: %w", err)
 	}
 	return n, nil

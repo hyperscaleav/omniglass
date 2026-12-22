@@ -76,9 +76,10 @@ func (f *healthFixture) assignmentID(t *testing.T, ctx context.Context, system, 
 	t.Helper()
 	var id string
 	if err := f.conn.QueryRow(ctx, `
-		select ra.id from system_slot_assignment ra
+		select ra.id from slot_fill ra
+		join membership_relationship ram on ram.id = ra.membership_relationship_id
 		where ra.system_id = (select id from system where name = $1)
-		  and ra.component_id = (select id from component where name = $2)`, system, component).Scan(&id); err != nil {
+		  and ram.upstream_component_id = (select id from component where name = $2)`, system, component).Scan(&id); err != nil {
 		t.Fatalf("assignment of %s in %s: %v", component, system, err)
 	}
 	return id
@@ -87,7 +88,7 @@ func (f *healthFixture) assignmentID(t *testing.T, ctx context.Context, system, 
 // strandedAssignments counts the assignments whose slot is neither the
 // system's own nor its current standard's: the rows #506 left behind.
 const strandedAssignments = `
-	select count(*) from system_slot_assignment ra
+	select count(*) from slot_fill ra
 	join system s on s.id = ra.system_id
 	join system_slot r on r.id = ra.slot_id
 	where not (r.owner_kind = 'system' and r.system_id = s.id)
@@ -129,7 +130,7 @@ func TestStandardChangeCarriesStaffingOntoTheSlotsThatStillExist(t *testing.T) {
 	}
 	var oldImage, newImage []byte
 	if err := f.conn.QueryRow(ctx, `select old, new from audit_log
-		where resource = 'system_slot_assignment' and verb = 'update' and resource_id = $1
+		where resource = 'slot_fill' and verb = 'update' and resource_id = $1
 		order by id desc limit 1`, carried).Scan(&oldImage, &newImage); err != nil {
 		t.Fatalf("the carry's audit row: %v", err)
 	}
@@ -181,10 +182,10 @@ func TestStandardChangeKeepsPositionsWithinTheNewCapacity(t *testing.T) {
 	if !slices.Equal(pair.AssignedTo, []string{"cap-2"}) || !slices.Equal(pair.Positions, []int{1}) {
 		t.Fatalf("pair on pair-narrow = %v at %v, want cap-2 alone at position 1 (its own 2 is past the capacity)", pair.AssignedTo, pair.Positions)
 	}
-	if n := f.count(t, ctx, `select count(*) from system_member where component_id = (select id from component where name = 'cap-3')`); n != 1 {
+	if n := f.count(t, ctx, `select count(*) from membership_relationship where upstream_component_id = (select id from component where name = 'cap-3')`); n != 1 {
 		t.Fatalf("cap-3 has %d memberships after its release, want it still a member", n)
 	}
-	if n := f.count(t, ctx, `select count(*) from audit_log where resource = 'system_slot_assignment' and verb = 'delete' and resource_id = $1`, released); n != 1 {
+	if n := f.count(t, ctx, `select count(*) from audit_log where resource = 'slot_fill' and verb = 'delete' and resource_id = $1`, released); n != 1 {
 		t.Fatalf("%d delete audit rows for cap-3's released assignment, want 1", n)
 	}
 	// A released member is free: it leaves the system and the estate.
@@ -263,9 +264,10 @@ func TestStaffingWaitsOutAStandardChange(t *testing.T) {
 		t.Fatalf("assign across the change: %v", early)
 	}
 	var standard string
-	if err := f.conn.QueryRow(ctx, `select coalesce(st.name, '') from system_slot_assignment ra
+	if err := f.conn.QueryRow(ctx, `select coalesce(st.name, '') from slot_fill ra
+		join membership_relationship ram on ram.id = ra.membership_relationship_id
 		join system_slot r on r.id = ra.slot_id left join standard st on st.id = r.standard_id
-		where ra.component_id = (select id from component where name = 'bar-1')`).Scan(&standard); err != nil {
+		where ram.upstream_component_id = (select id from component where name = 'bar-1')`).Scan(&standard); err != nil {
 		t.Fatalf("read the assignment: %v", err)
 	}
 	if standard != "huddle-next" {
@@ -291,9 +293,10 @@ func TestStrandedAssignmentBackfillReleasesOnlyTheStrands(t *testing.T) {
 	}
 	up = strings.TrimPrefix(up, "-- migrate:up")
 	// The backfill ran once, before ADR-2032 renamed the tables it names
-	// (20261117050000_system_role_becomes_slot.sql); read it against today's
-	// names so the database it runs on here is the current schema.
-	up = strings.NewReplacer("system_role_assignment", "system_slot_assignment",
+	// (20261117050000_system_role_becomes_slot.sql) and before #3636 moved
+	// assignments into slot_fill; read it against today's names so the
+	// database it runs on here is the current schema.
+	up = strings.NewReplacer("system_role_assignment", "slot_fill",
 		"system_role", "system_slot", "role_id", "slot_id").Replace(up)
 
 	// A second room still on health-huddle keeps its staffing.
@@ -332,7 +335,7 @@ func TestStrandedAssignmentBackfillReleasesOnlyTheStrands(t *testing.T) {
 		if n := f.count(t, ctx, strandedAssignments); n != 0 {
 			t.Fatalf("run %d: %d stranded assignment(s) left", run, n)
 		}
-		if n := f.count(t, ctx, `select count(*) from system_slot_assignment`); n != 2 {
+		if n := f.count(t, ctx, `select count(*) from slot_fill`); n != 2 {
 			t.Fatalf("run %d: %d assignments left, want kept-room's and hq-huddle's own", run, n)
 		}
 	}

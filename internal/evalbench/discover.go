@@ -423,14 +423,15 @@ var pictureKeys = []string{"power-state", "signal-state", "video-input"}
 
 func discoverSystemPictures(ctx context.Context, conn *pgx.Conn, f *Fleet) error {
 	rows, err := conn.Query(ctx, `select s.id::text, s.name, r.id::text, r.name, rd.slot_name, rd.key,
-			a.component_id::text, coalesce(sl.expected_input, '')
+			am.upstream_component_id::text, coalesce(sl.expected_input, '')
 		from system s
 		join system_event_rule_binding b on (b.platform or b.system_id = s.id or b.standard_id = s.standard_id) and coalesce(b.enabled, true)
 		join system_event_rule r on r.id = b.rule_id and r.enabled
 		join system_event_rule_read rd on rd.rule_id = r.id and (rd.binding_id is null or rd.binding_id = b.id)
 		left join system_slot sl on sl.name = rd.slot_name and (sl.system_id = s.id or (sl.system_id is null and sl.standard_id = s.standard_id))
-		left join system_slot_assignment a on a.slot_id = sl.id and a.system_id = s.id
-		order by s.name, r.name, rd.slot_name, rd.key, a.component_id`)
+		left join (slot_fill a join membership_relationship am on am.id = a.membership_relationship_id)
+			on a.slot_id = sl.id and a.system_id = s.id
+		order by s.name, r.name, rd.slot_name, rd.key, am.upstream_component_id`)
 	if err != nil {
 		return fmt.Errorf("evalbench: read the system event rules: %w", err)
 	}
@@ -544,7 +545,9 @@ const calcLevels = 4
 func discoverSystemCalc(ctx context.Context, conn *pgx.Conn, f *Fleet) error {
 	rows, err := conn.Query(ctx, `select s.id::text, s.name, r.id::text, r.name, coalesce(r.reduce ->> 'expr', ''), k.name, k.data_type,
 			(select count(*) from system_calc_rule_input i2 where i2.rule_id = r.id),
-			(select a.component_id::text from system_slot_assignment a join component c on c.id = a.component_id
+			(select am.upstream_component_id::text from slot_fill a
+				join membership_relationship am on am.id = a.membership_relationship_id
+				join component c on c.id = am.upstream_component_id
 				where a.system_id = s.id order by c.name limit 1)
 		from system s
 		join system_calc_rule_binding b on (b.system_id = s.id or b.standard_id = s.standard_id) and coalesce(b.enabled, true)

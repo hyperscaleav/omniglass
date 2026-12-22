@@ -25,7 +25,10 @@ import { withBase } from "../lib/base";
 // `showName` is off where the view is already titled by the location (a sole
 // system's view), so the room is never named twice.
 export default function LocationCard(props: {
-  locationId: string;
+  // Unset where the component has no location at all: the card still shows, reading None.
+  locationId?: string;
+  // The reader may not see the location: the card says so, with no name and no link.
+  withheld?: boolean;
   showName: boolean;
   contents?: string;
   // Where the location comes from, when that is worth saying: a component's own
@@ -41,14 +44,21 @@ export default function LocationCard(props: {
   const locations = useRead(locationsQuery);
   const types = useRead(locationTypesQuery);
   const location = () => (view.data?.locations ?? []).find((l) => l.id === props.locationId);
+  const plain = () => props.withheld || !props.locationId;
   const type = () => (types.data ?? []).find((t) => t.name === location()?.location_type);
   const tags = () => (locations.data ?? []).find((l) => l.id === props.locationId)?.effective_tags ?? {};
   // A room holding one system IS that system: its own panel would only point
   // back at the system, and its form is Configure location, so no second panel
   // is offered for it (#872).
-  const above = () => (view.data ? ancestors(props.locationId, locationIndex(view.data)).slice(0, -1).map((l) => entityLabel(l)) : []);
-  const sole = () => (view.data ? systemsAtLocation(view.data, props.locationId).length === 1 : false);
+  const above = () => (view.data ? ancestors(props.locationId ?? "", locationIndex(view.data)).slice(0, -1).map((l) => entityLabel(l)) : []);
+  const sole = () => (view.data ? systemsAtLocation(view.data, props.locationId ?? "").length === 1 : false);
   return (
+    <Show when={!plain()} fallback={
+      <section data-testid="location-card" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-box border border-base-300 bg-base-200 px-4 py-2.5 text-sm">
+        <Eyebrow label="Location" hint="Where this sits. A location is a folder and its facts; the system in it is what Omniglass monitors." />
+        <span data-testid="location-none" class="text-muted">{props.withheld ? "Hidden from you" : "None"}</span>
+      </section>
+    }>
     <Show when={location()}>
       {(p) => (
         <section data-testid="location-card" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-box border border-base-300 bg-base-200 px-4 py-2.5 text-sm">
@@ -83,6 +93,7 @@ export default function LocationCard(props: {
           </Show>
         </section>
       )}
+    </Show>
     </Show>
   );
 }

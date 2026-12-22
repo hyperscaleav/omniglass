@@ -306,10 +306,11 @@ func TestEnsurePlatformSerializesConcurrentBoots(t *testing.T) {
 	// and every one is the component its outpost names.
 	var members, named int
 	if err := conn.QueryRow(ctx, `
-		select count(*), count(n.name) from system_member m
-		join system s on s.id = m.system_id
+		select count(*), count(n.name) from membership_relationship m
+		join system s on s.id = m.downstream_system_id
 		join system_type st on st.id = s.system_type_id and st.namespace = 'builtin' and st.name = 'platform'
-		left join outpost n on n.platform_component_id = m.component_id`).Scan(&members, &named); err != nil {
+		left join outpost n on n.platform_component_id = m.upstream_component_id
+		where m.upstream_component_id is not null`).Scan(&members, &named); err != nil {
 		t.Fatalf("count platform members: %v", err)
 	}
 	if members != outposts {

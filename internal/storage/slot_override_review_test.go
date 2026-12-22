@@ -59,8 +59,9 @@ func TestAnAlarmRaisedLateNeverOpensBeforeItsRoot(t *testing.T) {
 // assignedAt is when a component was put into a slot of a system.
 func (f *sysAlarmFixture) assignedAt(t *testing.T, component string) string {
 	t.Helper()
-	return f.rows(t, `select to_char(a.created_at, 'YYYY-MM-DD HH24:MI:SS.US') from system_slot_assignment a
-		join component c on c.id = a.component_id where c.name = $1`, component)[0]
+	return f.rows(t, `select to_char(a.created_at, 'YYYY-MM-DD HH24:MI:SS.US') from slot_fill a
+		join membership_relationship am on am.id = a.membership_relationship_id
+		join component c on c.id = am.upstream_component_id where c.name = $1`, component)[0]
 }
 
 // A projector dead since Monday, put into an empty slot on Wednesday, opens
@@ -136,7 +137,7 @@ func TestAnAlarmNeverOpensBeforeItsComponentJoined(t *testing.T) {
 	if len(ids) != 1 {
 		t.Fatalf("shipped alarms = %v, want one", ids)
 	}
-	joined := f.rows(t, `select to_char(m.created_at, 'YYYY-MM-DD HH24:MI:SS.US') from system_member m join component c on c.id = m.component_id where c.name = 'rack-fan'`)[0]
+	joined := f.rows(t, `select to_char(m.created_at, 'YYYY-MM-DD HH24:MI:SS.US') from membership_relationship m join component c on c.id = m.upstream_component_id where c.name = 'rack-fan'`)[0]
 	if got := f.openedAt(t, ids[0]); got < joined {
 		t.Fatalf("alarm opened at %s, before its component joined at %s", got, joined)
 	}

@@ -90,10 +90,11 @@ func TestSeedPlanLandsThePlannedRows(t *testing.T) {
 	gotStaffing := map[slotKey]int{}
 	rows, err = conn.Query(ctx, `
 		select s.name, r.name, p.name, count(*)
-		from system_slot_assignment a
+		from slot_fill a
+		join membership_relationship am on am.id = a.membership_relationship_id
 		join system s on s.id = a.system_id
 		join system_slot r on r.id = a.slot_id
-		join component c on c.id = a.component_id
+		join component c on c.id = am.upstream_component_id
 		join product p on p.id = c.product_id
 		group by 1, 2, 3`)
 	if err != nil {
@@ -124,15 +125,17 @@ func TestSeedPlanLandsThePlannedRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := conn.QueryRow(ctx, `
-		select count(*) from system_slot_assignment a
+		select count(*) from slot_fill a
+		join membership_relationship am on am.id = a.membership_relationship_id
 		join system s on s.id = a.system_id
-		join component c on c.id = a.component_id
+		join component c on c.id = am.upstream_component_id
 		where c.location_id <> s.location_id`).Scan(&misplaced); err != nil {
 		t.Fatal(err)
 	}
 	if err := conn.QueryRow(ctx, `
-		select count(*) from system_slot_assignment a
-		where not exists (select 1 from system_member m where m.system_id = a.system_id and m.component_id = a.component_id)`).Scan(&unmembered); err != nil {
+		select count(*) from slot_fill a
+		join membership_relationship am on am.id = a.membership_relationship_id
+		where not exists (select 1 from membership_relationship m where m.downstream_system_id = a.system_id and m.upstream_component_id = am.upstream_component_id)`).Scan(&unmembered); err != nil {
 		t.Fatal(err)
 	}
 	if components != wantComponents || misplaced != 0 || unmembered != 0 {
@@ -173,7 +176,8 @@ func TestSeedPlanLandsThePlannedRows(t *testing.T) {
 		select s.name || '/' || r.name
 		from endpoint e
 		join driver d on d.id = e.driver_id
-		join system_slot_assignment a on a.component_id = e.component
+		join membership_relationship am on am.upstream_component_id = e.component
+		join slot_fill a on a.membership_relationship_id = am.id
 		join system s on s.id = a.system_id
 		join system_slot r on r.id = a.slot_id
 		where d.name = any($1)`, slices.Collect(maps.Values(simfleet.Control)))
@@ -271,10 +275,11 @@ func TestSeedPlanIsDeterministic(t *testing.T) {
 		}
 		rows, err := conn.Query(ctx, `
 			select s.name || '/' || r.name || '/' || c.name || '/' || coalesce(e.params->>'target', '')
-			from system_slot_assignment a
+			from slot_fill a
+			join membership_relationship am on am.id = a.membership_relationship_id
 			join system s on s.id = a.system_id
 			join system_slot r on r.id = a.slot_id
-			join component c on c.id = a.component_id
+			join component c on c.id = am.upstream_component_id
 			left join endpoint e on e.component = c.id
 			order by 1`)
 		if err != nil {
@@ -600,12 +605,15 @@ func TestSeedPlanSeedsTheMeetingPlatformAndNoneOfItsLinks(t *testing.T) {
 			t.Errorf("the seed made %d rows of %s for the platform, want none", made, table)
 		}
 	}
+	// A membership is audited as a relationship too (#3636), and the seed
+	// puts components in systems, so only the manages and schedules rows count.
 	var audited int
-	if err := conn.QueryRow(ctx, `select count(*) from audit_log where resource = 'relationship'`).Scan(&audited); err != nil {
+	if err := conn.QueryRow(ctx, `select count(*) from audit_log where resource = 'relationship'
+		and resource_id::text not in (select id::text from membership_relationship)`).Scan(&audited); err != nil {
 		t.Fatal(err)
 	}
 	if audited != 0 {
-		t.Errorf("the seed wrote %d relationship audit rows, want none", audited)
+		t.Errorf("the seed wrote %d manages or schedules audit rows, want none", audited)
 	}
 }
 

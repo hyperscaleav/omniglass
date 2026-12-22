@@ -23,6 +23,9 @@ func TestCurrentAuditResources(t *testing.T) {
 		"system_calc_rule_binding":     {"system_calc_rule_binding"},
 		"identity_binding":             {"identity_binding"},
 		"relationship":                 {"relationship"},
+		"system_member":                {"relationship"},
+		"system_slot_assignment":       {"slot_fill"},
+		"slot_fill":                    {"slot_fill"},
 		"auth":                         {"auth"},
 	} {
 		if got := currentAuditResources(in); !slices.Equal(got, want) {
