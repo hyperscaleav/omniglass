@@ -58,7 +58,7 @@ import { entityLabel } from "../lib/entities";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { systemSlotsQuery, SYSTEM_SLOTS_PREFIX } from "../lib/system_slots";
 import { SYSTEM_HEALTH_PREFIX, systemHealthsQuery, componentHealthQuery } from "../lib/health";
-import { isRoomOf, slotsOf } from "../lib/detail";
+import { slotsOf } from "../lib/detail";
 import { can, useMe } from "../lib/auth";
 import { describeError, fmtTime } from "../lib/format";
 import { useNavigate } from "../lib/base";
@@ -292,15 +292,13 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
       onRetry={() => { void components.refetch(); }}
     >
       <div data-testid="component-detail" data-host={props.host} class="@container flex flex-col gap-3">
-        {/* The systems it is part of, then where it is. In the room its system
-            makes, the location and the system are one thing, so no location
-            strip says it again. A blade has no breadcrumb, so its location
+        {/* The systems it is part of, then where it is: both cards always show,
+            reading None where there is nothing, so the page has the same shape
+            every time. A blade has no breadcrumb, so its location
             strip says where the location sits. A plain click on a system
             opens it over this view. */}
         <SystemsStrip systems={stripSystems()} onOpen={(id) => blades.push({ kind: "system", id })} />
-        <Show when={locationId() && !(view.data && isRoomOf(view.data, locationId(), rows().map((r) => r.systemId)))}>
-          <LocationCard locationId={locationId()!} showName provenance={provenance()} path={props.host === "blade"} />
-        </Show>
+        <LocationCard locationId={locationId() ?? undefined} withheld={!!component()?.location_withheld} showName provenance={provenance()} path={props.host === "blade"} />
           <section data-testid="component-card" class="card overflow-hidden border border-base-300 bg-base-200 p-0">
             {/* State, age, identity: the header every detail view opens with.
                 A component has no transitions read, so since-when is what

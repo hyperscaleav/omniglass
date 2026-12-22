@@ -214,6 +214,7 @@ describe("a location the reader may not read (#3040)", () => {
     await mountPage(undefined, unplaced({ location_withheld: true }));
     await screen.findByTestId("component-detail");
     expect(screen.queryByTestId("location-provenance")).toBeNull();
+    expect(within(screen.getByTestId("location-card")).getByText("Hidden from you")).toBeTruthy();
   });
 });
 
@@ -226,6 +227,8 @@ describe("one body in two hosts", () => {
     const blade = await screen.findByRole("dialog");
     await within(blade).findByTestId("component-detail");
     const inBlade = await sectionsPerTab(() => within(blade).getByTestId("component-detail"));
+    // The blade has no breadcrumb, so its location card also says where the location sits.
+    for (const tab of Object.keys(inBlade)) inBlade[tab] = inBlade[tab].filter((t) => t !== "location-path");
     expect(inBlade).toEqual(onPage);
     expect(onPage.Overview).toEqual(expect.arrayContaining(["leaf-header", "tab-rail", "alarms-box", "leaf-identity", "leaf-collection"]));
     // #3093: no Vitals and no metrics grid on Overview; every value is on

@@ -217,13 +217,15 @@ describe("the component leaf", () => {
     expect(within(card).queryByText(/driven by/)).toBeNull();
   });
 
-  // Each fact once (#872 audit): in the room its one system makes, the location
-  // and the system are one thing, already named by the systems strip (and
-  // the path), so no location card says it again.
-  it("shows no location card where its location is the room of a system it is part of", async () => {
+  // The page has the same shape every time (#3803): the SYSTEM card, then the
+  // LOCATION card, even where the location is the room of its one system.
+  it("shows both the system and the location card where its location is the room of its system", async () => {
     await mount();
-    expect(screen.queryByTestId("location-card")).toBeNull();
     expect(within(screen.getByTestId("strip-systems")).getByText("Boardroom System")).toBeTruthy();
+    const card = screen.getByTestId("location-card");
+    expect(within(card).getByText("Boardroom A")).toBeTruthy();
+    const strip = screen.getByTestId("strip-systems");
+    expect(strip.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   // A system is its name and its address (#2757): "Boardroom System" at the
@@ -308,17 +310,33 @@ describe("the component leaf", () => {
       expect(screen.getAllByTestId("strip-systems")).toHaveLength(1);
     });
 
-    it("renders no strip at all when it is in no system", async () => {
+    it("keeps the system card, reading None, when it is in no system", async () => {
       await mount(undefined, []);
-      expect(screen.queryByTestId("strip-systems")).toBeNull();
-      expect(screen.queryByText("Systems")).toBeNull();
-      expect(screen.queryByText("System")).toBeNull();
+      const strip = screen.getByTestId("strip-systems");
+      expect(within(strip).getByText("System")).toBeTruthy();
+      expect(within(strip).getByText("None")).toBeTruthy();
+      expect(within(strip).queryAllByTestId("strip-system")).toHaveLength(0);
     });
 
-    it("keeps the location strip, with no system row, when it is in no system", async () => {
+    it("keeps the location card beside a None system card when it is in no system", async () => {
       await mount(undefined, [], { ...bar, location: "hq", location_id: uuidFor("cf-hq") } as unknown as Component);
       expect(screen.getByTestId("location-card")).toBeTruthy();
-      expect(screen.queryByTestId("strip-systems")).toBeNull();
+      expect(within(screen.getByTestId("strip-systems")).getByText("None")).toBeTruthy();
+    });
+
+    it("keeps the location card, reading None, when it has no location and no system", async () => {
+      await mount(undefined, [], { ...bar, location: undefined, location_id: undefined } as unknown as Component);
+      const card = screen.getByTestId("location-card");
+      expect(within(card).getByText("Location")).toBeTruthy();
+      expect(within(card).getByText("None")).toBeTruthy();
+      expect(within(card).queryByRole("link")).toBeNull();
+    });
+
+    it("keeps the location card, saying Hidden from you, with no link when the location is withheld", async () => {
+      await mount(undefined, one, { ...bar, location: undefined, location_id: undefined, location_withheld: true } as unknown as Component);
+      const card = screen.getByTestId("location-card");
+      expect(within(card).getByText("Hidden from you")).toBeTruthy();
+      expect(within(card).queryByRole("link")).toBeNull();
     });
 
     it("names a system the reader cannot open as plain text, no link and no health", async () => {
@@ -378,8 +396,8 @@ describe("the component leaf", () => {
 
   it("a component filling no slot renders without error", async () => {
     await mount(`/web/components/${uuidFor("cf-c-bar")}`, []);
-    // A quiet state takes no space: no strip for systems it is not in (#3790).
-    expect(screen.queryByTestId("strip-systems")).toBeNull();
+    // The system card still shows, reading None (#3803).
+    expect(within(screen.getByTestId("strip-systems")).getByText("None")).toBeTruthy();
     expect(screen.queryByText(/Not in any system yet/)).toBeNull();
     expect(screen.getByTestId("leaf-collection")).toBeTruthy();
   });

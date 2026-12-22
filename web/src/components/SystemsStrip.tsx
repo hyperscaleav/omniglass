@@ -25,8 +25,8 @@ export type StripSystem = {
 // SystemsStrip: the systems a component is part of, one strip labelled with the
 // plain noun like its siblings (Location, Component), a row for each system:
 // its icon, its name, its health, the slot this component fills, and PRIMARY
-// where the component is in more than one. A component in no system renders
-// nothing at all, so a quiet state takes no space. A plain click on a name
+// where the component is in more than one. A component in no system still shows
+// the card, reading None, so a component's page has the same shape every time. A plain click on a name
 // opens the system over this view (onOpen); a modified click or a middle click
 // still follows the link.
 export default function SystemsStrip(props: { systems: StripSystem[]; onOpen?: (key: string) => void }) {
@@ -36,13 +36,14 @@ export default function SystemsStrip(props: { systems: StripSystem[]; onOpen?: (
     props.onOpen(s.key);
   };
   return (
-    <Show when={props.systems.length > 0}>
+    <>
       <section data-testid="strip-systems" class="flex items-start gap-x-3 rounded-box border border-base-300 bg-base-200 px-4 py-2.5 text-sm">
         <Eyebrow
           class="flex-none pt-[3px]"
           label={props.systems.length > 1 ? "Systems" : "System"}
           hint="Each system this component is in. A name opens its system, and the badge names the slot this component fills there."
         />
+        <Show when={props.systems.length > 0} fallback={<span data-testid="strip-none" class="text-muted">None</span>}>
         <ul class="flex min-w-0 flex-1 flex-col gap-1.5">
           <For each={props.systems}>
             {(s) => (
@@ -70,7 +71,8 @@ export default function SystemsStrip(props: { systems: StripSystem[]; onOpen?: (
             )}
           </For>
         </ul>
+        </Show>
       </section>
-    </Show>
+    </>
   );
 }
