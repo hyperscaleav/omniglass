@@ -756,7 +756,10 @@ func systemPrints(ctx context.Context, tx pgx.Tx, p *PG, ids []string, now time.
 // fingerprint to hold: a metric crossing a threshold moves no property, and
 // its mark must not be passed over (#3608). Read the way the evaluation reads
 // metrics (addMetricMemberValues), one statement for the batch; a key that
-// is no metric reads nothing.
+// is no metric reads nothing. When a service's record links to a member, the
+// newest value of each property the service keeps under that record is held
+// too (linkedPropertyPrints): systemPrintSQL reads only a member's own
+// property rows, and a rule reads the kept ones as the member's (#3820).
 func metricPrints(ctx context.Context, tx pgx.Tx, p *PG, systems, keys []string) (map[string]string, error) {
 	out := map[string]string{}
 	if len(systems) == 0 || len(keys) == 0 {
@@ -789,6 +792,11 @@ func metricPrints(ctx context.Context, tx pgx.Tx, p *PG, systems, keys []string)
 	if err := p.addMetricMemberValues(ctx, tx, values, comps, keys, linked); err != nil {
 		return nil, err
 	}
+	if linked {
+		if err := linkedPropertyPrints(ctx, tx, values, comps, keys); err != nil {
+			return nil, err
+		}
+	}
 	for sys, cs := range members {
 		slices.Sort(cs)
 		var b strings.Builder
@@ -802,6 +810,48 @@ func metricPrints(ctx context.Context, tx pgx.Tx, p *PG, systems, keys []string)
 		out[sys] = b.String()
 	}
 	return out, nil
+}
+
+// linkedPropertyPrints adds to out (component, key, instance, value), for the
+// components given, the newest observed or calculated value of each property
+// of the keys given that a service keeps under a record a live relationship
+// links to the component (#3820), at the instance "@" and the record, so it
+// never meets a value of the component's own. One statement for the batch:
+// each link and key is one index probe for its newest row.
+func linkedPropertyPrints(ctx context.Context, tx pgx.Tx, out map[string]map[string]map[string]string, comps, keys []string) error {
+	if len(comps) == 0 || len(keys) == 0 {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `select l.component::text, t.name, l.record, n.v
+		from `+recordLinksWhereSQL("r.downstream_component_id = any($1::uuid[])", false)+` l
+		cross join (select id, name from property_type_in_effect() where name = any($2::text[])) t
+		cross join lateral (select p.value #>> '{}' as v from property p
+			where p.component_id = l.service and p.property_type_id = t.id and p.instance = l.record
+				and p.upstream_component_id is null and p.provenance in ('observed', 'calculated')
+			order by p.ts desc, p.id desc limit 1) n`, comps, keys)
+	if err != nil {
+		return fmt.Errorf("storage: system fingerprint kept properties: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var comp, key, record string
+		var v *string
+		if err := rows.Scan(&comp, &key, &record, &v); err != nil {
+			return fmt.Errorf("storage: system fingerprint kept properties: %w", err)
+		}
+		if out[comp] == nil {
+			out[comp] = map[string]map[string]string{}
+		}
+		if out[comp][key] == nil {
+			out[comp][key] = map[string]string{}
+		}
+		val := "null"
+		if v != nil {
+			val = *v
+		}
+		out[comp][key]["@"+record] = val
+	}
+	return rows.Err()
 }
 
 func ownerPrint(raw string) string {

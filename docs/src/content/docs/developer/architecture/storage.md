@@ -336,6 +336,9 @@ added rows look like rows the service relayed to the component: an empty instanc
 - **The landing routes the evaluation.** A kept row carries the relationship the batch resolved
   (`KeptRecord`). If that relationship is still live when the batch commits, the row is evaluated as the
   component's own value; if not, no rule evaluates it.
+- **The skip sees what the rules see.** A quiet system is passed over while its fingerprint holds. When a
+  record links to a member, the fingerprint holds the newest value of each property the service keeps
+  under that record, so a new kept value is evaluated on the next tick.
 - **A link change is one transaction.** Ending a relationship ends the streaks its record held on the
   component. Making one marks the record's series due on the component, so its rules read the current
   value on the next pass.

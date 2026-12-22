@@ -636,3 +636,41 @@ func TestAServicesOwnHistoryLeavesOutItsRecords(t *testing.T) {
 		}
 	}
 }
+
+// A quiet system is passed over only while nothing its rules read moves
+// (#3820): a member's property the platform keeps under a record is one of
+// those inputs, so a new value of it is evaluated on the next tick, not when
+// the remembered fingerprint lapses.
+func TestASystemIsNotPassedOverWhenAKeptPropertyMoves(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	spec := storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, SystemRead: scope.Set{All: true}, Name: "lamp-off",
+		FireCriteria: sp(`slot.projection["power-state"] == "off"`), Severity: sp("high")}
+	if _, err := createBoundRule(r.ctx, r.gw, "classroom-std", spec); err != nil {
+		t.Fatal(err)
+	}
+	acct := &skipAccount{}
+	ctx := storage.WithEvalAccount(r.ctx, acct)
+	tick := func() {
+		t.Helper()
+		if _, err := r.gw.CalcTick(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 3 {
+		r.keepProperty(t, "power-state", "on", time.Now().UTC())
+		tick()
+	}
+	// the skip is seen working before the value moves
+	r.keepProperty(t, "power-state", "on", time.Now().UTC())
+	_, skipped := acct.counts()
+	tick()
+	if _, got := acct.counts(); got <= skipped {
+		t.Fatalf("a repeated kept reading skipped no system, want room-101 passed over (the skip must still work)")
+	}
+	r.keepProperty(t, "power-state", "off", time.Now().UTC())
+	tick()
+	if got := r.openOn(t, "room-101"); len(got) != 1 || got[0] != "lamp-off high" {
+		t.Errorf("room-101's open alarms = %v a tick after the kept power-state went off, want lamp-off: the system was passed over", got)
+	}
+}
