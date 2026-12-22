@@ -772,7 +772,7 @@ func markLinkedRecordsDue(ctx context.Context, tx pgx.Tx, ids []string) error {
 			select distinct r.downstream_component_id as c, 'metric'::text as lane, mt.name as key, `+serviceNameSQL("r")+` || '/' || ms.source as source
 			from `+recordRows+` r
 			cross join (select distinct ru.sample_key from component_event_rule ru where ru.enabled and ru.sample_lane = 'metric') k
-			join metric_type mt on mt.name = k.sample_key
+			join metric_type_in_effect() mt on mt.name = k.sample_key
 			cross join lateral (
 				select ms.source from metric_series ms
 				where ms.owner_id = r.upstream_component_id and ms.metric_type_id = mt.id and ms.instance = r.value
@@ -783,7 +783,7 @@ func markLinkedRecordsDue(ctx context.Context, tx pgx.Tx, ids []string) error {
 			select distinct r.downstream_component_id, 'property', pt.name, `+serviceNameSQL("r")+` || '/' || pr.source
 			from `+recordRows+` r
 			cross join (select distinct ru.sample_key from component_event_rule ru where ru.enabled and ru.sample_lane = 'property') k
-			join property_type pt on pt.name = k.sample_key
+			join property_type_in_effect() pt on pt.name = k.sample_key
 			cross join lateral (
 				select pr.source from property pr
 				where pr.component_id = r.upstream_component_id and pr.property_type_id = pt.id and pr.instance = r.value
