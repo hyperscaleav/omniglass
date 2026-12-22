@@ -574,7 +574,7 @@ func endLockedRelationship(ctx context.Context, tx pgx.Tx, actorID string, befor
 	if err != nil {
 		return fmt.Errorf("storage: read ended relationship: %w", err)
 	}
-	return writeAuditRes(ctx, tx, actorID, "delete", "relationship", before.ID, before.audit(), after.audit())
+	return writeAuditRes(ctx, tx, actorID, "end", "relationship", before.ID, before.audit(), after.audit())
 }
 
 // keepEnded remembers a manages relationship a person ended, whoever made it,

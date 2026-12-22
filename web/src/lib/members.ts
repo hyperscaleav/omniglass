@@ -13,7 +13,7 @@ import { keyPrefix } from "./read";
 // membership does. They are one attachment at two levels rather than two facts
 // that can drift apart, which is why staffing a slot creates the membership.
 //
-// It is MANY-VALUED: a shared device belongs to every system it serves, so a
+// It is MANY-VALUED: a shared component belongs to every system it serves, so a
 // divisible room's shared bar is a member of both halves. The console reads it
 // from the component's end; membership itself is written by staffing a slot.
 //
@@ -135,7 +135,7 @@ export function planMembershipChanges(current: Member[], wantPrimary: string | u
 // (staffing a slot there when one was chosen, which creates the membership),
 // make it primary, then leave the system it was in, freeing the slots it held
 // there first since a held slot refuses the leave. Memberships other than the
-// primary are not touched: a shared device that serves two rooms and is moved
+// primary are not touched: a shared component that serves two rooms and is moved
 // out of one keeps the other. `fromSlots` are the slots the component fills in
 // the system it leaves, read by the caller from that system.
 export function planSystemMove(a: { members: Member[]; to: string; toSlot?: string; fromSlots: string[] }): MembershipStep[] {

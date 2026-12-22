@@ -552,7 +552,7 @@ func TestARelationshipEndsIntoHistoryAndPurgesWithIt(t *testing.T) {
 	if got := history(rel.ID); len(got) != 0 {
 		t.Fatalf("history after the purge = %v, want none", got)
 	}
-	if got := audits(rel.ID); !slices.Equal(got, []string{"create:root:manages", "delete:root:manages", "purge:root:manages"}) {
+	if got := audits(rel.ID); !slices.Equal(got, []string{"create:root:manages", "end:root:manages", "purge:root:manages"}) {
 		t.Fatalf("audit after create, end and purge = %v", got)
 	}
 

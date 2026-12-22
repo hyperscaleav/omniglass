@@ -91,7 +91,7 @@ func TestAComponentsRelationshipsLeaveOutAnEndTheCallerCannotRead(t *testing.T) 
 		t.Errorf("ending a relationship with an end out of read = %d %s, want 404", st, raw)
 	}
 	f.c.do(narrow, http.MethodDelete, "/relationships/"+room.ID, nil, http.StatusNoContent)
-	if got := f.relationshipAudits(room.ID); len(got) != 2 || !strings.HasPrefix(got[1], "delete:narrow-reader:") {
+	if got := f.relationshipAudits(room.ID); len(got) != 2 || !strings.HasPrefix(got[1], "end:narrow-reader:") {
 		t.Errorf("audit rows after the end = %v, want the create and one end naming who ended it", got)
 	}
 }

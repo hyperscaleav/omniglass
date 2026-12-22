@@ -5,7 +5,7 @@ sidebar:
   order: 0
 ---
 
-Run AV at scale and you know the feeling. You find out a room is broken when someone walks out of
+Run AV at scale and you know the feeling. You find out a system is broken when someone walks out of
 it. The operation runs on tribal knowledge and last-known-good guesses, and when a high-profile
 meeting goes wrong you are in the postmortem with no data.
 
@@ -15,7 +15,7 @@ shipped a right way to do it. Omniglass exists to ship one.
 ## AV is not built to be observed
 
 Most AV gear is built to be **controlled, not monitored**. You can tell a device what to do; asking
-what it is *doing* is a question the device was not designed to answer. With a handful of rooms you
+what it is *doing* is a question the device was not designed to answer. With a handful of systems you
 can brute-force visibility with grit. With a thousand, it collapses. The reasons are structural:
 
 - **There is no agent.** AV gear is firmware appliances: you ask the device from the outside and take
@@ -23,7 +23,7 @@ can brute-force visibility with grit. With a thousand, it collapses. The reasons
 - **There is no standard API.** Control APIs are usually decent; management data is an
   afterthought, when it exists at all. A different port, protocol and format for every vendor, every
   product, sometimes every firmware revision.
-- **The system is the hard part.** A meeting space is not a device. It is a chain (a display, a video
+- **The system is the hard part.** A system is not one piece of gear. It is a chain (a display, a video
   bar, microphones, a DSP, a control processor, a cloud meeting service, the network) and "working"
   is a fact about the whole chain. Two of those microphones might be redundant.
 - **Every vendor sees only its own.** Each manufacturer's portal shows its own devices: a dozen panes
@@ -49,7 +49,7 @@ near the gear collects over whatever the device speaks (SNMP, HTTP, SSH, telnet,
 processor's own dialect) and a driver normalizes each vendor's reading into one canonical signal, so
 two displays from two vendors answer the same question the same way.
 
-**It models the fleet the way it nests.** Components (the devices) work together as **systems**, and
+**It models the fleet the way it nests.** Components (the pieces of gear) work together as **systems**, and
 systems sit in **locations** nested to any depth. The system is first-class, not a tag,
 so health, alarms and values attach at the level you operate.
 

@@ -35,7 +35,7 @@ import { confirmAction } from "../lib/confirm";
 import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
 import CatalogKey from "../components/CatalogKey";
 
-// Component Types (Catalog > Components: Types): the device-class type
+// Component Types (Catalog > Components: Types): the component type
 // catalog (ADR-0085, the component_type catalog's partial reversal of
 // ADR-0047). It classifies the PRODUCT (`product.component_type_id`), so a
 // component's shape comes through the product it is; this catalog is not a

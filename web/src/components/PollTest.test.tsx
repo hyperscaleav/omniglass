@@ -112,6 +112,17 @@ describe("PollTest", () => {
     expect(card.textContent).toMatch(/model-number: not found at \$\.model/);
   });
 
+  it("shows a device that never answered as a failure, and tells the host", async () => {
+    const heard: { ok: boolean }[] = [];
+    await mount({ run: () => json(200, run("identity", { samples: [], faults: ["snmp get 192.0.2.10:161: request timeout"] })), onResult: (_p, o) => heard.push(o) });
+    fireEvent.click(screen.getByRole("button", { name: "Test identity" }));
+    const card = await screen.findByTestId("poll-result");
+    await waitFor(() => expect(card.getAttribute("data-state")).toBe("timeout"));
+    expect(card.textContent).toMatch(/request timeout/);
+    expect(card.textContent).not.toMatch(/answered, but read no samples/);
+    expect(heard).toEqual([expect.objectContaining({ ok: false })]);
+  });
+
   it("shows the gate's own reason when the endpoint is gated", async () => {
     await mount({
       run: () => json(409, { status: 409, title: "Conflict", detail: "the endpoint is gated, so the poll was not sent: auth: the agent answered authorizationError for the community; fix what refused it, or retry the endpoint (retry-endpoint)" }),

@@ -39,7 +39,7 @@ terms:
         replacement: fleet (everything an install manages), or the entity's own word
   - word: location
     plural: locations
-    definition: A place the fleet occupies, from a campus down to a room, nested under the location it sits in.
+    definition: A place the fleet occupies, at any depth, nested under the location it sits in.
     audience: operator
     collection: locations
     schema: LocationBody
@@ -61,6 +61,14 @@ terms:
     schema: SystemBody
     permission: system
     nav: /systems
+    retired:
+      # A system is any integrated system (AV, security, fire), never framed as a
+      # room. Only the plain phrasings are banned; a lab's own names, a standard
+      # called Huddle Room and a room as a location a customer typed stay legal.
+      - word: the room as a system
+        pattern: '(?i)\b(?:the|a|each|every|one) rooms?(?:''s)? (?:health|page|alarms?|standard|slots?)\b|\bfans? out to the room\b|\bin another room\b|\bposition in a room\b|\bdown to a room\b|\brooms? (?:inside|expects?)\b|\b(?:the|a|each|every|one) rooms?(?:''s)? (?:components?|members?|gear)\b'
+        origin: "#3789"
+        replacement: system (a system is any integrated system, not a room), or location for a place
   - word: system type
     plural: system types
     definition: What a system is for, such as meeting, teaching or signage, never the space it sits in.
@@ -101,12 +109,19 @@ terms:
     audience: admin
   - word: component
     plural: components
-    definition: One managed device or service, an instance of a product, placed at a location and usually a member of a system.
+    definition: One managed piece of equipment or service, an instance of a product, placed at a location and usually a member of a system.
     audience: operator
     collection: components
     schema: ComponentBody
     permission: component
     nav: /components
+    retired:
+      # Device stays for the physical box that answers on the wire ("the device
+      # refused the credential"). The component that stands for it is a component.
+      - word: device as a component
+        pattern: '(?i)\bshared devices?\b|\bdevice[- ]class\b|\b(?:add|adds|adding)(?: and monitor)? an? device\b|\ba new device\b|\bevery device (?:there|in|at|on)\b'
+        origin: "#3789"
+        replacement: component (the managed thing; device only means the physical box that answers on the wire)
   - word: dependency proposal
     plural: dependency proposals
     definition: A dependency between two components that discovery found evidence for, such as a component plugged into a switch port, waiting for an operator to accept or dismiss it.
@@ -197,7 +212,7 @@ terms:
     audience: operator
   - word: component type
     plural: component types
-    definition: The device class a product belongs to, such as display, projector or microphone.
+    definition: The class a product belongs to, such as display, projector or microphone.
     audience: admin
     collection: component-types
     schema: ComponentTypeBody
@@ -251,6 +266,15 @@ terms:
   - word: table read
     plural: table reads
     definition: A driver poll that reads a whole list from an endpoint, such as a power unit's outlets or a switch's ports, so each row becomes an instance and a row it stops reporting goes missing.
+    audience: admin
+  - word: port
+    plural: ports
+    definition: What a cable plugs into on a component, such as port ge2 of a switch or outlet 3 of a power unit, found by its driver in what the device reports and holding every value reported under its name.
+    audience: operator
+    schema: PortBody
+  - word: port type
+    plural: port types
+    definition: The kind of connector a port is, such as RJ45, SFP or an IEC outlet, and what it can carry, such as network, PoE or AC power.
     audience: admin
   - word: standard window
     plural: standard windows

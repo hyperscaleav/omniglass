@@ -111,6 +111,8 @@ function TlsRows(p: { tls: ReachTLS; responsive?: boolean; refused: boolean }) {
 export function GateBreakdown(p: { iface: ReachEndpoint }) {
   const now = createClock(CLOCK_TICK_MS);
   const why = createMemo(() => reason(p.iface, now()));
+  // Null reachability is nothing probed yet, which is not down (#3504).
+  const probed = createMemo(() => p.iface.reachability != null);
   const reachable = createMemo(() => p.iface.reachability?.value === "up");
   // A request rung a refusal holds: the component answered with a refusal
   // retrying cannot fix, so beneath the gate nothing is sent (#1037, #821).
@@ -165,9 +167,9 @@ export function GateBreakdown(p: { iface: ReachEndpoint }) {
         )}
       </Show>
       <div class="flex items-center gap-2">
-        <span class={`inline-block size-2 shrink-0 rounded-full ${reachable() ? "bg-success" : "bg-error"}`} />
+        <span class={`inline-block size-2 shrink-0 rounded-full ${!probed() ? TONE_DOT.unknown : reachable() ? "bg-success" : "bg-error"}`} />
         <span class="min-w-16 shrink-0 uppercase tracking-wide text-faint text-[10px]">reachability</span>
-        <span class="text-muted">endpoint {reachable() ? "up" : "down"}</span>
+        <span class="text-muted">{!probed() ? "not probed yet" : `endpoint ${reachable() ? "up" : "down"}`}</span>
       </div>
       <Show when={why()}>
         <p class="mt-0.5 rounded-md bg-warning/10 px-2 py-1.5 text-[11.5px] text-base-content/70 break-words">{why()}</p>

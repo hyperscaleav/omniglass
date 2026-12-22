@@ -155,9 +155,9 @@ func TestALinkMoveWaitsForApprovalAndKeepsHistory(t *testing.T) {
 	if n := r.count(`select count(*) from manages_relationship where id = $1 and ended_at is not null`, old); n != 1 {
 		t.Errorf("the old link is not kept as history")
 	}
-	if r.audits("approve", "approval") != 1 || r.audits("delete", "relationship") != 1 || r.audits("create", "relationship") != 1 {
-		t.Errorf("audit rows: approve %d, delete %d, create %d, want one each",
-			r.audits("approve", "approval"), r.audits("delete", "relationship"), r.audits("create", "relationship"))
+	if r.audits("approve", "approval") != 1 || r.audits("end", "relationship") != 1 || r.audits("create", "relationship") != 1 {
+		t.Errorf("audit rows: approve %d, end %d, create %d, want one each",
+			r.audits("approve", "approval"), r.audits("end", "relationship"), r.audits("create", "relationship"))
 	}
 	r.match()
 	r.none("after the move")

@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/egress"
 	"github.com/hyperscaleav/omniglass/internal/relationship"
@@ -1294,6 +1295,14 @@ type Gateway interface {
 	// host edges (ResolveHoldSet).
 	CreateComponentDependency(ctx context.Context, actorID, component string, spec ComponentDependencySpec, read, update scope.Set) (*ComponentDependency, error)
 	ListComponentDependencies(ctx context.Context, component string, read scope.Set) (*ComponentDependencyList, error)
+	// ComponentPorts is a component's ports (#3808): each row of a poll its
+	// driver declares as ports, with every value reported under it, the rows
+	// mapped to it and what is plugged into it, within read (and a plugged-in
+	// component's system within systemRead).
+	ComponentPorts(ctx context.Context, componentRef string, read, systemRead scope.Set) ([]Port, error)
+	// ReconcilePortTypes holds the port type catalog table to the shipped
+	// port types (#3808, boot seed).
+	ReconcilePortTypes(ctx context.Context, types []connection.PortType) error
 	DeleteComponentDependency(ctx context.Context, actorID, component, kind, upstream string, read, update scope.Set) error
 	// Dependency proposals (#2875, ADR-2875): edges a discovery source found
 	// evidence for, listed within the caller's component read on both ends and

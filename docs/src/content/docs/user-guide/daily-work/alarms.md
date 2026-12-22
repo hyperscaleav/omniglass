@@ -265,8 +265,8 @@ the outline:
 
 **Impacted, not its own.** A health badge reads **outage · impacted by switch-1** when every alarm pulling
 the system (or the component, or the location) down was caused by that upstream's outage, and for
-a system that upstream is outside it: the room is out, and the fix is the switch, not the room. A room
-with a fault of its own besides, or whose switch or PDU is a member of the room, reads its health
+a system that upstream is outside it: the system is out, and the fix is the switch, not the system. A system
+with a fault of its own besides, or whose switch or PDU is a member of the system, reads its health
 without it, as its own. Each alarm's side panel names its cause the same way: **Caused by: Reachability
 lost on switch-1**.
 

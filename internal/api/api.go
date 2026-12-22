@@ -569,6 +569,7 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 	registerLocationTypeMetricRoutes(api, a, gw)
 	registerEffectiveMetricRoutes(api, a, gw)
 	registerTableInstanceRoutes(api, a, gw)
+	registerComponentPortRoutes(api, a, gw)
 	registerSlotRoutes(api, a, gw)
 	registerSystemEventRuleRoutes(api, a, gw)
 	registerSystemEventRuleBindingRoutes(api, a, gw)
