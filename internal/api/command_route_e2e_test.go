@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/api"
+	"github.com/hyperscaleav/omniglass/internal/bus"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/secret"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -59,7 +60,13 @@ func newRoutedHTTP(t *testing.T) *routedHTTP {
 		t.Fatal(err)
 	}
 	t.Cleanup(gw.Close)
-	srv := httptest.NewServer(api.NewHandler(gw))
+	// A bus, so a value pushed to /telemetry:push lands as it does in a server.
+	busSrv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, gw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(busSrv.Shutdown)
+	srv := httptest.NewServer(api.NewHandler(gw, api.WithTelemetryPublisher(busSrv)))
 	t.Cleanup(srv.Close)
 	f.c = &apiClient{t: t, ctx: f.ctx, base: srv.URL}
 	all := scope.Set{All: true}
@@ -261,12 +268,12 @@ func TestACommandThroughAPlatformNeedsOnlyTheDisplay(t *testing.T) {
 // A match never does what you could not do by hand (#3889, ADR-3889.2): an
 // operator who may edit and command one display types on it the id of a
 // record the platform lists that nothing matched, a device they hold no grant
-// on. They could not link the platform to their display by hand, so the match
+// on, then pushes it as the display's own reading. They could not link the platform to their display by hand, so the match
 // makes no link: the record waits in Approvals for someone who may, nothing
 // the platform reports on that record reaches their display, and a reboot of
 // their display does not go through the platform to the device. Someone who
 // may update the platform approves it, and then the link stands.
-func TestATypedValueDoesNotPointThePlatformAtAnotherDevice(t *testing.T) {
+func TestATypedOrPushedValueDoesNotPointThePlatformAtAnotherDevice(t *testing.T) {
 	t.Parallel()
 	r := newRoutedHTTP(t)
 	f := r.relationshipE2E
@@ -312,31 +319,45 @@ func TestATypedValueDoesNotPointThePlatformAtAnotherDevice(t *testing.T) {
 		return ""
 	}
 
-	// The panel's editor types D-9 on the panel. The match links nothing.
+	// nothingReaches checks that the match linked nothing, that nothing the
+	// platform reports on D-9 lands on the panel, and that a reboot of the
+	// panel does not go through the platform.
+	nothingReaches := func(when string, as string) {
+		t.Helper()
+		_, err := r.pg.MatchRecords(f.ctx)
+		must(err)
+		if n := links(); n != 0 {
+			t.Fatalf("%s: the match made %d links from D-9 to the panel, want none", when, n)
+		}
+		if o := ownerOfD9(); o != "" {
+			t.Errorf("%s: what the platform reports on D-9 lands on %s, want nowhere", when, o)
+		}
+		var sent routedWire
+		mustJSON(t, f.c.do(as, http.MethodPost, "/components/panel-2/commands:issue", map[string]any{"command_type": "reboot"}, http.StatusOK), &sent)
+		if sent.Via != nil {
+			t.Errorf("%s: the reboot of the panel went through %+v, want the panel's own", when, sent.Via)
+		}
+		pulled, err := r.pg.PendingOutpostCommands(f.ctx, "edge-cloud")
+		must(err)
+		if len(pulled) != 0 {
+			t.Errorf("%s: the platform's outpost pulled %+v, want nothing", when, pulled)
+		}
+	}
+
+	// The panel's editor types D-9 on the panel.
 	editor := f.user("panel-2-operator", grant{role: "operator", scopeKind: "component", scopeID: f.ids["panel-2"]})
 	f.c.do(editor, http.MethodPut, "/components/panel-2/properties/ucc-room-id", map[string]any{"value": "D-9"}, http.StatusOK)
-	_, err = r.pg.MatchRecords(f.ctx)
-	must(err)
-	if n := links(); n != 0 {
-		t.Fatalf("the match made %d links from D-9 to the panel, want none", n)
-	}
+	nothingReaches("typed", editor)
 
-	// Nothing the platform reports on D-9 lands on the panel.
-	if o := ownerOfD9(); o != "" {
-		t.Errorf("what the platform reports on D-9 lands on %s, want nowhere", o)
-	}
-
-	// A reboot of the panel does not go through the platform.
-	var sent routedWire
-	mustJSON(t, f.c.do(editor, http.MethodPost, "/components/panel-2/commands:issue", map[string]any{"command_type": "reboot"}, http.StatusOK), &sent)
-	if sent.Via != nil {
-		t.Errorf("the reboot of the panel went through %+v, want the panel's own", sent.Via)
-	}
-	pulled, err := r.pg.PendingOutpostCommands(f.ctx, "edge-cloud")
-	must(err)
-	if len(pulled) != 0 {
-		t.Errorf("the platform's outpost pulled %+v, want nothing", pulled)
-	}
+	// The same operator pushes D-9 as the panel's own reading.
+	f.c.do(editor, http.MethodPost, "/telemetry:push", map[string]any{
+		"owner":      map[string]any{"kind": "component", "ref": "panel-2"},
+		"properties": []map[string]any{{"name": "ucc-room-id", "value": "D-9"}},
+	}, http.StatusAccepted)
+	waitFor(t, "the pushed room id", func() bool {
+		return f.count(`select count(*) from match_value where owner_id = $1 and not declared and value = 'D-9'`, f.ids["panel-2"]) == 1
+	})
+	nothingReaches("pushed", editor)
 
 	// The record waits in Approvals, for someone who may update the platform:
 	// not the panel's operator.
