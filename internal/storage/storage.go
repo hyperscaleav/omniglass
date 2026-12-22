@@ -838,7 +838,7 @@ type Gateway interface {
 	// ListUnmatchedRecords reads the records a service reported that no
 	// relationship names (#1282, #3633), scoped by component read on it.
 	ListUnmatchedRecords(ctx context.Context, serviceRef string, read, systemRead scope.Set) ([]UnmatchedRecord, error)
-	// The approvals inbox (#3761): every item waiting for an admin that the
+	// The approvals inbox (#3761): every item waiting for an approver that the
 	// caller may see, and the decisions on several at once, each item in its
 	// own transaction with its audit rows.
 	ListApprovals(ctx context.Context, f ApprovalFilter, sc ApprovalScopes) ([]Approval, error)

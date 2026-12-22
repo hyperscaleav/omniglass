@@ -1019,7 +1019,7 @@ func writeMatches(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, err
 		counted := min(len(r.found), matchCountedMost+1)
 		outcomes, lines, fields, says = append(outcomes, r.outcome), append(lines, line), append(fields, field), append(says, r.fields[field])
 		kinds, found, cands = append(kinds, kind), append(found, int32(counted)), append(cands, pgTextArray(ids))
-		// A move waits for an admin: the match finds one target and the live
+		// A move waits for an approver: the match finds one target and the live
 		// link leads to another.
 		moved = append(moved, r.outcome == MatchMatched && r.link != "" && r.target != r.found[0].id)
 	}

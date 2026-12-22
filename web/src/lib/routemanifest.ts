@@ -70,7 +70,7 @@ export const ROUTE_MANIFEST: RouteEntry[] = [
   { path: "/profile/subscriptions", shell: "protected", page: "Subscriptions", smoke: "/profile/subscriptions" },
   // The console inbox (#1355): the bell in the top bar opens it.
   { path: "/inbox", shell: "protected", page: "Inbox", smoke: "/inbox" },
-  // The approvals inbox (#3761): what waits for an admin to approve or reject.
+  // The approvals inbox (#3761): what waits for someone to approve or reject.
   { path: "/approvals", shell: "protected", page: "Approvals", smoke: "/approvals" },
   { path: "/users", shell: "protected", page: "Users", smoke: "/users" },
   { path: "/roles", shell: "protected", page: "Roles", smoke: "/roles" },

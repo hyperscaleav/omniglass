@@ -38,7 +38,7 @@ func (recordApprovals) Kinds() []string {
 // recordItem is one record item: the kind, the record, and for a move or a
 // re-point the one target it moves the link to and the link it ends. Naming
 // the link means an item whose link a person changed since it was read is a
-// different item, so approving the old one ends nothing the admin was not
+// different item, so approving the old one ends nothing the approver was not
 // shown.
 type recordItem struct {
 	kind, service, keyID, value, target, ends string
@@ -90,7 +90,7 @@ func parseRecordItem(id string) (parsedRecordItem, bool) {
 }
 
 // waitingRecordsSQL reads, for the services in $1, each record that waits
-// for an admin, as kind, record, the link it would end (empty for none), its
+// for approval, as kind, record, the link it would end (empty for none), its
 // targets and when the pass decided. A record narrows it to one ($2..$4), a
 // kind to that kind ($5), and locations to the items with a target or a
 // current link placed in one of them ($6), all ahead of the bound, so a
@@ -159,7 +159,7 @@ func scanWaitingRecords(rows pgx.Rows) ([]waitingRecord, error) {
 	for rows.Next() {
 		var w waitingRecord
 		if err := rows.Scan(&w.kind, &w.service, &w.keyID, &w.key, &w.value, &w.link, &w.targets, &w.decided, &w.current, &w.by, &w.was, &w.targetKind); err != nil {
-			return nil, fmt.Errorf("storage: read the records waiting for an admin: %w", err)
+			return nil, fmt.Errorf("storage: read the records waiting for approval: %w", err)
 		}
 		if w.kind != ApprovalAmbiguousMatch && len(w.targets) == 1 {
 			w.target, w.ends = w.targets[0], w.link
@@ -194,7 +194,7 @@ func (recordApprovals) List(ctx context.Context, tx pgx.Tx, f ApprovalFilter, sc
 	}
 	rows, err = tx.Query(ctx, waitingRecordsSQL, services, nil, nil, nil, nullIfEmpty(f.Kind), f.within)
 	if err != nil {
-		return nil, fmt.Errorf("storage: read the records waiting for an admin: %w", err)
+		return nil, fmt.Errorf("storage: read the records waiting for approval: %w", err)
 	}
 	ws, err := scanWaitingRecords(rows)
 	if err != nil {

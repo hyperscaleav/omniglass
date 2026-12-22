@@ -885,7 +885,7 @@ components:
       type: object
     ApprovalBody:
       additionalProperties: false
-      description: A change that waits for an admin to approve or reject it, such as a record the driver's match found two or more candidates for, or a link the match says belongs to something else.
+      description: A change that waits for someone who may approve it to say yes or no, such as a record the driver's match found two or more candidates for, or a link the match says belongs to something else.
       properties:
         can_approve:
           description: Whether the caller holds it on at least one choice, and on what the subject is linked to now. An item it cannot approve is refused
@@ -901,7 +901,7 @@ components:
           $ref: "#/components/schemas/MatchedThingBody"
           description: What the subject is linked to now; absent when nothing is, or when the caller cannot read it
         current_by:
-          description: "How the current link was made: hand by a person or a token, proposal by an admin approving an item here, match by the driver's match, seed by the lab seed"
+          description: "How the current link was made: hand by a person or a token, proposal by a person approving an item here, match by the driver's match, seed by the lab seed"
           enum:
             - hand
             - proposal
@@ -920,7 +920,7 @@ components:
           description: The item's address for a decision. It says what was read, so deciding an item that changed since is refused
           type: string
         kind:
-          description: "What waits: ambiguous_match is a record the driver's match found two or more candidates for, which an admin chooses between; link_move is a linked record the match now finds another thing for, which moves only on approval (a link made by a person is pinned, so this is how the match proposes a change to it); re_point is a record with no link that matches what another record of the same service is linked to, as when the service gives a thing a new ID"
+          description: "What waits: ambiguous_match is a record the driver's match found two or more candidates for, which a person chooses between; link_move is a linked record the match now finds another thing for, which moves only on approval (a link made by a person is pinned, so this is how the match proposes a change to it); re_point is a record with no link that matches what another record of the same service is linked to, as when the service gives a thing a new ID"
           type: string
         locations:
           description: "Where its choices and current link are, among those the caller can read: what the location filter looks at"
@@ -21835,7 +21835,7 @@ paths:
       x-omniglass-permission: component:read
   /approvals:
     get:
-      description: "The approvals inbox: every change that waits for an admin, newest first, each with its kind, its subject, why it waits, what approving it does, and the permission that approves it. Today its items come from the driver's match: a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). An item goes when its record links or the match finds something else. Gated by component:update: an item about a record lists only when the caller may update the service that reports it, and its choices and current link are named only within the caller's read. can_approve says whether the caller may also update what it would link to; POST /approvals:approve refuses an item it may not."
+      description: "The approvals inbox: every change that waits for someone who may approve it, newest first, each with its kind, its subject, why it waits, what approving it does, and the permission that approves it. Today its items come from the driver's match: a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). An item goes when its record links or the match finds something else. Gated by component:update: an item about a record lists only when the caller may update the service that reports it, and its choices and current link are named only within the caller's read. can_approve says whether the caller may also update what it would link to; POST /approvals:approve refuses an item it may not."
       operationId: list-approvals
       parameters:
         - description: Only items of this kind, as an item's kind names it. A kind no item can have is refused with the kinds there are
@@ -21869,7 +21869,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: List what waits for an admin to approve or reject
+      summary: List what waits for someone to approve or reject
       x-omniglass-mcp: {}
       x-omniglass-permission: component:update
   /approvals:approve:

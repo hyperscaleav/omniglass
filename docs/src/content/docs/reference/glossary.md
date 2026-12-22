@@ -55,7 +55,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | --- | --- | --- | --- | --- |
 | **UCC platform** | A unified-communications cloud service (a meeting platform) that registers rooms and the components in them and reports, over one account, each room's status, health and issues and each managed component's state. |  |  |  |
 | **action rule** | A rule that decides when a notification about an alarm is sent, and to which targets. | `/action-rules` | `rule` |  |
-| **approval** | A change that waits for an admin to approve or reject it, such as a record the driver's match found two or more candidates for, or a link the match says belongs to something else. | `/approvals` |  |  |
+| **approval** | A change that waits for someone who may approve it to say yes or no, such as a record the driver's match found two or more candidates for, or a link the match says belongs to something else. | `/approvals` |  |  |
 | **audit event** | One recorded privileged action or sign-in, with who did it, when and to what. | `/audit-log` | `audit` |  |
 | **calc rule** | A rule that derives a new value from other signals on each owner it applies to. | `/calc-rules` | `rule` |  |
 | **capacity** | How much more load the deployment can take before a queue falls behind, read from each queue's measured load and the costs measured on a test machine. |  |  |  |

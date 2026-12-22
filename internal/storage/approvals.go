@@ -15,7 +15,7 @@ import (
 )
 
 // The approvals inbox (#3761, Epic #3624, ADR-3624): one platform-wide list of
-// every change that waits for an admin. Each item has a kind, a subject (what
+// every change that waits for someone who may approve it. Each item has a kind, a subject (what
 // it is about), the permission that approves it, and what approving it does.
 //
 // Items come from sources. A source knows its own kinds, lists the items of
@@ -61,7 +61,7 @@ var (
 	ErrApprovalKind = errors.New("storage: no such approval kind")
 )
 
-// Approval is one item waiting for an admin.
+// Approval is one item waiting for someone who may approve it.
 type Approval struct {
 	// ID addresses the item for a decision. It says what was read, so an
 	// item that changed since is refused (ErrApprovalChanged).

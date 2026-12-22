@@ -37,7 +37,7 @@ import {
 } from "../lib/approvals";
 
 // Approvals (#3761): the approvals inbox, every change that waits for an
-// admin in one list. Each row says what kind it is, what it is about (a
+// approver in one list. Each row says what kind it is, what it is about (a
 // record a service reports, and the service), why it waits, what approving it
 // links to, and the permission that approves it. Rows are picked with their
 // boxes and approved or rejected together; an item with several choices is
@@ -49,7 +49,7 @@ import {
 // went through and what was refused.
 
 const HINTS = {
-  page: "Changes that wait for an admin. The driver's match never guesses: a record it finds several things for, a link it now says belongs elsewhere, and a record that came back under a new ID all wait here. Approving one links it; rejecting one changes nothing, and it stays gone until the match finds something else.",
+  page: "Changes that wait for someone who may approve them. The driver's match never guesses: a record it finds several things for, a link it now says belongs elsewhere, and a record that came back under a new ID all wait here. Approving one links it; rejecting one changes nothing, and it stays gone until the match finds something else.",
   empty: "When the driver's match cannot decide on its own, the record waits here: two or more things it could be, a link it now says belongs elsewhere, or a record that came back under a new ID.",
 };
 

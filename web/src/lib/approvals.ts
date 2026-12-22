@@ -2,7 +2,7 @@ import { query } from "@solidjs/router";
 import { api } from "../api/client";
 import type { ApprovalBody, ApprovalChoiceBody, ApprovalResultBody } from "../api/api.gen";
 
-// The approvals inbox (#3761): every change that waits for an admin, from
+// The approvals inbox (#3761): every change that waits for an approver, from
 // every source, in one list. Each item has a kind, a subject (what it is
 // about), the permission that approves it and whether the reader holds it.
 // The first kinds come from the driver's match. The server holds every item to

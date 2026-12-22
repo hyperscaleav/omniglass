@@ -935,7 +935,7 @@ export type AppendAssistantConversationInputBody = {
 };
 
 /**
- * How the current link was made: hand by a person or a token, proposal by an admin approving an item here, match by the driver's match, seed by the lab seed
+ * How the current link was made: hand by a person or a token, proposal by a person approving an item here, match by the driver's match, seed by the lab seed
  */
 export type ApprovalBodyCurrentBy = typeof ApprovalBodyCurrentBy[keyof typeof ApprovalBodyCurrentBy];
 
@@ -1015,7 +1015,7 @@ export type ApprovalSubjectBody = {
 };
 
 /**
- * A change that waits for an admin to approve or reject it, such as a record the driver's match found two or more candidates for, or a link the match says belongs to something else.
+ * A change that waits for someone who may approve it to say yes or no, such as a record the driver's match found two or more candidates for, or a link the match says belongs to something else.
  */
 export type ApprovalBody = {
   /** Whether the caller holds it on at least one choice, and on what the subject is linked to now. An item it cannot approve is refused */
@@ -1027,7 +1027,7 @@ export type ApprovalBody = {
   choices: ApprovalChoiceBody[] | null;
   /** What the subject is linked to now; absent when nothing is, or when the caller cannot read it */
   current?: MatchedThingBody;
-  /** How the current link was made: hand by a person or a token, proposal by an admin approving an item here, match by the driver's match, seed by the lab seed */
+  /** How the current link was made: hand by a person or a token, proposal by a person approving an item here, match by the driver's match, seed by the lab seed */
   current_by?: ApprovalBodyCurrentBy;
   /** Whether the subject is linked to something the caller cannot read, so is not named */
   current_hidden: boolean;
@@ -1035,7 +1035,7 @@ export type ApprovalBody = {
   found: number;
   /** The item's address for a decision. It says what was read, so deciding an item that changed since is refused */
   id: string;
-  /** What waits: ambiguous_match is a record the driver's match found two or more candidates for, which an admin chooses between; link_move is a linked record the match now finds another thing for, which moves only on approval (a link made by a person is pinned, so this is how the match proposes a change to it); re_point is a record with no link that matches what another record of the same service is linked to, as when the service gives a thing a new ID */
+  /** What waits: ambiguous_match is a record the driver's match found two or more candidates for, which a person chooses between; link_move is a linked record the match now finds another thing for, which moves only on approval (a link made by a person is pinned, so this is how the match proposes a change to it); re_point is a record with no link that matches what another record of the same service is linked to, as when the service gives a thing a new ID */
   kind: string;
   /**
      * Where its choices and current link are, among those the caller can read: what the location filter looks at
@@ -15428,8 +15428,8 @@ export const getListApprovalsUrl = (params?: ListApprovalsParams,) => {
 }
 
 /**
- * The approvals inbox: every change that waits for an admin, newest first, each with its kind, its subject, why it waits, what approving it does, and the permission that approves it. Today its items come from the driver's match: a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). An item goes when its record links or the match finds something else. Gated by component:update: an item about a record lists only when the caller may update the service that reports it, and its choices and current link are named only within the caller's read. can_approve says whether the caller may also update what it would link to; POST /approvals:approve refuses an item it may not.
- * @summary List what waits for an admin to approve or reject
+ * The approvals inbox: every change that waits for someone who may approve it, newest first, each with its kind, its subject, why it waits, what approving it does, and the permission that approves it. Today its items come from the driver's match: a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). An item goes when its record links or the match finds something else. Gated by component:update: an item about a record lists only when the caller may update the service that reports it, and its choices and current link are named only within the caller's read. can_approve says whether the caller may also update what it would link to; POST /approvals:approve refuses an item it may not.
+ * @summary List what waits for someone to approve or reject
  */
 export const listApprovals = async (params?: ListApprovalsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listApprovalsResponse> => {
 

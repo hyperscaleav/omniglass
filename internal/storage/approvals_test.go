@@ -16,7 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// The approvals inbox (#3761): every change that waits for an admin is one
+// The approvals inbox (#3761): every change that waits for an approver is one
 // item, with a kind, a subject and the permission that approves it. Its first
 // kinds come from what the matching pass found: a record with several
 // candidates, a link the match now says belongs elsewhere, and a record that
@@ -193,7 +193,7 @@ func TestALinkMadeByHandIsPinned(t *testing.T) {
 }
 
 // A record that comes back under a new ID matches what the old one is linked
-// to: neither moves by itself, and a re-point waits for an admin.
+// to: neither moves by itself, and a re-point waits for an approver.
 func TestARecordThatChangesIDRaisesARePoint(t *testing.T) {
 	t.Parallel()
 	r := newMatchRig(t)
