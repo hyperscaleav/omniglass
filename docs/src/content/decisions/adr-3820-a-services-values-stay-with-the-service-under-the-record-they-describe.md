@@ -61,7 +61,9 @@ refs: [3820, 3634, 3739, 3760, 3778, 3781, 3773, 3839, 3840, 1282, 2865]
      events, its log lines and its instance lists skip every row at an instance that is one of its records
      (a live or ended relationship's, or one it has kept a row under, noted in `kept_record`, which outlasts
      the unmatched list and a purged relationship) or a part of one. Those rows show in its reported lists and its unmatched records,
-     each held to the reader's scope of the component.
+     each held to the reader's scope of the component. A purged relationship takes its record's rows off
+     both: they stay stored on the service, under the record, and no page reads them, since no relationship
+     says what the record described.
   10. **A record's time is held to the server's clock.** A row kept under a record and dated more than five
      minutes ahead lands at arrival, as an outpost's probe key does (ADR-0161): one record's rows are one
      series that moves from component to component, so a row dated ahead would outrank the next

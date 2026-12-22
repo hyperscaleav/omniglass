@@ -399,7 +399,7 @@ on a record, so making one needs its `key` and `value` (422 without them).
 |---|---|---|
 | Make one | `POST /relationships` | Makes the relationship and writes one audit row naming you and it. |
 | End one | `DELETE /relationships/{id}` | Sets when it ended. It stops routing values, and it stays in history. The audit row reads "end", not "delete", because nothing is removed. |
-| Remove one | `POST /relationships/{id}:purge` | Only for one already ended. Removes it and its history, and writes an audit row naming who removed it. Refused (409) while a command sent through it has no outcome yet; the refusal names that command. |
+| Remove one | `POST /relationships/{id}:purge` | Only for one already ended. Removes it and its history, and writes an audit row naming who removed it. The values its record kept stay stored on the service, but no longer show on the component or on the service's reported lists. Refused (409) while a command sent through it has no outcome yet; the refusal names that command. |
 
 A relationship that the seed or a match makes writes no audit row. Deleting either end removes the relationship, and
 its history records that it went.

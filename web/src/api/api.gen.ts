@@ -27917,7 +27917,7 @@ export const getPurgeRelationshipUrl = (id: string,) => {
 }
 
 /**
- * Removes an ended relationship and its whole history, for one that was never true (made by mistake). An audit row records who purged it. A live relationship is a 409: end it with DELETE first. One that a command not settled yet was sent through is a 409 naming the command. Gated by component:update or system:update, with the same checks on both ends as ending it. Purge: the soft-deleted resource is removed permanently and cannot be undeleted.
+ * Removes an ended relationship and its whole history, for one that was never true (made by mistake). An audit row records who purged it. The values a service kept under its record stay stored on the service, but no longer show on the component or on the service's reported lists. A live relationship is a 409: end it with DELETE first. One that a command not settled yet was sent through is a 409 naming the command. Gated by component:update or system:update, with the same checks on both ends as ending it. Purge: the soft-deleted resource is removed permanently and cannot be undeleted.
  * @summary Purge an ended relationship
  */
 export const purgeRelationship = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<purgeRelationshipResponse> => {
