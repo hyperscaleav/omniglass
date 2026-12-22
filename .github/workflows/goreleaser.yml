@@ -17,6 +17,8 @@ on:
       - go.mod
       - go.sum
       - cmd/omniglass/**
+      - cmd/pgfetch/**
+      - internal/embeddedpg/**
 
 permissions:
   contents: read

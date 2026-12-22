@@ -12,14 +12,17 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 )
 
 // Defaults applied when the corresponding env var is unset or empty.
 const (
-	// DefaultDSN points at a conventional local Postgres. Override with
-	// OMNIGLASS_DSN (or the standard DATABASE_URL) in every real deployment;
-	// production is BYO Postgres.
-	DefaultDSN = "postgres://omniglass:omniglass@localhost:5432/omniglass?sslmode=disable"
+	// DefaultEmbeddedPort is the loopback port the Postgres Omniglass brings with
+	// it listens on. It is fixed so a tool can be pointed at it, and is not
+	// 5432, which a Postgres already on the machine would hold. Override with
+	// OMNIGLASS_EMBEDDED_PORT.
+	DefaultEmbeddedPort = 15432
 	// DefaultAddr is the HTTP API listen address. Override with OMNIGLASS_ADDR;
 	// port 0 asks the kernel for a free port, which the ready file reports.
 	DefaultAddr = ":8080"
@@ -33,7 +36,8 @@ const (
 	// DefaultDataDir holds local server state that is not in Postgres, notably
 	// the fallback encryption key when no KEK is provided. Override with
 	// OMNIGLASS_DATA_DIR; a real deployment sets OMNIGLASS_ENCRYPTION_KEY_FILE
-	// and never touches this.
+	// and never touches this. With no database configured the default is the
+	// user's data folder instead (userDataDir).
 	DefaultDataDir = ".omniglass"
 	// DefaultSettingsFile is empty: most deployments have no operator settings
 	// file, so the settings engine's base layer is just the embedded code
@@ -44,8 +48,16 @@ const (
 
 // Config is the resolved runtime configuration for one process.
 type Config struct {
-	// DSN is the Postgres connection string the Storage Gateway dials.
+	// DSN is the Postgres connection string the Storage Gateway dials. Empty
+	// means none is configured, and the program starts the Postgres it brings
+	// with it (internal/embeddedpg).
 	DSN string
+	// EmbeddedDataDir is the folder that Postgres and its data live in, used
+	// only while DSN is empty. Set OMNIGLASS_EMBEDDED_DATA_DIR.
+	EmbeddedDataDir string
+	// EmbeddedPort is the raw OMNIGLASS_EMBEDDED_PORT: the program parses it
+	// when it starts that Postgres, so a bad value fails there, not this Load.
+	EmbeddedPort string
 	// Addr is the host:port the HTTP API listens on.
 	Addr string
 	// SecureCookies marks the session cookie Secure (https only). Set
@@ -105,23 +117,39 @@ type Config struct {
 }
 
 // Load resolves the configuration from the environment, applying defaults for
-// any unset key. It never fails: an unset DSN falls back to the local default
-// so `omniglass server` runs out of the box against a dev Postgres, and a
-// genuinely bad DSN surfaces later as a connection error, not a config error.
+// any unset key. It never fails: a genuinely bad DSN surfaces later as a
+// connection error, not a config error.
 //
-// DSN precedence is OMNIGLASS_DSN, then the conventional DATABASE_URL, then
-// the local default. OMNIGLASS_DSN wins so an operator can pin the binary's
-// database independently of any DATABASE_URL the surrounding platform sets.
+// DSN precedence is OMNIGLASS_DSN, then the conventional DATABASE_URL.
+// OMNIGLASS_DSN wins so an operator can pin the binary's database
+// independently of any DATABASE_URL the surrounding platform sets. With
+// neither, the program brings its own database, so what it keeps has to be in
+// one place whatever folder it is started from: the data folder's default is
+// then the user's own, and the encryption key stays with the secrets it seals.
 func Load() Config {
+	dsn := firstNonEmpty(Get("OMNIGLASS_DSN"), Get("DATABASE_URL"))
+	dataDir := Get("OMNIGLASS_DATA_DIR")
+	if dataDir == "" && dsn == "" {
+		home, _ := os.UserHomeDir()
+		local := ""
+		if runtime.GOOS == "windows" {
+			local, _ = os.UserCacheDir() // %LocalAppData%
+		}
+		dataDir = userDataDir(runtime.GOOS, home, local)
+	}
+	dataDir = firstNonEmpty(dataDir, DefaultDataDir)
 	return Config{
-		DSN:            resolveDSN(),
+		DSN:             dsn,
+		EmbeddedDataDir: firstNonEmpty(Get("OMNIGLASS_EMBEDDED_DATA_DIR"), filepath.Join(dataDir, "postgres")),
+		EmbeddedPort:    firstNonEmpty(Get("OMNIGLASS_EMBEDDED_PORT"), strconv.Itoa(DefaultEmbeddedPort)),
+
 		Addr:           firstNonEmpty(Get("OMNIGLASS_ADDR"), DefaultAddr),
 		SecureCookies:  Get("OMNIGLASS_SECURE_COOKIES") == "true",
 		TrustedProxies: Get("OMNIGLASS_TRUSTED_PROXIES"),
 		NatsAddr:       firstNonEmpty(Get("OMNIGLASS_NATS_ADDR"), DefaultNatsAddr),
 		NatsStoreDir:   firstNonEmpty(Get("OMNIGLASS_NATS_STORE_DIR"), filepath.Join(os.TempDir(), "omniglass-nats")),
 		NatsURL:        Get("OMNIGLASS_NATS_URL"),
-		DataDir:        firstNonEmpty(Get("OMNIGLASS_DATA_DIR"), DefaultDataDir),
+		DataDir:        dataDir,
 		SettingsFile:   firstNonEmpty(Get("OMNIGLASS_SETTINGS_FILE"), DefaultSettingsFile),
 		ReadyFile:      Get("OMNIGLASS_READY_FILE"),
 		ServerName:     firstNonEmpty(Get("OMNIGLASS_SERVER_NAME"), hostname()),
@@ -152,8 +180,20 @@ func hostname() string {
 	return h
 }
 
-func resolveDSN() string {
-	return firstNonEmpty(Get("OMNIGLASS_DSN"), Get("DATABASE_URL"), DefaultDSN)
+// userDataDir is where a system keeps one user's application data, plus
+// omniglass: %LocalAppData% on Windows, Application Support on macOS, and
+// ~/.local/share elsewhere. It is empty when the system does not say where the
+// user's home is.
+func userDataDir(goos, home, localAppData string) string {
+	switch {
+	case goos == "windows" && localAppData != "":
+		return filepath.Join(localAppData, "omniglass")
+	case goos == "darwin" && home != "":
+		return filepath.Join(home, "Library", "Application Support", "omniglass")
+	case goos != "windows" && home != "":
+		return filepath.Join(home, ".local", "share", "omniglass")
+	}
+	return ""
 }
 
 // firstNonEmpty returns the first non-empty string, or "" if all are empty.

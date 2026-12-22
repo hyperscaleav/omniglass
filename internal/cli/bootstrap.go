@@ -36,11 +36,16 @@ func newBootstrapCmd() *cobra.Command {
 // run with the same username mints no second token. A --password also installs a
 // password credential so the owner can sign in to the console. The bootstrap token
 // is a bounded CLI/API token (default 90 days, hard cap 365); a --ttl above the cap errors.
-func runBootstrap(ctx context.Context, username, email, label, password string, ttl time.Duration) error {
+func runBootstrap(ctx context.Context, username, email, label, password string, ttl time.Duration) (err error) {
 	if ttl > auth.MaxTokenLifetime {
 		return fmt.Errorf("--ttl %s exceeds the maximum token lifetime of %s", ttl, auth.MaxTokenLifetime)
 	}
 	c := cfg()
+	db, err := openDatabase(ctx, &c, "bootstrap", commandLogger())
+	if err != nil {
+		return err
+	}
+	defer closeDatabase(db, &err)
 	if err := migrate.Check(c.DSN); err != nil {
 		return err
 	}

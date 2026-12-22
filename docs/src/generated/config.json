@@ -3,14 +3,26 @@
  "vars": [
   {
    "key": "OMNIGLASS_DSN",
-   "default": "local dev DSN",
+   "default": "none, the server starts its own Postgres",
    "scope": "server",
-   "doc": "Postgres connection string the Storage Gateway dials; wins over DATABASE_URL when both are set"
+   "doc": "connection string of the PostgreSQL database to use; wins over DATABASE_URL when both are set. With neither set, a release binary starts the Postgres it brings with it, and the container image, which brings none, refuses to start"
   },
   {
    "key": "DATABASE_URL",
    "scope": "server",
    "doc": "conventional DSN fallback, used when OMNIGLASS_DSN is unset"
+  },
+  {
+   "key": "OMNIGLASS_EMBEDDED_DATA_DIR",
+   "default": "postgres under OMNIGLASS_DATA_DIR",
+   "scope": "server",
+   "doc": "folder of the Postgres the server brings with it: its programs, its data and its password; used only when no DSN is set"
+  },
+  {
+   "key": "OMNIGLASS_EMBEDDED_PORT",
+   "default": "15432",
+   "scope": "server",
+   "doc": "loopback port of the Postgres the server brings with it; 0 picks a free one; used only when no DSN is set"
   },
   {
    "key": "OMNIGLASS_ADDR",
@@ -50,9 +62,9 @@
   },
   {
    "key": "OMNIGLASS_DATA_DIR",
-   "default": ".omniglass",
+   "default": ".omniglass, or the user's data folder when no DSN is set",
    "scope": "server",
-   "doc": "local non-Postgres state: the server's (notably the fallback encryption key), and an outpost's spool folder, spool/\u003cname\u003e, unless OMNIGLASS_OUTPOST_SPOOL_DIR is set"
+   "doc": "local state: the server's (notably the fallback encryption key), and an outpost's spool folder, spool/\u003cname\u003e, unless OMNIGLASS_OUTPOST_SPOOL_DIR is set. When no DSN is set the server keeps its database here too, and the default is ~/.local/share/omniglass (macOS ~/Library/Application Support/omniglass, Windows %LocalAppData%\\omniglass)"
   },
   {
    "key": "OMNIGLASS_SETTINGS_FILE",

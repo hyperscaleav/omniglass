@@ -14,6 +14,9 @@ before:
     # Build the SPA into internal/webui/dist so the `web` build tag embeds the
     # real console (the same artifact the container image ships).
     - make web
+    # Every platform's Postgres, checked against the pinned hashes, so each
+    # binary carries its own (#19).
+    - go run ./cmd/pgfetch -all -dir internal/embeddedpg/bundle
 
 builds:
   - id: omniglass

@@ -75,12 +75,17 @@ func newSeedDevCmd() *cobra.Command {
 // scenario's world through the plan seeder, or nothing more for the empty
 // install. The audit actor is left empty: these are system-seeded dev rows,
 // not an operator action.
-func runSeedDev(ctx context.Context, out io.Writer, f seedDevFlags) error {
+func runSeedDev(ctx context.Context, out io.Writer, f seedDevFlags) (err error) {
 	if err := lab.CheckScenario(f.scenario); err != nil {
 		return err
 	}
 	m, scaleErr := labscenario.Shipped(f.scenario)
 	c := cfg()
+	db, err := openDatabase(ctx, &c, "seed-dev", commandLogger())
+	if err != nil {
+		return err
+	}
+	defer closeDatabase(db, &err)
 	if err := migrate.Check(c.DSN); err != nil {
 		return err
 	}
