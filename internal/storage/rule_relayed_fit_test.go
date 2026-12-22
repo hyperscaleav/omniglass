@@ -37,6 +37,12 @@ func TestARuleBindsToAValueARelationshipBrings(t *testing.T) {
 			t.Fatalf("create rule %s: %v", key, err)
 		}
 	}
+	// A second rule on the same key, bound to the same component only after the
+	// relationship ends, so that bind is decided by the end alone.
+	if _, err := f.gw.CreateEventRule(f.ctx, "", storage.EventRuleSpec{Name: "rule-later-platform-state", SampleKey: "platform-state",
+		Fire: criteria("eq", "failed"), FireEventType: "rule-fired"}, all); err != nil {
+		t.Fatal(err)
+	}
 	bind := func(rule, comp string) error {
 		_, err := f.gw.CreateEventRuleBinding(f.ctx, "", rule, storage.EventRuleBindingSpec{Component: comp}, all, all)
 		return err
@@ -62,7 +68,7 @@ func TestARuleBindsToAValueARelationshipBrings(t *testing.T) {
 	if err := f.gw.EndRelationship(f.ctx, f.actor, rel.ID, allRelScopes()); err != nil {
 		t.Fatal(err)
 	}
-	if err := bind("rule-platform-state", "codec-b"); !errors.Is(err, storage.ErrEventRuleBindingUnfit) {
+	if err := bind("rule-later-platform-state", "codec-a"); !errors.Is(err, storage.ErrEventRuleBindingUnfit) {
 		t.Errorf("after the relationship ended: %v, want ErrEventRuleBindingUnfit", err)
 	}
 }
