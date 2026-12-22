@@ -329,6 +329,14 @@ export default function Approvals(): JSX.Element {
   );
 }
 
+// choiceText is how a choice reads in the picker: its label, then where it
+// is when the reader may see that, so two of one name can be told apart
+// (#3835). The picker sends its uuid either way.
+function choiceText(c: NonNullable<Approval["choices"]>[number]): string {
+  const at = c.location;
+  return at ? `${entityLabel(c)}, ${entityLabel(at)}` : entityLabel(c);
+}
+
 // LinksTo is what approving an item links its subject to: a choice to make
 // for an ambiguous match, the one thing for the rest, with what it is linked
 // to now.
@@ -373,8 +381,7 @@ function LinksTo(props: { item: Approval; chosen: string; onChoose: (id: string)
           <For each={choices()}>
             {(c) => (
               <option value={c.id} disabled={!c.can_choose}>
-                {entityLabel(c)}
-                {c.location ? `, ${c.location.label || c.location.name}` : ""}
+                {choiceText(c)}
                 {c.can_choose ? "" : " (you cannot update it)"}
               </option>
             )}
