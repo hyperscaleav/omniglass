@@ -752,8 +752,10 @@ type Gateway interface {
 	// narrows a resolve by scope any more.
 	IssueCommand(ctx context.Context, actorID, ownerKind, ownerID, commandType, instance string, value, params json.RawMessage) (*Command, error)
 	// IssueComponentCommand issues a command to a component its own way, or
-	// through a component that manages it (#3633), checking sc against that one.
-	IssueComponentCommand(ctx context.Context, actorID, componentID, commandType, instance string, value, params json.RawMessage, sc CommandRouteScopes) (*Command, error)
+	// through a component that manages it (#3633). Like IssueCommand it asks
+	// nothing of the caller's grants: the route's check on the component is
+	// the whole check, whichever way it goes (#3889).
+	IssueComponentCommand(ctx context.Context, actorID, componentID, commandType, instance string, value, params json.RawMessage) (*Command, error)
 	CommandSettlement(ctx context.Context, ownerKind, ownerID, commandType, instance string) (Settlement, error)
 	// GetComponentCommand and ListComponentCommands read a component's
 	// commands back whole (#1155): the state machine with a time per

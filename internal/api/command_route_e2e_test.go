@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/secret"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -50,12 +52,15 @@ type routedHTTP struct {
 func newRoutedHTTP(t *testing.T) *routedHTTP {
 	t.Helper()
 	f := newRelationshipE2E(t)
-	// Its own key, so a secret can be sealed on the platform.
+	// A server with a key of its own, so a secret can be sealed on the platform.
 	gw, err := storage.NewPG(f.ctx, f.dsn, storage.WithSecretProvider(secret.NewStaticProvider(bytes.Repeat([]byte{0x7}, 32))))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(gw.Close)
+	srv := httptest.NewServer(api.NewHandler(gw))
+	t.Cleanup(srv.Close)
+	f.c = &apiClient{t: t, ctx: f.ctx, base: srv.URL}
 	all := scope.Set{All: true}
 	if _, err := gw.CreateOutpost(f.ctx, "", storage.OutpostSpec{Name: "edge-cloud"}, all, all); err != nil {
 		t.Fatal(err)
@@ -228,11 +233,14 @@ func TestACommandThroughAPlatformNeedsOnlyTheDisplay(t *testing.T) {
 	}
 
 	// Nor is anything else of the platform's theirs to read.
-	for _, path := range []string{"/components/ucc-cloud", "/components/panel-2", "/endpoints/" + r.endpoint, "/secrets/ucc-api-key",
+	for _, path := range []string{"/components/ucc-cloud", "/components/panel-2", "/endpoints/" + r.endpoint,
 		"/components/ucc-cloud/commands", "/components/panel-2/commands"} {
 		if st, got := f.c.send(panelOnly, http.MethodGet, path, nil); st != http.StatusNotFound {
 			t.Errorf("GET %s = %d %s, want 404", path, st, got)
 		}
+	}
+	if st, got := f.c.send(panelOnly, http.MethodPost, "/secrets/ucc-api-key:reveal", nil); st != http.StatusNotFound {
+		t.Errorf("revealing the platform's secret = %d %s, want 404", st, got)
 	}
 	for _, path := range []string{"/secrets", "/endpoints", "/components"} {
 		tells("GET "+path, f.c.do(panelOnly, http.MethodGet, path, nil, http.StatusOK))
