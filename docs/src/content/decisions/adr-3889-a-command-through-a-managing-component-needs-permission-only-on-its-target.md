@@ -36,7 +36,8 @@ refs: [3889, 3764, 3633, 3753, 3040]
      would reach a device nobody gave them. A link made by hand takes `update` on both ends, and a value the
      display's outpost read is its own word, so either needs the display alone. `match_value.polled` keeps
      which lane set the value, since a property row does not; a value from before it fails closed until the
-     outpost reads it again. A link whose value came through another service's link is treated as typed.
+     outpost reads it again. The outpost's next reading of the field replaces a pushed value, whatever date
+     the push carried, so a push cannot hold the link closed past it. A link whose value came through another service's link is treated as typed.
   6. **The same rule for ports and outlets.** An action on a switch port or a power outlet that a
      component hands to the switch or power unit it plugs into (#3753) takes the same rule when it is built:
      permission on the component it is for, nothing on the switch or power unit.

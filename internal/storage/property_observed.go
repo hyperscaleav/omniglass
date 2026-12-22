@@ -115,7 +115,7 @@ func stampObserved(ctx context.Context, tx pgx.Tx, series []observedSeries, prov
 	}
 	empty := []string{}
 	if polled.owners == nil {
-		polled = polledReadings{empty, empty, empty, empty}
+		polled = polledReadings{empty, empty, empty, empty, []time.Time{}}
 	}
 	if _, err := tx.Exec(ctx, `with marked as (`+markPolledSQL(9)+`)
 		insert into property_observed
@@ -130,7 +130,7 @@ func stampObserved(ctx context.Context, tx pgx.Tx, series []observedSeries, prov
 		on conflict (owner_id, property_type_id, instance, provenance, observer) do update set observed_at = excluded.observed_at
 		where property_observed.observed_at < excluded.observed_at - $8::interval`,
 		kinds, arcs, keys, instances, observers, ats, provenance, observedEvery,
-		polled.owners, polled.keys, polled.namespaces, polled.values); err != nil {
+		polled.owners, polled.keys, polled.namespaces, polled.values, polled.ats); err != nil {
 		return fmt.Errorf("storage: stamp observed properties: %w", err)
 	}
 	return nil

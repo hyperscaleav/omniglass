@@ -394,7 +394,7 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 	// the component reading it now.
 	var polled polledReadings
 	if w.Kind == writerclass.Outpost {
-		polled = polledReadingsOf(evs, arcs)
+		polled = polledReadingsOf(evs, arcs, stamps)
 	}
 	if transitionOnly {
 		managedBy, _ := w.managedBy().(string)
@@ -408,36 +408,47 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 }
 
 // polledReadings is what a batch from a component's own outpost read on the
-// component itself (the empty instance), each reading's owner, key, namespace
-// and value. Its match values are the component's own word (#3889, ADR-3889
-// point 5).
-type polledReadings struct{ owners, keys, namespaces, values []string }
+// component itself (the empty instance), each reading's owner, key, namespace,
+// value and time. Its match values are the component's own word (#3889,
+// ADR-3889 point 5).
+type polledReadings struct {
+	owners, keys, namespaces, values []string
+	ats                              []time.Time
+}
 
 // polledReadingsOf picks a batch's readings on its components themselves,
-// landed or not. Pure.
-func polledReadingsOf(evs []PropertySampleWrite, arcs []string) polledReadings {
+// landed or not, each at its stamped time. Pure.
+func polledReadingsOf(evs []PropertySampleWrite, arcs []string, stamps []time.Time) polledReadings {
 	var out polledReadings
 	for i, ev := range evs {
 		if ev.OwnerKind == "component" && ev.Instance == "" {
 			out.owners, out.keys = append(out.owners, arcs[i]), append(out.keys, ev.Key)
 			out.namespaces, out.values = append(out.namespaces, ev.Namespace), append(out.values, ev.Value)
+			out.ats = append(out.ats, stamps[i])
 		}
 	}
 	return out
 }
 
 // markPolledSQL marks polled each match value one of the readings in its
-// four arrays (owner, key, namespace, value) says. Any other write of a value
-// cleared the mark (match_value_keep), so a typed or pushed value carries it
-// only while the outpost reads the same. It writes nothing once a value is
-// marked. Its placeholders start at the one named.
+// five arrays (owner, key, namespace, value, time) says. Any other write of a
+// value cleared the mark (match_value_keep, fillMatchValues), so a typed or
+// pushed value carries it only while the outpost reads the same. A pushed
+// value the outpost does not read is replaced by the reading, whatever its
+// date: a push dated ahead would otherwise hold the field against every
+// reading until that date. Of a batch's readings of one field the latest
+// counts. It writes nothing once a value is marked. Its placeholders start at
+// the one named.
 func markPolledSQL(first int) string {
-	return fmt.Sprintf(`update match_value v set polled = true
-		from unnest($%d::text[], $%d::text[], $%d::text[], $%d::text[]) as u(owner, key, ns, value)
+	return fmt.Sprintf(`update match_value v set polled = true,
+			value = case when char_length(u.value) between 1 and 256 then u.value end,
+			seen_ts = case when v.value is not distinct from (case when char_length(u.value) between 1 and 256 then u.value end) then v.seen_ts else u.at end
+		from (select distinct on (owner, key, ns) * from unnest($%d::text[], $%d::text[], $%d::text[], $%d::text[], $%d::timestamptz[]) as r(owner, key, ns, value, at)
+			order by owner, key, ns, at desc) u
 		left join property_type_in_effect() it on it.name = u.key and u.ns = ''
 		left join property_type qt on qt.namespace = u.ns and qt.name = u.key and u.ns <> ''
 		where v.owner_id = u.owner::uuid and v.key_id = coalesce(it.id, qt.id)
-		  and not v.declared and not v.polled and v.value = u.value`, first, first+1, first+2, first+3)
+		  and not v.declared and not v.polled`, first, first+1, first+2, first+3, first+4)
 }
 
 // markPolled marks the readings' match values polled on its own, for a write
@@ -446,7 +457,7 @@ func markPolled(ctx context.Context, tx pgx.Tx, r polledReadings) error {
 	if len(r.owners) == 0 {
 		return nil
 	}
-	if _, err := tx.Exec(ctx, markPolledSQL(1), r.owners, r.keys, r.namespaces, r.values); err != nil {
+	if _, err := tx.Exec(ctx, markPolledSQL(1), r.owners, r.keys, r.namespaces, r.values, r.ats); err != nil {
 		return fmt.Errorf("storage: mark polled match values: %w", err)
 	}
 	return nil

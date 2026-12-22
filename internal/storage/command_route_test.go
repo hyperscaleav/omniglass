@@ -836,6 +836,20 @@ func TestAMatchGivesNobodyACommand(t *testing.T) {
 		t.Errorf("with the codec alone once the outpost reads the value again = %v, want it sent", err)
 	}
 
+	// A push dated a year ahead holds the field only until the outpost's next
+	// reading: the outpost's own series already says D-1, so no row lands, but
+	// the reading replaces the pushed value whatever its date.
+	_, err = r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: "pushed-ahead", Writer: storage.PushWriter(), Properties: []storage.PropertySampleWrite{
+		{OwnerKind: "component", OwnerID: r.codec, Key: "ucc-room-id", Value: "D-9", TS: r.dbNow(t).AddDate(1, 0, 0)}}})
+	must(err)
+	if _, err = r.gw.IssueComponentCommand(r.ctx, r.actor, id, "reboot", "", nil, nil, codecOnly); !errors.As(err, &refused) || !refused.Forbidden {
+		t.Errorf("with the codec alone over a value pushed a year ahead = %v, want a forbidden refusal", err)
+	}
+	outpostReads()
+	if _, err = r.gw.IssueComponentCommand(r.ctx, r.actor, id, "reboot", "", nil, nil, codecOnly); err != nil {
+		t.Errorf("with the codec alone once the outpost reads over a value pushed a year ahead = %v, want it sent", err)
+	}
+
 	// The second read of a newly compared field finds a newer pushed value
 	// than the one the outpost marked (a push that landed while the driver
 	// was saved, so no match_value row kept it): the value it writes is not
