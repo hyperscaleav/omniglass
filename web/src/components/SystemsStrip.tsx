@@ -41,7 +41,7 @@ export default function SystemsStrip(props: { systems: StripSystem[]; onOpen?: (
         <Eyebrow
           class="flex-none pt-[3px]"
           label={props.systems.length > 1 ? "Systems" : "System"}
-          hint="The systems this component serves. Each name opens its system, and the badge says which slot this component fills there."
+          hint="Each system this component is in. A name opens its system, and the badge names the slot this component fills there."
         />
         <ul class="flex min-w-0 flex-1 flex-col gap-1.5">
           <For each={props.systems}>
@@ -64,7 +64,7 @@ export default function SystemsStrip(props: { systems: StripSystem[]; onOpen?: (
                   {(r) => <span class="badge badge-ghost badge-sm flex-none whitespace-nowrap">{r} slot</span>}
                 </For>
                 <Show when={s.primary && props.systems.length > 1}>
-                  <span class="ml-auto flex-none rounded-field border border-primary/40 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-primary">primary</span>
+                  <span class="flex-none rounded-field border border-primary/40 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-primary">primary</span>
                 </Show>
               </li>
             )}
