@@ -108,6 +108,12 @@ func (r *problemRig) dev(name string) *sim.Component {
 
 func (r *problemRig) at(netOK bool, t time.Time) map[string]string {
 	r.now = t
+	// The engine reads the calendar on its own clock when the arbiter settles
+	// (the declared source asks whether a problem has a component offline). Put
+	// that clock on the rig's time too, or the test depends on the hour it runs
+	// at: from 13:30 to 14:30 UTC the real clock sits inside the bar-dark window
+	// (#3884).
+	r.e.SetClock(sim.Clock{Offset: t.Sub(time.Now())})
 	out := map[string]string{}
 	r.x.reconcile(r.e.Components(), netOK)
 	net, errs := r.e.Arbiter().Settle(r.e.Components())

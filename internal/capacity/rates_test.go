@@ -196,3 +196,84 @@ func TestThePlatformsOwnEvaluationsStayAFixedLoad(t *testing.T) {
 		t.Errorf("a what-if left empty runs at %+v, want %+v", got, projected)
 	}
 }
+
+// An added calc rule is priced at the share the pipeline is measured to
+// evaluate (#3417), not once every tick: N added rules bring N times the
+// measured calc evaluations a second per bound rule, on the calc tick and on
+// the evaluation queue.
+func TestModelPricesAddedCalcRulesAtTheMeasuredShare(t *testing.T) {
+	const systems, perRule = 230, 0.001 // 0.005 calc evaluations a second over 5 rules
+	base := vol(systems, 10, 12)
+	base.Rates = EvaluationRates{PerSystem: 0.02, CalcPerSystem: 0.005, From: EvaluationsMeasured}
+	d := deployment()
+	before := Model(base, fullCosts(), d, nil)
+	added := base
+	added.CalcRules = 100
+	after := Model(added, fullCosts(), d, nil)
+
+	wantEval := 100 * perRule
+	if got := after.EvaluationsPerSecond - before.EvaluationsPerSecond; !near(got, wantEval) {
+		t.Errorf("evaluations rise by %v, want %v (100 rules at the measured share)", got, wantEval)
+	}
+	if got, want := q(after, QueueCalcTick).Forecast-q(before, QueueCalcTick).Forecast, wantEval*0.010/8; !near(got, want) {
+		t.Errorf("calc tick rises by %v, want %v", got, want)
+	}
+	if got, want := q(after, QueueEvaluation).Forecast-q(before, QueueEvaluation).Forecast, wantEval*0.0005/8; !near(got, want) {
+		t.Errorf("evaluation queue rises by %v, want %v", got, want)
+	}
+}
+
+// With no measured rate, an added rule still counts once a tick, the upper
+// bound, and the evaluation queue (every sample counted) is not moved.
+func TestModelPricesAddedCalcRulesOncePerTickWithNoRate(t *testing.T) {
+	base := vol(230, 10, 12)
+	added := base
+	added.CalcRules = 100
+	before, after := Model(base, fullCosts(), deployment(), nil), Model(added, fullCosts(), deployment(), nil)
+	if got, want := q(after, QueueCalcTick).Forecast-q(before, QueueCalcTick).Forecast, 100.0/CalcTickSeconds*0.010/8; !near(got, want) {
+		t.Errorf("calc tick rises by %v, want %v (each rule once a tick)", got, want)
+	}
+	if !near(after.EvaluationsPerSecond, before.EvaluationsPerSecond) {
+		t.Errorf("evaluations moved by %v with no rate", after.EvaluationsPerSecond-before.EvaluationsPerSecond)
+	}
+	if _, ok := AddedRuleRate(EvaluationRates{}, false, deployment()); ok {
+		t.Error("no rate priced an added rule at a share")
+	}
+}
+
+// A measured share is never above once a tick, and with no rules per system
+// to divide by the rule counts once a tick.
+func TestAddedRuleRateBounds(t *testing.T) {
+	r := EvaluationRates{CalcPerSystem: 50, From: EvaluationsMeasured}
+	d := deployment()
+	if got, ok := AddedRuleRate(r, true, d); !ok || !near(got, 1/CalcTickSeconds) {
+		t.Errorf("share = %v, %v; want capped at once a tick", got, ok)
+	}
+	d.CalcRulesPerSystem = 0
+	if _, ok := AddedRuleRate(EvaluationRates{CalcPerSystem: 0.005, From: EvaluationsMeasured}, true, d); ok {
+		t.Error("no rules per system still priced a share")
+	}
+}
+
+// The bind check and the forecast agree on the load the same rules bring:
+// binding N rules to the fleet reads the same as the fleet measured with N
+// more rules over its systems, at the same rate per bound rule.
+func TestAddedRulesAgreeWithTheForecast(t *testing.T) {
+	const systems, n = 200, 400 // 2 more rules on each system
+	d := deployment()           // 5 bound per system
+	base := vol(systems, 10, 12)
+	base.Rates = EvaluationRates{PerSystem: 0.02, CalcPerSystem: 0.005, From: EvaluationsMeasured}
+	bound := WhatIf(base, BindDelta(n), fullCosts(), d, nil)
+
+	grown := base
+	grown.Rates.PerSystem += 0.001 * 2
+	grown.Rates.CalcPerSystem += 0.001 * 2
+	d.CalcRulesPerSystem += 2
+	fleet := Model(grown, fullCosts(), d, nil)
+	if !near(bound.EvaluationsPerSecond, fleet.EvaluationsPerSecond) {
+		t.Errorf("bind reads %v evaluations a second, forecast %v", bound.EvaluationsPerSecond, fleet.EvaluationsPerSecond)
+	}
+	if !near(q(bound, QueueCalcTick).Forecast, q(fleet, QueueCalcTick).Forecast) {
+		t.Errorf("bind reads calc tick %v, forecast %v", q(bound, QueueCalcTick).Forecast, q(fleet, QueueCalcTick).Forecast)
+	}
+}
