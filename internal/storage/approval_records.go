@@ -525,6 +525,21 @@ func (recordApprovals) Decide(ctx context.Context, tx pgx.Tx, actorID string, d 
 		if err := endLockedRelationship(ctx, tx, actorID, before); err != nil {
 			return ApprovalDone{}, err
 		}
+		if w.kind == ApprovalRePoint {
+			// The record whose link just ended still reads 'shared' until the
+			// next pass, which would list the move straight back. Keep that
+			// as a rejection: it goes the moment the pass changes its finding.
+			if _, err := tx.Exec(ctx, `
+				insert into approval_rejection (kind, service_id, key_id, value, target_ids)
+				select 're_point', s.service_id, s.key_id, s.value, s.candidate_ids[1:1]
+				from manages_relationship r join service_record s
+					on s.service_id = r.upstream_component_id and s.key_id = r.key_id and s.value = r.value
+				where r.id = $1 and s.outcome = 'shared'
+				on conflict (service_id, key_id, value, kind) do update set target_ids = excluded.target_ids, rejected_at = now()`,
+				w.link); err != nil {
+				return ApprovalDone{}, fmt.Errorf("storage: hold back the move to the old ID: %w", err)
+			}
+		}
 	}
 	// The link is on the record's own key, by uuid: recordKeyID refuses it
 	// when another row of its name is in effect now, rather than placing a

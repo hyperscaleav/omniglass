@@ -216,6 +216,7 @@ func TestARecordThatChangesIDRaisesARePoint(t *testing.T) {
 	}
 	r.wantLink("re-pointed", "cloud", "d2", "codec-1 by proposal")
 	r.wantLink("re-pointed", "cloud", "d1", "")
+	r.none("right after the re-point, before the next pass")
 	if n := r.count(`select count(*) from manages_relationship where id = $1 and ended_at is not null`, old); n != 1 {
 		t.Errorf("the old link is not kept as history")
 	}
