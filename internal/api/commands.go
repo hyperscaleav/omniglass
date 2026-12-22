@@ -204,7 +204,7 @@ func registerCommandRoutes(api huma.API, a *authenticator, gw storage.Gateway, w
 		Method:      http.MethodPost,
 		Path:        "/components/{name}/commands:issue",
 		Summary:     "Issue a command to a component",
-		Description: "Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer). command:issue on this component is the whole check: the caller needs no grant on the managing component and gains none there. The one exception is a link a match made from a value a person typed on this component (not one the component reported itself): that also needs command:issue on the managing component, else a 403. To a caller who may not read the managing component, via is hidden and a refusal names it by its name alone. A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component.",
+		Description: "Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer). command:issue on this component is the whole check: the caller needs no grant on the managing component and gains none there. The one exception is a link a match made, before typists were recorded, from a value a person typed on this component (one it does not report itself): that also needs command:issue on the managing component, else a 403. The match makes no such link now: a typed value links on its own only when its typist could have made the link by hand. To a caller who may not read the managing component, via is hidden and a refusal names it by its name alone. A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component.",
 	}, "command", "issue"), func(ctx context.Context, in *issueCommandInput) (*commandOutput, error) {
 		// The ACTION scope comes from command:issue, so only the grants whose
 		// role actually carries the actuation contribute their scope. The READ
@@ -239,9 +239,10 @@ func registerCommandRoutes(api huma.API, a *authenticator, gw storage.Gateway, w
 		// component that manages this one: a command the component hands to
 		// its manager is the component's, and the caller needs nothing on the
 		// manager (#3889). The one case that also needs command:issue on the
-		// manager is a link a match made from a value a person typed, which
-		// whoever may edit this component could have typed. The answer still
-		// hides the manager from a caller who may not read it.
+		// manager is a link a match made from a value a person typed before
+		// typists were recorded, which whoever may edit this component could
+		// have typed (ADR-3889.2). The answer still hides the manager from a
+		// caller who may not read it.
 		cmd, err := gw.IssueComponentCommand(ctx, actorID(ctx), compID, in.Body.CommandType, in.Body.Instance,
 			in.Body.Value, in.Body.Params, a.scopeFor(ctx, "command", "issue"))
 		if err != nil {
@@ -431,7 +432,7 @@ func waitForOutcome(ctx context.Context, gw storage.Gateway, compID string, rec 
 // does not exist (or an invalid one) is a 422, as is a non-numeric intended value for
 // a metric target or a params payload that violates the type's params_schema; a
 // command not on the component it was read under is a 404; a managing component
-// reached by a typed value that the caller may not command is a 403, and one
+// reached by a link that is not trusted, which the caller may not command, is a 403, and one
 // that cannot pass the command on now a 409, each with its reason; an out-of-scope
 // component falls through to the component mapping (a non-disclosing 404).
 func mapCommandErr(err error) error {

@@ -718,12 +718,13 @@ func TestADeletedManagerLeavesTheCommand(t *testing.T) {
 // A manages relationship a match made hands nobody a command (#3760): one
 // sent through it takes command:issue on the component it is for, and
 // command:issue on the platform alone commands none of the components it
-// manages (#3889). While the link stands only on a value a person typed on the
-// component, whoever may edit the component could have typed it to point the
-// platform at someone else's device, so the command also needs command:issue
-// on the platform. Once the component reports that value itself, the link
-// stands on its own word and its grant alone sends the command, as through a
-// relationship made by hand.
+// manages (#3889). A link the match made from a value typed by someone who
+// could have made it by hand is trusted, so the component's grant alone sends
+// the command, as through a relationship made by hand (ADR-3889.2). A link
+// made before the typist was recorded is not: whoever may edit the component
+// could have typed it to point the platform at someone else's device, so the
+// command also needs command:issue on the platform, until the component
+// reports that value itself and the match finds the link again on its word.
 func TestAMatchGivesNobodyACommand(t *testing.T) {
 	t.Parallel()
 	r := newRouteRig(t, codecSpec)
@@ -769,32 +770,42 @@ func TestAMatchGivesNobodyACommand(t *testing.T) {
 	codecOnly := scope.Set{IDs: []string{r.codec}}
 	id, err := r.gw.ResolveActionTarget(r.ctx, "component", r.codec, all, codecOnly)
 	must(err)
+	if n := r.count(t, `select count(*) from manages_match where trusted`); n != 1 {
+		t.Fatalf("%d trusted match links, want the one an owner's typed value made", n)
+	}
+	reboot := func(issue scope.Set) error {
+		t.Helper()
+		cmd, err := r.gw.IssueComponentCommand(r.ctx, r.actor, id, "reboot", "", nil, nil, issue)
+		if err == nil && r.command(t, cmd.ID).Via != "ucc-cloud" {
+			t.Errorf("the reboot went through %q, want the platform", r.command(t, cmd.ID).Via)
+		}
+		return err
+	}
+	// Typed by an owner, who could link it by hand: the codec alone sends it.
+	must(reboot(codecOnly))
 
-	// The link stands on a typed value: the codec alone is not enough.
-	_, err = r.gw.IssueComponentCommand(r.ctx, r.actor, id, "reboot", "", nil, nil, codecOnly)
+	// A link made before its typist was recorded: the codec alone is not enough.
+	r.exec(t, `update manages_match set trusted = false`)
+	before := r.count(t, `select count(*) from command where component_id = $1`, r.codec)
+	err = reboot(codecOnly)
 	var refused *storage.CommandRouteRefusal
 	if !errors.As(err, &refused) || !refused.Forbidden || !strings.Contains(refused.Reason, "ucc-cloud manages this component only because of a value a person typed") {
-		t.Fatalf("with the codec alone over a typed value = %v, want a forbidden refusal naming the platform", err)
+		t.Fatalf("with the codec alone over an untrusted link = %v, want a forbidden refusal naming the platform", err)
 	}
 	if strings.Contains(refused.Reason, "D-1") || strings.Contains(refused.Reason, r.uccEP) {
 		t.Errorf("the refusal tells more than the platform's name: %s", refused.Reason)
 	}
-	if n := r.count(t, `select count(*) from command where component_id = $1`, r.codec); n != 0 {
-		t.Errorf("a refused reboot left %d commands", n)
+	if n := r.count(t, `select count(*) from command where component_id = $1`, r.codec); n != before {
+		t.Errorf("a refused reboot left %d commands", n-before)
 	}
-	cmd, err := r.gw.IssueComponentCommand(r.ctx, r.actor, id, "reboot", "", nil, nil, scope.Set{IDs: []string{r.codec, r.ucc}})
-	must(err)
-	if v := r.command(t, cmd.ID).Via; v != "ucc-cloud" {
-		t.Errorf("with the codec and the platform the reboot went through %q, want the platform", v)
-	}
+	must(reboot(scope.Set{IDs: []string{r.codec, r.ucc}}))
 
-	// The codec says the value itself: the codec alone sends it.
+	// The codec says the value itself, and the match finds the link again on
+	// its word: the codec alone sends it.
 	_, err = r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: "own-word", Writer: storage.PushWriter(), Properties: []storage.PropertySampleWrite{
 		{OwnerKind: "component", OwnerID: r.codec, Key: "ucc-room-id", Value: "D-1", TS: time.Now()}}})
 	must(err)
-	cmd, err = r.gw.IssueComponentCommand(r.ctx, r.actor, id, "reboot", "", nil, nil, codecOnly)
+	_, err = r.gw.MatchRecords(r.ctx)
 	must(err)
-	if v := r.command(t, cmd.ID).Via; v != "ucc-cloud" {
-		t.Errorf("with the codec alone the reboot went through %q, want the platform", v)
-	}
+	must(reboot(codecOnly))
 }
