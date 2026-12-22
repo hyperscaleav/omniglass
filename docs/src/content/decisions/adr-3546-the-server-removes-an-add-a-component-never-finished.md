@@ -1,12 +1,12 @@
 ---
 title: "The server removes a component Add a component never finished"
 date: 2026-12-22
-status: Accepted
+status: "Superseded by [ADR-3881](/developer/architecture/decisions/adr-3881/)"
 summary: "Add a component creates its component marked as being added (`component.adding_since`), and its last step clears the mark with `POST /components/{name}:finishAdding`. A marked component is left out of the component list and the fleet canvas. A clock job, `abandoned-add-sweep`, removes a component marked for longer than 30 minutes (`storage.AddingTimeout`), endpoints first, through the operator's own delete paths, as the system with no actor. Past the timeout the add cannot be finished, so the finish and the sweep never act on one row."
 refs: [3546]
 ---
 
-- **Date:** 2026-12-22 | **Status:** Accepted | **Pages:** [component onboarding](/user-guide/fleet-setup/add-a-component/), [time](/developer/architecture/time/), [workers](/developer/architecture/workers/)
+- **Date:** 2026-12-22 | **Status:** Superseded by [ADR-3881](/developer/architecture/decisions/adr-3881/) | **Pages:** [component onboarding](/user-guide/fleet-setup/add-a-component/), [time](/developer/architecture/time/), [workers](/developer/architecture/workers/)
 - **Decision:**
   1. **A mark, not a state.** A create with `being_added` stamps `component.adding_since` with the database's `now()`. Null is a finished component, which is every row made any other way. `POST /components/{name}:finishAdding`, gated by `component:create` because it ends a create, clears it in one audited transaction (verb `finish_adding`); a component already finished is returned unchanged. A read of the component carries `being_added`.
   2. **Hidden until finished.** `GET /components` and the fleet canvas's dots leave a marked component out. A GET by name still reads it, since the page reads the component it is adding. Other reads (endpoints, alarms, systems' members) are unchanged: the mark lasts minutes and the component is the operator's own.

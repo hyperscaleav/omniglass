@@ -41,6 +41,20 @@ describe("ConfirmDialog", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it("gives a named cancel its own choice, while Escape still only closes", () => {
+    const onCancel = vi.fn();
+    const { onConfirm, onClose } = mount({ cancelLabel: "Keep it", onCancel });
+    // A named choice is not a close: it carries no x, which stays on the corner.
+    expect(screen.getByRole("button", { name: "Keep it" }).querySelector("svg")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Keep it" }));
+    expect(onCancel).toHaveBeenCalledOnce();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByRole("alertdialog"), { key: "Escape" });
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onCancel).toHaveBeenCalledOnce();
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
   it("closes on Cancel and on Escape, confirming nothing", () => {
     const { onConfirm, onClose } = mount();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));

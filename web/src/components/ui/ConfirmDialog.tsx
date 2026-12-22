@@ -17,7 +17,10 @@ import ModalDialog, { DialogClose, DialogHeading } from "./ModalDialog";
 // confirm cancels, never confirms. Cancel, Esc and the overlay all close it
 // through onClose and confirm nothing; only the confirm button calls
 // onConfirm, and it holds while busy or disabled. error is the host's account
-// of a confirm the server refused, shown as an alert above the rail.
+// of a confirm the server refused, shown as an alert above the rail. onCancel,
+// when set, is the cancel button's own choice (a named "Keep it" that also
+// moves on), so that button carries no x: Esc, the overlay and the corner x
+// still only close.
 export default function ConfirmDialog(props: {
   open: boolean;
   onClose: () => void;
@@ -30,6 +33,7 @@ export default function ConfirmDialog(props: {
   disabled?: boolean;
   error?: string | null;
   cancelLabel?: string;
+  onCancel?: () => void;
   tone?: "action" | "danger";
 }) {
   return (
@@ -57,7 +61,7 @@ export default function ConfirmDialog(props: {
       </Show>
       <PanelFooter>
         <div class="ml-auto flex items-center gap-2">
-          <Button icon={X} onClick={() => props.onClose()} disabled={props.busy}>
+          <Button icon={props.onCancel ? undefined : X} onClick={() => (props.onCancel ?? props.onClose)()} disabled={props.busy}>
             {props.cancelLabel ?? "Cancel"}
           </Button>
           <Button

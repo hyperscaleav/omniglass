@@ -329,6 +329,41 @@ func TestOnDemandRunPermissions(t *testing.T) {
 	}
 }
 
+// A Deploy user scoped to a location can run a poll on an endpoint placed in
+// that location, which is the test step of Add a component (#3873). The same
+// grant is refused for an endpoint outside it. This is the scope its endpoint
+// create already reaches, so the role may test what it may add.
+func TestADeployGrantAtALocationRunsAPollThereAndNotElsewhere(t *testing.T) {
+	t.Parallel()
+	s := newOutpostRunStack(t)
+	s.c.do(s.owner, http.MethodPost, "/locations", map[string]any{"name": "run-east", "location_type": "campus"}, http.StatusCreated)
+	s.c.do(s.owner, http.MethodPost, "/locations", map[string]any{"name": "run-annex", "location_type": "building", "parent": "run-east"}, http.StatusCreated)
+	s.c.do(s.owner, http.MethodPost, "/locations", map[string]any{"name": "run-west", "location_type": "campus"}, http.StatusCreated)
+	paths := map[string]string{}
+	for comp, loc := range map[string]string{"run-near": "run-annex", "run-far": "run-west"} {
+		s.c.do(s.owner, http.MethodPost, "/components", map[string]any{"name": comp, "product": "generic-device", "location": loc}, http.StatusCreated)
+		var ep struct {
+			Name string `json:"name"`
+		}
+		if err := json.Unmarshal(s.c.do(s.owner, http.MethodPost, "/endpoints", map[string]any{"component": comp, "driver": "boreal-edge-web", "outpost": "edge-api",
+			"inputs": map[string]string{"host": "10.20.4.41", "login": "display-login"}}, http.StatusCreated), &ep); err != nil {
+			t.Fatal(err)
+		}
+		paths[comp] = "/endpoints/" + comp + "%2F" + ep.Name + "/polls/identity:run"
+	}
+	eastID := entityID(t, s.c, s.owner, "/locations", "run-east")
+	tech := userWithGrants(t, s.ctx, s.dsn, "run-deploy-east", []grant{
+		{role: "deploy", scopeKind: "location", scopeID: eastID, scopeOp: "subtree_excl_root"},
+		{role: "viewer", scopeKind: "all"},
+	})
+	if code, raw := s.c.send(tech, http.MethodPost, paths["run-near"], nil); code != http.StatusOK {
+		t.Errorf("deploy run now in its location = %d %s, want 200", code, raw)
+	}
+	if code, raw := s.c.send(tech, http.MethodPost, paths["run-far"], nil); code != http.StatusForbidden {
+		t.Errorf("deploy run now outside its location = %d %s, want 403", code, raw)
+	}
+}
+
 // The stricter class: past the per-caller bound a run is refused before
 // anything is planned or asked.
 func TestOnDemandRunsAreBounded(t *testing.T) {

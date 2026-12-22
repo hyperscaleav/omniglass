@@ -54,7 +54,7 @@ func TestALocationGrantOfDeployReachesItsTierAndPlacesTheTiersBelow(t *testing.T
 	// grant on a fleet tier could plausibly contain. An action a role does not
 	// carry resolves empty for the same reason an unreachable tier does (the
 	// per-action union), and both are reach, so both are listed.
-	actions := []string{"read", "create", "update", "rename", "move", "delete", "reveal", "issue", "push", "acknowledge", "snooze"}
+	actions := []string{"read", "create", "update", "rename", "move", "delete", "reveal", "run", "issue", "push", "acknowledge", "snooze"}
 	want := map[string]string{
 		// The tier the grant is at: the whole of what it builds out.
 		"location": "read create update rename move",
@@ -70,6 +70,10 @@ func TestALocationGrantOfDeployReachesItsTierAndPlacesTheTiersBelow(t *testing.T
 		// only. The modify actions stay on their own tier (#10).
 		"system":    "read create",
 		"component": "read create",
+		// An endpoint's create and run reach the same way (#2687, #3873): the
+		// tech attaches a device and tests it. Its update stays on the
+		// component tier.
+		"endpoint": "read create run",
 		// The resources that hang off a component cascade through the
 		// component tier alone, so the cross-tier reach does not extend to
 		// them.
