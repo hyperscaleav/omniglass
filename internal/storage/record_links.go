@@ -756,7 +756,11 @@ func keptAsIn(ctx context.Context, rec *KeptRecord, s evalSeries) (evalSeries, b
 // already be past its rule's sustain. The mark is the series as the
 // component's rules evaluate it (keptAs): the component's own value, its
 // observer <service>/<endpoint>. It is dated by the link and is old enough
-// for the next tick's backstop to read.
+// for the next tick's backstop to read. It starts from the few keys rules
+// read and looks up each record's series by key, so it reads one record's
+// rows, not every record the service keeps. The lookups are lateral and
+// fenced (offset 0) so the planner cannot fold them into one scan of every
+// series the service keeps.
 func markLinkedRecordsDue(ctx context.Context, tx pgx.Tx, ids []string) error {
 	if len(ids) == 0 {
 		return nil
@@ -767,19 +771,25 @@ func markLinkedRecordsDue(ctx context.Context, tx pgx.Tx, ids []string) error {
 		from (
 			select distinct r.downstream_component_id as c, 'metric'::text as lane, mt.name as key, `+serviceNameSQL("r")+` || '/' || ms.source as source
 			from `+recordRows+` r
-			join metric_series ms on ms.owner_id = r.upstream_component_id and ms.owner_kind = 'component'
-				and ms.instance = r.value and ms.upstream_component_id is null and ms.provenance = 'observed'
-			join metric_type mt on mt.id = ms.metric_type_id
+			cross join (select distinct ru.sample_key from component_event_rule ru where ru.enabled and ru.sample_lane = 'metric') k
+			join metric_type mt on mt.name = k.sample_key
+			cross join lateral (
+				select ms.source from metric_series ms
+				where ms.owner_id = r.upstream_component_id and ms.metric_type_id = mt.id and ms.instance = r.value
+					and ms.owner_kind = 'component' and ms.upstream_component_id is null and ms.provenance = 'observed'
+				offset 0) ms
 			where r.id = any($1::uuid[]) and r.downstream_component_id is not null
-				and exists (select 1 from component_event_rule ru where ru.enabled and ru.sample_lane = 'metric' and ru.sample_key = mt.name)
 			union
 			select distinct r.downstream_component_id, 'property', pt.name, `+serviceNameSQL("r")+` || '/' || pr.source
 			from `+recordRows+` r
-			join property pr on pr.component_id = r.upstream_component_id and pr.instance = r.value
-				and pr.upstream_component_id is null and pr.provenance = 'observed'
-			join property_type pt on pt.id = pr.property_type_id
+			cross join (select distinct ru.sample_key from component_event_rule ru where ru.enabled and ru.sample_lane = 'property') k
+			join property_type pt on pt.name = k.sample_key
+			cross join lateral (
+				select pr.source from property pr
+				where pr.component_id = r.upstream_component_id and pr.property_type_id = pt.id and pr.instance = r.value
+					and pr.upstream_component_id is null and pr.provenance = 'observed'
+				offset 0) pr
 			where r.id = any($1::uuid[]) and r.downstream_component_id is not null
-				and exists (select 1 from component_event_rule ru where ru.enabled and ru.sample_lane = 'property' and ru.sample_key = pt.name)
 		) x
 		order by x.c, x.lane, x.key, x.source
 		on conflict (component_id, lane, key, instance, source) do update

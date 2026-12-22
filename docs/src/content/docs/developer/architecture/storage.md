@@ -406,7 +406,7 @@ added rows look like rows the service relayed to the component: an empty instanc
 A record a relationship links to a system is stored on the system, as any value about a system is.
 
 An older release stored a matched record's rows on the component, with the service in
-`upstream_component_id`. The migration `20261222081100_record_values_stay_with_the_service` moves them onto
+`upstream_component_id`. The migration `20261222165501_record_values_stay_with_the_service` moves them onto
 the service, keeping each row's id, value and time, where the service had exactly one relationship to the
 component. It dates that relationship back to the record's first moved value, so the component's history
 still holds it. Run again, it changes nothing.

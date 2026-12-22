@@ -23,8 +23,8 @@ import Tooltip from "../components/ui/Tooltip";
 // used to render as outlined ghost boxes beside the tinted pills).
 const VERB_FAMILY: Record<string, string> = {
   delete: "badge-error", purge: "badge-error", revoke_session: "badge-error", login_failed: "badge-error", login_locked: "badge-error",
-  create: "badge-success", enroll: "badge-success", issue: "badge-success", restore: "badge-success", enable: "badge-success",
-  update: "badge-warning", end: "badge-warning", set: "badge-warning", unset: "badge-warning", archive: "badge-warning", disable: "badge-warning",
+  create: "badge-success", enroll: "badge-success", issue: "badge-success", restore: "badge-success", enable: "badge-success", approve: "badge-success",
+  update: "badge-warning", end: "badge-warning", set: "badge-warning", unset: "badge-warning", archive: "badge-warning", disable: "badge-warning", reject: "badge-warning",
   change_password: "badge-warning", reset_password: "badge-warning", clear_avatar: "badge-warning",
   login_denied: "badge-warning", reveal: "badge-warning", copy: "badge-warning", agent_refused: "badge-warning",
   login: "badge-info", logout: "badge-info",

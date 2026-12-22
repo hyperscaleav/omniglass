@@ -558,6 +558,19 @@ func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc Relatio
 	if err != nil {
 		return err
 	}
+	if err := p.endLockedRelationship(ctx, tx, actorID, before); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("storage: commit end relationship: %w", err)
+	}
+	return nil
+}
+
+// endLockedRelationship ends a relationship lockRelationshipForWrite holds,
+// as a person does: the row stays as history, a manages one is remembered so
+// the match never makes it again, and one audit row says who ended it.
+func (p *PG) endLockedRelationship(ctx context.Context, tx pgx.Tx, actorID string, before *Relationship) error {
 	if before.EndedAt != nil {
 		return ErrRelationshipEnded
 	}
@@ -573,13 +586,7 @@ func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc Relatio
 	if err != nil {
 		return fmt.Errorf("storage: read ended relationship: %w", err)
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "end", "relationship", before.ID, before.audit(), after.audit()); err != nil {
-		return err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("storage: commit end relationship: %w", err)
-	}
-	return nil
+	return writeAuditRes(ctx, tx, actorID, "end", "relationship", before.ID, before.audit(), after.audit())
 }
 
 // endRecordLinks ends, in tx, the live relationships rels, whose rows the

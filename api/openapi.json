@@ -1185,6 +1185,308 @@
         ],
         "type": "object"
       },
+      "ApprovalBody": {
+        "additionalProperties": false,
+        "description": "A change that waits for someone who may approve it to say yes or no, such as a record the driver's match found two or more candidates for, or a link the match says belongs to something else.",
+        "properties": {
+          "can_approve": {
+            "description": "Whether the caller holds it on at least one choice, and on what the subject is linked to now. An item it cannot approve is refused",
+            "type": "boolean"
+          },
+          "choices": {
+            "description": "What approving links the subject to: the one for a link_move or a re_point, the candidates to choose from for an ambiguous_match. Only those the caller can read are named",
+            "items": {
+              "$ref": "#/components/schemas/ApprovalChoiceBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "current": {
+            "$ref": "#/components/schemas/MatchedThingBody",
+            "description": "What the subject is linked to now; absent when nothing is, or when the caller cannot read it"
+          },
+          "current_by": {
+            "description": "How the current link was made: hand by a person or a token, proposal by a person approving an item here, match by the driver's match, seed by the lab seed",
+            "enum": [
+              "hand",
+              "proposal",
+              "match",
+              "derived",
+              "seed"
+            ],
+            "type": "string"
+          },
+          "current_hidden": {
+            "description": "Whether the subject is linked to something the caller cannot read, so is not named",
+            "type": "boolean"
+          },
+          "found": {
+            "description": "How many choices there are, those the caller cannot read too. With more, the match stopped counting here",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "The item's address for a decision. It says what was read, so deciding an item that changed since is refused",
+            "type": "string"
+          },
+          "kind": {
+            "description": "What waits: ambiguous_match is a record the driver's match found two or more candidates for, which a person chooses between; link_move is a linked record the match now finds another thing for, which moves only on approval (a link made by a person is pinned, so this is how the match proposes a change to it); re_point is a record with no link that matches what another record of the same service is linked to, as when the service gives a thing a new ID",
+            "type": "string"
+          },
+          "locations": {
+            "description": "Where its choices and current link are, among those the caller can read: what the location filter looks at",
+            "items": {
+              "$ref": "#/components/schemas/ApprovalPlaceBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "more": {
+            "description": "Whether the match found more things than it names: the choices are the first it found, and found counts one past them",
+            "type": "boolean"
+          },
+          "permission": {
+            "description": "The permission approving it needs on what it links to (component:update or system:update), beyond component:update on the subject's service, which every item listed needs",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it waits, in a sentence",
+            "type": "string"
+          },
+          "replaces": {
+            "description": "For a re_point, the record whose link moves to this one",
+            "type": "string"
+          },
+          "subject": {
+            "$ref": "#/components/schemas/ApprovalSubjectBody",
+            "description": "What the item is about"
+          },
+          "upstream": {
+            "$ref": "#/components/schemas/MatchedThingBody",
+            "description": "The component the subject is on: for a record, the service that reports it"
+          },
+          "waiting_since": {
+            "description": "Since when the driver's match has found what the item says: it moves only when that finding changes",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "subject",
+          "reason",
+          "current_hidden",
+          "choices",
+          "found",
+          "more",
+          "permission",
+          "can_approve",
+          "locations",
+          "waiting_since"
+        ],
+        "type": "object"
+      },
+      "ApprovalChoiceBody": {
+        "additionalProperties": false,
+        "properties": {
+          "can_choose": {
+            "description": "Whether the caller may update it, so may approve the item by choosing it",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Its uuid, the address to navigate by, and what an approval names as its choice",
+            "type": "string"
+          },
+          "kind": {
+            "description": "What kind of thing it is",
+            "enum": [
+              "component",
+              "system"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "description": "What an operator reads for it; absent when it has no label, and the name stands in",
+            "type": "string"
+          },
+          "name": {
+            "description": "Its name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "name",
+          "can_choose"
+        ],
+        "type": "object"
+      },
+      "ApprovalDecisionBody": {
+        "additionalProperties": false,
+        "properties": {
+          "choice": {
+            "description": "The uuid of the choice to link it to, as the list gives it, never its name. Needed for an item with several choices; one with one choice links to it. Anything else, a name or the uuid of something that is not one of the choices the caller can see, is refused",
+            "type": "string"
+          },
+          "id": {
+            "description": "The item's id, as the list gave it",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "ApprovalPlaceBody": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The location's uuid, the address to navigate by",
+            "type": "string"
+          },
+          "label": {
+            "description": "What an operator reads for it; absent when it has no label",
+            "type": "string"
+          },
+          "name": {
+            "description": "Its name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "ApprovalResultBody": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The item's id",
+            "type": "string"
+          },
+          "outcome": {
+            "description": "What became of it: approved, rejected, or refused with a reason, leaving it as it was",
+            "enum": [
+              "approved",
+              "rejected",
+              "refused"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "description": "For a refused item, why",
+            "type": "string"
+          },
+          "relationship_id": {
+            "description": "For an approved item, the relationship it made",
+            "type": "string"
+          },
+          "status": {
+            "description": "For a refused item, the HTTP status the refusal would have on its own: 403 a permission the caller lacks (the reason names it), 404 an item that is gone or outside the caller's read, 409 one that changed since it was read, 422 a choice it needs",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "outcome"
+        ],
+        "type": "object"
+      },
+      "ApprovalResultsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/ApprovalResultsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "results": {
+            "description": "One result for each item, in the order asked",
+            "items": {
+              "$ref": "#/components/schemas/ApprovalResultBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "type": "object"
+      },
+      "ApprovalSubjectBody": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "description": "For a record, its key: the property type naming what kind of ID its name is (e.g. ucc-device-id)",
+            "type": "string"
+          },
+          "kind": {
+            "description": "What kind of thing it is about: record, a record a service reports",
+            "type": "string"
+          },
+          "label": {
+            "description": "What the service says it is, its make and model; absent when it says neither",
+            "type": "string"
+          },
+          "name": {
+            "description": "Its name: for a record, the service's own ID for the thing",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "name"
+        ],
+        "type": "object"
+      },
+      "ApproveApprovalsInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/ApproveApprovalsInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "items": {
+            "description": "The items to approve, at most 500",
+            "items": {
+              "$ref": "#/components/schemas/ApprovalDecisionBody"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "AssistantConversation": {
         "additionalProperties": false,
         "properties": {
@@ -11501,6 +11803,34 @@
         ],
         "type": "object"
       },
+      "ListApprovalsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/ListApprovalsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "approvals": {
+            "description": "Every item waiting for the caller, newest first, at most 1000",
+            "items": {
+              "$ref": "#/components/schemas/ApprovalBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "approvals"
+        ],
+        "type": "object"
+      },
       "ListAssistantConversationsOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -15572,7 +15902,7 @@
               "format": "double",
               "type": "number"
             },
-            "description": "The highest forecast utilization a write may push a queue to, by queue name (ingest, evaluation, calc_tick, outbox, database_pool), 1 meaning every worker busy; a queue not named has no limit",
+            "description": "The highest forecast utilization a write may push a queue to, by queue name (ingest, evaluation, calc_tick, database_pool; outbox is refused, it has no forecast yet), 1 meaning every worker busy; a queue not named has no limit",
             "type": "object"
           }
         },
@@ -18857,7 +19187,7 @@
             "type": "string"
           },
           "found": {
-            "description": "How many components or systems the line found, those the caller cannot read too. Counting stops at two, so 2 means two or more",
+            "description": "How many components or systems the line found, those the caller cannot read too. Counting stops past 20, so 21 means more than 20",
             "format": "int64",
             "type": "integer"
           },
@@ -18932,6 +19262,36 @@
           "kind",
           "value",
           "last_observed_at"
+        ],
+        "type": "object"
+      },
+      "RejectApprovalsInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/RejectApprovalsInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "ids": {
+            "description": "The ids of the items to reject, at most 500",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "ids"
         ],
         "type": "object"
       },
@@ -29039,6 +29399,147 @@
         "x-omniglass-alternate-permission": "system:read",
         "x-omniglass-mcp": {},
         "x-omniglass-permission": "component:read"
+      }
+    },
+    "/approvals": {
+      "get": {
+        "description": "The approvals inbox: every change that waits for someone who may approve it, newest first, each with its kind, its subject, why it waits, what approving it does, and the permission that approves it. Today its items come from the driver's match: a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). An item goes when its record links or the match finds something else. Gated by component:update: an item about a record lists only when the caller may update the service that reports it, and its choices and current link are named only within the caller's read. can_approve says whether the caller may also update what it would link to; POST /approvals:approve refuses an item it may not.",
+        "operationId": "list-approvals",
+        "parameters": [
+          {
+            "description": "Only items of this kind, as an item's kind names it. A kind no item can have is refused with the kinds there are",
+            "explode": false,
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "description": "Only items of this kind, as an item's kind names it. A kind no item can have is refused with the kinds there are",
+              "examples": [
+                "ambiguous_match"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only items whose choices or current link sit at this location or below it, by name, uuid or dotted address",
+            "explode": false,
+            "in": "query",
+            "name": "location",
+            "schema": {
+              "description": "Only items whose choices or current link sit at this location or below it, by name, uuid or dotted address",
+              "examples": [
+                "hq"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListApprovalsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List what waits for someone to approve or reject",
+        "x-omniglass-mcp": {},
+        "x-omniglass-permission": "component:update"
+      }
+    },
+    "/approvals:approve": {
+      "post": {
+        "description": "Approves each item, each on its own: one refused leaves the rest to go through, and the results say what became of each. Approving a record's item makes the manages relationship it proposes, made by proposal: an ambiguous_match links to the choice named, a link_move and a re_point end the link they replace (its row kept as history, and the driver's match never makes it again) and link to their one choice. Each approval writes its audit rows in the same transaction: the approval, and each relationship it ends or makes. Gated by component:update on the item's service; approving also needs update on what it links to (component:update or system:update, the item's permission) and on what it ends. An item that changed since it was read is refused, and the list read again shows what waits now.",
+        "operationId": "approve-approvals",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveApprovalsInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalResultsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Approve several waiting items at once",
+        "x-omniglass-mcp": {},
+        "x-omniglass-permission": "component:update"
+      }
+    },
+    "/approvals:reject": {
+      "post": {
+        "description": "Rejects each item, each on its own, as :approve approves them. Rejecting changes nothing in the fleet: a record stays as it is, linked or not, and its item stays gone until the driver's match finds something else for it. Each rejection writes an audit row in the same transaction. Gated by component:update on the item's service.",
+        "operationId": "reject-approvals",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectApprovalsInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalResultsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Reject several waiting items at once",
+        "x-omniglass-mcp": {},
+        "x-omniglass-permission": "component:update"
       }
     },
     "/assistant/conversations": {

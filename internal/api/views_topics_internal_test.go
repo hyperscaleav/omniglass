@@ -254,13 +254,15 @@ func TestStreamViewsCoalescesABurstPerTopic(t *testing.T) {
 		hub.Publish(change("other"))
 	}
 	waitUntil(t, "the burst's trailing notice", func() bool { return len(buf.changed()) >= 2 })
+	// Timed before the pause below, so the limit covers only the wait for
+	// the trailing notice (#3876).
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("the trailing notice took %s, want within a window", elapsed)
+	}
 	time.Sleep(2 * every)
 	got := buf.changed()
 	if len(got) != 2 {
 		t.Fatalf("a 50-change burst inside one window after a notice reached the stream as %d notices in all, want 2 (the leading one, then the burst as one)", len(got))
-	}
-	if elapsed := time.Since(start); elapsed > time.Second {
-		t.Fatalf("the trailing notice took %s, want within a window", elapsed)
 	}
 	newest, _ := hub.Seq(hub.Cursor())
 	if got[1].V+1 != newest {

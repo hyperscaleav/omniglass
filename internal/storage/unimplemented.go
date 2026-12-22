@@ -1470,6 +1470,15 @@ func (UnimplementedGateway) ComparedRecordFields(context.Context) (map[string]bo
 func (UnimplementedGateway) ListUnmatchedRecords(context.Context, string, scope.Set, scope.Set) ([]UnmatchedRecord, error) {
 	return nil, nil
 }
+func (UnimplementedGateway) ListApprovals(context.Context, ApprovalFilter, ApprovalScopes) ([]Approval, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) ApproveApprovals(context.Context, string, []ApprovalDecision, ApprovalScopes) ([]ApprovalResult, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) RejectApprovals(context.Context, string, []string, ApprovalScopes) ([]ApprovalResult, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) ClaimUnclaimedSource(context.Context, string, string, string) (bool, error) {
 	return false, nil
 }

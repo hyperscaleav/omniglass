@@ -6,7 +6,7 @@
 -- needs the service's rows of one instance, newest first, without reading
 -- every row the service holds. A component's own events read by the same
 -- index. The log lines' index is keyed on arrival and comes in
--- 20261222081300.
+-- 20261222165503.
 -- Deliberately NOT concurrently, for the reasons
 -- 20260813100000_property_system_owner_index.sql gives (dbmate's transaction,
 -- and no INVALID index left behind on a failed build). The cost: the build

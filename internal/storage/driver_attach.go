@@ -367,39 +367,47 @@ func (p *PG) checkSecretReference(ctx context.Context, q querier, in driver.Inpu
 	if err != nil {
 		return fmt.Errorf("storage: resolve secret reference %q: %w", ref, err)
 	}
-	var visibleTypes []string
-	bindable, allBindable := false, true
+	// Every candidate is read before any is checked: a scope check is a query
+	// of its own, and the transaction cannot run it while these rows are open
+	// (#3875).
+	type candidate struct {
+		ownerKind, typeName string
+		ownerID             *string
+		adminSensitive      bool
+	}
+	var candidates []candidate
 	for rows.Next() {
-		var ownerKind, typeName string
-		var ownerID *string
-		var adminSensitive bool
-		if err := rows.Scan(&ownerKind, &ownerID, &adminSensitive, &typeName); err != nil {
+		var c candidate
+		if err := rows.Scan(&c.ownerKind, &c.ownerID, &c.adminSensitive, &c.typeName); err != nil {
 			rows.Close()
 			return fmt.Errorf("storage: scan secret reference %q: %w", ref, err)
 		}
-		if adminSensitive && !es.CanAdmin {
+		candidates = append(candidates, c)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("storage: resolve secret reference %q: %w", ref, err)
+	}
+	var visibleTypes []string
+	bindable, allBindable := false, true
+	for _, c := range candidates {
+		if c.adminSensitive && !es.CanAdmin {
 			allBindable = false // a copy the caller cannot see is one they cannot bind
 			continue
 		}
-		inScope, err := p.secretOwnerInScope(ctx, q, ownerKind, ownerID, es.Read)
+		inScope, err := p.secretOwnerInScope(ctx, q, c.ownerKind, c.ownerID, es.Read)
 		if err != nil {
-			rows.Close()
 			return fmt.Errorf("storage: scope secret reference %q: %w", ref, err)
 		}
 		if !inScope {
 			allBindable = false
 			continue
 		}
-		visibleTypes = append(visibleTypes, typeName)
-		if bindable, err = p.secretOwnerInScope(ctx, q, ownerKind, ownerID, es.Bind); err != nil {
-			rows.Close()
+		visibleTypes = append(visibleTypes, c.typeName)
+		if bindable, err = p.secretOwnerInScope(ctx, q, c.ownerKind, c.ownerID, es.Bind); err != nil {
 			return fmt.Errorf("storage: scope secret reference %q: %w", ref, err)
 		}
 		allBindable = allBindable && bindable
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("storage: resolve secret reference %q: %w", ref, err)
 	}
 	// An env-backed platform secret is a candidate as a stored platform
 	// one is (#2223): seen with the all read scope (and the admin tier

@@ -696,6 +696,13 @@ telemetry: {
 }
 
 collection: {
+  approval_rejection: {
+    shape: sql_table
+    key_id: uuid {constraint: primary_key}
+    kind: text {constraint: primary_key}
+    service_id: uuid {constraint: primary_key}
+    value: text {constraint: primary_key}
+  }
   deleted_endpoint_instance: {
     shape: sql_table
     component_id: uuid {constraint: primary_key}
@@ -999,6 +1006,9 @@ catalog.standard_metric.standard_id -> catalog.standard.id
 catalog.standard_property.property_type_id -> telemetry.property_type.id
 catalog.standard_property.standard_id -> catalog.standard.id
 catalog.system_type.parent_id -> catalog.system_type.id
+collection.approval_rejection.key_id -> collection.service_record.key_id
+collection.approval_rejection.service_id -> collection.service_record.service_id
+collection.approval_rejection.value -> collection.service_record.value
 collection.deleted_endpoint_instance.component_id -> fleet.component.id
 collection.kept_record.service_id -> fleet.component.id
 collection.manages_match.relationship_id -> collection.manages_relationship.id
