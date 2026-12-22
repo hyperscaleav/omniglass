@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -706,15 +707,13 @@ func wakeLinkedComponents(ctx context.Context, tx pgx.Tx, ids []string) error {
 	return markStandardRulesDueIn(withChange(ctx), tx, systems...)
 }
 
-// endLinkedStreaks ends, in tx, the streaks the record the relationship id
-// links held on its component (#3820): a rule's pending fire or clear on the
-// component's own value, on a key the service keeps under the record. Once
-// the relationship ends, the record's values no longer describe the
-// component, so what they had started there does not go on. Each streak's
-// series lock is taken first, in order, as an evaluation takes it.
-func endLinkedStreaks(ctx context.Context, tx pgx.Tx, id string) error {
-	rows, err := tx.Query(ctx, `select st.rule_id::text, st.component_id::text
-		from `+recordRows+` r
+// linkedStreaksSQL is the streaks the record the relationship $1 links held
+// on its component (#3820): a rule's pending fire or clear on the component's
+// own value, on a key the service keeps under the record. cols is what each
+// row selects, over the streak st and its rule ru.
+func linkedStreaksSQL(cols string) string {
+	return `select ` + cols + `
+		from ` + recordRows + ` r
 		join component_event_rule_state st on st.component_id = r.downstream_component_id and st.instance = ''
 		join component_event_rule ru on ru.id = st.rule_id
 		where r.id = $1::uuid and r.downstream_component_id is not null
@@ -724,7 +723,43 @@ func endLinkedStreaks(ctx context.Context, tx pgx.Tx, id string) error {
 				or (ru.sample_lane = 'property' and exists (select 1 from property pr join property_type_in_effect() pt on pt.id = pr.property_type_id
 					where pr.component_id = r.upstream_component_id and pr.instance = r.value
 						and pr.upstream_component_id is null and pt.name = ru.sample_key)))
-		order by 1, 2`, id)
+		order by st.component_id, st.rule_id, st.instance`
+}
+
+// sweepLinkedDueStreaks acts, in tx, on every streak the record the live
+// relationship id links held on its component whose sustain has already run
+// out by now (#3820), as the sweep would (sweepStreakIn): the owed fire opens
+// its alarm, the owed clear clears it. Run while the relationship is still
+// live, so the act reads the record's value as the component's, as the sweep
+// would have had it come first. Ending the relationship then ends only the
+// streaks not yet due (endLinkedStreaks), and never swallows what the sweep
+// owed.
+func (p *PG) sweepLinkedDueStreaks(ctx context.Context, tx pgx.Tx, id string, now time.Time) error {
+	rows, err := tx.Query(ctx, linkedStreaksSQL(`st.component_id::text, st.instance, st.pending, st.since, `+
+		componentBindingsSQL("st.component_id", "ru.id")+`, `+ruleCols("ru.")), id)
+	if err != nil {
+		return fmt.Errorf("storage: the linked record's due streaks: %w", err)
+	}
+	dues, err := scanDueStreaks(rows, now)
+	if err != nil {
+		return fmt.Errorf("storage: the linked record's due streaks: %w", err)
+	}
+	for _, d := range dues {
+		if err := p.sweepStreakIn(ctx, tx, d); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// endLinkedStreaks ends, in tx, the streaks the record the relationship id
+// links held on its component (linkedStreaksSQL) (#3820). Once the
+// relationship ends, the record's values no longer describe the component, so
+// what they had started there does not go on. A streak already due was acted
+// on first (sweepLinkedDueStreaks). Each streak's series lock is taken first,
+// in order, as an evaluation takes it.
+func endLinkedStreaks(ctx context.Context, tx pgx.Tx, id string) error {
+	rows, err := tx.Query(ctx, linkedStreaksSQL(`st.rule_id::text, st.component_id::text`), id)
 	if err != nil {
 		return fmt.Errorf("storage: the linked record's streaks: %w", err)
 	}

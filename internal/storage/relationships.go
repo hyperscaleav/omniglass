@@ -559,6 +559,11 @@ func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc Relatio
 	if before.EndedAt != nil {
 		return ErrRelationshipEnded
 	}
+	// What the sweep owes the component from the record's values is paid
+	// while they still describe it (#3820).
+	if err := p.sweepLinkedDueStreaks(ctx, tx, before.ID, time.Now().UTC()); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `update `+relationshipTable(before.Type)+` set ended_at = greatest(now(), created_at) where id = $1`, before.ID); err != nil {
 		return fmt.Errorf("storage: end relationship: %w", err)
 	}

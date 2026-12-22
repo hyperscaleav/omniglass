@@ -674,3 +674,34 @@ func TestASystemIsNotPassedOverWhenAKeptPropertyMoves(t *testing.T) {
 		t.Errorf("room-101's open alarms = %v a tick after the kept power-state went off, want lamp-off: the system was passed over", got)
 	}
 }
+
+// Ending a relationship ends the streaks its record held on the component,
+// but never one whose sustain has already run out (#3820): what the sweep
+// owed the component is paid first, while the record still describes it.
+func TestEndingALinkPaysAStreakAlreadyDue(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "left-on", SampleKey: "power-state",
+		Fire: exprCriteria(`value == "on"`), FireSustain: time.Hour, Severity: "warning", FireEventType: "rule-fired"}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	bindComponents(t, r.gw, "left-on", r.projectorN)
+	r.keepProperty(t, "power-state", "on", time.Now().UTC())
+	r.tick(t)
+	streaks := `select s.since::text from component_event_rule_state s join component_event_rule e on e.id = s.rule_id
+		where e.name = 'left-on' and s.component_id = $1::uuid`
+	if got := r.rows(t, streaks, r.projector); len(got) != 1 {
+		t.Fatalf("proj-1 holds streaks %v, want the one the platform's value started", got)
+	}
+	// the hour ran out, and no sweep has come by yet
+	r.exec(t, `update component_event_rule_state set since = since - interval '2 hours' where component_id = $1::uuid`, r.projector)
+	if err := r.gw.EndRelationship(r.ctx, "", r.rel, allRelScopes()); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.rows(t, `select a.id::text from alarm a where a.component_id = $1::uuid and a.cleared_at is null`, r.projector); len(got) != 1 {
+		t.Errorf("proj-1's open alarms = %v after the link ended past the sustain, want left-on, which the sweep owed", got)
+	}
+	if got := r.rows(t, streaks, r.projector); len(got) != 0 {
+		t.Errorf("proj-1 holds streaks %v after the record left it, want none", got)
+	}
+}

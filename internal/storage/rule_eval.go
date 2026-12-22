@@ -1400,6 +1400,13 @@ func (p *PG) dueStreaks(ctx context.Context, now time.Time) ([]dueStreak, error)
 	if err != nil {
 		return nil, fmt.Errorf("storage: rule sweep: %w", err)
 	}
+	return scanDueStreaks(rows, now)
+}
+
+// scanDueStreaks is, of rows (each a streak's component, instance, pending,
+// since, the bindings reaching it and its rule, as dueStreaks selects them),
+// the streaks whose effective sustain has run out by now.
+func scanDueStreaks(rows pgx.Rows, now time.Time) ([]dueStreak, error) {
 	var dues []dueStreak
 	for rows.Next() {
 		var d dueStreak

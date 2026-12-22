@@ -99,7 +99,8 @@ the API read the service's rows through it:
   to when it ended. So when a record moves from one codec to another, each codec keeps its own past, and
   nothing is copied or moved.
 - **Rules.** While the relationship is live, the component's rules evaluate the record's values as its own.
-  Ending the relationship ends any streak the record was building on the component. Making one has the
+  Ending the relationship ends any streak the record was building on the component. A streak that has
+  already run its full time acts first, so an alarm it owed still opens (or clears). Making one has the
   component's rules read the record's current value at their next pass. A value of a record that no live
   relationship names is evaluated by no rule at all.
 - **It reads like any value that came through a service.** A value read this way has no instance of its own

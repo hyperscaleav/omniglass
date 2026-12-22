@@ -340,7 +340,8 @@ added rows look like rows the service relayed to the component: an empty instanc
   record links to a member, the fingerprint holds the newest value of each property the service keeps
   under that record, so a new kept value is evaluated on the next tick.
 - **A link change is one transaction.** Ending a relationship ends the streaks its record held on the
-  component. Making one marks the record's series due on the component, so its rules read the current
+  component, after acting on any whose sustain has already run out (`sweepLinkedDueStreaks`), as the
+  sweep would, while the record still describes the component. Making one marks the record's series due on the component, so its rules read the current
   value on the next pass.
 
 - **A service's own reads leave its records out.** Its identity, its own values and their history, its

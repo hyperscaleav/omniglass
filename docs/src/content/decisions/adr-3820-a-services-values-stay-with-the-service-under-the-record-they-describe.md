@@ -33,7 +33,8 @@ refs: [3820, 3634, 3739, 3760, 3778, 3781, 3773, 3839, 3840]
   4. **Rules follow the relationship.** The evaluator sends a record's values to the component its live
      relationship names and evaluates them as the component's own. A value of a record no live relationship
      names is evaluated by no rule, on the service or anywhere else. Ending a relationship ends the streaks the
-     record held on the component, in the same transaction. Making one marks the record's series due and
+     record held on the component, in the same transaction, after acting on any whose sustain has already run
+     out, as the sweep would. Making one marks the record's series due and
      wakes the component's calc rules, so they read its current value at the next pass.
   5. **A part is not read through yet.** A sample about a part of a record stays on the service under
      `<value>/<part>` and does not show on the component. A managed command's reply about a part still lands
