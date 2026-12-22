@@ -761,38 +761,34 @@ func TestStepsCarryTheResourcesMeasuredAndTheLateCause(t *testing.T) {
 }
 
 // The standards campaign's runs (#3618) sit in eval-bench.json beside the
-// shipped sections, but no unit cost reads them until the cost model is fitted
-// on them (#3619): a later, busier standards run leaves the file unchanged.
+// shipped sections. They feed the per-phase cost model only (#3619): every
+// other part of the file is the same with them as without them.
 func TestStandardsRunsLeaveTheUnitCostsAlone(t *testing.T) {
 	in := fixture(t)
 	want, err := Generate(in)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var eb map[string]any
-	if err := json.Unmarshal(in.EvalBench.Data, &eb); err != nil {
-		t.Fatal(err)
-	}
-	secs := eb["sections"].([]any)
-	var std map[string]any
-	b, _ := json.Marshal(secs[len(secs)-1])
-	if err := json.Unmarshal(b, &std); err != nil {
-		t.Fatal(err)
-	}
-	if std["id"] != "capacity" {
-		t.Fatalf("the fixture's last section is %v, want capacity to copy", std["id"])
-	}
-	std["id"], std["title"] = "standards", "Standards"
-	for _, r := range std["runs"].([]any) {
-		r.(map[string]any)["date"] = "2099-01-01"
-	}
-	eb["sections"] = append(secs, std)
-	in.EvalBench.Data, _ = json.Marshal(eb)
-	got, err := Generate(in)
+	got, err := Generate(withStandards(t, standardsFixture(t, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(got, want) {
-		t.Fatal("a standards section moved the unit costs")
+	f, err := capacity.ParseUnitCosts(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	added := 0
+	for i := range f.Classes {
+		if f.Classes[i].PhaseModel != nil {
+			added++
+			f.Classes[i].PhaseModel = nil
+		}
+	}
+	if added != 1 {
+		t.Errorf("%d classes gained a phase model, want the bench's one", added)
+	}
+	rest, _ := f.JSON()
+	if !bytes.Equal(rest, want) {
+		t.Fatal("a standards section moved the unit costs beyond the phase model")
 	}
 }

@@ -460,3 +460,51 @@ func standardNames(steps []StepObservation) []string {
 	slices.Sort(names)
 	return names
 }
+
+// The held-out test's verdicts, as the unit-cost file writes them.
+const (
+	VerdictProven   = "proven"
+	VerdictUnproven = "unproven"
+)
+
+// MinBandStepsPerStandard is the fewest steps in the band a standard needs
+// for its forecasts to count as proof: a pass on one or two steps is luck as
+// much as a fit.
+const MinBandStepsPerStandard = 3
+
+// Verdict is whether the held-out test proves the form: every step in and
+// below the band within the gate, and every standard with at least
+// MinBandStepsPerStandard steps in the band. When it does not, the reason
+// names the first failure, in plain words.
+func (r HeldOutResult) Verdict() (verdict, reason string) {
+	pct := func(v float64) float64 { return math.Round(v * 100) }
+	for _, inBand := range []bool{true, false} {
+		for _, s := range r.Steps {
+			if s.MeasuredBusy > BandHighBusy || (s.MeasuredBusy >= BandLowBusy) != inBand || WithinGate(s.MeasuredBusy, s.PredictedBusy) {
+				continue
+			}
+			return VerdictUnproven, fmt.Sprintf("the %s step at %d systems was forecast %.0f percent busy but measured %.0f percent, outside the gate",
+				s.Standard, s.Systems, pct(s.PredictedBusy), pct(s.MeasuredBusy))
+		}
+	}
+	counts := map[string]int{}
+	var names []string
+	for _, s := range r.Steps {
+		if !slices.Contains(names, s.Standard) {
+			names = append(names, s.Standard)
+		}
+		if s.MeasuredBusy >= BandLowBusy && s.MeasuredBusy <= BandHighBusy {
+			counts[s.Standard]++
+		}
+	}
+	if len(names) == 0 {
+		return VerdictUnproven, "no step was forecast"
+	}
+	for _, n := range names {
+		if counts[n] < MinBandStepsPerStandard {
+			return VerdictUnproven, fmt.Sprintf("%s has %d steps between %.0f and %.0f percent busy, fewer than the %d a proof needs",
+				n, counts[n], pct(BandLowBusy), pct(BandHighBusy), MinBandStepsPerStandard)
+		}
+	}
+	return VerdictProven, ""
+}

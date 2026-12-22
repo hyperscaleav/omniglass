@@ -59,6 +59,9 @@ func TestTheFixedFormPassesTheHeldOutTestOnTheStandardsCampaign(t *testing.T) {
 	if round2(res.MinBandRatio) != 0.82 || round2(res.MaxBandRatio) != 1.22 {
 		t.Errorf("band ratio %.4f..%.4f, want 0.82..1.22", res.MinBandRatio, res.MaxBandRatio)
 	}
+	if v, why := res.Verdict(); v != VerdictProven {
+		t.Errorf("verdict %s (%s), want proven", v, why)
+	}
 }
 
 func TestTheFixedFormCostsMatchTheAnalysis(t *testing.T) {

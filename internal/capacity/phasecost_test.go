@@ -2,6 +2,8 @@ package capacity
 
 import (
 	"math"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -196,5 +198,31 @@ func TestHeldOutTestPredictsEachStandardFromTheOthers(t *testing.T) {
 	}
 	if res.BandSteps+res.BelowSteps != 6 || res.BandPassed != res.BandSteps || res.BelowPassed != res.BelowSteps {
 		t.Errorf("counts = %+v, want the six priced steps all in the gate and the 900%% step in neither", res)
+	}
+}
+
+func TestHeldOutVerdict(t *testing.T) {
+	band := func(std string, measured, predicted float64) HeldOutStep {
+		return HeldOutStep{Standard: std, Systems: 100, MeasuredBusy: measured, PredictedBusy: predicted}
+	}
+	three := []HeldOutStep{band("a", 0.4, 0.4), band("a", 0.5, 0.55), band("a", 0.6, 0.6), band("a", 0.1, 0.11), band("a", 0.95, 2)}
+	cases := map[string]struct {
+		steps  []HeldOutStep
+		want   string
+		reason string
+	}{
+		"every step within the gate, three in the band": {steps: three, want: VerdictProven},
+		"a band step outside the gate": {steps: append(slices.Clone(three), band("a", 0.5, 0.3)),
+			want: VerdictUnproven, reason: "the a step at 100 systems was forecast 30 percent busy but measured 50 percent, outside the gate"},
+		"a quiet step outside the gate":           {steps: append(slices.Clone(three), band("a", 0.1, 0.2)), want: VerdictUnproven, reason: "measured 10 percent"},
+		"a band miss is named before a quiet one": {steps: append(slices.Clone(three), band("a", 0.1, 0.2), band("b", 0.5, 0.3)), want: VerdictUnproven, reason: "the b step"},
+		"two band steps is too few":               {steps: three[1:], want: VerdictUnproven, reason: "a has 2 steps between 30 and 90 percent busy"},
+		"nothing forecast":                        {want: VerdictUnproven, reason: "no step"},
+	}
+	for name, c := range cases {
+		v, why := HeldOutResult{Steps: c.steps}.Verdict()
+		if v != c.want || !strings.Contains(why, c.reason) || (v == VerdictProven) != (why == "") {
+			t.Errorf("%s: %s %q, want %s containing %q", name, v, why, c.want, c.reason)
+		}
 	}
 }
