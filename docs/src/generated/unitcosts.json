@@ -1299,7 +1299,112 @@
           "fallback_target": 0.7,
           "note": "no saturation run measured this queue flat out: make eval-bench EVAL_BENCH_ARGS=\"-capacity-steps 3000,6000,12000 -saturate-paces 1,1.5,2,3,4,6,8 -candidates production\""
         }
-      ]
+      ],
+      "phase_model": {
+        "source": {
+          "file": "docs/src/generated/eval-bench.json",
+          "section": "standards",
+          "runs": 37,
+          "dates": [
+            "2026-12-17",
+            "2026-12-18",
+            "2026-12-19",
+            "2026-12-20",
+            "2026-12-21",
+            "2026-12-22"
+          ],
+          "builds": [
+            {
+              "commit": "533cd6126484bac44f7c4220a22a5e66ea6d0030",
+              "evaluator_hash": "ffa19131ab7c384abf5c6f6362baf8c4019a807117e317ad4786374068cda931",
+              "evaluator_files": 73
+            }
+          ],
+          "standards": [
+            "divisible-conference",
+            "ds55",
+            "large-classroom",
+            "lecture-hall",
+            "medium-classroom",
+            "small-classroom",
+            "training-room"
+          ],
+          "never_fitted_standard": "divisible-conference"
+        },
+        "phases": [
+          {
+            "phase": "event_pass",
+            "idle_ms_per_pass": 2.2384695347879786,
+            "terms": [
+              {
+                "term": "BF1",
+                "ms_per_unit": 7.4707560480297825
+              },
+              {
+                "term": "V",
+                "ms_per_unit": 0
+              },
+              {
+                "term": "Tr",
+                "ms_per_unit": 9.119808190938516
+              }
+            ]
+          },
+          {
+            "phase": "calc_drain",
+            "idle_ms_per_pass": 2.0481452380952385,
+            "terms": [
+              {
+                "term": "BF1",
+                "ms_per_unit": 6.564042904066057
+              },
+              {
+                "term": "V",
+                "ms_per_unit": 0.40723746366366614
+              },
+              {
+                "term": "Tr",
+                "ms_per_unit": 0
+              }
+            ]
+          },
+          {
+            "phase": "system_pass",
+            "idle_ms_per_pass": 0.689872619047619,
+            "terms": [
+              {
+                "term": "BM100",
+                "ms_per_unit": 0.4165520401962089
+              },
+              {
+                "term": "VM",
+                "ms_per_unit": 0.07735956598876505
+              },
+              {
+                "term": "Tr",
+                "ms_per_unit": 18.274239296942365
+              }
+            ]
+          }
+        ],
+        "held_out": {
+          "verdict": "proven",
+          "band_steps": 49,
+          "band_passed": 49,
+          "below_steps": 92,
+          "below_passed": 92,
+          "min_band_ratio": 0.8221124636512316,
+          "max_band_ratio": 1.22479288601958,
+          "gate": {
+            "band_low_busy": 0.3,
+            "band_high_busy": 0.9,
+            "low_ratio": 0.8,
+            "high_ratio": 1.25,
+            "below_points": 0.03,
+            "min_band_steps_per_standard": 3
+          }
+        }
+      }
     },
     {
       "host": {
