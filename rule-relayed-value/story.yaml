@@ -1,0 +1,15 @@
+title: Alarm on a value a component gets from another component
+description: Bind an alarm rule to a value a meeting platform reports for a conference bar.
+steps:
+  - goto: /components/branch-01-huddle-room-1-conf-bar-1?tab=telemetry
+    caption: The bar's Telemetry shows Platform State, a value the meeting platform reports for it.
+  - wait: { text: Platform State, timeout: 20000 }
+    caption: The value is live on the bar.
+  - cli:
+      run: omniglass event-rule create --name offline-platform --sample-key platform-state --fire-criteria '{"expr":"value == \"offline\""}' --fire-event-type rule-fired --severity warning --component branch-01-huddle-room-1-conf-bar-1
+      shows: offline-platform
+    caption: Make an alarm rule on that value. It is accepted now, not refused.
+  - cli:
+      run: omniglass event-rule binding list offline-platform
+      shows: branch-01-huddle-room-1-conf-bar-1
+    caption: The rule is bound to the bar.
