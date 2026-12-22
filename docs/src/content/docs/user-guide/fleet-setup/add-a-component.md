@@ -50,27 +50,38 @@ form (advanced)**.
 5. **Test.** **Create and test** creates the component and its endpoint, then the outpost runs each
    of the driver's polls at once and shows every value it read, or the real reason it could not. A
    refused login points you back to **Credentials**; anything else (no answer, the wrong port, an
-   outpost not connected) back to **Endpoint**. Going back takes the component and its endpoint out
-   again, so the next try starts clean.
+   outpost not connected) back to **Endpoint**. Going back keeps the component and its endpoint:
+   fix what was wrong and press **Save and test**, which updates the endpoint in place and runs the
+   test again.
 6. **Done.** **Open the component** lands on its Overview, where the values the test read are
    already collected. If the device is not answering yet and you want to keep it anyway, **Keep it
    untested** does the same.
 
-Nothing is created before **Create and test**. **Cancel**, **Back** from the test, or moving to
-another page of the console before the last step removes the component and endpoint the flow
-created at once.
+Nothing is created before **Create and test**. **Cancel** or leaving the page before then saves
+nothing.
 
-Closing the tab, reloading it, or a laptop going to sleep gives the page no chance to clean up, so
-the server does it on a timer. Until the last step, the new component is marked as being added: it
-stays out of the component list and the Explore canvas, and its own page still opens. **Open the
-component** or **Keep it untested** clears the mark. A component still marked after 30 minutes is
-removed by the server, with its endpoint, within a few minutes more, so an abandoned add leaves
-nothing behind. Past those 30 minutes the add can no longer be finished: the last step says so, and
-you add the component again. The removal is the server's, so the audit log shows it with no person
-named.
+**Create and test** saves the component and its endpoint, the same as any other create. From that
+moment it is a real component: it shows in the component list and on the Explore canvas at once,
+before its test runs, and it is kept whether or not the test passes.
 
-From the API, a create with `being_added` sets the mark and `POST /components/{name}:finishAdding`
-clears it, for any tool that makes a component before its person is done.
+After the save, nothing deletes it unless you press a **Delete** button
+([ADR-3881.2](/developer/architecture/decisions/adr-3881-2/)):
+
+- If the server refuses the endpoint (or the slot) on the first save, the component is still saved.
+  The flow shows the refusal on **Endpoint**; fix it and press **Save and test**, which adds the
+  endpoint. A refused slot is filled from the system's own page.
+- **Back** from the test, or the test's **Fix the credentials** or **Fix the endpoint**, goes to an
+  earlier step and keeps the component. **Save and test** saves your changes on top of it. You can go
+  back as far as **Endpoint**: the address, the collector and the credentials can change there, but
+  not the driver (until the endpoint exists, the driver can still change). To change the product, the system or the location, use the component's own page.
+- **Cancel** asks first: **Delete** removes the component and its endpoint, and **Keep it** leaves
+  both as they are and goes to Explore.
+- The **Explore** link, closing the tab or moving to another page keeps the component, with no
+  question.
+
+To delete a saved component later, open its page and use **Delete** in the bar at the foot of it.
+Its endpoint is in the way of the delete, and the dialog lets you delete that first
+([delete, and what is in the way](/user-guide/fleet-setup/entities/#delete-and-what-is-in-the-way)).
 
 ## A simulated component
 

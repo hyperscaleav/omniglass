@@ -320,7 +320,6 @@ Creates a component, optionally under a parent (a root needs an all-scoped grant
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--being-added` | bool | `false` | Mark the component as still being added: it is left out of the component list until POST /components/{name}:finishAdding clears the mark, and the server removes it, with its endpoints, if that has not happened within 30 minutes. For a page that makes a component before the person is done, so a closed tab leaves nothing behind. |
 | `--expected-name` | string | (none) | The name a create form previewed (POST /components:renderLabel returns it). The create is refused with a 409 naming what it would produce instead, rather than silently landing a different name, if the number was taken or the type's stem moved while the form was open. It does not name the row (the platform still does, and the row is still name_generated): it only asserts what that name will be. Applies only when the platform names the row: sending it beside a name is a 422. |
 | `--label` | string | (none) | What an operator reads; the name is the address |
 | `--location` | string | (none) | Location name this component is placed at |
@@ -572,25 +571,6 @@ Example:
 
 ```sh
 omniglass component event-rule list <name>
-```
-
-### `omniglass component finishAdding`
-
-Finish adding a component
-
-```
-omniglass component finishAdding <name>
-```
-
-Clears the mark a create with being_added put on the component, so it shows in the component list and the server no longer removes it. A component already finished, or never marked, is returned unchanged. One marked for longer than 30 minutes is refused (409): the server is removing it, so add it again. Gated by component:create, since it ends a create; read and create scopes drive the 404 versus 403 split.
-
-Arguments:
-  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
-
-Example:
-
-```sh
-omniglass component finishAdding <name>
 ```
 
 ### `omniglass component get`

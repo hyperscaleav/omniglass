@@ -1158,16 +1158,6 @@ export interface paths {
       error: og.listUnmatchedRecordsResponseError["data"];
     };
   };
-  "/components/{name}:finishAdding": {
-    post: {
-      path: { "name": string };
-      query: never;
-      body: never;
-      bodyRequired: false;
-      data: og.finishAddingComponentResponseSuccess["data"];
-      error: og.finishAddingComponentResponseError["data"];
-    };
-  };
   "/components/{name}:listTags": {
     get: {
       path: { "name": string };
