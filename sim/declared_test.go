@@ -69,6 +69,46 @@ func TestAScriptedProblemOnAPDUDarkensWhatItsOutletsFeed(t *testing.T) {
 	}
 }
 
+// A component fed both by an outlet and by a PoE port needs both: it goes
+// dark when either one is cut, as the hand-written power and PoE rules had it
+// before #3831 (the corporate rack's video bar is fed both ways).
+func TestAComponentFedByAnOutletAndPoEGoesDarkWhenEitherIsCut(t *testing.T) {
+	e := shippedEngine(t)
+	e.SetPortMap(EphemeralPorts)
+	t.Cleanup(e.StopAll)
+	room := func(id, profile, product string, feeds ...Feed) ComponentSnapshot {
+		return ComponentSnapshot{ComponentID: id, Hostname: id, LoopbackIP: simtest.ClaimLoopback(t), ProfileName: profile,
+			Product: product, Version: 1, SiteCode: "HQ", Building: "1", Room: "100", PoweredBy: feeds}
+	}
+	if err := e.Sync([]ComponentSnapshot{
+		room("pdu-1", "ferrite-pdu-4c", ""),
+		room("sw-1", "gantry-poe", "gantry-poe-8", Feed{Source: "pdu-1", Outlet: "1"}),
+		room("bar-1", "kestrel-bar", "kestrel-vroom", Feed{Source: "pdu-1", Outlet: "2"}),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.Arbiter().SetNet(&fakeSink{})
+	settle := func(held map[string]Want) map[string]impair.Impairment {
+		t.Helper()
+		e.Arbiter().Set("operator", held)
+		dark, _ := e.Arbiter().Settle(e.Components())
+		return dark
+	}
+	if settle(nil)["bar-1"].Unplugged {
+		t.Fatal("the bar is dark with its outlet and its PoE both on")
+	}
+	if !settle(map[string]Want{"sw-1": {Impairment: impair.Impairment{Unplugged: true}}})["bar-1"].Unplugged {
+		t.Error("the bar stayed up with its outlet on and its PoE switch dark")
+	}
+	pins, err := componentByID(t, e, "sw-1").FaultPins([]impair.ComponentFault{{Name: "poe-off-ge1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !settle(map[string]Want{"sw-1": {Pins: pins}})["bar-1"].Unplugged {
+		t.Error("the bar stayed up with its outlet on and its PoE port off")
+	}
+}
+
 // A declaration whose values need each other cannot be worked out: here a
 // switch port that powers the camera only while the camera has power. The
 // engine refuses it, naming each component and port on the loop, and still
