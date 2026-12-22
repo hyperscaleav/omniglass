@@ -1,0 +1,37 @@
+title: Test a device before it is saved
+description: On Add a component, the test runs against the device before anything is saved, and Cancel leaves nothing behind.
+setup:
+  - post: /components
+    body: { name: story-lobby-display, product: boreal-edge-55 }
+  - post: /endpoints
+    body: { component: story-lobby-display, driver: boreal-edge-snmp, outpost: edge-hq, inputs: { host: 127.60.240.7, community: sim-community } }
+  - until: { get: /simulation, contains: '"address":"127.60.240.7"', timeout: 120000 }
+  - pause: 15
+steps:
+  - goto: /components/add?system=hq-ds55-1&product=boreal-edge-55
+    caption: Add a display to the Signage system.
+  - click: { role: button, name: Next }
+    caption: Next, where it sits.
+  - click: { role: button, name: Next }
+    caption: Next, how the outpost reaches it.
+  - type: { target: '[data-step=endpoint] input[id$=host]', text: 127.60.240.7 }
+    caption: Type the address of a display on the network.
+  - click: { role: button, name: Next }
+    caption: Next, its credential.
+  - wait: { selector: '[data-step=credentials] [role=combobox]' }
+    caption: Pick the SNMP community it accepts.
+  - type: { target: '[data-step=credentials] [role=combobox]', text: Simulated fleet }
+    caption: Pick the SNMP community it accepts.
+  - click: '[role=option]:has-text("Simulated fleet SNMP community")'
+    caption: The simulated fleet's community.
+  - click: { role: button, name: Test }
+    caption: Test it. Nothing is saved yet.
+  - wait: { selector: '[data-testid=test-before-saving] [data-testid=poll-result][data-state=ok]', timeout: 30000 }
+    caption: The outpost read the display. Still nothing is saved.
+    hold: 1500
+  - click: { role: button, name: Cancel }
+    caption: Walk away. There is nothing to clean up.
+  - wait: { text: Explore, timeout: 10000 }
+    caption: Back on Explore. No component and no endpoint were left behind.
+  - cli: { run: "omniglass component test --product boreal-edge-55 --outpost edge-hq --inputs '{\"host\":\"127.60.240.7\",\"community\":\"sim-community\"}'", shows: model-number }
+    caption: The same test from the command line.
