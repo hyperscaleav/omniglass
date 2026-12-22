@@ -42,7 +42,7 @@ That is doing the platform's job by hand, forever, and it still ends with no mod
 ## What Omniglass does
 
 Omniglass is an **open, self-hosted observability and control plane for AV and IT fleets**: one Go
-server over a PostgreSQL database you run, with a console, an API and a CLI over the same data.
+server over a PostgreSQL database (its own, or one you run), with a console, an API and a CLI over the same data.
 
 **It meets devices where they are.** Agentless and protocol-diverse, an [outpost](/reference/glossary/)
 near the gear collects over whatever the device speaks (SNMP, HTTP, SSH, telnet, a control
