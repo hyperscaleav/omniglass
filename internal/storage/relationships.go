@@ -838,14 +838,22 @@ type relationshipEndIs struct{ end, kind, id string }
 
 // fleetRelationshipsQuery is the fleet list's statements: every live
 // relationship (of relType, when named) whose downstream the caller can read,
-// narrowed to the ends given by id (each of the kind named beside it). false
-// when no type can hold such a row.
+// narrowed to the ends given by id (each of the kind named beside it), and
+// membership only when a type or an end is named. false when no type can
+// hold such a row.
 func fleetRelationshipsQuery(relType, upstreamKind, upstreamID, downstreamKind, downstreamID string, sc RelationshipScopes) (relationshipListQuery, bool) {
 	var ends []relationshipEndIs
 	for _, e := range []relationshipEndIs{{"upstream", upstreamKind, upstreamID}, {"downstream", downstreamKind, downstreamID}} {
 		if e.id != "" {
 			ends = append(ends, e)
 		}
+	}
+	// Unnarrowed, the list leaves membership out: every component in the
+	// fleet is a member of some system, so it would be a row per component
+	// in one unpaged answer. Naming the type or an end lists them.
+	if relType == "" && len(ends) == 0 {
+		return relationshipsQueryOf(func(t relationship.Type) bool { return t.Name != relationship.TypeMembership },
+			[][]relationshipEndIs{ends}, sc)
 	}
 	return relationshipsQuery(relType, [][]relationshipEndIs{ends}, sc)
 }
@@ -879,6 +887,11 @@ func componentRelationshipsQuery(componentID, relType string, sc RelationshipSco
 // A row is listed only when the caller can read both its ends; nothing counts
 // the rest. false when no type has an arm.
 func relationshipsQuery(relType string, either [][]relationshipEndIs, sc RelationshipScopes) (relationshipListQuery, bool) {
+	return relationshipsQueryOf(func(t relationship.Type) bool { return relType == "" || t.Name == relType }, either, sc)
+}
+
+// relationshipsQueryOf is relationshipsQuery over the types typeFits admits.
+func relationshipsQueryOf(typeFits func(relationship.Type) bool, either [][]relationshipEndIs, sc RelationshipScopes) (relationshipListQuery, bool) {
 	var args []any
 	// param is the statement's placeholder for an end's id, one per id.
 	param := map[string]int{}
@@ -898,7 +911,7 @@ func relationshipsQuery(relType string, either [][]relationshipEndIs, sc Relatio
 	systems := false
 	for _, t := range relationship.Catalog() {
 		for _, ends := range either {
-			fits := relType == "" || t.Name == relType
+			fits := typeFits(t)
 			for _, e := range ends {
 				fits = fits && t.AllowsEnd(e.end, e.kind)
 			}

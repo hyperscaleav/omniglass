@@ -400,7 +400,8 @@ history keeps the names even after an end is gone.
 what manages or schedules it, its members, and the system it is a member of.
 `GET /components/{name}/relationships` (`component:read`) lists a component's, at either end: what it
 manages or schedules, and what manages it (`?type=manages` narrows it to one type). `GET /relationships`
-lists them across the fleet, filtered by type or by either end. You see a relationship only when you can
+lists them across the fleet, filtered by type or by either end. It lists memberships only when you name
+the type (`?type=membership`) or an end, since every component is a member of some system. You see a relationship only when you can
 read both of its ends. One whose other end is outside your read is left out, and the list says nothing
 about it: no name and no count.
 

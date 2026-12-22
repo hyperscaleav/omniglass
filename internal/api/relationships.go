@@ -218,7 +218,7 @@ func registerRelationshipRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		Method:      http.MethodGet,
 		Path:        "/relationships",
 		Summary:     "List relationships",
-		Description: "The fleet's live relationships, such as a UCC platform that manages a system, narrowed by type and by either end (name the end and its kind). A row is listed only when the caller can read both its ends; the rest are left out, and not counted. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.",
+		Description: "The fleet's live relationships, such as a UCC platform that manages a system, narrowed by type and by either end (name the end and its kind). Memberships are listed only when the type or an end is named, since every component is a member of some system. A row is listed only when the caller can read both its ends; the rest are left out, and not counted. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.",
 	}, []string{"component", "read"}, []string{"system", "read"}), func(ctx context.Context, in *listRelationshipsInput) (*listRelationshipsOutput, error) {
 		if (in.Upstream != "") != (in.UpstreamKind != "") || (in.Downstream != "") != (in.DownstreamKind != "") {
 			return nil, huma.Error422UnprocessableEntity("name an end with its kind: upstream with upstream_kind, downstream with downstream_kind")

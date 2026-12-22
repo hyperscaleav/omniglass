@@ -211,3 +211,41 @@ func TestASystemListsTheMembershipsItIsAnEndOf(t *testing.T) {
 		}
 	}
 }
+
+// The unnarrowed fleet list leaves membership out: a row per component in
+// the fleet would come back in one unpaged answer. Naming the type, or an
+// end, lists them.
+func TestTheFleetListNamesMembershipOnlyWhenAsked(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	f.plainSystem(t, "hall")
+	f.systemSlot(t, "hall", "rooms")
+	f.plainSystem(t, "booth")
+	if err := f.gw.AssignChildSystem(f.ctx, "", "hall", "rooms", "booth", f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	all := storage.RelationshipScopes{ComponentRead: f.all, ComponentUpdate: f.all, SystemRead: f.all, SystemUpdate: f.all}
+	count := func(filter storage.RelationshipFilter) int {
+		t.Helper()
+		l, err := f.gw.ListRelationships(f.ctx, filter, all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, r := range l.Relationships {
+			if r.Type == "membership" {
+				n++
+			}
+		}
+		return n
+	}
+	if n := count(storage.RelationshipFilter{}); n != 0 {
+		t.Fatalf("the unnarrowed fleet list holds %d memberships, want none", n)
+	}
+	if n := count(storage.RelationshipFilter{Type: "membership"}); n == 0 {
+		t.Fatal("type=membership lists no membership, want booth's and the fixture's")
+	}
+	if n := count(storage.RelationshipFilter{DownstreamKind: "system", Downstream: "hall"}); n != 1 {
+		t.Fatalf("hall as the downstream lists %d memberships, want booth's", n)
+	}
+}
