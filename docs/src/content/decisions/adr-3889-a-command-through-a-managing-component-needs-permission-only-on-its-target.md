@@ -14,7 +14,7 @@ refs: [3889, 3764, 3633, 3753, 3040]
      command (outside its `component:read` a 404, readable but not commandable a 403), lets the caller send
      the display's command through the platform. The server picks the platform among all live manages
      relationships for the display, the oldest one that can pass the command on now, whatever the caller
-     may do to the platform. This replaces the check #3764 built, which asked for `command:issue` on the
+     may do to the platform (save the one case in point 5). This replaces the check #3764 built, which asked for `command:issue` on the
      platform too, and `component:read` on it to be told its name.
   2. **Nothing else is gained.** The caller still cannot read the platform, its other components, its
      endpoints, credentials or secrets, and cannot command another display the platform manages without a
