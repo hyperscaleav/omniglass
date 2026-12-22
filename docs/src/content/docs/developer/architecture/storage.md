@@ -346,11 +346,13 @@ added rows look like rows the service relayed to the component: an empty instanc
   sweep would, while the record still describes the component. Making one marks the record's series due on the component, so its rules read the current
   value on the next pass.
 
-- **A service's own reads leave its records out.** Its identity, its own values and their history, its
+- **A service's own reads leave its records out.** Its identity, its own values and their history (the charts of them too), its
   events, its log lines and its instance lists skip a row whose instance is one of its records, or a part of one (`ownRecordInstanceSQL`): a record of
   any relationship it is the upstream of, live or ended, or one it has kept a row under. Every write of a
   kept row notes its record in `kept_record`, one row per service and record, which nothing lets go of
-  while the service lasts. The unmatched list drops a record past its bound or its age, and the match
+  while the service lasts. Purging a relationship notes its record there too, so the rows an older
+  release left under it (moved onto the service with nothing else to name them) stay out after the
+  relationship is gone. The unmatched list drops a record past its bound or its age, and the match
   drops an aged one, but the record's rows stay on the service, so they must never turn back into the
   service's own. Each test is a probe by value of the relationship and `kept_record` indexes. This is a
   scope rule as much as a display one: a reader who may read the service but not a component its record

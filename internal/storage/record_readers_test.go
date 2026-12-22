@@ -637,6 +637,39 @@ func TestAServicesOwnHistoryLeavesOutItsRecords(t *testing.T) {
 	}
 }
 
+// A record's rows stay out of the service's own reads after the relationship
+// that named it is ended and purged (#3820), even when nothing else marked it
+// a record: here a row an older release stored on the component, which the
+// move migration put on the service under zr-1, and which no unmatched list,
+// match or kept_record row names.
+func TestAPurgedRelationshipsRecordStaysOutOfTheServicesOwnReads(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	if err := r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.service,
+		Key: "power-state", Instance: "zr-1", Value: "kept-moved", Source: "feed", TS: time.Now().UTC()}}); err != nil {
+		t.Fatal(err)
+	}
+	r.exec(t, `delete from kept_record where service_id = $1::uuid`, r.service)
+	r.exec(t, `delete from service_record where service_id = $1::uuid`, r.service)
+	if err := r.gw.EndRelationship(r.ctx, "", r.rel, allRelScopes()); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.gw.PurgeRelationship(r.ctx, "", r.rel, allRelScopes()); err != nil {
+		t.Fatal(err)
+	}
+	props, err := r.gw.EffectiveProperties(r.ctx, "component", r.service, r.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(props)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(b); strings.Contains(got, "kept-moved") || strings.Contains(got, "zr-1") {
+		t.Errorf("the platform's identity shows its record zr-1 after the relationship naming it was purged:\n%s", got)
+	}
+}
+
 // A service's chart reads (the bucketed series and the carried-in value) leave
 // its records out too (#3820): a reader who may read the service but not the
 // component a record describes reads none of its samples by naming the
