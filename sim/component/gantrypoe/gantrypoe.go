@@ -31,9 +31,11 @@
 // an empty port is down.
 //
 // The neighbor tables are built from the state the component starts with, so an LLDP
-// or forwarding row exists only for a port whose peer resolved. A port's link
-// follows its peer (#2875): while the peer is dark the engine holds the port's
-// link down, so the switch reports the port down.
+// or forwarding row exists only for a port whose peer resolved. Each port
+// declares its link and, where its peer draws PoE, its power, as expressions
+// the engine works out each settle (#3831, portsOf): while the peer is dark or
+// the cable is out the engine holds the port's link down, so the switch reports
+// the port down (#2875), and while a port delivers no PoE its peer has no power.
 package gantrypoe
 
 import (
@@ -107,6 +109,36 @@ var Peers = []Peer{
 	{Product: "newtron-core-3", SpeedMbps: 1000},
 }
 
+// Wire is one cable of the rack's rule: the port at one end and the product
+// of the peer plugged into the other.
+type Wire struct {
+	Port    string
+	Product string
+}
+
+// Wiring is the cables the rule plugs into a switch product's ports, in port
+// order: the same peers portsFor puts on the ports, so a seed that reads it
+// and a switch that reports its neighbors agree. The uplink and the ports past
+// the rule have none. It is false for a product that is not a switch of the line.
+func Wiring(product string) ([]Wire, bool) {
+	for _, r := range Rows {
+		if r.Product != product {
+			continue
+		}
+		var out []Wire
+		for i := range r.Ports - 1 {
+			if p, ok := peerAt(i); ok {
+				out = append(out, Wire{Port: portName(i), Product: p.Product})
+			}
+		}
+		return out, true
+	}
+	return nil, false
+}
+
+// portName is the name of the port at index i.
+func portName(i int) string { return fmt.Sprintf("ge%d", i+1) }
+
 // uplinkMbps is the uplink's rate.
 const uplinkMbps = 1000
 
@@ -179,13 +211,21 @@ func portsFor(r Row) []any {
 			host, mac = "{room-component:"+p.Product+"}", "{room-component:mac:"+p.Product+"}"
 		}
 		ports[i] = map[string]any{
-			"id": i + 1, "name": fmt.Sprintf("ge%d", i+1), "descr": fmt.Sprintf("Port %d", i+1),
+			"id": i + 1, "name": portName(i), "descr": fmt.Sprintf("Port %d", i+1),
 			"admin": "up", "link": "up", "uplink": i == r.Ports-1,
 			"poe_mw": 0, "in_errors": 0, "out_errors": 0,
 			"neighbor_host": host, "neighbor_mac": mac,
+			// "pulled" while a cable fault holds the cable out of the port
+			// (#3807): the link drops and the peer goes dark.
+			"cable": "in",
+			// "off" while a PoE fault holds the port's power cut (#3807);
+			// poe_capable says whether the component on the port is powered by
+			// the switch at all, by the same rule portsOf declares its power by.
+			"poe": "on", "poe_capable": false,
 		}
 		if p, ok := peerAt(i); ok && host != "" {
 			ports[i].(map[string]any)["poe_mw"] = p.DrawMW
+			ports[i].(map[string]any)["poe_capable"] = p.DrawMW > 0
 		}
 	}
 	return ports
@@ -221,7 +261,7 @@ func Spec() spec.Spec {
 			return spec.Model{Product: r.Product, Model: r.ModelName(), Summary: r.Summary(), State: map[string]any{
 				"status":        map[string]any{"ports": portsFor(r)},
 				"configuration": map[string]any{"device": map[string]any{"model": r.ModelName()}},
-			}}
+			}, Faults: append(cableFaults(r), poeFaults(r)...), Ports: new(portsOf(r))}
 		}),
 		Interfaces: []wire.Interface{
 			{
@@ -232,11 +272,74 @@ func Spec() spec.Spec {
 			{Name: "icmp", Protocol: "icmp", Doc: wire.Doc{Summary: "ICMP ping reachability", Tags: []string{"monitoring"}}},
 		},
 		State: stateFor(Rows[0]), // the 8, the model the line began as
+		Ports: portsOf(Rows[0]),
 		// Uptime is read-derived: now minus the boot anchor, never a timer.
 		Elapsed: []spec.Elapsed{{Path: pathUptime, Since: pathBootEpoch}},
 		Ticks:   ticks(),
 		Surface: surfaceOf,
 	}
+}
+
+// cableFaults are the faults that pull one port's cable, a fault for each port
+// the model has (#3807): the port's cable input reads pulled, and the port's
+// declarations (portsOf) take its link down and darken what is plugged into it.
+func cableFaults(r Row) []spec.Fault {
+	out := make([]spec.Fault, 0, r.Ports)
+	for i := range r.Ports {
+		out = append(out, spec.Fault{
+			Name:    fmt.Sprintf("cable-pulled-ge%d", i+1),
+			Summary: fmt.Sprintf("The cable is pulled out of port ge%d: the port has no link and whatever is plugged into it has no network", i+1),
+			Pins:    []spec.FaultPin{{Path: portPath(i, "cable"), Value: "pulled"}},
+		})
+	}
+	return out
+}
+
+// poeFaults are the faults that cut one port's PoE, a fault for each port the
+// model has (#3807): the port's poe input reads off, and its declarations
+// (portsOf) take its power to 0 and the component it powers dark, which takes
+// the link down with it.
+func poeFaults(r Row) []spec.Fault {
+	out := make([]spec.Fault, 0, r.Ports)
+	for i := range r.Ports {
+		out = append(out, spec.Fault{
+			Name:    fmt.Sprintf("poe-off-ge%d", i+1),
+			Summary: fmt.Sprintf("Port ge%d stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops", i+1),
+			Pins:    []spec.FaultPin{{Path: portPath(i, "poe"), Value: "off"}},
+		})
+	}
+	return out
+}
+
+// What a port says (#3831). A port has a link while the switch has power, its
+// cable is in and what is plugged into it answers. A port that powers its peer
+// delivers while the switch has power, its cable is in and its PoE is on;
+// powering the peer, it cannot ask whether the peer has power.
+const (
+	linkExpr  = `powered && input.cable == "in" && peer.answers`
+	powerExpr = `powered && input.cable == "in" && input.poe == "on"`
+)
+
+// portsOf is a model's ports as the engine works them out: each an RJ45 port
+// with a link, read down while it has none, and the ports whose peer draws
+// PoE by the rack's rule (the same rule portsFor marks poe_capable by) also
+// carrying PoE, read 0 while they deliver none. The switch's own power is the
+// default: whatever outlet feeds it.
+func portsOf(r Row) spec.Ports {
+	out := spec.Ports{List: make([]spec.Port, r.Ports)}
+	for i := range r.Ports {
+		port := spec.Port{
+			Name: portName(i), Type: "rj45", Protocols: []string{"network"}, Peer: portPath(i, "neighbor_host"),
+			Inputs: map[string]string{"cable": portPath(i, "cable"), "poe": portPath(i, "poe")},
+			Values: []spec.PortValue{{Name: "link", Expr: linkExpr, Holds: []spec.FaultPin{{Path: portPath(i, "link"), Value: "down"}}}},
+		}
+		if p, ok := peerAt(i); ok && i < r.Ports-1 && p.DrawMW > 0 {
+			port.Protocols = append(port.Protocols, "poe")
+			port.Values = append(port.Values, spec.PortValue{Name: "power", Expr: powerExpr, Holds: []spec.FaultPin{{Path: portPath(i, "poe_mw"), Value: "0"}}})
+		}
+		out.List[i] = port
+	}
+	return out
 }
 
 // port is one port as the component reads it now.
@@ -275,9 +378,10 @@ func resolved(s string) bool { return s != "" && !strings.Contains(s, "{") }
 func (p port) plugged() bool { return p.uplink || resolved(p.neighbor) }
 
 // up is whether the port has a link: something plugged in, the port not taken
-// down, and the far end answering. The engine pins link down while the peer is
-// dark (unplugged, or unpowered by its outlet, #2875), as a switch loses the
-// link when the component at the end of its cable dies.
+// down, and the far end answering. The engine holds link down while the port's
+// declared link is false (portsOf: the switch dark, the cable out, the peer
+// dark), as a switch loses the link when the component at the end of its cable
+// dies.
 func (p port) up() bool { return p.plugged() && p.admin == "up" && p.link != "down" }
 
 // speedMbps is the negotiated rate, none without a link.

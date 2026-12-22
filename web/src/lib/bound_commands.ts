@@ -10,12 +10,16 @@ import { can, useMe } from "./auth";
 // who may issue. The panel's Issue button and an alarm row's Send command both
 // ask it, so they can never disagree (#2466). `ready` is false until both reads
 // have landed, so a caller does not read an empty list as "none can reach it".
+const CATALOG_STALE_MS = 60_000;
+
 export function createBoundCommands(componentId: () => string | undefined) {
   const me = useMe();
   const canIssue = () => can(me.data, "command", "issue");
   const on = () => canIssue() && !!componentId();
-  const endpoints = useRead(endpointsQuery, () => on() && ([] as const));
-  const drivers = useRead(driversQuery, () => on() && ([] as const));
+  // The catalog lists change rarely and are large, so a row that asks again
+  // within a minute reuses its answer instead of downloading them (#3394).
+  const endpoints = useRead(endpointsQuery, () => on() && ([] as const), { staleTime: CATALOG_STALE_MS });
+  const drivers = useRead(driversQuery, () => on() && ([] as const), { staleTime: CATALOG_STALE_MS });
   const bound = createMemo(() => {
     const id = componentId();
     return id ? boundCommandTypes(id, endpoints.data ?? [], drivers.data ?? []) : [];

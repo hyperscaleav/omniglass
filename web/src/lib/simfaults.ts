@@ -4,7 +4,7 @@ import { keyPrefix, revalidated } from "./read";
 import { componentSimQuery, impairmentQuery, simulationQuery, fireSim, impairmentSummary, isImpaired, setImpairment, toImpairment, HEALTHY, type Impairment, type SimComponent, type SimSurface } from "./simulation";
 
 // The fault vocabulary of the Simulation console (#2462): what an operator can
-// break on a simulated device, in named actions generated from what its profile
+// break on a simulated component, in named actions generated from what its profile
 // declares it can do, and what is broken now, read from the simulator. All pure
 // except runFaultSteps, the one function that writes.
 //
@@ -172,7 +172,7 @@ export function faultLabel(f: { path: string; value: string }): string {
   return `${name} ${f.value}`;
 }
 
-// activeFaults is what is wrong with a simulated device now, from the
+// activeFaults is what is wrong with a simulated component now, from the
 // simulator's reads: the impairment, then the held paths, oldest first.
 export function activeFaults(d: Pick<SimComponent, "impairment" | "impairment_since" | "faults">): ActiveFault[] {
   const out: ActiveFault[] = [];

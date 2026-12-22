@@ -265,7 +265,7 @@ describe("Standards page", () => {
     await mount();
     fireEvent.click(screen.getByRole("button", { name: /new standard/i }));
     expect(await screen.findByText("Create standard")).toBeInTheDocument();
-    expect(screen.getByPlaceholderText("meeting-room")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("front-display")).toBeInTheDocument();
   });
 
   // One Name column carries both identities (components/IdentityCell), so the
@@ -286,8 +286,8 @@ describe("Standards page", () => {
   it("derives the handle from the label until the operator edits it", async () => {
     await mount();
     fireEvent.click(screen.getByRole("button", { name: /new standard/i }));
-    const display = (await screen.findByPlaceholderText("Meeting room")) as HTMLInputElement;
-    const handle = screen.getByPlaceholderText("meeting-room") as HTMLInputElement;
+    const display = (await screen.findByPlaceholderText("Front display")) as HTMLInputElement;
+    const handle = screen.getByPlaceholderText("front-display") as HTMLInputElement;
 
     fireEvent.input(display, { target: { value: "Huddle Space" } });
     expect(handle.value).toBe("huddle-space");

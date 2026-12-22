@@ -96,7 +96,8 @@ the cross-transport comparison is
 Some outpost figures are the server's, because they must keep moving when the outpost does not:
 
 - **`checkin-age`**: every 15 s the server writes each claimed outpost's seconds since its last
-  heartbeat (or since its claim, before the first). It grows while an outpost is silent, and the
+  heartbeat (or since its claim, before the first). Both times come from the database's clock, so a
+  server clock that is off does not change the age. It grows while an outpost is silent, and the
   seeded `outpost-silent` rule opens a `high` alarm on the outpost's component past 90 s, three missed
   heartbeats, cleared by the next one
   ([ADR-1707](/developer/architecture/decisions/adr-1707/)).

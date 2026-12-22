@@ -54,10 +54,11 @@ func Proven(f Forecast) Forecast {
 			bi = i
 		}
 	}
-	// The calibrated reference ceiling is the evaluations a second at which
+	// The calibrated reference ceiling is the arrival a second at which
 	// the bottleneck fills, read from a forecast: it is left out too. The
 	// live ceiling, from a measured utilization, stands.
 	out.Bottleneck, out.EvaluationsPerSecondCeiling = "", 0
+	out.ReferencePerSecond, out.ReferenceUnit = 0, ""
 	for i := range out.Queues {
 		out.Queues[i].Bottleneck = i == bi
 	}

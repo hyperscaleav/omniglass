@@ -45,7 +45,7 @@ holds it
 
 A sample is owned by exactly one component, system, location or outpost
 ([the exclusive-arc](/concepts/fleet/core-entities/#ownership-the-exclusive-arc)). A system owns what
-a push or a calc rule reports for it as a whole, and its health; an outpost owns its self-health; a
+a service it is [managed or scheduled by](/concepts/fleet/relationships/) or a calc rule reports for it as a whole, and its health; an outpost owns its self-health; a
 location owns only an operator's declared values and its calculated health, never an observed sample.
 
 ### The instance dimension: many values of one name on one owner
@@ -65,12 +65,12 @@ discriminates. Each provenance has exactly one stamper:
   and its reads on it as the metric lane keys its series rows, so two endpoints reporting one value
   are two perspectives and neither overwrites the other. A push names its observer in the batch's
   `source`: an endpoint of the owner, or the sender's own name (a cloud service), and a source naming
-  a transport the owner has no endpoint of is a 422 that lists the owner's endpoints. Its
+  a transport the owner has no endpoint of is a 422 that lists the owner's endpoints. A push that
+  carries records may not name an endpoint at all (422): name the sender, or leave `source` out. Its
   `instance` names which value of the key it is, or none for the owner's own; one naming a
   transport names an endpoint, an observer, so it is a 422 that points the endpoint at `source`.
-  A value a conduit
-  fans out to another owner lands owner-level, its observer named in `source` as
-  `<conduit>/<endpoint>`.
+  A value a service reports about another system or component lands owner-level there, its observer named in `source` as
+  `<component>/<endpoint>` when polled, or `<component>/<sender>` (`<component>/push` with no sender) when pushed.
 - **declared**: owner-level, the empty instance, on every shipped route.
 - **intended**: the command's instance, empty for an owner-level command.
 - **calculated** and **health**: always the empty instance. An entity has one health.
@@ -79,9 +79,10 @@ A question about the owner reduces across every **live** instance of the key and
 each; a question naming an instance reads that instance alone, newest across its sources. Liveness
 reads the observer from `source`: a series is not live once the endpoint its source names is
 deleted, or once that endpoint's driver no longer emits the key, so a frozen last reading never
-stands against the owner forever. A fanned value is live while the conduit's endpoint exists, its
-driver still emits the key, and the conduit's binding for the owner exists, so unbinding an identity
-retires what it last fanned out. A source naming no transport (a push sender's own name) stays
+stands against the owner forever. A value a service reported is live while the
+service's endpoint exists, its driver still emits the key, and the service still has a live
+[relationship](/concepts/fleet/relationships/) to the owner (manages or schedules). So ending the relationship
+retires the last value it landed. A source naming no transport (a push sender's own name) stays
 live, and a probe key, whose value is about its endpoint, also ends with the endpoint its instance
 names; on any other key an instance naming a transport is no value of the key and is never live.
 [Reconciliation](#reconciliation-want-told-is) reduces worst-case and names the instance and the
@@ -106,17 +107,17 @@ when the spec stops, so dropping `fan-speed[exhaust]` from the spec takes exhaus
 owner-level read at once; it is never missing (a table row is, below). A rule on `fan-speed` judges
 each instance on its own and raises one alarm per hot instance, named by it.
 
-**A table read lands one instance per row.** A JSON poll that reads `records` with no `identity`
+**A table read lands one instance per row.** A JSON poll that reads `records` with no `record_key`
 reads a table on its own component ([the driver spec](/developer/integration/driver-spec/)): each record is a
 row, named by the poll's declared `instance` field, else by its index in the read, and each row is an
 instance of every emit's type, the endpoint that read it in `source`. A row whose declared name is
 empty falls back to its index with a fault, and two rows sharing a name in one read land as
-`<name>#<index>` with a fault naming the duplicate, the read still complete. A poll declaring both an
-`identity` and an `instance` reads an **identified table**
+`<name>#<index>` with a fault naming the duplicate, the read still complete. A poll declaring both a
+`record_key` and an `instance` reads an **identified table**
 ([ADR-2865](/developer/architecture/decisions/adr-2865/),
-amending ADR-2877 point 11): each record lands on the owner its identity's binding names, at the row
+amending ADR-2877 point 11): each record lands on the owner its relationship names, at the row
 its `instance` names, rows named within their owner; no complete read is accounted for it, so its rows
-are not tracked missing or ended (a room's peripherals on a UCC platform are read this way). An SNMP poll reads a table by **walking** its columns
+are not tracked missing or ended (a system's peripherals on a UCC platform are read this way). An SNMP poll reads a table by **walking** its columns
 (`walk:`, [the driver spec](/developer/integration/driver-spec/)): each row is an instance of every emit reading a
 column, named by a declared name column of the same row (`ifName` on IF-MIB), else by its OID index
 (the suffix after the column), through the same naming rules. A walk reads at most 10,000 rows by
@@ -285,7 +286,8 @@ so three sensors on one display's power are three observed rows differing only i
 The outpost parses the device's answer at the edge and publishes the sample onto the bus; it never
 writes to Postgres. The raw payload is not kept. Two lanes feed one write path: the **outpost lane**,
 where the server binds the owner from the task's endpoint, and the **push lane**
-(`POST /telemetry:push`), where a scoped caller names the owner and the scope check is the fence.
+(`POST /telemetry:push`), where the caller names the component it pushes as and the scope check is the fence. What a service
+pushes about a system lands through its [relationship](/concepts/fleet/relationships/#a-service-that-sends-its-own-records).
 Both land a batch in one transaction under its receipt, so a redelivered batch lands once
 ([ADR-0311](/developer/architecture/decisions/adr-0311/)).
 
@@ -304,7 +306,7 @@ Issuing a settleable command writes, in one transaction, the command row, a caus
 **intended** row in its target lane, whose lineage is the command itself. It is a bet, settled by the
 observation that follows: intended against observed is the central razor, intent in progress against
 measured reality. Only a command writes an intended row; an outside event implying a value ("meeting
-started, so the room is occupied") is an observation.
+started, so the system is occupied") is an observation.
 
 ### declared: an operator's assertion, as a series row
 
@@ -388,7 +390,7 @@ own `ts`
   value, changed or not, from whatever observer
   delivered it: a poll, the reachability probe, a listener or a push. A poll that reads only part of
   what it reads advances it only for what it delivered, so a row gone from its table, or a room a
-  conduit stops reporting for its owner, keeps the time it was last delivered. The reachability read
+  service stops reporting, keeps the time it was last delivered. The reachability read
   times each probe reading the same way, except the responsive rung while a refusal holds it, which
   the probe no longer climbs.
 - **A calculated value** has none: a calc rule's output is no observation.
@@ -476,7 +478,7 @@ The partitioning and lineage CHECKs are on [storage](/developer/architecture/sto
     instance: 'Same series discrimination as a metric',
     value: 'The jsonb value; transitions only; JSON null is the declared tombstone',
     provenance: 'observed, calculated, intended or declared',
-    command_id: 'Lineage of an intended value: the command that opened it',
+    command_id: 'Lineage of an intended value: the command that opened it, cleared (the value kept) when that command is deleted',
   }}
 />
 

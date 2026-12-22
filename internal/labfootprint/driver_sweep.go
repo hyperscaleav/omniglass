@@ -179,13 +179,29 @@ func FleetProducts() []seed.ShippedProduct {
 }
 
 // FleetDriverPolls is each driver's poll intervals, the shipped drivers' and
-// the lab's.
+// the lab's. A driver with no transport only receives what its service pushes
+// (#3633): an outpost runs nothing for it, so it is not one of them.
 func FleetDriverPolls() map[string][]time.Duration {
 	polls := seed.ShippedDriverPolls()
 	for d, every := range labcatalog.DriverPolls() {
 		polls[d] = every
 	}
+	for d, tr := range FleetDriverTransports() {
+		if tr == "" {
+			delete(polls, d)
+		}
+	}
 	return polls
+}
+
+// FleetDriverTransports is each driver's transport, the shipped drivers' and
+// the lab's, "" for one that only receives pushes.
+func FleetDriverTransports() map[string]string {
+	transports := seed.ShippedDriverTransports()
+	for d, tr := range labcatalog.DriverTransports() {
+		transports[d] = tr
+	}
+	return transports
 }
 
 // simulatedBy is whether the catalog simulates a product, by a YAML profile or

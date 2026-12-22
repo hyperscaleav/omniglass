@@ -21,7 +21,7 @@ state in Postgres rows, so a restart loses nothing. Where a job runs depends on 
   work without doing any of it twice.
 - **A singleton job** (sample retention, the rule reconcile, the receipt prune, the check-in age, the
   command queue health, the single sign-on re-check, the outbound heartbeat, the worklist nudge
-  forwarder and the switch port discovery pass) must run once per deployment, so it runs on **the clock**.
+  forwarder, the switch port discovery pass and the sweep of unfinished adds) must run once per deployment, so it runs on **the clock**.
 - **A per-server loop** (the settlement sweep with its rule sweep stamp, the sweep ages, the orphan
   count flush) reads or writes the state of the server running it, so each server runs its own.
 
@@ -51,6 +51,9 @@ goes to the server component's log lines, not an event row.
 | calc tick | 1 s | queue | evaluates the [system event rules](/concepts/health-and-alarms/alarms-actions/#the-system_event_rule) that are due, a streak whose sustain has run out included, and serves pending [calc rule](/concepts/rules/calculations/#how-a-calc-rule-runs) marks, and marks owners whose windowed input has aged out or whose fold is due: a [calendar window's rollover](#calendar-rollover) and a growing span, at least each minute; once an hour, five minutes after the hour ends, it announces the hour closed to the folds' kept hours ([ADR-3103](/developer/architecture/decisions/adr-3103/)), retried a minute on if its drain times out |
 | notification tick | 2 s | queue | sends due [notifications](/concepts/health-and-alarms/alarms-actions/#delivery-the-notification-row) and their retries, and ends expired [snoozes](/concepts/health-and-alarms/alarms-actions/#snooze-silencing-an-alarm-for-a-while), announcing an alarm still raised |
 | outpost check-in age | 15 s | the clock | writes each claimed outpost's `checkin-age`, which `outpost-silent` reads |
+| heard age | 15 s | the clock | writes `heard-age-ratio` on each service that only pushes, which [`not-heard`](/concepts/fleet/relationships/#when-a-service-goes-quiet) reads |
+| record presence | 15 s | the clock | marks records not reported for their `record_every` as missing, and writes `listed-by-service`, which [`not-listed-by-service`](/concepts/fleet/relationships/#when-a-service-stops-listing-something) reads |
+| record match | 5 s | the clock | links each record whose [match](/concepts/fleet/relationships/#when-a-driver-links-things-by-itself) found one component or system |
 | command queue health | 15 s | the clock | writes each outpost's command queue health on its platform component |
 | sweep ages | 10 s | each server | writes each server's `rule-sweep-age`, which `rule-sweep-stalled` reads |
 | receipt prune | 1 h | the clock | deletes telemetry receipts past their horizon |
@@ -59,6 +62,7 @@ goes to the server component's log lines, not an event row.
 | outbound heartbeat | the heartbeat interval | the clock | sends one beat per deployment, after a [liveness check](/developer/architecture/self-monitoring/#what-an-alarm-inside-the-platform-cannot-see) |
 | worklist nudge forwarder | on change | the clock, long-running | forwards each announced worklist change to its outpost |
 | switch port discovery | 1 min | the clock | opens and withdraws proposed switch port dependencies, never an edge |
+| unfinished add sweep | 5 min | the clock | removes each component [Add a component](/user-guide/fleet-setup/add-a-component/) made and never finished in 30 minutes, with its endpoints ([ADR-3546](/developer/architecture/decisions/adr-3546/)) |
 
 The pattern that makes absence visible is the **age**: rather than a timer that fires when something
 stops, a loop writes how long it has been since something happened, as an ordinary metric, and an

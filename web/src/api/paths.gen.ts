@@ -904,34 +904,6 @@ export interface paths {
       error: og.getComponentHealthResponseError["data"];
     };
   };
-  "/components/{name}/identity-bindings": {
-    get: {
-      path: { "name": string };
-      query: never;
-      body: never;
-      bodyRequired: false;
-      data: og.listIdentityBindingsResponseSuccess["data"];
-      error: og.listIdentityBindingsResponseError["data"];
-    };
-  };
-  "/components/{name}/identity-bindings/{key}/{value}": {
-    put: {
-      path: { "name": string; "key": string; "value": string };
-      query: never;
-      body: NonNullable<Parameters<typeof og.putIdentityBinding>[3]>;
-      bodyRequired: true;
-      data: og.putIdentityBindingResponseSuccess["data"];
-      error: og.putIdentityBindingResponseError["data"];
-    };
-    delete: {
-      path: { "name": string; "key": string; "value": string };
-      query: never;
-      body: never;
-      bodyRequired: false;
-      data: og.deleteIdentityBindingResponseSuccess["data"];
-      error: og.deleteIdentityBindingResponseError["data"];
-    };
-  };
   "/components/{name}/impairment": {
     get: {
       path: { "name": string };
@@ -1028,6 +1000,16 @@ export interface paths {
       error: og.deleteComponentOutpostBindingResponseError["data"];
     };
   };
+  "/components/{name}/ports": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listComponentPortsResponseSuccess["data"];
+      error: og.listComponentPortsResponseError["data"];
+    };
+  };
   "/components/{name}/properties": {
     get: {
       path: { "name": string };
@@ -1076,6 +1058,46 @@ export interface paths {
       error: og.getComponentReachabilityResponseError["data"];
     };
   };
+  "/components/{name}/relationships": {
+    get: {
+      path: { "name": string };
+      query: NonNullable<Parameters<typeof og.listComponentRelationships>[1]>;
+      body: never;
+      bodyRequired: false;
+      data: og.listComponentRelationshipsResponseSuccess["data"];
+      error: og.listComponentRelationshipsResponseError["data"];
+    };
+  };
+  "/components/{name}/reported/events": {
+    get: {
+      path: { "name": string };
+      query: NonNullable<Parameters<typeof og.listComponentReportedEvents>[1]>;
+      body: never;
+      bodyRequired: false;
+      data: og.listComponentReportedEventsResponseSuccess["data"];
+      error: og.listComponentReportedEventsResponseError["data"];
+    };
+  };
+  "/components/{name}/reported/logs": {
+    get: {
+      path: { "name": string };
+      query: NonNullable<Parameters<typeof og.listComponentReportedLogs>[1]>;
+      body: never;
+      bodyRequired: false;
+      data: og.listComponentReportedLogsResponseSuccess["data"];
+      error: og.listComponentReportedLogsResponseError["data"];
+    };
+  };
+  "/components/{name}/reported/values": {
+    get: {
+      path: { "name": string };
+      query: NonNullable<Parameters<typeof og.listComponentReportedValues>[1]>;
+      body: never;
+      bodyRequired: false;
+      data: og.listComponentReportedValuesResponseSuccess["data"];
+      error: og.listComponentReportedValuesResponseError["data"];
+    };
+  };
   "/components/{name}/simulation": {
     get: {
       path: { "name": string };
@@ -1096,14 +1118,24 @@ export interface paths {
       error: og.fireComponentSimulationResponseError["data"];
     };
   };
-  "/components/{name}/unbound-identities": {
+  "/components/{name}/unmatched": {
     get: {
       path: { "name": string };
       query: never;
       body: never;
       bodyRequired: false;
-      data: og.listUnboundIdentitiesResponseSuccess["data"];
-      error: og.listUnboundIdentitiesResponseError["data"];
+      data: og.listUnmatchedRecordsResponseSuccess["data"];
+      error: og.listUnmatchedRecordsResponseError["data"];
+    };
+  };
+  "/components/{name}:finishAdding": {
+    post: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.finishAddingComponentResponseSuccess["data"];
+      error: og.finishAddingComponentResponseError["data"];
     };
   };
   "/components/{name}:listTags": {

@@ -320,3 +320,60 @@ func TestIdentityAndUptimeReadBack(t *testing.T) {
 		t.Errorf("sysDescr = %v", v)
 	}
 }
+
+// Wiring is the rule that plugs the rack's peers into the ports (#3807): it
+// matches the ports a model's defaults hold, the same peer on the same port,
+// none on the uplink or a port past the rule, and nothing for a product that
+// is not a switch of the line.
+func TestWiringMatchesThePortsAModelHolds(t *testing.T) {
+	for _, r := range Rows {
+		wires, ok := Wiring(r.Product)
+		if !ok {
+			t.Fatalf("%s: no wiring", r.Product)
+		}
+		want := map[string]string{}
+		for _, p := range portsFor(r) {
+			m := p.(map[string]any)
+			if host, _ := m["neighbor_host"].(string); host != "" {
+				want[m["name"].(string)] = strings.TrimSuffix(strings.TrimPrefix(host, "{room-component:"), "}")
+			}
+		}
+		got := map[string]string{}
+		for _, w := range wires {
+			if _, twice := got[w.Port]; twice {
+				t.Errorf("%s: port %s is wired twice", r.Product, w.Port)
+			}
+			got[w.Port] = w.Product
+		}
+		if !maps.Equal(got, want) {
+			t.Errorf("%s: wiring %v, ports hold %v", r.Product, got, want)
+		}
+		if _, uplink := got["ge"+strconv.Itoa(r.Ports)]; uplink {
+			t.Errorf("%s: the uplink is wired to a peer", r.Product)
+		}
+	}
+	if _, ok := Wiring("kestrel-vroom"); ok {
+		t.Error("a product outside the line has wiring")
+	}
+}
+
+// Every port declares a link, and exactly the ports whose peer draws PoE by
+// the rack's rule declare power, the ports the state marks poe_capable (#3831).
+func TestEachPortDeclaresItsLinkAndThePoEPortsTheirPower(t *testing.T) {
+	for _, r := range Rows {
+		ports := portsOf(r)
+		if len(ports.List) != r.Ports {
+			t.Fatalf("%s declares %d ports, has %d", r.Product, len(ports.List), r.Ports)
+		}
+		for i, p := range portsFor(r) {
+			capable := p.(map[string]any)["poe_capable"].(bool)
+			decl := ports.List[i]
+			if _, ok := decl.Value("link"); !ok {
+				t.Errorf("%s %s declares no link", r.Product, decl.Name)
+			}
+			if _, ok := decl.Value("power"); ok != capable {
+				t.Errorf("%s %s declares power %v, and poe_capable is %v", r.Product, decl.Name, ok, capable)
+			}
+		}
+	}
+}

@@ -742,8 +742,8 @@ export function EntityCreateForm(props: {
   }
 
   const placeholders = () => {
-    if (isSystem()) return { name: "exec-boardroom", display: "Executive Boardroom" };
-    if (isLocation()) return { name: "boardroom", display: "Conf Room 301" };
+    if (isSystem()) return { name: "main-stage", display: "Main Stage" };
+    if (isLocation()) return { name: "north-wing", display: "North Wing" };
     return { name: "mic-2 (optional)", display: "Ceiling Mic 2" };
   };
 

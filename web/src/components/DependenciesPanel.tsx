@@ -247,7 +247,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
         <Eyebrow
           class="flex-wrap gap-y-2"
           label="Dependencies"
-          hint="What this component needs and what needs it, apart from where it sits. A power edge is fed from an outlet of the upstream, a host edge is hosted by it, a path edge is reached through it, and a signal edge needs what it sends (media, audio or control). When an upstream goes down it holds the components reached through it, and its outage explains the alarms of everything that depends on it."
+          hint="What this component needs and what needs it, apart from where it sits. A power edge is fed from an outlet of the upstream, a host edge is hosted by it, a path edge is reached through it, and a signal edge needs what it sends (media, audio or control). When an upstream stops answering it holds the components reached through it, and it is named as the cause when one of them stops answering too, or has no signal."
           right={
             <span class="flex items-center gap-3">
               <span class="text-xs tabular-nums text-muted">{upstreams().length} upstream · {downstream().length + hidden()} downstream</span>
@@ -328,7 +328,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
         <Show when={upstreams().length + downstream().length + hidden() > 0} fallback={<p class="mt-2 text-muted">No dependencies recorded.</p>}>
         <div class="mt-3 grid gap-4 md:grid-cols-2">
           <div class="flex min-w-0 flex-col gap-1.5">
-            <Eyebrow label="Upstream" hint="What this component needs. If one of these is down, a power, host or path edge holds this component, and any edge explains its alarms." />
+            <Eyebrow label="Upstream" hint="What this component needs. If one of these is down, a power, host or path edge holds this component and explains why it stopped answering, and a signal edge explains why it has no signal. Its other alarms stand alone." />
             <Show when={upstreams().length > 0} fallback={<p class="text-muted">Depends on nothing.</p>}>
               <ul data-testid="dep-upstream" class="divide-y divide-base-300 rounded-field border border-base-300">
                 <For each={upstreams()} keyed={edgeKey}>{(d) => <UpstreamRow d={d()} />}</For>
@@ -341,7 +341,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
             </Show>
           </div>
           <div class="flex min-w-0 flex-col gap-1.5">
-            <Eyebrow label="Downstream" hint="What needs this component. If this one goes down, it holds those on power, host and path edges, and explains the alarms of all of them." />
+            <Eyebrow label="Downstream" hint="What needs this component. If this one goes down, it holds those on power, host and path edges and explains why they stopped answering, and explains why those on signal edges have no signal. Their other alarms stand alone." />
             <Show when={dependents().length + hidden() > 0} fallback={<p class="text-muted">Nothing depends on it.</p>}>
               <ul data-testid="dep-downstream" class="divide-y divide-base-300 rounded-field border border-base-300">
                 <For each={downstream()} keyed={(dep) => dep.id}>{(dep) => <DownstreamRow dep={dep()} />}</For>

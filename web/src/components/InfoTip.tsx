@@ -3,6 +3,7 @@ import { Show, children } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Info } from "./icons";
 import Tooltip from "./ui/Tooltip";
+import type { Placement } from "./ui/placement";
 import { withBase } from "../lib/base";
 
 // InfoTip: the small (i) affordance that sits next to a field label and reveals
@@ -11,6 +12,11 @@ import { withBase } from "../lib/base";
 // column menu also needs). Replaces help text rendered muted under the field.
 // The trigger must sit OUTSIDE the field's <label> (a labelable button inside it
 // steals the label target and pollutes the control's accessible name).
+//
+// The tip opens BELOW its (i) unless a caller asks otherwise (#3408). The (i)
+// sits beside a label or a value, so a tip above it lands on that label and the
+// rows above; below, the field it explains stays readable. It still flips up
+// when the (i) is at the bottom of the screen.
 //
 // An optional href renders a "learn more" link at the end of the content and
 // widens the close delay so the pointer can travel into the tooltip to click it.
@@ -22,7 +28,7 @@ import { withBase } from "../lib/base";
 // Children replace the (i) with a trigger of their own (a ladder rung's chip,
 // #1059), styled by `class`; the label is then the trigger's whole accessible
 // name rather than "More about" it, since the chip is the thing being named.
-export default function InfoTip(props: { text: string; label?: string; href?: string; hrefText?: string; sameTab?: boolean; class?: string; children?: JSX.Element }) {
+export default function InfoTip(props: { text: string; label?: string; href?: string; hrefText?: string; sameTab?: boolean; placement?: Placement; class?: string; children?: JSX.Element }) {
   // Resolved once: reading props.children twice (the branch, then the slot)
   // would build the trigger's content twice.
   const trigger = children(() => props.children);
@@ -55,6 +61,7 @@ export default function InfoTip(props: { text: string; label?: string; href?: st
       when={trigger()}
       fallback={
         <Tooltip
+          placement={props.placement ?? "bottom"}
           closeDelay={props.href ? 350 : 100}
           content={content()}
           aria-label={props.label ? `More about ${props.label}` : "More information"}
@@ -64,7 +71,7 @@ export default function InfoTip(props: { text: string; label?: string; href?: st
         </Tooltip>
       }
     >
-      <Tooltip closeDelay={props.href ? 350 : 100} content={content()} aria-label={props.label} class={props.class}>
+      <Tooltip placement={props.placement ?? "bottom"} closeDelay={props.href ? 350 : 100} content={content()} aria-label={props.label} class={props.class}>
         {trigger()}
       </Tooltip>
     </Show>

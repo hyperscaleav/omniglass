@@ -92,14 +92,26 @@ func TestGuestSignIn(t *testing.T) {
 		t.Fatal("two guest sign-ins share a session, want one each")
 	}
 	var me struct {
-		Person struct{ Username string } `json:"person"`
-		Grants []struct{ Role string }   `json:"grants"`
+		Person   struct{ Username string } `json:"person"`
+		Grants   []struct{ Role string }   `json:"grants"`
+		ReadOnly bool                      `json:"read_only"`
 	}
 	if err := json.Unmarshal(c.do(one, http.MethodGet, "/auth/me", nil, http.StatusOK), &me); err != nil {
 		t.Fatal(err)
 	}
 	if me.Person.Username != "guest" || len(me.Grants) != 1 || me.Grants[0].Role != "guest" {
 		t.Fatalf("a guest session is %+v, want the guest with its one guest grant", me)
+	}
+	// The session reports it is read-only (#3236), so the console hides the
+	// self-service writes the server refuses; a normal user's is not.
+	if !me.ReadOnly {
+		t.Fatal("a guest session's /auth/me says read_only=false, want true")
+	}
+	var ownerMe struct {
+		ReadOnly bool `json:"read_only"`
+	}
+	if err := json.Unmarshal(c.do(owner, http.MethodGet, "/auth/me", nil, http.StatusOK), &ownerMe); err != nil || ownerMe.ReadOnly {
+		t.Fatalf("an owner's /auth/me read_only = %v (%v), want false", ownerMe.ReadOnly, err)
 	}
 	if code, _ := c.send(one, http.MethodPost, "/locations", map[string]any{"name": "x", "location_type": "campus"}); code != http.StatusForbidden {
 		t.Fatalf("a write from a guest session = %d, want 403", code)

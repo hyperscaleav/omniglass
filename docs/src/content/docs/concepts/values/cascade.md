@@ -31,7 +31,7 @@ band 3  component tree   chassis -> card                          (deepest wins,
   misses the next, and a top added next quarter starts uncovered. "Everything" is `platform`.
 - **Within a band, depth decides**: the nearest binding up the tree wins, weight-free.
 - **Secrets have no system band.** A credential authenticates a session with the device itself, and
-  the room a shared device serves is the wrong owner for it.
+  the system a shared component serves is the wrong owner for it.
 
 - **Placement has no system band either.** A system is a set of parts, and each part is collected
   where it is, so no outpost binding is owned by a system.

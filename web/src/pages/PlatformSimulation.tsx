@@ -83,10 +83,10 @@ export default function PlatformSimulation(props: { open: boolean; onOpenChange:
         >
           <div class="flex flex-col gap-4">
             <div class="flex items-center gap-1.5 text-xs text-muted">
-              <span>What each device saw against what the platform collected, over the last {windowText(sim.data?.window_seconds)}.</span>
+              <span>What each component saw against what the platform collected, over the last {windowText(sim.data?.window_seconds)}.</span>
               <InfoTip
                 label="the simulation section"
-                text="The simulator counts what each device saw; the platform counts what it collected. Each gap is one hop a request or a batch travels, read as a loss ratio: what was lost at the hop over what went into it, 0 healthy. An impaired device loses traffic on purpose, so its gap reads as expected, not as a fault."
+                text="The simulator counts what each component saw; the platform counts what it collected. Each gap is one hop a request or a batch travels, read as a loss ratio: what was lost at the hop over what went into it, 0 healthy. An impaired component loses traffic on purpose, so its gap reads as expected, not as a fault."
               />
             </div>
             <Show when={sim.error}>
@@ -282,21 +282,21 @@ function DeviceTable(props: { outpost: PlatformSimOutpost; query: Signal<string>
         <input
           type="search"
           class="input input-bordered input-sm w-full max-w-xs"
-          placeholder="filter by device, system or location"
-          aria-label={`Filter ${props.outpost.outpost}'s devices by name, system or location`}
+          placeholder="filter by component, system or location"
+          aria-label={`Filter ${props.outpost.outpost}'s components by name, system or location`}
           value={query()}
           onInput={(e) => setQuery(e.currentTarget.value)}
           data-testid="platform-sim-device-filter"
         />
-        <Pager total={matched().length} page={page()} size={DEVICE_PAGE} onPage={setPage} label={`${props.outpost.outpost} devices`} />
+        <Pager total={matched().length} page={page()} size={DEVICE_PAGE} onPage={setPage} label={`${props.outpost.outpost} components`} />
       </div>
       <div class="overflow-x-auto rounded-box border border-base-300">
         <table class="table table-sm" data-testid="platform-sim-devices">
           <thead>
             <tr>
-              <th>Device</th>
+              <th>Component</th>
               <th>System and location</th>
-              <Head label="Received" tip="Requests the simulator saw for the device over the window, by protocol." />
+              <Head label="Received" tip="Requests the simulator saw for the component over the window, by protocol." />
               <th>State</th>
             </tr>
           </thead>
@@ -306,7 +306,7 @@ function DeviceTable(props: { outpost: PlatformSimOutpost; query: Signal<string>
               fallback={
                 <tr>
                   <td colspan={4} class="text-faint">
-                    {all().length === 0 ? "The simulator serves no device on this outpost." : "No device matches the filter."}
+                    {all().length === 0 ? "The simulator serves no component on this outpost." : "No component matches the filter."}
                   </td>
                 </tr>
               }
@@ -314,7 +314,7 @@ function DeviceTable(props: { outpost: PlatformSimOutpost; query: Signal<string>
               {(d) => (
                 <tr class={{ "bg-warning/5": d.unhit }} data-testid="platform-sim-device" data-component={d.component_id} data-received={deviceReceived(d)}>
                   <td class="whitespace-nowrap align-middle">
-                    <Tooltip as="a" href={withBase(`/simulation?c=${encodeURIComponent(d.component_id)}&tab=impairments`)} class="font-medium hover:underline" content="Open the device's drawer on the Simulation page">
+                    <Tooltip as="a" href={withBase(`/simulation?c=${encodeURIComponent(d.component_id)}&tab=impairments`)} class="font-medium hover:underline" content="Open the component's drawer on the Simulation page">
                       {d.component || d.component_id}
                     </Tooltip>
                   </td>

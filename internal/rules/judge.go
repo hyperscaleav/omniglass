@@ -26,7 +26,7 @@ type MetricInput struct {
 	Value     float64            `expr:"value" doc:"The sample's value, typed by the key: a metric's number, a property's text, or a bool property's truth value"`
 	Key       string             `expr:"key" doc:"The sample key the rule reads: a property or a metric, by name"`
 	Instance  string             `expr:"instance" doc:"Which value of the key the sample is (a port, an outlet, a channel), empty for the component's own value"`
-	Source    string             `expr:"source" doc:"The sample's observer: the endpoint whose task collected it, a push sender's name, or <conduit>/<endpoint> for a fanned value"`
+	Source    string             `expr:"source" doc:"The sample's observer: the endpoint whose task collected it, a push sender's name, or <component>/<endpoint> for a fanned value"`
 	Component Component          `expr:"component" doc:"The component the sample is about"`
 	Var       map[string]float64 `expr:"var" doc:"The owner's number variables (int and float), resolved down its cascade (platform, location, system, component), read by name: var[\"max-temperature\"]. A variable that resolves to nothing for the owner holds the rule there"`
 	Window    []Point            `expr:"window" doc:"The series' samples over the rule's sample_window, oldest first, each a record of value and at (unix seconds), in at most 360 even buckets, each the mean of its newest 4 samples; empty for a rule with no sample_window. Read it with slope, growth and span"`
@@ -65,7 +65,7 @@ type TextInput struct {
 	Value     string             `expr:"value" doc:"The sample's value, typed by the key: a metric's number, a property's text, or a bool property's truth value"`
 	Key       string             `expr:"key" doc:"The sample key the rule reads: a property or a metric, by name"`
 	Instance  string             `expr:"instance" doc:"Which value of the key the sample is (a port, an outlet, a channel), empty for the component's own value"`
-	Source    string             `expr:"source" doc:"The sample's observer: the endpoint whose task collected it, a push sender's name, or <conduit>/<endpoint> for a fanned value"`
+	Source    string             `expr:"source" doc:"The sample's observer: the endpoint whose task collected it, a push sender's name, or <component>/<endpoint> for a fanned value"`
 	Component Component          `expr:"component" doc:"The component the sample is about"`
 	Var       map[string]float64 `expr:"var" doc:"The owner's number variables (int and float), resolved down its cascade (platform, location, system, component), read by name: var[\"max-temperature\"]. A variable that resolves to nothing for the owner holds the rule there"`
 }
@@ -75,7 +75,7 @@ type BoolInput struct {
 	Value     bool               `expr:"value" doc:"The sample's value, typed by the key: a metric's number, a property's text, or a bool property's truth value"`
 	Key       string             `expr:"key" doc:"The sample key the rule reads: a property or a metric, by name"`
 	Instance  string             `expr:"instance" doc:"Which value of the key the sample is (a port, an outlet, a channel), empty for the component's own value"`
-	Source    string             `expr:"source" doc:"The sample's observer: the endpoint whose task collected it, a push sender's name, or <conduit>/<endpoint> for a fanned value"`
+	Source    string             `expr:"source" doc:"The sample's observer: the endpoint whose task collected it, a push sender's name, or <component>/<endpoint> for a fanned value"`
 	Component Component          `expr:"component" doc:"The component the sample is about"`
 	Var       map[string]float64 `expr:"var" doc:"The owner's number variables (int and float), resolved down its cascade (platform, location, system, component), read by name: var[\"max-temperature\"]. A variable that resolves to nothing for the owner holds the rule there"`
 }

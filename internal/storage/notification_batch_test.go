@@ -15,8 +15,8 @@ import (
 
 // A batch of alarm transitions queues exactly the rows the same transitions
 // queue one at a time (#3447): each rule's when, a platform-only rule, a
-// personal rule held to its owner's scope and permission, a snoozed alarm, a
-// consequence of an open root, a member opted out of a group, a person named
+// personal rule held to its owner's scope and permission, a snoozed alarm, an
+// alarm caused by an open root, a member opted out of a group, a person named
 // twice told once a channel, and each person kept to what they may read.
 func TestABatchQueuesTheRowsOneAtATimeDoes(t *testing.T) {
 	t.Parallel()
@@ -57,7 +57,7 @@ func TestABatchQueuesTheRowsOneAtATimeDoes(t *testing.T) {
 	var owners, alarms []string
 	ids := map[string]string{}
 	for _, r := range []raised{{"display-1", "high", "a"}, {"display-2", "high", "b"}, {"display-2", "warning", "c"},
-		{"display-1", "high", "snoozed"}, {"display-2", "disaster", "consequence"}} {
+		{"display-1", "high", "snoozed"}, {"display-2", "disaster", "caused"}} {
 		a, err := f.gw.RaiseAlarm(f.ctx, "", r.comp, storage.AlarmSpec{Severity: r.sev, Message: "fault " + r.key, DedupKey: r.key})
 		if err != nil {
 			t.Fatal(err)
@@ -68,7 +68,7 @@ func TestABatchQueuesTheRowsOneAtATimeDoes(t *testing.T) {
 	if _, err := f.gw.SnoozeAlarm(f.ctx, root, "display-1", ids["snoozed"], time.Hour); err != nil {
 		t.Fatal(err)
 	}
-	execDirect(t, f.ctx, f.dsn, `update alarm set root_alarm_id = '`+ids["b"]+`' where id = '`+ids["consequence"]+`'`)
+	execDirect(t, f.ctx, f.dsn, `update alarm set root_alarm_id = '`+ids["b"]+`' where id = '`+ids["caused"]+`'`)
 	for _, transition := range []string{"raised", "cleared"} {
 		batch, single, err := f.gw.ExportQueueBothWays(f.ctx, "component", transition, owners, alarms)
 		if err != nil {

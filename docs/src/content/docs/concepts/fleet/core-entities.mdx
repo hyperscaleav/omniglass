@@ -20,15 +20,15 @@ with them in the console, see [entities](/user-guide/fleet-setup/entities/); the
 
 ## The fleet: four structural entities
 
-- A **component** is one managed device, app or service (a display, a DSP, a cloud calling
+- A **component** is one managed piece of equipment, app or service (a display, a DSP, a cloud calling
   service). It is an instance of a **product**, and the pointer is required: three shipped generic
   products (`generic-device`, `generic-app`, `generic-service`) cover anything not modeled more
   specifically.
-- A **system** is a set of components doing one job (a meeting room, a classroom, a video wall). It
+- A **system** is a set of components doing one job (a meeting space, a classroom, a video wall, a security panel). It
   is the unit Omniglass monitors and the one support troubleshoots through, with one
   [health](/concepts/health-and-alarms/health/) of its own. It may conform to a **standard** and be classified by
   a **system type**, both optional.
-- A **location** is where things sit, from a campus down to a room, in the customer's own tree. A
+- A **location** is where things sit, at any depth, in the customer's own tree. A
   location's **location type** is required, and is the only thing that shapes it.
 - An **outpost** is the collection process (`omniglass outpost run`) that runs tasks and commands
   over endpoints and reports back ([outposts](/concepts/collection/outposts/)). It is structural because
@@ -54,7 +54,7 @@ may also carry a location of its own. A system's location is optional, and a com
 <SchemaTable
   table="system"
   notes={{
-    parent_id: 'The system tree: a hall over its rooms',
+    parent_id: 'The system tree: a hall over its member systems',
     location_id: 'Where it is located; optional',
     standard_id: 'The contract it is built to; optional',
     system_type_id: 'What it is for; optional',
@@ -99,7 +99,7 @@ A **vendor** is an organization behind products, of kind `manufacturer`, `integr
 
 ### Catalog reference data: `component_type`
 
-A **component type** is the device class a product belongs to (`display`, `projector`, `dsp`,
+A **component type** is the class a product belongs to (`display`, `projector`, `dsp`,
 `mic`). It nests: category roots, subcategories and leaves, after the OpenAVCloud AV Device Taxonomy
 ([ADR-0131](/developer/architecture/decisions/adr-0131/)).
 It classifies the **product**, never the component directly
@@ -182,7 +182,7 @@ system gets any, or a conforming one adds more). Each carries:
   descendant; none listed accepts any), and optionally the exact products it may be.
 
 A slot **holds** components (the default) or systems. A slot that holds systems is filled by the
-system's own **child systems**, a codec system inside a meeting room, say, and can name the standards a
+system's own **child systems**, a codec system inside a meeting system, say, and can name the standards a
 child must be built to (none named accepts any child). It takes no types or products, and what a slot
 holds changes only while it is empty. A child fills at most one slot on its parent, and counts there by
 its alarms, as a component does: it works unless it has an open alarm that means outage. A
@@ -220,7 +220,7 @@ guard, quorum, fillers and how many more it needs.
 ### Membership: what a slot attaches to
 
 A component doing a job in a system is a **member** of it (`system_member`), and a slot is what that
-membership does. Membership is many-valued: a rack DSP feeding three rooms is a member of all three.
+membership does. Membership is many-valued: a rack DSP feeding three systems is a member of all three.
 Filling a slot creates the membership; giving the slot up does not end it, and a member with no slot
 is ordinary. `is_primary` marks the one membership that seeds the
 [cascade](/concepts/values/cascade/#structural-multi-membership-a-component-in-n-systems) for a caller
@@ -304,7 +304,7 @@ tops, and "everything" is the cascade's `platform` tier, never a location.
 
 ### Sub-components and sub-systems
 
-Nesting is same-kind: a chassis over its line cards, a hall over its rooms. It feeds the cascade
+Nesting is same-kind: a chassis over its line cards, a hall over its member systems. It feeds the cascade
 (deeper wins) but not the health rollup: a system's health rolls up to its location, never through
 the system tree ([health](/concepts/health-and-alarms/health/)). Containment implies nothing about power or
 reach: a parent's reboot holds none of its children for being its children.
@@ -345,10 +345,11 @@ reports none), and a port that is down explains the component plugged into it be
 outlet switched off does. It holds nothing on its own: a down port is an explanation, and the path
 edge's hold still follows the switch's own gate.
 
-Every kind, `signal` included, also says whose outage explains whose alarms: an alarm on a
-component whose upstream is in outage, along any edge and transitively, is a consequence of that
-outage ([ADR-2895](/developer/architecture/decisions/adr-2895/)).
-A `signal` edge exists for that alone: the role words the explanation, and every role behaves the same.
+Every kind also says which alarm caused which. When a component stops answering, what depends on it by
+`power`, `host` or `path` stops answering because of it, and what it feeds by `signal` has no signal
+because of it. Any other alarm on the dependent stands alone
+([the causes Omniglass knows](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)).
+A `signal` edge exists for that alone: its role says what flows, and every role behaves the same.
 
 <SchemaTable table="component_dependency" notes={{ component_id: 'The dependent', upstream_id: 'What it depends on', outlet: 'The upstream outlet that feeds it; power edges only', port: "The upstream's port it is plugged into; path edges only, optional", signal: 'What flows from the upstream, the edge\'s role (media, audio or control); signal edges only, required there' }} />
 

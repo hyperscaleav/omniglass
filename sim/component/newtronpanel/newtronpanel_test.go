@@ -221,8 +221,8 @@ func TestEachFacePublishesItsOwnSubjects(t *testing.T) {
 	for _, c := range sf.Commanders {
 		lines = append(lines, c.Commands()...)
 	}
-	if len(lines) != 14 {
-		t.Errorf("the room answers %d lines, want 14", len(lines))
+	if len(lines) != 15 {
+		t.Errorf("the room answers %d lines, want 15", len(lines))
 	}
 }
 

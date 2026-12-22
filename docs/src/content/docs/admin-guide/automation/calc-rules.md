@@ -174,7 +174,7 @@ omniglass calc-rule binding delete rtt-worst product:generic-device
 - **Fit.** A component rule's every input key must be one the product reports (its contract declares it,
   its driver emits it, a component calc rule derives it, or a probe lands it, where a key only some
   transports' probes land, such as `tcp-connect-time`, needs an endpoint on such a transport); a component
-  binding also counts its own endpoints' drivers. A system rule reading members' keys needs the standard (or the
+  binding also counts its own endpoints' drivers and the keys a component that manages it sends it. A system rule reading members' keys needs the standard (or the
   system) to declare slots. Otherwise a 422 names the key.
 - **One writer.** Two enabled rules may write one key only if their bindings cannot meet on an owner:
   split the key by product (or standard) or by component (or system), never both. Otherwise a 422 names

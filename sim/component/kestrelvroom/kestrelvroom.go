@@ -27,6 +27,7 @@ package kestrelvroom
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -229,7 +230,24 @@ func Spec() spec.Spec {
 		HTTP:    routes(),
 		Elapsed: []spec.Elapsed{{Path: pathUptime, Since: pathBootEpoch}},
 		Ticks:   []spec.Tick{callCycle(), peopleCount(), statusLog(), mediaStats()},
+		// What a platform that manages the bar can do to it (#3760).
+		Managed: &spec.ManagedFace{
+			Volume: func(d spec.Component) (float64, bool) { return spec.Float(d, pathVolume) / 100, true },
+			SetVolume: func(_ spec.Component, ratio float64) []surface.Change {
+				v := int64(math.Round(ratio * 100))
+				return []surface.Change{{Path: pathVolume, Value: v}, {Path: pathSpeaker, Value: v}}
+			},
+			Reboot: rebootChanges,
+		},
 	}
+}
+
+// rebootChanges is what a reboot writes, its own or one a platform that
+// manages the bar sends: the call ends and uptime starts over.
+func rebootChanges(d spec.Component) []surface.Change {
+	return append([]surface.Change{
+		{Path: pathBootEpoch, Value: d.Now().Unix()}, {Path: pathActive, Value: false}, {Path: pathParticipants, Value: 0}, {Path: pathDialed, Value: false},
+	}, httpapi.Reset(d, pathMute, pathVolume, pathPresenting)...)
 }
 
 func auth() wire.Auth {
@@ -631,12 +649,8 @@ func routes() []spec.HTTPRoute {
 		{Match: "POST /api/call/disconnect", Summary: "Disconnect active call", Example: "{}", Handle: hangUp},
 		httpapi.Action{
 			Match: "POST /api/admin/reboot", Summary: "Reboot codec (clears call + uptime)", Example: "{}",
-			Writes: func(d spec.Component) []surface.Change {
-				return append([]surface.Change{
-					{Path: pathBootEpoch, Value: d.Now().Unix()}, {Path: pathActive, Value: false}, {Path: pathParticipants, Value: 0}, {Path: pathDialed, Value: false},
-				}, httpapi.Reset(d, pathMute, pathVolume, pathPresenting)...)
-			},
-			Ack: actionAck{true, "reboot"},
+			Writes: rebootChanges,
+			Ack:    actionAck{true, "reboot"},
 		}.Route(),
 		httpapi.Action{
 			Match: "POST /api/admin/factory-reset", Summary: "Factory reset (resets every status path to defaults)", Example: "{}",

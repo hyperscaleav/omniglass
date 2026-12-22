@@ -227,7 +227,7 @@ export const DoorOpen: Component<P> = (p) => (
   <Svg size={p.size}><path d="M13 4h3a2 2 0 0 1 2 2v14" /><path d="M2 20h3M13 20h9" /><path d="M13 4.5 5 6v14l8 1.5z" /><path d="M10 12v.01" /></Svg>
 );
 
-// Device-class glyphs: the leading icon a component_type wears (the seeded
+// Component type glyphs: the leading icon a component_type wears (the seeded
 // tree's icon keys, internal/seed/component_types.yaml), resolved the same
 // way a location_type's icon is (see resolveIcon below).
 export const Monitor: Component<P> = (p) => (
@@ -265,6 +265,11 @@ export const Network: Component<P> = (p) => (
 );
 export const Box: Component<P> = (p) => (
   <Svg size={p.size}><path d="m3 8 9-5 9 5-9 5-9-5z" /><path d="M3 8v9l9 5 9-5V8" /><path d="M12 13v9" /></Svg>
+);
+// Boxes is several of Box: the mark for a system, a group of components
+// (#3745). It stays out of iconByName so no type can take it.
+export const Boxes: Component<P> = (p) => (
+  <Svg size={p.size}><path d="m7 4 5-2.5L17 4l-5 2.5z" /><path d="M7 4v5.5l5 2.5 5-2.5V4" /><path d="M12 6.5V12" /><path d="m2 13.5 5-2.5 5 2.5L7 16z" /><path d="M2 13.5V19l5 2.5 5-2.5v-5.5" /><path d="M7 16v5.5" /><path d="m12 13.5 5-2.5 5 2.5-5 2.5z" /><path d="M12 13.5V19l5 2.5 5-2.5v-5.5" /><path d="M17 16v5.5" /></Svg>
 );
 export const AppWindow: Component<P> = (p) => (
   <Svg size={p.size}><rect x="2" y="4" width="20" height="16" rx="2" /><path d="M2 9h20" /><path d="M5.5 6.5h.01" /></Svg>

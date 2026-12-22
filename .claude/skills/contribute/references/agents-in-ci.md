@@ -241,6 +241,7 @@ questions are in
 [queries.md](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/adversarial-review/references/queries.md):
 
 - a statement that runs once per item of a list
+- such a statement reading the whole list on every run, even when running per item is right
 - locks taken one per item, or held while slow work runs
 - a filter, join or foreign key with no index, and a new index nothing uses
 - a read with no limit on a table that grows
@@ -249,7 +250,8 @@ questions are in
 
 **What blocks:** statements, locks, or the time locks are held, that grow with the size of the fleet on
 a path that runs often (a landing, the evaluation tick, the sweep, the notification worker, a
-list the console polls). Everything else is advice. No time limit blocks, because a time changes
+list the console polls), and a statement that runs once per item and reads the whole list each
+time. Everything else is advice. No time limit blocks, because a time changes
 from machine to machine and a count does not.
 
 Reading cannot find everything, so the author measures too. `make query-cost` prints what each
@@ -279,7 +281,7 @@ catalog (#2250). The one-shot review does the same sweep in one model call. The 
   from the checkout, never from GitHub's PR diff, which refuses a PR of over 300 files.
   `agent-review.sh shrink` leaves out what no reviewer reads: files marked `linguist-generated` in the base branch's
   `.gitattributes` (the PR's own marks do not count, so it cannot hide its files; a new generator needs no change here), media, lockfiles and the generated
-  docs and screenshot paths. They are named in the review, under "Left out of the reviewed text". The reviewer is told about them too: its input lists each file with its lines added and removed, and says they are in the PR but not shown, so it does not report them as missing or not regenerated (#3654).
+  docs and screenshot paths. They are named in the review, under "Left out of the reviewed text". The reviewer is told about them too: its input lists each file with its lines added and removed, and says they are in the PR but not shown, so it does not report them as missing or not regenerated (#3654). On a re-review, whose diff holds only the latest push, it is also given the files the PR changed in earlier pushes, so a file added earlier is not reported as missing either (#3383).
   `agent-review.sh budget` turns a budget of 600,000 tokens (3 bytes a token) into the bytes of diff
   one call may take, after the skill, the catalog and the room the changed files and docs lines
   take. A diff past it goes through `agent-review.sh split`: files are grouped by area (the first two

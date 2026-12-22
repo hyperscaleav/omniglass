@@ -7,8 +7,8 @@ screenshots:
     path: /web/systems/hq-auditorium-1
     steps:
       - action: click
-        selector: "[data-testid=alarms-box] button"
-      # The alarm now opens the component's blade (#799); Expand promotes the
+        selector: "[data-testid=alarms-box] [data-testid=alarm-on] button"
+      # The component's name opens its blade (#799); Expand promotes the
       # walk to the component view this shot teaches.
       - action: click
         selector: "aside[data-blade] button[aria-label=Expand]"

@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/hyperscaleav/omniglass/internal/connection"
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/egress"
 	"github.com/hyperscaleav/omniglass/internal/relationship"
@@ -288,6 +289,21 @@ type Gateway interface {
 	// subtree/exclude-root logic the enforcement uses. It backs per-row UI action
 	// gating (one query per action scope answers a whole page).
 	InScopeIDs(ctx context.Context, resource string, ids []string, set scope.Set) (map[string]bool, error)
+	// ComponentNames answers each component id's current name, for a read that
+	// names the component a row came through by id (a log line's managed_by,
+	// #3739). It does no scope check: the caller scrubs the id it hands on, as
+	// a value's origin does.
+	ComponentNames(ctx context.Context, ids []string) (map[string]string, error)
+	// UpstreamThroughs answers how each upstream component relates to an owner
+	// it reported on (manages, schedules), for a read that names it managed by
+	// or scheduled by (#3739). A pair is {upstream component id, owner id}, the
+	// owner a component or a system; a pair with no relationship is left out.
+	UpstreamThroughs(ctx context.Context, pairs [][2]string) (map[[2]string]string, error)
+	// EntityLabels answers the label of each component or system id that has
+	// one, for a read that names the other end of a relationship by what an
+	// operator reads (#3739). An id with no label, or that is neither, is left
+	// out. No scope check: the caller decides what it may show.
+	EntityLabels(ctx context.Context, ids []string) (map[string]string, error)
 
 	// The location CRUD surface. Every method takes the caller's resolved scope
 	// (a required input, so no path queries unscoped), expands it to a row filter,
@@ -403,6 +419,11 @@ type Gateway interface {
 	ResetComponentName(ctx context.Context, actorID, name string, read, action scope.Set) (*Component, error)
 	ComponentNameTaken(ctx context.Context, name string, parentRef, locationRef *string, read, locationRead scope.Set) (bool, error)
 	DeleteComponent(ctx context.Context, actorID, name string, read, action scope.Set) error
+	// FinishAddingComponent clears a component's being-added mark (#3546).
+	FinishAddingComponent(ctx context.Context, actorID, name string, read, action scope.Set) (*Component, error)
+	// SweepAbandonedAdds removes components marked as being added for longer
+	// than AddingTimeout, with their endpoints (#3546).
+	SweepAbandonedAdds(ctx context.Context) (int, error)
 	// DeleteBlockersOf names what stands in the way of a refused delete of a
 	// component, system or location (#2463): the rows the caller may read on
 	// each blocker's own kind, and a count of the rest. Read-only.
@@ -730,6 +751,9 @@ type Gateway interface {
 	// returned. Passing a name here is a caller error: nothing on this path
 	// narrows a resolve by scope any more.
 	IssueCommand(ctx context.Context, actorID, ownerKind, ownerID, commandType, instance string, value, params json.RawMessage) (*Command, error)
+	// IssueComponentCommand issues a command to a component its own way, or
+	// through a component that manages it (#3633), checking sc against that one.
+	IssueComponentCommand(ctx context.Context, actorID, componentID, commandType, instance string, value, params json.RawMessage, sc CommandRouteScopes) (*Command, error)
 	CommandSettlement(ctx context.Context, ownerKind, ownerID, commandType, instance string) (Settlement, error)
 	// GetComponentCommand and ListComponentCommands read a component's
 	// commands back whole (#1155): the state machine with a time per
@@ -804,13 +828,20 @@ type Gateway interface {
 	RecordUnclaimedSources(ctx context.Context, us []UnclaimedSource) error
 	ListUnclaimedSources(ctx context.Context) ([]UnclaimedSource, error)
 	ClaimUnclaimedSource(ctx context.Context, host, transport, source string) (bool, error)
-	// ListUnboundIdentities reads a conduit's inbox of identities no binding
-	// places (#1282), scoped by component read on the conduit.
-	ListUnboundIdentities(ctx context.Context, conduitRef string, read scope.Set) ([]UnboundIdentity, error)
-	// ResolveIdentityBindings resolves the identities one ingest batch names
-	// on each conduit against that conduit's bindings, every conduit in one
-	// read (#1282, #1582), in system mode.
-	ResolveIdentityBindings(ctx context.Context, ids map[string][]IdentityKey) (map[string]*IdentityResolution, error)
+	// MatchRecords links each record a service reports to the component or
+	// system its driver's match lines say it is (#3760), in system mode, over
+	// what changed since it last ran.
+	MatchRecords(ctx context.Context) (MatchResult, error)
+	// ComparedRecordFields is the fields kept with each record a service
+	// reports, for the ingest to keep beside its catalog.
+	ComparedRecordFields(ctx context.Context) (map[string]bool, error)
+	// ListUnmatchedRecords reads the records a service reported that no
+	// relationship names (#1282, #3633), scoped by component read on it.
+	ListUnmatchedRecords(ctx context.Context, serviceRef string, read, systemRead scope.Set) ([]UnmatchedRecord, error)
+	// ResolveRecordOwners resolves the records one ingest batch names on each
+	// service against that service's live manages relationships, every
+	// service in one read (#1282, #1582, #3633), in system mode.
+	ResolveRecordOwners(ctx context.Context, ids map[string][]IdentityKey) (map[string]*IdentityResolution, error)
 	// Relationships (#3632, Epic #3624): the relationship type catalog the
 	// boot seed reconciles and the API lists, and the relationships made,
 	// listed, ended and purged. Phase 0 builds the observation type.
@@ -819,6 +850,7 @@ type Gateway interface {
 	CreateRelationship(ctx context.Context, actorID string, spec RelationshipSpec, sc RelationshipScopes) (*Relationship, error)
 	ListRelationships(ctx context.Context, f RelationshipFilter, sc RelationshipScopes) (*RelationshipList, error)
 	ListSystemRelationships(ctx context.Context, system string, sc RelationshipScopes) (*RelationshipList, error)
+	ListComponentRelationships(ctx context.Context, component, relType string, sc RelationshipScopes) (*RelationshipList, error)
 	EndRelationship(ctx context.Context, actorID, id string, sc RelationshipScopes) error
 	PurgeRelationship(ctx context.Context, actorID, id string, sc RelationshipScopes) error
 	// ComponentHealth is one component's own verdict, by its id, from its
@@ -887,6 +919,15 @@ type Gateway interface {
 	ListSystemLogSources(ctx context.Context, systemID string, window HistoryRange, compRead scope.Set) ([]string, error)
 	ListOutpostLogs(ctx context.Context, outpostName string, window HistoryRange, limit int) ([]LogLine, error)
 
+	// What a managing component reported on others (#3739): its current values, events and
+	// log lines that landed on the components and systems it manages or
+	// schedules, the ended relationships' too. managerID is a resolved component
+	// id; compRead and sysRead are the reader's view of each tier. What lands on
+	// an owner the reader cannot view is left out, with no count of it.
+	ReportedValues(ctx context.Context, managerID string, limit int, compRead, sysRead scope.Set, only ...ReportedOwner) (ReportedValues, error)
+	ReportedEvents(ctx context.Context, managerID string, window HistoryRange, limit int, compRead, sysRead scope.Set, only ...ReportedOwner) (ReportedEvents, error)
+	ReportedLogs(ctx context.Context, managerID string, window HistoryRange, limit int, filter LogFilter, compRead scope.Set, only ...ReportedOwner) (ReportedLogs, error)
+
 	// The outpost tier: the edge runtime's enrollment lifecycle and worklist. An outpost
 	// is fleet-wide (all-scope create/enroll/read, like a user). The claim,
 	// authenticate, heartbeat, and worklist paths are the outpost's own lane (gated by
@@ -939,6 +980,9 @@ type Gateway interface {
 	// component on the outpost (ADR-1370), keyed by component id: only for the
 	// simulator's own device list, never an operator's read.
 	OutpostSimWebhooks(ctx context.Context, name string) (map[string]SimWebhook, error)
+	// PusherSimImpairments reads what an operator has broken on the simulated
+	// services named that only push their data (#3633), by name.
+	PusherSimImpairments(ctx context.Context, names []string) (map[string]impair.Impairment, error)
 	// WorklistChanges announces each outpost a committed write changed the
 	// worklist of (#1945), until ctx ends; the bus nudges that outpost to pull.
 	WorklistChanges(ctx context.Context) (<-chan string, error)
@@ -954,6 +998,10 @@ type Gateway interface {
 	SimAddressesInUse(ctx context.Context) (map[string]bool, error)
 	AuditSimOperation(ctx context.Context, actorID, componentID string, op any) error
 	WithSimAddressLock(ctx context.Context, fn func() error) error
+	// WithSystemCountLock runs fn holding the lock every write that adds
+	// systems takes around the plan-limit check and the insert (#3434), so
+	// two creates at once cannot both be counted below max_systems.
+	WithSystemCountLock(ctx context.Context, fn func() error) error
 	// CreateSimSystem creates a simulated system whole (the system, its
 	// components, their endpoints and slot assignments) in one transaction.
 	// It honors WithDryRun, as CreatePlan does.
@@ -1179,6 +1227,16 @@ type Gateway interface {
 	// OutpostCheckins reads every claimed outpost's platform component and the time
 	// it last spoke, the check-in age's input (#1625).
 	OutpostCheckins(ctx context.Context) ([]OutpostCheckin, error)
+	// ComponentIsService is whether a component's product is a service, the
+	// one kind of component that may push records (#3633).
+	ComponentIsService(ctx context.Context, componentID string) (bool, error)
+	// RecordHeardAges writes heard-age-ratio for every component whose driver
+	// only receives pushes and says how often (#3633), and returns how many.
+	RecordHeardAges(ctx context.Context) (int, error)
+	// RecordPresencePass marks each record not reported for its record_every as
+	// missing, and writes listed-by-service for every record whose presence
+	// changed (#3633). It returns how many it marked.
+	RecordPresencePass(ctx context.Context) (int, error)
 	PlatformMetricInstancesAt(ctx context.Context, componentID, key string, value float64) ([]string, error)
 	// QueueForecastInputs reads what the capacity forecast job needs from the
 	// platform metric history and the task table (#3281).
@@ -1228,16 +1286,6 @@ type Gateway interface {
 	RemoveMember(ctx context.Context, actorID, systemName, componentName string, read, action, componentRead, componentAction scope.Set) error
 	SetPrimaryMember(ctx context.Context, actorID, systemName, componentName string, read, action, componentRead, componentAction scope.Set) error
 
-	// Identity bindings (#1385, ADR-1282): a conduit component's reported value
-	// under a match key, tied to the one system or component it names. A binding
-	// has two ends and costs a write on both: the conduit resolves in
-	// componentRead then componentUpdate, the owner in its own tier's read then
-	// update, and a move also needs update on the owner it leaves. The list
-	// names an owner only inside the caller's read on its tier and counts the rest.
-	ListIdentityBindings(ctx context.Context, conduit string, componentRead, systemRead scope.Set) (*IdentityBindingList, error)
-	PutIdentityBinding(ctx context.Context, actorID, conduit, key, value string, owner IdentityBindingOwner, sc IdentityBindingScopes) (*IdentityBinding, error)
-	DeleteIdentityBinding(ctx context.Context, actorID, conduit, key, value string, sc IdentityBindingScopes) error
-
 	// Component dependencies (#1648): an edge from a dependent to its upstream,
 	// of kind power (with the outlet), host, path (with an optional port) or
 	// signal (with its role). A write resolves the
@@ -1246,6 +1294,14 @@ type Gateway interface {
 	// host edges (ResolveHoldSet).
 	CreateComponentDependency(ctx context.Context, actorID, component string, spec ComponentDependencySpec, read, update scope.Set) (*ComponentDependency, error)
 	ListComponentDependencies(ctx context.Context, component string, read scope.Set) (*ComponentDependencyList, error)
+	// ComponentPorts is a component's ports (#3808): each row of a poll its
+	// driver declares as ports, with every value reported under it, the rows
+	// mapped to it and what is plugged into it, within read (and a plugged-in
+	// component's system within systemRead).
+	ComponentPorts(ctx context.Context, componentRef string, read, systemRead scope.Set) ([]Port, error)
+	// ReconcilePortTypes holds the port type catalog table to the shipped
+	// port types (#3808, boot seed).
+	ReconcilePortTypes(ctx context.Context, types []connection.PortType) error
 	DeleteComponentDependency(ctx context.Context, actorID, component, kind, upstream string, read, update scope.Set) error
 	// Dependency proposals (#2875, ADR-2875): edges a discovery source found
 	// evidence for, listed within the caller's component read on both ends and
@@ -1605,6 +1661,9 @@ type Gateway interface {
 
 // PG is the Postgres-backed Gateway implementation over a pgx connection pool.
 type PG struct {
+	// systemCountMu queues this process's system-adding writes ahead of the
+	// advisory lock (WithSystemCountLock, #3434).
+	systemCountMu sync.Mutex
 	// healthSwitched is set once this gateway has seen every system's health
 	// come from its alarms (healthSwitchDone, #3656); it never goes back.
 	healthSwitched atomic.Bool

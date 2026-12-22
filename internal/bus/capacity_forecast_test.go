@@ -206,3 +206,108 @@ func TestForecastPassClosesAnOpenEvaluationForecastAlarm(t *testing.T) {
 		t.Error("the ingest forecast alarm was closed, want it left open")
 	}
 }
+
+// forecastMoveFixture is two servers, a and b, with a hot ingest forecast
+// written by a and its alarm open on a: the state when the forecast job's
+// lease is about to move to b (#3435).
+func forecastMoveFixture(t *testing.T) (f *tickFixture, a, b string, now time.Time, conn *pgx.Conn) {
+	t.Helper()
+	f = newTickFixture(t)
+	var err error
+	if a, err = f.gw.EnsureServerComponent(f.ctx, "forecast-a"); err != nil {
+		t.Fatal(err)
+	}
+	if b, err = f.gw.EnsureServerComponent(f.ctx, "forecast-b"); err != nil {
+		t.Fatal(err)
+	}
+	now = time.Now().UTC()
+	if err := f.gw.RecordPlatformMetrics(f.ctx, []storage.PlatformMetric{
+		{ComponentID: a, Key: writerclass.QueueForecastUtilization, Instance: "ingest", Value: 0.9, TS: now},
+		{ComponentID: a, Key: writerclass.QueueSaturationDays, Instance: "ingest", Value: 2, TS: now},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.SweepEventRules(f.ctx, now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if conn, err = pgx.Connect(f.ctx, f.dsn); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close(f.ctx) })
+	if n := openForecastAlarms(t, f, conn, a); n != 2 {
+		t.Fatalf("fixture: %d forecast alarms open on a, want 2 (forecast and saturation)", n)
+	}
+	return f, a, b, now, conn
+}
+
+// openForecastAlarms counts the open queue forecast and saturation alarms on
+// the component (every component when it is empty).
+func openForecastAlarms(t *testing.T, f *tickFixture, conn *pgx.Conn, component string) int {
+	t.Helper()
+	var n int
+	if err := conn.QueryRow(f.ctx, `select count(*) from alarm a
+		join component_event_rule r on r.id = a.raised_by_rule_id
+		where a.cleared_at is null and r.name in ('queue-forecast-high', 'queue-saturating')
+		and ($1 = '' or a.component_id::text = $1)`, component).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// TestForecastAlarmClosesWhenTheJobMovesAndLoadDrops (#3435): the forecast job
+// moves from server a to server b, and the load drops. b writes the low
+// forecast on its own component, so nothing would ever clear the alarm left on
+// a. The forecast pass on b closes it, with the reason, and keeps it as history.
+func TestForecastAlarmClosesWhenTheJobMovesAndLoadDrops(t *testing.T) {
+	f, a, b, now, conn := forecastMoveFixture(t)
+	f.srv.platformComponentID = b
+	if err := f.gw.RecordPlatformMetrics(f.ctx, []storage.PlatformMetric{
+		{ComponentID: b, Key: writerclass.QueueForecastUtilization, Instance: "ingest", Value: 0.2, TS: now.Add(time.Second)},
+		{ComponentID: b, Key: writerclass.QueueSaturationDays, Instance: "ingest", Value: 365, TS: now.Add(time.Second)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.recordQueueForecast(f.ctx, now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.SweepEventRules(f.ctx, now.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if n := openForecastAlarms(t, f, conn, ""); n != 0 {
+		t.Fatalf("%d forecast alarms are open after the load dropped, want none", n)
+	}
+	var kept int
+	var reason string
+	if err := conn.QueryRow(f.ctx, `select count(*), coalesce(max(cleared_reason), '') from alarm where component_id = $1`, a).Scan(&kept, &reason); err != nil {
+		t.Fatal(err)
+	}
+	if kept != 2 || reason != forecastMovedReason {
+		t.Errorf("a holds %d alarms with reason %q, want 2 kept as history with %q", kept, reason, forecastMovedReason)
+	}
+}
+
+// TestForecastAlarmOpenOnceWhenTheJobMovesAndLoadStaysHigh (#3435): the load
+// stays high after the move. The alarm closes on the old server and opens on
+// the new one, so exactly one is open per rule, never one on each server.
+func TestForecastAlarmOpenOnceWhenTheJobMovesAndLoadStaysHigh(t *testing.T) {
+	f, a, b, now, conn := forecastMoveFixture(t)
+	f.srv.platformComponentID = b
+	if err := f.gw.RecordPlatformMetrics(f.ctx, []storage.PlatformMetric{
+		{ComponentID: b, Key: writerclass.QueueForecastUtilization, Instance: "ingest", Value: 0.9, TS: now.Add(time.Second)},
+		{ComponentID: b, Key: writerclass.QueueSaturationDays, Instance: "ingest", Value: 2, TS: now.Add(time.Second)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.recordQueueForecast(f.ctx, now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.SweepEventRules(f.ctx, now.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if n := openForecastAlarms(t, f, conn, a); n != 0 {
+		t.Errorf("%d forecast alarms are still open on the old server, want none", n)
+	}
+	if n := openForecastAlarms(t, f, conn, b); n != 2 {
+		t.Errorf("%d forecast alarms are open on the new server, want 2 (forecast and saturation)", n)
+	}
+}

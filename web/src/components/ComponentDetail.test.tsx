@@ -88,6 +88,7 @@ function world(w: World = {}): Table {
     "/components/{name}/alarms": {
       alarms: [{ id: "al-1", component: "videobar-1", component_id: CID, severity: "high", message: "No route to host", raised_at: iso(9600), active: true, acknowledged: false, raised_by_rule: "icmp-unreachable" }],
     },
+    "/components/{name}/alarms/{id}:timeline": { entries: [{ at: "2026-08-15T14:00:00Z", kind: "event", what: "icmp-unreachable", alarm: "al-1" }] },
     "/components/{name}/properties": { properties: w.properties ?? [{ property_type_name: "serial-number", label: "Serial Number", value: "SN-1183", is_set: true, from_contract: true }] },
     "/components/{name}/metrics": { metrics: w.metrics ?? [{ metric_type_name: "icmp-rtt-avg", label: "RTT avg", data_type: "float", value: 6.1, is_sampled: true, from_contract: false, required: false }] },
     "/components/{name}/commands": { commands: [] },
@@ -95,6 +96,10 @@ function world(w: World = {}): Table {
     "/components/{name}/health": { health: "healthy", transitions: [] },
     "/components/{name}/simulation": { component: "videobar-1", surfaces: [] },
     "/components/{name}/instances": { keys: w.instances ?? [] },
+    // What a service reported on others (#3739): a component that is no service answers none.
+    "/components/{name}/reported/values": { component: "x", values: null, total: 0 },
+    "/components/{name}/reported/events": { component: "x", events: null },
+    "/components/{name}/reported/logs": { component: "x", logs: null },
     "/views/components/{name}/glance": w.glance ?? noGlance,
     "/endpoints": { endpoints: w.endpoints ?? [] },
     "/drivers": { drivers: [] },
@@ -123,8 +128,9 @@ function world(w: World = {}): Table {
     "/components/{name}/effective-secrets": { secrets: [] },
     "/components/{name}/effective-placement": w.placement ?? { placement: { source: "default" }, candidates: [] },
     "/components/{name}/dependencies": { upstream: [], downstream: [] },
-    "/components/{name}/identity-bindings": { bindings: [] },
-    "/components/{name}/unbound-identities": { identities: [] },
+    "/components/{name}/ports": { component: "x", ports: [] },
+    "/components/{name}/relationships": { relationships: [], hidden_upstreams: 0, hidden_downstreams: 0 },
+    "/components/{name}/unmatched": { records: [] },
     "/views/components/{name}/event-rules": { event_rules: [], actions: [] },
     "/views/components/{name}/calc-rules": { calc_rules: [], actions: [] },
     ...w.over,
@@ -186,6 +192,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+// An alarm's row opens it in the side panel (#3671), which holds its full text,
+// its rule, what caused it, its actions and its timeline.
+const openAlarm = async (box: HTMLElement, message: string) => {
+  fireEvent.click(within(box).getByText(message));
+  return (await screen.findByTestId("alarm-full-message")).closest<HTMLElement>("[role=dialog]")!;
+};
+
 describe("a location the reader may not read (#3040)", () => {
   // A second system shares the room, so the room is not the component's
   // system's alone and its location card shows.
@@ -232,12 +245,21 @@ describe("one body in two hosts", () => {
     expect(blade.getAttribute("data-blade-width")).toBe("wide");
   });
 
-  it("each alarm row carries the rule, the actions and Troubleshoot in both hosts", async () => {
+  it("an alarm's row opens its rule, its actions and its timeline in the side panel, in both hosts", async () => {
+    const check = async () => {
+      const panel = await openAlarm(await screen.findByTestId("alarms-box"), "No route to host");
+      expect(within(panel).getByRole("link", { name: "icmp-unreachable" }).getAttribute("href")).toContain("/event-rules?open=");
+      expect(within(panel).getByRole("button", { name: "Ask omnibot" })).toBeTruthy();
+      expect(within(panel).getByRole("button", { name: /^Acknowledge/ })).toBeTruthy();
+      expect(within(panel).getByRole("button", { name: /^Snooze/ })).toBeTruthy();
+      expect(await within(panel).findByRole("list", { name: "Timeline of No route to host" })).toBeTruthy();
+    };
     await mountPage();
-    const box = await screen.findByTestId("alarms-box");
-    expect(within(box).getByText(/by rule/).textContent).toContain("icmp-unreachable");
-    expect(within(box).getByRole("button", { name: "Troubleshoot No route to host with omnibot" })).toBeTruthy();
-    expect(within(within(box).getByTestId("alarm-controls")).getAllByRole("button").length).toBeGreaterThan(1);
+    await check();
+    cleanup();
+    await Promise.resolve(); // a live read of the same key, left in the same tick, would be reused
+    await mountBlade();
+    await check();
   });
 });
 
@@ -277,14 +299,17 @@ describe("the Alarms box", () => {
   it("says who acknowledged an alarm and when, as a system page does", async () => {
     await mountPage(undefined, alarms([alarm({ acknowledged: true, acknowledged_by: "alice", acknowledged_at: iso(60) })]));
     const box = await screen.findByTestId("alarms-box");
-    expect(within(box).getByRole("heading", { name: "Alarms" })).toBeTruthy();
-    expect(within(box).getByText(/^10m · acknowledged by alice /)).toBeTruthy();
+    expect(within(box).getByRole("heading", { name: "Alarms (1)" })).toBeTruthy();
+    expect(within(box).getAllByRole("img", { name: "Acknowledged by alice" }).length).toBeGreaterThan(0);
+    expect(within(box).queryByRole("button", { name: /^Acknowledge/ })).toBeNull();
+    const panel = await openAlarm(box, "No route to host");
+    expect(within(panel).getByText(/^by alice, /)).toBeTruthy();
   });
 
-  it("names an upstream system's rule that explains the alarm, with no link to a component", async () => {
-    await mountPage(undefined, alarms([alarm({ consequential: true, root_alarm: { id: "r", component: "", component_id: "", message: "Routing mismatch", raised_at: iso(700) } })]));
-    const root = within(await screen.findByTestId("alarms-box")).getByTestId("alarm-root");
-    expect(root).toHaveTextContent(/^explained by /);
+  it("names the alarm that caused this one, with no link when it is not on a component", async () => {
+    await mountPage(undefined, alarms([alarm({ caused: true, root_alarm: { id: "r", component: "", component_id: "", message: "Routing mismatch", raised_at: iso(700) } })]));
+    const root = within(await openAlarm(await screen.findByTestId("alarms-box"), "No route to host")).getByTestId("alarm-root");
+    expect(root).toHaveTextContent(/^Routing mismatch$/);
     expect(within(root).queryByRole("link")).toBeNull();
   });
 });
@@ -759,7 +784,8 @@ describe("the Timeline follows the page's range (#2750, #3096)", () => {
     for (const primitive of ["event", "log"]) {
       await waitFor(() => expect(reads.some((r) => r.primitive === primitive)).toBe(true));
       const since = Date.parse(reads.find((r) => r.primitive === primitive)!.from);
-      expect(since).toBe(FROZEN_NOW - 3600_000);
+      // The window ends at the next whole minute after now, so on the exact minute it ends a minute on.
+      expect(since).toBe(FROZEN_NOW + 60_000 - 3600_000);
     }
   });
 });
@@ -901,5 +927,58 @@ describe("the component's outpost", () => {
     await screen.findByTestId("placement-panel");
     await server.settle();
     expect(screen.queryByLabelText("Outpost")).toBeNull();
+  });
+});
+
+describe("what a service reported on others (#3739)", () => {
+  const reportedCalls = (server: { calls: { path: string }[] }) => server.calls.filter((c) => c.path.includes("/reported/"));
+
+  it("is never asked of a component that is not a service, on either tab", async () => {
+    for (const tab of ["telemetry", "timeline"]) {
+      const { server } = await mountPage(`/web/components/${CID}?tab=${tab}`);
+      await screen.findByTestId(tab === "telemetry" ? "telemetry-tab" : "timeline-tab");
+      await server.settle();
+      expect(reportedCalls(server)).toEqual([]);
+      cleanup();
+    }
+  });
+
+  it("is asked of a component that is, or was, a service: values on Telemetry, events and lines on the Timeline", async () => {
+    const telemetry = await mountPage(`/web/components/${CID}?tab=telemetry`, { component: { reports_on_others: true } });
+    await screen.findByTestId("telemetry-tab");
+    await telemetry.server.settle();
+    expect(reportedCalls(telemetry.server).map((c) => c.path)).toEqual([`/components/${CID}/reported/values`]);
+    cleanup();
+    const timeline = await mountPage(`/web/components/${CID}?tab=timeline`, { component: { reports_on_others: true } });
+    await screen.findByTestId("timeline-tab");
+    await timeline.server.settle();
+    expect(reportedCalls(timeline.server).map((c) => c.path).sort()).toEqual([`/components/${CID}/reported/events`, `/components/${CID}/reported/logs`]);
+  });
+});
+
+// The Ports card (#3808) follows the page's poll, as the page's other reads
+// do: a port the switch reports down shows without a reload.
+describe("the Ports card", () => {
+  const ports = (state: string) => ({
+    component: "x",
+    ports: [{ name: "ge2", row: "port", type: "rj45", type_label: "RJ45", protocols: [{ name: "network", label: "Network", fact: "link" }], presence: "live", state_key: "link-state",
+      values: [{ key: "link-state", lane: "property", value: state, ts: FROZEN_NOW }], rows: [], plugged_in: [] }],
+  });
+
+  it("re-reads its ports on the page's poll, so a port going down shows", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const { server } = await mountPage();
+      server.set("/components/{name}/ports", ports("up"));
+      revalidate();
+      await server.settle();
+      await waitFor(() => expect(screen.getByTestId("port-ge2").textContent).toContain("up"));
+      server.set("/components/{name}/ports", ports("down"));
+      vi.advanceTimersByTime(5_000);
+      await server.settle();
+      await waitFor(() => expect(screen.getByTestId("port-ge2").textContent).toContain("down"));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

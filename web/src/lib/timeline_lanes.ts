@@ -279,3 +279,12 @@ export function cursorStep(t: number | undefined, r: TimeWindow, dir: -1 | 1): n
   if (t === undefined) return r.to;
   return Math.min(Math.max(t + dir * ((r.to - r.from) / 100), r.from), r.to);
 }
+
+// historyBegins is the instant an owner's history starts, when that falls after
+// the window opens (#3573): the time before it is "before recording", not
+// missing data. A range that starts at or after the first record has no such
+// instant, and neither does an owner never recorded.
+export function historyBegins(firstRecordedAt: string | null | undefined, r: TimeWindow): number | undefined {
+  const t = ms(firstRecordedAt);
+  return t !== undefined && t > r.from ? t : undefined;
+}

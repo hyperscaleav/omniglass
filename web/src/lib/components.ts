@@ -35,6 +35,10 @@ export type Component = {
   system?: string;
   system_id?: string;
   system_count: number;
+  // True when the component is, or was, the service in an observation
+  // relationship, so its page asks what it reported on others (#3739). Optional
+  // so a row built without it reads as a component that did not.
+  reports_on_others?: boolean;
   product_id?: string;
   // The product's name, the display handle beside the uuid product_id.
   product?: string;
@@ -163,6 +167,13 @@ export type { NameCheck } from "./namecheck";
 export async function checkComponentRename(name: string, to: string): Promise<NameCheck> {
   const { error } = await api.POST("/components/{name}:rename", { params: { path: { name } }, body: { name: to, validate_only: true } });
   return nameCheckOf(error, to);
+}
+
+// finishAddingComponent clears the being-added mark a create put on a component
+// (#3546), so it shows in lists and the server no longer removes it.
+export async function finishAddingComponent(name: string): Promise<void> {
+  const { error } = await api.POST("/components/{name}:finishAdding", { params: { path: { name } } });
+  if (error) throw error;
 }
 
 export async function deleteComponent(name: string): Promise<void> {

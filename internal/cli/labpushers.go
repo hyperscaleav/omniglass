@@ -12,11 +12,11 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// A lab's outside actors (#1743) are declared by its scenario, as its
-// devices are: a scale scenario's pushers per site. Each run mints every declared pusher a token, the way it mints
-// each outpost one: the plaintext goes to the emulator on the pusher's outpost,
-// the hash and prefix to the seed, which grants the pusher's user its
-// systems and sets the credential. One path for both lab kinds.
+// The services that push (#1743, #3633) are declared by the lab's scenario, a
+// count per site. Each run mints every one a token, the way it mints each
+// outpost one: the plaintext goes to the simulator on the service's outpost,
+// the hash and prefix to the seed, which grants the service's user its one
+// component and sets the credential.
 
 // minter mints a bearer token: the plaintext, its hash and its non-secret
 // prefix (auth.NewBearerToken).
@@ -36,8 +36,8 @@ func scaleLabPushers(plan *labscenario.Plan, mint minter) ([]lab.Pusher, error) 
 	var out []lab.Pusher
 	for _, site := range plan.Sites {
 		for _, p := range site.Pushers {
-			if p.IsComponent() {
-				continue // a webhook sender signs with the secret its seed mints; a polled service pushes nothing
+			if !p.Pushes {
+				continue // a webhook sender signs with the secret its seed mints; a polled service sends nothing
 			}
 			lp, err := mintPusher(p.Name, p.Profile, labscenario.SiteOutpost(site.Name), mint)
 			if err != nil {

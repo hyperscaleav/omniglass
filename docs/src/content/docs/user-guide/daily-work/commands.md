@@ -58,6 +58,14 @@ form is generated from the command's own schema, so it never asks you to know a 
 A fire-and-forget command such as the `reboot` command takes no value. Then **Issue**. A **toast** follows the
 new command live, from queued to its outcome, and its **Open** brings you to its line here, opened.
 
+### Sent through another component
+
+Some components can be commanded through another one. A UCC platform can reboot a codec it lists. When
+a [manages relationship](/concepts/fleet/relationships/#sending-through-a-managing-component)
+says so and the codec cannot take the command itself, the platform sends it. You issue it on the codec
+as usual, from the API or the CLI. You need `command:issue` on both. If the platform cannot pass it on,
+the answer says why and nothing is sent.
+
 ### When none can reach the component
 
 A component no driver can command says why in its empty Commands lane: which drivers its endpoints
@@ -67,8 +75,8 @@ opens the form to attach one.
 
 ### From an alarm
 
-An alarm's row carries **Send command** beside **Acknowledge** and **Snooze**, wherever the alarm is
-listed: the component's Overview, the Alarms page and a system's alarms. It opens the same form with
+Click an alarm, wherever it is listed (the component's Overview, the Alarms page or a system's alarms), and
+its side panel has **Send command** beside **Acknowledge** and **Snooze**. It opens the same form with
 the component already filled in, so a display that went dark is told to turn on from the alarm that
 says so, without leaving it. The button is drawn only for a person with `command:issue`, and only
 where a driver on one of the component's endpoints binds a command. The alarm clears when the

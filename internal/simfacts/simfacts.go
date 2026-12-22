@@ -79,6 +79,9 @@ type Model struct {
 	// BootDelay is the model's own boot delay where it differs from its
 	// family's.
 	BootDelay string `json:"bootDelay,omitempty"`
+	// Faults are the named faults only this model has, beside its family's
+	// (#3807): a switch's cable fault for each port it has.
+	Faults []Fault `json:"faults,omitempty"`
 }
 
 // Behavior is one tick a family runs: its name, how often, and the state paths
@@ -160,11 +163,7 @@ func familyOf(s spec.Spec, dir string, seeded func(product string) (driver, comp
 		f.BootDelay = duration(s.Identity.BootDelay)
 	}
 	for _, x := range s.Faults {
-		fault := Fault{Name: x.Name, Summary: x.Summary, Inputs: x.Inputs}
-		for _, p := range x.Pins {
-			fault.Holds = append(fault.Holds, p.Path+" = "+p.Value)
-		}
-		f.Faults = append(f.Faults, fault)
+		f.Faults = append(f.Faults, faultOf(x))
 	}
 	for _, i := range s.Interfaces {
 		face := Face{Name: i.Name, Protocol: i.Protocol, Port: i.Port, TLS: i.TLS, Persistent: i.Persistent}
@@ -179,12 +178,24 @@ func familyOf(s spec.Spec, dir string, seeded func(product string) (driver, comp
 		if m.BootDelay > 0 && m.BootDelay != s.Identity.BootDelay {
 			row.BootDelay = duration(m.BootDelay)
 		}
+		for _, x := range m.Faults {
+			row.Faults = append(row.Faults, faultOf(x))
+		}
 		f.Models = append(f.Models, row)
 	}
 	for _, t := range s.Ticks {
 		f.Behaviors = append(f.Behaviors, Behavior{Name: t.Name, Interval: duration(t.Interval), Writes: append([]string(nil), t.Writes...)})
 	}
 	return f
+}
+
+// faultOf is a declared fault as the facts list it.
+func faultOf(x spec.Fault) Fault {
+	fault := Fault{Name: x.Name, Summary: x.Summary, Inputs: x.Inputs}
+	for _, p := range x.Pins {
+		fault.Holds = append(fault.Holds, p.Path+" = "+p.Value)
+	}
+	return fault
 }
 
 // duration writes a tick's interval as the console does: whole seconds as 30s.

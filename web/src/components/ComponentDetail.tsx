@@ -4,14 +4,17 @@ import { keyPrefix, revalidated, useRead, useReads } from "../lib/read";
 import TabRail from "./TabRail";
 import ConfigureFace from "./ConfigureFace";
 import DependenciesPanel from "./DependenciesPanel";
-import IdentitiesPanel from "./IdentitiesPanel";
+import PortsCard from "./PortsCard";
+import { portsQuery } from "../lib/ports";
+import RelationshipsPanel from "./RelationshipsPanel";
 import SystemName from "./SystemName";
 import HealthBadge from "./HealthBadge";
 import ImpactedBy from "./ImpactedBy";
 import CascadeSource from "./CascadeSource";
 import { placementSource } from "../lib/placement";
 import Eyebrow from "./Eyebrow";
-import AlarmsBox, { componentBoxAlarm } from "./AlarmsBox";
+import AlarmsBox from "./AlarmsBox";
+import { rowOfAlarm } from "../lib/alarm_row";
 import AtAGlance from "./AtAGlance";
 import DetailGate from "./DetailGate";
 import LocationCard from "./LocationCard";
@@ -41,6 +44,8 @@ import { effectivePropertiesQuery } from "../lib/component_properties";
 import { effectiveMetricsQuery } from "../lib/component_metrics";
 import { durationText } from "../lib/timeline";
 import TimelineOverlay from "./TimelineOverlay";
+import ReportedEvents from "./ReportedEvents";
+import ReportedValues from "./ReportedValues";
 import type { CommandTarget } from "./IssueCommand";
 import TimeRangePicker from "./TimeRangePicker";
 import { CursorProvider } from "../lib/cursor";
@@ -174,7 +179,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   const pageNow = createClock(CLOCK_TICK_MS);
   const scale = useSeverity();
   const activeAlarms = createMemo(() => splitAlarms(alarmsQ.data?.alarms ?? [], scale().levels).active);
-  const boxAlarms = createMemo(() => (alarmsQ.data ? activeAlarms().map(componentBoxAlarm(component()?.id ?? id())) : undefined));
+  const boxAlarms = createMemo(() => (alarmsQ.data ? activeAlarms().map(rowOfAlarm) : undefined));
   // The Alarms box reads red when any active alarm is at an outage level (the
   // level's declared health effect, #2558), amber when they only degrade, and
   // neutral when every one declares no effect.
@@ -185,11 +190,13 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   // view's dot (read once, for the location and the path) stands in until then.
   // The cause beside the badge (#3102): an impacted component names the
   // upstream outage behind it. Read only while something pulls it down.
-  const causeQ = useRead(componentHealthQuery, () => activeAlarms().some((a) => a.consequential) && ([component()?.id ?? id()] as const), { refetchInterval: LEAF_POLL_MS, retry: false });
+  const causeQ = useRead(componentHealthQuery, () => activeAlarms().some((a) => a.caused) && ([component()?.id ?? id()] as const), { refetchInterval: LEAF_POLL_MS, retry: false });
   const componentHealth = createMemo(() => alarmsQ.data?.health ?? (view.data ? dotHealth(view.data, component()?.id ?? "") : null));
   // A key read as a table, or declared with static instances (#2889), is
   // listed by its instances on Telemetry, so What it is leaves it out.
   const instancesQ = useRead(componentInstancesQuery, () => !!component() && ([id()] as const), { refetchInterval: LEAF_POLL_MS });
+  // Its ports (#3808), on the same poll, so a port going down shows.
+  const portsQ = useRead(portsQuery, () => !!component() && ([id()] as const), { refetchInterval: LEAF_POLL_MS });
   const instanceKeys = createMemo(() => instanceTableKeys(instancesQ.data));
   const canUpdate = () => can(me.data, "component", "update") && (Array.isArray(component()?.actions) ? component()!.actions!.includes("update") : true);
   // An operator's remove (the audited soft DELETE): the instance leaves the table, and
@@ -288,7 +295,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
             <div data-testid="leaf-header" class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-base-300 px-4 py-2 text-sm">
               <Eyebrow label="Component" hint="A piece of a system. Its health is what its own checks and alarms say; the systems it serves read it through the slots it fills." />
               <HealthBadge health={componentHealth() ?? undefined} size="sm" />
-              <Show when={activeAlarms().some((a) => a.consequential)}>
+              <Show when={activeAlarms().some((a) => a.caused)}>
                 <ImpactedBy health={causeQ.data} />
               </Show>
               <Show when={since()}>
@@ -325,6 +332,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 <div data-testid="timeline-tab" class="flex min-w-0 flex-col gap-5 p-4">
                   {/* Keyed on the id: another component is another timeline, its picks and its open detail left behind. */}
                   <Show when={id()} keyed>{(oid) => <TimelineOverlay kind="components" host={props.host} id={oid} range={range()} openCommand={openCommand()} commands={commandTarget()} starred={starred()} />}</Show>
+                  <Show when={component()?.reports_on_others && id()} keyed>{(oid) => <ReportedEvents component={oid} range={range()} />}</Show>
                 </div>
               </CursorProvider>
             </Show>
@@ -342,6 +350,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 onTimeline={() => tabState.select("timeline")}
                 range={range()}
               />
+              <Show when={component()?.reports_on_others}><div class="px-4"><Show when={id()} keyed>{(oid) => <ReportedValues component={oid} />}</Show></div></Show>
             </Show>
             <Show when={leafTab() === "overview"}>
               <div class="flex min-w-0 flex-1 flex-col gap-5 p-4">
@@ -351,11 +360,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                   onRetry={() => void alarmsQ.refetch()}
                   health={inOutage() ? "outage" : affectsHealth() ? "degraded" : undefined}
                   now={pageNow()}
-                  about={(a) => (
-                    <Show when={a().raisedByRule}>
-                      {(rule) => <span class="shrink-0 text-[11px] text-faint">by rule <span class="font-data">{rule()}</span></span>}
-                    </Show>
-                  )}
+                  record={(a) => activeAlarms().find((x) => x.id === a.id)}
                 />
                 {/* At a glance (#3162, #3069): its starred values, below Alarms. */}
                 <AtAGlance
@@ -369,7 +374,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                   onTimeline={() => tabState.select("timeline")}
                   range={range()}
                 />
-                <div class="grid grid-cols-1 gap-3 @3xl:grid-cols-2">
+                <div class="grid grid-cols-1 gap-3 @3xl:grid-cols-2 @3xl:[&>:last-child:nth-child(odd)]:col-span-2">
               <section data-testid="leaf-identity" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
                 <Eyebrow label="What it is" />
                 {/* Rows align on their first baseline (#1379): a
@@ -442,9 +447,10 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                       </dl>
                     </section>
                   </Show>
-                  <section data-testid="leaf-memberships" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
-                    <Eyebrow label="Systems it serves" hint="Each system this component belongs to, and the slot it fills there. The primary is the system answered when a question names none." />
-                    <Show when={rows().length > 0} fallback={<p class="mt-2 text-muted">Not in any system yet.</p>}>
+                  {/* In no system, no card: a quiet state takes no space (#3790). Adding to a system is on Configure. */}
+                  <Show when={rows().length > 0}>
+                    <section data-testid="leaf-memberships" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
+                      <Eyebrow label="Systems it serves" hint="Each system this component belongs to, and the slot it fills there. The primary is the system answered when a question names none." />
                       <ul class="mt-2 divide-y divide-base-300 rounded-field border border-base-300">
                         <For each={rows()}>
                           {(row) => (
@@ -463,8 +469,8 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                           )}
                         </For>
                       </ul>
-                    </Show>
-                  </section>
+                    </section>
+                  </Show>
                 </div>
             <section data-testid="leaf-collection" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
               <Eyebrow label="Collection" hint="How this component is read: each endpoint, the outpost collecting it, and the ladder it climbs bottom up (a ping, informational only; the transport answering, the gate; then the login). A held session's state sits beside it. A stale sample under a healthy outpost points at the component or the path, not at collection." />
@@ -546,6 +552,9 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 </ul>
               </Show>
             </section>
+            {/* Its ports, each with everything reported under it (#3808).
+                Nothing renders on a component with no ports. */}
+            <PortsCard read={portsQ} />
             {/* What it needs and what needs it (#2428). */}
             <Show when={component()}>
               {(c) => (
@@ -566,14 +575,15 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 </section>
               )}
             </Show>
-            {/* A component that speaks for many owners (a conduit, #1389):
-                the identities it fans out and the ones it heard unbound. It
-                renders nothing on a component that speaks only for itself. */}
+            {/* What manages it, and a service's records, managed
+                and unmatched (#3633). Nothing renders on a quiet component. */}
             <Show when={component()}>
               {(c) => (
-                <IdentitiesPanel
-                  component={c().id}
+                <RelationshipsPanel
+                  kind="component"
+                  id={c().id}
                   canUpdate={can(me.data, "component", "update") && (Array.isArray(c().actions) ? c().actions!.includes("update") : true)}
+                  range={range()}
                 />
               )}
             </Show>

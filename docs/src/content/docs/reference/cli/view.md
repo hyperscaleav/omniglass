@@ -273,7 +273,7 @@ Reads each binding's history from one snapshot and answers the tail cursor it wa
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--bindings` | string | (none) | The bindings read, all from one snapshot |
+| `--bindings` | string | (none) | The bindings read, all from one snapshot (a JSON array) |
 
 Example:
 

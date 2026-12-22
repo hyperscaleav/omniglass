@@ -30,6 +30,7 @@ import (
 	fam_recordingservice "github.com/hyperscaleav/omniglass/sim/component/recordingservice"
 	fam_schedulingservice "github.com/hyperscaleav/omniglass/sim/component/schedulingservice"
 	fam_shinracapture "github.com/hyperscaleav/omniglass/sim/component/shinracapture"
+	fam_supportdesk "github.com/hyperscaleav/omniglass/sim/component/supportdesk"
 	fam_tessellatecensus "github.com/hyperscaleav/omniglass/sim/component/tessellatecensus"
 	fam_uccplatform "github.com/hyperscaleav/omniglass/sim/component/uccplatform"
 )
@@ -62,6 +63,7 @@ func families() []spec.Spec {
 		fam_recordingservice.Spec(),
 		fam_schedulingservice.Spec(),
 		fam_shinracapture.Spec(),
+		fam_supportdesk.Spec(),
 		fam_tessellatecensus.Spec(),
 		fam_uccplatform.Spec(),
 	}
@@ -96,6 +98,7 @@ func familyDirs() []string {
 		"recordingservice",
 		"schedulingservice",
 		"shinracapture",
+		"supportdesk",
 		"tessellatecensus",
 		"uccplatform",
 	}

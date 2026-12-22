@@ -177,7 +177,7 @@ Creates components in one transaction: each request is the body POST /components
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--requests` | string | (none) | The components to create, each the body POST /components takes, in order: a parent before its children |
+| `--requests` | string | (none) | The components to create, each the body POST /components takes, in order: a parent before its children (a JSON array) |
 | `--validate-only` | bool | `false` | Run every request in the transaction and roll it back: the response is what the write would create (names minted, ids empty), or the row that would refuse it, and nothing is written |
 
 Example:
@@ -262,7 +262,7 @@ Issue a command to a component
 omniglass component command issue <name> [flags]
 ```
 
-Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403.
+Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer), which needs command:issue on that component too (else a 403). A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component.
 
 Arguments:
   <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -320,6 +320,7 @@ Creates a component, optionally under a parent (a root needs an all-scoped grant
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--being-added` | bool | `false` | Mark the component as still being added: it is left out of the component list until POST /components/{name}:finishAdding clears the mark, and the server removes it, with its endpoints, if that has not happened within 30 minutes. For a page that makes a component before the person is done, so a closed tab leaves nothing behind. |
 | `--expected-name` | string | (none) | The name a create form previewed (POST /components:renderLabel returns it). The create is refused with a 409 naming what it would produce instead, rather than silently landing a different name, if the number was taken or the type's stem moved while the form was open. It does not name the row (the platform still does, and the row is still name_generated): it only asserts what that name will be. Applies only when the platform names the row: sending it beside a name is a 422. |
 | `--label` | string | (none) | What an operator reads; the name is the address |
 | `--location` | string | (none) | Location name this component is placed at |
@@ -331,7 +332,7 @@ Creates a component, optionally under a parent (a root needs an all-scoped grant
 Example:
 
 ```sh
-omniglass component create
+omniglass component create --product generic-device --name lobby-display
 ```
 
 ### `omniglass component delete`
@@ -481,7 +482,7 @@ Effective tags for a component
 omniglass component effective-tag list <name> [flags]
 ```
 
-Resolves the tags that cascade onto a component (platform -> location -> system -> component): keys union and the most specific binding shadows the rest, with the winner and the shadowed candidates. A non-propagating key resolves only from a binding on the component itself. The system band comes from MEMBERSHIP: pass ?system= (a name or a uuid, ADR-0062) to resolve against one the component belongs to (a shared device answers differently for each), within the caller's system:read, so a system it cannot read resolves an empty band as one that does not exist does, or omit it to resolve against its primary membership. Gated by component:read; the component must be in the caller's component read scope.
+Resolves the tags that cascade onto a component (platform -> location -> system -> component): keys union and the most specific binding shadows the rest, with the winner and the shadowed candidates. A non-propagating key resolves only from a binding on the component itself. The system band comes from MEMBERSHIP: pass ?system= (a name or a uuid, ADR-0062) to resolve against one the component belongs to (a shared component answers differently for each), within the caller's system:read, so a system it cannot read resolves an empty band as one that does not exist does, or omit it to resolve against its primary membership. Gated by component:read; the component must be in the caller's component read scope.
 
 Arguments:
   <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -573,6 +574,25 @@ Example:
 omniglass component event-rule list <name>
 ```
 
+### `omniglass component finishAdding`
+
+Finish adding a component
+
+```
+omniglass component finishAdding <name>
+```
+
+Clears the mark a create with being_added put on the component, so it shows in the component list and the server no longer removes it. A component already finished, or never marked, is returned unchanged. One marked for longer than 30 minutes is refused (409): the server is removing it, so add it again. Gated by component:create, since it ends a create; read and create scopes drive the 404 versus 403 split.
+
+Arguments:
+  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass component finishAdding <name>
+```
+
 ### `omniglass component get`
 
 Get a component
@@ -600,7 +620,7 @@ Read a component's values worth seeing first
 omniglass component glance <name>
 ```
 
-The component's At a glance: every key some value of which the driver that produced it stars (its own endpoints' drivers, and a conduit's driver for a value it fanned out here), ordered by that driver's name then its star order, with the component's property, metric and instance rows for those keys exactly as its properties, metrics and instances reads answer them. Starring is worked out from each value's stored provenance, so the caller needs no driver:read. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+The component's At a glance: every key some value of which the driver that produced it stars (its own endpoints' drivers, and a managing component's driver for a value it fanned out here), ordered by that driver's name then its star order, with the component's property, metric and instance rows for those keys exactly as its properties, metrics and instances reads answer them. Starring is worked out from each value's stored provenance, so the caller needs no driver:read. Gated by component:read; an out-of-scope component is a non-disclosing 404.
 
 Arguments:
   <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -637,72 +657,6 @@ Example:
 
 ```sh
 omniglass component health get 'hq.west.level-2.boardroom-a.$comp.videobar-1'
-```
-
-### `omniglass component identity-binding`
-
-Commands for the identity-binding resource
-
-#### `omniglass component identity-binding delete`
-
-Unbind an identity a conduit reports
-
-```
-omniglass component identity-binding delete <name> <key> <value>
-```
-
-Removes the binding of this value, reported by the conduit component under this match key, so its samples no longer land on the owner it named. Unbinding writes onto both ends, so it costs a write on both: gated by component:update on the conduit, and it also needs update on the binding's owner (component:update, or system:update for a system), a 403 naming it when the caller reads the owner but cannot write it. A binding whose owner the caller cannot read is a 404, as one that does not exist is: the list does not name it either. Hard delete: the row is removed.
-
-Arguments:
-  <name>  Name of the conduit component, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
-
-Example:
-
-```sh
-omniglass component identity-binding delete ucc-platform ucc-room-id room-17c-415a
-```
-
-#### `omniglass component identity-binding list`
-
-List the identities a conduit component fans out
-
-```
-omniglass component identity-binding list <name>
-```
-
-The identity bindings of this conduit component: each value it reports under a match key (a registered property type, such as ucc-room-id) and the one system or component that value's samples land on. A component that speaks for many owners (a cloud service, a controller fronting many components) is the conduit, the path rather than the owner. Each binding is named only when its owner is inside the caller's read on its tier (system:read for a system owner, component:read for a component owner); the rest are counted in hidden, never named. Gated by component:read; a conduit outside it is a non-disclosing 404.
-
-Arguments:
-  <name>  Name of the conduit component, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
-
-Example:
-
-```sh
-omniglass component identity-binding list ucc-platform
-```
-
-#### `omniglass component identity-binding update`
-
-Bind an identity a conduit reports to its owner
-
-```
-omniglass component identity-binding update <name> <key> <value> [flags]
-```
-
-Ties this value, reported by the conduit component under this match key, to one owner, a system or a component, so the conduit's samples naming it land on that owner. One identity on one conduit has exactly one owner: a put naming the owner it is already bound to changes nothing, and one naming a different owner moves it. The match key must be a registered property type (422 otherwise), and the owner a component or a system other than the conduit itself (a location or an outpost owns no observed sample, and a value with no identity already lands on the conduit: each a 422). The value rides the path as one percent-encoded segment, so a value carrying a slash, a space or another reserved character is escaped (room%2F1) and round-trips. A binding writes onto both of its ends, so it costs a write on both: gated by component:update on the conduit, and it also needs the owner's update (component:update, or system:update for a system, refused with a 403 naming it before anything resolves). Each end resolves in its own tier's read scope and must be inside its update scope: an end outside the read scope is a non-disclosing 404, one readable but not writable a 403. A move also needs update on the owner it leaves; refused, it says the identity is bound to another owner but never which one.
-
-Arguments:
-  <name>  Name of the conduit component, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
-
-| Flag | Type | Default | Description |
-|---|---|---|---|
-| `--owner` | string | (none) | Name or uuid of the owner the identity's values land on, or a dotted address |
-| `--owner-kind` | string | (none) | What kind of owner the identity names. A component or a system; a location or an outpost owns no observed sample, so neither is an owner here |
-
-Example:
-
-```sh
-omniglass component identity-binding update ucc-platform ucc-room-id room-17c-415a --owner owner --owner-kind owner_kind
 ```
 
 ### `omniglass component impairment`
@@ -743,7 +697,7 @@ Arguments:
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--faults` | string | (none) | Named faults planted inside the device, not on its link (a lamp near the end of its life, no signal on an input), each by a name its simulated family declares (the simulation view's fault_choices), at most once; the simulator holds the state each one sets until it is cleared |
+| `--faults` | string | (none) | Named faults planted inside the device, not on its link (a lamp near the end of its life, no signal on an input), each by a name its simulated family declares (the simulation view's fault_choices), at most once; the simulator holds the state each one sets until it is cleared (a JSON array, e.g. [{"name":"lamp-near-end"}]) |
 | `--jitter-ms` | int | `0` | Variation on the delay, in milliseconds; at most the latency |
 | `--latency-ms` | int | `0` | Delay added to traffic toward the device, in milliseconds |
 | `--loss-pct` | float64 | `0` | Share of packets toward the device dropped, in percent, to hundredths |
@@ -965,7 +919,7 @@ Move a component
 omniglass component move <name> [flags]
 ```
 
-Relocates and/or re-parents a component: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a component for read and create only). A separate act from update, and a separately grantable one (component:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. Does not recompute health: a component's own health is purely its active alarms, unaffected by where it sits. A taken name at the destination is a 409. Gated by component:move; read and move scopes drive the 404 versus 403 split, for the component moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422).
+Relocates and/or re-parents a component: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a component for read and create only). A separate act from update, and a separately grantable one (component:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. Does not recompute health: a component's own health is purely its active alarms, unaffected by where it sits. A taken name at the destination is a 409. Gated by component:move; read and move scopes drive the 404 versus 403 split, for the component moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422). A service whose driver matches records to components and systems by itself matches what is at its location and below, and the whole fleet with no location, so a move that lets one match more also needs component:update and system:update over what is added (403).
 
 Arguments:
   <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -1026,6 +980,29 @@ Example:
 
 ```sh
 omniglass component outpost-binding set <name>
+```
+
+### `omniglass component port`
+
+Commands for the port resource
+
+#### `omniglass component port list`
+
+List a component's ports
+
+```
+omniglass component port list <name>
+```
+
+Every port of the component: each row of a table one of its endpoints' drivers declares as ports (`port:` on the poll), named by the instance its data is reported under (ge2, 3), with its port type, the protocols it carries, every value reported under it, the rows of other tables the driver maps to it (`port_of:`, an LLDP neighbor), and the components plugged into it. Nothing is stored for a port: it is read from what the device reports. Gated by component:read; an out-of-scope component is a non-disclosing 404, and a plugged-in component the reader cannot read is left out.
+
+Arguments:
+  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass component port list core-switch
 ```
 
 ### `omniglass component previewLabels`
@@ -1175,6 +1152,33 @@ Example:
 omniglass component recomputeLabels
 ```
 
+### `omniglass component relationship`
+
+Commands for the relationship resource
+
+#### `omniglass component relationship list`
+
+List a component's relationships
+
+```
+omniglass component relationship list <name> [flags]
+```
+
+This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, and the components that manage it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by component:read; a component outside it is a non-disclosing 404.
+
+Arguments:
+  <name>  Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--type` | string | (none) | Only relationships of this type, such as manages |
+
+Example:
+
+```sh
+omniglass component relationship list ucc-platform
+```
+
 ### `omniglass component removeTag`
 
 Remove a tag value from a component
@@ -1244,6 +1248,101 @@ Example:
 
 ```sh
 omniglass component renderLabel --product product
+```
+
+### `omniglass component reported`
+
+Commands for the reported resource
+
+#### `omniglass component reported event`
+
+Commands for the event resource
+
+##### `omniglass component reported event list`
+
+List the events a component reported on others
+
+```
+omniglass component reported event list <name> [flags]
+```
+
+Returns the occurrences the component reported on the components and systems it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), past relationships that have ended included. Gated by component:read on the managing component; each owner is held to its own tier's view, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.
+
+Arguments:
+  <name>  The managing component's name, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--owner` | string | (none) | Narrow to what the component reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist |
+| `--owner-kind` | string | (none) | Narrow to what the component reported on one thing: its kind. Needs owner |
+| `--since` | string | (none) | Only the occurrences at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent |
+| `--until` | string | (none) | Only the occurrences at or before this RFC 3339 time. Defaults to now; must not be earlier than since |
+
+Example:
+
+```sh
+omniglass component reported event list <name>
+```
+
+#### `omniglass component reported log`
+
+Commands for the log resource
+
+##### `omniglass component reported log list`
+
+List the log lines a component reported on others
+
+```
+omniglass component reported log list <name> [flags]
+```
+
+Returns the log lines the component reported on the components it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. A line about a system stays on the managing component and is not here. Gated by component:read on the managing component; each component is held to component:read, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.
+
+Arguments:
+  <name>  The managing component's name, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--owner` | string | (none) | Narrow to what the component reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist |
+| `--owner-kind` | string | (none) | Narrow to what the component reported on one thing: its kind. Needs owner |
+| `--q` | string | (none) | Only lines whose message contains this text, case-insensitively |
+| `--severity` | string | (none) | Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out |
+| `--since` | string | (none) | Only the lines at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent |
+| `--until` | string | (none) | Only the lines at or before this RFC 3339 time. Defaults to now; must not be earlier than since |
+
+Example:
+
+```sh
+omniglass component reported log list <name>
+```
+
+#### `omniglass component reported value`
+
+Commands for the value resource
+
+##### `omniglass component reported value list`
+
+List the values a component reported on others
+
+```
+omniglass component reported value list <name> [flags]
+```
+
+Returns the newest value of each metric and property the component reported on the components and systems it manages or schedules, by owner, key and instance, past relationships that have ended included. The value's own page names this component as the one it came through (managed_by or scheduled_by). Gated by component:read on the managing component; each owner is held to its own tier's view (component:read or system:read), and what landed on one the caller cannot view is left out, with no count of it.
+
+Arguments:
+  <name>  The managing component's name, or a dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--limit` | int | `0` | The most rows to return, by owner, key and instance |
+| `--owner` | string | (none) | Narrow to what the component reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist |
+| `--owner-kind` | string | (none) | Narrow to what the component reported on one thing: its kind. Needs owner |
+
+Example:
+
+```sh
+omniglass component reported value list <name>
 ```
 
 ### `omniglass component resetName`
@@ -1340,27 +1439,27 @@ Example:
 omniglass component simulation get <name>
 ```
 
-### `omniglass component unbound-identity`
+### `omniglass component unmatched`
 
-Commands for the unbound-identity resource
+Commands for the unmatched resource
 
-#### `omniglass component unbound-identity list`
+#### `omniglass component unmatched list`
 
-List the identities a conduit reported that no binding places
+List the records a service reported that no relationship names
 
 ```
-omniglass component unbound-identity list <name>
+omniglass component unmatched list <name>
 ```
 
-A component that speaks for many owners (a conduit) lands each value its driver identifies on the owner an identity binding names; a value naming an identity it has no binding for lands on no owner and is kept here, one row per match key and value (a count, first and last heard, the keys it carried), bounded at 1024 per conduit with the least recently heard evicted, and aged out after seven days. Binding one (PUT .../identity-bindings/{key}/{value}) makes the next value naming it land on its owner. Gated by component:read; an out-of-scope conduit is a non-disclosing 404.
+A service reports records about other systems and components. A record's values land on the system or component its relationship (manages or schedules) names. A record with no relationship lands on nothing and is kept here, one row per key and value, with how many samples named it, when it was first and last heard, what its samples carried, what the service says the thing is, the latest value of each metric and property it sent, and, when the service's driver matches records to components and systems by itself, why this one did not match. A component or system it found that the caller cannot read is counted, never named. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making a relationship for a record (POST /relationships) takes it off this list, and its next values land. Only someone who can match a record sees the list, its values included: gated by component:update on the service, the write a match costs there. A service outside the caller's read is a non-disclosing 404, and one it reads but cannot update a 403.
 
 Arguments:
-  <name>  The conduit component's name, or a dotted address (e.g. hq.$comp.ucc-platform); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+  <name>  The service's name, or a dotted address (e.g. hq.$comp.ucc-platform); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
 
 Example:
 
 ```sh
-omniglass component unbound-identity list 'hq.$comp.ucc-platform'
+omniglass component unmatched list 'hq.$comp.ucc-platform'
 ```
 
 ### `omniglass component update`
@@ -1371,7 +1470,7 @@ Update a component
 omniglass component update <name> [flags]
 ```
 
-Patches a component's label or product. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. Product is required, so it is unchanged when omitted and reclassified when named, but an explicit empty string is refused (422), not a clear. Gated by component:update; read and update scopes drive the 404 versus 403 split.
+Patches a component's label or product. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. Product is required, so it is unchanged when omitted and reclassified when named, but an explicit empty string is refused (422), not a clear. A product whose driver matches records to components and systems by itself lets the component match what is at its location and below, or the whole fleet with no location, so setting one also needs system:update over that (403). Gated by component:update; read and update scopes drive the 404 versus 403 split.
 
 Arguments:
   <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.

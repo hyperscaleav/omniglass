@@ -1,4 +1,4 @@
-import type { Driver, DriverSpecInput } from "./drivers";
+import { attachable, onlyReceives, type Driver, type DriverSpecInput } from "./drivers";
 import type { Product } from "./products";
 import type { ComponentType } from "./component_types";
 import { outpostPlacement, SERVER_PIN } from "./outposts";
@@ -44,6 +44,12 @@ export const STEPS: { key: StepKey; title: string }[] = [
   { key: "done", title: "Done" },
 ];
 
+// stepsFor: the steps for a product. One that sends its own data (#3633) has no
+// endpoint, so it has no credentials and nothing to test.
+export function stepsFor(sendsOwn: boolean): { key: StepKey; title: string }[] {
+  return sendsOwn ? STEPS.filter((s) => s.key !== "credentials" && s.key !== "test") : STEPS;
+}
+
 export type FlowDraft = {
   product: string;
   // The name the operator typed, or "" for the platform to mint one.
@@ -80,24 +86,31 @@ export function productOption(p: Product, typesByName: Map<string, ComponentType
   return { value: p.name, label: entityLabel(p), detail: [t ? entityLabel(t) : p.component_type, p.vendor].filter(Boolean).join(", ") };
 }
 
+// sendsItsOwnData: whether a product's driver only receives what its service
+// pushes, so a component of it takes no endpoint.
+export function sendsItsOwnData(drivers: Driver[], product: Product | undefined): boolean {
+  return !!product?.driver && drivers.some((d) => d.name === product.driver && onlyReceives(d));
+}
+
 export type DriverChoice = { driver: Driver; why: "product" | "kin" | "other" };
 
-// driverChoices: the attachable drivers (a stub has no spec to attach) in the
-// order a product suggests them: its own driver, then the drivers the other
+// driverChoices: the drivers an endpoint can take, in the order a product suggests them: its own driver, then the drivers the other
 // products of its type are on, then, only when asked for all or when the
-// product suggests nothing, every other one.
+// product suggests nothing, every other one. A product that sends its own data
+// has none.
 export function driverChoices(drivers: Driver[], products: Product[], productName: string, all: boolean): DriverChoice[] {
-  const attachable = drivers.filter((d) => !!d.spec);
   const product = products.find((p) => p.name === productName);
+  if (sendsItsOwnData(drivers, product)) return [];
+  const able = drivers.filter(attachable);
   const own = product?.driver;
   const kin = new Set(
     products.filter((p) => p.name !== productName && !!product && p.component_type === product.component_type && p.driver).map((p) => p.driver as string),
   );
   const out: DriverChoice[] = [];
-  const mine = attachable.find((d) => d.name === own);
+  const mine = able.find((d) => d.name === own);
   if (mine) out.push({ driver: mine, why: "product" });
-  for (const d of attachable) if (d.name !== own && kin.has(d.name)) out.push({ driver: d, why: "kin" });
-  if (all || out.length === 0) for (const d of attachable) if (!out.some((c) => c.driver.name === d.name)) out.push({ driver: d, why: "other" });
+  for (const d of able) if (d.name !== own && kin.has(d.name)) out.push({ driver: d, why: "kin" });
+  if (all || out.length === 0) for (const d of able) if (!out.some((c) => c.driver.name === d.name)) out.push({ driver: d, why: "other" });
   return out;
 }
 
@@ -153,8 +166,8 @@ export type SimPlan = {
 };
 export type SimChoice = { outpost: string; address: string; driver: string; inputs: Record<string, string> };
 
-// simChoice: what "use a simulated device" fills in, read off the server's plan
-// for a new simulated device of the product: the outpost beside the simulator,
+// simChoice: what "use a simulated component" fills in, read off the server's plan
+// for a new simulated component of the product: the outpost beside the simulator,
 // the address it would answer on, and the driver attach with its inputs (the
 // secret ones naming the platform secret the simulator answers to). A plan the
 // simulator can only probe offers nothing: this flow attaches a driver.
@@ -164,7 +177,7 @@ export function simChoice(plan: SimPlan): SimChoice | null {
   return { outpost: plan.outpost, address: plan.address, driver: ep.driver as string, inputs: { ...(ep.inputs ?? {}) } };
 }
 
-// withoutSimulated: the driver inputs with the ones "use a simulated device"
+// withoutSimulated: the driver inputs with the ones "use a simulated component"
 // filled taken out (a value equal to the simulation's own). What the operator
 // typed instead stays.
 export function withoutSimulated(inputs: Record<string, string>, sim: SimChoice): Record<string, string> {
@@ -179,7 +192,7 @@ export function collectorOf(pick: string, inherited: Placement): string {
   return pick || inherited.outpost || "";
 }
 
-// simOutpostFor: the outpost a new simulated device is planned on, the
+// simOutpostFor: the outpost a new simulated component is planned on, the
 // connected one nearest above the component's place (a lab runs one per site,
 // #2933, and only the simulator beside the site's outpost serves a device
 // placed there); with no place, or no outpost above it, the first connected.
@@ -206,8 +219,9 @@ export function simOutpostFor(
 
 const filled = (v: string | undefined) => (v ?? "").trim() !== "";
 
-// stepReady: whether the operator may go on from a step.
-export function stepReady(step: StepKey, d: FlowDraft, driver: Driver | undefined): boolean {
+// stepReady: whether the operator may go on from a step. sendsOwn is a product
+// with no endpoint to fill in.
+export function stepReady(step: StepKey, d: FlowDraft, driver: Driver | undefined, sendsOwn = false): boolean {
   const { params, secrets } = splitInputs(driver);
   switch (step) {
     case "product":
@@ -215,7 +229,7 @@ export function stepReady(step: StepKey, d: FlowDraft, driver: Driver | undefine
     case "where":
       return !d.slot || !!d.system;
     case "endpoint":
-      return !!d.driver && !!driver && params.every((i) => !i.required || filled(d.inputs[i.name]));
+      return sendsOwn || !!d.driver && !!driver && params.every((i) => !i.required || filled(d.inputs[i.name]));
     case "credentials":
       return secrets.every((i) => !i.required || filled(d.inputs[i.name]));
     default:
@@ -234,17 +248,21 @@ export function failureStep(f: PollFailure): "endpoint" | "credentials" {
 export type Created = { component: string; endpoint?: string };
 
 export type FlowIO = {
-  createComponent: (b: { product: string; name?: string; expected_name?: string; label?: string; system?: string; location?: string }) => Promise<{ id: string }>;
+  createComponent: (b: { product: string; name?: string; expected_name?: string; label?: string; system?: string; location?: string; being_added?: boolean }) => Promise<{ id: string }>;
   assignSlot: (system: string, slot: string, component: string) => Promise<void>;
   createEndpoint: (b: { driver: string; inputs: Record<string, string>; component: string; outpost?: string; pinned_to_server?: boolean }) => Promise<{ id: string }>;
   deleteEndpoint: (id: string) => Promise<void>;
   deleteComponent: (id: string) => Promise<void>;
+  finishAdding: (id: string) => Promise<void>;
 };
 
 // commitFlow creates what the draft describes: the component (in its system
 // and place), its slot, then the driver attach with every input filled. A
-// refusal part way takes back what was made before it rethrows.
-export async function commitFlow(d: FlowDraft, io: FlowIO): Promise<Required<Created>> {
+// draft with no driver makes no endpoint. A refusal part way takes back what was made before it rethrows.
+// The component is marked as being added (#3546): it stays out of lists until
+// finishAdding, and the server removes it, with its endpoint, if the page is
+// closed or reloaded before then.
+export async function commitFlow(d: FlowDraft, io: FlowIO): Promise<Created> {
   const nm = d.name.trim();
   const c = await io.createComponent({
     product: d.product,
@@ -253,9 +271,11 @@ export async function commitFlow(d: FlowDraft, io: FlowIO): Promise<Required<Cre
     label: d.label.trim() || undefined,
     system: d.system || undefined,
     location: d.location || undefined,
+    being_added: true,
   });
   try {
     if (d.system && d.slot) await io.assignSlot(d.system, d.slot, c.id);
+    if (!d.driver) return { component: c.id };
     const inputs = Object.fromEntries(
       Object.entries(d.inputs)
         .map(([k, v]) => [k, v.trim()])
@@ -290,7 +310,7 @@ export async function commitReplanning(
   d: FlowDraft,
   io: FlowIO,
   replan: (d: FlowDraft) => Promise<FlowDraft>,
-): Promise<Required<Created>> {
+): Promise<Created> {
   let draft = d;
   for (let tries = 0; ; tries++) {
     try {
@@ -300,6 +320,11 @@ export async function commitReplanning(
       draft = await replan(draft);
     }
   }
+}
+
+// finishAdding ends the add: the component it made is kept and shows in lists.
+export async function finishAdding(made: Created, io: Pick<FlowIO, "finishAdding">): Promise<void> {
+  await io.finishAdding(made.component);
 }
 
 // undoCreated takes a commit back out: the endpoint first, since a component

@@ -146,7 +146,7 @@ func TestSeededSpecChangeReachesAttachedEndpoints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old := strings.NewReplacer(`,"reply":{"error":{"prefix":"-ERR"},"prefix":"INPUT "}`, "", `,"reply":{"error":{"prefix":"-ERR"},"prefix":"SCENE "}`, "").Replace(compactJSON(t, d.Spec))
+	old := strings.NewReplacer(`,"reply":{"error":{"prefix":"-ERR"},"prefix":"INPUT "}`, "", `,"reply":{"error":{"prefix":"-ERR"},"prefix":"SCENE "}`, "", `,"reply":{"error":{"prefix":"-ERR"},"prefix":"SERIAL "}`, "").Replace(compactJSON(t, d.Spec))
 	if old == compactJSON(t, d.Spec) {
 		t.Fatalf("the seeded spec carries no reply shape to roll back: %s", d.Spec)
 	}

@@ -17,9 +17,9 @@ import (
 func roomListener() []*driver.BakedFunction {
 	return []*driver.BakedFunction{{
 		Driver: "ucc-webhook", Function: "rooms-changed",
-		Match:    &driver.Match{Field: &driver.FieldMatch{Path: "event", Equals: "rooms.changed"}},
-		Records:  "rooms",
-		Identity: &driver.IdentitySpec{Key: "ucc-room-id", Extract: driver.Extract{JSONPath: "id"}},
+		Match:     &driver.Match{Field: &driver.FieldMatch{Path: "event", Equals: "rooms.changed"}},
+		Records:   "rooms",
+		RecordKey: &driver.RecordKeySpec{Key: "ucc-room-id", Extract: driver.Extract{JSONPath: "id"}},
 		Emits: []driver.BakedEmit{
 			{Name: "call-state", Lane: driver.LaneProperty, Extract: driver.Extract{JSONPath: "state"}},
 			{Name: "people-count", Lane: driver.LaneMetric, Extract: driver.Extract{JSONPath: "people"}},

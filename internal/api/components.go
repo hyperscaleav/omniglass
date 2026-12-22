@@ -20,6 +20,7 @@ type componentBody struct {
 	Parent           *string `json:"parent,omitempty" doc:"The parent component's name, for display; absent for a root component, and (with parent_id) where the caller may not read the parent"`
 	SystemID         *string `json:"system_id,omitempty" doc:"The primary system's id, the canonical handle"`
 	System           *string `json:"system,omitempty" doc:"Name of the component's primary system, its default when no system is named. A component may belong to several; read /components/{name}/memberships for each one the caller may read. Absent, with system_id, where the caller may not read the primary system (system:read); system_count still counts it."`
+	ReportsOnOthers  bool    `json:"reports_on_others" doc:"True when this component manages or schedules anything, or did, so it may have reported values, events or log lines on others (the reported reads). A relationship that has ended still counts"`
 	SystemCount      int     `json:"system_count" doc:"How many systems this component belongs to; more than one means it is shared."`
 	LocationID       *string `json:"location_id,omitempty" doc:"The location's id, the canonical handle"`
 	Location         *string `json:"location,omitempty" doc:"The location's name, for display; absent, with location_id, where the caller may not read it (location:read)"`
@@ -37,14 +38,16 @@ type componentBody struct {
 	Actions        []string          `json:"actions,omitempty" doc:"The scope-aware actions the caller may perform on this row (create a child, update, delete); a UI hint, the server still enforces."`
 	Placement      *placementBody    `json:"placement,omitempty" doc:"Who collects this component's unpinned endpoints, and where that came from (a binding on a component, a location or the platform, else the server by default). Set on a GET; an endpoint's own pin beats it and shows on the endpoint. Empty on a list and on a write response (refetch the row to see it)."`
 	EffectiveTags  map[string]string `json:"effective_tags,omitempty" doc:"The resolved effective tags (key -> winning value) that cascade onto this component; for the Tags column. Provenance is in the effective-tags detail view."`
+	BeingAdded     bool              `json:"being_added,omitempty" doc:"True while the component was made with being_added and has not been finished with :finishAdding. It is left out of the component list until then, and the server removes it with its endpoints if it is not finished within 30 minutes."`
 }
 
 func toComponentBody(c *storage.Component) componentBody {
 	return componentBody{
 		ID: c.ID, Name: c.Name, Label: c.Label,
-		ParentID: c.ParentID, Parent: c.ParentName, SystemID: c.PrimarySystemID, System: c.PrimarySystem, SystemCount: c.SystemCount, LocationID: c.LocationID, Location: c.LocationName, ProductID: c.ProductID, Product: c.ProductHandle,
+		ParentID: c.ParentID, Parent: c.ParentName, SystemID: c.PrimarySystemID, System: c.PrimarySystem, SystemCount: c.SystemCount, ReportsOnOthers: c.ReportsOnOthers, LocationID: c.LocationID, Location: c.LocationName, ProductID: c.ProductID, Product: c.ProductHandle,
 		NameGenerated: c.NameGenerated, LabelGenerated: c.LabelGenerated,
 		Path: c.Path, PathSegments: c.PathSegments, Renders: toRenderBody(c.Path, c.Renders),
+		BeingAdded: c.AddingSince != nil,
 	}
 }
 
@@ -132,6 +135,10 @@ type createComponentInputBody struct {
 	// the create leaves name empty, so the row stays name_generated and the
 	// pen never moves. A pointer, so "absent" is the only spelling of no
 	// expectation.
+	// BeingAdded is the Add a component page's mark (#3546, ADR-3546): the
+	// page makes the component before the operator is done, so the server
+	// removes it if the page never finishes it.
+	BeingAdded   bool    `json:"being_added,omitempty" doc:"Mark the component as still being added: it is left out of the component list until POST /components/{name}:finishAdding clears the mark, and the server removes it, with its endpoints, if that has not happened within 30 minutes. For a page that makes a component before the person is done, so a closed tab leaves nothing behind."`
 	ExpectedName *string `json:"expected_name,omitempty" minLength:"1" maxLength:"100" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The name a create form previewed (POST /components:renderLabel returns it). The create is refused with a 409 naming what it would produce instead, rather than silently landing a different name, if the number was taken or the type's stem moved while the form was open. It does not name the row (the platform still does, and the row is still name_generated): it only asserts what that name will be. Applies only when the platform names the row: sending it beside a name is a 422."`
 }
 
@@ -336,7 +343,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 
 	huma.Register(api, a.conditionalGated(a.gated(huma.Operation{
 		OperationID:   "create-component",
-		Extensions:    mcpExposed(),
+		Extensions:    cliExample(mcpExposed(), "omniglass component create --product generic-device --name lobby-display"),
 		Method:        http.MethodPost,
 		Path:          "/components",
 		DefaultStatus: http.StatusCreated,
@@ -360,8 +367,25 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 			LocationName: in.Body.Location,
 			ProductName:  in.Body.Product,
 			ExpectedName: in.Body.ExpectedName,
+			Match:        a.matchUse(ctx),
+			BeingAdded:   in.Body.BeingAdded,
 		}, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "create"), a.scopeFor(ctx, "location", "read"),
 			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update"))
+		if err != nil {
+			return nil, mapComponentErr(err)
+		}
+		return a.componentOut(ctx, gw, c)
+	})
+
+	huma.Register(api, a.gated(huma.Operation{
+		OperationID: "finish-adding-component",
+		Method:      http.MethodPost,
+		Path:        "/components/{name}:finishAdding",
+		Summary:     "Finish adding a component",
+		Description: "Clears the mark a create with being_added put on the component, so it shows in the component list and the server no longer removes it. A component already finished, or never marked, is returned unchanged. One marked for longer than 30 minutes is refused (409): the server is removing it, so add it again. Gated by component:create, since it ends a create; read and create scopes drive the 404 versus 403 split.",
+	}, "component", "create"), func(ctx context.Context, in *componentPathInput) (*componentOutput, error) {
+		c, err := gw.FinishAddingComponent(ctx, actorID(ctx), in.Name,
+			a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "create"))
 		if err != nil {
 			return nil, mapComponentErr(err)
 		}
@@ -374,7 +398,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Method:      http.MethodPatch,
 		Path:        "/components/{name}",
 		Summary:     "Update a component",
-		Description: "Patches a component's label or product. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. Product is required, so it is unchanged when omitted and reclassified when named, but an explicit empty string is refused (422), not a clear. Gated by component:update; read and update scopes drive the 404 versus 403 split.",
+		Description: "Patches a component's label or product. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. Product is required, so it is unchanged when omitted and reclassified when named, but an explicit empty string is refused (422), not a clear. A product whose driver matches records to components and systems by itself lets the component match what is at its location and below, or the whole fleet with no location, so setting one also needs system:update over that (403). Gated by component:update; read and update scopes drive the 404 versus 403 split.",
 	}, "component", "update"), func(ctx context.Context, in *updateComponentInput) (*componentOutput, error) {
 		if in.Body.Product != nil && *in.Body.Product == "" {
 			return nil, huma.Error422UnprocessableEntity("product cannot be cleared; a component must always be an instance of a product")
@@ -382,6 +406,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		c, err := gw.UpdateComponent(ctx, actorID(ctx), in.Name, storage.ComponentPatch{
 			Label:       in.Body.Label,
 			ProductName: in.Body.Product,
+			Match:       a.matchUse(ctx),
 		}, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "update"))
 		if err != nil {
 			return nil, mapComponentErr(err)
@@ -394,7 +419,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Method:      http.MethodPost,
 		Path:        "/components/{name}:move",
 		Summary:     "Move a component",
-		Description: "Relocates and/or re-parents a component: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a component for read and create only). A separate act from update, and a separately grantable one (component:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. Does not recompute health: a component's own health is purely its active alarms, unaffected by where it sits. A taken name at the destination is a 409. Gated by component:move; read and move scopes drive the 404 versus 403 split, for the component moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422).",
+		Description: "Relocates and/or re-parents a component: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a component for read and create only). A separate act from update, and a separately grantable one (component:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. Does not recompute health: a component's own health is purely its active alarms, unaffected by where it sits. A taken name at the destination is a 409. Gated by component:move; read and move scopes drive the 404 versus 403 split, for the component moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422). A service whose driver matches records to components and systems by itself matches what is at its location and below, and the whole fleet with no location, so a move that lets one match more also needs component:update and system:update over what is added (403).",
 	}, "component", "move"), func(ctx context.Context, in *moveComponentInput) (*componentOutput, error) {
 		if in.Body.Location == nil && in.Body.Parent == nil {
 			return nil, huma.Error422UnprocessableEntity("move requires at least one of location or parent")
@@ -403,6 +428,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 			LocationName: in.Body.Location,
 			ParentName:   in.Body.Parent,
 			Secrets:      a.secretBind(ctx),
+			Match:        a.matchUse(ctx),
 		}, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "move"), a.scopeFor(ctx, "location", "read"))
 		if err != nil {
 			switch {
@@ -530,6 +556,12 @@ func componentEndpointsMessage(err error) string {
 	return "component still owns endpoints: delete or reassign its endpoints first"
 }
 
+// matchUse is the caller's update scopes, for a component write that may give
+// a service more to match (#3760).
+func (a *authenticator) matchUse(ctx context.Context) storage.MatchUse {
+	return storage.MatchUse{ComponentUpdate: a.scopeFor(ctx, "component", "update"), SystemUpdate: a.scopeFor(ctx, "system", "update")}
+}
+
 func mapComponentErr(err error) error {
 	// A move that would hand an attached secret to another collector takes
 	// secret:bind over it (#3514).
@@ -538,6 +570,10 @@ func mapComponentErr(err error) error {
 	}
 	if errors.Is(err, storage.ErrSecretForbidden) {
 		return huma.Error403Forbidden(strings.TrimPrefix(err.Error(), "storage: "))
+	}
+	// More for a service to match takes update over what is added (#3760).
+	if errors.Is(err, storage.ErrMatchScopeForbidden) {
+		return huma.Error403Forbidden(err.Error())
 	}
 	if platErr, ok := mapPlatformErr(err); ok {
 		return platErr
@@ -558,6 +594,8 @@ func mapComponentErr(err error) error {
 		return huma.Error403Forbidden(ErrComponentParentOutOfScope)
 	case errors.Is(err, storage.ErrComponentForbidden):
 		return huma.Error403Forbidden("forbidden")
+	case errors.Is(err, storage.ErrComponentAddingExpired):
+		return huma.Error409Conflict(strings.TrimPrefix(err.Error(), "storage: "))
 	case errors.Is(err, storage.ErrComponentOccupied):
 		return huma.Error409Conflict("component has child components")
 	case errors.Is(err, storage.ErrComponentHasEndpoints):

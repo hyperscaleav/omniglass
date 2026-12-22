@@ -163,7 +163,7 @@ func registerDriverRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 	}, "driver", "update"), func(ctx context.Context, in *updateDriverInput) (*driverOutput, error) {
 		d, err := gw.UpdateDriver(ctx, actorID(ctx), in.ID, storage.DriverPatch{
 			Label: in.Body.Label, Version: in.Body.Version, Spec: []byte(in.Body.Spec),
-			Use: a.secretBind(ctx),
+			Use: a.secretBind(ctx), Match: a.matchUse(ctx),
 		})
 		if err != nil {
 			return nil, mapDriverErr(err)
@@ -190,6 +190,10 @@ func registerDriverRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 // that fails validation is a 422 carrying the fault by name, so an author
 // fixes the spec rather than reading a generic refusal.
 func mapDriverErr(err error) error {
+	// More for a service to match takes update over what is added (#3760).
+	if errors.Is(err, storage.ErrMatchScopeForbidden) {
+		return huma.Error403Forbidden(err.Error())
+	}
 	if errors.Is(err, storage.ErrSpecInvalid) {
 		return huma.Error422UnprocessableEntity(strings.TrimPrefix(err.Error(), "storage: "))
 	}

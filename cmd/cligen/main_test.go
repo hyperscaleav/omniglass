@@ -611,3 +611,61 @@ func TestArgCommandWithChildNamesTheDoubleDashEscape(t *testing.T) {
 		}
 	}
 }
+
+// TestJSONFlagsSayTheyTakeJSON asserts that every body flag whose field is a list
+// or an object says in its help that it takes JSON. Such a flag is one string
+// parsed as JSON, so `--faults cable-pulled-ge2` is refused by the server, and the
+// help is the only place an operator learns the shape (#3821). The check runs over
+// the real API document, so a new list field cannot ship without it.
+func TestJSONFlagsSayTheyTakeJSON(t *testing.T) {
+	raw, err := os.ReadFile("../../api/openapi.json")
+	if err != nil {
+		t.Fatalf("read spec: %v", err)
+	}
+	var doc spec
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("parse spec: %v", err)
+	}
+	checked := 0
+	for path, item := range doc.Paths {
+		for method, op := range item {
+			for _, f := range bodyFields(doc, op) {
+				if !f.JSON || !f.Container {
+					continue
+				}
+				checked++
+				if !strings.Contains(f.Desc, "JSON") {
+					t.Errorf("%s %s --%s does not say it takes JSON: %q", method, path, f.Flag, f.Desc)
+				}
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no list or object flag found; the check is not looking at anything")
+	}
+}
+
+// TestFlagHelpSaysJSON covers the wording: a list says "a JSON array", an object
+// "a JSON object", an example follows when the field has one, and a doc that
+// already names JSON is left alone.
+func TestFlagHelpSaysJSON(t *testing.T) {
+	ex := []json.RawMessage{json.RawMessage(`[ {"name": "lamp-near-end"} ]`)}
+	cases := []struct {
+		name, desc string
+		typ        jsonType
+		examples   []json.RawMessage
+		want       string
+	}{
+		{"list", "The faults", jsonType{Name: "array", Nullable: true}, nil, "The faults (a JSON array)"},
+		{"object", "The fields", jsonType{Name: "object"}, nil, "The fields (a JSON object)"},
+		{"example", "The faults", jsonType{Name: "array"}, ex, `The faults (a JSON array, e.g. [{"name":"lamp-near-end"}])`},
+		{"already", "A list as a JSON array", jsonType{Name: "array"}, ex, "A list as a JSON array"},
+		{"scalar", "A name", jsonType{Name: "string"}, nil, "A name"},
+		{"untyped", "Any shape", jsonType{}, nil, "Any shape"},
+	}
+	for _, tc := range cases {
+		if got := flagHelp(tc.desc, tc.typ, tc.examples); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

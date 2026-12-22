@@ -17,7 +17,7 @@ omniglass seed-dev [flags]
 
 Populate a fresh dev database with the simulated world so a dev stack comes up with locations, sign-in-able users, and their grants instead of empty. The same trusted direct-DB lane as bootstrap, and idempotent, so a re-run changes nothing. Not for production: these are operator rows, not ship-with reference data.
 
-By default it seeds the lab's one world (ADR-2863): the corporate scenario at 20 systems with the training scene, its simulated endpoints on an outpost per site. --scenario picks another scale lab scenario (corporate, university, sized by --systems), or empty for nothing beyond the boot seed: a fresh install's first run.
+By default it seeds the lab's one world (ADR-2863): the corporate scenario at 20 systems with the training scene, its simulated endpoints on an outpost per site. It marks the database a lab, so a server started with --lab takes it and serves the lab's templates. --scenario picks another scale lab scenario (corporate, university, sized by --systems), or empty for nothing beyond the boot seed: a fresh install's first run.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|

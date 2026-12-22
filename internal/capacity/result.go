@@ -67,6 +67,9 @@ type QueueResult struct {
 	// one's work (the calc tick and the sweep, in the evaluation pipeline's
 	// one worker): it is shown, and read through that queue.
 	CountedIn Queue
+	// Arrival is the arrival a second the forecast prices, in the queue's
+	// own unit (see QueueUnit).
+	Arrival float64
 	// Bottleneck marks the queue with the highest forecast utilization: the
 	// one that limits the deployment first.
 	Bottleneck bool
@@ -157,6 +160,12 @@ type Result struct {
 	// assumes the costs hold as load rises, which is why it is a reference,
 	// not a promise.
 	EvaluationsPerSecondCeiling float64
+	// ReferencePerSecond is the arrival a second at which the bottleneck
+	// fills, in the bottleneck queue's own unit (ReferenceUnit): the stand-in
+	// for the live ceiling, so it counts what that queue counts. 0 with no
+	// bottleneck.
+	ReferencePerSecond float64
+	ReferenceUnit      string
 	// ServerCPUCores is the server's CPU the load takes, in cores: landing
 	// the samples, running the evaluations and the calc tick.
 	ServerCPUCores float64

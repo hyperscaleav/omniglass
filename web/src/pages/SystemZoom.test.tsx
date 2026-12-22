@@ -172,9 +172,11 @@ function world(r: Reads = {}): Table {
     "/views/components/{name}/event-rules": { event_rules: [], actions: [] },
     "/views/components/{name}/calc-rules": { calc_rules: [], actions: [] },
     "/components/{name}/alarms": { alarms: [] },
+    "/components/{name}/alarms/{id}:timeline": { entries: [{ at: "2026-08-15T14:00:00Z", kind: "event", what: "icmp-unreachable", alarm: "al-1" }] },
     "/components/{name}/dependencies": { upstream: [], downstream: [] },
-    "/components/{name}/identity-bindings": { bindings: [] },
-    "/components/{name}/unbound-identities": { identities: [] },
+    "/components/{name}/ports": { component: "x", ports: [] },
+    "/components/{name}/relationships": { relationships: [], hidden_upstreams: 0, hidden_downstreams: 0 },
+    "/components/{name}/unmatched": { records: [] },
     "/components/{name}/instances": { keys: [] },
     "/components/{name}/memberships": { memberships: [] },
     "/components/{name}/metrics": { metrics: [] },
@@ -222,6 +224,13 @@ afterEach(cleanup);
 
 // The clock stands still (#3499), so every age and range below is exact.
 freezeClock();
+
+// An alarm's row opens it in the side panel (#3671), which holds its full text,
+// its rule, what caused it, its actions and its timeline.
+const openAlarm = async (box: HTMLElement, message: string) => {
+  fireEvent.click(within(box).getByText(message));
+  return (await screen.findByTestId("alarm-full-message")).closest<HTMLElement>("[role=dialog]")!;
+};
 
 describe("the system zoom", () => {
   // #790 reshaped the body to components-first; the behaviors the retired
@@ -289,14 +298,14 @@ describe("the system zoom", () => {
     expect(within(screen.getByTestId("system-header")).queryByText(/slots filled/)).toBeNull();
   });
 
-  it("renders the active alarms worst first, above the slots, each naming its component and slot", async () => {
+  it("renders the active alarms above the slots, each naming its component, and its slot in the side panel", async () => {
     await mount();
     const strip = screen.getByTestId("alarms-box");
     expect(within(strip).getByText("No route to host")).toBeTruthy();
-    expect(within(strip).getByText(/Room Microphone/)).toBeTruthy();
-    expect(within(strip).getByRole("button", { name: /mic-1/ })).toBeTruthy();
-    // Each alarm row opens its timeline in place (#950).
-    expect(within(strip).getAllByRole("button", { name: /^Timeline of / }).length).toBeGreaterThan(0);
+    expect(within(strip).getByRole("button", { name: "mic-1" })).toBeTruthy();
+    const panel = await openAlarm(strip, "No route to host");
+    expect(within(panel).getByText(/Room Microphone/)).toBeTruthy();
+    expect(await within(panel).findByRole("list", { name: "Timeline of No route to host" })).toBeTruthy();
   });
 
   // A component in no slot counts toward the system's health, since nothing
@@ -317,8 +326,8 @@ describe("the system zoom", () => {
     expect(within(screen.getByTestId("system-header")).getByText("outage")).toBeTruthy();
     const strip = screen.getByTestId("alarms-box");
     expect(within(strip).getByText("Amplifier powered off")).toBeTruthy();
-    expect(within(strip).getAllByText(/not in a slot/).length).toBeGreaterThan(0);
-    expect(within(strip).getByTestId("alarm-slots").textContent).toBe("not in a slot");
+    expect(within(strip).getByText("A component is down")).toBeTruthy();
+    expect(within(await openAlarm(strip, "Amplifier powered off")).getByText(/not in a slot/)).toBeTruthy();
     const notice = screen.getByTestId("outside-slot-notice").textContent ?? "";
     expect(notice).toContain("1 component is not in a slot: amp-1.");
     expect(notice).toContain("Nothing covers for it");
@@ -339,8 +348,7 @@ describe("the system zoom", () => {
     expect(within(screen.getByTestId("system-header")).queryByText("incomplete")).toBeNull();
     const strip = screen.getByTestId("alarms-box");
     expect(within(strip).getByText("A slot has fewer components than it needs")).toBeTruthy();
-    expect(within(strip).getByTestId("alarm-no-effect").textContent).toBe("does not affect health");
-    expect(within(strip).getByTestId("alarm-slots").textContent).toBe("main-display, room-mic");
+    expect(within(await openAlarm(strip, "A slot has fewer components than it needs")).getByTestId("alarm-no-effect").textContent).toBe("does not affect health");
   });
 
   // The strip is where a storm is triaged from (#990): acknowledging a causing
@@ -356,27 +364,28 @@ describe("the system zoom", () => {
     it("offers Acknowledge on an unacknowledged causing alarm when the user may", async () => {
       await mount(undefined, health, [], [], responder);
       const strip = screen.getByTestId("alarms-box");
-      expect(within(strip).getByRole("button", { name: "Acknowledge" })).toBeTruthy();
-      expect(within(strip).queryByText(/acknowledged by/)).toBeNull();
+      expect(within(strip).getByRole("button", { name: "Acknowledge No route to host" })).toBeTruthy();
+      expect(within(strip).queryByRole("img", { name: /^Acknowledged/ })).toBeNull();
     });
 
     it("hides Acknowledge from a user without alarm:acknowledge", async () => {
       await mount(undefined, health, [], [], viewer);
-      expect(within(screen.getByTestId("alarms-box")).queryByRole("button", { name: "Acknowledge" })).toBeNull();
+      expect(within(screen.getByTestId("alarms-box")).queryByRole("button", { name: /^Acknowledge/ })).toBeNull();
     });
 
     it("shows who acknowledged and when, and no button, on an acknowledged alarm", async () => {
       await mount(undefined, withAck({ acknowledged: true, acknowledged_at: "2026-08-15T15:00:00Z", acknowledged_by: "alice" }), [], [], responder);
       const strip = screen.getByTestId("alarms-box");
-      expect(within(strip).queryByRole("button", { name: "Acknowledge" })).toBeNull();
-      expect(within(strip).getByText(/acknowledged by alice/)).toBeTruthy();
+      expect(within(strip).queryByRole("button", { name: /^Acknowledge/ })).toBeNull();
+      expect(within(strip).getAllByRole("img", { name: "Acknowledged by alice" }).length).toBeGreaterThan(0);
+      expect(within(await openAlarm(strip, "No route to host")).getByText(/^by alice, /)).toBeTruthy();
     });
 
     it("refreshes the strip: acknowledging invalidates the system health read", async () => {
       const { server } = await mount(undefined, health, [], [], responder, undefined, { "POST /components/{name}/alarms/{id}:acknowledge": { id: "al-1", acknowledged: true } });
       const healthReads = () => server.calls.filter((c) => c.method === "GET" && c.path === `/systems/${uuidFor("szp-sys")}/health`).length;
       const before = healthReads();
-      fireEvent.click(within(screen.getByTestId("alarms-box")).getByRole("button", { name: "Acknowledge" }));
+      fireEvent.click(within(screen.getByTestId("alarms-box")).getByRole("button", { name: /^Acknowledge/ }));
       await waitFor(() => expect(server.calls.some((c) => c.method === "POST" && c.path.endsWith("/alarms/al-1:acknowledge"))).toBe(true));
       await waitFor(() => expect(healthReads()).toBeGreaterThan(before));
     });
@@ -786,6 +795,27 @@ describe("the location is context, the system the subject (#872)", () => {
   it("says a system named for its room once", async () => {
     const r = await mount();
     r.server.set("/views/fleet", { ...view, systems: (view.systems ?? []).map((s) => (s.id === uuidFor("szp-sys") ? { ...s, label: "Boardroom A" } : s)) });
+    await revalidated();
+    await r.server.settle();
+    // The label is the room's, so the system's own name rides beside it (#3314).
+    await waitFor(() => expect(within(screen.getByTestId("header-line-1")).getByRole("heading", { level: 1 }).textContent).toBe("Boardroom A·boardroom"));
+  });
+
+  // #3314: a system left without a label reads as its place. The page must
+  // still say which system it is, so its name sits where the address would.
+  it("shows the system's own name when its label is its place's label", async () => {
+    const r = await mount();
+    r.server.set("/views/fleet", { ...view, systems: (view.systems ?? []).map((s) => (s.id === uuidFor("szp-sys") ? { ...s, label: "Boardroom A" } : s)) });
+    await revalidated();
+    await r.server.settle();
+    const h1 = within(screen.getByTestId("header-line-1")).getByRole("heading", { level: 1 });
+    await waitFor(() => expect(within(h1).getByText("boardroom", { selector: "[data-system-address]" })).toBeTruthy());
+    expect(within(h1).getByText("Boardroom A", { selector: "[data-system-label]" })).toBeTruthy();
+  });
+
+  it("does not repeat the name when the label is already the name", async () => {
+    const r = await mount();
+    r.server.set("/views/fleet", { ...view, systems: (view.systems ?? []).map((s) => (s.id === uuidFor("szp-sys") ? { ...s, name: "Boardroom A", label: "Boardroom A" } : s)) });
     await revalidated();
     await r.server.settle();
     await waitFor(() => expect(within(screen.getByTestId("header-line-1")).getByRole("heading", { level: 1 }).textContent).toBe("Boardroom A"));

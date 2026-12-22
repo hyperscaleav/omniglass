@@ -21,6 +21,9 @@ var Subsystems = []Cluster{
 		"system", "system_member",
 		"component", "component_dependency", "dependency_proposal",
 		"endpoint", "endpoint_live",
+		// A component that only pushes its values (#3633): when it last
+		// pushed, and since when the server has waited to hear from it.
+		"component_push_live", "pushed_component_watch",
 	}},
 	{Name: "catalog", Tables: []string{
 		"vendor", "product", "product_property", "product_metric",
@@ -50,7 +53,7 @@ var Subsystems = []Cluster{
 		// reads, each binding's pending streak, the systems due an
 		// evaluation, and the slots and members a system alarm names.
 		"system_event_rule", "system_event_rule_read", "system_event_rule_state", "system_event_rule_due", "system_event_rule_change", "system_event_rule_binding", "system_event_rule_firing", "system_event_rule_variable_read", "alarm_slot",
-		"command_type", "command",
+		"command_type", "command", "command_hold",
 		// The outbound notification lane (#618): what a message says.
 		"notification_type", "notification_target", "action_rule", "action_rule_target", "action_rule_opt_out", "notification",
 		// telemetry_receipt is each ingest batch that landed (#311,
@@ -75,15 +78,24 @@ var Subsystems = []Cluster{
 		// The webhook transport (#1024): a webhook endpoint's token binding,
 		// and the inbox of senders no endpoint claims.
 		"webhook_token", "unclaimed_source",
-		// identity_binding ties a conduit component's reported identity to
-		// the system or component it names (#1385, ADR-1282); unbound_identity
-		// is the conduit's inbox of identities no binding places (#1388).
-		"identity_binding", "unbound_identity",
-		// The relationship model (#3632, Epic #3624): the type catalog, the
-		// observation type's own table (a service observing a system on a
-		// record), when each record was last reported, and the history every
-		// relationship write leaves.
-		"relationship_type", "observation_relationship", "observation_relationship_live", "relationship_history",
+		// The relationship model (#3632, Epic #3624): the type catalog, one
+		// table per type (a component managing a system or another component
+		// on a record, which values arrive and commands go through, and a
+		// booking service scheduling a system), when each managed record was
+		// last reported, the records no relationship names (#3633), and the
+		// history every relationship write leaves.
+		"relationship_type", "manages_relationship", "manages_relationship_live", "schedules_relationship", "unmatched_record", "relationship_history",
+		// The port type catalog (#3808): what a component's port can be and
+		// the protocols it may carry. A port itself is a row of a table read.
+		"port_type",
+		// Whether each record a service has named is still in its list (#3633):
+		// what was last written for each owner and service, the services whose
+		// records can go missing with time, and when that pass last ran.
+		"record_presence_state", "record_presence_watch", "record_presence_pass",
+		// A driver's match (#3760): the fields drivers compare, their values on
+		// components and systems, each record a service reported with the same
+		// fields and what was found for it, and what to look at again.
+		"match_key", "match_value", "service_record", "service_record_field", "match_due", "manages_match", "match_ended",
 		// table_read and table_instance are which rows each table a task
 		// reads last saw (#2886, ADR-2877): a table row is live while the
 		// latest complete read of its table saw it.

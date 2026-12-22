@@ -138,13 +138,13 @@ export const CATALOG_GROUPS: CatalogGroup[] = [
   },
   {
     header: "Components",
-    copy: "A component points at a product (its shape), a product names its vendor, a driver is how we talk to it, and a component type is the device-class type it is classified under.",
+    copy: "A component points at a product (its shape), a product names its vendor, a driver is how we talk to it, and a component type is the kind it is classified under.",
     entries: [
       { label: "Vendors", path: "/vendors", gate: ["vendor", "read"], read: vendorsQuery },
       { label: "Products", path: "/products", gate: ["product", "read"], read: productsQuery },
       { label: "Drivers", path: "/drivers", gate: ["driver", "read"], read: driversQuery },
       // "Types": the Components header already says where it lives (mirrors
-      // Locations' own Types entry below). The device-class type catalog
+      // Locations' own Types entry below). The component type catalog
       // (ADR-0085): a product is classified under one of its types.
       { label: "Types", path: "/component-types", gate: ["component_type", "read"], read: componentTypesQuery },
     ],
@@ -163,7 +163,7 @@ export const CATALOG_GROUPS: CatalogGroup[] = [
   },
   {
     header: "Locations",
-    copy: "A location type classifies a location, says where it may sit, and carries its contract. Campus, building, floor and room ship; any hierarchy of your own works the same way.",
+    copy: "A location type classifies a location, says where it may sit, and carries its contract. Several common types ship; any hierarchy of your own works the same way.",
     entries: [
       // "Types": the Locations header already says where it lives.
       { label: "Types", path: "/location-types", gate: ["location_type", "read"], read: locationTypesQuery },

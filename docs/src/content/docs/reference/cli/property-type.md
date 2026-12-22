@@ -44,7 +44,7 @@ Delete a property
 omniglass property-type delete <name>
 ```
 
-Removes a custom property by name. Official properties are read-only. A property a calc rule writes is a 409 naming the rule, and one identity bindings use as their match key is a 409 counting them. Gated by property_type:delete. Hard delete: the row is removed.
+Removes a custom property by name. Official properties are read-only. A property a calc rule writes is a 409 naming the rule, and one relationships use as their record's key is a 409 counting them. Gated by property_type:delete. Hard delete: the row is removed.
 
 Example:
 
@@ -118,7 +118,7 @@ Patches a custom property's label, description, or validation. Partial by defaul
 |---|---|---|---|
 | `--description` | string | (none) | What the property means |
 | `--label` | string | (none) | A human label |
-| `--update-mask` | string | (none) | Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (validation back to unset); send ["*"] for full replacement. A field this resource does not patch is a 422 naming it |
+| `--update-mask` | string | (none) | Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (validation back to unset); send ["*"] for full replacement. A field this resource does not patch is a 422 naming it (a JSON array) |
 | `--validation` | string | (none) | A JSON Schema fragment (replaces wholesale); omit to leave unchanged, or name validation in update_mask with no value here to CLEAR it |
 
 Example:

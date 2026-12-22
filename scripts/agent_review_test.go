@@ -1061,11 +1061,19 @@ func prRepo(t *testing.T, prFiles map[string]string) (string, string, string) {
 
 func buildContext(t *testing.T, dir string, args ...string) (string, string) {
 	t.Helper()
+	return buildContextEnv(t, dir, nil, args...)
+}
+
+// buildContextEnv runs context mode with extra environment, the way CI passes
+// the PR's base ref.
+func buildContextEnv(t *testing.T, dir string, env []string, args ...string) (string, string) {
+	t.Helper()
 	requireTools(t)
 	out := t.TempDir()
 	script, _ := filepath.Abs("agent-review.sh")
 	cmd := exec.Command("bash", append([]string{script, "context", out}, args...)...)
 	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), env...)
 	said, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("context %v: %v: %s", args, err, said)
@@ -1309,6 +1317,14 @@ func TestAgentReviewGate(t *testing.T) {
 		{"an older red run is superseded by a newer green one", `{"require":["test"],"mergeable":"MERGEABLE","checks":[{"id":1,"name":"test","status":"completed","conclusion":"failure"},{"id":2,"name":"test","status":"completed","conclusion":"success"}]}`, "review"},
 		{"the newest run wins whatever order it is listed in", `{"require":["test"],"mergeable":"MERGEABLE","checks":[{"id":2,"name":"test","status":"completed","conclusion":"success"},{"id":1,"name":"test","status":"completed","conclusion":"cancelled"}]}`, "review"},
 		{"an older green run does not hide a newer red one", `{"require":["e2e"],"mergeable":"MERGEABLE","checks":[{"id":1,"name":"e2e","status":"completed","conclusion":"success"},{"id":2,"name":"e2e","status":"completed","conclusion":"failure"}]}`, "hold: e2e failed"},
+		// Only the newest run of each workflow counts (#3743): a cancelled run
+		// leaves checks no later run reuses, such as a matrix job named with its
+		// raw template text. Checks join their run by check suite.
+		{"a cancelled run's red checks are dropped when a newer run of its workflow is green", `{"require":["test"],"mergeable":"MERGEABLE","runs":[{"id":10,"workflow_id":7,"check_suite_id":100},{"id":11,"workflow_id":7,"check_suite_id":110}],"checks":[{"id":1,"suite":100,"name":"test-go-bus (${{ matrix.part }}/2)","status":"completed","conclusion":"cancelled"},{"id":2,"suite":100,"name":"test","status":"completed","conclusion":"cancelled"},{"id":3,"suite":110,"name":"test","status":"completed","conclusion":"success"}]}`, "review"},
+		{"the newest run has not registered its checks yet, so wait", `{"require":["test"],"mergeable":"MERGEABLE","runs":[{"id":10,"workflow_id":7,"check_suite_id":100},{"id":11,"workflow_id":7,"check_suite_id":110}],"checks":[{"id":1,"suite":100,"name":"test","status":"completed","conclusion":"cancelled"}]}`, "wait"},
+		{"a cancelled check in the newest run still holds the review", `{"require":["test"],"mergeable":"MERGEABLE","runs":[{"id":10,"workflow_id":7,"check_suite_id":100},{"id":11,"workflow_id":7,"check_suite_id":110}],"checks":[{"id":1,"suite":100,"name":"test","status":"completed","conclusion":"success"},{"id":3,"suite":110,"name":"test","status":"completed","conclusion":"cancelled"}]}`, "hold: test failed"},
+		{"a red check of another workflow's newest run still holds the review", `{"require":["test"],"mergeable":"MERGEABLE","runs":[{"id":10,"workflow_id":7,"check_suite_id":100},{"id":12,"workflow_id":8,"check_suite_id":120}],"checks":[{"id":1,"suite":100,"name":"test","status":"completed","conclusion":"success"},{"id":4,"suite":120,"name":"lint","status":"completed","conclusion":"failure"}]}`, "hold: lint failed"},
+		{"a check with no known run is kept", `{"require":["test"],"mergeable":"MERGEABLE","runs":[{"id":10,"workflow_id":7,"check_suite_id":100}],"checks":[{"id":1,"suite":100,"name":"test","status":"completed","conclusion":"success"},{"id":5,"suite":999,"name":"external","status":"completed","conclusion":"failure"}]}`, "hold: external failed"},
 	} {
 		in := strings.Replace(c.in, `{"mergeable"`, `{"ignore":"`+ignore+`","mergeable"`, 1)
 		out, code := agentReview(t, in, "gate")

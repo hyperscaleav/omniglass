@@ -34,6 +34,9 @@ func operatorWants(served []*sim.Component, stored map[string]impair.Impairment)
 		if d, ok := byID[id]; ok && len(imp.Faults) > 0 {
 			pins, err := d.FaultPins(imp.Faults)
 			w.Pins = pins
+			// A fault that leaves the component dark (a PDU's lost mains)
+			// unplugs it, so its own network goes with its outlets (#3807).
+			w.Impairment.Unplugged = w.Impairment.Unplugged || d.FaultsDark(imp.Faults)
 			if err != nil {
 				errs = append(errs, err)
 			}

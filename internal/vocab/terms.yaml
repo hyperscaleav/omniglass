@@ -39,7 +39,7 @@ terms:
         replacement: fleet (everything an install manages), or the entity's own word
   - word: location
     plural: locations
-    definition: A place the fleet occupies, from a campus down to a room, nested under the location it sits in.
+    definition: A place the fleet occupies, at any depth, nested under the location it sits in.
     audience: operator
     collection: locations
     schema: LocationBody
@@ -61,6 +61,14 @@ terms:
     schema: SystemBody
     permission: system
     nav: /systems
+    retired:
+      # A system is any integrated system (AV, security, fire), never framed as a
+      # room. Only the plain phrasings are banned; a lab's own names, a standard
+      # called Huddle Room and a room as a location a customer typed stay legal.
+      - word: the room as a system
+        pattern: '(?i)\b(?:the|a|each|every|one) rooms?(?:''s)? (?:health|page|alarms?|standard|slots?)\b|\bfans? out to the room\b|\bin another room\b|\bposition in a room\b|\bdown to a room\b|\brooms? (?:inside|expects?)\b|\b(?:the|a|each|every|one) rooms?(?:''s)? (?:components?|members?|gear)\b'
+        origin: "#3789"
+        replacement: system (a system is any integrated system, not a room), or location for a place
   - word: system type
     plural: system types
     definition: What a system is for, such as meeting, teaching or signage, never the space it sits in.
@@ -101,12 +109,19 @@ terms:
     audience: admin
   - word: component
     plural: components
-    definition: One managed device or service, an instance of a product, placed at a location and usually a member of a system.
+    definition: One managed piece of equipment or service, an instance of a product, placed at a location and usually a member of a system.
     audience: operator
     collection: components
     schema: ComponentBody
     permission: component
     nav: /components
+    retired:
+      # Device stays for the physical box that answers on the wire ("the device
+      # refused the credential"). The component that stands for it is a component.
+      - word: device as a component
+        pattern: '(?i)\bshared devices?\b|\bdevice[- ]class\b|\b(?:add|adds|adding)(?: and monitor)? an? device\b|\ba new device\b|\bevery device (?:there|in|at|on)\b'
+        origin: "#3789"
+        replacement: component (the managed thing; device only means the physical box that answers on the wire)
   - word: dependency proposal
     plural: dependency proposals
     definition: A dependency between two components that discovery found evidence for, such as a component plugged into a switch port, waiting for an operator to accept or dismiss it.
@@ -115,40 +130,82 @@ terms:
     schema: DependencyProposalBody
   - word: relationship
     plural: relationships
-    definition: How two things in the fleet are joined, such as a UCC platform that observes a system.
+    definition: How two things in the fleet are joined, such as a UCC platform that manages a system.
     audience: operator
     collection: relationships
     schema: RelationshipBody
   - word: relationship type
     plural: relationship types
-    definition: The kind of a relationship, such as observation, and what it passes on.
+    definition: The kind of a relationship, such as manages, and what it passes on.
     audience: admin
     collection: relationship-types
     schema: RelationshipTypeBody
     permission: relationship_type
   - word: upstream
     plural: upstreams
-    definition: The thing a relationship starts from, such as the UCC platform that observes a system.
+    definition: The thing a relationship starts from, such as the UCC platform that manages a system.
     audience: operator
   - word: downstream
     plural: downstreams
-    definition: The thing a relationship points to, such as the system a UCC platform observes.
+    definition: The thing a relationship points to, such as the system a UCC platform manages.
     audience: operator
-  - word: observation
-    plural: observations
-    definition: A relationship type where one component reports the actual state of a system, such as a UCC platform observing a system's call state.
+  - word: manages
+    plural: manages
+    definition: A relationship type where one component reports on a system or another component under one of its records, and can pass commands and values on for it, such as a UCC platform that manages a codec.
+    audience: operator
+    retired:
+      # The component a value came through is the one that manages it (the
+      # upstream of a manages relationship).
+      - word: conduit
+        pattern: '(?i)(?:\b|_)conduit(?:s|_id|Id)?\b'
+        origin: ADR-3624
+        replacement: managed by or scheduled by, as the relationship says (the component a value came through; managed_by or scheduled_by on the wire, upstream_component_id in storage)
+      # Observation and management became one type, manages (#3633).
+      - word: observation relationship
+        pattern: '(?i)\bobservation[-_ ]relationships?\b'
+        origin: "#3633"
+        replacement: manages relationship (manages_relationship)
+      - word: management relationship
+        pattern: '(?i)\bmanagement[-_ ]relationships?\b'
+        origin: "#3633"
+        replacement: manages relationship (manages_relationship)
+      - word: observed_by
+        pattern: '(?i)\bobserved_by(?:_id)?\b'
+        origin: "#3633"
+        replacement: managed_by or scheduled_by (upstream_component_id in storage)
+      - word: service component
+        pattern: '(?i)\bservice[-_ ]components?\b'
+        origin: "#3633"
+        replacement: service, or the managing component
+  - word: schedules
+    plural: schedules
+    definition: A relationship type where a booking service places one of its calendar records on a system, so the system's bookings land there.
     audience: operator
   - word: record
     plural: records
-    definition: One row a driver reads from a list, such as a UCC platform's entry for a system, named by the service's own ID.
-    audience: operator
+    definition: One entry in what a service sends, about one thing and under the service's own ID for it, such as a UCC platform's entry for a codec. A driver and the API use the word; the console does not.
+    audience: admin
+  - word: unmatched record
+    plural: unmatched records
+    definition: A record a service reported that has no relationship yet, so its values land nowhere until an operator says which system or component it is about. The console lists it under Unmatched.
+    audience: admin
+    schema: UnmatchedRecordBody
+    retired:
+      - word: identity binding
+        pattern: '(?i)\bidentity[-_ ]bindings?\b'
+        origin: "#3633"
+        replacement: manages or schedules relationship (what says which system or component a service's record is about)
+      - word: unbound identity
+        pattern: '(?i)\bunbound[-_ ](?:identit(?:y|ies)|inbox(?:es)?)\b'
+        origin: "#3633"
+        replacement: unmatched record
   - word: presence
     plural: presences
     definition: Whether a reported row, such as an outlet, a port or a record, is still reported (live, missing, ended, never reported or unknown).
     audience: operator
   - word: component type
     plural: component types
-    definition: The device class a product belongs to, such as display, projector or microphone.
+    definition: The class a product belongs to, such as display, projector or microphone.
     audience: admin
     collection: component-types
     schema: ComponentTypeBody
@@ -202,6 +259,15 @@ terms:
   - word: table read
     plural: table reads
     definition: A driver poll that reads a whole list from an endpoint, such as a power unit's outlets or a switch's ports, so each row becomes an instance and a row it stops reporting goes missing.
+    audience: admin
+  - word: port
+    plural: ports
+    definition: What a cable plugs into on a component, such as port ge2 of a switch or outlet 3 of a power unit, found by its driver in what the device reports and holding every value reported under its name.
+    audience: operator
+    schema: PortBody
+  - word: port type
+    plural: port types
+    definition: The kind of connector a port is, such as RJ45, SFP or an IEC outlet, and what it can carry, such as network, PoE or AC power.
     audience: admin
   - word: standard window
     plural: standard windows
@@ -469,16 +535,21 @@ terms:
         allow: '(?i)\b(?:error|critical),? alert,? (?:and|or) emergency\b|\bpop-up \*alert\*'
   - word: alarm correlation
     plural: alarm correlations
-    definition: Reading the dependency graph to tell which alarms an upstream alarm explains, so one root alarm stands for an alarm storm.
+    definition: Using the dependencies and a short list of defined causes to tell which alarms another alarm caused, so one root alarm stands for an alarm storm.
     audience: operator
   - word: root alarm
     plural: root alarms
-    definition: An alarm on an upstream component that explains the alarms of what depends on it; it pages for them.
+    definition: An alarm that caused others on the components that depend on its own; it pages for them.
     audience: operator
-  - word: consequential alarm
-    plural: consequential alarms
-    definition: An alarm a root alarm explains, kept as its own alarm and grouped under the root, whose notifications are held back by design while it is one.
+  - word: caused alarm
+    plural: caused alarms
+    definition: An alarm that a root alarm caused, by one of the defined causes. It is kept as its own alarm, grouped under the root, and its notifications are held back while it is one.
     audience: operator
+    retired:
+      - word: consequential
+        pattern: '(?i)\bconsequential\b'
+        origin: ADR-3730
+        replacement: caused (a caused alarm, caused by its root alarm), the word the console, the API and the docs share
   - word: notification
     plural: notifications
     definition: One message about an alarm sent on one channel, such as a webhook, an email or the inbox.

@@ -405,7 +405,7 @@ func TestTwoEvaluatorsNeverLeaveAStaleAlarm(t *testing.T) {
 
 // A routing rule that declares it explains no-picture is the root of the
 // no-picture alarm on the same slot and member (#3209): both open, the
-// consequence names the root, and the room's cause reads impacted.
+// caused alarm names the root, and the room's cause reads impacted.
 func TestARoutingAlarmExplainsTheNoPictureAlarm(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
@@ -421,30 +421,30 @@ func TestARoutingAlarmExplainsTheNoPictureAlarm(t *testing.T) {
 	if len(open) != 2 {
 		t.Fatalf("open = %d, want the routing alarm and the no-picture alarm", len(open))
 	}
-	var root, consequence storage.Alarm
+	var root, kid storage.Alarm
 	for _, a := range open {
 		if *a.RaisedByRule == "routing" {
 			root = a
 		} else {
-			consequence = a
+			kid = a
 		}
 	}
-	if root.RootAlarmID != "" || consequence.RootAlarmID != root.ID || !consequence.Consequential() {
-		t.Fatalf("routing root %q, no-picture root %q (consequential %v), want no-picture under routing", root.RootAlarmID, consequence.RootAlarmID, consequence.Consequential())
+	if root.RootAlarmID != "" || kid.RootAlarmID != root.ID || !kid.Caused() {
+		t.Fatalf("routing root %q, no-picture root %q (caused %v), want no-picture under routing", root.RootAlarmID, kid.RootAlarmID, kid.Caused())
 	}
-	// Routing fixed, the picture still missing: the consequence stands on its own.
+	// Routing fixed, the picture still missing: the caused alarm stands on its own.
 	f.report(t, "core-1", "selected-source#out1", "hdmi1")
 	f.sweep(t)
 	open = f.open(t)
-	if len(open) != 1 || open[0].Consequential() {
+	if len(open) != 1 || open[0].Caused() {
 		t.Fatalf("after the route is fixed, open = %+v, want the no-picture alarm alone, promoted", open)
 	}
 }
 
-// Deleting a rule whose alarm roots another's leaves no consequence rooted
+// Deleting a rule whose alarm roots another's leaves no caused alarm rooted
 // under a cleared root: the delete marks the standard's systems, so the next
-// tick promotes the consequence and pages it (#3200 review, finding 4).
-func TestDeletingARootsRulePromotesItsConsequence(t *testing.T) {
+// tick promotes the caused alarm and pages it (#3200 review, finding 4).
+func TestDeletingARootsRulePromotesItsCausedAlarm(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
 	f.rule(t, "no-picture", noPictureFire, noPictureClear)
@@ -456,22 +456,22 @@ func TestDeletingARootsRulePromotesItsConsequence(t *testing.T) {
 	f.report(t, "core-1", "selected-source#out1", "hdmi2")
 	f.sweep(t)
 	if open := f.open(t); len(open) != 2 {
-		t.Fatalf("open = %d, want the routing alarm and its consequence", len(open))
+		t.Fatalf("open = %d, want the routing alarm and its caused alarm", len(open))
 	}
 	if err := f.gw.DeleteSystemEventRule(f.ctx, "", "routing", f.all); err != nil {
 		t.Fatal(err)
 	}
 	f.sweep(t)
 	open := f.open(t)
-	if len(open) != 1 || open[0].Consequential() {
+	if len(open) != 1 || open[0].Caused() {
 		t.Fatalf("after the root's rule is deleted, open = %+v, want the no-picture alarm alone, promoted", open)
 	}
 }
 
-// In a chain (root explains mid, mid explains leaf) every consequence is
+// In a chain (root explains mid, mid explains leaf) every caused alarm is
 // rooted under the ultimate root, whichever order the rules are evaluated in
 // (#3200 review, finding 8): the leaf never raises unexplained, and no
-// consequence is left under a root that is itself a consequence.
+// caused alarm is left under a root that is itself a caused alarm.
 func TestAChainOfExplainedRulesRootsUnderTheUltimateRoot(t *testing.T) {
 	t.Parallel()
 	for name, names := range map[string][3]string{

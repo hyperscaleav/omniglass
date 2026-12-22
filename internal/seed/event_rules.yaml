@@ -30,7 +30,7 @@ rules:
   # A switch port going dark under something that depends on it (#2895,
   # ADR-2895): the port's link reads down for the sustain on a port a path
   # dependency names, and the switch gets one alarm about that port. It is the
-  # root the dependent's own alarms are consequences of, so a port pulled out
+  # root the dependent's own alarms are caused by, so a port pulled out
   # under a codec pages once, for the port. A port nothing is declared on
   # raises nothing: an unused port going dark is no fault. Average: a dark
   # port is the switch's problem, so the switch reads degraded, not out (the
@@ -165,6 +165,36 @@ rules:
     fire_criteria: { expr: 'value > 90' }
     clear_criteria: { expr: 'value <= 90' }
     severity: high
+    fire_event_type: rule-fired
+    clear_event_type: rule-cleared
+  # A service that only pushes its data has gone quiet (#3633): the server's
+  # heard-age timer writes how long since it was heard, as a multiple of how
+  # often its driver says something must arrive. Above 1, that time has passed
+  # with nothing. It has no endpoint, so no reachability alarm can say it is
+  # down: this is its one outage alarm. It clears when it is heard again.
+  - name: not-heard
+    label: Not heard
+    description: A service that pushes its data has sent nothing for longer than its driver says it should, so it may be down or cut off.
+    sample_key: heard-age-ratio
+    fire_criteria: { expr: 'value > 1' }
+    clear_criteria: { expr: 'value <= 1' }
+    severity: high
+    fire_event_type: rule-fired
+    clear_event_type: rule-cleared
+  # A service that lists a component's record has stopped listing it (#3633):
+  # the server writes listed-by-service on the component, with the service as the
+  # instance, when a complete read of the service's list leaves the record out
+  # or it was not reported for as long as its driver allows. The alarm is the
+  # component's own and sits below outage, so the component keeps its place in
+  # any system it fills. It raises nothing on the service and roots nothing.
+  # It clears when the record is listed again, or when the relationship ends.
+  - name: not-listed-by-service
+    label: Not listed by its service
+    description: A service that reports on this component has stopped listing it. The alarm's instance names the service. The component may have been removed there, or its ID there may have changed.
+    sample_key: listed-by-service
+    fire_criteria: { expr: 'value == "missing"' }
+    clear_criteria: { expr: 'value == "live" || value == "ended"' }
+    severity: warning
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
   # An outpost on the wrong release (#3421, ADR-3403): the server's check-in

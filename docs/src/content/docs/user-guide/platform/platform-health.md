@@ -30,7 +30,7 @@ where, with nothing opened:
   Ingest flagged`), or `no open alarms`. Each server has its own section.
 - **Outposts**: how many are up (`3 of 4 up, 1 not up`).
 - **With a simulator**: the worst gap nothing explains (`losing at published, not landed (8.3%)`), or
-  `no loss` and how many devices the simulator serves. It appears only with a simulator connected.
+  `no loss` and how many components the simulator serves. It appears only with a simulator connected.
 
 Every line is derived from the figures the page already reads; the page adds no threshold. Click a
 section's line, or tab to it and press Enter or Space, to open it. A closed section reads nothing it
@@ -64,7 +64,7 @@ produced it to the store, one hop at a time, in the order an item crosses them:
   acks its batch, after the commit, and lost when the spool drops it at a cap, the bus refuses it, it never encodes,
   or (one of the outpost's own log lines) its bounded log buffer drops it.
 - **Ingest**: the server's ingest, from the request to the store. An item is out when it is stored,
-  coalesced or had already landed (a replay is not a loss), or its device was deleted while it was
+  coalesced or had already landed (a replay is not a loss), or its component was deleted while it was
   collected (`task-gone`: the operator removed what it measured), and lost when it is refused, orphaned,
   or its batch is terminated whole.
 
@@ -118,7 +118,7 @@ own bookkeeping) reads on the component page the server's name, or an outpost's 
 A panel row is one key: its last hour as a sparkline beside its current figure. Click a row, or tab
 to it and press Enter or Space, to open the full chart beneath it, and again to close it. Hover a key's name, or tab to it, for what
 it measures, the description from the [metrics catalog](/admin-guide/catalog/metrics/); the tooltip links
-onto the key's series on the server's platform component, the same component view any device has.
+onto the key's series on the server's platform component, the same component view any component has.
 A key the server has not reported reads **not reported**, never 0, and has no sparkline. A key the
 server writes only for a window that saw something (a request, a landed batch, a slow query) is
 that window's figure, so it reads **not reported** again once two report windows pass with nothing
@@ -265,7 +265,7 @@ count is the newest window's: an outpost that skipped five polls last week and n
 Expired commands are the newest pass's total, the undelivered and the unexecuted together; the
 outpost's platform component splits them by instance.
 
-Click a row to open the outpost's **platform component**, the same component view any device has.
+Click a row to open the outpost's **platform component**, the same component view any component has.
 Each figure on the row is a series there, with its history. The arrow at the end of the row opens
 the outpost in the Outposts page instead, where enrollment and editing live.
 
@@ -290,7 +290,7 @@ two appear and disappear together. Everything above it is the platform's own acc
 simulator is the one witness outside the platform: it counts what each simulated component saw arrive and
 how it answered, while the outpost counts what it sent and the server counts what landed. Set side by side,
 the two accounts **close the loop**: anything lost between them is a gap the page counts, not one it
-infers. Only a simulator can say what a device was asked, so a fleet of real gear shows no section.
+infers. Only a simulator can say what a component was asked, so a fleet of real gear shows no section.
 
 ### The closed loop
 
@@ -320,12 +320,12 @@ Below the gaps, the protocol table says what each protocol drew from the simulat
 connections **Accepted**, requests **Received** and **Answered**, the simulator's own p95 service time,
 the outpost's **Poll targets** on the protocol, and the most requests it held at once. A probe that only
 connects (a tcp reachability check), or logs in and asks nothing, draws a connection and no request, so
-those rows count accepted connections beside 0 received. The device table lists the simulated components a page at a time (25 rows), with the requests each
+those rows count accepted connections beside 0 received. The component table lists the simulated components a page at a time (25 rows), with the requests each
 received by protocol. A filter above it narrows the list by name, system or location, every word of what
-you type, so a name the seeded fleet repeats (`amp-1` in four rooms) is told apart by the system and
-the locations from the root down that sit beside it. The **State** column is never blank: a device is
+you type, so a name the seeded fleet repeats (`amp-1` in four systems) is told apart by the system and
+the locations from the root down that sit beside it. The **State** column is never blank: a component is
 **answering**, **impaired** (the simulator impairs it on purpose), or **due, never seen** (a poll
-target due over the window that saw no request); the ones that need a look sort first. A device's name
+target due over the window that saw no request); the ones that need a look sort first. A component's name
 opens its drawer on the Simulation page.
 
 ### The sliding window
@@ -355,29 +355,29 @@ server that restarts starts it over, and nothing of it is stored.
 - **impaired**: the outpost's simulator has an [impairment](/user-guide/platform/simulation/#break-it-on-purpose)
   applied, which loses traffic on purpose below the simulator's view. The gap is expected, not a
   fault, and reads blue. The attribution is outpost-wide: every gap on that outpost reads impaired while
-  any device on it is. A fresh lab plants three faults as impairments (see
+  any component on it is. A fresh lab plants three faults as impairments (see
   [the faults the lab starts with](/user-guide/platform/simulation/#the-faults-the-lab-starts-with)), all at the
-  headquarters, so on its outpost (`edge-hq`) every gap carries the label and the faulted devices' own drops keep their protocol's gap above 0
+  headquarters, so on its outpost (`edge-hq`) every gap carries the label and the faulted components' own drops keep their protocol's gap above 0
   until a presenter lifts them. Once the window slides past the repair, it clears.
 - **restarted**: a counter went backwards inside the window, because the outpost or its simulator started
-  again, or the fleet the simulator serves changed (a device added or removed, or the simulator's
-  first sync of its fleet). A request sent to a device the simulator had not bound yet is never
+  again, or the fleet the simulator serves changed (a component added or removed, or the simulator's
+  first sync of its fleet). A request sent to a component the simulator had not bound yet is never
   received, and is no loss of the path. No figure from that window means anything, so the card says
   so and shows none until the window slides past the restart or the change. That is the ring's span
   plus two brackets (a window of sliding brackets, so a few minutes at the defaults), which is the
   stretch with no measured reading after a real fleet change.
-- **a target the simulator does not serve**: the outpost's worklist and the simulator's device list move
-  on their own clocks (the simulator re-pulls every 10 seconds), so for a moment the outpost polls a device
+- **a target the simulator does not serve**: the outpost's worklist and the simulator's component list move
+  on their own clocks (the simulator re-pulls every 10 seconds), so for a moment the outpost polls a component
   the simulator has not bound yet, or one it has stopped serving, with no change to the served fleet
-  inside the window. The simulator names the devices it serves, and the polls sent to any other target
-  print as masked on the gap, never as loss. A real loss on a served device still reads loss. A fleet
-  past 2000 devices is not named, so nothing is masked this way.
+  inside the window. The simulator names the components it serves, and the polls sent to any other target
+  print as masked on the gap, never as loss. A real loss on a served component still reads loss. A fleet
+  past 2000 components is not named, so nothing is masked this way.
 - **not observed by the sim**: the kernel answers it (a ping), so the simulator never sees it.
 
 An impairment that drops packets shows where the protocol rides on them. Snmp is datagrams: a dropped
 request is gone, so the outpost counts it sent, the simulator never sees it, and **sent, not received**
 opens. Tcp retransmits what it loses, and a connect that never completes sent nothing, so loss on a tcp
-device slows it but opens no gap. The walkthrough below drops an snmp device's packets and watches the
+component slows it but opens no gap. The walkthrough below drops an snmp component's packets and watches the
 gap open and clear.
 
 ## From the CLI
@@ -396,8 +396,8 @@ and a hop or an outpost with nothing to compose has no `loss`, never zero, so th
 not-reported the same way the page does.
 
 `omniglass view platform simulation list` is the simulation section's read (`simulation:read`, and a
-fleet-wide component read, since an outpost's window spans every device it simulates): each outpost's window
-state, start and end, its gaps with their ratios and readings, its protocols and its devices.
+fleet-wide component read, since an outpost's window spans every component it simulates): each outpost's window
+state, start and end, its gaps with their ratios and readings, its protocols and its components.
 
 ## Walkthroughs
 
@@ -414,7 +414,7 @@ the outpost's row in the outpost hop to its delivery series.
 
 ::walkthrough{#find-where-work-is-lost}
 
-On a lab with a simulator, drop every packet toward one snmp device from its drawer, watch its gap
+On a lab with a simulator, drop every packet toward one snmp component from its drawer, watch its gap
 open on Platform health read as impaired, then repair it and watch the gap return to 0 as the window
 slides past.
 
@@ -423,7 +423,7 @@ slides past.
 ## Limits today
 
 - **The schedule hop is not drawn.** The path starts at the next hop; the schedule hop's figures are written but not shown here. Tracked in [#1739](https://github.com/hyperscaleav/omniglass/issues/1739).
-- **The device table omits answers.** It does not show what each device answered. Tracked in [#1721](https://github.com/hyperscaleav/omniglass/issues/1721).
+- **The component table omits answers.** It does not show what each component answered. Tracked in [#1721](https://github.com/hyperscaleav/omniglass/issues/1721).
 - **Cadence is told to the server.** Each outpost does not report its own cadence; the server is told it. Tracked in [#1722](https://github.com/hyperscaleav/omniglass/issues/1722).
-- **Impairment attribution is per outpost.** A gap reads impaired when any device on the outpost is impaired, not by the protocol the impairment touched. Tracked in [#1662](https://github.com/hyperscaleav/omniglass/issues/1662).
-- **A dropped tcp connect opens no gap.** The outpost does not tally each dial, so loss on a tcp connect slows a device without opening a gap. Tracked in [#1723](https://github.com/hyperscaleav/omniglass/issues/1723).
+- **Impairment attribution is per outpost.** A gap reads impaired when any component on the outpost is impaired, not by the protocol the impairment touched. Tracked in [#1662](https://github.com/hyperscaleav/omniglass/issues/1662).
+- **A dropped tcp connect opens no gap.** The outpost does not tally each dial, so loss on a tcp connect slows a component without opening a gap. Tracked in [#1723](https://github.com/hyperscaleav/omniglass/issues/1723).

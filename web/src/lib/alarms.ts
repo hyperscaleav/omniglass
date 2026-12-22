@@ -4,6 +4,7 @@ import { compareSeverity, type SeverityLevel } from "./severity";
 import { fmtClock, fmtDay } from "./format";
 import { durationText } from "./timeline";
 import { query } from "@solidjs/router";
+import { liveRead } from "./live";
 import { keyPrefix } from "./read";
 
 // The alarms data layer: thin typed wrappers over the generated client, plus the
@@ -53,10 +54,23 @@ export async function componentAlarms(name: string): Promise<Alarm[]> {
   return (data?.alarms ?? []) as Alarm[];
 }
 
-export const componentAlarmsQuery = query(componentAlarms, COMPONENT_ALARMS_PREFIX);
+// systemAlarms is the system's own alarms and its members', open and recently
+// cleared, each the full record.
+export async function systemAlarms(id: string): Promise<Alarm[]> {
+  const { data, error } = await api.GET("/systems/{name}/alarms", { params: { path: { name: id } } });
+  if (error) throw error;
+  return (data?.alarms ?? []) as Alarm[];
+}
+
+export const SYSTEM_ALARMS_PREFIX = "system-alarms";
+
+// Both reads for an alarm's side panel (#3671), which reads again when
+// the alarm's component or system changes: an alarm opening or clearing moves it.
+export const componentAlarmsLive = liveRead(`${COMPONENT_ALARMS_PREFIX}/live`, componentAlarms, (id) => [`component:${id}`]);
+export const systemAlarmsLive = liveRead(`${SYSTEM_ALARMS_PREFIX}/live`, systemAlarms, (id) => [`system:${id}`]);
 
 // componentAlarmsKeys is every read of one component's alarms, for revalidate.
-export const componentAlarmsKeys = (name: string): string[] => [keyPrefix(componentAlarmsQuery, name), keyPrefix(componentAlarmsReadQuery, name)];
+export const componentAlarmsKeys = (name: string): string[] => [keyPrefix(componentAlarmsLive, name), keyPrefix(componentAlarmsReadQuery, name)];
 
 export type RaiseAlarm = {
   // A severity level by name, from the catalog (GET /severity-levels).

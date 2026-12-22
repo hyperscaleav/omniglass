@@ -815,7 +815,7 @@ func TestCorporateDeclaresABookingServiceASite(t *testing.T) {
 	for _, s := range p.Sites {
 		var booking []PusherPlan
 		for _, ps := range s.Pushers {
-			if !ps.IsComponent() {
+			if ps.Pushes && !ps.HasAddress() {
 				booking = append(booking, ps)
 			}
 		}
@@ -841,7 +841,11 @@ func TestCorporateDeclaresABookingServiceASite(t *testing.T) {
 			seen[sys] = true
 		}
 	}
-	if want := []Count{{"booking-service", len(p.Sites)}, {m.Services[0].Profile.Name, 1}, {m.Services[1].Profile.Name, 1}, {m.Services[2].Profile.Name, 1}}; !reflect.DeepEqual(p.Pushers, want) {
+	want := []Count{{"booking-service", len(p.Sites)}}
+	for _, svc := range m.Services {
+		want = append(want, Count{svc.Profile.Name, 1})
+	}
+	if !reflect.DeepEqual(p.Pushers, want) {
 		t.Errorf("plan pushers = %v, want %v", p.Pushers, want)
 	}
 	var b bytes.Buffer
@@ -941,7 +945,7 @@ func TestCorporateDeclaresOneRecordingServiceForTheWholeFleet(t *testing.T) {
 
 // A webhook sender is a component the site's simulator serves beside the
 // site's own (#1747), so the count a site's bring-up waits for includes it,
-// while a token pusher, which is no component, adds nothing.
+// while a service that only pushes, which answers at no address, adds nothing.
 func TestASiteSimulatesItsWebhookSendersBesideItsComponents(t *testing.T) {
 	m, cat := corporate(t)
 	p, err := Resolve(m, cat, 100)
@@ -952,7 +956,7 @@ func TestASiteSimulatesItsWebhookSendersBesideItsComponents(t *testing.T) {
 	for i, s := range p.Sites {
 		want := s.Totals.Components - s.Totals.Passive // a passive product is placed, never simulated (#2932)
 		if i == 0 {
-			want += 3 // the headquarters also runs the fleet's scheduling service (#2765), its meeting platform (#2790) and its recording service (#2757)
+			want += len(m.Services) // the headquarters also runs the fleet's services, each answering at an address (#2765, #2790, #2757, #3633)
 		}
 		if got := s.Simulated(); got != want {
 			t.Errorf("site %s simulates %d components, want %d: its %d and the fleet's services if it is the headquarters", s.Name, got, want, s.Totals.Components)

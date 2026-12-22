@@ -16,6 +16,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/template"
+	"github.com/hyperscaleav/omniglass/sim/component/gantrypoe"
 )
 
 // A resolved scenario plan (internal/lab/scenario) seeds as configuration rows:
@@ -71,15 +72,16 @@ type PlanPhase struct {
 // PlanResult is what a SeedPlan wrote and where the time went.
 type PlanResult struct {
 	Locations, Systems, Components, Slots, Endpoints int
-	// Pushers is the outside actors seeded (#1743): one service user
-	// each, granted the pusher role on its systems, holding no token.
+	// Pushers is the services seeded that push their own data (#1743,
+	// #3633): one component each, with a user granted the pusher role on that
+	// component alone, holding no token.
 	Pushers int
 	// Senders is the webhook senders seeded (#1747): one component each,
 	// counted in Components, with one webhook endpoint (not counted in
 	// Endpoints, which is the simulated fleet's), its own signing secret and
-	// a binding per system it speaks for.
+	// a relationship per system it speaks for.
 	Senders int
-	// Services is the polled services seeded (#2765), each with an identity binding per room it covers.
+	// Services is the polled services seeded (#2765), each with a relationship per system it covers.
 	Services int
 	Phases   []PlanPhase
 	// Induced is the device InduceUnregistered attached, nil when off.
@@ -98,7 +100,9 @@ type systemRow struct{ Key, Name, Label, Standard, SystemType, Room string }
 // componentRow is one component of a plan: a product placed in a room of Site,
 // filling Slot of System. Its Name is the plan's own (the world's, #2773):
 // the seed onboards the component under exactly that name. A webhook
-// sender's component (#1747) is placed at its site and fills no slot.
+// sender's component (#1747) is placed at its site and fills no slot; with an
+// empty Room it is at no location (#3760), and Site still says whose outpost
+// runs it.
 type componentRow struct {
 	Key, Name, Product, Site, Room, System, Slot string
 	// Control wires the device's control face too (scenario.SlotFill.Control).
@@ -207,18 +211,57 @@ type planRows struct {
 	Systems    []systemRow
 	Components []componentRow
 	Senders    []senderRow
+	// Pushers are the services that send their own data (#3633).
+	Pushers []pusherRow
 	// Services are the polled services (#2765): components with no slot and no webhook.
 	Services []serviceRow
-	// Dependencies are the power dependencies the plan's feeds declare
-	// (#2915), each end an index into Components.
+	// Dependencies are the power dependencies the plan's feeds declare (#2915)
+	// and its switches' path links (#3807), each end an index into Components.
 	Dependencies []dependencyRow
 }
 
-// dependencyRow is one power dependency of a plan: the component at Comp is
-// fed by Outlet of the one at Upstream, both indexes into planRows.Components.
+// dependencyRow is one dependency of a plan, both ends an index into
+// planRows.Components: a power one, where the component at Comp is fed by
+// Outlet of the one at Upstream, or a path one (#3807), where it is plugged
+// into Port of the switch at Upstream.
 type dependencyRow struct {
 	Comp, Upstream int
-	Outlet         string
+	Kind           string
+	Outlet, Port   string
+}
+
+// networkLinks are the path links of a plan's switches (#3807): for each
+// switch of the Gantry line, a link from each port to the component the
+// simulator plugs into it. The rule is the simulator's own (gantrypoe.Wiring),
+// and so is the lookup: the peer of a port is the component of the wired
+// product in the switch's own room, the last such when a room holds two, as the
+// simulator finds it. A port whose product the room lacks has no link. Pure.
+func networkLinks(comps []componentRow) []dependencyRow {
+	type place struct{ site, room string }
+	last := map[place]map[string]int{} // the last component of each product, by room
+	for i, c := range comps {
+		if c.Room == "" {
+			continue
+		}
+		k := place{c.Site, c.Room}
+		if last[k] == nil {
+			last[k] = map[string]int{}
+		}
+		last[k][c.Product] = i
+	}
+	var out []dependencyRow
+	for i, c := range comps {
+		wires, ok := gantrypoe.Wiring(c.Product)
+		if !ok || c.Room == "" {
+			continue
+		}
+		for _, w := range wires {
+			if peer, found := last[place{c.Site, c.Room}][w.Product]; found && peer != i {
+				out = append(out, dependencyRow{Comp: peer, Upstream: i, Kind: "path", Port: w.Port})
+			}
+		}
+	}
+	return out
 }
 
 // pusherComponents is how many components are a sender or a service rather
@@ -229,6 +272,9 @@ func (r planRows) pusherComponents() int {
 		seen[s.Comp] = true
 	}
 	for _, s := range r.Services {
+		seen[s.Comp] = true
+	}
+	for _, s := range r.Pushers {
 		seen[s.Comp] = true
 	}
 	return len(seen)
@@ -245,9 +291,14 @@ func (r planRows) members() int {
 	return n
 }
 
-// rowsOf flattens a plan. Pure. Every place takes the label the site calls it
+// rowsOf flattens a plan with every service it declares. Pure.
+func rowsOf(p *scenario.Plan) planRows { return planRowsOf(p, true) }
+
+// planRowsOf flattens a plan. Pure. sending false leaves out the services that
+// only push: with no outpost no simulator runs, so nothing would ever push for
+// them and each would raise its not-heard alarm for a fault nobody planted. Every place takes the label the site calls it
 // by, generated from the plan (#2934); its name stays the address.
-func rowsOf(p *scenario.Plan) planRows {
+func planRowsOf(p *scenario.Plan, sending bool) planRows {
 	var r planRows
 	seen := map[string]bool{}
 	add := func(l locationRow) {
@@ -302,25 +353,35 @@ func rowsOf(p *scenario.Plan) planRows {
 						continue
 					}
 					for n := 0; n < fill.Count; n++ {
-						r.Dependencies = append(r.Dependencies, dependencyRow{Comp: first[fill.Slot] + n, Upstream: up, Outlet: feed.Outlet})
+						r.Dependencies = append(r.Dependencies, dependencyRow{Comp: first[fill.Slot] + n, Upstream: up, Kind: "power", Outlet: feed.Outlet})
 					}
 				}
 			}
 		}
 		for _, ps := range site.Pushers {
-			if !ps.IsComponent() {
+			if !ps.HasAddress() && !sending {
 				continue
 			}
-			r.Components = append(r.Components, componentRow{Key: ps.Name, Name: ps.Name, Label: ps.Label, Product: ps.Profile, Site: site.Name, Room: site.Name})
+			// A service that matches its records matches at its location and
+			// below (#3760), so one account for every site is at no location.
+			at := site.Name
+			if matchesRecords(ps.Profile) {
+				at = ""
+			}
+			r.Components = append(r.Components, componentRow{Key: ps.Name, Name: ps.Name, Label: ps.Label, Product: ps.Profile, Site: site.Name, Room: at})
 			comp := len(r.Components) - 1
 			if ps.Webhook {
 				r.Senders = append(r.Senders, senderRow{Comp: comp, Systems: ps.Systems, Service: ps.Service})
+			}
+			if ps.Pushes {
+				r.Pushers = append(r.Pushers, pusherRow{Comp: comp, Systems: ps.Systems})
 			}
 			if ps.Service {
 				r.Services = append(r.Services, serviceRow{Comp: comp, Systems: ps.Systems})
 			}
 		}
 	}
+	r.Dependencies = append(r.Dependencies, networkLinks(r.Components)...)
 	return r
 }
 
@@ -352,7 +413,7 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 		return res, fmt.Errorf("devseed: create the standards from their templates: %w", err)
 	}
 	run.done("standards")
-	rows := rowsOf(p)
+	rows := planRowsOf(p, opts.Endpoints)
 	senders, err := shippedSenders(rows)
 	if err != nil {
 		return res, err
@@ -375,7 +436,7 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 	}
 	run.done("lifecycle")
 	res.Locations, res.Systems, res.Components, res.Slots = len(rows.Locations), len(rows.Systems), len(rows.Components), len(rows.Components)-rows.pusherComponents()-rows.members()
-	n, err := seedPlanPushers(ctx, gw, actorID, p, sysIDs)
+	n, err := seedPlanPushers(ctx, gw, actorID, rows, compIDs, sysIDs)
 	if err != nil {
 		return res, err
 	}
@@ -388,13 +449,16 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 	if res.Services, err = seedPlanServices(ctx, gw, actorID, rows, compIDs, sysIDs); err != nil {
 		return res, err
 	}
+	if err := seedMistypedSerial(ctx, gw, actorID, rows, compIDs, created); err != nil {
+		return res, err
+	}
 	run.done("services")
 	// The scene's names are the plan's: each component by its world name.
 	byName := make(map[string]string, len(compIDs))
-	siteOf := map[string]string{}
+	rowOf := make(map[string]componentRow, len(compIDs))
 	for i, c := range rows.Components {
 		byName[c.Name] = compIDs[i]
-		siteOf[compIDs[i]] = c.Site
+		rowOf[compIDs[i]] = c
 	}
 	var scene Scene
 	if opts.Scene != "" {
@@ -438,7 +502,7 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 	if opts.Scene == "" {
 		return res, nil
 	}
-	outpostOf := func(compID string) *string { return opts.pinOf(siteOf[compID]) }
+	outpostOf := func(compID string) *string { return opts.pinOf(rowOf[compID]) }
 	hq := "" // the outpost whose self-logs the scene lands: its telemetry's site's
 	if site := scene.Telemetry.OutpostLogs; site != "" {
 		if o := opts.outpostOf(site); o != nil {
@@ -472,32 +536,6 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 	}
 	run.done("scene endpoints and telemetry")
 	return res, nil
-}
-
-// seedPlanPushers seeds each pusher the plan declares as its own service
-// user, granted the pusher role on exactly its systems (GrantPusher,
-// the shape the dev fleet's pusher takes). Its token is the lab's to mint
-// per run, so none is set here.
-func seedPlanPushers(ctx context.Context, gw storage.Gateway, actorID string, p *scenario.Plan, sysIDs map[string]string) (int, error) {
-	n := 0
-	for _, site := range p.Sites {
-		for _, ps := range site.Pushers {
-			if ps.IsComponent() {
-				continue // a sender speaks as its component (seedPlanSenders); a service is polled
-			}
-			for _, sys := range ps.Systems {
-				id, ok := sysIDs[sys]
-				if !ok {
-					return n, fmt.Errorf("devseed: pusher %s is scoped to system %q, which the plan does not seed", ps.Name, sys)
-				}
-				if err := GrantPusher(ctx, gw, actorID, ps.Name, id); err != nil {
-					return n, err
-				}
-			}
-			n++
-		}
-	}
-	return n, nil
 }
 
 // seedLifecycle dates the plan's fleet (#3052, ADR-3052). Each product's
@@ -630,8 +668,13 @@ func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows plan
 		} else if !errors.Is(err, storage.ErrComponentNotFound) {
 			return nil, nil, nil, nil, fmt.Errorf("devseed: look up component %q: %w", c.Key, err)
 		}
-		prod, loc := c.Product, locIDs[c.Room]
-		made, err := gw.CreateComponent(ctx, actorID, storage.ComponentSpec{Name: c.Name, Label: c.label(typeLabels), ProductName: &prod, LocationName: &loc}, all, all, all, all, all)
+		prod := c.Product
+		var at *string
+		if loc := locIDs[c.Room]; c.Room != "" {
+			at = &loc
+		}
+		made, err := gw.CreateComponent(ctx, actorID, storage.ComponentSpec{Name: c.Name, Label: c.label(typeLabels), ProductName: &prod, LocationName: at,
+			Match: storage.MatchUse{ComponentUpdate: all, SystemUpdate: all}}, all, all, all, all, all)
 		if err != nil {
 			return nil, nil, nil, nil, fmt.Errorf("devseed: create component %q: %w", c.Key, err)
 		}
@@ -678,9 +721,9 @@ func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows plan
 	}
 	run.done("slots")
 	for _, d := range rows.Dependencies {
-		spec := storage.ComponentDependencySpec{Upstream: compIDs[d.Upstream], Kind: "power", Outlet: d.Outlet}
+		spec := storage.ComponentDependencySpec{Upstream: compIDs[d.Upstream], Kind: d.Kind, Outlet: d.Outlet, Port: d.Port}
 		if _, err := gw.CreateComponentDependency(ctx, actorID, compIDs[d.Comp], spec, all, all); err != nil && !errors.Is(err, storage.ErrDependencyExists) {
-			return nil, nil, nil, nil, fmt.Errorf("devseed: power %s from outlet %s of %s: %w", rows.Components[d.Comp].Key, d.Outlet, rows.Components[d.Upstream].Key, err)
+			return nil, nil, nil, nil, fmt.Errorf("devseed: %s link of %s to %s (outlet %q, port %q): %w", d.Kind, rows.Components[d.Comp].Key, rows.Components[d.Upstream].Key, d.Outlet, d.Port, err)
 		}
 	}
 	run.done("dependencies")

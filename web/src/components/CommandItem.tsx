@@ -28,6 +28,7 @@ import { rowNoun } from "../lib/instance_groups";
 import { fmtClock, fmtTime, rel } from "../lib/format";
 import Tooltip from "./ui/Tooltip";
 import { withBase } from "../lib/base";
+import { endHref } from "../lib/relationships";
 
 // CommandItem (#2929): a command as an item of an event list. Collapsed it is
 // one quiet line, never wrapped: when, what was asked, and its outcome with the
@@ -117,13 +118,26 @@ function Group(props: { label: string; children: JSX.Element }): JSX.Element {
   );
 }
 
+// SentVia names the component that passed a command on (#3633), as a link to its
+// page; one the reader cannot see is said and not named, and a deleted one has
+// no page to open.
+function SentVia(props: { via: NonNullable<Command["via"]> }): JSX.Element {
+  return (
+    <Show when={!props.via.hidden} fallback="a component you cannot see">
+      <Show when={props.via.component && props.via.component_id} fallback="a deleted component">
+        <a href={withBase(endHref("component", props.via.component_id!))} class="link link-primary font-data">{props.via.component}</a>
+      </Show>
+    </Show>
+  );
+}
+
 // Detail is a command's whole arc, opened in place under its line: the issue's
 // time, then each later transition as an offset from it, then the three groups.
 function Detail(props: { c: Command; asked: string; id: string; href?: string }): JSX.Element {
   const steps = () => commandSteps(props.c);
   const observed = () => observedText(props.c);
   const settle = () => settleRows(props.c);
-  const ranOn = () => !!(props.c.endpoint || props.c.outpost || props.c.driver);
+  const ranOn = () => !!(props.c.via || props.c.endpoint || props.c.outpost || props.c.driver);
   return (
     <div id={props.id} class="ml-7 flex flex-col gap-2.5 rounded-box bg-base-200/40 px-3 py-2.5" data-testid="command-detail">
       <ol class="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11.5px]" aria-label="The command's transitions">
@@ -186,6 +200,15 @@ function Detail(props: { c: Command; asked: string; id: string; href?: string })
         </Group>
         <Show when={ranOn()}>
           <Group label="Where it ran">
+            <Show when={props.c.via}>
+              {(via) => (
+                <KVStacked
+                  label="Sent via"
+                  hint="The component that manages this one and passed the command on to it. The endpoint, outpost and driver below are that component's."
+                  value={<SentVia via={via()} />}
+                />
+              )}
+            </Show>
             <Show when={props.c.endpoint}>
               <KVStacked label="Endpoint" hint="The endpoint it rides: the one an outpost took it over, else the one an outpost would." value={props.c.endpoint} mono />
             </Show>

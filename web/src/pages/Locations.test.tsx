@@ -150,11 +150,11 @@ describe("Locations create-as-route", () => {
     answer({ "POST /locations": reply({ id: uuidFor("l-annex"), name: "annex", location_type: "campus" }, 201) });
     const { server } = await mount("/locations/create");
     await waitFor(() => expect(screen.getByText("New location")).toBeTruthy());
-    fireEvent.input(screen.getByPlaceholderText("Conf Room 301"), { target: { value: "Annex" } });
+    fireEvent.input(screen.getByPlaceholderText("North Wing"), { target: { value: "Annex" } });
     // Typed, not derived (#688): campus carries no name rule, so nothing will
     // mint a name here and the operator supplies one. Before this slice the
     // label above filled this field in on its own.
-    fireEvent.input(screen.getByPlaceholderText("boardroom"), { target: { value: "annex" } });
+    fireEvent.input(screen.getByPlaceholderText("north-wing"), { target: { value: "annex" } });
     const typeSelect = screen.getByText("Select a type…").closest("select") as HTMLSelectElement;
     // Pick the first real option (index 0 is the disabled placeholder); the
     // assertion below pins what its selection posts.
@@ -200,8 +200,8 @@ describe("Locations create identity", () => {
   const fields = async () => {
     const { server } = await mount("/locations/create");
     await waitFor(() => expect(screen.getByText("New location")).toBeTruthy());
-    const display = screen.getByPlaceholderText("Conf Room 301") as HTMLInputElement;
-    const key = screen.getByPlaceholderText("boardroom") as HTMLInputElement;
+    const display = screen.getByPlaceholderText("North Wing") as HTMLInputElement;
+    const key = screen.getByPlaceholderText("north-wing") as HTMLInputElement;
     const typeSelect = screen.getByText("Select a type…").closest("select") as HTMLSelectElement;
     const submit = screen.getByText("Create location").closest("button") as HTMLButtonElement;
     return { display, key, typeSelect, submit, server };
@@ -210,9 +210,9 @@ describe("Locations create identity", () => {
   it("never rewrites the key from the label", async () => {
     const { display, key } = await fields();
     unlockLabel();
-    fireEvent.input(display, { target: { value: "Conf Room 301" } });
+    fireEvent.input(display, { target: { value: "North Wing" } });
     // The old behaviour filled this in with "conf-room-301".
-    await waitFor(() => expect(display.value).toBe("Conf Room 301"));
+    await waitFor(() => expect(display.value).toBe("North Wing"));
     expect(key.value).toBe("");
     expect(screen.queryByText(/Derived from the label/)).toBeNull();
   });
@@ -301,7 +301,7 @@ describe("Locations create identity", () => {
     // independent, and a locked name has to be OMITTED rather than posted as
     // "", which the API refuses against the entity-name pattern.
     unlockLabel();
-    fireEvent.input(display, { target: { value: "Conf Room 301" } });
+    fireEvent.input(display, { target: { value: "North Wing" } });
     fireEvent.click(screen.getByText("Create location"));
     await waitFor(() => expect(server.callsTo("POST", "/locations")).toHaveLength(1));
     const captured = server.callsTo("POST", "/locations")[0].body as Record<string, unknown>;
@@ -309,7 +309,7 @@ describe("Locations create identity", () => {
     // The NAME the locked field was showing goes back as the precondition,
     // which is the one thing a locked field DOES post (#702).
     expect(captured.expected_name).toBe("room");
-    expect(captured.label).toBe("Conf Room 301");
+    expect(captured.label).toBe("North Wing");
   });
 
   it("sends an override verbatim and leaves the label alone", async () => {

@@ -79,3 +79,15 @@ func (d *Component) FaultPins(faults []impair.ComponentFault) ([]Pin, error) {
 	}
 	return pins, errors.Join(errs...)
 }
+
+// FaultsDark says whether any of the planted component faults leaves the
+// component itself dark (spec.Fault.Dark): a PDU that has lost its mains
+// answers nothing (#3807). A fault the family does not declare adds nothing.
+func (d *Component) FaultsDark(faults []impair.ComponentFault) bool {
+	if d.fam == nil {
+		return false
+	}
+	return slices.ContainsFunc(faults, func(f impair.ComponentFault) bool {
+		return slices.ContainsFunc(d.fam.faults, func(x spec.Fault) bool { return x.Name == f.Name && x.Dark })
+	})
+}

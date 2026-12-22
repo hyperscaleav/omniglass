@@ -6,6 +6,8 @@
 # pages epic (#3061). The headquarters conference room's system,
 # hq-divisible-conference-1, is opened by its own address; `ready` waits off
 # camera until its metrics are listed in the picker.
+# The picker opens with the driver's starred metrics already ticked, so each
+# step ticks the next metric still unticked (a plain nth click would untick one).
 title: Read every metric at one instant
 description: Open a conference room's system Timeline over the last hour, pick two of its metrics, rest the pointer on one, and read the crosshair every lane draws at the same instant.
 ready:
@@ -16,9 +18,9 @@ steps:
     caption: The headquarters conference room's system, its Timeline over the last hour.
   - click: '[aria-label="Pick metrics"]'
     caption: Pick which metrics to lay on the timeline.
-  - click: '[role=dialog] input[type=checkbox] >> nth=0'
+  - click: '[role=dialog] input[type=checkbox]:not(:checked) >> nth=0'
     caption: Tick one metric.
-  - click: '[role=dialog] input[type=checkbox] >> nth=1'
+  - click: '[role=dialog] input[type=checkbox]:not(:checked) >> nth=0'
     caption: And a second, to compare it against.
   - press: Escape
     caption: Close the picker.

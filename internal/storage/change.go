@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 
@@ -159,4 +160,28 @@ func noteChangeOn(tx pgx.Tx, kind, id string) {
 	if t := tracerOf(tx.Conn()); t != nil {
 		t.note(tx.Conn(), tail.Row{Lane: tail.LaneChange, OwnerKind: kind, OwnerID: id, Key: tail.ChangeUpdate})
 	}
+}
+
+// noteAlarmChange names every entity whose page lists an alarm on owner: the
+// owner itself, the systems a component is a member of, and the systems a
+// child system fills a slot of. An acknowledgement and a snooze call it: they
+// move no health, so no recompute names these for them (#3722).
+func (p *PG) noteAlarmChange(ctx context.Context, q txQuerier, kind, id string) error {
+	listing := `select system_id::text from system_member where component_id = $1::uuid`
+	if kind == "system" {
+		listing = `select distinct system_id::text from system_slot_assignment where child_system_id = $1::uuid`
+	}
+	rows, err := q.Query(ctx, listing, id)
+	if err != nil {
+		return fmt.Errorf("storage: systems listing an alarm: %w", err)
+	}
+	systems, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return fmt.Errorf("storage: read systems listing an alarm: %w", err)
+	}
+	p.noteChange(q, kind, id)
+	for _, s := range systems {
+		p.noteChange(q, "system", s)
+	}
+	return nil
 }
