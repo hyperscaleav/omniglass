@@ -95,8 +95,8 @@ func (e *StandardShortfall) Error() string {
 	return fmt.Sprintf("storage: system %q is %s; slot %q wants a system built to %s", e.Child, built, e.Slot, strings.Join(e.WantStandards, " or "))
 }
 
-// ChildSystemAssigned is a second fill on one system, or a delete of a
-// system that fills a slot: unassign it first. Parent is the system whose
+// ChildSystemAssigned is a second fill on one system: a system fills at most
+// one slot on a given system. Parent is the system whose
 // slot it fills, and ParentID its id, so a caller who cannot read that
 // system can be told less.
 type ChildSystemAssigned struct {
