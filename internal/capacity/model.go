@@ -203,7 +203,7 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 	// time the queue's own items do not take (the sweep on the pipeline's
 	// worker), grown by extraGrows with the systems.
 	add := func(q Queue, calibrated bool, arrival, fixed, svc float64, workers int, extra float64, basis QueueBasis) *QueueResult {
-		qr := QueueResult{Queue: q, Action: ScaleNone, Basis: basis}
+		qr := QueueResult{Queue: q, Action: ScaleNone, Basis: basis, Arrival: nonNegative(arrival)}
 		qr.Target, qr.ScaleAt, qr.TargetMeasured = costs.targetFor(q)
 		if qr.TargetMeasured {
 			qr.LateCause = costs.Queues[q].LateCause
@@ -407,6 +407,8 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 	}
 	if bi >= 0 {
 		f.EvaluationsPerSecondCeiling = evaluations / f.Queues[bi].Forecast
+		f.ReferencePerSecond = f.Queues[bi].Arrival / f.Queues[bi].Forecast
+		f.ReferenceUnit = QueueUnit(f.Queues[bi].Queue)
 	}
 	if speed == 1 && dep.Speed.From == "" {
 		f.Estimated = append(f.Estimated, "speed_ratio")

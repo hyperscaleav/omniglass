@@ -1971,6 +1971,19 @@ export const CapacityBodyBasis = {
   bench: 'bench',
 } as const;
 
+/**
+ * What reference_per_second counts: the arrival unit of the bottleneck queue (samples, evaluations, calc evaluations or database seconds)
+ */
+export type CapacityCeilingBodyReferenceUnit = typeof CapacityCeilingBodyReferenceUnit[keyof typeof CapacityCeilingBodyReferenceUnit];
+
+
+export const CapacityCeilingBodyReferenceUnit = {
+  samples: 'samples',
+  evaluations: 'evaluations',
+  calc_evaluations: 'calc evaluations',
+  database_seconds: 'database seconds',
+} as const;
+
 export type CapacityCeilingBody = {
   /** The queue the ceiling is read at */
   bottleneck: string;
@@ -1980,8 +1993,10 @@ export type CapacityCeilingBody = {
   rate_per_second?: number;
   /** Labels the reference figure as calibrated, not live */
   reference_label?: string;
-  /** The calibrated reference rate, shown only while the live ceiling is withheld */
+  /** The calibrated reference rate, a second, in the unit reference_unit names; shown only while the live ceiling is withheld */
   reference_per_second?: number;
+  /** What reference_per_second counts: the arrival unit of the bottleneck queue (samples, evaluations, calc evaluations or database seconds) */
+  reference_unit?: CapacityCeilingBodyReferenceUnit;
   /** True when the bottleneck runs under the 10 percent utilization floor, where a live ceiling would be noise */
   withheld: boolean;
 };

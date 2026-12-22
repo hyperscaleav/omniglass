@@ -127,3 +127,41 @@ func TestSizingFromFileReadsDatabaseTimeAndBases(t *testing.T) {
 		t.Errorf("database costs with no landing time = %+v, want missing", got.Database)
 	}
 }
+
+// The reference stands in for the live ceiling, so it is in the unit of the
+// queue the ceiling is read at: samples a second when ingest fills first.
+func TestCeilingReferenceIsInTheBottleneckQueuesOwnUnit(t *testing.T) {
+	d := deployment()
+	d.IngestSlots = 1
+	// With no evaluation cost the evaluation queue is not forecast, so the
+	// reference is shown (it is left out while that forecast is hidden).
+	costs := fullCosts()
+	costs.UnitCosts.Operations = []OperationCost{op("ingest", 0.2), op("calc_tick", 10), op("poll", 5)}
+	costs.Database.State = "" // the database pool is also hidden while calibrated
+	// A measured rate: far fewer evaluations than samples, as on a fleet.
+	volume := vol(230, 10, 12)
+	volume.Rates = EvaluationRates{PerSystem: 0.4, From: EvaluationsMeasured}
+	v := BuildView(nil, volume, costs, d)
+	if v.Bottleneck != QueueIngest {
+		t.Fatalf("bottleneck = %q, want ingest", v.Bottleneck)
+	}
+	f := Model(volume, costs, d, nil)
+	const samples = 920.0 // 230 systems x 10 components x 12 samples every 30 s
+	if want := samples / q(f, QueueIngest).Forecast; !near(v.Ceiling.Reference, want) {
+		t.Errorf("reference = %v, want %v samples a second (not evaluations)", v.Ceiling.Reference, want)
+	}
+	if v.Ceiling.ReferenceUnit != "samples" {
+		t.Errorf("reference unit = %q, want samples", v.Ceiling.ReferenceUnit)
+	}
+}
+
+func TestQueueUnitNamesEachQueuesArrival(t *testing.T) {
+	for q, want := range map[Queue]string{
+		QueueIngest: "samples", QueueEvaluation: "evaluations",
+		QueueCalcTick: "calc evaluations", QueueDatabasePool: "database seconds",
+	} {
+		if got := QueueUnit(q); got != want {
+			t.Errorf("QueueUnit(%s) = %q, want %q", q, got, want)
+		}
+	}
+}

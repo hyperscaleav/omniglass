@@ -202,7 +202,8 @@ type capacityCeilingBody struct {
 	Withheld           bool     `json:"withheld" doc:"True when the bottleneck runs under the 10 percent utilization floor, where a live ceiling would be noise"`
 	Message            string   `json:"message,omitempty" doc:"Why the ceiling is withheld"`
 	RatePerSecond      *float64 `json:"rate_per_second,omitempty" doc:"The arrival rate that saturates the bottleneck, derived from its live utilization; absent when withheld"`
-	ReferencePerSecond *float64 `json:"reference_per_second,omitempty" doc:"The calibrated reference rate, shown only while the live ceiling is withheld"`
+	ReferencePerSecond *float64 `json:"reference_per_second,omitempty" doc:"The calibrated reference rate, a second, in the unit reference_unit names; shown only while the live ceiling is withheld"`
+	ReferenceUnit      string   `json:"reference_unit,omitempty" doc:"What reference_per_second counts: the arrival unit of the bottleneck queue (samples, evaluations, calc evaluations or database seconds)" enum:"samples,evaluations,calc evaluations,database seconds"`
 	ReferenceLabel     string   `json:"reference_label,omitempty" doc:"Labels the reference figure as calibrated, not live"`
 }
 
@@ -319,7 +320,7 @@ func toCapacityBody(v capacity.View, hosts []capacity.CostHost, basis capacity.B
 		b.Ceiling.RatePerSecond = floatPtr(c.RatePerSecond)
 	}
 	if c.HasReference {
-		b.Ceiling.ReferencePerSecond, b.Ceiling.ReferenceLabel = floatPtr(c.Reference), c.ReferenceLabel
+		b.Ceiling.ReferencePerSecond, b.Ceiling.ReferenceLabel, b.Ceiling.ReferenceUnit = floatPtr(c.Reference), c.ReferenceLabel, c.ReferenceUnit
 	}
 	return b
 }

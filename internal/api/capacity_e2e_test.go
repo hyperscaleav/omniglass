@@ -64,6 +64,7 @@ type capacityWire struct {
 		Withheld           bool     `json:"withheld"`
 		Message            string   `json:"message"`
 		ReferencePerSecond *float64 `json:"reference_per_second"`
+		ReferenceUnit      string   `json:"reference_unit"`
 	} `json:"ceiling"`
 	Basis      string `json:"basis"`
 	BasisLabel string `json:"basis_label"`

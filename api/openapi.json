@@ -2954,9 +2954,19 @@
             "type": "string"
           },
           "reference_per_second": {
-            "description": "The calibrated reference rate, shown only while the live ceiling is withheld",
+            "description": "The calibrated reference rate, a second, in the unit reference_unit names; shown only while the live ceiling is withheld",
             "format": "double",
             "type": "number"
+          },
+          "reference_unit": {
+            "description": "What reference_per_second counts: the arrival unit of the bottleneck queue (samples, evaluations, calc evaluations or database seconds)",
+            "enum": [
+              "samples",
+              "evaluations",
+              "calc evaluations",
+              "database seconds"
+            ],
+            "type": "string"
           },
           "withheld": {
             "description": "True when the bottleneck runs under the 10 percent utilization floor, where a live ceiling would be noise",
