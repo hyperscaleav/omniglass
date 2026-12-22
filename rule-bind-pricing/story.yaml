@@ -1,0 +1,14 @@
+title: A plan limit on the outbox is refused
+description: The outbox has no forecast, so a limit on it would never act. The setting says so.
+steps:
+  - goto: /platform
+    caption: The platform page shows each queue
+  - cli:
+      run: omniglass setting update capacity --body '{"plan_limit":{"max_utilization":{"outbox":0.9}}}'
+      shows: outbox
+      exits: 1
+    caption: A limit on the outbox is refused with the reason
+  - cli:
+      run: omniglass setting update capacity --body '{"plan_limit":{"max_utilization":{"ingest":0.9}}}'
+      shows: ingest
+    caption: A limit on ingest, which has a forecast, is accepted
