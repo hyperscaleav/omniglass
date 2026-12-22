@@ -105,12 +105,17 @@ func runSeedDev(ctx context.Context, out io.Writer, f seedDevFlags) error {
 		fmt.Fprintln(out, "empty install: nothing beyond the boot seed.")
 		return nil
 	}
+	if err := seedDevPlan(ctx, out, gw, m, f); err != nil {
+		return err
+	}
 	// The world is the lab's, so the database is marked a lab: a server started
-	// with --lab takes it and serves the lab's templates (#3285).
+	// with --lab takes it and serves the lab's templates (#3285). Marked only
+	// after the seed passed its refusals, so a database holding another fleet
+	// stays unmarked.
 	if err := gw.MarkLab(ctx); err != nil {
 		return fmt.Errorf("seed-dev: %w", err)
 	}
-	return seedDevPlan(ctx, out, gw, m, f)
+	return nil
 }
 
 // seedDevPlan seeds a scale lab scenario's world at its size (the default

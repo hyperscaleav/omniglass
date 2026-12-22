@@ -7,7 +7,10 @@ import (
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/lab"
+	labscenario "github.com/hyperscaleav/omniglass/internal/lab/scenario"
 	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/secret"
+	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
@@ -230,5 +233,38 @@ func TestSeedDevMarksItsDatabaseALab(t *testing.T) {
 	}
 	if !again.Marked || !again.MarkedAt.Equal(first.MarkedAt) {
 		t.Errorf("a second seed-dev changed the mark: %+v then %+v", first, again)
+	}
+}
+
+// A refused seed-dev leaves the database unmarked (#3285): the mark is what
+// lets server --lab take a database, so a refusal must not grant it.
+func TestSeedDevRefusalLeavesTheDatabaseUnmarked(t *testing.T) {
+	ctx := context.Background()
+	dsn := storagetest.NewDSN(t)
+	t.Setenv("OMNIGLASS_DSN", dsn)
+	t.Setenv("OMNIGLASS_DATA_DIR", t.TempDir())
+	gw, err := storage.NewPG(ctx, dsn, storage.WithSecretProvider(secret.NewStaticProvider(bytes.Repeat([]byte{0x7}, 32))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatal(err)
+	}
+	m, err := labscenario.Shipped(lab.DefaultScenario)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A fleet at another size, laid without the mark.
+	var out bytes.Buffer
+	if err := seedDevPlan(ctx, &out, gw, m, seedDevFlags{systems: 3, simFleet: true}); err != nil {
+		t.Fatalf("seed the other fleet: %v", err)
+	}
+	err = runSeedDev(ctx, &out, seedDevFlags{scenario: lab.DefaultScenario, simFleet: true})
+	if err == nil || !strings.Contains(err.Error(), "seed an empty database") {
+		t.Fatalf("seed-dev over another fleet = %v, want a refusal", err)
+	}
+	if st, err := gw.LabState(ctx); err != nil || st.Marked {
+		t.Fatalf("after a refused seed-dev the lab state is %+v (err %v), want no mark", st, err)
 	}
 }
