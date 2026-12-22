@@ -1,0 +1,27 @@
+# A PDU going dark takes what it feeds with it (#3831): unplug the
+# Auditorium's PDU from its Break menu on the Simulation page (the same input
+# a scripted outage sets), see the room's page fold every alarm its outlets'
+# devices raise under the PDU's own, then plug it back in from the PDU's page
+# and watch its alarm clear while each device boots.
+title: A dark PDU takes its outlets down with it
+description: Unplug a simulated PDU, see what its outlets feed go dark under its alarm, then plug it back in and watch them boot.
+steps:
+  - goto: /simulation?chips=%5B%7B%22key%22%3A%22search%22%2C%22op%22%3A%22contains%22%2C%22values%22%3A%5B%22hq-divisible-conference-1-power-1%22%5D%7D%5D
+    caption: "This PDU powers the Auditorium's rack: the display, the codec and more."
+  - click: { role: button, name: Break hq-divisible-conference-1-power-1, exact: true }
+    caption: Break it.
+  - click: { role: button, name: Unplug }
+    caption: Unplug it. A scripted outage does the same.
+  - goto: /systems/hq-divisible-conference-1
+    caption: The Auditorium's page.
+  - wait: { selector: '[data-alarm]:has-text("power-1") >> text=/caused \d+ alarms/', timeout: 60000 }
+    caption: What its outlets feed went dark too. Their alarms fold under the PDU's.
+    poster: true
+  - goto: /components/hq-divisible-conference-1-power-1
+    caption: Plug it back in from the PDU's page.
+  - click: '[data-testid="leaf-header"] [data-testid="sim-fault-clear"] button'
+    caption: Clear the fault.
+  - goto: /systems/hq-divisible-conference-1
+    caption: Back to the Auditorium.
+  - wait: { selector: '[data-testid="system-header"]:not(:has-text("Power Conditioner"))', timeout: 60000 }
+    caption: The PDU is back and its alarm clears. The rest clear as each device finishes booting.
