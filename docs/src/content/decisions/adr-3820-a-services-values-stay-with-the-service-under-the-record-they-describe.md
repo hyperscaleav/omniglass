@@ -6,7 +6,7 @@ summary: "A service keeps every value, event and log line it reports about a rec
 refs: [3820, 3634, 3739, 3760, 3778, 3781, 3773, 3839, 3840]
 ---
 
-- **Date:** 2026-12-21 | **Status:** Accepted | **Pages:** [relationships](/concepts/fleet/relationships/#where-a-records-values-are-stored), [collection](/concepts/collection/#shared-api-collection-one-component-many-owners), [storage](/developer/architecture/storage/#a-services-records), [drivers](/admin-guide/catalog/drivers/#records-and-record-keys-one-answer-about-many-owners)
+- **Date:** 2026-12-21 | **Status:** Accepted | **Pages:** [relationships](/concepts/fleet/relationships/#where-a-records-values-are-stored), [collection](/concepts/collection/#shared-api-collection-one-component-many-owners), [storage](/developer/architecture/storage/#a-services-records), [drivers](/admin-guide/catalog/drivers/#records-and-record-keys-one-answer-about-many-owners), [fleet](/user-guide/basics/fleet/), [messaging](/developer/architecture/messaging/)
 - **Context:** before this, a matched record's values were stored on the component it described, naming the
   service as the component they came through ([ADR-3739](/developer/architecture/decisions/adr-3739/), as
   [#3778](https://github.com/hyperscaleav/omniglass/pull/3778) built the match of
