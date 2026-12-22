@@ -42,7 +42,7 @@ func newSeedDevCmd() *cobra.Command {
 			"Not for production: these are operator rows, not ship-with reference data.\n\n" +
 			"By default it seeds the lab's one world (ADR-2863): the " + lab.DefaultScenario + " scenario at " +
 			strconv.Itoa(lab.DefaultSystems) + " systems with the " + lab.DefaultScene + " scene, its simulated " +
-			"endpoints on an outpost per site. --scenario picks another scale lab scenario (" + strings.Join(labscenario.Names(), ", ") +
+			"endpoints on an outpost per site. It marks the database a lab, so a server started with --lab takes it and serves the lab's templates. --scenario picks another scale lab scenario (" + strings.Join(labscenario.Names(), ", ") +
 			", sized by --systems), or " + lab.EmptyScenario + " for nothing beyond the boot seed: a fresh install's first run.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -104,6 +104,11 @@ func runSeedDev(ctx context.Context, out io.Writer, f seedDevFlags) error {
 	if scaleErr != nil {
 		fmt.Fprintln(out, "empty install: nothing beyond the boot seed.")
 		return nil
+	}
+	// The world is the lab's, so the database is marked a lab: a server started
+	// with --lab takes it and serves the lab's templates (#3285).
+	if err := gw.MarkLab(ctx); err != nil {
+		return fmt.Errorf("seed-dev: %w", err)
 	}
 	return seedDevPlan(ctx, out, gw, m, f)
 }

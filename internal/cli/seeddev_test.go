@@ -184,3 +184,51 @@ func TestSeedDevRefusesRetiredScenariosAndSeedsEmpty(t *testing.T) {
 		t.Fatalf("seed-dev --scenario empty: %v", err)
 	}
 }
+
+// seed-dev marks its database a lab (#3285), so a server started with --lab
+// takes it and serves the lab's templates. A re-run keeps the same mark, and
+// the empty install, which is no lab, stays unmarked.
+func TestSeedDevMarksItsDatabaseALab(t *testing.T) {
+	ctx := context.Background()
+	dsn := storagetest.NewDSN(t)
+	t.Setenv("OMNIGLASS_DSN", dsn)
+	t.Setenv("OMNIGLASS_DATA_DIR", t.TempDir())
+	seed := func(f seedDevFlags) {
+		t.Helper()
+		var out bytes.Buffer
+		if err := runSeedDev(ctx, &out, f); err != nil {
+			t.Fatalf("seed-dev: %v\n%s", err, out.String())
+		}
+	}
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+
+	seed(seedDevFlags{scenario: lab.EmptyScenario})
+	if st, err := gw.LabState(ctx); err != nil || st.Marked {
+		t.Fatalf("after the empty install the lab state is %+v (err %v), want no mark", st, err)
+	}
+
+	seed(seedDevFlags{scenario: lab.DefaultScenario, scene: lab.DefaultScene, simFleet: true})
+	first, err := gw.LabState(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !first.Marked {
+		t.Fatal("seed-dev left its database unmarked, so server --lab refuses it")
+	}
+	if err := storage.CheckLabMark(true, first.Marked, first.HoldsData); err != nil {
+		t.Errorf("a lab server refuses the seed-dev database: %v", err)
+	}
+
+	seed(seedDevFlags{scenario: lab.DefaultScenario, scene: lab.DefaultScene, simFleet: true})
+	again, err := gw.LabState(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !again.Marked || !again.MarkedAt.Equal(first.MarkedAt) {
+		t.Errorf("a second seed-dev changed the mark: %+v then %+v", first, again)
+	}
+}
