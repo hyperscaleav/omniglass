@@ -222,6 +222,13 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
   with a number in it means a name with the same number in it, and neither is a guess: both are read
   from the placement you have just picked. A system with no location reads its type.
 
+  A system left without a label therefore wears its place's label, so its **name** would not show
+  anywhere. Wherever the label is the place's label, the system's page header and its blade put the name
+  beside it, set off by a dot (**Boardroom 204B · board-meeting**). Every form that creates a system shows the
+  label it will get before you create it: the locked Label field here, the **Label** placeholder on **From a
+  standard**, and a read-only **Label** on **Add simulated system**. Type a label of your own in
+  any of them to name the system something else.
+
   A name is **required** only where nothing will generate one, and there the field arrives unlocked
   with no lock to close: a system with no type (or a type whose chain sets no stem), a location whose
   type carries no name rule, a product whose type chain carries no stem. The form names the missing

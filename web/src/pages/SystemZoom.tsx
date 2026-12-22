@@ -10,7 +10,7 @@ import { BladesContext, createBladeController } from "../lib/blades";
 import { fleetRegistry } from "../lib/fleetBlades";
 import { fleetViewQuery } from "../lib/fleet";
 import { entityLabel } from "../lib/entities";
-import { systemAddress } from "../lib/system_name";
+import { systemAddress, systemOwnName } from "../lib/system_name";
 import SystemName from "../components/SystemName";
 import { systemCrumbs, systemsAtLocation } from "../lib/detail";
 import { describeError } from "../lib/format";
@@ -55,7 +55,7 @@ export default function SystemZoom() {
   // once. A shared location keeps its own view and names it in the path, so a
   // system there wears its name alone.
   const sole = createMemo(() => (view.data && locationId() ? systemsAtLocation(view.data, locationId()!).length === 1 : false));
-  const address = () => (sole() && system() ? systemAddress(system()!, location()) : undefined);
+  const address = () => (sole() && system() ? (systemAddress(system()!, location()) ?? systemOwnName(system()!, location())) : undefined);
   const title = () => (system() ? (address() ? <SystemName label={entityLabel(system()!)} address={address()} /> : entityLabel(system()!)) : "System");
 
   const crumbs = createMemo(() => [{ key: "explore", label: "Explore", href: `/explore?node=${encodeURIComponent(id())}` }, ...(view.data ? systemCrumbs(view.data, id()) : []).map((c) => ({ key: c.id, label: c.label, href: `/locations/${c.id}` }))]);
