@@ -12,6 +12,7 @@ import (
 	"runtime"
 
 	"github.com/xi2/xz"
+	"golang.org/x/sync/errgroup"
 )
 
 // ErrNotBundled is what a start with no database configured gets from a binary
@@ -82,7 +83,16 @@ func unpack(r io.Reader, dir string) error {
 	if err != nil {
 		return err
 	}
-	tr := tar.NewReader(x)
+	// Each file is on disk for good before this returns, so a power cut after
+	// the rename cannot leave empty programs under a folder that says they are
+	// all there. Many at once, since a disk settles a batch in one write.
+	var syncs errgroup.Group
+	syncs.SetLimit(64)
+	err = unpackEntries(tar.NewReader(x), root, &syncs)
+	return errors.Join(err, syncs.Wait())
+}
+
+func unpackEntries(tr *tar.Reader, root *os.Root, syncs *errgroup.Group) error {
 	for {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
@@ -101,7 +111,7 @@ func unpack(r io.Reader, dir string) error {
 		case tar.TypeSymlink:
 			err = root.Symlink(h.Linkname, name)
 		case tar.TypeReg:
-			err = unpackFile(root, name, h.FileInfo().Mode().Perm()&0o700|0o600, tr)
+			err = unpackFile(root, name, h.FileInfo().Mode().Perm()&0o700|0o600, tr, syncs)
 		default:
 			err = fmt.Errorf("unexpected entry type %q", h.Typeflag)
 		}
@@ -111,14 +121,12 @@ func unpack(r io.Reader, dir string) error {
 	}
 }
 
-func unpackFile(root *os.Root, name string, mode fs.FileMode, r io.Reader) error {
+func unpackFile(root *os.Root, name string, mode fs.FileMode, r io.Reader, syncs *errgroup.Group) error {
 	f, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(f, r); err != nil {
-		_ = f.Close()
-		return err
-	}
-	return f.Close()
+	_, err = io.Copy(f, r)
+	syncs.Go(func() error { return errors.Join(f.Sync(), f.Close()) })
+	return err
 }

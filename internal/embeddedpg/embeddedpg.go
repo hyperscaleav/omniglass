@@ -302,7 +302,7 @@ func create(ctx context.Context, p paths, bin string, engine *os.File) error {
 	}
 	secret := make([]byte, 24)
 	_, _ = rand.Read(secret)
-	if err := os.WriteFile(p.password(), []byte(hex.EncodeToString(secret)), 0o600); err != nil {
+	if err := writePassword(p.password(), hex.EncodeToString(secret)); err != nil {
 		return err
 	}
 	// The builtin C.UTF-8 order is the same on every system and in every later
@@ -321,6 +321,18 @@ func create(ctx context.Context, p paths, bin string, engine *os.File) error {
 		return err
 	}
 	return os.Rename(p.newData(), p.data())
+}
+
+// writePassword puts the password on disk for good before it returns: initdb
+// does so for the database, and a power cut that kept one and lost the other
+// would lock the install out of its own data.
+func writePassword(path, password string) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(password)
+	return errors.Join(err, f.Sync(), f.Close())
 }
 
 // launch starts Postgres under its helper and waits until it takes connections.
@@ -396,7 +408,8 @@ func launchOn(ctx context.Context, p paths, bin string, engine *os.File, port in
 	for !readPidFile(p.pidFile()).ready {
 		select {
 		case <-db.ended:
-			return nil, fmt.Errorf("the embedded database did not start; its log (%s) ends:\n%s", p.log(), tail(p.log()))
+			err := fmt.Errorf("the embedded database did not start; its log (%s) ends:\n%s", p.log(), tail(p.log()))
+			return nil, errors.Join(err, db.Close())
 		case <-ctx.Done():
 			return nil, errors.Join(fmt.Errorf("the embedded database did not become ready; its log is %s: %w", p.log(), ctx.Err()), db.Close())
 		case <-time.After(20 * time.Millisecond):
