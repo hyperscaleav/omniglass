@@ -7,7 +7,7 @@ import LocationDetail from "./LocationDetail";
 import { Maximize } from "./icons";
 import { useBlades, type BladeDef } from "../lib/blades";
 import { fleetViewQuery, locationIndex } from "../lib/fleet";
-import { systemAddress } from "../lib/system_name";
+import { systemAddress, systemOwnName } from "../lib/system_name";
 import SystemName from "./SystemName";
 import { Show } from "solid-js";
 import { entityLabel } from "../lib/entities";
@@ -44,7 +44,11 @@ export const systemBlade: BladeDef = {
     const view = useRead(fleetViewQuery);
     const s = () => view.data?.systems?.find((x) => x.id === p.id);
     // A blade has no path, so the system's name carries its address (#2757).
-    const address = () => (s() ? systemAddress(s()!, s()!.location ? locationIndex(view.data!).get(s()!.location!) : undefined) : undefined);
+    const address = () => {
+      if (!s()) return undefined;
+      const at = s()!.location ? locationIndex(view.data!).get(s()!.location!) : undefined;
+      return systemAddress(s()!, at) ?? systemOwnName(s()!, at);
+    };
     return <Show when={s()} fallback="System"><SystemName label={entityLabel(s()!)} address={address()} /></Show>;
   },
   Body: (p) => <SystemDetail id={p.id} host="blade" />,
