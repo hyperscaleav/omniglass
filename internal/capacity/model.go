@@ -79,10 +79,6 @@ type Forecast struct {
 
 func exact(k string) func(string) bool { return func(s string) bool { return s == k } }
 
-// evaluationRates is the rates a forecast reads: the volume's own (this
-// install's, measured), else the bench's per system from the cost table.
-// With neither the second result is false, and the caller counts every
-// sample as an evaluation, an upper bound.
 // AddedRuleRate is the evaluations a second one added calc rule brings: the
 // measured calc evaluations a second per system over the calc rules bound per
 // system, the share of its ticks the pipeline really runs it. It reports false
@@ -95,6 +91,10 @@ func AddedRuleRate(rates EvaluationRates, known bool, dep Deployment) (float64, 
 	return math.Min(rates.CalcPerSystem/dep.CalcRulesPerSystem, 1/CalcTickSeconds), true
 }
 
+// evaluationRates is the rates a forecast reads: the volume's own (this
+// install's, measured), else the bench's per system from the cost table.
+// With neither the second result is false, and the caller counts every
+// sample as an evaluation, an upper bound.
 func evaluationRates(v Volume, costs SizingCosts) (EvaluationRates, bool) {
 	if v.Rates.Known() {
 		return v.Rates, true
