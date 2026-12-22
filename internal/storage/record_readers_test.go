@@ -447,6 +447,53 @@ func TestAMemberReadFindsAKeptValueByItsRecord(t *testing.T) {
 	}
 }
 
+// A component reads a record's log lines by when each arrived, so the read
+// searches the platform's lines by the record and the arrival time, never
+// every line of the record (#3820). The access path is asserted, not the plan.
+func TestAComponentFindsARecordsLinesByArrival(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	now := time.Now().UTC()
+	if err := r.gw.InsertLogLines(r.ctx, []storage.LogLineWrite{
+		{OwnerKind: "component", OwnerID: r.service, Instance: "zr-1", Source: "feed", Message: "kept-line", TS: now},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := pgx.Connect(r.ctx, r.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(r.ctx) }()
+	// 3,000 more records on the platform, each with a day of lines, so the
+	// planner sees a service that holds far more than one record's lines.
+	for _, sql := range []string{
+		`insert into log_line (ts, component_id, instance, source, message, received_at)
+			select now() - g * interval '1 minute', $1::uuid, 'zr-x' || (g % 3000), 'feed', 'other', now() - g * interval '1 minute'
+			from generate_series(1, 30000) g`,
+		`insert into log_line (ts, component_id, instance, source, message, received_at)
+			select now() - g * interval '1 minute', $1::uuid, 'zr-1', 'feed', 'old', now() - g * interval '1 minute'
+			from generate_series(1, 1440) g`,
+		`analyze log_line`,
+	} {
+		var args []any
+		if strings.Contains(sql, "$1") {
+			args = append(args, r.service)
+		}
+		if _, err := conn.Exec(r.ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plan, err := accesspath.Explain(r.ctx, conn, storage.ExportLinkedLogRead(), r.projector)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(plan.Scans("log_line"), func(s accesspath.Scan) bool {
+		return !s.Disabled && strings.Contains(s.Cond, "instance") && strings.Contains(s.Cond, "COALESCE")
+	}) {
+		t.Errorf("the read does not search the platform's lines by the record and arrival:\n\t%s", plan)
+	}
+}
+
 // A service's own reads show only its own facts (#3820). It keeps what it
 // reports about its records on itself, under each record, but those values
 // belong in its reported-on-others lists and its unmatched records, never on
@@ -633,6 +680,43 @@ func TestAServicesOwnHistoryLeavesOutItsRecords(t *testing.T) {
 	} {
 		if !strings.Contains(got, "kept-") {
 			t.Errorf("proj-1's %s lost the platform's rows about it:\n%s", name, got)
+		}
+	}
+}
+
+// A service's reported lists show the events and lines it keeps under a
+// record on the component the record describes (#3820), whether the page is
+// the whole list or narrowed to that one component.
+func TestAServicesReportedListsShowWhatItKeepsUnderARecord(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	r.exec(t, `update manages_relationship set created_at = now() - interval '2 hours' where id = $1::uuid`, r.rel)
+	now := time.Now().UTC().Add(-time.Minute)
+	if err := r.gw.InsertEvents(r.ctx, storage.PushWriter(), []storage.EventWrite{
+		{OwnerKind: "component", OwnerID: r.service, Key: "call-started", Instance: "zr-1", Message: "kept-call", Source: "feed", TS: now,
+			Record: &storage.KeptRecord{Relationship: r.rel}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.gw.InsertLogLines(r.ctx, []storage.LogLineWrite{
+		{OwnerKind: "component", OwnerID: r.service, Instance: "zr-1", Source: "feed", Message: "kept-line", TS: now},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for name, only := range map[string][]storage.ReportedOwner{"whole": nil, "narrowed": {{Kind: "component", ID: r.projector}}} {
+		e, err := r.gw.ReportedEvents(r.ctx, r.service, storage.Trailing(time.Hour), 50, r.all, r.all, only...)
+		if err != nil {
+			t.Fatalf("%s events: %v", name, err)
+		}
+		if len(e.Rows) != 1 || e.Rows[0].Message != "kept-call" || e.Rows[0].OwnerID != r.projector {
+			t.Errorf("%s: the platform's reported events = %+v, want kept-call on proj-1", name, e.Rows)
+		}
+		l, err := r.gw.ReportedLogs(r.ctx, r.service, storage.Trailing(time.Hour), 50, storage.LogFilter{}, r.all, only...)
+		if err != nil {
+			t.Fatalf("%s lines: %v", name, err)
+		}
+		if len(l.Rows) != 1 || l.Rows[0].Message != "kept-line" {
+			t.Errorf("%s: the platform's reported lines = %+v, want kept-line on proj-1", name, l.Rows)
 		}
 	}
 }

@@ -9,3 +9,12 @@ func ExportLinkedMemberReads() map[string]string {
 		"metric_series": `select s.id from ` + metricSeriesOfSQL("= any($1::uuid[])", memberMetricTypesSQL, false) + ` s`,
 	}
 }
+
+// ExportLinkedLogRead is a component's read of its log lines over the last
+// hour, newest by arrival first (#3820): $1 the component, as
+// ListComponentLogs passes it.
+func ExportLinkedLogRead() string {
+	return `select log_line.id from ` + componentLogLinesSQL("= $1::uuid") + ` log_line
+		where ` + logArrival + ` >= now() - interval '1 hour'
+		order by ` + logArrival + ` desc, log_line.id desc limit 50`
+}
