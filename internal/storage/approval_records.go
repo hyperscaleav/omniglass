@@ -94,7 +94,9 @@ func parseRecordItem(id string) (parsedRecordItem, bool) {
 // targets and when the pass decided. A record narrows it to one ($2..$4), a
 // kind to that kind ($5), and locations to the items with a target or a
 // current link placed in one of them ($6), all ahead of the bound, so a
-// filter searches every item. live is not materialized: each lookup in it folds into an index probe
+// filter searches every item. placed works out where each distinct target
+// is once (a walk up its parents and systems), not once for each item that
+// names it. live is not materialized: each lookup in it folds into an index probe
 // by the record or the service (manages_relationship_upstream_record_idx),
 // rather than reading every live link in the fleet once per item decided.
 var waitingRecordsSQL = `
@@ -118,6 +120,12 @@ var waitingRecordsSQL = `
 			  and (o.downstream_component_id = s.candidate_ids[1] or o.downstream_system_id = s.candidate_ids[1])) o
 		where s.outcome = 'shared' and s.service_id = any($1::uuid[]) and o.n = 1
 		  and not exists (select 1 from live r where r.upstream_component_id = s.service_id and r.key_id = s.key_id and r.value = s.value)
+	), placed as materialized (
+		select t.id from (
+			select distinct t.id from waiting w left join manages_relationship r on r.id = w.link
+			cross join unnest(w.targets || array[coalesce(r.downstream_component_id, r.downstream_system_id)]) t(id)
+			where $6::uuid[] is not null and t.id is not null) t
+		where coalesce(component_place(t.id), system_place(t.id)) = any($6::uuid[])
 	)
 	select w.kind, w.service_id::text, w.key_id::text, t.name, w.value, coalesce(w.link::text, ''), w.targets::text[], coalesce(w.decided_at, now()),
 		coalesce(coalesce(r.downstream_component_id, r.downstream_system_id)::text, ''), coalesce(r.by, ''), coalesce(r.value, ''), coalesce(s.target_kind, '')
@@ -128,8 +136,7 @@ var waitingRecordsSQL = `
 	where ($2::uuid is null or (w.service_id = $2 and w.key_id = $3 and w.value = $4))
 	  and ($5::text is null or w.kind = $5)
 	  and ($6::uuid[] is null or exists (
-		select 1 from unnest(w.targets || array[coalesce(r.downstream_component_id, r.downstream_system_id)]) t(id)
-		where coalesce(component_place(t.id), system_place(t.id)) = any($6::uuid[])))
+		select 1 from placed p where p.id = any(w.targets) or p.id = coalesce(r.downstream_component_id, r.downstream_system_id)))
 	  and not exists (select 1 from approval_rejection j where j.kind = w.kind and j.service_id = w.service_id
 		and j.key_id = w.key_id and j.value = w.value and j.target_ids = w.targets)
 	order by w.decided_at desc nulls last, w.service_id, w.key_id, w.value
