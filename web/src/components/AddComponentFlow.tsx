@@ -38,6 +38,7 @@ import {
   stepsFor,
   undoCreated,
   saveAgain,
+  PartialSave,
   type Created,
   type FlowDraft,
   type FlowIO,
@@ -269,8 +270,11 @@ export default function AddComponentFlow(): JSX.Element {
     try {
       const saved = created();
       if (saved) {
-        // Saved before: save on top of it, then test again.
-        await saveAgain(saved, { ...d, inputs: { ...d.inputs } }, IO);
+        // Saved before: save on top of it (or make the endpoint a refused
+        // save did not), then test again.
+        const next = await saveAgain(saved, { ...d, inputs: { ...d.inputs }, driver: sendsOwn() ? "" : d.driver }, IO);
+        setCreated(next);
+        if (!next.endpoint) return await finish(next);
         await revalidated(endpointsQuery.key);
         setOutcomes((o) => {
           for (const k of Object.keys(o)) o[k] = undefined;
@@ -307,7 +311,18 @@ export default function AddComponentFlow(): JSX.Element {
       setCreated(made);
       setStep("test");
     } catch (e) {
-      setErr(describeError(e));
+      if (e instanceof PartialSave) {
+        // Saved, but part of it was refused: the component is kept (ADR-3881.2),
+        // and the Endpoint step is where the next save makes what is missing.
+        setCreated(e.made);
+        await revalidated([componentsQuery.key, endpointsQuery.key, fleetViewQuery.key]);
+        setErr(
+          e.at === "slot"
+            ? `Saved the component, but its slot was refused: ${describeError(e.cause)} Fill the slot from the system's page. Save again here to add its endpoint.`
+            : `Saved the component, but the server refused its endpoint: ${describeError(e.cause)} Fix it here and save again.`,
+        );
+        setStep("endpoint");
+      } else setErr(describeError(e));
     } finally {
       setBusy(false);
     }
@@ -391,6 +406,7 @@ export default function AddComponentFlow(): JSX.Element {
       const s = step();
       if (s === "credentials" || (s === "endpoint" && sendsOwn())) return void commit();
       if (s === "test") return void finish();
+      setErr(null);
       setStep(steps()[stepIndex() + 1].key);
     },
     busy,
@@ -522,7 +538,7 @@ export default function AddComponentFlow(): JSX.Element {
                         A new {product() ? entityLabel(product()!) : d.product} answers at <span class="font-data">{s().address}</span> beside <span class="font-data">{s().outpost}</span>.
                       </span>
                       <div class="ml-auto">
-                        <Show when={!usingSim() && !created()} fallback={<Show when={usingSim()}><span class="badge badge-healthy badge-sm">in use</span></Show>}>
+                        <Show when={!usingSim() && !created()?.endpoint} fallback={<Show when={usingSim()}><span class="badge badge-healthy badge-sm">in use</span></Show>}>
                           <Button size="sm" intent="quiet" icon={FlaskConical} onClick={useSimulated}>Use a simulated component</Button>
                         </Show>
                       </div>
@@ -547,7 +563,7 @@ export default function AddComponentFlow(): JSX.Element {
               <FieldRow
                 label="Driver"
                 info="How the outpost talks to it and what it reads. The product's own driver comes first, then the drivers other products of its type use."
-                hint={created() ? "Saved with this driver. Its address, collector and credentials can still change here." : undefined}
+                hint={created()?.endpoint ? "Saved with this driver. Its address, collector and credentials can still change here." : undefined}
               >
                 <Picker
                   options={choices().map((c) => ({
@@ -558,7 +574,7 @@ export default function AddComponentFlow(): JSX.Element {
                   value={d.driver || null}
                   onChange={(v) => { const inputs = usingSim() ? d.inputs : {}; setD((s) => { s.driver = v ?? ""; s.inputs = inputs; }); }}
                   placeholder="Choose a driver"
-                  disabled={!!created()}
+                  disabled={!!created()?.endpoint}
                 />
               </FieldRow>
               <label class="flex items-center gap-2 text-xs text-muted">
@@ -640,7 +656,7 @@ export default function AddComponentFlow(): JSX.Element {
         onConfirm={() => void deleteSaved()}
       >
         <p class="text-sm">
-          It was saved when you pressed Create and test. Delete removes the component and its endpoint for good. Keep it leaves both as they are and takes you to Explore.
+          It was saved when you pressed Create and test. Delete removes it for good, with its endpoint. Keep it leaves it as it is and takes you to Explore.
         </p>
       </ConfirmDialog>
     </section>

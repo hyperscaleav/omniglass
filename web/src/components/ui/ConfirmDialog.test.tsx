@@ -44,6 +44,8 @@ describe("ConfirmDialog", () => {
   it("gives a named cancel its own choice, while Escape still only closes", () => {
     const onCancel = vi.fn();
     const { onConfirm, onClose } = mount({ cancelLabel: "Keep it", onCancel });
+    // A named choice is not a close: it carries no x, which stays on the corner.
+    expect(screen.getByRole("button", { name: "Keep it" }).querySelector("svg")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Keep it" }));
     expect(onCancel).toHaveBeenCalledOnce();
     expect(onClose).not.toHaveBeenCalled();

@@ -18,9 +18,9 @@ import { componentSlots } from "./child_slots";
 //
 // Nothing is created until the operator commits at the credentials step: the
 // poll test needs a real endpoint to run, so "Create and test" creates the
-// component and its endpoint, and every way out short of Done (Back from the
-// test, Cancel, leaving the page) takes both back out. A commit refused half
-// way takes back what it made, so a refusal also leaves nothing.
+// component and its endpoint. From then on they are saved (#3881, ADR-3881.2):
+// Back, Fix, Cancel, leaving the page and a save refused half way delete
+// nothing. Only the Delete a person presses in Cancel's prompt does.
 
 // addComponentHref: the flow's address, starting where the operator stands.
 export function addComponentHref(at: { system?: string; under?: string; product?: string; simulated?: boolean }): string {
@@ -267,9 +267,25 @@ function filledInputs(d: FlowDraft): Record<string, string> {
   );
 }
 
+// PartialSave is a save the server refused part way (#3881, ADR-3881.2): the
+// component was made and is kept, since nothing a person creates deletes
+// itself. made is what exists, at is the part refused (its slot or its
+// endpoint), cause is the refusal. The page shows it, and the next save makes
+// what is missing.
+export class PartialSave extends Error {
+  constructor(
+    readonly made: Created,
+    readonly at: "slot" | "endpoint",
+    readonly cause: unknown,
+  ) {
+    super(`saved the component, but its ${at} was refused`);
+  }
+}
+
 // commitFlow creates what the draft describes: the component (in its system
 // and place), its slot, then the driver attach with every input filled. A
-// draft with no driver makes no endpoint. A refusal part way takes back what was made before it rethrows.
+// draft with no driver makes no endpoint. A refusal after the component is
+// made deletes nothing: it throws a PartialSave naming what was made.
 export async function commitFlow(d: FlowDraft, io: FlowIO): Promise<Created> {
   const nm = d.name.trim();
   const c = await io.createComponent({
@@ -280,15 +296,19 @@ export async function commitFlow(d: FlowDraft, io: FlowIO): Promise<Created> {
     system: d.system || undefined,
     location: d.location || undefined,
   });
+  const name = c.name ? entityLabel({ name: c.name, label: c.label }) : undefined;
+  const made: Created = name ? { component: c.id, name } : { component: c.id };
+  if (d.system && d.slot) {
+    try {
+      await io.assignSlot(d.system, d.slot, c.id);
+    } catch (e) {
+      throw new PartialSave(made, "slot", e);
+    }
+  }
   try {
-    if (d.system && d.slot) await io.assignSlot(d.system, d.slot, c.id);
-    const name = c.name ? entityLabel({ name: c.name, label: c.label }) : undefined;
-    if (!d.driver) return { component: c.id, name };
-    const ep = await io.createEndpoint({ driver: d.driver, inputs: filledInputs(d), component: c.id, ...outpostPlacement(d.outpost) });
-    return { component: c.id, name, endpoint: ep.id };
+    return await saveAgain(made, d, io);
   } catch (e) {
-    await undoCreated({ component: c.id }, io);
-    throw e;
+    throw new PartialSave(made, "endpoint", e);
   }
 }
 
@@ -305,21 +325,26 @@ export function isSimAddressTaken(e: unknown): boolean {
 export const SIM_REPLAN_LIMIT = 3;
 
 // commitReplanning is commitFlow that recovers from a taken simulated address
-// (#2557): commitFlow has already taken its component back out, so the draft
-// is planned again (replan returns it with the next free address) and
-// committed again, without the operator retyping anything. Any other refusal,
-// or a race lost SIM_REPLAN_LIMIT times running, is thrown as it came.
+// (#2557): the component is kept, the draft is planned again (replan returns
+// it with the next free address) and only the endpoint is attached again,
+// without the operator retyping anything. Any other refusal, or a race lost
+// SIM_REPLAN_LIMIT times running, is thrown as a PartialSave once the
+// component exists.
 export async function commitReplanning(
   d: FlowDraft,
   io: FlowIO,
   replan: (d: FlowDraft) => Promise<FlowDraft>,
 ): Promise<Created> {
   let draft = d;
+  let made: Created | null = null;
   for (let tries = 0; ; tries++) {
     try {
-      return await commitFlow(draft, io);
+      return made ? await saveAgain(made, draft, io) : await commitFlow(draft, io);
     } catch (e) {
-      if (!isSimAddressTaken(e) || tries >= SIM_REPLAN_LIMIT) throw e;
+      if (e instanceof PartialSave) made = e.made;
+      const cause = e instanceof PartialSave ? e.cause : e;
+      const endpointRace = isSimAddressTaken(cause) && (!(e instanceof PartialSave) || e.at === "endpoint");
+      if (!endpointRace || tries >= SIM_REPLAN_LIMIT) throw made && !(e instanceof PartialSave) ? new PartialSave(made, "endpoint", e) : e;
       draft = await replan(draft);
     }
   }
@@ -333,15 +358,22 @@ export function placementPatch(value: string): { outpost?: string; pinned_to_ser
   return { outpost: value, pinned_to_server: false };
 }
 
-// saveAgain saves the draft on top of what was saved before (#3881): the
-// endpoint takes the new inputs and placement in place. Nothing is deleted and
-// nothing is made twice. The driver is the endpoint's for good, so it is not sent.
-export async function saveAgain(made: Created, d: FlowDraft, io: Pick<FlowIO, "updateEndpoint">): Promise<Created> {
-  if (made.endpoint) await io.updateEndpoint(made.endpoint, { inputs: filledInputs(d), ...placementPatch(d.outpost) });
-  return made;
+// saveAgain saves the draft on top of what was saved before (#3881): an
+// endpoint takes the new inputs and placement in place (the driver is the
+// endpoint's for good, so it is not sent), and an endpoint a refused save did
+// not make is made now. Nothing is deleted and nothing is made twice.
+export async function saveAgain(made: Created, d: FlowDraft, io: Pick<FlowIO, "updateEndpoint" | "createEndpoint">): Promise<Created> {
+  if (made.endpoint) {
+    await io.updateEndpoint(made.endpoint, { inputs: filledInputs(d), ...placementPatch(d.outpost) });
+    return made;
+  }
+  if (!d.driver) return made;
+  const ep = await io.createEndpoint({ driver: d.driver, inputs: filledInputs(d), component: made.component, ...outpostPlacement(d.outpost) });
+  return { ...made, endpoint: ep.id };
 }
 
-// undoCreated takes a commit back out: the endpoint first, since a component
+// undoCreated deletes what a save made, only behind the Delete a person
+// pressed in Cancel's prompt (ADR-3881.2): the endpoint first, since a component
 // that owns endpoints refuses its delete (#138).
 export async function undoCreated(made: Created, io: Pick<FlowIO, "deleteEndpoint" | "deleteComponent">): Promise<void> {
   if (made.endpoint) await io.deleteEndpoint(made.endpoint);

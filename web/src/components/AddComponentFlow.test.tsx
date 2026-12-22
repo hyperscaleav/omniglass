@@ -73,7 +73,7 @@ let fake!: Server;
 // What the API answers the flow: the catalogs its pickers read, the system's slots,
 // the simulator's plan, and the writes it makes. `calls` lists the writes, each as
 // its method, path and body, in the order the flow made them.
-function stub(opts: { pollFails?: { status: number; detail: string }; addressTaken?: boolean; hiddenOccupants?: boolean; presentation?: string; bindings?: unknown[] } = {}) {
+function stub(opts: { pollFails?: { status: number; detail: string }; endpointRefusedOnce?: boolean; addressTaken?: boolean; hiddenOccupants?: boolean; presentation?: string; bindings?: unknown[] } = {}) {
   const log: string[] = [];
   let endpoints: unknown[] = [];
   let created = false;
@@ -81,6 +81,7 @@ function stub(opts: { pollFails?: { status: number; detail: string }; addressTak
   // after the create does not list it, the next one serves it.
   let simReads = 0;
   let plans = 0;
+  let endpointRefused = false;
   const wrote = (req: Req) => log.push(`${req.method} ${req.path}` + (req.method === "POST" || req.method === "PUT" || req.method === "PATCH" ? ` ${req.body === undefined ? "" : JSON.stringify(req.body)}` : ""));
   const renderLabel = (req: Req) => {
     const b = req.body as { name?: string };
@@ -137,6 +138,10 @@ function stub(opts: { pollFails?: { status: number; detail: string }; addressTak
     },
     "POST /endpoints": (req: Req) => {
       wrote(req);
+      if (opts.endpointRefusedOnce && !endpointRefused) {
+        endpointRefused = true;
+        return reply({ title: "Unprocessable Entity", status: 422, detail: "input host: not a valid address" }, 422);
+      }
       endpoints = [{ id: E_NEW, name: "snmp", transport: "snmp", driver: "boreal-edge-snmp", outpost: "edge-hq", component_id: C_NEW }];
       return reply(endpoints[0], 201);
     },
@@ -436,6 +441,24 @@ describe("AddComponentFlow", () => {
     expect(patch).toBeTruthy();
     expect(JSON.parse(patch!.slice(`PATCH /endpoints/${E_NEW} `.length)).inputs).toEqual({ host: "127.60.0.9", port: "161", community: "sim-community" });
     expect(calls.filter((c) => c.startsWith("POST /components ") || c.startsWith("POST /endpoints "))).toHaveLength(2);
+    expect(calls.filter((c) => c.startsWith("DELETE"))).toEqual([]);
+  });
+
+  // #3881: nothing a person creates deletes itself, a failed save included.
+  it("keeps the component when the first save's endpoint is refused, and the next save creates the endpoint", async () => {
+    const calls = stub({ endpointRefusedOnce: true });
+    await mount();
+    await walkToCredentials();
+    await next("Create and test");
+    await waitFor(() => expect(current()).toBe("Endpoint"));
+    expect(screen.getByRole("alert").textContent).toMatch(/not a valid address/);
+    expect(calls.filter((c) => c.startsWith("DELETE"))).toEqual([]);
+    await next();
+    await waitFor(() => expect(current()).toBe("Credentials"));
+    await next("Save and test");
+    await waitFor(() => expect(current()).toBe("Test"));
+    expect(calls.filter((c) => c.startsWith("POST /components "))).toHaveLength(1);
+    expect(calls.filter((c) => c.startsWith("POST /endpoints "))).toHaveLength(2);
     expect(calls.filter((c) => c.startsWith("DELETE"))).toEqual([]);
   });
 

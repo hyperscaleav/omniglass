@@ -64,12 +64,16 @@ nothing.
 moment it is a real component: it shows in the component list and on the Explore canvas at once,
 before its test runs, and it is kept whether or not the test passes.
 
-After the save, nothing deletes it unless you press a **Delete** button:
+After the save, nothing deletes it unless you press a **Delete** button
+([ADR-3881.2](/developer/architecture/decisions/adr-3881-2/)):
 
+- If the server refuses the endpoint (or the slot) on the first save, the component is still saved.
+  The flow shows the refusal on **Endpoint**; fix it and press **Save and test**, which adds the
+  endpoint. A refused slot is filled from the system's own page.
 - **Back** from the test, or the test's **Fix the credentials** or **Fix the endpoint**, goes to an
   earlier step and keeps the component. **Save and test** saves your changes on top of it. You can go
   back as far as **Endpoint**: the address, the collector and the credentials can change there, but
-  not the driver. To change the product, the system or the location, use the component's own page.
+  not the driver (until the endpoint exists, the driver can still change). To change the product, the system or the location, use the component's own page.
 - **Cancel** asks first: **Delete** removes the component and its endpoint, and **Keep it** leaves
   both as they are and goes to Explore.
 - The **Explore** link, closing the tab or moving to another page keeps the component, with no

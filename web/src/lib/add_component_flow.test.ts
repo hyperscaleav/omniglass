@@ -22,6 +22,7 @@ import {
   collectorOf,
   undoCreated,
   saveAgain,
+  PartialSave,
   placementPatch,
   type FlowDraft,
   type FlowIO,
@@ -295,17 +296,23 @@ describe("commitFlow", () => {
     expect(io.log).toContain("assign sys-1/display c-1");
   });
 
-  it("takes the component back out when the endpoint is refused, so a failed commit leaves nothing", async () => {
+  // #3881: nothing a person creates deletes itself, a failed save included.
+  it("keeps the component when its endpoint is refused, and says what it saved", async () => {
     const io = fakeIO("endpoint");
-    await expect(commitFlow(full, io)).rejects.toThrow("endpoint refused");
-    expect(io.log.at(-1)).toBe("delete component c-1");
-    expect(io.deleteEndpoint).not.toHaveBeenCalled();
+    const e = await commitFlow(full, io).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(PartialSave);
+    expect((e as PartialSave).made).toEqual({ component: "c-1" });
+    expect((e as PartialSave).at).toBe("endpoint");
+    expect((e as PartialSave).cause).toEqual(new Error("endpoint refused"));
+    expect(io.deleteComponent).not.toHaveBeenCalled();
   });
 
-  it("takes the component back out when its slot is refused", async () => {
+  it("keeps the component when its slot is refused, and makes no endpoint yet", async () => {
     const io = fakeIO("slot");
-    await expect(commitFlow(full, io)).rejects.toThrow("slot refused");
-    expect(io.log.at(-1)).toBe("delete component c-1");
+    const e = await commitFlow(full, io).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(PartialSave);
+    expect((e as PartialSave).at).toBe("slot");
+    expect(io.deleteComponent).not.toHaveBeenCalled();
     expect(io.createEndpoint).not.toHaveBeenCalled();
   });
 
@@ -336,7 +343,7 @@ describe("isSimAddressTaken", () => {
 });
 
 describe("commitReplanning", () => {
-  it("plans again after a taken address and commits the fresh address, leaving no component behind", async () => {
+  it("plans again after a taken address and attaches the fresh address to the same component", async () => {
     const io = fakeIO();
     let first = true;
     vi.mocked(io.createEndpoint).mockImplementation(async (b) => {
@@ -351,14 +358,15 @@ describe("commitReplanning", () => {
     const made = await commitReplanning(full, io, replan);
     expect(made.endpoint).toBe("e-2");
     expect(replan).toHaveBeenCalledTimes(1);
-    expect(io.log).toContain("delete component c-1");
+    expect(io.createComponent).toHaveBeenCalledTimes(1);
+    expect(io.deleteComponent).not.toHaveBeenCalled();
     expect(io.log.at(-1)).toContain('"host":"127.60.0.10"');
   });
 
   it("does not plan again for any other refusal", async () => {
     const io = fakeIO("endpoint");
     const replan = vi.fn(async (d: FlowDraft) => d);
-    await expect(commitReplanning(full, io, replan)).rejects.toThrow("endpoint refused");
+    await expect(commitReplanning(full, io, replan)).rejects.toMatchObject({ at: "endpoint", made: { component: "c-1" } });
     expect(replan).not.toHaveBeenCalled();
   });
 
@@ -366,8 +374,10 @@ describe("commitReplanning", () => {
     const io = fakeIO();
     vi.mocked(io.createEndpoint).mockRejectedValue(taken("127.60.0.9"));
     const replan = vi.fn(async (d: FlowDraft) => d);
-    await expect(commitReplanning(full, io, replan)).rejects.toMatchObject({ status: 409 });
+    await expect(commitReplanning(full, io, replan)).rejects.toMatchObject({ at: "endpoint", cause: { status: 409 } });
     expect(replan).toHaveBeenCalledTimes(3);
+    expect(io.createComponent).toHaveBeenCalledTimes(1);
+    expect(io.deleteComponent).not.toHaveBeenCalled();
   });
 });
 
@@ -434,9 +444,15 @@ describe("saveAgain", () => {
     expect(io.log).toEqual([`update endpoint e-1 {"inputs":{"host":"10.0.0.9"},"outpost":"edge-hq","pinned_to_server":false}`]);
   });
 
-  it("does nothing for a component with no endpoint", async () => {
+  it("creates the endpoint a refused first save did not make", async () => {
     const io = fakeIO();
-    await saveAgain({ component: "c-1" }, full, io);
+    expect(await saveAgain({ component: "c-1" }, full, io)).toEqual({ component: "c-1", endpoint: "e-1" });
+    expect(io.log.at(-1)).toMatch(/^create endpoint .* on c-1 /);
+  });
+
+  it("does nothing for a component whose product takes no endpoint", async () => {
+    const io = fakeIO();
+    await saveAgain({ component: "c-1" }, { ...full, driver: "" }, io);
     expect(io.log).toEqual([]);
   });
 });
