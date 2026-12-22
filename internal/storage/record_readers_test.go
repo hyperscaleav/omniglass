@@ -520,3 +520,52 @@ func TestAServicesOwnReadsLeaveOutItsRecords(t *testing.T) {
 		t.Errorf("proj-1's power-state = %+v (%v), want the platform's kept-linked", v, err)
 	}
 }
+
+// A record's rows stay out of the service's own reads after the unmatched
+// list and the match let the record go (#3820): past the list's bound, or
+// not heard for its age, its rows are still on the service, under the record.
+// Here the platform kept a value under zr-9, which no relationship names, and
+// then forgot zr-9 everywhere it lists the records it heard.
+func TestARecordLetGoOfStaysOutOfTheServicesOwnReads(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	now := time.Now().UTC()
+	if err := r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.service,
+		Key: "light-source-hours", Instance: "zr-9", Value: 4444.125, Source: "feed", TS: now, Record: &storage.KeptRecord{}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.service,
+		Key: "power-state", Instance: "zr-9", Value: "kept-forgotten", Source: "feed", TS: now, Record: &storage.KeptRecord{}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.service,
+		Key: "power-state", Value: "own-whole", Source: "feed", TS: now}}); err != nil {
+		t.Fatal(err)
+	}
+	// the bound or the age pass let zr-9 go from both lists
+	r.exec(t, `delete from unmatched_record where upstream_component_id = $1::uuid`, r.service)
+	r.exec(t, `delete from service_record where service_id = $1::uuid`, r.service)
+	text := func(v any, err error) string {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	for name, got := range map[string]string{
+		"identity (effective properties)": text(r.gw.EffectiveProperties(r.ctx, "component", r.service, r.all)),
+		"own metrics (effective metrics)": text(r.gw.EffectiveMetrics(r.ctx, "component", r.service, r.all)),
+		"instances of power-state":        text(r.gw.ComponentInstances(r.ctx, "meetings-cloud", "power-state", r.all)),
+		"instances of light-source-hours": text(r.gw.ComponentInstances(r.ctx, "meetings-cloud", "light-source-hours", r.all)),
+	} {
+		for _, leak := range []string{"kept-forgotten", "zr-9", "4444.125"} {
+			if strings.Contains(got, leak) {
+				t.Errorf("the platform's %s shows %q after zr-9 was let go of:\n%s", name, leak, got)
+			}
+		}
+	}
+}

@@ -124,6 +124,11 @@ func writeUnmatchedRecords(ctx context.Context, tx pgx.Tx, us []UnmatchedRecordW
 		ids, keys, values, counts, firsts, lasts, carried); err != nil {
 		return fmt.Errorf("storage: record unmatched records: %w", err)
 	}
+	// The service keeps what it heard about each under the record, its log
+	// lines too (#3820), for longer than the list holds the record.
+	if err := noteKeptRecords(ctx, tx, keptPairs{services: ids, values: values}); err != nil {
+		return err
+	}
 	// A record let go of for the bound keeps what the match compares, so it is
 	// still matched, and lets go of the values kept for a person to read. One
 	// not heard for the whole age goes, unless it is linked (#3760).

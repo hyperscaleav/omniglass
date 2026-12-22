@@ -67,6 +67,15 @@ func plantFannedStore(t *testing.T) fannedStore {
 	}
 	f := fannedStore{oldStore: oldStore{dsn: dsn, conn: connectDSN(t, dsn)}, gw: gw,
 		linkedAt: time.Now().UTC().Truncate(24 * time.Hour)}
+	// The page reads here are today's, which read the records a service has
+	// kept rows under: a later table, made beside the old store as its own
+	// migration makes it.
+	raw, err := db.FS.ReadFile("migrations/20261222032331_kept_record.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keptUp, _, _ := strings.Cut(string(raw), "-- migrate:down")
+	mustExec(t, f.conn, strings.TrimPrefix(keptUp, "-- migrate:up"))
 	linkedAt := f.linkedAt
 	for _, sql := range []string{
 		`insert into property_type (name, official, data_type) values ('t-device-id', false, 'string'), ('t-power', false, 'string')`,

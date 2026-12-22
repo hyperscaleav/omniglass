@@ -967,6 +967,30 @@
      }
     ]
    },
+   "kept_record": {
+    "columns": [
+     {
+      "name": "service_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "value",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "first_kept_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ]
+   },
    "lease": {
     "columns": [
      {

@@ -84,7 +84,7 @@ var Subsystems = []Cluster{
 		// booking service scheduling a system), when each managed record was
 		// last reported, the records no relationship names (#3633), and the
 		// history every relationship write leaves.
-		"relationship_type", "manages_relationship", "manages_relationship_live", "schedules_relationship", "unmatched_record", "relationship_history",
+		"relationship_type", "manages_relationship", "manages_relationship_live", "schedules_relationship", "unmatched_record", "kept_record", "relationship_history",
 		// Whether each record a service has named is still in its list (#3633):
 		// what was last written for each owner and service, the services whose
 		// records can go missing with time, and when that pass last ran.

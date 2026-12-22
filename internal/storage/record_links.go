@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/jackc/pgx/v5"
@@ -75,18 +76,19 @@ func recordLinksWhereSQL(where string, history bool) string {
 // expression) holds at instance (an SQL expression) is one it keeps under one
 // of its records (#3820): the instance is a record's value, or a part of one
 // (<value>/<part>), of any relationship the owner is the upstream of, live or
-// ended, or of a record on its unmatched list. A service's own reads (its
-// identity, its own values, its instance list) leave such rows out: they are
-// about the things its records describe, and show in its reported-on-others
-// lists and its unmatched records instead. The empty instance is never a
-// record. A part is matched by the text before its first slash, so a part of
-// a record whose own value holds a slash is not caught. Each test is a probe
-// of the owner's relationship and unmatched indexes by value.
+// ended, or of a record it has kept a row under (kept_record, which outlasts
+// the unmatched list and the match). A service's own reads (its identity, its
+// own values and history, its events and lines, its instance list) leave such
+// rows out: they are about the things its records describe, and show in its
+// reported-on-others lists and its unmatched records instead, each held to
+// the reader's scope. The empty instance is never a record. A part is matched
+// by the text before its first slash. Each test is a probe of the owner's
+// relationship and kept-record indexes by value.
 func ownRecordInstanceSQL(owner, instance string) string {
 	values := `(` + instance + `, split_part(` + instance + `, '/', 1))`
 	return `(` + instance + ` <> '' and (exists (select 1 from ` + recordRows + ` r
 			where r.upstream_component_id = ` + owner + ` and r.value in ` + values + `)
-		or exists (select 1 from unmatched_record u where u.upstream_component_id = ` + owner + ` and u.value in ` + values + `)))`
+		or exists (select 1 from kept_record k where k.service_id = ` + owner + ` and k.value in ` + values + `)))`
 }
 
 // serviceNameSQL is the name of the service a relationship row r (an alias
@@ -252,13 +254,14 @@ func metricSeriesOfSQL(match, types string, history bool) string {
 // keptRowSQL is whether a row on owner at instance (SQL expressions) is one
 // a service keeps under a record (#3820): its instance is a record's value,
 // or starts with one and a slash (a part of the record), and the owner is a
-// service that has heard that record (service_record, unmatched_record) or a
-// relationship names it. Each probe is one index lookup.
+// service that has heard that record (service_record), has kept a row under
+// it (kept_record, as ownRecordInstanceSQL reads it), or a relationship names
+// it. Each probe is one index lookup.
 func keptRowSQL(owner, instance string) string {
 	return `(exists (select 1 from service_record sr where sr.service_id = ` + owner + `
 			and sr.value in (` + instance + `, split_part(` + instance + `, '/', 1)))
-		or exists (select 1 from unmatched_record u where u.upstream_component_id = ` + owner + `
-			and u.value in (` + instance + `, split_part(` + instance + `, '/', 1)))
+		or exists (select 1 from kept_record k where k.service_id = ` + owner + `
+			and k.value in (` + instance + `, split_part(` + instance + `, '/', 1)))
 		or exists (select 1 from ` + recordRows + ` r where r.upstream_component_id = ` + owner + `
 			and r.value in (` + instance + `, split_part(` + instance + `, '/', 1))))`
 }
@@ -516,6 +519,53 @@ func withKeptRoutes(ctx context.Context, q txQuerier, ids []string) (context.Con
 		return ctx, err
 	}
 	return context.WithValue(ctx, keptRoutesKey{}, routes), nil
+}
+
+// keptPairs is records services keep rows under: each service with the
+// record's value of the same index.
+type keptPairs struct {
+	services, values []string
+}
+
+// keptRecordsOf is, for each row of evs a service keeps under a record (of
+// gives its KeptRecord and instance), the service (its arc in arcs, aligned
+// with evs) and the record's value, once each pair: what noteKeptRecords
+// writes. A row with no instance is no record's. Pure.
+func keptRecordsOf[T any](evs []T, arcs []string, of func(T) (*KeptRecord, string)) keptPairs {
+	var out keptPairs
+	seen := map[[2]string]bool{}
+	for i, ev := range evs {
+		rec, instance := of(ev)
+		if rec == nil || instance == "" || i >= len(arcs) {
+			continue
+		}
+		value, _, _ := strings.Cut(instance, "/")
+		k := [2]string{arcs[i], value}
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		out.services, out.values = append(out.services, arcs[i]), append(out.values, value)
+	}
+	return out
+}
+
+// noteKeptRecords writes, in tx, that each service of kept keeps rows under
+// its record (#3820), so its own reads leave those
+// rows out for as long as they last (ownRecordInstanceSQL), after the
+// unmatched list and the match have let the record go. One statement for the
+// batch, in key order; a pair already noted is passed over.
+func noteKeptRecords(ctx context.Context, tx pgx.Tx, kept keptPairs) error {
+	if len(kept.services) == 0 {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `insert into kept_record (service_id, value)
+		select distinct k.service::uuid, k.value from unnest($1::text[], $2::text[]) as k(service, value)
+		order by 1, 2
+		on conflict do nothing`, kept.services, kept.values); err != nil {
+		return fmt.Errorf("storage: note the kept records: %w", err)
+	}
+	return nil
 }
 
 // keptIDs is the relationships the kept rows among rows name, "" for none.

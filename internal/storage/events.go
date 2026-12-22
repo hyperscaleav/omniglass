@@ -146,6 +146,9 @@ func (p *PG) writeEventSets(ctx context.Context, tx pgx.Tx, sets []eventSet) err
 	if len(evs) == 0 {
 		return nil
 	}
+	if err := noteKeptRecords(ctx, tx, keptRecordsOf(evs, arcs, func(e EventWrite) (*KeptRecord, string) { return e.Record, e.Instance })); err != nil {
+		return err
+	}
 	clock := sampleClock{q: tx}
 	ts := make([]time.Time, len(evs))
 	kinds := make([]string, len(evs))

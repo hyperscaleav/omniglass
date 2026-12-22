@@ -170,6 +170,9 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 	if len(evs) == 0 {
 		return 0, nil
 	}
+	if err := noteKeptRecords(ctx, tx, keptRecordsOf(evs, arcs, func(e PropertySampleWrite) (*KeptRecord, string) { return e.Record, e.Instance })); err != nil {
+		return 0, err
+	}
 	if transitionOnly {
 		if err := lockPropertySeries(ctx, tx, evs, arcs); err != nil {
 			return 0, err

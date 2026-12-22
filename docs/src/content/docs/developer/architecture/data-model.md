@@ -702,6 +702,11 @@ collection: {
     instance: text {constraint: primary_key}
     source: text {constraint: primary_key}
   }
+  kept_record: {
+    shape: sql_table
+    service_id: uuid {constraint: primary_key}
+    value: text {constraint: primary_key}
+  }
   lease: {
     shape: sql_table
     name: text {constraint: primary_key}
@@ -991,6 +996,7 @@ catalog.standard_property.property_type_id -> telemetry.property_type.id
 catalog.standard_property.standard_id -> catalog.standard.id
 catalog.system_type.parent_id -> catalog.system_type.id
 collection.deleted_endpoint_instance.component_id -> fleet.component.id
+collection.kept_record.service_id -> fleet.component.id
 collection.manages_match.relationship_id -> collection.manages_relationship.id
 collection.manages_relationship.downstream_component_id -> fleet.component.id
 collection.manages_relationship.downstream_system_id -> fleet.system.id

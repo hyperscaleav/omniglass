@@ -341,6 +341,9 @@ func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) (
 		}
 		evs = append(evs, setEvs...)
 	}
+	if err := noteKeptRecords(ctx, tx, keptRecordsOf(evs, arcs, func(e MetricSampleWrite) (*KeptRecord, string) { return e.Record, e.Instance })); err != nil {
+		return err
+	}
 	keys := sampleKeys(bareWrites(evs), func(e MetricSampleWrite) string { return e.Key })
 	eval, err := p.ingestRuleEvaluator(ctx, tx, keys)
 	if err != nil {
