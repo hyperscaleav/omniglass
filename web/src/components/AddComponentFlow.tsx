@@ -305,7 +305,13 @@ export default function AddComponentFlow(): JSX.Element {
       // by) is not sent: the Where step said so, and the server would refuse it.
       const send = { ...draft, driver: sendsOwn() ? "" : draft.driver, system: mayBind() ? draft.system : "", slot: mayBind() ? draft.slot : "" };
       const made = sim ? await commitReplanning(send, IO, replan) : await commitFlow(send, IO);
-      if (!made.endpoint) return await finish(made);
+      if (!made.endpoint) {
+        // A refused finish takes the component back out, so a retry starts clean.
+        setCreated(made);
+        await finish(made);
+        if (!finished()) await undo();
+        return;
+      }
       await revalidated(endpointsQuery.key);
       setSimWait(sim);
       setCreated(made);

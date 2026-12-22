@@ -384,6 +384,21 @@ describe("AddComponentFlow", () => {
     expect(calls[1]).toBe(`POST /components/${C_NEW}:finishAdding `);
   });
 
+  // #3546: with no endpoint the finish follows the create at once; a refused
+  // finish takes the component back out, so a retry does not make a second one.
+  it("takes a component with no endpoint back out when its finish is refused", async () => {
+    const calls = stub({ finishFails: { status: 500, detail: "the database is down" } });
+    await mount("/components/add?product=booking-service");
+    await next();
+    await waitFor(() => expect(current()).toBe("Where"));
+    await next();
+    await waitFor(() => expect(current()).toBe("Endpoint"));
+    await next("Create the component");
+    await screen.findByText(/the database is down/);
+    await waitFor(() => expect(calls.filter((c) => c.startsWith("DELETE"))).toEqual([`DELETE /components/${C_NEW}`]));
+    expect(screen.queryByTestId("landed")).toBeNull();
+  });
+
   it("offers that product's driver to no other product", async () => {
     stub();
     await mount("/components/add?product=boreal-edge-55");

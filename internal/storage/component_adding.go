@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/hyperscaleav/omniglass/internal/scope"
 )
 
@@ -49,7 +51,10 @@ func (p *PG) FinishAddingComponent(ctx context.Context, actorID, name string, re
 	// Locked, so a finish racing another reads the mark the first one left, and
 	// judged by the database's clock, the one the sweep reads.
 	if err := tx.QueryRow(ctx, `select adding_since is not null, coalesce(adding_since < now() - make_interval(secs => $2), false)
-		from component where id = $1 for update`, before.ID, AddingTimeout.Seconds()).Scan(&marked, &expired); err != nil {
+		from component where id = $1 for update`, before.ID, AddingTimeout.Seconds()).Scan(&marked, &expired); errors.Is(err, pgx.ErrNoRows) {
+		// The sweep removed it after it resolved.
+		return nil, ErrComponentNotFound
+	} else if err != nil {
 		return nil, fmt.Errorf("storage: lock component to finish adding: %w", err)
 	}
 	if expired {
@@ -97,6 +102,16 @@ func (p *PG) SweepAbandonedAdds(ctx context.Context) (int, error) {
 		errs []error
 	)
 	for _, id := range ids {
+		// A component someone put a child under cannot be deleted, so its
+		// endpoints are left alone too, and it is named in the error.
+		var children int
+		if err := p.pool.QueryRow(ctx, `select count(*) from component where parent_id = $1`, id).Scan(&children); err != nil {
+			return n, fmt.Errorf("storage: children of abandoned add %s: %w", id, err)
+		}
+		if children > 0 {
+			errs = append(errs, fmt.Errorf("abandoned add %s has %d child components; it is left for an operator", id, children))
+			continue
+		}
 		eps, err := p.pool.Query(ctx, `select id::text from endpoint where component = $1 order by id`, id)
 		if err != nil {
 			return n, fmt.Errorf("storage: endpoints of abandoned add %s: %w", id, err)
