@@ -128,9 +128,10 @@ its utilization before and after. Today only the ingest queue has a forecast a w
 `capacity.plan_limit` makes the limit a refusal. It holds either or both of:
 
 - `max_utilization`: the highest forecast utilization a write may push a queue to, by queue name
-  (`ingest`, `evaluation`, `calc_tick`, `database_pool`, `server_cpu`); `1` is every worker
+  (`ingest`, `evaluation`, `calc_tick`, `database_pool`); `1` is every worker
   busy. Only `ingest` refuses today: the others are accepted and refuse nothing, for the reasons below.
-  `outbox` is refused outright, since it has no forecast to hold a ceiling against.
+  `outbox` is refused outright, since it has no forecast to hold a ceiling against, and so is
+  `server_cpu`, which is not a measured queue.
 - `max_systems`: the most systems the install may hold.
 
 ```sh
@@ -142,9 +143,9 @@ A write over the limit is a `409` problem of type `plan-limit-exceeded` that nam
 and what the write would have brought it to, and nothing is written. A write that does not raise a queue
 is never held against it, however loaded it already is. Why the other queues refuse nothing: the calc tick keeps
 its forecast on the capacity page, but a write is checked against the rule evaluation pipeline it is part
-of, not against the calc tick alone; and the evaluation, database pool and server CPU forecasts are
+of, not against the calc tick alone; and the evaluation and database pool forecasts are
 hidden until they are proven ([#3612](https://github.com/hyperscaleav/omniglass/issues/3612)), so a
-`max_utilization` set for `calc_tick`, `evaluation`, `database_pool` or `server_cpu` refuses
+`max_utilization` set for `calc_tick`, `evaluation` or `database_pool` refuses
 nothing for now.
 
 Every write that adds load is checked the same way: creating a system (one, a batch, or a simulated

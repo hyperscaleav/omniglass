@@ -62,3 +62,12 @@ func TestPlanLimitRefusesTheOutbox(t *testing.T) {
 		t.Fatalf("an outbox ceiling error = %v, want one naming outbox", err)
 	}
 }
+
+// Server CPU is not a measured queue, so the settings page lists it as refused,
+// not accepted; this holds the page to what the setting does.
+func TestPlanLimitRefusesServerCPU(t *testing.T) {
+	err := Validate("capacity", map[string]any{"plan_limit": map[string]any{"max_utilization": map[string]any{"server_cpu": 0.9}}})
+	if err == nil || !strings.Contains(err.Error(), "server_cpu") {
+		t.Fatalf("a server_cpu ceiling error = %v, want one naming server_cpu", err)
+	}
+}
