@@ -667,7 +667,9 @@ func TestRelationshipListsSearchTheDownstreamIndex(t *testing.T) {
 				}
 				got[s.Index] = true
 			}
-			if !got["manages_relationship_live_record_key"] || !got["manages_relationship_downstream_component_idx"] {
+			// The upstream end is searched by either live index on the service.
+			upstream := got["manages_relationship_live_record_key"] || got["manages_relationship_live_upstream_idx"]
+			if !upstream || !got["manages_relationship_downstream_component_idx"] {
 				t.Errorf("%s searches %v, want each end's index", name, got)
 			}
 		}

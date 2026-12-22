@@ -1734,6 +1734,34 @@ func writeAuditRes(ctx context.Context, tx pgx.Tx, actorID, verb, resource, reso
 	return nil
 }
 
+// writeAuditResEach records, in one statement in the caller's transaction,
+// one write of the same verb on each of several resources: the row
+// writeAuditRes would write for each id with its old image (olds, aligned
+// with ids) and no new one, as a delete's. A bulk change writes its audit rows this way,
+// not one round trip a row.
+func writeAuditResEach(ctx context.Context, tx pgx.Tx, actorID, verb, resource string, ids []string, olds []any) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	oldJSON := make([]string, len(olds))
+	for i, o := range olds {
+		b, err := json.Marshal(o)
+		if err != nil {
+			return fmt.Errorf("storage: marshal audit: %w", err)
+		}
+		oldJSON[i] = string(b)
+	}
+	channel, client := auditChannelFrom(ctx)
+	if _, err := tx.Exec(ctx, `
+		insert into audit_log (actor_user_id, real_actor_user_id, actor_username, real_actor_username, verb, resource, resource_id, old, new, channel, client, agent)
+		select $1::uuid, $2::uuid, `+userIdentSQL("$1::uuid")+`, `+userIdentSQL("$2::uuid")+`, $3::text, $4::text, r.id, r.old::jsonb, null, $7::text, $8::text, $9::text
+		from unnest($5::text[], $6::text[]) with ordinality as r(id, old, n) order by r.n`,
+		nullize(actorID), nullize(realActorFrom(ctx)), verb, resource, ids, oldJSON, channel, client, agentFrom(ctx)); err != nil {
+		return fmt.Errorf("storage: write audit: %w", err)
+	}
+	return nil
+}
+
 // auditJSON marshals a row image for audit_log, a jsonb column held as
 // JSON bytes inline rather than base64 (inlineJSONBytes).
 func auditJSON(v any) (any, error) {

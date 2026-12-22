@@ -672,13 +672,15 @@ func (p *PG) endServiceLinks(ctx context.Context, tx pgx.Tx, actorID, service st
 	rels = rels[:min(len(rels), limit)]
 	taken, err := p.endRecordLinks(ctx, tx, actorID, rels, limit, func(part []*Relationship) error {
 		byType := map[string][]string{}
+		ids, olds := make([]string, 0, len(part)), make([]any, 0, len(part))
 		for _, r := range part {
 			byType[r.Type] = append(byType[r.Type], r.ID)
-			// Each part commits on its own, so each link it removes names
-			// who removed it, as an end does.
-			if err := writeAuditRes(ctx, tx, actorID, "delete", "relationship", r.ID, r.audit(), nil); err != nil {
-				return err
-			}
+			ids, olds = append(ids, r.ID), append(olds, r.audit())
+		}
+		// Each part commits on its own, so each link it removes names who
+		// removed it, as an end does: one statement for the part.
+		if err := writeAuditResEach(ctx, tx, actorID, "delete", "relationship", ids, olds); err != nil {
+			return err
 		}
 		for _, t := range slices.Sorted(maps.Keys(byType)) {
 			if _, err := tx.Exec(ctx, `delete from `+relationshipTable(t)+` where id = any($1::uuid[])`, byType[t]); err != nil {
