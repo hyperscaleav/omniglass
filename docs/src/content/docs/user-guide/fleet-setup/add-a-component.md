@@ -72,9 +72,22 @@ them. The last button on **Credentials** then reads **Create and test**. This is
 - a driver whose polls ride a held session (telnet, ssh, tls, websocket, udp, or tcp with a login).
 
 For these, **Create and test** creates the component and its endpoint, and the outpost runs each poll
-on the new endpoint. **Back** from the test, **Cancel**, or leaving the page before the last step
-takes the component and its endpoint out again. **Open the component** (or **Keep it untested**)
-keeps them.
+on the new endpoint. **Cancel**, **Back** from the test, or moving to another page of the console
+before the last step removes the component and endpoint the flow created at once. **Open the
+component** (or **Keep it untested**) keeps them.
+
+Closing the tab, reloading it, or a laptop going to sleep gives the page no chance to clean up, so
+the server does it on a timer. Until the last step, the new component is marked as being added: it
+stays out of the component list and the Explore canvas, and its own page still opens. **Open the
+component** or **Keep it untested** clears the mark. A component still marked after 30 minutes is
+removed by the server, with its endpoint, within a few minutes more, so an abandoned add leaves
+nothing behind. Past those 30 minutes the add can no longer be finished: the last step says so, and
+you add the component again. The removal is the server's, so the audit log shows it with no person
+named.
+
+From the API, a create with `being_added` sets the mark and `POST /components/{name}:finishAdding`
+clears it, for any tool that makes a component before its person is done. **Add** after a test
+before saving clears the mark as soon as it has made the component and its endpoint.
 
 ## Limits today
 

@@ -292,16 +292,20 @@ export function testBody(d: FlowDraft): ComponentTestBody {
 export type Created = { component: string; endpoint?: string };
 
 export type FlowIO = {
-  createComponent: (b: { product: string; name?: string; expected_name?: string; label?: string; system?: string; location?: string }) => Promise<{ id: string }>;
+  createComponent: (b: { product: string; name?: string; expected_name?: string; label?: string; system?: string; location?: string; being_added?: boolean }) => Promise<{ id: string }>;
   assignSlot: (system: string, slot: string, component: string) => Promise<void>;
   createEndpoint: (b: { driver: string; inputs: Record<string, string>; component: string; outpost?: string; pinned_to_server?: boolean }) => Promise<{ id: string }>;
   deleteEndpoint: (id: string) => Promise<void>;
   deleteComponent: (id: string) => Promise<void>;
+  finishAdding: (id: string) => Promise<void>;
 };
 
 // commitFlow creates what the draft describes: the component (in its system
 // and place), its slot, then the driver attach with every input filled. A
 // draft with no driver makes no endpoint. A refusal part way takes back what was made before it rethrows.
+// The component is marked as being added (#3546): it stays out of lists until
+// finishAdding, and the server removes it, with its endpoint, if the page is
+// closed or reloaded before then.
 export async function commitFlow(d: FlowDraft, io: FlowIO): Promise<Created> {
   const nm = d.name.trim();
   const c = await io.createComponent({
@@ -311,6 +315,7 @@ export async function commitFlow(d: FlowDraft, io: FlowIO): Promise<Created> {
     label: d.label.trim() || undefined,
     system: d.system || undefined,
     location: d.location || undefined,
+    being_added: true,
   });
   try {
     if (d.system && d.slot) await io.assignSlot(d.system, d.slot, c.id);
@@ -354,6 +359,11 @@ export async function commitReplanning(
       draft = await replan(draft);
     }
   }
+}
+
+// finishAdding ends the add: the component it made is kept and shows in lists.
+export async function finishAdding(made: Created, io: Pick<FlowIO, "finishAdding">): Promise<void> {
+  await io.finishAdding(made.component);
 }
 
 // undoCreated takes a commit back out: the endpoint first, since a component
