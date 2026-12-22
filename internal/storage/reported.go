@@ -359,6 +359,21 @@ func eventOwners(args []any, comps, syss []string) (string, []any) {
 	return "(" + parts[0] + " or " + parts[1] + ")", args
 }
 
+// keptPageComponents is the bind parameter (numbered param) a page of what a
+// service reported names its components by, as reportedEventsSQL takes it,
+// or "" when the page reads no row the service keeps under a record (#3820):
+// it shows no component, or none a relationship ever named (anyLinked).
+func keptPageComponents(ctx context.Context, q txQuerier, components []string, param int) (string, error) {
+	if len(components) == 0 {
+		return "", nil
+	}
+	linked, err := anyLinked(ctx, q, components, true)
+	if err != nil || !linked {
+		return "", err
+	}
+	return fmt.Sprintf("$%d::uuid[]", param), nil
+}
+
 // ReportedEvents lists the events the managing component reported on the components and
 // systems it manages or schedules inside rng, newest first. It reads the managing component's own
 // events through event_upstream_ts_idx and keeps those on an owner the
@@ -373,11 +388,16 @@ func (p *PG) ReportedEvents(ctx context.Context, managerID string, rng HistoryRa
 		return out, nil
 	}
 	bound, args := rng.predicate("e.ts", managerID, limit+1)
+	// eventOwners binds the components first, when there are any.
+	comps, err := keptPageComponents(ctx, p.pool, owners.components, len(args)+1)
+	if err != nil {
+		return out, err
+	}
 	cond, args := eventOwners(args, owners.components, owners.systems)
 	rows, err := p.pool.Query(ctx, fmt.Sprintf(`
 		select e.id, e.ts, et.name, e.instance, e.message, e.attributes, e.owner_kind, coalesce(e.component_id, e.system_id)::text,
 			`+ownerNameSQL("coalesce(e.component_id, e.system_id)")+`
-		from `+reportedEventsSQL("$1::uuid", bound, "$2")+` e
+		from `+reportedEventsSQL("$1::uuid", comps, bound, "$2")+` e
 		join event_type et on et.id = e.event_type_id
 		where %s and %s
 		order by e.ts desc, e.id desc
@@ -430,10 +450,14 @@ func (p *PG) ReportedLogs(ctx context.Context, managerID string, rng HistoryRang
 		return out, nil
 	}
 	args = append(args, owners.components)
+	comps, err := keptPageComponents(ctx, p.pool, owners.components, len(args))
+	if err != nil {
+		return out, err
+	}
 	rows, err := p.pool.Query(ctx, fmt.Sprintf(`
 		select log_line.id, ts, `+ownerNameSQL("log_line.component_id")+`, log_line.component_id::text, instance, source,
 			coalesce(severity, ''), coalesce(facility, ''), message, attributes, labels, coalesce(correlation_id, ''), received_at, %s
-		from `+reportedLogLinesSQL("$1::uuid", bound+cond, "$2")+` log_line
+		from `+reportedLogLinesSQL("$1::uuid", comps, bound+cond, "$2")+` log_line
 		where log_line.component_id = any($%d::uuid[]) and %s%s
 		order by %s desc, log_line.id desc
 		limit $2`, logUpstreamCols, len(args), bound, cond, logArrival), args...)

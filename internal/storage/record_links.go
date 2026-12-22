@@ -459,25 +459,40 @@ func reportedMetricSeriesSQL(service string) string {
 			and s.upstream_component_id is null)`
 }
 
+// pageLinksSQL is serviceLinksSQL narrowed to the relationships that name
+// one of the components comps (an SQL uuid[] expression): the owners a page
+// of what the service reported may show, so a page narrowed to one thing, or
+// read by someone who may view few, walks only those relationships' rows.
+func pageLinksSQL(service, comps string) string {
+	return recordLinksWhereSQL("r.upstream_component_id = "+service+" and r.downstream_component_id = any("+comps+")", true)
+}
+
 // reportedEventsSQL is the events a service reported on others (service an
 // SQL expression), shaped as event: the rows on another owner naming it as
-// their upstream_component_id, and each event it keeps under a record, on the
-// component the record's relationship named when the event happened. A read
-// of a page passes where (a predicate over an event e, such as its range) and
+// their upstream_component_id, and, when comps is set (an SQL uuid[]
+// expression, the components the page may show), each event it keeps under a
+// record, on the component of comps the record's relationship named when the
+// event happened. A read with comps empty (no component on the page, or none a
+// relationship ever named, anyLinked) plans no relationship at all. A read of
+// a page passes where (a predicate over an event e, such as its range) and
 // limit (the page's rows, an SQL expression): each relationship then gives at
 // most its limit newest events that hold where, one index walk on (service,
-// record, time) that stops there, so a page costs the page times the records,
-// never every event the records hold in the range. Each relationship's rows
-// all fall on one owner, so the page's owner test needs nothing more. A kept
-// event is on the service, a component, so its system, location and outpost
-// are null, said as constants so a read of one system plans no relationship.
-func reportedEventsSQL(service, where, limit string) string {
-	return `(select ` + eventCols + ` from event where upstream_component_id = ` + service + `
+// record, time) that stops there, so a page costs the page times the
+// relationships it may show, never every event the records hold in the range.
+// A kept event is on the service, a component, so its system, location and
+// outpost are null, said as constants so a read of one system plans no
+// relationship.
+func reportedEventsSQL(service, comps, where, limit string) string {
+	own := `(select ` + eventCols + ` from event where upstream_component_id = ` + service
+	if comps == "" {
+		return own + `)`
+	}
+	return own + `
 		union all
 		select e.id, e.ts, e.owner_kind, ''::text, e.message, e.attributes, e.provenance, ` + linkedSourceSQL("l", "e") + `,
 			e.source_rule, e.source_rule_version, l.component, null::uuid, null::uuid, null::uuid, e.event_type_id,
 			e.origin, e.source_event_id, e.correlation_id, e.source_log_line_id, e.derived_by_rule_id, e.alarm_id, l.service
-		from ` + serviceLinksSQL(service) + ` l
+		from ` + pageLinksSQL(service, comps) + ` l
 		cross join lateral (select * from event e where e.component_id = l.service and e.instance = l.record and e.upstream_component_id is null
 			and e.ts >= l.valid_from and e.ts < l.valid_to and ` + where + `
 			order by e.ts desc, e.id desc limit ` + limit + `) e)`
@@ -487,12 +502,16 @@ func reportedEventsSQL(service, where, limit string) string {
 // log_line, by when a line arrived. where is a predicate over a line named
 // log_line (its range and filter), and limit bounds each relationship's
 // newest lines that hold it.
-func reportedLogLinesSQL(service, where, limit string) string {
-	return `(select ` + logLineCols + ` from log_line where upstream_component_id = ` + service + `
+func reportedLogLinesSQL(service, comps, where, limit string) string {
+	own := `(select ` + logLineCols + ` from log_line where upstream_component_id = ` + service
+	if comps == "" {
+		return own + `)`
+	}
+	return own + `
 		union all
 		select g.id, g.ts, ''::text, l.component, g.source, g.severity, g.facility, g.message, g.attributes, g.labels,
 			g.correlation_id, g.received_at, l.service
-		from ` + serviceLinksSQL(service) + ` l
+		from ` + pageLinksSQL(service, comps) + ` l
 		cross join lateral (select * from log_line log_line where log_line.component_id = l.service and log_line.instance = l.record
 			and log_line.upstream_component_id is null
 			and coalesce(log_line.received_at, log_line.ts) >= l.valid_from and coalesce(log_line.received_at, log_line.ts) < l.valid_to
