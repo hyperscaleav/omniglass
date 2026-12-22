@@ -26,7 +26,8 @@ type IngestGroup struct {
 	Events     []EventWrite
 	LogLines   []LogLineWrite
 	Fanned     *FannedRows
-	Unbound    []UnboundIdentityWrite
+	Unmatched  []UnmatchedRecordWrite
+	Records    []ServiceRecordWrite
 	// SeenEndpoint is the endpoint that delivered the group's task, stamped
 	// seen (endpoint_live) in the batch's transaction unless the group is
 	// refused (#933, #1928). Empty stamps nothing.
@@ -39,6 +40,11 @@ type IngestGroup struct {
 	// collection-failed is a read that did not complete, which marks the
 	// task's table stale and changes none of its rows.
 	TableRead *TableReadWrite
+	// RecordRead is a complete read of the list of records the group's task
+	// reads from its service (#3633): every record it listed. The landing
+	// marks each record of the service on that key that the read left out as
+	// missing. Nil when the task lists none or its read was not complete.
+	RecordRead *RecordReadWrite
 }
 
 // TableReadWrite is one complete table read: the instance of every row it
@@ -95,7 +101,7 @@ type landGroup struct {
 func (b IngestBatch) groups() []landGroup {
 	out := make([]landGroup, 0, len(b.Groups)+1)
 	top := IngestGroup{Writer: b.Writer, Metrics: b.Metrics, Properties: b.Properties, Events: b.Events,
-		LogLines: b.LogLines, Fanned: b.Fanned, Unbound: b.Unbound}
+		LogLines: b.LogLines, Fanned: b.Fanned, Unmatched: b.Unmatched, Records: b.Records}
 	if top.carries() {
 		out = append(out, landGroup{IngestGroup: top, index: -1, whole: true})
 	}
@@ -107,8 +113,8 @@ func (b IngestBatch) groups() []landGroup {
 
 // carries reports whether the group has any row to land.
 func (g IngestGroup) carries() bool {
-	f := g.Fanned != nil && (len(g.Fanned.Metrics)+len(g.Fanned.Properties)+len(g.Fanned.Events) > 0)
-	return f || len(g.Metrics)+len(g.Properties)+len(g.Events)+len(g.LogLines)+len(g.Unbound) > 0
+	f := g.Fanned != nil && (len(g.Fanned.Metrics)+len(g.Fanned.Properties)+len(g.Fanned.Events)+len(g.Fanned.LogLines) > 0)
+	return f || len(g.Metrics)+len(g.Properties)+len(g.Events)+len(g.LogLines)+len(g.Unmatched)+len(g.Records) > 0
 }
 
 // allMetrics is every metric sample the batch carries, its groups' and
@@ -227,50 +233,46 @@ func (p *PG) preloadArcs(ctx context.Context, bt *batchTx, groups []landGroup, o
 	return nil
 }
 
-// fanGroups is the fanned rows' fence, read once for every group: which of
-// their owners each group's conduit routes to (an identity binding or a live
-// observation relationship, identityRoutesSQL), in one statement however many
-// groups and conduits, held on a copy of each group's fan-out writer (the
-// caller's rows are untouched) for every lane, and each bound owner's arc
-// known without a read of its own (a binding's owner exists, by its foreign
-// key). A row whose owner is no longer bound (an operator unbound it, or
-// deleted the owner, after the ingest resolved it) is stale, not refused:
-// refusing it would drop the conduit's own rows and every other owner's with
-// it. The batch fails transiently, writing nothing, and its redelivery
-// resolves the bindings afresh.
+// fanGroups is the fence on what services report about others, read once for
+// the whole batch however many groups and services it carries. The ingest
+// worked out where each record goes before this transaction began, so it is
+// read again here: every relationship that placed a row must still be live on
+// its service and lead to that row's owner (read by its id), and no record
+// held as unmatched may have a live relationship now. Anything else is stale,
+// not refused (ErrFanoutStale): refusing would drop the service's own rows and
+// every other owner's, and keeping a placed record as unmatched would lose its
+// value. The batch fails for now, writing nothing, and its redelivery works
+// out its records afresh. What each service manages is held on a copy of the
+// group's fan-out writer (the caller's rows are untouched), and each owner's
+// arc is known without a read of its own (a live relationship's end exists, by
+// its foreign key).
 func fanGroups(ctx context.Context, bt *batchTx, groups []landGroup) error {
-	var conduits, owners []string
+	var ids []string
 	for _, g := range groups {
-		if g.Fanned == nil || !isUUID(g.Fanned.Writer.Component) {
-			continue
-		}
-		for _, r := range g.Fanned.keyed() {
-			if isUUID(r.owner) {
-				conduits, owners = append(conduits, g.Fanned.Writer.Component), append(owners, r.owner)
-			}
+		if g.Fanned != nil {
+			ids = append(ids, g.Fanned.Relationships...)
 		}
 	}
-	bound := map[string]map[string]bool{}
-	if len(conduits) > 0 {
-		rows, err := bt.Query(ctx, `select b.conduit_id::text, b.owner_kind, coalesce(b.component_id, b.system_id)::text
-			from `+identityRoutesSQL+` b join unnest($1::uuid[], $2::uuid[]) as t(conduit, owner)
-			on b.conduit_id = t.conduit and coalesce(b.component_id, b.system_id) = t.owner`, conduits, owners)
+	type route struct{ upstream, owner string }
+	live := make(map[string]route, len(ids))
+	if len(ids) > 0 {
+		rows, err := bt.Query(ctx, `select id::text, upstream_component_id::text,
+				case when downstream_system_id is not null then 'system' else 'component' end,
+				coalesce(downstream_component_id, downstream_system_id)::text
+			from `+recordRows+` r where id = any($1::uuid[]) and ended_at is null`, ids)
 		if err != nil {
-			return fmt.Errorf("storage: read the conduit's bindings: %w", err)
+			return fmt.Errorf("storage: read the batch's relationships: %w", err)
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var conduit, kind, id string
-			if err := rows.Scan(&conduit, &kind, &id); err != nil {
-				return fmt.Errorf("storage: read the conduit's bindings: %w", err)
+			var id, upstream, kind, owner string
+			if err := rows.Scan(&id, &upstream, &kind, &owner); err != nil {
+				return fmt.Errorf("storage: read the batch's relationships: %w", err)
 			}
-			if bound[conduit] == nil {
-				bound[conduit] = map[string]bool{}
-			}
-			bound[conduit][fanEvalKey(kind, id)] = true
+			live[id] = route{upstream: upstream, owner: fanEvalKey(kind, owner)}
 		}
 		if err := rows.Err(); err != nil {
-			return fmt.Errorf("storage: read the conduit's bindings: %w", err)
+			return fmt.Errorf("storage: read the batch's relationships: %w", err)
 		}
 	}
 	for i, g := range groups {
@@ -278,20 +280,55 @@ func fanGroups(ctx context.Context, bt *batchTx, groups []landGroup) error {
 			continue
 		}
 		f := *g.Fanned
-		got := bound[f.Writer.Component]
-		if got == nil {
-			got = map[string]bool{}
+		owners := make(map[string]bool, len(f.Relationships))
+		for _, id := range f.Relationships {
+			r, ok := live[id]
+			if !ok || r.upstream != f.Writer.Component {
+				return fmt.Errorf("%w: relationship %s", ErrFanoutStale, id)
+			}
+			owners[r.owner] = true
 		}
-		f.Writer.fanOwners = got
+		f.Writer.fanOwners = owners
 		for _, r := range f.keyed() {
-			if !got[fanEvalKey(r.ownerKind, r.owner)] {
+			if !owners[fanEvalKey(r.ownerKind, r.owner)] {
 				return fmt.Errorf("%w: %s/%s", ErrFanoutStale, r.ownerKind, r.owner)
 			}
 		}
-		for k := range got {
+		for _, l := range f.LogLines {
+			if l.UpstreamID != f.Writer.Component || !owners[fanEvalKey("component", l.OwnerID)] {
+				return fmt.Errorf("%w: log line on component/%s", ErrFanoutStale, l.OwnerID)
+			}
+		}
+		for k := range owners {
 			bt.arcs[k] = k[strings.IndexByte(k, 0)+1:]
 		}
 		groups[i].Fanned = &f
+	}
+	return unmatchedStillUnplaced(ctx, bt, groups)
+}
+
+// unmatchedStillUnplaced is the other half of the fence: a relationship made
+// after the batch was resolved places a record the batch would keep as
+// unmatched, and the batch is resolved again instead (ErrFanoutStale).
+func unmatchedStillUnplaced(ctx context.Context, bt *batchTx, groups []landGroup) error {
+	var on, keys, values []string
+	for _, g := range groups {
+		for _, u := range g.Unmatched {
+			on, keys, values = append(on, u.ManagedByID), append(keys, u.Key), append(values, u.Value)
+		}
+	}
+	if len(on) == 0 {
+		return nil
+	}
+	var placed bool
+	if err := bt.QueryRow(ctx, `select exists (select 1 from unnest($1::uuid[], $2::text[], $3::text[]) as u(service, key, value)
+		join property_type_in_effect() t on t.name = u.key
+		join `+recordRows+` r on r.upstream_component_id = u.service and r.key_id = t.id
+			and r.value = u.value and r.ended_at is null)`, on, keys, values).Scan(&placed); err != nil {
+		return fmt.Errorf("storage: read the unmatched records' relationships: %w", err)
+	}
+	if placed {
+		return fmt.Errorf("%w: an unmatched record has a relationship now", ErrFanoutStale)
 	}
 	return nil
 }
@@ -368,7 +405,11 @@ func (p *PG) admitGroup(ctx context.Context, tx pgx.Tx, g landGroup) error {
 			return err
 		}
 	}
-	for _, ln := range g.LogLines {
+	var fannedLines []LogLineWrite
+	if g.Fanned != nil {
+		fannedLines = g.Fanned.LogLines
+	}
+	for _, ln := range slices.Concat(g.LogLines, fannedLines) {
 		if ln.OwnerKind != "component" {
 			return fmt.Errorf("storage: log line %s: log_line is component-owned (#589), refusing owner_kind %q (an outpost's self-logs land in outpost_log)", ln.OwnerID, ln.OwnerKind)
 		}
@@ -426,16 +467,16 @@ func byWriteIdentity[S any](sets []S, writer func(S) KeyWriter) [][]S {
 	return out
 }
 
-// mergeUnbound folds rows naming one identity (conduit, key and value) into
+// mergeUnmatched folds rows naming one record (service, key and value) into
 // one, in the order each first appears: counts summed, the first and last
 // heard the earliest and latest, the carried keys their union. One upsert
 // cannot touch a row twice, and a tick's groups can each hear the same
-// unbound identity. Pure.
-func mergeUnbound(us []UnboundIdentityWrite) []UnboundIdentityWrite {
+// unmatched record. Pure.
+func mergeUnmatched(us []UnmatchedRecordWrite) []UnmatchedRecordWrite {
 	at := map[[3]string]int{}
-	out := make([]UnboundIdentityWrite, 0, len(us))
+	out := make([]UnmatchedRecordWrite, 0, len(us))
 	for _, u := range us {
-		k := [3]string{u.ConduitID, u.Key, u.Value}
+		k := [3]string{u.ManagedByID, u.Key, u.Value}
 		i, ok := at[k]
 		if !ok {
 			at[k] = len(out)

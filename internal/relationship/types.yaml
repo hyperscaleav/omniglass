@@ -5,12 +5,15 @@
 # (behaviors.go); a type that only recombines them is a row here plus its own
 # <type>_relationship table, and a type that needs a new behavior needs code.
 #
-# Each phase of #3624 adds the types it builds. Phase 0 builds observation.
+# Each phase of #3624 adds the types it builds. Phase 0 built the first type
+# (then called observation), and phase 1 made it manages and added schedules.
+#
+# The rows are in name order.
 #
 # Fields:
 #   name                  the type, and the prefix of its table (<name>_relationship)
-#   upstream_verb         how the upstream reads ("observes")
-#   downstream_verb       how the downstream reads ("observed by")
+#   upstream_verb         how the upstream reads ("manages")
+#   downstream_verb       how the downstream reads ("managed by")
 #   upstream_kinds        what the upstream end may be: component, system
 #   downstream_kinds      what the downstream end may be
 #   upstream_instances    the row nouns an upstream instance names (a driver's `instances:`)
@@ -26,12 +29,18 @@
 #   freshness             when a downstream counts as fresh again after its upstream recovers
 #   behaviors             what the type passes on, each a behavior and its parameters
 relationship_types:
-  - name: observation
-    upstream_verb: observes
-    downstream_verb: observed by
+  # One component manages another component or a system, on one record it
+  # reports (ADR-3624 decision 2): a cloud platform and the systems and components
+  # it manages, or a control processor and a sensor on its bus (the record's
+  # key the bus address). Its values come in through the row, and commands and
+  # declared values for a managed component go out through it; what can be
+  # sent is what the managing component's driver exposes.
+  - name: manages
+    upstream_verb: manages
+    downstream_verb: managed by
     upstream_kinds: [component]
     downstream_kinds: [component, system]
-    upstream_instances: [records, card-slots]
+    upstream_instances: [records]
     downstream_instances: []
     per_upstream_instance: 1
     extra_columns: [key, value]
@@ -39,11 +48,35 @@ relationship_types:
     on_delete: { upstream: refused_while_filling, downstream: removed }
     quorum_allowed: false
     # Phase 4 of #3624 turns slot filling on: fills_slots true and the
-    # slot_fill scope of explains. Until then an observation fills no slot.
+    # slot_fill scope of explains. Until then a manages row fills no slot.
     fills_slots: false
     proposals: true
-    freshness: observer_record
+    freshness: upstream_record
     behaviors:
       - name: explains
-        scopes: [routed_values]
+        scopes: [routed_values, sent_commands]
+      - name: routes_values
+      - name: routes_commands
+      - name: routes_declared_values
+  # A booking service schedules a system on one record it reports,
+  # its calendar resource ID (ADR-3624 decision 2). Added bare in phase 1: its
+  # rows place the service's records on systems and keep their history. It
+  # explains nothing, and booking slot fills come with the bookings work
+  # (#3062).
+  - name: schedules
+    upstream_verb: schedules
+    downstream_verb: scheduled by
+    upstream_kinds: [component]
+    downstream_kinds: [system]
+    upstream_instances: [records]
+    downstream_instances: []
+    per_upstream_instance: 1
+    extra_columns: [key, value]
+    upstream_permission: update
+    on_delete: { upstream: removed, downstream: removed }
+    quorum_allowed: false
+    fills_slots: false
+    proposals: false
+    freshness: none
+    behaviors:
       - name: routes_values

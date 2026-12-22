@@ -133,8 +133,8 @@ func TestClockOffsetEnvReachesThePushersEngine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer e.StopAll()
-	if got := e.Clock().Offset; got != off {
+	defer e.stop()
+	if got := e.own.Clock().Offset; got != off {
 		t.Fatalf("the pushers' engine runs offset %v, want %v", got, off)
 	}
 }

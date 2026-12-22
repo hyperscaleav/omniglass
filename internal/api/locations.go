@@ -426,7 +426,7 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 
 	huma.Register(api, a.gated(huma.Operation{
 		OperationID:   "create-location",
-		Extensions:    mcpExposed(),
+		Extensions:    cliExample(mcpExposed(), "omniglass location create --location-type campus --name main-campus"),
 		Method:        http.MethodPost,
 		Path:          "/locations",
 		DefaultStatus: http.StatusCreated,
@@ -477,6 +477,7 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		l, err := gw.MoveLocation(ctx, actorID(ctx), in.Name, storage.LocationMove{
 			ParentName: in.Body.Parent,
 			Secrets:    a.secretBind(ctx),
+			Match:      a.matchUse(ctx),
 		}, a.scopeFor(ctx, "location", "read"), a.scopeFor(ctx, "location", "move"))
 		if err != nil {
 			switch {
@@ -593,6 +594,10 @@ func locationMoverName(ctx context.Context, gw storage.Gateway, a *authenticator
 // name-clash 409, and the request faults 422. A placement violation carries
 // the offending child and parent type names in its message.
 func mapLocationErr(err error) error {
+	// More for a service to match takes update over what is added (#3760).
+	if errors.Is(err, storage.ErrMatchScopeForbidden) {
+		return huma.Error403Forbidden(err.Error())
+	}
 	// A move that would hand an attached secret to another collector takes
 	// secret:bind over it (#3514).
 	if errors.Is(err, storage.ErrSimAddressTaken) {

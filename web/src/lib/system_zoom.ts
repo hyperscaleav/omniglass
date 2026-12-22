@@ -18,7 +18,7 @@
 // id to offer, and the first dot wins, which is the honest limit until the
 // assignment wire grows one.
 
-import type { AlarmRoot } from "./consequence";
+import type { AlarmRoot } from "./caused";
 import type { EffectiveSlotBody, FleetHealthOutputBody, HealthSlotBody } from "../api/api.gen";
 import type { FleetView } from "./fleet";
 import { entityLabel } from "./entities";
@@ -228,7 +228,7 @@ export type AlarmRow = {
   snoozedBy: string;
   // Dependency correlation (#3102): whether an upstream's outage explains
   // it, and the root as far as the reader may open it (null otherwise).
-  consequential: boolean;
+  caused: boolean;
   root: AlarmRoot | null;
   // Who owns it (#3200): a component, a child system in a slot (#3645), or the
   // system itself for a rule's evaluation over its slots together
@@ -302,7 +302,7 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
         acknowledgedBy: a.acknowledged_by ?? "",
         snoozedUntil: a.snoozed_until ?? null,
         snoozedBy: a.snoozed_by ?? "",
-        consequential: a.consequential ?? false,
+        caused: a.caused ?? false,
         root: a.root_alarm ?? null,
         rule: "",
         slots: "",
@@ -335,7 +335,7 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
         acknowledgedBy: a.acknowledged_by ?? "",
         snoozedUntil: a.snoozed_until ?? null,
         snoozedBy: a.snoozed_by ?? "",
-        consequential: a.consequential ?? false,
+        caused: a.caused ?? false,
         root: a.root_alarm ?? null,
         rule: "",
         slots: "",
@@ -362,7 +362,7 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
       acknowledgedBy: a.acknowledged_by ?? "",
       snoozedUntil: a.snoozed_until ?? null,
       snoozedBy: a.snoozed_by ?? "",
-      consequential: a.consequential ?? false,
+      caused: a.caused ?? false,
       root: a.root_alarm ?? null,
       owner: "system",
       rule: a.raised_by_rule ?? "",

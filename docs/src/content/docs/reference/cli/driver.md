@@ -96,9 +96,9 @@ Runs a driver spec's polls once through the outpost named, against the target it
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--driver` | string | (none) | A stored driver to preview, by name; or give spec |
-| `--inputs` | string | (none) | The inputs an attach would take (host, port, a secret by name); a secret must be one you may bind (secret:bind), since a preview hands it to the target |
+| `--inputs` | string | (none) | The inputs an attach would take (host, port, a secret by name); a secret must be one you may bind (secret:bind), since a preview hands it to the target (a JSON object) |
 | `--outpost` | string | (none) | The outpost that runs the preview, by name: the one that reaches the target |
-| `--polls` | string | (none) | The polls to run, by name; absent runs every poll |
+| `--polls` | string | (none) | The polls to run, by name; absent runs every poll (a JSON array) |
 | `--spec` | string | (none) | A driver spec to preview inline, unsaved; or give driver |
 | `--timeout-seconds` | int | `0` | How long the outpost may take for the whole preview (default 15, at most 30) |
 

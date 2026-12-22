@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -36,7 +37,7 @@ type goHandlers struct {
 // holds its animator for StartBehaviors. model is the row of the product the
 // component simulates, the zero Model for a component of the family itself.
 func (d *Component) addHandlers(h spec.Handlers, model spec.Model) error {
-	d.fam = &goHandlers{model: model, animate: h.Animate, ticks: h.Ticks, src: behave.NewSource(d.ComponentID), faults: h.Faults}
+	d.fam = &goHandlers{model: model, animate: h.Animate, ticks: h.Ticks, src: behave.NewSource(d.ComponentID), faults: append(slices.Clone(h.Faults), model.Faults...)}
 	for _, r := range h.HTTP {
 		method, path, err := parseMatch(r.Match)
 		if err != nil {

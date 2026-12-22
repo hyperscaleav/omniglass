@@ -112,7 +112,7 @@ func createSystemWithSlots(ctx context.Context, a *authenticator, gw storage.Gat
 	if err != nil {
 		return nil, mapSlotsCreateErr(err)
 	}
-	made, warnings, err := admitted(ctx, adm, func(ctx context.Context) (*storage.Planned, error) {
+	made, warnings, err := admittedSystems(ctx, adm, func(ctx context.Context) (*storage.Planned, error) {
 		made, err := gw.CreatePlan(ctx, actorID(ctx), storage.Plan{Systems: []storage.PlannedSystem{ps}}, planScopes(ctx, a))
 		if err != nil {
 			return nil, mapSlotsCreateErr(err)
@@ -164,7 +164,7 @@ func batchCreateSystemsWithSlots(ctx context.Context, a *authenticator, gw stora
 		}
 		planned[i], plans[i] = ps, sp
 	}
-	made, warnings, err := admitted(ctx, adm, func(ctx context.Context) ([]storage.PlannedSystemResult, error) {
+	made, warnings, err := admittedSystems(ctx, adm, func(ctx context.Context) ([]storage.PlannedSystemResult, error) {
 		made, err := gw.BatchCreatePlannedSystems(ctx, actorID(ctx), planned, planScopes(ctx, a), validateOnly)
 		if err != nil {
 			return nil, batchErr(err, mapSlotsCreateErr)

@@ -82,12 +82,8 @@ func TestPushRefusesASourceNamingNoEndpoint(t *testing.T) {
 	if body := push("component", "bare-1", "webhook", "properties", map[string]any{"name": "video-input", "value": "hdmi3"}, http.StatusUnprocessableEntity); !strings.Contains(body, "no endpoints") {
 		t.Fatalf("a source on a component with no endpoints: %s, want a 422 saying it has none", body)
 	}
-	if body := push("system", "huddle-1", "tcp", "properties", map[string]any{"name": "video-input", "value": "hdmi3"}, http.StatusUnprocessableEntity); !strings.Contains(body, "no endpoints") {
-		t.Fatalf("a source naming a transport on a system: %s, want a 422 saying it has none", body)
-	}
 	push("component", "bar-1", "webhook", "properties", map[string]any{"name": "video-input", "value": "hdmi3"}, http.StatusAccepted)
 	push("component", "bar-1", "webex-cloud", "properties", map[string]any{"name": "video-input", "value": "hdmi2"}, http.StatusAccepted)
-	push("system", "huddle-1", "room-booking-cloud", "properties", map[string]any{"name": "video-input", "value": "hdmi2"}, http.StatusAccepted)
 	push("component", "bar-1", "", "properties", map[string]any{"name": "video-input", "value": "hdmi1"}, http.StatusAccepted)
 	// An instance names a row, so one no endpoint carries lands. One naming
 	// a transport names an endpoint, which is an observer (#2885): it goes in

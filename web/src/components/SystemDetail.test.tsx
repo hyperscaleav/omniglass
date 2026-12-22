@@ -120,8 +120,8 @@ function world(over: { actions?: string[]; health?: unknown; slots?: unknown[]; 
     "/components/{name}/alarms": { alarms: [] },
     "/components/{name}/alarms/{id}:timeline": { entries: [{ at: "2026-08-15T14:00:00Z", kind: "event", what: "icmp-unreachable", alarm: "al-1" }] },
     "/components/{name}/dependencies": { upstream: [], downstream: [] },
-    "/components/{name}/identity-bindings": { bindings: [] },
-    "/components/{name}/unbound-identities": { identities: [] },
+    "/components/{name}/relationships": { relationships: [], hidden_upstreams: 0, hidden_downstreams: 0 },
+    "/components/{name}/unmatched": { records: [] },
     "/components/{name}/instances": { keys: [] },
     "/components/{name}/memberships": { memberships: [] },
     "/components/{name}/metrics": { metrics: [] },
@@ -287,7 +287,7 @@ describe("one body in two hosts", () => {
     expect(row.textContent).not.toContain("Firmware update available");
   });
 
-  // Its worst alarm can be drawn below a milder one: a consequence sits under
+  // Its worst alarm can be drawn below a milder one: a caused alarm sits under
   // the alarm that explains it, wherever that one falls in the order.
   it("says a member's worst alarm on its row when it is nested under another member's milder one", async () => {
     const a = health.slots![0].alarms![0];
@@ -298,7 +298,7 @@ describe("one body in two hosts", () => {
         slots: [{ ...health.slots![0], alarms: [
           { ...a, id: "al-own", severity: "average", message: "Filter due" },
           { ...a, id: "al-pdu", component: "pdu-1", component_id: PDU, severity: "warning", message: "Outlet off" },
-          { ...a, id: "al-worst", severity: "high", message: "Unreachable", consequential: true,
+          { ...a, id: "al-worst", severity: "high", message: "Unreachable", caused: true,
             root_alarm: { id: "al-pdu", component: "pdu-1", component_id: PDU, message: "Outlet off", severity: "warning", raised_at: a.raised_at } },
         ] }],
       },
@@ -354,7 +354,7 @@ describe("one body in two hosts", () => {
   it("counts a cause with what it caused as one row, and lifts the cap while it is open", async () => {
     const a = health.slots![0].alarms![0];
     const cause = { id: "al-0", component: "mic-1", component_id: MIC, message: "Fault 0", raised_at: a.raised_at };
-    const alarms = Array.from({ length: 7 }, (_, i) => ({ ...a, id: `al-${i}`, message: `Fault ${i}`, ...(i === 1 || i === 2 ? { consequential: true, root_alarm: cause } : {}) }));
+    const alarms = Array.from({ length: 7 }, (_, i) => ({ ...a, id: `al-${i}`, message: `Fault ${i}`, ...(i === 1 || i === 2 ? { caused: true, root_alarm: cause } : {}) }));
     await mountPage(undefined, world({ health: { ...health, slots: [{ ...health.slots![0], alarms }], members: [] } }));
     const box = await screen.findByTestId("alarms-box");
     const list = within(box).getByTestId("alarms-box-list");
@@ -554,6 +554,17 @@ describe("the system follows its topic live (#2731)", () => {
     send("changed", { topic: `system:${SID}`, kind: "system", id: SID, op: "update", v: 2 }, "boot.2");
     await waitFor(() => expect(healthReads).toBeGreaterThan(before));
     await waitFor(() => expect(screen.queryByText("No route to host")).toBeNull());
+  });
+});
+
+// #3401: the first thing an operator should see on a system is whether it is
+// up, so Uptime is the first section of the Overview tab.
+describe("Overview opens with Uptime (#3401)", () => {
+  it("puts Uptime above every other section of the first tab", async () => {
+    await mountPage();
+    const tab = await screen.findByTestId("overview-tab");
+    const uptime = await screen.findByTestId("uptime-section");
+    expect(tab.firstElementChild).toBe(uptime);
   });
 });
 
@@ -776,7 +787,7 @@ describe("the Alarms box holds the system's own alarms", () => {
   // The system's own rows, among its members' (the fixture's ids say whose).
   const ownRows = (box: HTMLElement) => [...box.querySelectorAll<HTMLElement>("[data-alarm^=sa-]")];
   const root = sys({ id: "sa-root", message: "Routing mismatch", severity: "warning", raised_by_rule: "routing-mismatch" });
-  const kid = sys({ id: "sa-kid", consequential: true, root_alarm: { id: "sa-root", component: "", component_id: "", message: "Routing mismatch", raised_at: "2026-08-15T14:29:00Z" } });
+  const kid = sys({ id: "sa-kid", caused: true, root_alarm: { id: "sa-root", component: "", component_id: "", message: "Routing mismatch", raised_at: "2026-08-15T14:29:00Z" } });
   const seeded = () =>
     world({
       health: { ...health, alarms: [kid, root] },
@@ -804,8 +815,8 @@ describe("the Alarms box holds the system's own alarms", () => {
     const cause = { id: "sa-bar", component: "bar-1", component_id: uuidFor("bar-1"), message: "Reachability lost", raised_at: "2026-08-15T14:29:00Z" };
     await mountPage(undefined, world({ health: {
       ...health,
-      slots: [{ ...health.slots![0], alarms: [on("sa-bar", "bar-1"), on("sa-panel", "panel-1", { consequential: true, root_alarm: cause })] }],
-      alarms: [sys({ id: "sa-slot", severity: "warning", consequential: true, root_alarm: cause })],
+      slots: [{ ...health.slots![0], alarms: [on("sa-bar", "bar-1"), on("sa-panel", "panel-1", { caused: true, root_alarm: cause })] }],
+      alarms: [sys({ id: "sa-slot", severity: "warning", caused: true, root_alarm: cause })],
     } }));
     const box = await screen.findByTestId("alarms-box");
     expect(ownRows(box).map((r) => r.getAttribute("data-alarm"))).toEqual(["sa-bar"]);
@@ -863,7 +874,7 @@ describe("a system's At a glance", () => {
     expect(within(outer).getByText("At a glance")).toBeTruthy();
   });
 
-  // A conduit's driver stars a value it fans out to the room (a meeting
+  // A managing component's driver stars a value it fans out to the system (a meeting
   // platform's call state): the system's own card, first.
   it("leads with the system's own starred values", async () => {
     await mountPage(`/web/systems/${SID}`, glancing({ own: true, member: true }));
@@ -942,24 +953,25 @@ describe("a system's At a glance", () => {
 describe("a system's Relationships panel (#3632)", () => {
   const observed = {
     system: "boardroom",
-    hidden: 1,
     relationships: [
-      { id: uuidFor("sd-rel"), type: "observation", upstream: "ucc-platform", upstream_id: uuidFor("sd-ucc"), upstream_kind: "component", upstream_instance: "R-415A", downstream: "boardroom", downstream_id: SID, downstream_kind: "system", key: "ucc-room-id", value: "R-415A", upstream_verb: "observes", downstream_verb: "observed by", by: "hand", created_at: ago(3600_000) },
+      { id: uuidFor("sd-rel"), type: "manages", upstream: "ucc-platform", upstream_id: uuidFor("sd-ucc"), upstream_kind: "component", upstream_instance: "R-415A", downstream: "boardroom", downstream_id: SID, downstream_kind: "system", key: "ucc-room-id", value: "R-415A", upstream_verb: "manages", downstream_verb: "managed by", by: "hand", created_at: ago(3600_000) },
     ],
   };
 
-  it("reads the system's relationships as sentences on its page", async () => {
+  it("reads the system's relationships as a row and a badge on its page", async () => {
     await mountPage(`/web/systems/${SID}`, world({ relationships: observed }));
-    const panel = await screen.findByTestId("system-relationships");
-    expect(panel.textContent).toContain("Observed by ucc-platform as R-415A");
+    const panel = await screen.findByTestId("relationships");
+    expect(panel.textContent).toContain("ucc-platform");
+    expect(panel.querySelector("[data-testid=relationship-badge]")!.textContent).toBe("managed by");
+    // The record the managing component knows the system by is a column of its own.
+    expect(panel.textContent).toContain("R-415A");
     expect(panel.textContent).toContain("not reported yet");
-    expect(panel.textContent).toContain("and 1 more you cannot see");
   });
 
   it("takes no space on a system with none", async () => {
     await mountPage();
     await screen.findByTestId("at-a-glance").catch(() => undefined);
-    expect(screen.queryByTestId("system-relationships")).toBeNull();
+    expect(screen.queryByTestId("relationships")).toBeNull();
   });
 });
 

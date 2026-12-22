@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"slices"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/sim/impair"
@@ -170,7 +171,7 @@ func (e *Engine) powerWants(now time.Time) map[string]Want {
 		}
 		var os []spec.Outlet
 		if d := byID[id]; d != nil {
-			os = d.Outlets()
+			os = heldOutlets(d.Outlets(), func(path string) (string, bool) { return e.arb.HeldPin(id, path) })
 		}
 		read[id] = os
 		return os
@@ -213,6 +214,23 @@ func (e *Engine) powerWants(now time.Time) map[string]Want {
 	e.supplyMu.Lock()
 	e.supply = next
 	e.supplyMu.Unlock()
+	return out
+}
+
+// heldOutlets is the outlets as the pins held on them make them: an outlet
+// whose state path a pin holds reads on or off by the pin, whether or not the
+// settle has written it yet, so what it feeds goes dark in the settle the pin
+// lands in (#3807). Pure.
+func heldOutlets(outlets []spec.Outlet, held func(path string) (string, bool)) []spec.Outlet {
+	out := slices.Clone(outlets)
+	for i, o := range out {
+		if o.StatePath == "" {
+			continue
+		}
+		if v, ok := held(o.StatePath); ok {
+			out[i].On = v == "on"
+		}
+	}
 	return out
 }
 

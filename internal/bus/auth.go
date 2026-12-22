@@ -11,6 +11,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/settings"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/sim/impair"
 	"github.com/nats-io/nats-server/v2/server"
 )
 
@@ -25,6 +26,9 @@ type Store interface {
 	// OutpostSimWebhooks reads the webhook subscriptions of the components the
 	// simulator serves (ADR-1370), for its device list alone.
 	OutpostSimWebhooks(ctx context.Context, name string) (map[string]storage.SimWebhook, error)
+	// PusherSimImpairments reads what is broken on the simulated services that
+	// only push (#3633), by name.
+	PusherSimImpairments(ctx context.Context, names []string) (map[string]impair.Impairment, error)
 	RecordHeartbeat(ctx context.Context, name, release string) error
 	// GetOutpost reads the release an outpost last named, before a run is
 	// pushed to it (#3403).
@@ -37,6 +41,15 @@ type Store interface {
 	// read and write (#1625): every claimed outpost's last word, and the age
 	// written on its platform component.
 	OutpostCheckins(ctx context.Context) ([]storage.OutpostCheckin, error)
+	// RecordHeardAges writes how long each service that only pushes has been
+	// quiet (#3633), over the whole set at once.
+	RecordHeardAges(ctx context.Context) (int, error)
+	// RecordPresencePass marks the records not reported in time as missing and
+	// writes the presence of every record that changed (#3633).
+	RecordPresencePass(ctx context.Context) (int, error)
+	// MatchRecords links each record a service reports to what its driver's
+	// match lines say it is (#3760), over what changed since it last ran.
+	MatchRecords(ctx context.Context) (storage.MatchResult, error)
 	RecordPlatformMetrics(ctx context.Context, rows []storage.PlatformMetric) error
 	// StampRuleSweep, MarkServerSeen, ReleaseRuleSweep and ServerSweepAges are
 	// the rule sweep age's shared-database half (#1986): this server's
@@ -89,10 +102,10 @@ type Store interface {
 	// for a deleted task counts as task-gone, not loss. It is asked only about
 	// the ids ResolveTaskOwners left out.
 	GoneTasks(ctx context.Context, taskIDs []string) (map[string]bool, error)
-	// ResolveIdentityBindings resolves the identities one batch names on each
-	// conduit against that conduit's bindings, every conduit in one read
-	// (#1282, #1582), in system mode.
-	ResolveIdentityBindings(ctx context.Context, ids map[string][]storage.IdentityKey) (map[string]*storage.IdentityResolution, error)
+	// ResolveRecordOwners resolves the records one batch names on each service
+	// against that service's live manages relationships, every service in
+	// one read (#1282, #1582, #3633), in system mode.
+	ResolveRecordOwners(ctx context.Context, ids map[string][]storage.IdentityKey) (map[string]*storage.IdentityResolution, error)
 	ListMetricTypes(ctx context.Context) ([]storage.MetricType, error)
 	ListPropertyTypes(ctx context.Context) ([]storage.PropertyType, error)
 	// The event-type catalog snapshot: with the log kind gone from property_type,
@@ -105,6 +118,10 @@ type Store interface {
 	// CommandTargetedProperties is the property type names some command type
 	// targets, kept beside the catalog and carried on each batch (#1299).
 	CommandTargetedProperties(ctx context.Context) (map[string]bool, error)
+	// ComparedRecordFields is the fields kept with each record a service
+	// reports, those some driver matches records by (#3760), read when the
+	// catalog cache rebuilds.
+	ComparedRecordFields(ctx context.Context) (map[string]bool, error)
 	// LandBatch writes one batch's every sink (the raw log lanes, ADR-0066 and
 	// #589, and the three typed sample lanes) in one transaction under the
 	// batch's receipt (#311): all or nothing, and an id that already landed

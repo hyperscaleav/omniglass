@@ -49,13 +49,13 @@ func TestAFunctionWithoutIdentityKeepsItsTaskHash(t *testing.T) {
 
 func TestAnIdentifiedFunctionBakesItsIdentityAndRecords(t *testing.T) {
 	t.Parallel()
-	spec := strings.Replace(pinnedSpec, `"emits":`, `"records":"rooms","identity":{"key":"ucc-room-id","extract":{"jsonpath":"id"}},"emits":`, 1)
+	spec := strings.Replace(pinnedSpec, `"emits":`, `"records":"rooms","record_key":{"key":"ucc-room-id","extract":{"jsonpath":"id"}},"emits":`, 1)
 	task := derivePinned(t, spec)[0]
 	fn, err := driver.ParseBaked(task.spec)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fn.Records != "rooms" || fn.Identity == nil || fn.Identity.Key != "ucc-room-id" || fn.Identity.Extract.JSONPath != "id" {
+	if fn.Records != "rooms" || fn.RecordKey == nil || fn.RecordKey.Key != "ucc-room-id" || fn.RecordKey.Extract.JSONPath != "id" {
 		t.Fatalf("baked %s, want its records and identity carried", task.spec)
 	}
 	if task.id == pinnedTaskID {
@@ -98,7 +98,7 @@ func TestATablePollBakesItsInstanceKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fn.Records != "ports" || fn.Identity != nil || fn.Instance == nil || fn.Instance.JSONPath != "id" || !fn.IsTable() {
+	if fn.Records != "ports" || fn.RecordKey != nil || fn.Instance == nil || fn.Instance.JSONPath != "id" || !fn.IsTable() {
 		t.Fatalf("baked %s, want its records and instance key carried", task.spec)
 	}
 }

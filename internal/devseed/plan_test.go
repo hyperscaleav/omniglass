@@ -2,9 +2,11 @@ package devseed_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -18,8 +20,8 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/sim/fleet"
 	"github.com/hyperscaleav/omniglass/sim/simfleet"
-	"github.com/hyperscaleav/omniglass/sim/world"
 )
 
 // SeedPlan lands everything the plan planned: the systems in their rooms, the
@@ -55,14 +57,10 @@ func TestSeedPlanLandsThePlannedRows(t *testing.T) {
 	if wantSystems != 20 || wantComponents != p.Totals.Components {
 		t.Fatalf("plan has %d systems and %d slot fills, want 20 and %d components", wantSystems, wantComponents, p.Totals.Components)
 	}
-	// Each platform (#1747) and each polled service (#2765, #2790) is a
-	// component of its own, staffing no slot.
+	// Each service (#1747, #2765, #3633) is a component of its own, staffing
+	// no slot.
 	for _, site := range p.Sites {
-		for _, ps := range site.Pushers {
-			if ps.IsComponent() {
-				wantComponents++
-			}
-		}
+		wantComponents += len(site.Pushers)
 	}
 	if res.Systems != wantSystems || res.Components != wantComponents || res.Slots != wantSlots {
 		t.Fatalf("result = %d systems, %d components, %d slots; want %d, %d, %d", res.Systems, res.Components, res.Slots, wantSystems, wantComponents, wantSlots)
@@ -321,10 +319,11 @@ func planOutposts(t *testing.T, ctx context.Context, gw storage.Gateway, names .
 }
 
 // endpointOutposts reads the outpost every endpoint of a seeded plan is on, by the
-// site its component is in (the root of the component's location chain). A
+// site its component is in (the root of the component's location chain); one at
+// no location, the meeting platform, counts at hq, whose outpost runs it. A
 // platform's webhook (#1747) is server hosted, on no outpost by design, so it is
 // left out.
-func endpointOutposts(t *testing.T, ctx context.Context, conn *pgx.Conn) map[string]map[string]int {
+func endpointOutposts(t *testing.T, ctx context.Context, conn *pgx.Conn, hq string) map[string]map[string]int {
 	t.Helper()
 	rows, err := conn.Query(ctx, `
 		with recursive up as (
@@ -332,13 +331,13 @@ func endpointOutposts(t *testing.T, ctx context.Context, conn *pgx.Conn) map[str
 			union all
 			select up.start_id, l.id, l.name, l.parent_id from location l join up on up.parent_id = l.id
 		)
-		select site.name, coalesce(n.name, ''), count(*)
+		select coalesce(site.name, $1), coalesce(n.name, ''), count(*)
 		from endpoint e
 		join component c on c.id = e.component
-		join up site on site.start_id = c.location_id and site.parent_id is null
+		left join up site on site.start_id = c.location_id and site.parent_id is null
 		left join outpost n on n.user_id = e.outpost_id
 		where not exists (select 1 from webhook_token w where w.endpoint_id = e.id)
-		group by 1, 2`)
+		group by 1, 2`, hq)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -380,7 +379,7 @@ func TestSeedPlanPlacesEachSitesEndpointsOnItsOutpost(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, total := endpointOutposts(t, ctx, conn), 0
+		got, total := endpointOutposts(t, ctx, conn, p.Sites[0].Name), 0
 		if len(got) != len(p.Sites) {
 			t.Fatalf("endpoints in %d sites, want %d: %v", len(got), len(p.Sites), got)
 		}
@@ -404,7 +403,7 @@ func TestSeedPlanPlacesEachSitesEndpointsOnItsOutpost(t *testing.T) {
 			t.Fatal(err)
 		}
 		total := 0
-		for site, byOutpost := range endpointOutposts(t, ctx, conn) {
+		for site, byOutpost := range endpointOutposts(t, ctx, conn, p.Sites[0].Name) {
 			if len(byOutpost) != 1 {
 				t.Errorf("site %s endpoints by outpost = %v, want all on only", site, byOutpost)
 			}
@@ -416,63 +415,118 @@ func TestSeedPlanPlacesEachSitesEndpointsOnItsOutpost(t *testing.T) {
 	})
 }
 
-// SeedPlan seeds each pusher the plan declares (#1743) as its own service
-// user holding the pusher role (telemetry:push alone) on exactly the
-// systems the plan scoped it to, and no token: the lab mints one per run.
-func TestSeedPlanGrantsEachPlannedPusherItsSystems(t *testing.T) {
+// SeedPlan seeds each service the plan says sends its own data (#3633) as its
+// own user holding the pusher role (telemetry:push alone) on exactly that one
+// component, and no token: the lab mints one per run. Which systems it speaks
+// for is its manages relationships' to say: one for each system the plan
+// gives it, on the record key its driver declares, marked as made by the seed
+// and so never audited.
+func TestSeedPlanGivesEachPusherItsComponentAndItsRelationships(t *testing.T) {
 	t.Parallel()
 	ctx, gw, conn := openSeededGateway(t)
 	p := corporatePlan(t, 20)
+	keyOf := map[string]string{"booking-service": "booking-room-id", "support-desk": "support-space-id"}
 	want := map[string][]string{}
 	for _, site := range p.Sites {
 		for _, ps := range site.Pushers {
-			if ps.IsComponent() {
-				continue // a platform or a service speaks as its component, holding no grant (#1747)
+			if !ps.Pushes {
+				continue // a platform posts webhooks and a service is polled: neither holds a grant
 			}
-			want[ps.Name] = append([]string(nil), ps.Systems...)
+			for _, sys := range ps.Systems {
+				want[ps.Name] = append(want[ps.Name], keyOf[ps.Profile]+"="+sys+" on "+sys)
+			}
 			sort.Strings(want[ps.Name])
 		}
 	}
-	if len(want) == 0 {
-		t.Fatal("the corporate plan declares no pushers")
+	if len(want) < 2 {
+		t.Fatalf("the corporate plan declares %d services that push, want the booking services and the support desk", len(want))
 	}
-	res, err := devseed.SeedPlan(ctx, gw, "", p, devseed.PlanOptions{})
+	planOutposts(t, ctx, gw, "only")
+	res, err := devseed.SeedPlan(ctx, gw, "", p, devseed.PlanOptions{Endpoints: true, Outpost: "only"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if res.Pushers != len(want) {
 		t.Errorf("result = %d pushers, want %d", res.Pushers, len(want))
 	}
+	granted := map[string]int{}
 	rows, err := conn.Query(ctx, `
-		select s.name, r.name, r.permissions::text, g.scope_kind, g.scope_op, y.name
+		select s.name, r.name, r.permissions::text, g.scope_kind, g.scope_op, c.name
 		from machine s join user_grant g on g.user_id = s.user_id
 		join role r on r.id = g.role_id
-		left join system y on y.id::text = g.scope_id::text`)
+		left join component c on c.id::text = g.scope_id::text`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer rows.Close()
-	got := map[string][]string{}
 	for rows.Next() {
 		var svc, role, perms, kind, op string
-		var sys *string
-		if err := rows.Scan(&svc, &role, &perms, &kind, &op, &sys); err != nil {
+		var comp *string
+		if err := rows.Scan(&svc, &role, &perms, &kind, &op, &comp); err != nil {
 			t.Fatal(err)
 		}
-		if role != devseed.PusherRole || perms != "{telemetry:push}" || kind != "system" || op != "self" || sys == nil {
-			t.Errorf("pusher %s holds %s %s on %s %s, want the pusher role on a system", svc, role, perms, kind, op)
+		if role != devseed.PusherRole || perms != "{telemetry:push}" || kind != "component" || op != "self" || comp == nil || *comp != svc {
+			t.Errorf("pusher %s holds %s %s on %s %s, want the pusher role on its own component alone", svc, role, perms, kind, op)
 			continue
 		}
-		got[svc] = append(got[svc], *sys)
+		granted[svc]++
 	}
 	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	for name := range want {
+		if granted[name] != 1 {
+			t.Errorf("pusher %s holds %d grants, want one", name, granted[name])
+		}
+	}
+	if len(granted) != len(want) {
+		t.Errorf("%d pushers hold a grant, want %d", len(granted), len(want))
+	}
+
+	got := map[string][]string{}
+	var made []string
+	// A booking service's rooms are schedules rows, the support desk's manages
+	// rows (#3633).
+	rels, err := conn.Query(ctx, `
+		select o.id::text, c.name, pt.name || '=' || o.value || ' on ' || y.name, o.by, o.relationship_type
+		from (select id, 'manages' as relationship_type, upstream_component_id, key_id, value, downstream_system_id, by, ended_at from manages_relationship
+			union all select id, 'schedules', upstream_component_id, key_id, value, downstream_system_id, by, ended_at from schedules_relationship) o
+		join component c on c.id = o.upstream_component_id
+		join property_type pt on pt.id = o.key_id join system y on y.id = o.downstream_system_id
+		where c.name = any($1) and o.ended_at is null`, slices.Collect(maps.Keys(want)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rels.Close()
+	for rels.Next() {
+		var id, comp, what, by, typ string
+		if err := rels.Scan(&id, &comp, &what, &by, &typ); err != nil {
+			t.Fatal(err)
+		}
+		if wantType := map[bool]string{true: "schedules", false: "manages"}[strings.Contains(comp, "booking")]; typ != wantType {
+			t.Errorf("%s: %s is a %s row, want %s", comp, what, typ, wantType)
+		}
+		if by != "seed" {
+			t.Errorf("%s: %s was made by %q, want the seed", comp, what, by)
+		}
+		made = append(made, id)
+		got[comp] = append(got[comp], what)
+	}
+	if err := rels.Err(); err != nil {
 		t.Fatal(err)
 	}
 	for name := range got {
 		sort.Strings(got[name])
 	}
-	if fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Errorf("pusher grants = %v, want %v", got, want)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("relationships = %v, want %v", got, want)
+	}
+	var audited int
+	if err := conn.QueryRow(ctx, `select count(*) from audit_log where resource_id = any($1)`, made).Scan(&audited); err != nil {
+		t.Fatal(err)
+	}
+	if audited != 0 {
+		t.Errorf("the seeded relationships wrote %d audit rows, want none", audited)
 	}
 	var tokens int
 	if err := conn.QueryRow(ctx, `select count(*) from credential c join machine s on s.user_id = c.user_id`).Scan(&tokens); err != nil {
@@ -483,69 +537,69 @@ func TestSeedPlanGrantsEachPlannedPusherItsSystems(t *testing.T) {
 	}
 }
 
-// SeedPlan seeds the fleet's one meeting platform (#1747, #2790) as a
-// component at the headquarters holding one webhook endpoint (server hosted,
-// so on no outpost), signing with a secret minted for this seed, and routed as
-// an installer routes it: every system of every site observed on its room
-// record (its name on ucc-room-id) through a seeded observation relationship
-// (#3632), and every component the UCC platform manages bound by the world's
-// device id on ucc-device-id, so its posts and its lists land on the system or
-// component each id names.
-func TestSeedPlanSeedsTheMeetingPlatformItsWebhookRoomsAndDevices(t *testing.T) {
+// A lab with no outpost runs no simulator, so nothing would ever push for a
+// service that only pushes: the seed leaves it out, rather than hand the
+// learner a not-heard alarm for a fault nobody planted (#3633).
+func TestSeedPlanLeavesOutAServiceNobodyWouldPushFor(t *testing.T) {
+	t.Parallel()
+	ctx, gw, conn := openSeededGateway(t)
+	if _, err := devseed.SeedPlan(ctx, gw, "", corporatePlan(t, 20), devseed.PlanOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := conn.QueryRow(ctx, `select count(*) from component c join product p on p.id = c.product_id where p.name = 'booking-service'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Errorf("%d booking services seeded with no outpost to run them, want none", n)
+	}
+}
+
+// SeedPlan seeds the fleet's one meeting platform (#1747, #2790) as a component
+// holding one webhook endpoint (server hosted, so on no outpost), signing with a
+// secret minted for this seed. It sits at no location, since the account holds
+// every site's rooms and a service matches only at its location and below. The
+// seed makes none of its relationships (#3760): its driver matches each device
+// and each room it lists.
+func TestSeedPlanSeedsTheMeetingPlatformAndNoneOfItsLinks(t *testing.T) {
 	t.Parallel()
 	ctx, gw, conn := openSeededGateway(t)
 	p := corporatePlan(t, 20)
 	wantSite, _ := senderSites(p)
-	res, err := devseed.SeedPlan(ctx, gw, "", p, devseed.PlanOptions{})
-	if err != nil {
-		t.Fatal(err)
+	for range 2 { // a second run of the seed makes none either
+		res, err := devseed.SeedPlan(ctx, gw, "", p, devseed.PlanOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Senders != len(wantSite) || res.Services != 4 {
+			t.Errorf("result = %d senders and %d services, want %d and 4", res.Senders, res.Services, len(wantSite))
+		}
 	}
-	if res.Senders != len(wantSite) || res.Services != 3 {
-		t.Errorf("result = %d senders and %d services, want %d and 3", res.Senders, res.Services, len(wantSite))
-	}
-
-	// One ucc-webhook endpoint, on the platform component at the headquarters,
-	// on no outpost, with a token minted and a signing secret of its own.
-	var comp, site, secretName, secretType string
-	var noOutpost, tokened bool
+	var comp, secretName, secretType string
+	var nowhere, noOutpost, tokened bool
 	if err := conn.QueryRow(ctx, `
-		select c.id::text, l.name, e.outpost_id is null, e.inputs->>'signing-key', coalesce(t.name, ''),
+		select c.id::text, c.location_id is null and c.parent_id is null, e.outpost_id is null, e.inputs->>'signing-key', coalesce(t.name, ''),
 		       exists (select 1 from webhook_token w where w.endpoint_id = e.id)
 		from endpoint e
 		join driver d on d.id = e.driver_id
 		join component c on c.id = e.component
-		join location l on l.id = c.location_id
 		left join secret s on s.name = e.inputs->>'signing-key'
 		left join secret_type t on t.id = s.secret_type
-		where d.name = 'ucc-webhook'`).Scan(&comp, &site, &noOutpost, &secretName, &secretType, &tokened); err != nil {
+		where d.name = 'ucc-webhook'`).Scan(&comp, &nowhere, &noOutpost, &secretName, &secretType, &tokened); err != nil {
 		t.Fatalf("want exactly one ucc-webhook endpoint: %v", err)
 	}
-	if site != p.Sites[0].Name || !noOutpost || !tokened || secretType != "hmac-key" {
-		t.Errorf("platform at %s: no outpost %v, token %v, secret %q of type %q; want the headquarters, no outpost, a token, an hmac-key", site, noOutpost, tokened, secretName, secretType)
+	if !nowhere || !noOutpost || !tokened || secretType != "hmac-key" {
+		t.Errorf("platform at no location %v, no outpost %v, token %v, secret %q of type %q; want no location, no outpost, a token, an hmac-key", nowhere, noOutpost, tokened, secretName, secretType)
 	}
-
-	// Its rooms: each system observed on its record, by name on ucc-room-id,
-	// through an observation relationship the seed made (no audit row).
-	rooms, devices := map[string]string{}, map[string]string{}
-	relRows, err := conn.Query(ctx, `
-		select r.value, s.name, r.by from observation_relationship r
-		join property_type pt on pt.id = r.key_id
-		join system s on s.id = r.downstream_system_id
-		where r.upstream_component_id = $1::uuid and pt.name = 'ucc-room-id' and r.ended_at is null`, comp)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for relRows.Next() {
-		var value, system, by string
-		if err := relRows.Scan(&value, &system, &by); err != nil {
+	for _, table := range []string{"manages_relationship", "schedules_relationship"} {
+		var made int
+		if err := conn.QueryRow(ctx, `select count(*) from `+table+` where upstream_component_id = $1::uuid`, comp).Scan(&made); err != nil {
 			t.Fatal(err)
 		}
-		if by != "seed" {
-			t.Errorf("room %s observed by %q, want the seed", value, by)
+		if made != 0 {
+			t.Errorf("the seed made %d rows of %s for the platform, want none", made, table)
 		}
-		rooms[value] = system
 	}
-	relRows.Close()
 	var audited int
 	if err := conn.QueryRow(ctx, `select count(*) from audit_log where resource = 'relationship'`).Scan(&audited); err != nil {
 		t.Fatal(err)
@@ -553,41 +607,73 @@ func TestSeedPlanSeedsTheMeetingPlatformItsWebhookRoomsAndDevices(t *testing.T) 
 	if audited != 0 {
 		t.Errorf("the seed wrote %d relationship audit rows, want none", audited)
 	}
-	// Its bindings: each listed component by the world's device id on
-	// ucc-device-id.
+}
+
+// Every service whose driver has no match line keeps the links the seed makes
+// (#3760), and the meeting platform is the only one that has any: the others
+// name a room by an id of their own and say nothing else of it.
+func TestOnlyTheMeetingPlatformsRecordsAreMatched(t *testing.T) {
+	t.Parallel()
+	ctx, gw, conn := openSeededGateway(t)
+	p := corporatePlan(t, 5)
+	if _, err := devseed.SeedPlan(ctx, gw, "", p, devseed.PlanOptions{Endpoints: true}); err != nil {
+		t.Fatal(err)
+	}
 	rows, err := conn.Query(ctx, `
-		select pt.name, b.value, b.owner_kind, coalesce(s.name, c.name)
-		from identity_binding b
-		join property_type pt on pt.id = b.property_type_id
-		left join system s on s.id = b.system_id
-		left join component c on c.id = b.component_id
-		where b.conduit_id = $1::uuid`, comp)
+		select pr.name, bool_or(c.location_id is not null),
+			(select count(*) from manages_relationship r join component x on x.id = r.upstream_component_id where x.product_id = pr.id and r.by = 'seed'),
+			(select count(*) from schedules_relationship r join component x on x.id = r.upstream_component_id where x.product_id = pr.id and r.by = 'seed')
+		from component c join product pr on pr.id = c.product_id
+		where pr.name in ('ucc-platform', 'booking-service', 'scheduling-service', 'recording-service', 'support-desk')
+		group by pr.id, pr.name`)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer rows.Close()
+	n := 0
 	for rows.Next() {
-		var key, value, kind, owner string
-		if err := rows.Scan(&key, &value, &kind, &owner); err != nil {
+		var product string
+		var placed bool
+		var manages, schedules int
+		if err := rows.Scan(&product, &placed, &manages, &schedules); err != nil {
 			t.Fatal(err)
 		}
-		switch {
-		case key == "sched-room-id" && kind == "system":
-			rooms[value] = owner
-		case key == "ucc-device-id" && kind == "component":
-			devices[value] = owner
+		n++
+		// The platform's links are the match's, so the seed makes none and
+		// places it at no location. A booking service schedules its rooms, a
+		// schedules row the seed keeps making until bookings come (#3062).
+		// The rest manage what they report on.
+		switch product {
+		case "ucc-platform":
+			if manages+schedules != 0 || placed {
+				t.Errorf("the platform has %d manages and %d schedules rows seeded, placed %v; want none and no location", manages, schedules, placed)
+			}
+		case "booking-service", "scheduling-service":
+			if manages != 0 || schedules == 0 || !placed {
+				t.Errorf("%s has %d manages and %d schedules rows seeded, placed %v; want schedules rows only", product, manages, schedules, placed)
+			}
 		default:
-			t.Errorf("binding %s=%s owned by a %s %s, want a room on a system or a device on a component", key, value, kind, owner)
+			if manages == 0 || schedules != 0 || !placed {
+				t.Errorf("%s has %d manages and %d schedules rows seeded, placed %v; want manages rows only", product, manages, schedules, placed)
+			}
 		}
 	}
-	rows.Close()
-	fleet := roomSystems(p)
-	if len(rooms) != len(fleet) {
-		t.Errorf("the platform observes %d rooms, want every room of the fleet, %d", len(rooms), len(fleet))
+	if n < 4 {
+		t.Errorf("%d services seeded, want the platform and the ones that keep their links", n)
 	}
-	for _, sys := range fleet {
-		if rooms[sys] != sys {
-			t.Errorf("room %s is observed on %q, want the system of that name", sys, rooms[sys])
-		}
+}
+
+// What the seed places is what the platform's records match (#3760): the plan's
+// components say the serial number their driver reads, the platform lists each
+// device with the one it says, and one pass links every device and every room.
+// Two records stay unmatched on purpose: a scheduling panel whose serial number
+// a person also typed on a speaker, and a device nobody added.
+func TestThePlatformsRecordsMatchWhatTheSeedPlaced(t *testing.T) {
+	t.Parallel()
+	ctx, gw, conn := openSeededGateway(t)
+	p := corporatePlan(t, 20)
+	if _, err := devseed.SeedPlan(ctx, gw, "", p, devseed.PlanOptions{}); err != nil {
+		t.Fatal(err)
 	}
 	m, err := scenario.Shipped("corporate")
 	if err != nil {
@@ -601,29 +687,181 @@ func TestSeedPlanSeedsTheMeetingPlatformItsWebhookRoomsAndDevices(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A camera or a microphone is a room's peripheral on the platform, not a
-	// device it lists, so none is bound (#2865).
-	var listed []world.Listing
-	for _, l := range worlds[scenario.SiteOutpost(p.Sites[0].Name)].Listed(p.Sites[0].Name + "-meeting-1") {
-		if scenario.PlatformManages(l.Type) {
-			listed = append(listed, l)
+	ids := map[string]string{}
+	rows, err := conn.Query(ctx, `select name, id::text from component`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var name, id string
+		if err := rows.Scan(&name, &id); err != nil {
+			t.Fatal(err)
+		}
+		ids[name] = id
+	}
+	rows.Close()
+	platform := p.Sites[0].Name + "-meeting-1"
+	now := time.Now()
+	var own storage.IngestBatch
+	own.BatchID, own.Writer = "own", storage.PushWriter()
+	lists := storage.IngestBatch{BatchID: "lists", Writer: storage.PushWriter()}
+	record := func(key, value string, fields map[string]string) {
+		lists.Records = append(lists.Records, storage.ServiceRecordWrite{ServiceID: ids[platform], Key: key, Value: value, Fields: fields})
+		lists.Unmatched = append(lists.Unmatched, storage.UnmatchedRecordWrite{ManagedByID: ids[platform], Key: key, Value: value, Count: 1, FirstAt: now, LastAt: now})
+	}
+	device, room := map[string]string{}, map[string]string{}
+	for _, l := range worlds[scenario.SiteOutpost(p.Sites[0].Name)].Listed(platform) {
+		if !scenario.PlatformManages(l.Type) {
+			continue
+		}
+		if !devseed.ProductReports(l.Product, "serial-number") {
+			t.Errorf("%s is a %s, whose driver reads no serial number, so nothing can match it", l.Name, l.Product)
+			continue
+		}
+		own.Properties = append(own.Properties, storage.PropertySampleWrite{OwnerKind: "component", OwnerID: ids[l.Name], Key: "serial-number", Value: fleet.Serial(l.ID), TS: now})
+		record("ucc-device-id", l.ID, map[string]string{"serial-number": fleet.Serial(l.ID), "mac-address": fleet.MAC(l.ID), "ucc-room-id": l.System})
+		device[l.ID], room[l.System] = l.Name, l.System
+	}
+	for sys := range room {
+		record("ucc-room-id", sys, map[string]string{"ucc-room-id": sys})
+	}
+	record("ucc-device-id", "zd-spare-bar", map[string]string{"serial-number": "SN-0000SPARE1", "mac-address": "02:00:5e:00:53:01"})
+	for _, b := range []storage.IngestBatch{own, lists} {
+		if _, err := gw.LandBatch(ctx, b); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if len(listed) == 0 || len(devices) != len(listed) {
-		t.Fatalf("the platform binds %d devices, its world lists %d it manages", len(devices), len(listed))
+	if _, err := gw.MatchRecords(ctx); err != nil {
+		t.Fatal(err)
 	}
-	for _, l := range listed {
-		if devices[l.ID] != l.Name {
-			t.Errorf("device %s is bound to component %q, want %s", l.ID, devices[l.ID], l.Name)
+	linked := map[string]string{}
+	rows, err = conn.Query(ctx, `
+		select r.value, coalesce(s.name, c.name), r.by from manages_relationship r
+		left join system s on s.id = r.downstream_system_id
+		left join component c on c.id = r.downstream_component_id
+		where r.upstream_component_id = $1::uuid and r.ended_at is null`, ids[platform])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var value, name, by string
+		if err := rows.Scan(&value, &name, &by); err != nil {
+			t.Fatal(err)
 		}
+		if by != "match" {
+			t.Errorf("%s is linked by %q, want the driver's match", value, by)
+		}
+		linked[value] = name
+	}
+	rows.Close()
+	var apart []string
+	for id, name := range device {
+		switch linked[id] {
+		case name:
+		case "":
+			apart = append(apart, name)
+		default:
+			t.Errorf("device %s is linked to %s, want %s", id, linked[id], name)
+		}
+	}
+	for sys := range room {
+		if linked[sys] != sys {
+			t.Errorf("room %s is linked to %q, want the system of that name", sys, linked[sys])
+		}
+	}
+	if len(apart) != 1 || !strings.Contains(apart[0], "scheduling-panel") {
+		t.Errorf("the devices with no link are %v, want the one scheduling panel whose serial number was typed twice", apart)
+	}
+	all := scope.Set{All: true}
+	left, err := gw.ListUnmatchedRecords(ctx, platform, all, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	why := map[string]string{}
+	for _, u := range left {
+		why[u.Value] = u.Match.Reason
+	}
+	if len(why) != 2 || why["zd-spare-bar"] != "No component has serial number SN-0000SPARE1" {
+		t.Errorf("unmatched records say %v, want two of them, one the device nobody added", why)
+	}
+	for v, reason := range why {
+		if v != "zd-spare-bar" && !strings.HasPrefix(reason, "More than one component has serial number ") {
+			t.Errorf("%s says %q, want that more than one component has its serial number", v, reason)
+		}
+	}
+	// A match makes manages rows only, never a schedules row (#3760).
+	var scheduled int
+	if err := conn.QueryRow(ctx, `select count(*) from schedules_relationship where upstream_component_id = $1::uuid`, ids[platform]).Scan(&scheduled); err != nil {
+		t.Fatal(err)
+	}
+	if scheduled != 0 {
+		t.Errorf("the match made %d schedules rows for the platform, want none", scheduled)
 	}
 }
 
-// SeedPlan binds the fleet's one recording service (#2757) as an installer
-// does: a component at the headquarters, every system of every site by its name
+// A component at no location takes no outpost from one (#3760), so the platform's
+// endpoint is pinned to its site's outpost, or nothing would ever poll it.
+func TestAServiceAtNoLocationIsPolledFromItsSitesOutpost(t *testing.T) {
+	t.Parallel()
+	ctx, gw, conn := openSeededGateway(t)
+	p := corporatePlan(t, 5)
+	names := make([]string, 0, len(p.Sites))
+	for _, s := range p.Sites {
+		names = append(names, scenario.SiteOutpost(s.Name))
+	}
+	planOutposts(t, ctx, gw, names...)
+	if _, err := devseed.SeedPlan(ctx, gw, "", p, devseed.PlanOptions{Endpoints: true, OutpostFor: scenario.SiteOutpost, Unpinned: true}); err != nil {
+		t.Fatal(err)
+	}
+	var outpost string
+	var others int
+	if err := conn.QueryRow(ctx, `
+		select coalesce(max(o.name) filter (where d.name = 'ucc-rooms'), ''), count(e.outpost_id) filter (where d.name <> 'ucc-rooms')
+		from endpoint e join driver d on d.id = e.driver_id left join outpost o on o.user_id = e.outpost_id`).Scan(&outpost, &others); err != nil {
+		t.Fatal(err)
+	}
+	if want := scenario.SiteOutpost(p.Sites[0].Name); outpost != want || others != 0 {
+		t.Errorf("the platform is polled from %q with %d other endpoints pinned, want %q and none", outpost, others, want)
+	}
+}
+
+// The serial number typed on the wrong component is put there once (#3760): an
+// operator who clears or corrects it keeps that after the lab's next start.
+func TestAReseedLeavesACorrectedSerialNumberAlone(t *testing.T) {
+	t.Parallel()
+	ctx, gw, conn := openSeededGateway(t)
+	p := corporatePlan(t, 20)
+	typed := func() (component, value string) {
+		t.Helper()
+		if err := conn.QueryRow(ctx, `
+			select p.component_id::text, p.value #>> '{}' from property p
+			join property_type pt on pt.id = p.property_type_id
+			where pt.name = 'serial-number' and p.provenance = 'declared' order by p.ts desc limit 1`).Scan(&component, &value); err != nil {
+			t.Fatalf("want a typed serial number: %v", err)
+		}
+		return
+	}
+	if _, err := devseed.SeedPlan(ctx, gw, "", p, devseed.PlanOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	comp, _ := typed()
+	all := scope.Set{All: true}
+	if _, err := gw.SetProperty(ctx, "", "component", comp, "serial-number", "", json.RawMessage(`"SN-RIGHT"`), all, all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := devseed.SeedPlan(ctx, gw, "", p, devseed.PlanOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, v := typed(); v != "SN-RIGHT" {
+		t.Errorf("after a second seed the serial number reads %q, want the corrected one", v)
+	}
+}
+
+// SeedPlan routes the fleet's one recording service (#2757) as an installer
+// does, through manages relationships: a component at the headquarters, every system of every site by its name
 // on recording-room-id, and no slot of any standard names a recorder, so a
 // room's recordings land on its system from the account's one component.
-func TestSeedPlanBindsTheRecordingServiceToEveryRoom(t *testing.T) {
+func TestSeedPlanManagesEveryRoomFromTheRecordingService(t *testing.T) {
 	t.Parallel()
 	ctx, gw, conn := openSeededGateway(t)
 	p := corporatePlan(t, 20)
@@ -646,36 +884,36 @@ func TestSeedPlanBindsTheRecordingServiceToEveryRoom(t *testing.T) {
 		join location l on l.id = c.location_id
 		join product pr on pr.id = c.product_id
 		where pr.name = $1`, profile).Scan(&comp, &site); err != nil {
-		t.Fatalf("want exactly one recording service component: %v", err)
+		t.Fatalf("want exactly one recording service: %v", err)
 	}
 	if site != p.Sites[0].Name {
 		t.Errorf("the recording service sits at %s, want the headquarters %s", site, p.Sites[0].Name)
 	}
 	rows, err := conn.Query(ctx, `
-		select b.value, coalesce(s.name, '') from identity_binding b
-		join property_type pt on pt.id = b.property_type_id
-		left join system s on s.id = b.system_id
-		where b.conduit_id = $1::uuid and pt.name = 'recording-room-id' and b.owner_kind = 'system'`, comp)
+		select r.value, s.name from manages_relationship r
+		join property_type pt on pt.id = r.key_id
+		join system s on s.id = r.downstream_system_id
+		where r.upstream_component_id = $1::uuid and pt.name = 'recording-room-id' and r.by = 'seed' and r.ended_at is null`, comp)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer rows.Close()
-	bound := map[string]string{}
+	observed := map[string]string{}
 	for rows.Next() {
 		var v, owner string
 		if err := rows.Scan(&v, &owner); err != nil {
 			t.Fatal(err)
 		}
-		bound[v] = owner
+		observed[v] = owner
 	}
 	for _, sys := range roomSystems(p) {
 		n++
-		if bound[sys] != sys {
-			t.Errorf("room %s is bound to %q, want the system of that name", sys, bound[sys])
+		if observed[sys] != sys {
+			t.Errorf("room %s is observed on %q, want the system of that name", sys, observed[sys])
 		}
 	}
-	if len(bound) != n {
-		t.Errorf("the service binds %d rooms, want every room of the fleet, %d", len(bound), n)
+	if len(observed) != n {
+		t.Errorf("the service manages %d rooms, want every room of the fleet, %d", len(observed), n)
 	}
 	var slots int
 	if err := conn.QueryRow(ctx, `select count(*) from system_slot where name = 'recorder'`).Scan(&slots); err != nil {
@@ -780,7 +1018,8 @@ func TestSeedPlanOnboardsEveryComponentUnderTheWorldsName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows, err := conn.Query(ctx, `select c.id::text, c.name, l.name, c.name_generated from component c join location l on l.id = c.location_id`)
+	rows, err := conn.Query(ctx, `select c.id::text, c.name, coalesce(l.name, ''), c.name_generated from component c left join location l on l.id = c.location_id
+		where l.id is not null or exists (select 1 from endpoint e where e.component = c.id)`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -806,11 +1045,7 @@ func TestSeedPlanOnboardsEveryComponentUnderTheWorldsName(t *testing.T) {
 		for _, r := range w.Sites[0].Rooms {
 			want += len(r.Components)
 		}
-		for _, svc := range w.Services {
-			if svc.Webhook || svc.Polled {
-				want++
-			}
-		}
+		want += len(w.Services)
 	}
 	if len(byID) != want {
 		t.Fatalf("the plan seeded %d components, the worlds name %d", len(byID), want)
@@ -835,8 +1070,9 @@ func TestSeedPlanOnboardsEveryComponentUnderTheWorldsName(t *testing.T) {
 			}
 			place, ok := w.PlaceComponent(d.Name)
 			if !ok {
-				// A webhook sender sits at its site, in no room: it is a service.
-				if c.room == s.Name && w.Covered(d.Name) != nil {
+				// A service sits at its site, or, where it matches its
+				// records (#3760), at no location.
+				if (c.room == s.Name || c.room == "") && w.Covered(d.Name) != nil {
 					continue
 				}
 				t.Fatalf("%s lists %s (%s in %s), which its world does not name", outpostOf(s.Name), d.Name, d.Product, c.room)
@@ -1240,7 +1476,7 @@ func TestSeedPlanRelabelsOnlyWhatTheSeedLabelledBefore(t *testing.T) {
 
 // A system's name is unique only within its location, so a kept lab whose
 // operator added a system named like a planned room at another location still
-// re-seeds (#3632): the room's observation relationship names its system by
+// re-seeds (#3632): the room's manages relationship names its system by
 // uuid, not by a name two systems now share.
 func TestSeedPlanReseedsBesideASystemOfTheSameNameElsewhere(t *testing.T) {
 	t.Parallel()
@@ -1252,7 +1488,7 @@ func TestSeedPlanReseedsBesideASystemOfTheSameNameElsewhere(t *testing.T) {
 	var room, home, other string
 	if err := conn.QueryRow(ctx, `
 		select s.name, l.name, (select o.name from location o where o.id <> s.location_id order by o.name limit 1)
-		from observation_relationship r
+		from manages_relationship r
 		join system s on s.id = r.downstream_system_id
 		join location l on l.id = s.location_id
 		where r.ended_at is null order by s.name limit 1`).Scan(&room, &home, &other); err != nil {
@@ -1271,9 +1507,9 @@ func TestSeedPlanReseedsBesideASystemOfTheSameNameElsewhere(t *testing.T) {
 // driver's room identity itself (#1747). Today no shipped sender-only driver
 // names ucc-room-id alone (the meeting platform's webhook names rooms and
 // devices, so it is planned only as a service), but when one does, its room
-// record reaches its system through an observation relationship as the
-// service's does (#3632), never through a binding.
-func TestSeedPlanSendersObserveTheMeetingPlatformsRooms(t *testing.T) {
+// record reaches its system through a manages relationship as the
+// service's does (#3632).
+func TestSeedPlanSendersManageTheMeetingPlatformsRooms(t *testing.T) {
 	t.Parallel()
 	ctx, gw, conn := openSeededGateway(t)
 	p := corporatePlan(t, 5)
@@ -1299,14 +1535,12 @@ func TestSeedPlanSendersObserveTheMeetingPlatformsRooms(t *testing.T) {
 	if _, err := devseed.SeedPlanSenders(ctx, gw, "", []devseed.PlannedSender{s}, []string{compID}, map[string]string{"sender-room": room.ID}); err != nil {
 		t.Fatal(err)
 	}
-	var bound, observed int
-	if err := conn.QueryRow(ctx, `select
-		(select count(*) from identity_binding where value = 'sender-room'),
-		(select count(*) from observation_relationship where value = 'sender-room'
-			and downstream_system_id = $1 and by = 'seed' and ended_at is null)`, room.ID).Scan(&bound, &observed); err != nil {
+	var observed int
+	if err := conn.QueryRow(ctx, `select count(*) from manages_relationship where value = 'sender-room'
+		and downstream_system_id = $1 and by = 'seed' and ended_at is null`, room.ID).Scan(&observed); err != nil {
 		t.Fatal(err)
 	}
-	if bound != 0 || observed != 1 {
-		t.Errorf("the sender seeded %d bindings and %d observation relationships for its room, want 0 and 1", bound, observed)
+	if observed != 1 {
+		t.Errorf("the sender seeded %d manages relationships for its room, want one", observed)
 	}
 }

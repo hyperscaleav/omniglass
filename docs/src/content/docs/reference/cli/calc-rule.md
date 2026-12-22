@@ -108,7 +108,7 @@ Authors a catalog rule that derives its output key on each component a binding o
 | `--component` | string | (none) | Bind the new rule to this component, by name, in the same write |
 | `--description` | string | (none) | What the rule derives and why |
 | `--enabled` | bool | `false` | Defaults to true |
-| `--inputs` | string | (none) | The keys the rule reads, each by a unique alias its reduce uses; health may not be one |
+| `--inputs` | string | (none) | The keys the rule reads, each by a unique alias its reduce uses; health may not be one (a JSON array) |
 | `--label` | string | (none) | A human label |
 | `--name` | string | (none) | The rule's name (lowercase letters, digits, hyphens) |
 | `--namespace` | string | (none) | The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows |
@@ -183,7 +183,7 @@ Computes a candidate calc rule now, with the reduce the tick runs, and writes no
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--component` | string | (none) | Compute on this component, by name |
-| `--inputs` | string | (none) | The keys the rule reads, each by a unique alias its reduce uses; required for a new rule |
+| `--inputs` | string | (none) | The keys the rule reads, each by a unique alias its reduce uses; required for a new rule (a JSON array) |
 | `--name` | string | (none) | A saved rule to preview, by name: computed where its bindings reach unless a point is given, its own inputs, reduce and output standing in for any the body leaves out; absent for a new rule |
 | `--output-key` | string | (none) | The property or metric the rule would write; required for a new rule |
 | `--product` | string | (none) | Compute on the components of this product, by name or uuid |
@@ -253,7 +253,7 @@ Patches a rule (an absent field is unchanged), bumping its version; a patch that
 |---|---|---|---|
 | `--description` | string | (none) | What the rule derives and why |
 | `--enabled` | bool | `false` | Whether the rule runs; an enabled rule is part of the key graph |
-| `--inputs` | string | (none) | Replace the keys the rule reads |
+| `--inputs` | string | (none) | Replace the keys the rule reads (a JSON array) |
 | `--label` | string | (none) | A human label |
 | `--output-key` | string | (none) | The property or metric the rule writes |
 | `--reduce` | string | (none) | Replace the reduce's expression |

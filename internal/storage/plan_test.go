@@ -248,8 +248,8 @@ func TestCreatePlanRecordsOneHealthEdgePerOwner(t *testing.T) {
 
 // TestCreatePlanHealthRecomputeCostIsFlatInSlotCount: the health recompute a
 // composite pays is one pass over its chain, not one per slot. Measured as
-// the system and location rows the rollup records (a recompute's per-owner
-// write), counted off the pool's own statements: a plan of two slots and a
+// the system and location statements the rollup records with (one a kind,
+// #3366), counted off the pool's own statements: a plan of two slots and a
 // plan of six must cost the same, because each system and location is visited
 // once however many components staff the system. The per-component write
 // grows with the slots by design (each component's opening verdict) and is
@@ -293,8 +293,10 @@ func TestCreatePlanHealthRecomputeCostIsFlatInSlotCount(t *testing.T) {
 	if largeTotal <= smallTotal {
 		t.Fatalf("six slots cost %d statements and two cost %d: the dimension never varied, so nothing was measured", largeTotal, smallTotal)
 	}
-	// One system, one floor and one building, each recorded once.
-	if small != 3 || large != 3 {
-		t.Errorf("the rollup recorded %d system/location rows for two slots and %d for six, want 3 for both (once per owner of the chain)", small, large)
+	// The system is recorded in one statement and the floor and building above
+	// it in one (#3366, after #3447 for the systems): two statements for the
+	// chain, not one per owner, and the same two whatever the slots.
+	if small != 2 || large != 2 {
+		t.Errorf("the rollup recorded %d system/location statements for two slots and %d for six, want 2 for both (one for the systems, one for the locations)", small, large)
 	}
 }

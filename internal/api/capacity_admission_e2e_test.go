@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -289,5 +290,55 @@ func TestAdmissionDoesNotWarnOrRefuseOnTheHiddenEvaluationForecast(t *testing.T)
 	}](t, r.create(t, "sys-b", http.StatusConflict))
 	if over.Limit != "max_systems" {
 		t.Errorf("limit = %q, want max_systems", over.Limit)
+	}
+}
+
+// TestAdmissionPlanLimitHoldsUnderConcurrentCreates (#3434): creates sent at
+// the same moment, with room for one more system, land exactly one and the
+// rest are refused. Each round raises the limit by one and sends several
+// creates at once.
+func TestAdmissionPlanLimitHoldsUnderConcurrentCreates(t *testing.T) {
+	t.Parallel()
+	r := newAdmissionRig(t, api.WithCapacityCosts(calibratedCosts()), api.WithCapacityDeployment(calibratedDeployment()))
+	count := func() int {
+		in, err := r.gw.CapacityInputs(r.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, v := range in.SystemsByType {
+			n += v
+		}
+		return n
+	}
+	const rounds, racers = 5, 6
+	for round := 0; round < rounds; round++ {
+		held := count()
+		r.c.do(r.owner, http.MethodPatch, "/settings/capacity", map[string]any{"plan_limit": map[string]any{"max_utilization": nil, "max_systems": held + 1}}, http.StatusOK)
+		start := make(chan struct{})
+		codes := make(chan int, racers)
+		for i := 0; i < racers; i++ {
+			name := fmt.Sprintf("race-%d-%d", round, i)
+			go func() {
+				<-start
+				code, _ := r.c.send(r.owner, http.MethodPost, "/systems", map[string]any{"name": name})
+				codes <- code
+			}()
+		}
+		close(start)
+		created, refused := 0, 0
+		for i := 0; i < racers; i++ {
+			switch code := <-codes; code {
+			case http.StatusCreated:
+				created++
+			case http.StatusConflict:
+				refused++
+			default:
+				t.Fatalf("round %d: unexpected status %d", round, code)
+			}
+		}
+		if created != 1 || refused != racers-1 || count() != held+1 {
+			t.Fatalf("round %d: %d created, %d refused, %d systems, want 1 created, %d refused, %d systems", round, created, refused, count(), racers-1, held+1)
+		}
 	}
 }

@@ -82,15 +82,23 @@ func TestSeedDevSeedsTheCorporateWorldWithTheTrainingScene(t *testing.T) {
 		}
 	}
 	// No seeded endpoint is pinned: the site binding alone places it, so
-	// re-binding a place below the site moves its endpoints (#3514).
+	// re-binding a location below the site moves its endpoints (#3514). The
+	// meeting platform is at no location, so that its driver's match covers the
+	// whole fleet (#3760), and no binding can place it: its site's outpost is
+	// named on its polled endpoint.
 	eps, err := gw.ListEndpoints(ctx, all)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var probe *storage.Endpoint
+	platform := 0
 	for i := range eps {
 		e := eps[i]
 		if e.Component == nil || e.Placement == nil {
+			continue
+		}
+		if *e.Component == "hq-meeting-1" && e.Outpost != nil && *e.Outpost == "edge-hq" {
+			platform++
 			continue
 		}
 		if e.OutpostID != nil || e.PinnedToServer {
@@ -99,6 +107,9 @@ func TestSeedDevSeedsTheCorporateWorldWithTheTrainingScene(t *testing.T) {
 		if *e.Component == "hq-divisible-conference-1-main-display-1" {
 			probe = &eps[i]
 		}
+	}
+	if platform != 1 {
+		t.Errorf("%d of the platform's endpoints are on its site's outpost, want its one polled endpoint", platform)
 	}
 	if probe == nil {
 		t.Fatal("the lab holds no endpoint on hq-divisible-conference-1-main-display-1")

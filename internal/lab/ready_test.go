@@ -49,13 +49,13 @@ func TestReadProgressCountsAnImpairedDeviceBrokenOnPurpose(t *testing.T) {
 // pusher the kept fleet lacks was a note in a log nobody read (#2194).
 func TestParseSeedResultCarriesTheSeedsNotes(t *testing.T) {
 	t.Parallel()
-	log := "note: this lab's fleet lacks the pusher sim-booking-service\n" +
+	log := "note: this lab's fleet lacks the pusher sim-bookings\n" +
 		FormatSeedResult(SeedResult{Outpost: true, Summary: "kept this lab's fleet from its last run"}) + "\n"
 	got := ParseSeedResult(log)
 	if !got.Outpost {
 		t.Fatalf("outpost not present in %+v", got)
 	}
-	if len(got.Notes) != 1 || got.Notes[0] != "this lab's fleet lacks the pusher sim-booking-service" {
+	if len(got.Notes) != 1 || got.Notes[0] != "this lab's fleet lacks the pusher sim-bookings" {
 		t.Fatalf("notes = %q, want the one the seed printed", got.Notes)
 	}
 	if n := ParseSeedResult(FormatSeedResult(SeedResult{Outpost: true, Summary: "x"})).Notes; len(n) != 0 {

@@ -2,7 +2,7 @@ import { Show, createMemo, createSignal, createUniqueId } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { alarmOfRow, type RowAlarm } from "../lib/alarm_row";
 import type { Alarm } from "../lib/alarms";
-import { groupByCause } from "../lib/consequence";
+import { groupByCause } from "../lib/caused";
 import { describeError } from "../lib/format";
 import AlarmDetail, { alarmTitle } from "./AlarmDetail";
 import AlarmRows, { createFolds } from "./AlarmRows";

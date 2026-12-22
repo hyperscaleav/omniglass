@@ -20,10 +20,12 @@ function emitChips(emits: DriverEmit[]): JSX.Element {
 export default function DriverSpecMenu(props: { spec: DriverSpec }): JSX.Element {
   return (
     <div class="flex flex-col gap-3 text-sm">
-      <div class="flex items-center gap-2">
-        <span class="eyebrow">Rides</span>
-        <span class="badge badge-ghost badge-sm font-data">{props.spec.transport}</span>
-      </div>
+      <Show when={props.spec.transport} fallback={<p class="text-muted">Its service pushes its data, so there is nothing to poll.</p>}>
+        <div class="flex items-center gap-2">
+          <span class="eyebrow">Rides</span>
+          <span class="badge badge-ghost badge-sm font-data">{props.spec.transport}</span>
+        </div>
+      </Show>
 
       <Show when={(props.spec.inputs ?? []).length > 0}>
         <div>
@@ -80,7 +82,7 @@ export default function DriverSpecMenu(props: { spec: DriverSpec }): JSX.Element
                   <div class="flex items-center gap-2">
                     <span class="font-data text-xs">{listener.name}</span>
                     <span class="text-[11px] text-faint">
-                      {listenerClaim(props.spec.transport, listener.match)}
+                      {listenerClaim(props.spec.transport ?? "", listener.match)}
                     </span>
                   </div>
                   {emitChips(listener.emits)}

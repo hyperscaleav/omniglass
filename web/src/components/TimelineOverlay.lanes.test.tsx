@@ -32,7 +32,7 @@ const ago = (m: number) => agoMs(m * MIN);
 const hour: TimeRange = { kind: "preset", preset: "1h" };
 const ruleMetric = uuidFor("lane-rule-m");
 
-type Opts = { permissions?: string[]; commands?: unknown[]; events?: unknown[]; members?: boolean };
+type Opts = { permissions?: string[]; commands?: unknown[]; events?: unknown[]; members?: boolean; firstRecorded?: Record<string, string> };
 
 function stub(o: Opts = {}) {
   const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { "content-type": "application/json" } });
@@ -44,12 +44,22 @@ function stub(o: Opts = {}) {
       const u = new URL(req.url);
       const path = u.pathname.replace(/^\/api\/v1/, "");
       const body = req.method === "POST" ? await req.clone().json() : undefined;
-      if (path.endsWith("/health")) return json(health);
+      if (path.endsWith("/health")) {
+        const owner = path.split("/")[2];
+        return json({ ...health, first_recorded_at: o.firstRecorded?.[owner] });
+      }
       if (path === "/components/disp/alarms")
         return json({
           component: "disp",
           health: "healthy",
           alarms: [{ id: "a2", owner_kind: "component", component: "disp", component_id: "disp", severity: "high", message: "Loss high", raised_by_rule: "loss-high", raised_by_rule_id: ruleMetric, raised_at: ago(40), cleared_at: ago(26), acknowledged: false, active: false, dedup_key: "k" }],
+        });
+      if (path === "/systems/sys/alarms")
+        return json({
+          alarms: [
+            { id: "s1", owner_kind: "component", component: "rack-a.sw-01", component_id: uuidFor("lane-sw"), severity: "high", message: "Disk full", raised_by_rule: "storage-full", raised_at: ago(40), cleared_at: ago(26), acknowledged: false, active: false, dedup_key: "k1" },
+            { id: "s2", owner_kind: "system", component: "", severity: "high", message: "Routing unsure", raised_by_rule: "routing-confidence-display", raised_at: ago(30), cleared_at: ago(20), acknowledged: false, active: false, dedup_key: "k2" },
+          ],
         });
       if (path.endsWith("/alarms")) return json({ alarms: [] });
       if (path.endsWith("/commands")) return json({ commands: o.commands ?? [] });
@@ -171,6 +181,35 @@ describe("TimelineOverlay as the one home", () => {
     expect(link.getAttribute("href")).toBe("/components/disp?tab=timeline&command=7");
   });
 
+  it("lists a command sent after the minute turned, without a reload (#3762)", async () => {
+    // Open the page 100 ms before a whole minute, then let the minute pass.
+    const turn = FROZEN_NOW + 60_000;
+    vi.setSystemTime(turn - 100);
+    stub({ commands: [issued({ id: 9, issued_at: new Date(turn + 3_000).toISOString() })] });
+    mount();
+    await screen.findByTestId("timeline-lane-commands");
+    expect(screen.queryByTestId("timeline-commands-row")?.querySelector("[role=button]") ?? null).toBeNull();
+    vi.setSystemTime(turn + 5_000);
+    // The clock's own timer fires when the minute turns, a moment later.
+    await waitFor(() => expect(screen.getByTestId("timeline-commands-row").querySelector("[role=button]")).toBeTruthy());
+  });
+
+  it("says a command sent seconds ago was sent ago, not in the future (#3747)", async () => {
+    // The page opens at :30 and its range clock stays there; 21 s later a command sent at :40 is opened.
+    const open = FROZEN_NOW + 30_000;
+    vi.setSystemTime(open);
+    stub({ commands: [issued({ id: 10, issued_at: new Date(open + 10_000).toISOString() })] });
+    mount();
+    await screen.findByTestId("timeline-commands-row");
+    vi.setSystemTime(open + 21_000);
+    const row = screen.getByTestId("timeline-commands-row");
+    await waitFor(() => expect(row.querySelector("[role=button]")).toBeTruthy());
+    fireEvent.click(row.querySelector("[role=button]")!);
+    const item = within(screen.getByTestId("timeline-detail")).getByTestId("command-10");
+    expect(item.textContent).not.toMatch(/\bin \d+s/);
+    expect(item.textContent).toMatch(/11s ago/);
+  });
+
   it("opens the command it is asked for", async () => {
     stub({ commands: [issued(), issued({ id: 8, issued_at: ago(10) })] });
     mount({ open: 7 });
@@ -235,5 +274,33 @@ describe("TimelineOverlay as the one home", () => {
     expect(rows[0].textContent).toContain("Core Switch");
     expect(rows[0].textContent).not.toContain("rack-a.sw-01");
     expect(rows[1].textContent).toContain("rack-a.sw-02");
+  });
+
+  // #3573: a member lane marks only its own first record. A member recorded
+  // before the window draws no band, even inside a newer system, and one
+  // recorded later draws its own, not the system's.
+  it("draws each member's own history band and never the system's on a member lane", async () => {
+    stub({ firstRecorded: { sys: ago(30), [uuidFor("lane-sw")]: ago(90), [uuidFor("lane-sw2")]: ago(15) } });
+    mount({ kind: "systems", id: "sys", commands: false });
+    fireEvent.click(await screen.findByTestId("timeline-lane-members"));
+    await waitFor(() => expect(screen.getAllByTestId("timeline-member-row")).toHaveLength(2));
+    await waitFor(() => expect(within(screen.getAllByTestId("timeline-member-row")[1]).queryByTestId("timeline-history-band")).not.toBeNull());
+    const [older, newer] = screen.getAllByTestId("timeline-member-row");
+    expect(within(older).queryByTestId("timeline-history-band")).toBeNull();
+    const own = within(newer).getByTestId("timeline-history-band");
+    const sysBand = screen.getAllByTestId("timeline-history-band").find((b) => !b.closest("[data-testid=timeline-member-row]"))!;
+    expect(Number(own.getAttribute("width"))).toBeGreaterThan(Number(sysBand.getAttribute("width")));
+  });
+
+  it("labels a member's alarm by its label and a system's own alarm as this system", async () => {
+    stub();
+    mount({ kind: "systems", id: "sys", commands: false });
+    await waitFor(() => expect(screen.getAllByTestId("timeline-alarm-row")).toHaveLength(2));
+    await waitFor(() => expect(screen.getAllByTestId("timeline-alarm-row")[0].textContent).toContain("Core Switch"));
+    const rows = screen.getAllByTestId("timeline-alarm-row");
+    const text = rows.map((r) => r.textContent ?? "");
+    expect(text.some((t) => t.includes("Core Switch · storage-full") && !t.includes("rack-a.sw-01"))).toBe(true);
+    expect(text.some((t) => t.includes("This system · routing-confidence-display"))).toBe(true);
+    expect(text.some((t) => t.trimStart().startsWith("·"))).toBe(false);
   });
 });

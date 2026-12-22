@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -25,6 +26,16 @@ import (
 // slice's load-bearing rule: an alarm and the verdict it caused must never be
 // separately visible, and a verdict computed later would stamp its transition at
 // the time somebody looked rather than the time the fleet changed.
+
+// AlarmService is one component named on an alarm because a value holding its
+// rule's firing came through it (#3633), and how it relates to the alarm's
+// owner: Through is the relationship type (manages, schedules).
+type AlarmService struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Label   string `json:"label"`
+	Through string `json:"relationship_type"`
+}
 
 // Alarm is one raised problem on a component. ClearedAt is nil while the alarm
 // is active; clearing keeps the row, so the record of what was wrong and when
@@ -76,16 +87,24 @@ type Alarm struct {
 	// row, nil otherwise. A held alarm is never resolved by the absence; it
 	// clears when the instance ends, with that reason.
 	InstanceMissingSince *time.Time
-	// RootAlarmID names the root alarm this one is a consequence of (#3100,
+	// RootAlarmID names the root alarm this one is caused by (#3100,
 	// ADR-2895): an upstream's outage explains it. "" for a root. The root's
-	// component, message and times ride beside it, read through the root.
-	RootAlarmID       string
-	RootComponentID   string
-	RootComponentName string
-	RootMessage       string
-	RootRaisedAt      *time.Time
-	RootClearedAt     *time.Time
-	// PromotedAt is when a consequence became a root of its own (#3101): its
+	// component (name and label), message and times ride beside it, read
+	// through the root.
+	RootAlarmID        string
+	RootComponentID    string
+	RootComponentName  string
+	RootComponentLabel string
+	RootMessage        string
+	RootRaisedAt       *time.Time
+	RootClearedAt      *time.Time
+	// Services names the components the values holding the alarm's rule
+	// firing came through (#3633), by current name, sorted by name, each with
+	// how it relates. It is the last set the firing held while the alarm was
+	// open and stays on the row once it clears. Empty for a hand-raised alarm
+	// and for one held by values a component reported itself.
+	Services []AlarmService
+	// PromotedAt is when a caused alarm became a root of its own (#3101): its
 	// root cleared and it was still failing once its rule's fire sustain had
 	// run since. RootAlarmID stays, as history. nil otherwise.
 	PromotedAt *time.Time
@@ -165,9 +184,9 @@ func (a Alarm) Active() bool { return a.ClearedAt == nil }
 // alarm. It says nothing about whether the alarm is still raised.
 func (a Alarm) Acknowledged() bool { return a.AcknowledgedAt != nil }
 
-// Consequential reports whether an upstream's outage explains the alarm: it
+// Caused reports whether an upstream's outage explains the alarm: it
 // names a root alarm (#3100).
-func (a Alarm) Consequential() bool { return a.RootAlarmID != "" && a.PromotedAt == nil }
+func (a Alarm) Caused() bool { return a.RootAlarmID != "" && a.PromotedAt == nil }
 
 // Snoozed reports whether the alarm is snoozed.
 func (a Alarm) Snoozed() bool { return a.SnoozedUntil != nil }
@@ -280,10 +299,30 @@ var alarmCols = `a.id, coalesce(a.component_id::text, ''), coalesce((select c.na
 	` + snoozeOf("snoozed_until") + `, ` + userIdentCols(snoozeOf("snoozed_by")) + `,
 	` + alarmHeldSinceSQL() + `,
 	coalesce(a.root_alarm_id::text, ''), ` + rootCol("r.component_id::text") + `,
-	` + rootCol("(select c.name from component c where c.id = r.component_id)") + `, ` + rootCol("r.message") + `,
+	` + rootCol("(select c.name from component c where c.id = r.component_id)") + `,
+	` + rootCol("(select coalesce(c.label, '') from component c where c.id = r.component_id)") + `, ` + rootCol("r.message") + `,
 	(select r.raised_at from alarm r where r.id = a.root_alarm_id), (select r.cleared_at from alarm r where r.id = a.root_alarm_id),
 	a.promoted_at, a.owner_kind, coalesce(a.system_id::text, ''), coalesce((select s.name from system s where s.id = a.system_id), ''),
-	case when a.system_event_rule_id is not null then 'system_event_rule' when a.raised_by_rule_id is not null then 'component_event_rule' else '' end`
+	case when a.system_event_rule_id is not null then 'system_event_rule' when a.raised_by_rule_id is not null then 'component_event_rule' else '' end,
+	` + alarmServicesSQL
+
+// alarmServicesSQL reads the components named on the alarm (#3633) as a json
+// list of {id, name, label, relationship_type}, by their current names. An
+// alarm that names none, the common case, reads no component. A scalar
+// subquery, so it rides the UPDATE ... RETURNING reads; an id whose component
+// is gone has no row to read, so it drops out of the list and never breaks a
+// read. How each relates is read from its relationships, as a value's origin
+// is (originLookup): its row to the alarm's owner, a live one first, else the
+// rows it has anywhere (a system's alarm held by a member's value), read by
+// upstreamTypeSQL's probes and not a sort of every row it has; manages wins a
+// tie.
+var alarmServicesSQL = `case when a.upstream_component_ids = '{}' then '[]'::jsonb else coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name, 'label', coalesce(c.label, ''),
+		'relationship_type', coalesce(own.t, ` + upstreamTypeSQL("c.id") + `, '')) order by c.name)
+	from component c
+	left join lateral (select r.relationship_type as t from ` + recordRows + ` r where r.upstream_component_id = c.id
+		and (r.downstream_component_id = a.component_id or r.downstream_system_id = a.system_id)
+		order by r.ended_at is null desc, r.relationship_type limit 1) own on true
+	where c.id = any(a.upstream_component_ids)), '[]'::jsonb) end`
 
 // rootCol reads one text column of the alarm's root (#3100) as a scalar
 // subquery, ” with no root, so it rides UPDATE ... RETURNING as the snooze
@@ -309,13 +348,19 @@ func scanAlarmWith(row pgx.Row, extra ...any) (*Alarm, error) {
 	var a Alarm
 	var ackUsername, ackServiceName, ackOutpostName *string
 	var snzUsername, snzServiceName, snzOutpostName *string
+	var managedBy []byte
 	dest := append([]any{&a.ID, &a.ComponentID, &a.ComponentName, &a.Severity, &a.Message,
 		&a.DedupKey, &a.RaisedAt, &a.ClearedAt, &a.RaisedByRuleID, &a.RaisedByRule, &a.AcknowledgedAt, &ackUsername, &ackServiceName, &ackOutpostName,
 		&a.SnoozedUntil, &snzUsername, &snzServiceName, &snzOutpostName, &a.InstanceMissingSince,
-		&a.RootAlarmID, &a.RootComponentID, &a.RootComponentName, &a.RootMessage, &a.RootRaisedAt, &a.RootClearedAt, &a.PromotedAt,
-		&a.OwnerKind, &a.SystemID, &a.SystemName, &a.RaisedByRuleKind}, extra...)
+		&a.RootAlarmID, &a.RootComponentID, &a.RootComponentName, &a.RootComponentLabel, &a.RootMessage, &a.RootRaisedAt, &a.RootClearedAt, &a.PromotedAt,
+		&a.OwnerKind, &a.SystemID, &a.SystemName, &a.RaisedByRuleKind, &managedBy}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return nil, err
+	}
+	if len(managedBy) > 0 {
+		if err := json.Unmarshal(managedBy, &a.Services); err != nil {
+			return nil, fmt.Errorf("storage: read the services on an alarm: %w", err)
+		}
 	}
 	a.AcknowledgedBy = userIdent(ackUsername, ackServiceName, ackOutpostName)
 	a.SnoozedBy = userIdent(snzUsername, snzServiceName, snzOutpostName)
@@ -485,7 +530,7 @@ func (p *PG) ClearAlarm(ctx context.Context, actorID, componentName, alarmID str
 	if err := tx.QueryRow(ctx, `
 		update alarm set cleared_at = now(), updated_at = now()
 		where id = $1 and component_id = $2::uuid and cleared_at is null
-		returning cleared_at, dedup_key, `+consequenceRootSQL, alarmID, component.ID).Scan(&cleared, &dedupKey, &root); err != nil {
+		returning cleared_at, dedup_key, `+causedRootSQL, alarmID, component.ID).Scan(&cleared, &dedupKey, &root); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrAlarmNotFound
 		}
@@ -494,7 +539,7 @@ func (p *PG) ClearAlarm(ctx context.Context, actorID, componentName, alarmID str
 	// Both images, and the dedup key: an alarm's audit rows outlive it (#1339).
 	image := map[string]any{"component": component.Name, "dedup_key": dedupKey, "cleared_at": cleared}
 	// A hand clear keeps its own meaning; the image names the root it was
-	// a consequence of (#3101).
+	// caused by (#3101).
 	if root != "" {
 		image["root_alarm_id"] = root
 	}
@@ -581,6 +626,9 @@ func (p *PG) AcknowledgeAlarm(ctx context.Context, actorID, componentName, alarm
 
 	if err := writeAuditRes(ctx, tx, actorID, "acknowledge", "alarm", alarmID, map[string]any{"acknowledged_at": nil},
 		map[string]any{"component": component.Name, "dedup_key": acked.DedupKey, "acknowledged_at": acked.AcknowledgedAt}); err != nil {
+		return nil, err
+	}
+	if err := p.noteAlarmChange(ctx, tx, "component", component.ID); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -1057,7 +1105,7 @@ func (p *PG) clearAlarmByDedupTx(ctx context.Context, tx pgx.Tx, actorID string,
 		update alarm set cleared_at = now(), updated_at = now(), cleared_reason = nullif($4, '')
 		where component_id = $1::uuid and dedup_key = $2 and cleared_at is null
 		  and raised_by_rule_id is not distinct from $3::uuid
-		returning id, cleared_at, `+consequenceRootSQL, component.ID, dedupKey, ruleID, cause.reason).Scan(&alarmID, &cleared, &root)
+		returning id, cleared_at, `+causedRootSQL, component.ID, dedupKey, ruleID, cause.reason).Scan(&alarmID, &cleared, &root)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
@@ -1068,10 +1116,10 @@ func (p *PG) clearAlarmByDedupTx(ctx context.Context, tx pgx.Tx, actorID string,
 	if cause.reason != "" {
 		image["reason"], image["Message"] = cause.reason, cause.message
 	}
-	// A consequence that clears names its root (#3101): with the root still
+	// A caused alarm that clears names its root (#3101): with the root still
 	// open, or cleared before it and not yet promoted, it closes with it.
 	// A hand clear keeps its own meaning; the image names the root it was
-	// a consequence of (#3101).
+	// caused by (#3101).
 	if root != "" {
 		image["root_alarm_id"] = root
 	}

@@ -268,7 +268,7 @@ bound.
 The **plan limit** is the instance setting `capacity.plan_limit`, empty by default. Set, a write that
 would push a queue past its `max_utilization`, or the install past `max_systems`, is refused with a 409
 `PlanLimitRefusal` naming the limit, the queue and what the write would have brought it to; nothing is
-written. A queue with no forecast neither warns nor refuses: that includes the evaluation queue, the database pool and the server CPU, whose forecasts
+written. Writes that add systems take turns at the check, so two creates sent at once cannot both pass `max_systems` by one. A queue with no forecast neither warns nor refuses: that includes the evaluation queue, the database pool and the server CPU, whose forecasts
 are hidden until they are proven (see [Limits today](#limits-today)), so a `max_utilization` set for them
 refuses nothing. The calc tick and the sweep keep their forecasts on the page, but a write is checked
 against the evaluation queue they are part of, not against them one by one, so they neither warn nor

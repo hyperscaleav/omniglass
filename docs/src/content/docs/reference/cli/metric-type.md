@@ -121,7 +121,7 @@ Patches a custom metric type's label, description, unit, or precision. Partial b
 | `--label` | string | (none) | A human label |
 | `--precision` | int | `0` | Decimal places a rendered value keeps; omit to leave unchanged, or name precision in update_mask with no value here to CLEAR it back to unset |
 | `--unit` | string | (none) | The display unit of the series |
-| `--update-mask` | string | (none) | Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (precision back to unset); send ["*"] for full replacement. A field this resource does not patch is a 422 naming it |
+| `--update-mask` | string | (none) | Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED (precision back to unset); send ["*"] for full replacement. A field this resource does not patch is a 422 naming it (a JSON array) |
 
 Example:
 

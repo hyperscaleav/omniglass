@@ -46,13 +46,19 @@
           "properties": {
             "format": "int64",
             "type": "integer"
+          },
+          "records": {
+            "description": "Records with at least one accepted value. The values are in the counts above. Accepted means taken in, not matched to a relationship",
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
           "metrics",
           "properties",
           "events",
-          "logs"
+          "logs",
+          "records"
         ],
         "type": "object"
       },
@@ -734,6 +740,10 @@
           "active": {
             "type": "boolean"
           },
+          "caused": {
+            "description": "Whether another alarm caused this one. A component's alarm is caused only where the cause is defined: a component it depends on stopped answering, so it stopped answering too or has no signal, or the switch port it is plugged into went dark. A system's is caused by the alarms of its members, or by a rule that explains it. A caused alarm is grouped under root_alarm, and its notifications are written suppressed as caused by an upstream outage while it is one (its clear too, unless its raise was told). False for a root",
+            "type": "boolean"
+          },
           "cleared_at": {
             "description": "Null while the alarm is active",
             "format": "date-time",
@@ -746,10 +756,6 @@
           "component_id": {
             "description": "The component's uuid, the stable form of component; empty for a system's alarm",
             "type": "string"
-          },
-          "consequential": {
-            "description": "Whether an upstream's outage explains this alarm (a component it depends on, by power, host, path or signal, directly or further up, is in outage): it is a consequence of root_alarm, grouped under it, and its notifications are written suppressed as a consequence of an upstream outage while it is one (its clear too, unless its raise was told). False for a root",
-            "type": "boolean"
           },
           "dedup_key": {
             "description": "What the alarm is about: one open alarm per (component, dedup_key)",
@@ -779,6 +785,16 @@
             "description": "That location's dotted ancestor path, root first (for example boi.17c)",
             "type": "string"
           },
+          "managed_by": {
+            "description": "The components that manage the alarm's owner and that values holding its rule firing came through (#3633), by current name: each reported a value the rule read. The last set the firing held, kept once the alarm clears. A component the caller may not read (component:read) is named by its name and label alone, as plain text with no id (ADR-3633). Absent for a hand-raised alarm, when the values were the owner's own, and when every such component schedules the owner (scheduled_by)",
+            "items": {
+              "$ref": "#/components/schemas/UpstreamComponentBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "message": {
             "type": "string"
           },
@@ -791,7 +807,7 @@
             "type": "string"
           },
           "promoted_at": {
-            "description": "When this alarm stopped being a consequence and became a root of its own: its root cleared and it was still failing once its rule's fire sustain had run since. root_alarm still names the outage that once explained it. Absent otherwise",
+            "description": "When this alarm stopped being a caused alarm and became a root of its own: its root cleared and it was still failing once its rule's fire sustain had run since. root_alarm still names the outage that once explained it. Absent otherwise",
             "format": "date-time",
             "type": "string"
           },
@@ -817,7 +833,17 @@
           },
           "root_alarm": {
             "$ref": "#/components/schemas/AlarmRootBody",
-            "description": "The root alarm this one is (or, once promoted, was) a consequence of: the nearest upstream in outage, a chain of outages naming one root. Absent for a root, and when the root's component is outside the caller's component:read (consequential still says it is one)"
+            "description": "The root alarm this one is (or, once promoted, was) caused by: the nearest alarm that caused it, a chain naming one root. When the root's component is outside the caller's component:read, it names that component by component and component_label alone, with no id, message or times (ADR-3633). Absent for a root"
+          },
+          "scheduled_by": {
+            "description": "The components that schedule the alarm's owner and that values holding its rule firing came through (#3633), named as managed_by names its components. A component is in one list or the other, by the relationship its values came through",
+            "items": {
+              "$ref": "#/components/schemas/UpstreamComponentBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "severity": {
             "description": "The severity level the alarm was raised at, by name (see /severity-levels)",
@@ -906,7 +932,7 @@
         "additionalProperties": false,
         "properties": {
           "cleared_at": {
-            "description": "When the root alarm cleared; absent while it is open",
+            "description": "When the root alarm cleared; absent while it is open, and when the caller may not read the root's component (ADR-3633), so a root with neither time may be hidden, not open",
             "format": "date-time",
             "type": "string"
           },
@@ -915,28 +941,29 @@
             "type": "string"
           },
           "component_id": {
-            "description": "That component's uuid; empty for a system's own alarm",
+            "description": "That component's uuid; absent for a system's own alarm, and when the caller may not read the component (component:read), which is then named by component and component_label alone (ADR-3633)",
+            "type": "string"
+          },
+          "component_label": {
+            "description": "That component's current label; absent when it has none",
             "type": "string"
           },
           "id": {
-            "description": "The root alarm's id",
+            "description": "The root alarm's id; absent when the caller may not read the root's component",
             "type": "string"
           },
           "message": {
-            "description": "The root alarm's message",
+            "description": "The root alarm's message; absent when the caller may not read the root's component",
             "type": "string"
           },
           "raised_at": {
-            "description": "When the root alarm was raised: the outage's start",
+            "description": "When the root alarm was raised: the outage's start. Absent when the caller may not read the root's component (ADR-3633)",
             "format": "date-time",
             "type": "string"
           }
         },
         "required": [
-          "id",
-          "component",
-          "component_id",
-          "message"
+          "component"
         ],
         "type": "object"
       },
@@ -1046,7 +1073,7 @@
             "type": "string"
           },
           "what": {
-            "description": "The event's type (e.g. rule-fired), the audit action (raise or clear when a person or a rule edit did it, acknowledge, snooze, unsnooze, hold when the instance a rule's alarm is about went missing, or resume when it returned; snooze-end and promote appear only on rows written before the platform's own acts stopped being audited), or a notification's status as it stands (queued, sent, failed, or suppressed when its alarm was snoozed or is a consequence of an upstream outage)",
+            "description": "The event's type (e.g. rule-fired), the audit action (raise or clear when a person or a rule edit did it, acknowledge, snooze, unsnooze, hold when the instance a rule's alarm is about went missing, or resume when it returned; snooze-end and promote appear only on rows written before the platform's own acts stopped being audited), or a notification's status as it stands (queued, sent, failed, or suppressed when its alarm was snoozed or is caused by an upstream outage)",
             "type": "string"
           }
         },
@@ -3929,6 +3956,10 @@
               "metric"
             ],
             "type": "string"
+          },
+          "via": {
+            "$ref": "#/components/schemas/CommandVia",
+            "description": "The component that sends it and the relationship it goes through, for a command sent by a component that manages this one; absent for the component's own command"
           }
         },
         "required": [
@@ -4029,7 +4060,7 @@
             "type": "integer"
           },
           "settle_after_seconds": {
-            "description": "A delay in seconds before an observation settles an issue: it settles only once a complete table read confirms its instance at or after issue plus this, so only on a target some driver reads as a table (an snmp walk or a records poll with no identity), since a property is stored only when it changes. Below the settle window",
+            "description": "A delay in seconds before an observation settles an issue: it settles only once a complete table read confirms its instance at or after issue plus this, so only on a target some driver reads as a table (an snmp walk or a records poll with no record key), since a property is stored only when it changes. Below the settle window",
             "format": "int64",
             "type": "integer"
           },
@@ -4063,6 +4094,38 @@
           "hold_seconds",
           "namespace",
           "official"
+        ],
+        "type": "object"
+      },
+      "CommandVia": {
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "description": "The component that sends it, by name; absent once that component is deleted",
+            "type": "string"
+          },
+          "component_id": {
+            "description": "The sending component's uuid",
+            "type": "string"
+          },
+          "hidden": {
+            "description": "True when the sending component is outside your component:read: its name, the endpoint, outpost and driver that carry the command, and its answer are left out",
+            "type": "boolean"
+          },
+          "relationship_id": {
+            "description": "The relationship's uuid",
+            "type": "string"
+          },
+          "relationship_type": {
+            "description": "The relationship type it goes through",
+            "enum": [
+              "manages"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "relationship_type"
         ],
         "type": "object"
       },
@@ -4163,6 +4226,10 @@
             "$ref": "#/components/schemas/RenderBody",
             "description": "Two display-only compact forms of path, dash and bare. Neither is accepted back by the resolver: stripping/compacting is lossy."
           },
+          "reports_on_others": {
+            "description": "True when this component manages or schedules anything, or did, so it may have reported values, events or log lines on others (the reported reads). A relationship that has ended still counts",
+            "type": "boolean"
+          },
           "system": {
             "description": "Name of the component's primary system, its default when no system is named. A component may belong to several; read /components/{name}/memberships for each one the caller may read. Absent, with system_id, where the caller may not read the primary system (system:read); system_count still counts it.",
             "type": "string"
@@ -4180,6 +4247,7 @@
         "required": [
           "id",
           "name",
+          "reports_on_others",
           "system_count",
           "name_generated",
           "label_generated"
@@ -4285,7 +4353,7 @@
             "type": "string"
           },
           "role": {
-            "description": "What flows from the upstream on a signal edge (media, audio or control), which words the explanation when the upstream's outage explains this component's alarms; set on a signal edge only",
+            "description": "What flows from the upstream on a signal edge (media, audio or control), which says in words what stops when the upstream does; set on a signal edge only",
             "enum": [
               "media",
               "audio",
@@ -4971,7 +5039,7 @@
             "type": "integer"
           },
           "settle_after_seconds": {
-            "description": "A delay in seconds before an observation settles an issue: it settles only once a complete table read confirms its instance at or after issue plus this, so only on a target some driver reads as a table (an snmp walk or a records poll with no identity), since a property is stored only when it changes. Below the settle window",
+            "description": "A delay in seconds before an observation settles an issue: it settles only once a complete table read confirms its instance at or after issue plus this, so only on a target some driver reads as a table (an snmp walk or a records poll with no record key), since a property is stored only when it changes. Below the settle window",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -6360,7 +6428,7 @@
             "type": "string"
           },
           "downstream": {
-            "description": "Name, uuid or dotted address of the downstream: for an observation, the system the record describes",
+            "description": "Name, uuid or dotted address of the downstream: the system or component the record describes",
             "examples": [
               "hq.west.level-2.boardroom-a.$sys.av"
             ],
@@ -6368,7 +6436,7 @@
             "type": "string"
           },
           "downstream_kind": {
-            "description": "What kind of thing the downstream is; an observation points to a system for now",
+            "description": "What kind of thing the downstream is: a system or a component for manages, a system for schedules",
             "enum": [
               "component",
               "system"
@@ -6376,22 +6444,23 @@
             "type": "string"
           },
           "key": {
-            "description": "For an observation, the record's key: a registered property type naming what kind of id the value is",
+            "description": "The record's key: a registered property type naming what kind of id the value is",
             "examples": [
               "ucc-room-id"
             ],
+            "minLength": 1,
             "type": "string"
           },
           "type": {
-            "description": "The relationship type; observation is the one that can be made today",
+            "description": "The relationship type: manages (a component manages a system or another component: its values come in, and commands go out) or schedules (a booking service schedules a system)",
             "examples": [
-              "observation"
+              "manages"
             ],
             "minLength": 1,
             "type": "string"
           },
           "upstream": {
-            "description": "Name, uuid or dotted address of the upstream: for an observation, the service component that reports the record",
+            "description": "Name, uuid or dotted address of the upstream: the component that reports the record and manages or schedules what it describes",
             "examples": [
               "ucc-platform"
             ],
@@ -6399,7 +6468,7 @@
             "type": "string"
           },
           "upstream_instance": {
-            "description": "The row of the upstream it is on: for an observation, the record, which is its value (the default when omitted)",
+            "description": "The row of the upstream it is on: a record, named by its value (the default when omitted)",
             "type": "string"
           },
           "upstream_kind": {
@@ -6411,11 +6480,12 @@
             "type": "string"
           },
           "value": {
-            "description": "For an observation, the record's value: the service's own id for the system, 1 to 256 characters",
+            "description": "The record's value: the upstream's own id for the system or component, 1 to 256 characters",
             "examples": [
               "room-17c-415a"
             ],
             "maxLength": 256,
+            "minLength": 1,
             "type": "string"
           }
         },
@@ -6423,7 +6493,9 @@
           "type",
           "upstream",
           "downstream_kind",
-          "downstream"
+          "downstream",
+          "key",
+          "value"
         ],
         "type": "object"
       },
@@ -8007,7 +8079,7 @@
             "description": "The series' latest sample; omitted when none has arrived"
           },
           "source": {
-            "description": "Who observed the shown sample (ADR-2877): the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value; empty for a calculated sample and when nothing is sampled",
+            "description": "Who observed the shown sample (ADR-2877): the endpoint whose task collected it, the sender a push named, or <component>/<endpoint> for a fanned value; empty for a calculated sample and when nothing is sampled",
             "type": "string"
           },
           "source_rule": {
@@ -8027,7 +8099,7 @@
           },
           "value_origin": {
             "$ref": "#/components/schemas/ValueOriginBody",
-            "description": "Where the shown value came from (#2864): the calc rule that derived it, the driver, poll and endpoint that read it, the conduit it was fanned out through, or the contract default standing in; absent when the metric has no value"
+            "description": "Where the shown value came from (#2864): the calc rule that derived it, the driver, poll and endpoint that read it, the managing component it was fanned out through, or the contract default standing in; absent when the metric has no value"
           }
         },
         "required": [
@@ -8100,7 +8172,7 @@
             "type": "string"
           },
           "observed_at": {
-            "description": "When the observed value (reconciliation.is) was last observed: the latest batch that delivered it, from whatever observer delivered it (a poll, the reachability probe, a listener, a push). A property is stored only when it changes, so this advances while the value stands still; a poll that reads only part of what it reads advances it only for what it delivered, and a value a conduit stops reporting for its owner keeps its last time. Absent when nothing observes the property, for a value a calc rule writes, and until a batch delivers the value",
+            "description": "When the observed value (reconciliation.is) was last observed: the latest batch that delivered it, from whatever observer delivered it (a poll, the reachability probe, a listener, a push). A property is stored only when it changes, so this advances while the value stands still; a poll that reads only part of what it reads advances it only for what it delivered, and a value a managing component stops reporting for its owner keeps its last time. Absent when nothing observes the property, for a value a calc rule writes, and until a batch delivers the value",
             "format": "date-time",
             "type": "string"
           },
@@ -9040,7 +9112,7 @@
           },
           "value_origin": {
             "$ref": "#/components/schemas/ValueOriginBody",
-            "description": "Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and conduit that caught it"
+            "description": "Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and managing component that caught it"
           }
         },
         "required": [
@@ -9810,7 +9882,7 @@
             "type": "string"
           },
           "cause": {
-            "description": "Why the health is what it is: impacted when every alarm holding the owner at its health is a consequence of a root outside it (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102)",
+            "description": "Why the health is what it is: impacted when every alarm holding the owner at its health is caused by a root outside it (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102)",
             "enum": [
               "own",
               "impacted"
@@ -9848,7 +9920,7 @@
           },
           "root_alarm": {
             "$ref": "#/components/schemas/AlarmRootBody",
-            "description": "The root alarm behind the health. For a system, the root of the earliest-opened alarm holding it, own or impacted; an alarm that is a root names itself. Absent for none, and when its component is outside the caller's component:read (cause still says impacted)"
+            "description": "The root alarm behind the health. For a system, the root of the earliest-opened alarm holding it, own or impacted; an alarm that is a root names itself. Absent for none. When its component is outside the caller's component:read it is named by component and component_label alone (ADR-3633)"
           },
           "slots": {
             "description": "Every slot the system needs filled, as information: who fills it, how many are working and healthy, and whether it counts. It does not decide the health; the alarms do. Empty for a location",
@@ -10315,6 +10387,10 @@
             "description": "Who acknowledged it, by name; empty while unacknowledged, or once that user has been purged (the audit log keeps the name)",
             "type": "string"
           },
+          "caused": {
+            "description": "Whether another alarm caused this one: root_alarm. False for a root",
+            "type": "boolean"
+          },
           "component": {
             "description": "The component the alarm is on, by name; empty when it is on a child system",
             "type": "string"
@@ -10322,10 +10398,6 @@
           "component_id": {
             "description": "The component's uuid; empty when the alarm is on a child system",
             "type": "string"
-          },
-          "consequential": {
-            "description": "Whether an upstream's outage explains this alarm: it is a consequence of root_alarm. False for a root",
-            "type": "boolean"
           },
           "id": {
             "type": "string"
@@ -10343,7 +10415,7 @@
           },
           "root_alarm": {
             "$ref": "#/components/schemas/AlarmRootBody",
-            "description": "The root alarm this one is a consequence of; absent for a root, and when the root's component is outside the caller's component:read"
+            "description": "The root alarm this one is caused by; absent for a root. When the root's component is outside the caller's component:read it is named by component and component_label alone (ADR-3633)"
           },
           "severity": {
             "type": "string"
@@ -10598,7 +10670,7 @@
         "additionalProperties": false,
         "properties": {
           "cause": {
-            "description": "Why the health was what it was from this transition: impacted when every alarm pulling the owner down was a consequence of an upstream outage, own otherwise. Absent on a healthy transition and on one recorded before causes were",
+            "description": "Why the health was what it was from this transition: impacted when every alarm pulling the owner down was caused by an upstream outage, own otherwise. Absent on a healthy transition and on one recorded before causes were",
             "enum": [
               "own",
               "impacted"
@@ -10611,7 +10683,7 @@
           },
           "root_alarm": {
             "$ref": "#/components/schemas/AlarmRootBody",
-            "description": "The earliest root alarm the owner sat under from this transition, impacted or mixed; absent for none, and when its component is outside the caller's component:read"
+            "description": "The earliest root alarm the owner sat under from this transition, impacted or mixed; absent for none. When its component is outside the caller's component:read it is named by component and component_label alone (ADR-3633)"
           },
           "ts": {
             "format": "date-time",
@@ -10643,68 +10715,6 @@
         "required": [
           "target",
           "interval_seconds"
-        ],
-        "type": "object"
-      },
-      "IdentityBindingBody": {
-        "additionalProperties": false,
-        "properties": {
-          "$schema": {
-            "description": "A URL to the JSON Schema for this object.",
-            "examples": [
-              "/api/v1/schemas/IdentityBindingBody.json"
-            ],
-            "format": "uri",
-            "readOnly": true,
-            "type": "string"
-          },
-          "conduit": {
-            "description": "Name of the conduit component: the component whose endpoint reports the identity, the path rather than the owner",
-            "type": "string"
-          },
-          "conduit_id": {
-            "description": "The conduit component's uuid",
-            "type": "string"
-          },
-          "created_at": {
-            "description": "When the binding was made",
-            "format": "date-time",
-            "type": "string"
-          },
-          "key": {
-            "description": "The match key: a registered property type naming what kind of identity the value is (e.g. ucc-room-id)",
-            "type": "string"
-          },
-          "owner_id": {
-            "description": "The owner's uuid, the address to navigate by",
-            "type": "string"
-          },
-          "owner_kind": {
-            "description": "What kind of owner the identity names: a component or a system",
-            "enum": [
-              "component",
-              "system"
-            ],
-            "type": "string"
-          },
-          "owner_name": {
-            "description": "Name of the owner the identity's values land on",
-            "type": "string"
-          },
-          "value": {
-            "description": "The identity value the conduit reports (e.g. the id a UCC service gives one of the rooms it reports on)",
-            "type": "string"
-          }
-        },
-        "required": [
-          "conduit",
-          "conduit_id",
-          "key",
-          "value",
-          "owner_kind",
-          "owner_name",
-          "owner_id",
-          "created_at"
         ],
         "type": "object"
       },
@@ -10807,6 +10817,13 @@
           },
           "faults": {
             "description": "Named faults planted inside the device, not on its link (a lamp near the end of its life, no signal on an input), each by a name its simulated family declares (the simulation view's fault_choices), at most once; the simulator holds the state each one sets until it is cleared",
+            "examples": [
+              [
+                {
+                  "name": "lamp-near-end"
+                }
+              ]
+            ],
             "items": {
               "$ref": "#/components/schemas/ComponentFaultBody"
             },
@@ -11025,7 +11042,7 @@
             "type": "string"
           },
           "source": {
-            "description": "Who observed that value: the endpoint whose task collected it, a push sender, or <conduit>/<endpoint>",
+            "description": "Who observed that value: the endpoint whose task collected it, a push sender, or <component>/<endpoint>",
             "type": "string"
           },
           "sources": {
@@ -11056,7 +11073,7 @@
           },
           "value_origin": {
             "$ref": "#/components/schemas/ValueOriginBody",
-            "description": "Where the shown value came from (#2864): for a table's row the driver and the very poll that read the table, with the conduit it was fanned through when it was"
+            "description": "Where the shown value came from (#2864): for a table's row the driver and the very poll that read the table, with the managing component it was fanned through when it was"
           }
         },
         "required": [
@@ -11691,6 +11708,39 @@
         ],
         "type": "object"
       },
+      "ListComponentRelationshipsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/ListComponentRelationshipsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "component": {
+            "description": "The component, as addressed",
+            "type": "string"
+          },
+          "relationships": {
+            "description": "The component's live relationships, at either end, whose other end the caller can read; the rest are left out, and not counted",
+            "items": {
+              "$ref": "#/components/schemas/RelationshipBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "component",
+          "relationships"
+        ],
+        "type": "object"
+      },
       "ListComponentTypesOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -12135,45 +12185,6 @@
         },
         "required": [
           "groups"
-        ],
-        "type": "object"
-      },
-      "ListIdentityBindingsOutputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "$schema": {
-            "description": "A URL to the JSON Schema for this object.",
-            "examples": [
-              "/api/v1/schemas/ListIdentityBindingsOutputBody.json"
-            ],
-            "format": "uri",
-            "readOnly": true,
-            "type": "string"
-          },
-          "bindings": {
-            "description": "The bindings whose owner the caller can read, ordered by key then value",
-            "items": {
-              "$ref": "#/components/schemas/IdentityBindingBody"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "conduit": {
-            "description": "The conduit component, as addressed",
-            "type": "string"
-          },
-          "hidden": {
-            "description": "How many more bindings this conduit has whose owner is outside the caller's read: counted, never named",
-            "format": "int64",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "conduit",
-          "bindings",
-          "hidden"
         ],
         "type": "object"
       },
@@ -12780,13 +12791,8 @@
             "readOnly": true,
             "type": "string"
           },
-          "hidden": {
-            "description": "How many more live relationships there are whose other end is outside the caller's read: counted, never named",
-            "format": "int64",
-            "type": "integer"
-          },
           "relationships": {
-            "description": "The live relationships whose both ends the caller can read",
+            "description": "The live relationships whose both ends the caller can read; the rest are left out, and not counted",
             "items": {
               "$ref": "#/components/schemas/RelationshipBody"
             },
@@ -12797,8 +12803,7 @@
           }
         },
         "required": [
-          "relationships",
-          "hidden"
+          "relationships"
         ],
         "type": "object"
       },
@@ -13088,13 +13093,8 @@
             "readOnly": true,
             "type": "string"
           },
-          "hidden": {
-            "description": "How many more live relationships the system has whose other end is outside the caller's read: counted, never named",
-            "format": "int64",
-            "type": "integer"
-          },
           "relationships": {
-            "description": "The system's live relationships whose other end the caller can read",
+            "description": "The system's live relationships whose other end the caller can read; the rest are left out, and not counted",
             "items": {
               "$ref": "#/components/schemas/RelationshipBody"
             },
@@ -13110,8 +13110,7 @@
         },
         "required": [
           "system",
-          "relationships",
-          "hidden"
+          "relationships"
         ],
         "type": "object"
       },
@@ -13807,6 +13806,10 @@
           "labels": {
             "description": "Freeform classification labels, when present"
           },
+          "managed_by": {
+            "$ref": "#/components/schemas/UpstreamComponentBody",
+            "description": "The component that manages this one and the line came through (#3739), by its current name, label and id: the component that reported it for this one. The id is left out when the caller may not read that component. Absent for a line the component reported itself, and when scheduled_by is set"
+          },
           "message": {
             "description": "The raw log text",
             "type": "string"
@@ -13815,6 +13818,10 @@
             "description": "When the server received the line, beside the time it claims; absent for a line stored before it was recorded",
             "format": "date-time",
             "type": "string"
+          },
+          "scheduled_by": {
+            "$ref": "#/components/schemas/UpstreamComponentBody",
+            "description": "The component that schedules this one and the line came through (#3739), named as managed_by names its component. Absent otherwise"
           },
           "severity": {
             "description": "The line's severity, when classified",
@@ -13941,6 +13948,37 @@
         ],
         "type": "object"
       },
+      "MatchedThingBody": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "Its uuid, the address to navigate by",
+            "type": "string"
+          },
+          "kind": {
+            "description": "What kind of thing it is",
+            "enum": [
+              "component",
+              "system"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "description": "What an operator reads for it; absent when it has no label, and the name stands in",
+            "type": "string"
+          },
+          "name": {
+            "description": "Its name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
       "MeOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -13991,6 +14029,10 @@
           "person": {
             "$ref": "#/components/schemas/PersonBody"
           },
+          "read_only": {
+            "description": "True when this session can change nothing, its own profile, password, avatar and tokens included (the guest login on a public lab). The console hides the self-service writes then. A UI hint; the server refuses each write itself.",
+            "type": "boolean"
+          },
           "user": {
             "$ref": "#/components/schemas/UserStruct"
           }
@@ -13999,7 +14041,8 @@
           "user",
           "permissions",
           "fleet_permissions",
-          "grants"
+          "grants",
+          "read_only"
         ],
         "type": "object"
       },
@@ -14124,7 +14167,7 @@
             "type": "string"
           },
           "source": {
-            "description": "Who observed that instance's latest sample: the endpoint that collected it, a push sender, or <conduit>/<endpoint>",
+            "description": "Who observed that instance's latest sample: the endpoint that collected it, a push sender, or <component>/<endpoint>",
             "type": "string"
           },
           "ts": {
@@ -14519,14 +14562,14 @@
           },
           "root_alarm": {
             "$ref": "#/components/schemas/AlarmRootBody",
-            "description": "On a row suppressed because its alarm is a consequence of an upstream's outage: the root alarm that notifies for it. Absent when the caller's component:read does not admit the root's component (last_error still says it is a consequence)"
+            "description": "On a row suppressed because its alarm is caused by an upstream's outage: the root alarm that notifies for it. When the caller's component:read does not admit the root's component, it is named by component and component_label alone (ADR-3633)"
           },
           "sent_at": {
             "format": "date-time",
             "type": "string"
           },
           "status": {
-            "description": "queued: on its way (its next attempt at next_attempt_at); sent: the receiver answered 2xx; failed: its last attempt failed, or it was refused before one; suppressed: written but never sent, because its alarm was snoozed or is a consequence of an upstream outage (the reason in last_error, and the root in root_alarm)",
+            "description": "queued: on its way (its next attempt at next_attempt_at); sent: the receiver answered 2xx; failed: its last attempt failed, or it was refused before one; suppressed: written but never sent, because its alarm was snoozed or is caused by an upstream outage (the reason in last_error, and the root in root_alarm)",
             "enum": [
               "queued",
               "sent",
@@ -14876,7 +14919,7 @@
         "additionalProperties": false,
         "properties": {
           "endpoint": {
-            "description": "True when the source names an endpoint the owner has itself; false for a push sender and a conduit's fanned value",
+            "description": "True when the source names an endpoint the owner has itself; false for a push sender and a managing component's fanned value",
             "type": "boolean"
           },
           "instance": {
@@ -14884,7 +14927,7 @@
             "type": "string"
           },
           "source": {
-            "description": "The observer: the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value",
+            "description": "The observer: the endpoint whose task collected it, the sender a push named, or <component>/<endpoint> for a fanned value",
             "type": "string"
           },
           "ts": {
@@ -15230,15 +15273,12 @@
         "additionalProperties": false,
         "properties": {
           "kind": {
-            "description": "The owner arc: a component, or a system (telemetry about the system as a whole, such as a cloud service's account of the room it serves). A system batch carries no log lines, since a log line is component-owned",
-            "enum": [
-              "component",
-              "system"
-            ],
+            "description": "What owns the batch: component, the only kind there is. A system is refused: send what a service knows about a system as one of the service's records",
+            "minLength": 1,
             "type": "string"
           },
           "ref": {
-            "description": "The owning entity, by name or id",
+            "description": "The owning component, by name or id",
             "minLength": 1,
             "type": "string"
           }
@@ -17727,7 +17767,7 @@
             ]
           },
           "logs": {
-            "description": "Raw untyped log lines. No catalog gate. Component owners only: a system batch carrying one is refused with a 422",
+            "description": "Raw untyped log lines. No catalog gate",
             "items": {
               "$ref": "#/components/schemas/PushLog"
             },
@@ -17748,7 +17788,7 @@
           },
           "owner": {
             "$ref": "#/components/schemas/OwnerStruct",
-            "description": "The entity every row in the batch lands under"
+            "description": "The component that sent the batch. Its own values and log lines land on it, and its records on what it manages"
           },
           "properties": {
             "description": "Categorical observations, validated against property_type and each type's validation schema",
@@ -17760,8 +17800,18 @@
               "null"
             ]
           },
+          "records": {
+            "description": "What a service says about the systems and components it manages, one record each. Only a component whose product is a service may send them. A record that matches no manages relationship lands nowhere and waits in the service's unmatched records",
+            "items": {
+              "$ref": "#/components/schemas/PushRecord"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "source": {
-            "description": "Who observed this batch, recorded as the source on every row: an endpoint of the owner by name (an endpoint is named by its transport), or the sender's own name (a cloud service). A source naming a transport the owner has no endpoint of refuses the batch with a 422",
+            "description": "Who observed this batch, recorded as the source on every row: an endpoint of the owner by name (an endpoint is named by its transport), or the sender's own name (a cloud service). A source naming a transport the owner has no endpoint of refuses the batch with a 422, and so does one naming any endpoint when the batch carries records",
             "type": "string"
           },
           "ts": {
@@ -17907,6 +17957,81 @@
         ],
         "type": "object"
       },
+      "PushRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "events": {
+            "description": "Occurrences the record carries",
+            "items": {
+              "$ref": "#/components/schemas/PushEvent"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "logs": {
+            "description": "Log lines the record carries. A line lands once, on the component the record is about, and names the managing component it came through. A record about a system, or one no relationship matches, keeps its lines on the managing component",
+            "items": {
+              "$ref": "#/components/schemas/PushLog"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "metrics": {
+            "description": "Numeric observations the record carries",
+            "items": {
+              "$ref": "#/components/schemas/PushMetric"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "properties": {
+            "description": "Categorical observations the record carries",
+            "items": {
+              "$ref": "#/components/schemas/PushProperty"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "record_key": {
+            "$ref": "#/components/schemas/PushRecordKey",
+            "description": "Which record this is. The service's manages relationship for this key and value says which system or component the values land on. The sender cannot choose one"
+          }
+        },
+        "required": [
+          "record_key"
+        ],
+        "type": "object"
+      },
+      "PushRecordKey": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "description": "The property type that names the record, such as a booking service's ID for the place it books",
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "value": {
+            "description": "The record's own ID at the service",
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "type": "object"
+      },
       "PushRejection": {
         "additionalProperties": false,
         "properties": {
@@ -17918,46 +18043,15 @@
           },
           "reason": {
             "type": "string"
+          },
+          "record_key": {
+            "$ref": "#/components/schemas/PushRecordKey",
+            "description": "The record the value was in, as it was sent; absent for the component's own value"
           }
         },
         "required": [
           "name",
           "reason"
-        ],
-        "type": "object"
-      },
-      "PutIdentityBindingInputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "$schema": {
-            "description": "A URL to the JSON Schema for this object.",
-            "examples": [
-              "/api/v1/schemas/PutIdentityBindingInputBody.json"
-            ],
-            "format": "uri",
-            "readOnly": true,
-            "type": "string"
-          },
-          "owner": {
-            "description": "Name or uuid of the owner the identity's values land on, or a dotted address",
-            "examples": [
-              "hq.west.level-2.boardroom-a.$sys.av"
-            ],
-            "minLength": 1,
-            "type": "string"
-          },
-          "owner_kind": {
-            "description": "What kind of owner the identity names. A component or a system; a location or an outpost owns no observed sample, so neither is an owner here",
-            "enum": [
-              "component",
-              "system"
-            ],
-            "type": "string"
-          }
-        },
-        "required": [
-          "owner_kind",
-          "owner"
         ],
         "type": "object"
       },
@@ -18407,10 +18501,10 @@
           },
           "is_origin": {
             "$ref": "#/components/schemas/ValueOriginBody",
-            "description": "Where the observed value (is) came from (#2864): the driver, poll or listener and the conduit that read it; absent when is is null"
+            "description": "Where the observed value (is) came from (#2864): the driver, poll or listener and the managing component that read it; absent when is is null"
           },
           "is_source": {
-            "description": "Who observed the value: the endpoint whose task collected it, the sender a push named, or <conduit>/<endpoint> for a fanned value; empty when is is null or its observer was not named",
+            "description": "Who observed the value: the endpoint whose task collected it, the sender a push named, or <component>/<endpoint> for a fanned value; empty when is is null or its observer was not named",
             "type": "string"
           },
           "observers": {
@@ -18440,6 +18534,129 @@
         ],
         "type": "object"
       },
+      "RecordFieldBody": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "description": "The property, such as serial-number",
+            "type": "string"
+          },
+          "label": {
+            "description": "What an operator reads for the property, such as Serial number",
+            "type": "string"
+          },
+          "value": {
+            "description": "What the service says it is",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "value"
+        ],
+        "type": "object"
+      },
+      "RecordMatchBody": {
+        "additionalProperties": false,
+        "properties": {
+          "candidates": {
+            "description": "Those of them the caller can read",
+            "items": {
+              "$ref": "#/components/schemas/MatchedThingBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "differs_from_link": {
+            "description": "For a relationship, whether the match now says something else of it: another component or system, none, or more than one. Nothing moves or ends it: a person decides",
+            "type": "boolean"
+          },
+          "field": {
+            "description": "The property that line looks things up by, as an operator reads it, such as Serial number",
+            "type": "string"
+          },
+          "found": {
+            "description": "How many components or systems the line found, those the caller cannot read too. Counting stops at two, so 2 means two or more",
+            "format": "int64",
+            "type": "integer"
+          },
+          "line": {
+            "description": "The driver's match line that decided, or the first one tried; on a relationship a match made, the line that made it",
+            "type": "string"
+          },
+          "outcome": {
+            "description": "What the driver's match found: matched is one, none is nothing, several is more than one, which never links, shared is one that another record of the same service also matches or is linked to, so neither links, disagrees is one that says two different values of itself, no_field is that the service said nothing the driver compares, unlinked is one that a person ended the link to, no_location is that the service has no location to match in, loop is one component that already manages the service, which it does not manage back",
+            "enum": [
+              "matched",
+              "none",
+              "several",
+              "shared",
+              "disagrees",
+              "no_field",
+              "unlinked",
+              "no_location",
+              "loop"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "description": "What it found, in a sentence; absent when the relationship and the match agree",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome",
+          "found",
+          "candidates",
+          "differs_from_link"
+        ],
+        "type": "object"
+      },
+      "RecordValueBody": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "description": "The metric or property type's name",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Whether it is a metric or a property",
+            "enum": [
+              "metric",
+              "property"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "description": "The type's label",
+            "type": "string"
+          },
+          "last_observed_at": {
+            "description": "When it was last heard, to within a minute",
+            "format": "date-time",
+            "type": "string"
+          },
+          "unit": {
+            "description": "A metric's unit, when its type has one",
+            "type": "string"
+          },
+          "value": {
+            "description": "The latest value it sent, as text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "kind",
+          "value",
+          "last_observed_at"
+        ],
+        "type": "object"
+      },
       "RelationshipBehaviorBody": {
         "additionalProperties": false,
         "properties": {
@@ -18452,7 +18669,7 @@
             "type": "string"
           },
           "scopes": {
-            "description": "For explains: where a downstream alarm is a consequence of an upstream one",
+            "description": "For explains: where a downstream alarm is caused by an upstream one",
             "items": {
               "type": "string"
             },
@@ -18493,7 +18710,7 @@
       },
       "RelationshipBody": {
         "additionalProperties": false,
-        "description": "How two things in the fleet are joined, such as a UCC platform that observes a system.",
+        "description": "How two things in the fleet are joined, such as a UCC platform that manages a system.",
         "properties": {
           "$schema": {
             "description": "A URL to the JSON Schema for this object.",
@@ -18515,13 +18732,27 @@
             ],
             "type": "string"
           },
+          "comes_through": {
+            "description": "What comes through the relationship, from its type's behaviors (#3739): values (what the upstream reports lands on the downstream), commands (the downstream's commands go through the upstream). Empty for a type that passes on neither",
+            "items": {
+              "enum": [
+                "values",
+                "commands"
+              ],
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "created_at": {
             "description": "When the relationship was made",
             "format": "date-time",
             "type": "string"
           },
           "downstream": {
-            "description": "Name of the downstream end, the thing the relationship points to (for an observation, the system observed)",
+            "description": "Name of the downstream end, the thing the relationship points to: the system or component managed, or the system scheduled",
             "type": "string"
           },
           "downstream_id": {
@@ -18545,7 +18776,7 @@
             "type": "string"
           },
           "downstream_verb": {
-            "description": "How the type reads from the downstream end, such as observed by",
+            "description": "How the type reads from the downstream end, such as managed by",
             "type": "string"
           },
           "ended_at": {
@@ -18558,20 +18789,40 @@
             "type": "string"
           },
           "key": {
-            "description": "For an observation, the record's key: a registered property type naming what kind of id the value is (e.g. ucc-room-id)",
+            "description": "The record's key: a registered property type naming what kind of id the value is (e.g. ucc-room-id)",
             "type": "string"
           },
           "last_reported_at": {
-            "description": "For an observation, when the service last reported the record; absent until it has",
+            "description": "For a manages relationship, when the managing component last reported the record; absent until it has",
             "format": "date-time",
             "type": "string"
           },
+          "match": {
+            "$ref": "#/components/schemas/RecordMatchBody",
+            "description": "What the managing component's driver matches the record to: on a relationship a match made, the line that made it; on any, a reason when the match no longer agrees. Absent when the driver's match says nothing of it. The lists answer it"
+          },
+          "missing_since": {
+            "description": "For a manages relationship, since when the record has been missing; absent while it is not",
+            "format": "date-time",
+            "type": "string"
+          },
+          "presence": {
+            "description": "What the upstream says of the record: live while it lists it, missing when a complete read of its list left it out or it was not reported for as long as its driver allows, ended when the relationship has ended, never_reported before the upstream has reported it, unknown while the upstream is not heard. A schedules relationship keeps no presence: unknown while it is live",
+            "enum": [
+              "live",
+              "missing",
+              "ended",
+              "never_reported",
+              "unknown"
+            ],
+            "type": "string"
+          },
           "type": {
-            "description": "The relationship type, such as observation (GET /relationship-types lists them)",
+            "description": "The relationship type, such as manages (GET /relationship-types lists them)",
             "type": "string"
           },
           "upstream": {
-            "description": "Name of the upstream end, the thing the relationship starts from (for an observation, the service that observes)",
+            "description": "Name of the upstream end, the thing the relationship starts from: the component that manages, or the booking service that schedules",
             "type": "string"
           },
           "upstream_id": {
@@ -18579,7 +18830,7 @@
             "type": "string"
           },
           "upstream_instance": {
-            "description": "The row of the upstream the relationship is on: for an observation, the record, named by its value",
+            "description": "The row of the upstream the relationship is on: a record, named by its value",
             "type": "string"
           },
           "upstream_kind": {
@@ -18595,11 +18846,11 @@
             "type": "string"
           },
           "upstream_verb": {
-            "description": "How the type reads from the upstream end, such as observes",
+            "description": "How the type reads from the upstream end, such as manages",
             "type": "string"
           },
           "value": {
-            "description": "For an observation, the record's value: the service's own id for what it observes",
+            "description": "The record's value: the upstream's own id for what it manages or schedules",
             "type": "string"
           }
         },
@@ -18616,7 +18867,9 @@
           "downstream_kind",
           "downstream_id",
           "by",
-          "created_at"
+          "created_at",
+          "presence",
+          "comes_through"
         ],
         "type": "object"
       },
@@ -18650,7 +18903,7 @@
       },
       "RelationshipTypeBody": {
         "additionalProperties": false,
-        "description": "The kind of a relationship, such as observation, and what it passes on.",
+        "description": "The kind of a relationship, such as manages, and what it passes on.",
         "properties": {
           "behaviors": {
             "description": "What the type passes on, each a behavior and its parameters",
@@ -18683,7 +18936,7 @@
             ]
           },
           "downstream_verb": {
-            "description": "How the downstream reads, such as observed by",
+            "description": "How the downstream reads, such as managed by",
             "type": "string"
           },
           "extra_columns": {
@@ -18705,7 +18958,7 @@
             "type": "string"
           },
           "name": {
-            "description": "The type's name, such as observation",
+            "description": "The type's name, such as manages",
             "type": "string"
           },
           "on_delete": {
@@ -18759,7 +19012,7 @@
             "type": "string"
           },
           "upstream_verb": {
-            "description": "How the upstream reads, such as observes",
+            "description": "How the upstream reads, such as manages",
             "type": "string"
           }
         },
@@ -19117,6 +19370,323 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "ReportedEventBody": {
+        "additionalProperties": false,
+        "properties": {
+          "attributes": {
+            "description": "Structured fields it carried, when present"
+          },
+          "instance": {
+            "description": "The row it describes, when it describes one",
+            "type": "string"
+          },
+          "key": {
+            "description": "The event type's name",
+            "type": "string"
+          },
+          "message": {
+            "description": "The occurrence's message",
+            "type": "string"
+          },
+          "owner": {
+            "description": "The component or system it landed on, by its current name",
+            "type": "string"
+          },
+          "owner_id": {
+            "description": "Its uuid, the stable form of owner",
+            "type": "string"
+          },
+          "owner_kind": {
+            "description": "What the occurrence landed on",
+            "enum": [
+              "component",
+              "system"
+            ],
+            "type": "string"
+          },
+          "owner_label": {
+            "description": "What an operator reads for it; absent when it has no label, and owner stands in",
+            "type": "string"
+          },
+          "ts": {
+            "description": "When the occurrence happened",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ts",
+          "key",
+          "owner_kind",
+          "owner",
+          "owner_id"
+        ],
+        "type": "object"
+      },
+      "ReportedEventsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/ReportedEventsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "component": {
+            "description": "The managing component",
+            "type": "string"
+          },
+          "events": {
+            "description": "The occurrences the managing component reported on components and systems the caller may view, newest first, the newest 200",
+            "items": {
+              "$ref": "#/components/schemas/ReportedEventBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "more": {
+            "description": "True when the caller may view more in the range than events holds; narrow the range to see them",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "component",
+          "events",
+          "more"
+        ],
+        "type": "object"
+      },
+      "ReportedLogBody": {
+        "additionalProperties": false,
+        "properties": {
+          "attributes": {
+            "description": "Structured fields parsed from the line, when present"
+          },
+          "correlation_id": {
+            "description": "Threads related lines and their derived events",
+            "type": "string"
+          },
+          "facility": {
+            "description": "The line's facility, when classified",
+            "type": "string"
+          },
+          "labels": {
+            "description": "Freeform classification labels, when present"
+          },
+          "message": {
+            "description": "The raw log text",
+            "type": "string"
+          },
+          "owner": {
+            "description": "The component it landed on, by its current name",
+            "type": "string"
+          },
+          "owner_id": {
+            "description": "Its uuid, the stable form of owner",
+            "type": "string"
+          },
+          "owner_kind": {
+            "description": "What the line landed on: always a component, since a system keeps no log of its own",
+            "enum": [
+              "component"
+            ],
+            "type": "string"
+          },
+          "owner_label": {
+            "description": "What an operator reads for it; absent when it has no label, and owner stands in",
+            "type": "string"
+          },
+          "received_at": {
+            "description": "When the server received the line, beside the time it claims",
+            "format": "date-time",
+            "type": "string"
+          },
+          "severity": {
+            "description": "The line's severity, when classified",
+            "type": "string"
+          },
+          "source": {
+            "description": "The channel the line arrived on",
+            "type": "string"
+          },
+          "ts": {
+            "description": "The line's time: the one it carried when its collector read it from the line, else when it arrived",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ts",
+          "message",
+          "owner_kind",
+          "owner",
+          "owner_id"
+        ],
+        "type": "object"
+      },
+      "ReportedLogsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/ReportedLogsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "component": {
+            "description": "The managing component",
+            "type": "string"
+          },
+          "logs": {
+            "description": "The lines the managing component reported on components the caller may view, newest first, the newest 200",
+            "items": {
+              "$ref": "#/components/schemas/ReportedLogBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "more": {
+            "description": "True when the caller may view more matching lines in the range than logs holds; narrow the range or the filter to see them",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "component",
+          "logs",
+          "more"
+        ],
+        "type": "object"
+      },
+      "ReportedValueBody": {
+        "additionalProperties": false,
+        "properties": {
+          "endpoint": {
+            "description": "The managing component's endpoint the value came through. One that reports one key through two endpoints has two rows, and this tells them apart",
+            "type": "string"
+          },
+          "instance": {
+            "description": "The row it describes, for a value read per row; empty for the owner's own value",
+            "type": "string"
+          },
+          "key": {
+            "description": "The metric or property type's name",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Whether the value is a metric or a property",
+            "enum": [
+              "metric",
+              "property"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "description": "The type's label, when it has one",
+            "type": "string"
+          },
+          "observed_at": {
+            "description": "When the managing component last reported the value, the time an operator reads as last reported, the same field the owner's own read carries",
+            "format": "date-time",
+            "type": "string"
+          },
+          "owner": {
+            "description": "The component or system it landed on, by its current name",
+            "type": "string"
+          },
+          "owner_id": {
+            "description": "Its uuid, the stable form of owner",
+            "type": "string"
+          },
+          "owner_kind": {
+            "description": "What the value landed on",
+            "enum": [
+              "component",
+              "system"
+            ],
+            "type": "string"
+          },
+          "owner_label": {
+            "description": "What an operator reads for it; absent when it has no label, and owner stands in",
+            "type": "string"
+          },
+          "relationship_ended": {
+            "description": "True when every relationship that placed the value on its owner has ended, so it is history and not current",
+            "type": "boolean"
+          },
+          "ts": {
+            "description": "When that value last changed. A property is stored only when it changes, so this is older than observed_at for one that stood still; for a metric it is the newest sample's time",
+            "format": "date-time",
+            "type": "string"
+          },
+          "unit": {
+            "description": "The metric's unit, when it has one",
+            "type": "string"
+          },
+          "value": {
+            "description": "The newest value the managing component reported"
+          }
+        },
+        "required": [
+          "kind",
+          "key",
+          "value",
+          "ts",
+          "observed_at",
+          "owner_kind",
+          "owner",
+          "owner_id"
+        ],
+        "type": "object"
+      },
+      "ReportedValuesOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/ReportedValuesOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "component": {
+            "description": "The managing component",
+            "type": "string"
+          },
+          "total": {
+            "description": "How many series the caller may view in all, which is more than values when the limit cut the list",
+            "format": "int64",
+            "type": "integer"
+          },
+          "values": {
+            "description": "The newest value of each series the managing component reported on a component or system the caller may view",
+            "items": {
+              "$ref": "#/components/schemas/ReportedValueBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "component",
+          "values",
+          "total"
+        ],
         "type": "object"
       },
       "RequestTallySnapshot": {
@@ -20026,15 +20596,15 @@
         ],
         "type": "object"
       },
-      "RunIdentity": {
+      "RunRecordKey": {
         "additionalProperties": false,
         "properties": {
           "key": {
-            "description": "The match key, a registered property type",
+            "description": "The record's key, a registered property type",
             "type": "string"
           },
           "value": {
-            "description": "The value the record carried for it",
+            "description": "The service's own id for the record",
             "type": "string"
           }
         },
@@ -20047,10 +20617,6 @@
       "RunSample": {
         "additionalProperties": false,
         "properties": {
-          "identity": {
-            "$ref": "#/components/schemas/RunIdentity",
-            "description": "The identity the sample's record carried (a match key and its value), when its function declares one; the server lands it on the owner the conduit's binding names"
-          },
           "instance": {
             "description": "Which value of the key the sample is (a table's row, an outlet or a port; a static name[instance] emit's instance); absent for the key's own value",
             "type": "string"
@@ -20069,6 +20635,10 @@
           "name": {
             "description": "The key the emit landed",
             "type": "string"
+          },
+          "record_key": {
+            "$ref": "#/components/schemas/RunRecordKey",
+            "description": "The record the sample came from (a key and its value), when its function names one; the sample lands on the system or component the service's manages relationship for that record points at"
           },
           "text": {
             "description": "A property's value, or an event's or log line's message",
@@ -22801,7 +23371,7 @@
           },
           "value_origin": {
             "$ref": "#/components/schemas/ValueOriginBody",
-            "description": "Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and conduit that caught it"
+            "description": "Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and managing component that caught it"
           }
         },
         "required": [
@@ -22957,7 +23527,7 @@
             "type": "boolean"
           },
           "explains": {
-            "description": "The rules whose alarms this rule's alarm explains on a slot and member both name: a routing mismatch explains the no-picture it causes, so the no-picture alarm is its consequence, its notifications suppressed while it is one",
+            "description": "The rules whose alarms this rule's alarm explains on a slot and member both name: a routing mismatch explains the no-picture it causes, so the no-picture alarm is caused by it, and its notifications are suppressed while it is",
             "items": {
               "type": "string"
             },
@@ -23405,7 +23975,7 @@
             "description": "Structured fields parsed from the line, when present"
           },
           "component": {
-            "description": "The member component that wrote the line",
+            "description": "The member component the line is about",
             "type": "string"
           },
           "correlation_id": {
@@ -23423,6 +23993,10 @@
           "labels": {
             "description": "Freeform classification labels, when present"
           },
+          "managed_by": {
+            "$ref": "#/components/schemas/UpstreamComponentBody",
+            "description": "The component that manages the member and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line the member reported itself, and when scheduled_by is set"
+          },
           "message": {
             "description": "The raw log text",
             "type": "string"
@@ -23431,6 +24005,10 @@
             "description": "When the server received the line, beside the time it claims; absent for a line stored before it was recorded",
             "format": "date-time",
             "type": "string"
+          },
+          "scheduled_by": {
+            "$ref": "#/components/schemas/UpstreamComponentBody",
+            "description": "The component that schedules the member and the line came through (#3739), named as managed_by names its component. Absent otherwise"
           },
           "severity": {
             "description": "The line's severity, when classified",
@@ -23944,6 +24522,28 @@
           "pinned_products",
           "holds",
           "accepted_standards"
+        ],
+        "type": "object"
+      },
+      "SystemSnoozeAlarmInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/SystemSnoozeAlarmInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "duration": {
+            "description": "How long from now the alarm stays snoozed, from 1m to 7d: a duration such as 15m, 1h, 4h or 24h, or whole days such as 7d. Snoozing a snoozed alarm replaces its deadline, shorter or longer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "duration"
         ],
         "type": "object"
       },
@@ -24735,86 +25335,6 @@
         ],
         "type": "object"
       },
-      "UnboundIdentitiesOutputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "$schema": {
-            "description": "A URL to the JSON Schema for this object.",
-            "examples": [
-              "/api/v1/schemas/UnboundIdentitiesOutputBody.json"
-            ],
-            "format": "uri",
-            "readOnly": true,
-            "type": "string"
-          },
-          "component": {
-            "description": "The conduit component",
-            "type": "string"
-          },
-          "identities": {
-            "description": "The identities it reported that no binding places, most recently heard first",
-            "items": {
-              "$ref": "#/components/schemas/UnboundIdentityBody"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "component",
-          "identities"
-        ],
-        "type": "object"
-      },
-      "UnboundIdentityBody": {
-        "additionalProperties": false,
-        "properties": {
-          "count": {
-            "description": "How many samples named it, across the window it has been heard in",
-            "format": "int64",
-            "type": "integer"
-          },
-          "first_heard_at": {
-            "description": "When the conduit first reported it unbound",
-            "format": "date-time",
-            "type": "string"
-          },
-          "key": {
-            "description": "The match key: the property type the driver's identity names (e.g. ucc-room-id)",
-            "type": "string"
-          },
-          "keys_carried": {
-            "description": "The metric, property and event keys its samples carried, which a binding would land on its owner",
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "last_heard_at": {
-            "description": "When the conduit last reported it",
-            "format": "date-time",
-            "type": "string"
-          },
-          "value": {
-            "description": "The identity's value as the conduit reported it",
-            "type": "string"
-          }
-        },
-        "required": [
-          "key",
-          "value",
-          "count",
-          "first_heard_at",
-          "last_heard_at",
-          "keys_carried"
-        ],
-        "type": "object"
-      },
       "UnclaimedSourceBody": {
         "additionalProperties": false,
         "description": "A device an outpost heard from that no endpoint claims yet, waiting to be adopted or ignored.",
@@ -24881,6 +25401,122 @@
         },
         "required": [
           "current_password"
+        ],
+        "type": "object"
+      },
+      "UnmatchedRecordBody": {
+        "additionalProperties": false,
+        "description": "A record a service reported that has no relationship yet, so its values land nowhere until an operator says which system or component it is about. The console lists it under Unmatched.",
+        "properties": {
+          "count": {
+            "description": "How many samples named the record, across the time it has been heard",
+            "format": "int64",
+            "type": "integer"
+          },
+          "first_heard_at": {
+            "description": "When the service first reported the record with no relationship for it",
+            "format": "date-time",
+            "type": "string"
+          },
+          "key": {
+            "description": "The record's key: a registered property type naming what kind of id the value is (e.g. ucc-room-id)",
+            "type": "string"
+          },
+          "keys_carried": {
+            "description": "The metrics, properties and events its samples carried, which a relationship would land on its system or component",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "last_heard_at": {
+            "description": "When the service last reported the record",
+            "format": "date-time",
+            "type": "string"
+          },
+          "match": {
+            "$ref": "#/components/schemas/RecordMatchBody",
+            "description": "Why the driver's match did not link it; absent when its driver does not match records of this key, or it has not been looked at yet"
+          },
+          "relationship_type": {
+            "description": "The relationship that would match it, the type its service's driver provides for its key: manages, or schedules for a booking service's record. Matching it is POST /relationships with this type",
+            "enum": [
+              "manages",
+              "schedules"
+            ],
+            "type": "string"
+          },
+          "says": {
+            "description": "What the service says the thing is, its make and model first: the properties its driver matches by, its manufacturer and its model number",
+            "items": {
+              "$ref": "#/components/schemas/RecordFieldBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "value": {
+            "description": "The record's value: the service's own id for what it reported on",
+            "type": "string"
+          },
+          "values": {
+            "description": "The latest value of each metric and property its samples sent, with no history: what it is and how it is doing before it links. Its events and logs are not kept",
+            "items": {
+              "$ref": "#/components/schemas/RecordValueBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "value",
+          "relationship_type",
+          "count",
+          "first_heard_at",
+          "last_heard_at",
+          "keys_carried",
+          "says",
+          "values"
+        ],
+        "type": "object"
+      },
+      "UnmatchedRecordsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/UnmatchedRecordsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "component": {
+            "description": "The service",
+            "type": "string"
+          },
+          "records": {
+            "description": "The records it reported that no relationship names, most recently heard first",
+            "items": {
+              "$ref": "#/components/schemas/UnmatchedRecordBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "component",
+          "records"
         ],
         "type": "object"
       },
@@ -26231,6 +26867,27 @@
         },
         "type": "object"
       },
+      "UpstreamComponentBody": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The managing component's uuid, the stable form of name, so a link survives a rename; left out when the caller may not read the managing component (component:read), who then sees its name and label alone, as plain text (ADR-3633)",
+            "type": "string"
+          },
+          "label": {
+            "description": "What an operator reads for the managing component; absent when it has no label, and the name stands in",
+            "type": "string"
+          },
+          "name": {
+            "description": "The service, by its current name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "UserBody": {
         "additionalProperties": false,
         "description": "Who a role is granted to, a person who signs in or a machine user that holds tokens.",
@@ -26543,16 +27200,12 @@
       "ValueOriginBody": {
         "additionalProperties": false,
         "properties": {
-          "conduit": {
-            "description": "The conduit component the value was fanned out through (ADR-1282), by its current name; absent for a value read on the owner's own endpoint",
-            "type": "string"
-          },
           "driver": {
             "description": "The driver of the endpoint that read it, by name",
             "type": "string"
           },
           "endpoint": {
-            "description": "The endpoint that observed it: the owner's own, or the conduit's when fanned",
+            "description": "The endpoint that observed it: the owner's own, or the managing component's when fanned",
             "type": "string"
           },
           "kind": {
@@ -26575,7 +27228,7 @@
             "type": "string"
           },
           "label": {
-            "description": "The compact line the console shows beside the value, such as: ucc-rooms, poll rooms, via Meeting Platform",
+            "description": "The compact line the console shows beside the value, such as: ucc-rooms, poll rooms, managed by Meeting Platform",
             "type": "string"
           },
           "listeners": {
@@ -26588,6 +27241,10 @@
               "null"
             ]
           },
+          "managed_by": {
+            "$ref": "#/components/schemas/UpstreamComponentBody",
+            "description": "The component that manages the owner, when the value came through that manages relationship (ADR-1282, #3633, #3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a value read on the owner's own endpoint, and when scheduled_by is set: one of the two names the component, by the relationship the value came through"
+          },
           "polls": {
             "description": "Every poll of that driver that emits the key. A sample stamps its observer, not the function that produced it, so more than one means the driver has several functions for the key",
             "items": {
@@ -26599,7 +27256,7 @@
             ]
           },
           "restricted": {
-            "description": "True when the value came through a conduit the caller cannot read: the conduit is named and its driver, endpoint and poll are withheld",
+            "description": "True when the value came through a component the caller cannot read: that component is named and its driver, endpoint and poll are withheld",
             "type": "boolean"
           },
           "rule": {
@@ -26609,6 +27266,10 @@
           "rule_id": {
             "description": "That rule's uuid while it exists, the stable form of rule",
             "type": "string"
+          },
+          "scheduled_by": {
+            "$ref": "#/components/schemas/UpstreamComponentBody",
+            "description": "The component that schedules the owner, when the value came through that schedules relationship (#3633, #3739), named as managed_by names its component. Absent otherwise"
           },
           "sender": {
             "description": "For a pushed value, the name the sender gave itself",
@@ -26928,6 +27589,10 @@
             "description": "The event type's name",
             "type": "string"
           },
+          "managed_by": {
+            "$ref": "#/components/schemas/UpstreamComponentBody",
+            "description": "The component that manages the owner and the occurrence came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for an occurrence the owner reported itself, and when scheduled_by is set"
+          },
           "message": {
             "type": "string"
           },
@@ -26938,6 +27603,10 @@
           "provenance": {
             "description": "The occurrence's lineage; history rows only",
             "type": "string"
+          },
+          "scheduled_by": {
+            "$ref": "#/components/schemas/UpstreamComponentBody",
+            "description": "The component that schedules the owner and the occurrence came through (#3739), named as managed_by names its component. Absent otherwise"
           },
           "source": {
             "description": "The transport that produced it; history rows only",
@@ -27023,6 +27692,10 @@
           "labels": {
             "description": "History rows only"
           },
+          "managed_by": {
+            "$ref": "#/components/schemas/UpstreamComponentBody",
+            "description": "The component that manages the writer and the line came through (#3739), by its current name, label and id. The id is left out when the caller may not read that component. Absent for a line the component reported itself, and when scheduled_by is set"
+          },
           "message": {
             "type": "string"
           },
@@ -27030,6 +27703,10 @@
             "description": "When the server received the line, the order the read pages in",
             "format": "date-time",
             "type": "string"
+          },
+          "scheduled_by": {
+            "$ref": "#/components/schemas/UpstreamComponentBody",
+            "description": "The component that schedules the writer and the line came through (#3739), named as managed_by names its component. Absent otherwise"
           },
           "severity": {
             "type": "string"
@@ -31072,6 +31749,7 @@
           }
         },
         "summary": "Create a component",
+        "x-cli-example": "omniglass component create --product generic-device --name lobby-display",
         "x-omniglass-conditional-permission": "system:update",
         "x-omniglass-mcp": {},
         "x-omniglass-permission": "component:create"
@@ -31164,7 +31842,7 @@
         "x-omniglass-permission": "component:read"
       },
       "patch": {
-        "description": "Patches a component's label or product. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. Product is required, so it is unchanged when omitted and reclassified when named, but an explicit empty string is refused (422), not a clear. Gated by component:update; read and update scopes drive the 404 versus 403 split.",
+        "description": "Patches a component's label or product. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. Product is required, so it is unchanged when omitted and reclassified when named, but an explicit empty string is refused (422), not a clear. A product whose driver matches records to components and systems by itself lets the component match what is at its location and below, or the whole fleet with no location, so setting one also needs system:update over that (403). Gated by component:update; read and update scopes drive the 404 versus 403 split.",
         "operationId": "update-component",
         "parameters": [
           {
@@ -31825,7 +32503,7 @@
     },
     "/components/{name}/commands:issue": {
       "post": {
-        "description": "Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403.",
+        "description": "Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer), which needs command:issue on that component too (else a 403). A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component.",
         "operationId": "issue-component-command",
         "parameters": [
           {
@@ -32473,204 +33151,6 @@
         "summary": "Read a component's health",
         "x-omniglass-mcp": {},
         "x-omniglass-permission": "component:read"
-      }
-    },
-    "/components/{name}/identity-bindings": {
-      "get": {
-        "description": "The identity bindings of this conduit component: each value it reports under a match key (a registered property type, such as ucc-room-id) and the one system or component that value's samples land on. A component that speaks for many owners (a cloud service, a controller fronting many components) is the conduit, the path rather than the owner. Each binding is named only when its owner is inside the caller's read on its tier (system:read for a system owner, component:read for a component owner); the rest are counted in hidden, never named. Gated by component:read; a conduit outside it is a non-disclosing 404.",
-        "operationId": "list-identity-bindings",
-        "parameters": [
-          {
-            "description": "Name of the conduit component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "description": "Name of the conduit component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
-              "examples": [
-                "ucc-platform"
-              ],
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ListIdentityBindingsOutputBody"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "List the identities a conduit component fans out",
-        "x-omniglass-mcp": {},
-        "x-omniglass-permission": "component:read"
-      }
-    },
-    "/components/{name}/identity-bindings/{key}/{value}": {
-      "delete": {
-        "description": "Removes the binding of this value, reported by the conduit component under this match key, so its samples no longer land on the owner it named. Unbinding writes onto both ends, so it costs a write on both: gated by component:update on the conduit, and it also needs update on the binding's owner (component:update, or system:update for a system), a 403 naming it when the caller reads the owner but cannot write it. A binding whose owner the caller cannot read is a 404, as one that does not exist is: the list does not name it either. Hard delete: the row is removed.",
-        "operationId": "delete-identity-binding",
-        "parameters": [
-          {
-            "description": "Name of the conduit component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "description": "Name of the conduit component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
-              "examples": [
-                "ucc-platform"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "description": "The match key, a registered property type",
-            "in": "path",
-            "name": "key",
-            "required": true,
-            "schema": {
-              "description": "The match key, a registered property type",
-              "examples": [
-                "ucc-room-id"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "description": "The identity value the conduit reports, 1 to 256 characters",
-            "in": "path",
-            "name": "value",
-            "required": true,
-            "schema": {
-              "description": "The identity value the conduit reports, 1 to 256 characters",
-              "examples": [
-                "room-17c-415a"
-              ],
-              "maxLength": 256,
-              "minLength": 1,
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Unbind an identity a conduit reports",
-        "x-omniglass-conditional-permission": "system:update",
-        "x-omniglass-mcp": {},
-        "x-omniglass-permission": "component:update",
-        "x-removal": "hard"
-      },
-      "put": {
-        "description": "Ties this value, reported by the conduit component under this match key, to one owner, a system or a component, so the conduit's samples naming it land on that owner. One identity on one conduit has exactly one owner: a put naming the owner it is already bound to changes nothing, and one naming a different owner moves it. The match key must be a registered property type (422 otherwise), and the owner a component or a system other than the conduit itself (a location or an outpost owns no observed sample, and a value with no identity already lands on the conduit: each a 422). The value rides the path as one percent-encoded segment, so a value carrying a slash, a space or another reserved character is escaped (room%2F1) and round-trips. A binding writes onto both of its ends, so it costs a write on both: gated by component:update on the conduit, and it also needs the owner's update (component:update, or system:update for a system, refused with a 403 naming it before anything resolves). Each end resolves in its own tier's read scope and must be inside its update scope: an end outside the read scope is a non-disclosing 404, one readable but not writable a 403. A move also needs update on the owner it leaves; refused, it says the identity is bound to another owner but never which one.",
-        "operationId": "put-identity-binding",
-        "parameters": [
-          {
-            "description": "Name of the conduit component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "description": "Name of the conduit component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
-              "examples": [
-                "ucc-platform"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "description": "The match key, a registered property type",
-            "in": "path",
-            "name": "key",
-            "required": true,
-            "schema": {
-              "description": "The match key, a registered property type",
-              "examples": [
-                "ucc-room-id"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "description": "The identity value the conduit reports, 1 to 256 characters",
-            "in": "path",
-            "name": "value",
-            "required": true,
-            "schema": {
-              "description": "The identity value the conduit reports, 1 to 256 characters",
-              "examples": [
-                "room-17c-415a"
-              ],
-              "maxLength": 256,
-              "minLength": 1,
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PutIdentityBindingInputBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/IdentityBindingBody"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Bind an identity a conduit reports to its owner",
-        "x-omniglass-conditional-permission": "system:update",
-        "x-omniglass-mcp": {},
-        "x-omniglass-permission": "component:update"
       }
     },
     "/components/{name}/impairment": {
@@ -33613,6 +34093,364 @@
         "x-omniglass-permission": "component:read"
       }
     },
+    "/components/{name}/relationships": {
+      "get": {
+        "description": "This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, and the components that manage it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by component:read; a component outside it is a non-disclosing 404.",
+        "operationId": "list-component-relationships",
+        "parameters": [
+          {
+            "description": "Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+              "examples": [
+                "ucc-platform"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only relationships of this type, such as manages",
+            "explode": false,
+            "in": "query",
+            "name": "type",
+            "schema": {
+              "description": "Only relationships of this type, such as manages",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListComponentRelationshipsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List a component's relationships",
+        "x-omniglass-mcp": {},
+        "x-omniglass-permission": "component:read"
+      }
+    },
+    "/components/{name}/reported/events": {
+      "get": {
+        "description": "Returns the occurrences the component reported on the components and systems it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), past relationships that have ended included. Gated by component:read on the managing component; each owner is held to its own tier's view, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.",
+        "operationId": "list-component-reported-events",
+        "parameters": [
+          {
+            "description": "The managing component's name, or a dotted address",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The managing component's name, or a dotted address",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the occurrences at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent",
+            "explode": false,
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "description": "Only the occurrences at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent",
+              "examples": [
+                "2026-11-23T00:00:00Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the occurrences at or before this RFC 3339 time. Defaults to now; must not be earlier than since",
+            "explode": false,
+            "in": "query",
+            "name": "until",
+            "schema": {
+              "description": "Only the occurrences at or before this RFC 3339 time. Defaults to now; must not be earlier than since",
+              "examples": [
+                "2026-11-24T00:00:00Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Narrow to what the component reported on one thing: its kind. Needs owner",
+            "explode": false,
+            "in": "query",
+            "name": "owner_kind",
+            "schema": {
+              "description": "Narrow to what the component reported on one thing: its kind. Needs owner",
+              "enum": [
+                "component",
+                "system"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Narrow to what the component reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist",
+            "explode": false,
+            "in": "query",
+            "name": "owner",
+            "schema": {
+              "description": "Narrow to what the component reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportedEventsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the events a component reported on others",
+        "x-omniglass-mcp": {},
+        "x-omniglass-permission": "component:read"
+      }
+    },
+    "/components/{name}/reported/logs": {
+      "get": {
+        "description": "Returns the log lines the component reported on the components it manages or schedules, newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and message text, past relationships that have ended included. A line about a system stays on the managing component and is not here. Gated by component:read on the managing component; each component is held to component:read, and what landed on one the caller cannot view is left out, with no count of it. Past the newest 200 it says more.",
+        "operationId": "list-component-reported-logs",
+        "parameters": [
+          {
+            "description": "The managing component's name, or a dotted address",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The managing component's name, or a dotted address",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out",
+            "explode": false,
+            "in": "query",
+            "name": "severity",
+            "schema": {
+              "description": "Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out",
+              "enum": [
+                "emergency",
+                "alert",
+                "critical",
+                "error",
+                "warning",
+                "notice",
+                "info",
+                "debug"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only lines whose message contains this text, case-insensitively",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "description": "Only lines whose message contains this text, case-insensitively",
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the lines at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent",
+            "explode": false,
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "description": "Only the lines at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent",
+              "examples": [
+                "2026-11-23T00:00:00Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the lines at or before this RFC 3339 time. Defaults to now; must not be earlier than since",
+            "explode": false,
+            "in": "query",
+            "name": "until",
+            "schema": {
+              "description": "Only the lines at or before this RFC 3339 time. Defaults to now; must not be earlier than since",
+              "examples": [
+                "2026-11-24T00:00:00Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Narrow to what the component reported on one thing: its kind. Needs owner",
+            "explode": false,
+            "in": "query",
+            "name": "owner_kind",
+            "schema": {
+              "description": "Narrow to what the component reported on one thing: its kind. Needs owner",
+              "enum": [
+                "component",
+                "system"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Narrow to what the component reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist",
+            "explode": false,
+            "in": "query",
+            "name": "owner",
+            "schema": {
+              "description": "Narrow to what the component reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportedLogsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the log lines a component reported on others",
+        "x-omniglass-mcp": {},
+        "x-omniglass-permission": "component:read"
+      }
+    },
+    "/components/{name}/reported/values": {
+      "get": {
+        "description": "Returns the newest value of each metric and property the component reported on the components and systems it manages or schedules, by owner, key and instance, past relationships that have ended included. The value's own page names this component as the one it came through (managed_by or scheduled_by). Gated by component:read on the managing component; each owner is held to its own tier's view (component:read or system:read), and what landed on one the caller cannot view is left out, with no count of it.",
+        "operationId": "list-component-reported-values",
+        "parameters": [
+          {
+            "description": "The managing component's name, or a dotted address",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The managing component's name, or a dotted address",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The most rows to return, by owner, key and instance",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 200,
+              "description": "The most rows to return, by owner, key and instance",
+              "format": "int64",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Narrow to what the component reported on one thing: its kind. Needs owner",
+            "explode": false,
+            "in": "query",
+            "name": "owner_kind",
+            "schema": {
+              "description": "Narrow to what the component reported on one thing: its kind. Needs owner",
+              "enum": [
+                "component",
+                "system"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Narrow to what the component reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist",
+            "explode": false,
+            "in": "query",
+            "name": "owner",
+            "schema": {
+              "description": "Narrow to what the component reported on one thing: its name or uuid. Needs owner_kind. One the caller may not view answers as one that does not exist",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportedValuesOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the values a component reported on others",
+        "x-omniglass-mcp": {},
+        "x-omniglass-permission": "component:read"
+      }
+    },
     "/components/{name}/simulation": {
       "get": {
         "description": "Whether a component is simulated (it has an endpoint on an outpost and a product a simulator profile simulates) and, when it is, its outpost, address, live hits and impairment, the products its profile simulates, and its full API surface: every protocol surface, with its HTTP routes, commands and SNMP OIDs. A component that is not simulated reads simulated false. Gated by simulation:read; the component resolves within the caller's component read scope.",
@@ -33707,18 +34545,18 @@
         "x-omniglass-permission": "simulation:update"
       }
     },
-    "/components/{name}/unbound-identities": {
+    "/components/{name}/unmatched": {
       "get": {
-        "description": "A component that speaks for many owners (a conduit) lands each value its driver identifies on the owner an identity binding names; a value naming an identity it has no binding for lands on no owner and is kept here, one row per match key and value (a count, first and last heard, the keys it carried), bounded at 1024 per conduit with the least recently heard evicted, and aged out after seven days. Binding one (PUT .../identity-bindings/{key}/{value}) makes the next value naming it land on its owner. Gated by component:read; an out-of-scope conduit is a non-disclosing 404.",
-        "operationId": "list-unbound-identities",
+        "description": "A service reports records about other systems and components. A record's values land on the system or component its relationship (manages or schedules) names. A record with no relationship lands on nothing and is kept here, one row per key and value, with how many samples named it, when it was first and last heard, what its samples carried, what the service says the thing is, the latest value of each metric and property it sent, and, when the service's driver matches records to components and systems by itself, why this one did not match. A component or system it found that the caller cannot read is counted, never named. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making a relationship for a record (POST /relationships) takes it off this list, and its next values land. Only someone who can match a record sees the list, its values included: gated by component:update on the service, the write a match costs there. A service outside the caller's read is a non-disclosing 404, and one it reads but cannot update a 403.",
+        "operationId": "list-unmatched-records",
         "parameters": [
           {
-            "description": "The conduit component's name, or a dotted address (e.g. hq.$comp.ucc-platform)",
+            "description": "The service's name, or a dotted address (e.g. hq.$comp.ucc-platform)",
             "in": "path",
             "name": "name",
             "required": true,
             "schema": {
-              "description": "The conduit component's name, or a dotted address (e.g. hq.$comp.ucc-platform)",
+              "description": "The service's name, or a dotted address (e.g. hq.$comp.ucc-platform)",
               "examples": [
                 "hq.$comp.ucc-platform"
               ],
@@ -33731,7 +34569,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnboundIdentitiesOutputBody"
+                  "$ref": "#/components/schemas/UnmatchedRecordsOutputBody"
                 }
               }
             },
@@ -33748,9 +34586,9 @@
             "description": "Error"
           }
         },
-        "summary": "List the identities a conduit reported that no binding places",
+        "summary": "List the records a service reported that no relationship names",
         "x-omniglass-mcp": {},
-        "x-omniglass-permission": "component:read"
+        "x-omniglass-permission": "component:update"
       }
     },
     "/components/{name}:listTags": {
@@ -33798,7 +34636,7 @@
     },
     "/components/{name}:move": {
       "post": {
-        "description": "Relocates and/or re-parents a component: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a component for read and create only). A separate act from update, and a separately grantable one (component:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. Does not recompute health: a component's own health is purely its active alarms, unaffected by where it sits. A taken name at the destination is a 409. Gated by component:move; read and move scopes drive the 404 versus 403 split, for the component moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422).",
+        "description": "Relocates and/or re-parents a component: at least one of location or parent is required (422 otherwise). Both follow the three-state convention (an omitted field is unchanged, an explicit empty string clears, a name sets). A reparent is cycle-guarded and scope-injected; clearing parent to root requires an all-scoped move grant (a location-scoped grant reaches a component for read and create only). A separate act from update, and a separately grantable one (component:move), because a placement change is an authorization act, not a label edit: it moves a row out from under one grant's subtree and under another's. Recorded under its own audit verb, move, distinct from update. Does not recompute health: a component's own health is purely its active alarms, unaffected by where it sits. A taken name at the destination is a 409. Gated by component:move; read and move scopes drive the 404 versus 403 split, for the component moved and for the new parent alike (a parent the caller cannot read is the same 404 as one that does not exist), and the destination location resolves within the caller's location:read scope, because the move restamps the label from it: a destination outside that scope is refused (422). A service whose driver matches records to components and systems by itself matches what is at its location and below, and the whole fleet with no location, so a move that lets one match more also needs component:update and system:update over what is added (403).",
         "operationId": "move-component",
         "parameters": [
           {
@@ -37234,6 +38072,7 @@
           }
         },
         "summary": "Create a location",
+        "x-cli-example": "omniglass location create --location-type campus --name main-campus",
         "x-omniglass-mcp": {},
         "x-omniglass-permission": "location:create"
       }
@@ -39289,7 +40128,7 @@
     },
     "/notifications/{id}:retry": {
       "post": {
-        "description": "Re-queues a failed notification for a fresh run of attempts, sending the same rendered message with the same Idempotency-Key. One that is queued, sent or suppressed (its alarm was snoozed, or is a consequence of an upstream outage), or one that failed before any attempt (its rule's when did not run, or its type did not render, so it holds no message), is a 409. Audited as retry. Gated by notification:retry, whose scope resolves on the component tier; a component outside the caller's component read scope is a non-disclosing 404, one it reads but may not retry on a 403.",
+        "description": "Re-queues a failed notification for a fresh run of attempts, sending the same rendered message with the same Idempotency-Key. One that is queued, sent or suppressed (its alarm was snoozed, or is caused by an upstream outage), or one that failed before any attempt (its rule's when did not run, or its type did not render, so it holds no message), is a 409. Audited as retry. Gated by notification:retry, whose scope resolves on the component tier; a component outside the caller's component read scope is a non-disclosing 404, one it reads but may not retry on a 403.",
         "operationId": "retry-notification",
         "parameters": [
           {
@@ -41193,7 +42032,7 @@
     },
     "/property-types/{namespace}/{name}": {
       "delete": {
-        "description": "Removes a custom property by name. Official properties are read-only. A property a calc rule writes is a 409 naming the rule, and one identity bindings use as their match key is a 409 counting them. Gated by property_type:delete. Hard delete: the row is removed.",
+        "description": "Removes a custom property by name. Official properties are read-only. A property a calc rule writes is a 409 naming the rule, and one relationships use as their record's key is a 409 counting them. Gated by property_type:delete. Hard delete: the row is removed.",
         "operationId": "delete-property-type",
         "parameters": [
           {
@@ -41443,16 +42282,16 @@
     },
     "/relationships": {
       "get": {
-        "description": "The fleet's live relationships, such as a UCC platform that observes a system, narrowed by type and by either end (name the end and its kind). A row is kept only when the caller can read its downstream; one whose upstream the caller cannot read is counted in hidden, never named. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.",
+        "description": "The fleet's live relationships, such as a UCC platform that manages a system, narrowed by type and by either end (name the end and its kind). A row is listed only when the caller can read both its ends; the rest are left out, and not counted. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.",
         "operationId": "list-relationships",
         "parameters": [
           {
-            "description": "Only relationships of this type, such as observation",
+            "description": "Only relationships of this type, such as manages",
             "explode": false,
             "in": "query",
             "name": "type",
             "schema": {
-              "description": "Only relationships of this type, such as observation",
+              "description": "Only relationships of this type, such as manages",
               "type": "string"
             }
           },
@@ -41533,7 +42372,7 @@
         "x-omniglass-permission": "component:read"
       },
       "post": {
-        "description": "Makes one relationship. Today that is an observation: a service component (such as a UCC platform) observes a system on one record it reports, named by its key (a registered property type) and value, so the service's values for that record land on the system. One record has one subject: a record that already has a live observation relationship on this service is a 409, and so is one an identity binding already routes. An observation relationship to a component is a 422 until the component's Relationships panel ships. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system) and on the upstream service (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new relationship lets go of its record's row in the service's unbound list.",
+        "description": "Makes one relationship on one record the upstream reports, named by its key (a registered property type) and value, so the upstream's values for that record land on the downstream. manages: a component (such as a UCC platform) manages a system or another component; a managed component's commands and declared values can also be sent through it, as its driver allows. schedules: a booking service schedules a system, the value its calendar resource ID. A component does not manage itself (422): its own values already land on it. A record has one subject: one that already has a live relationship of either type on this upstream is a 409. A manages relationship that would close a loop of managing components is a 409. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system, component:update for a component) and on the upstream (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new relationship takes its record off the upstream's unmatched records.",
         "operationId": "create-relationship",
         "requestBody": {
           "content": {
@@ -41575,7 +42414,7 @@
     },
     "/relationships/{id}": {
       "delete": {
-        "description": "Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended observation lands no more of its record's values). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs update on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409. Soft delete: the row is kept, marked removed, so its history stays readable.",
+        "description": "Ends a live relationship: it was true until now, so its row and its history stay, and it stops routing (an ended relationship lands no more of its record's values, and no command goes through an ended manages relationship). A relationship that was never true is removed with :purge once ended. Gated by component:update or system:update, and it needs update on the downstream and the upstream as making one does. One whose end the caller cannot read is a 404, as one that does not exist is; one already ended is a 409. Soft delete: the row is kept, marked removed, so its history stays readable.",
         "operationId": "delete-relationship",
         "parameters": [
           {
@@ -41613,7 +42452,7 @@
     },
     "/relationships/{id}:purge": {
       "post": {
-        "description": "Removes an ended relationship and its whole history, for one that was never true (made by mistake). An audit row records who purged it. A live relationship is a 409: end it with DELETE first. Gated by component:update or system:update, with the same checks on both ends as ending it. Purge: the soft-deleted resource is removed permanently and cannot be undeleted.",
+        "description": "Removes an ended relationship and its whole history, for one that was never true (made by mistake). An audit row records who purged it. A live relationship is a 409: end it with DELETE first. One that a command not settled yet was sent through is a 409 naming the command. Gated by component:update or system:update, with the same checks on both ends as ending it. Purge: the soft-deleted resource is removed permanently and cannot be undeleted.",
         "operationId": "purge-relationship",
         "parameters": [
           {
@@ -45167,6 +46006,7 @@
           }
         },
         "summary": "Create a system",
+        "x-cli-example": "omniglass system create --name boardroom-a",
         "x-omniglass-conditional-permission": "secret:bind",
         "x-omniglass-mcp": {},
         "x-omniglass-permission": "system:create"
@@ -45397,12 +46237,12 @@
         "operationId": "acknowledge-system-alarm",
         "parameters": [
           {
-            "description": "The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+            "description": "The system's name, or a dotted address (e.g. boi.17c.$sys.av)",
             "in": "path",
             "name": "name",
             "required": true,
             "schema": {
-              "description": "The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+              "description": "The system's name, or a dotted address (e.g. boi.17c.$sys.av)",
               "type": "string"
             }
           },
@@ -45450,12 +46290,12 @@
         "operationId": "snooze-system-alarm",
         "parameters": [
           {
-            "description": "The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+            "description": "The system's name, or a dotted address (e.g. boi.17c.$sys.av)",
             "in": "path",
             "name": "name",
             "required": true,
             "schema": {
-              "description": "The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+              "description": "The system's name, or a dotted address (e.g. boi.17c.$sys.av)",
               "type": "string"
             }
           },
@@ -45474,7 +46314,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SnoozeAlarmInputBody"
+                "$ref": "#/components/schemas/SystemSnoozeAlarmInputBody"
               }
             }
           },
@@ -45513,12 +46353,12 @@
         "operationId": "unsnooze-system-alarm",
         "parameters": [
           {
-            "description": "The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+            "description": "The system's name, or a dotted address (e.g. boi.17c.$sys.av)",
             "in": "path",
             "name": "name",
             "required": true,
             "schema": {
-              "description": "The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+              "description": "The system's name, or a dotted address (e.g. boi.17c.$sys.av)",
               "type": "string"
             }
           },
@@ -46459,7 +47299,7 @@
     },
     "/systems/{name}/relationships": {
       "get": {
-        "description": "This system's live relationships, such as the services that observe it, each read as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted in hidden, never named. Gated by system:read; a system outside it is a non-disclosing 404.",
+        "description": "This system's live relationships, such as the components that manage it and the booking service that schedules it, each read as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by system:read; a system outside it is a non-disclosing 404.",
         "operationId": "list-system-relationships",
         "parameters": [
           {
@@ -48015,7 +48855,7 @@
     },
     "/telemetry:push": {
       "post": {
-        "description": "Accepts per-lane observations (metrics, properties, events) and raw log lines for one owner and publishes them onto the ingest lane. Each lane validates against its own catalog: an unregistered name is rejected and reported in the response rather than silently dropped, and a property or event payload violating its type's schema refuses the batch with a 422. Every key has one writer class, and a push writes only a collected key: a built-in key an outpost writes (a reachability or rung, a probe metric or timing, a held session's state, collection-failed, an endpoint's collection telemetry) is an outpost's own observation and a platform key (health, the webhook receiver's counts) is the platform's, each rejected by name on every lane; a key a calc rule outputs is rejected naming the rule. The owner is a component or a system; a system batch carries no log lines (a log line is component-owned), refused with a 422. The batch's source is its observer: a source naming a transport claims one of the owner's endpoints, so one naming no endpoint on the owner refuses the batch with a 422 naming it and listing the owner's endpoints (a system has none), while a sender's own name or no source lands. An observation's instance names which value of the key it is (a port, an outlet), or none for the owner's own value; one naming a transport is read as that endpoint's, so it too must name an endpoint of the owner. Gated by telemetry:push, whose scope must cover the declared owner on its own tier (one check per batch): the push scope alone is enough to see the owner (no component:read or system:read is needed), an owner outside both the push scope and the caller's read of that kind is a non-disclosing 404, and one the caller can read but may not push to is a 403.",
+        "description": "Accepts per-lane observations (metrics, properties, events) and raw log lines for one component and publishes them onto the ingest lane. Each lane validates against its own catalog: an unregistered name is rejected and reported in the response rather than silently dropped, and a property or event payload violating its type's schema refuses the batch with a 422. Every key has one writer class, and a push writes only a collected key: a built-in key an outpost writes (a reachability or rung, a probe metric or timing, a held session's state, collection-failed, an endpoint's collection telemetry) is an outpost's own observation and a platform key (health, the webhook receiver's counts) is the platform's, each rejected by name on every lane; a key a calc rule outputs is rejected naming the rule. The owner is the component that sends the batch. A system as the owner is refused with a 422: what a service knows about a system goes in its records. Each record names itself with a record_key, and the service's manages relationship for that key and value says where its values land. A record no relationship matches lands nowhere and waits in the service's unmatched records, and the sender never chooses where a record goes. Only a component whose product is a service may send records. The batch's source is its observer: a source naming a transport claims one of the owner's endpoints, so one naming no endpoint on the owner refuses the batch with a 422 naming it and listing the owner's endpoints, while a sender's own name or no source lands. A batch that carries records may not name an endpoint as its source at all (a 422): a record is observed by the push, not by an endpoint. An observation's instance names which value of the key it is (a port, an outlet), or none for the owner's own value; one naming a transport is read as that endpoint's, so it too must name an endpoint of the owner. Gated by telemetry:push, whose scope must cover the component (one check per batch): the push scope alone is enough to see it (no component:read is needed), a component outside both the push scope and the caller's component:read is a non-disclosing 404, and one the caller can read but may not push to is a 403.",
         "operationId": "push-telemetry",
         "requestBody": {
           "content": {
@@ -48049,7 +48889,7 @@
             "description": "Error"
           }
         },
-        "summary": "Push telemetry for an owner",
+        "summary": "Push telemetry for a component",
         "x-omniglass-permission": "telemetry:push"
       }
     },
@@ -50781,7 +51621,7 @@
     },
     "/views/components/{name}/glance": {
       "get": {
-        "description": "The component's At a glance: every key some value of which the driver that produced it stars (its own endpoints' drivers, and a conduit's driver for a value it fanned out here), ordered by that driver's name then its star order, with the component's property, metric and instance rows for those keys exactly as its properties, metrics and instances reads answer them. Starring is worked out from each value's stored provenance, so the caller needs no driver:read. Gated by component:read; an out-of-scope component is a non-disclosing 404.",
+        "description": "The component's At a glance: every key some value of which the driver that produced it stars (its own endpoints' drivers, and a managing component's driver for a value it fanned out here), ordered by that driver's name then its star order, with the component's property, metric and instance rows for those keys exactly as its properties, metrics and instances reads answer them. Starring is worked out from each value's stored provenance, so the caller needs no driver:read. Gated by component:read; an out-of-scope component is a non-disclosing 404.",
         "operationId": "get-component-glance-view",
         "parameters": [
           {
@@ -51502,7 +52342,7 @@
     },
     "/views/systems/{name}/glance": {
       "get": {
-        "description": "The system's At a glance: its own starred values (a value a conduit's driver stars and fanned out to the system, a room's call state say) and, for each member the caller's component:read admits, that member's, each as the component glance view answers it. A member holding no starred value is left out. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
+        "description": "The system's At a glance: its own starred values (a value a managing component's driver stars and fanned out to the system, a system's call state say) and, for each member the caller's component:read admits, that member's, each as the component glance view answers it. A member holding no starred value is left out. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
         "operationId": "get-system-glance-view",
         "parameters": [
           {

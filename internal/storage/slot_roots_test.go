@@ -86,7 +86,7 @@ func TestAPDUOutsideEverySystemMakesItImpacted(t *testing.T) {
 		t.Fatalf("health = %q, want %q", got, want)
 	}
 	if n := f.paged(t); n != 0 {
-		t.Fatalf("%d raises paged on room-101, want none: its alarm is the PDU's consequence", n)
+		t.Fatalf("%d raises paged on room-101, want none: its alarm is the PDU's caused alarm", n)
 	}
 	// Once the PDU is back, nothing open holds it: never impacted.
 	if err := f.gw.ClearAlarm(f.ctx, "", "pdu-1", pdu.ID); err != nil {
@@ -212,8 +212,8 @@ func (f *sysAlarmFixture) productOf(t *testing.T, comp string) *string {
 }
 
 // A hand-written system alarm whose failing member is a root becomes that
-// root's consequence and stops paging; its cause word is unchanged.
-func TestAHandWrittenAlarmOnAFailingMemberIsItsConsequence(t *testing.T) {
+// root's caused alarm and stops paging; its cause word is unchanged.
+func TestAHandWrittenAlarmOnAFailingMemberIsItsCausedAlarm(t *testing.T) {
 	t.Parallel()
 	f := newSysAlarmFixture(t)
 	f.pager(t)
@@ -232,7 +232,7 @@ func TestAHandWrittenAlarmOnAFailingMemberIsItsConsequence(t *testing.T) {
 		t.Fatalf("open system alarms %+v, want the hand-written one rooted at the projector's alarm %s", open, dead.ID)
 	}
 	if n := f.paged(t); n != 0 {
-		t.Fatalf("%d raises paged, want none: the alarm is the projector's consequence", n)
+		t.Fatalf("%d raises paged, want none: the alarm is the projector's caused alarm", n)
 	}
 	if got, want := f.health(t), "outage own "+dead.ID; got != want {
 		t.Fatalf("health = %q, want %q", got, want)

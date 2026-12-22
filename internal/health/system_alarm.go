@@ -10,8 +10,8 @@ import (
 // them reach it only through the alarms of the rules that read them.
 
 // SystemAlarm is one open alarm owned by a system itself (#3200). Its level's
-// health effect is what it does to the system; Root names the alarm it is a
-// consequence of, "" for a root.
+// health effect is what it does to the system; Root names the alarm it is
+// caused by, "" for a root.
 type SystemAlarm struct {
 	ID        string
 	Since     time.Time
@@ -66,7 +66,7 @@ func earliestOpened(as []SystemAlarm) SystemAlarm {
 }
 
 // SystemCause is a system's cause from the alarms holding it: impacted when
-// every one is a consequence of a root outside the system, own otherwise. The
+// every one is caused by a root outside the system, own otherwise. The
 // named root is the root of the earliest-opened holding alarm, for own and
 // impacted alike; an alarm that is a root names itself. Pure.
 func SystemCause(alarms []SystemAlarm) Cause {

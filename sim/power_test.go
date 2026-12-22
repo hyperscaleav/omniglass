@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/sim/impair"
 	"github.com/hyperscaleav/omniglass/sim/simtest"
 	"github.com/hyperscaleav/omniglass/sim/spec"
 	"github.com/hyperscaleav/omniglass/sim/world"
@@ -270,5 +271,55 @@ func TestNextSupplyKeepsARunOnlyWithoutAGap(t *testing.T) {
 				t.Errorf("nextSupply = %+v, want on since %v", got, c.back)
 			}
 		})
+	}
+}
+
+// #3807: a PDU that loses its own mains (the cord pulled out of the wall, a
+// tripped breaker) drops every outlet, so everything it feeds goes dark in the
+// same settle the fault lands in, the one root an alarm storm should group
+// under.
+func TestAPDUThatLosesMainsDarkensEverythingItFeedsAtOnce(t *testing.T) {
+	r := newPowerRig(t)
+	r.at(t, 0)
+	pins, err := r.pdu.FaultPins([]impair.ComponentFault{{Name: "mains-lost"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.e.Arbiter().Set("operator", map[string]Want{"pdu-1": {Pins: pins}})
+	r.at(t, 0)
+	for _, id := range []string{"sensor-a", "sensor-b"} {
+		if !r.unplugged(id) {
+			t.Errorf("%s answers with the PDU's mains lost", id)
+		}
+	}
+	if r.unplugged("sensor-c") {
+		t.Error("sensor-c, fed by nothing, went dark")
+	}
+	r.e.Arbiter().Release("operator")
+	r.at(t, 0)
+	r.at(t, 20*time.Second) // past the sensors' boot delay
+	if r.unplugged("sensor-a") || r.unplugged("sensor-b") {
+		t.Error("a sensor stayed dark after the mains came back")
+	}
+}
+
+// An outlet a pin holds reads as the pin says, whatever the state still holds;
+// one no pin holds, or that names no state path, reads as it is (#3807).
+func TestHeldOutletsReadThePinNotTheState(t *testing.T) {
+	outlets := []spec.Outlet{
+		{ID: "1", On: true, StatePath: "o.0.state"},
+		{ID: "2", On: false, StatePath: "o.1.state"},
+		{ID: "3", On: true, StatePath: "o.2.state"},
+		{ID: "4", On: true},
+	}
+	held := map[string]string{"o.0.state": "off", "o.1.state": "on", "o.3.state": "off"}
+	got := heldOutlets(outlets, func(p string) (string, bool) { v, ok := held[p]; return v, ok })
+	for i, want := range []bool{false, true, true, true} {
+		if got[i].On != want {
+			t.Errorf("outlet %s on = %v, want %v", got[i].ID, got[i].On, want)
+		}
+	}
+	if !outlets[0].On {
+		t.Error("heldOutlets changed the outlets it was given")
 	}
 }

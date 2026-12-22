@@ -144,20 +144,29 @@ func TestIntegrationCorporateSchedulingReadsTheCalendar(t *testing.T) {
 			t.Fatalf("panel %s reads %s at %s; the calendar's booked entries never say so in the minutes before", panel, v, s.TS)
 		}
 	}
-	// The fleet's one scheduling service is a conduit at the headquarters
+	// The fleet's one scheduling service is a managing component at the headquarters
 	// (ADR-1282): one poll reads every room it books as a record naming its
 	// room by the system's name, and each record's values land on the system
-	// the lab's installer bound that room id to, the calendar's own booked
-	// meetings for it. A room id nobody bound lands in its unbound inbox.
-	var conduit string
+	// the service manages by that room id, the calendar's own booked
+	// meetings for it. A room id no relationship names stays an unmatched
+	// record.
+	var managedBy string
 	var covers []world.Cover
 	for _, svc := range w.Services {
 		if strings.HasPrefix(svc.Profile, "scheduling-serv") {
-			conduit, covers = svc.Name, svc.Covers
+			managedBy, covers = svc.Name, svc.Covers
 		}
 	}
-	if conduit == "" || len(covers) != systems {
-		t.Fatalf("the headquarters' world holds the scheduling service %q covering %d rooms, want it covering all %d", conduit, len(covers), systems)
+	// The service books every room of every site, each room once: a sign that
+	// shares a conference room's room is not booked again (#3000).
+	rooms := map[string]bool{}
+	for _, st := range plan.Sites {
+		for _, sy := range st.Systems {
+			rooms[sy.Room] = true
+		}
+	}
+	if managedBy == "" || len(covers) != len(rooms) {
+		t.Fatalf("the headquarters' world holds the scheduling service %q covering %d rooms, want it covering all %d", managedBy, len(covers), len(rooms))
 	}
 	pushed := map[string]bool{}
 	for _, svc := range w.Services {
@@ -186,7 +195,7 @@ func TestIntegrationCorporateSchedulingReadsTheCalendar(t *testing.T) {
 		rank[id] = i
 	}
 	// Judge the rooms the booking service does not also push for, so a value
-	// on a system can only be the conduit's.
+	// on a system can only be the managing component's.
 	judged, late := 0, 0
 	for _, c := range covers {
 		if pushed[c.System] {
@@ -204,13 +213,13 @@ func TestIntegrationCorporateSchedulingReadsTheCalendar(t *testing.T) {
 		fan := read("/systems/" + url.PathEscape(c.System) + "/properties/booking-state/samples?hours=1")
 		for _, sm := range fan.Samples {
 			if v := fmt.Sprint(sm.Value); !agrees(room, sm.TS, 2*time.Minute, "state", v) {
-				t.Fatalf("the conduit fanned booking-state %s to %s at %s; the calendar's booked entries never say so in the two minutes before", v, c.System, sm.TS)
+				t.Fatalf("the managing component fanned booking-state %s to %s at %s; the calendar's booked entries never say so in the two minutes before", v, c.System, sm.TS)
 			}
 		}
 		cnt := read("/systems/" + url.PathEscape(c.System) + "/metrics/booking-count/samples?hours=1")
 		for _, sm := range cnt.Samples {
 			if v := fmt.Sprint(sm.Value); !agrees(room, sm.TS, 2*time.Minute, "remaining", v) {
-				t.Fatalf("the conduit fanned booking-count %s to %s at %s; the calendar never says so in the two minutes before", v, c.System, sm.TS)
+				t.Fatalf("the managing component fanned booking-count %s to %s at %s; the calendar never says so in the two minutes before", v, c.System, sm.TS)
 			}
 		}
 	}
@@ -218,18 +227,18 @@ func TestIntegrationCorporateSchedulingReadsTheCalendar(t *testing.T) {
 		t.Fatalf("no judged room sits past the first page of %d; the walk past one page proved nothing", pageSize)
 	}
 	if judged == 0 {
-		t.Fatal("every covered room is also pushed for; no room tells the conduit's values apart")
+		t.Fatal("every covered room is also pushed for; no room tells the managing component's values apart")
 	}
-	var unbound struct {
-		Identities []struct {
+	var unmatched struct {
+		Records []struct {
 			Key, Value string
-		} `json:"identities"`
+		} `json:"records"`
 	}
 	deadline := time.Now().Add(5 * time.Minute)
 	for {
-		if err := get("/components/"+url.PathEscape(conduit)+"/unbound-identities", &unbound); err == nil {
+		if err := get("/components/"+url.PathEscape(managedBy)+"/unmatched", &unmatched); err == nil {
 			found := false
-			for _, u := range unbound.Identities {
+			for _, u := range unmatched.Records {
 				found = found || (u.Key == "sched-room-id" && u.Value == "unassigned-room")
 			}
 			if found {
@@ -237,9 +246,9 @@ func TestIntegrationCorporateSchedulingReadsTheCalendar(t *testing.T) {
 			}
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("after five minutes the conduit %s holds %v unbound, want the room nobody bound", conduit, unbound.Identities)
+			t.Fatalf("after five minutes the managing component %s holds %v unmatched, want the room no relationship names", managedBy, unmatched.Records)
 		}
 		time.Sleep(10 * time.Second)
 	}
-	t.Logf("%s: %d count and %d state samples agree with the calendar; panel %s: %d samples agree; %d rooms (%d past the first page) fan out from %s", covered.System, len(count.Samples), len(state.Samples), panel, len(panelJudged), judged, late, conduit)
+	t.Logf("%s: %d count and %d state samples agree with the calendar; panel %s: %d samples agree; %d rooms (%d past the first page) fan out from %s", covered.System, len(count.Samples), len(state.Samples), panel, len(panelJudged), judged, late, managedBy)
 }

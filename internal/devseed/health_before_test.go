@@ -116,7 +116,7 @@ func (r *rootRig) oldHealths(t *testing.T) map[string]recorded {
 	}
 
 	// A component's own alarms, a Warning among them. A system's own alarm
-	// was a consequence only of another alarm of that system.
+	// was a caused alarm only of another alarm of that system.
 	alarms := map[string][]puller{}
 	type alarm struct {
 		Owner, Effect, Root string

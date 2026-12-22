@@ -250,6 +250,16 @@ func (UnimplementedGateway) DeleteLocationType(context.Context, string, string) 
 func (UnimplementedGateway) InScopeIDs(context.Context, string, []string, scope.Set) (map[string]bool, error) {
 	return nil, nil
 }
+
+func (UnimplementedGateway) ComponentNames(context.Context, []string) (map[string]string, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) UpstreamThroughs(context.Context, [][2]string) (map[[2]string]string, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) EntityLabels(context.Context, []string) (map[string]string, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) ResolveActionTarget(context.Context, string, string, scope.Set, scope.Set) (string, error) {
 	return "", nil
 }
@@ -426,6 +436,9 @@ func (UnimplementedGateway) UpdateCommandType(context.Context, string, string, C
 func (UnimplementedGateway) DeleteCommandType(context.Context, string, string) error {
 	return nil
 }
+func (UnimplementedGateway) IssueComponentCommand(context.Context, string, string, string, string, json.RawMessage, json.RawMessage, CommandRouteScopes) (*Command, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) IssueCommand(context.Context, string, string, string, string, string, json.RawMessage, json.RawMessage) (*Command, error) {
 	return nil, nil
 }
@@ -528,6 +541,15 @@ func (UnimplementedGateway) ListComponentLogSources(context.Context, string, His
 func (UnimplementedGateway) ListComponentLogs(context.Context, string, HistoryRange, int, LogFilter) ([]LogLine, error) {
 	return nil, nil
 }
+func (UnimplementedGateway) ReportedValues(context.Context, string, int, scope.Set, scope.Set, ...ReportedOwner) (ReportedValues, error) {
+	return ReportedValues{}, nil
+}
+func (UnimplementedGateway) ReportedEvents(context.Context, string, HistoryRange, int, scope.Set, scope.Set, ...ReportedOwner) (ReportedEvents, error) {
+	return ReportedEvents{}, nil
+}
+func (UnimplementedGateway) ReportedLogs(context.Context, string, HistoryRange, int, LogFilter, scope.Set, ...ReportedOwner) (ReportedLogs, error) {
+	return ReportedLogs{}, nil
+}
 func (UnimplementedGateway) ListOutpostLogs(context.Context, string, HistoryRange, int) ([]LogLine, error) {
 	return nil, nil
 }
@@ -607,6 +629,9 @@ func (UnimplementedGateway) BatchCreateComponents(context.Context, string, []Com
 func (UnimplementedGateway) WithSimAddressLock(_ context.Context, fn func() error) error {
 	return fn()
 }
+func (UnimplementedGateway) WithSystemCountLock(_ context.Context, fn func() error) error {
+	return fn()
+}
 func (UnimplementedGateway) OutpostSimDevices(context.Context, string, scope.Set) ([]SimDevice, error) {
 	return nil, nil
 }
@@ -614,6 +639,9 @@ func (UnimplementedGateway) ComponentPlaces(context.Context, []string, scope.Set
 	return nil, nil
 }
 func (UnimplementedGateway) WorklistChanges(context.Context) (<-chan string, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) PusherSimImpairments(context.Context, []string) (map[string]impair.Impairment, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) OutpostSimWebhooks(context.Context, string) (map[string]SimWebhook, error) {
@@ -953,6 +981,15 @@ func (UnimplementedGateway) SeedPlatformVariable(context.Context, string, string
 	return nil
 }
 
+func (UnimplementedGateway) ComponentIsService(context.Context, string) (bool, error) {
+	return false, nil
+}
+func (UnimplementedGateway) RecordHeardAges(context.Context) (int, error) {
+	return 0, nil
+}
+func (UnimplementedGateway) RecordPresencePass(context.Context) (int, error) {
+	return 0, nil
+}
 func (UnimplementedGateway) OutpostCheckins(context.Context) ([]OutpostCheckin, error) {
 	return nil, nil
 }
@@ -1058,15 +1095,6 @@ func (UnimplementedGateway) RemoveMember(context.Context, string, string, string
 	return nil
 }
 func (UnimplementedGateway) SetPrimaryMember(context.Context, string, string, string, scope.Set, scope.Set, scope.Set, scope.Set) error {
-	return nil
-}
-func (UnimplementedGateway) ListIdentityBindings(context.Context, string, scope.Set, scope.Set) (*IdentityBindingList, error) {
-	return &IdentityBindingList{}, nil
-}
-func (UnimplementedGateway) PutIdentityBinding(context.Context, string, string, string, string, IdentityBindingOwner, IdentityBindingScopes) (*IdentityBinding, error) {
-	return &IdentityBinding{}, nil
-}
-func (UnimplementedGateway) DeleteIdentityBinding(context.Context, string, string, string, string, IdentityBindingScopes) error {
 	return nil
 }
 func (UnimplementedGateway) CreateComponentDependency(context.Context, string, string, ComponentDependencySpec, scope.Set, scope.Set) (*ComponentDependency, error) {
@@ -1419,10 +1447,16 @@ func (UnimplementedGateway) RecordUnclaimedSources(context.Context, []UnclaimedS
 func (UnimplementedGateway) ListUnclaimedSources(context.Context) ([]UnclaimedSource, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) ResolveIdentityBindings(context.Context, map[string][]IdentityKey) (map[string]*IdentityResolution, error) {
+func (UnimplementedGateway) ResolveRecordOwners(context.Context, map[string][]IdentityKey) (map[string]*IdentityResolution, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) ListUnboundIdentities(context.Context, string, scope.Set) ([]UnboundIdentity, error) {
+func (UnimplementedGateway) MatchRecords(context.Context) (MatchResult, error) {
+	return MatchResult{}, nil
+}
+func (UnimplementedGateway) ComparedRecordFields(context.Context) (map[string]bool, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) ListUnmatchedRecords(context.Context, string, scope.Set, scope.Set) ([]UnmatchedRecord, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) ClaimUnclaimedSource(context.Context, string, string, string) (bool, error) {
@@ -1744,6 +1778,9 @@ func (UnimplementedGateway) ListRelationships(context.Context, RelationshipFilte
 	return nil, nil
 }
 func (UnimplementedGateway) ListSystemRelationships(context.Context, string, RelationshipScopes) (*RelationshipList, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) ListComponentRelationships(context.Context, string, string, RelationshipScopes) (*RelationshipList, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) EndRelationship(context.Context, string, string, RelationshipScopes) error {

@@ -50,7 +50,7 @@
       ],
       "publish": "",
       "runs_once": false,
-      "role": "The edge outpost edge-hq with the simulator in its own process, serving its site's 84 simulated components on its loopback.",
+      "role": "The edge outpost edge-hq with the simulator in its own process, serving its site's 85 simulated components on its loopback.",
       "limits": "1 CPU, 512 MiB"
     },
     {
@@ -97,13 +97,6 @@
     }
   ],
   "walkthroughs": [
-    {
-      "id": "accept-a-switch-port-dependency",
-      "title": "Accept a switch port dependency",
-      "description": "Read what the switch's LLDP and forwarding tables say is plugged into each port, accept the camera on its port, and see the dependency recorded.",
-      "lab": [],
-      "setup": []
-    },
     {
       "id": "add-a-component",
       "title": "Add a component",
@@ -319,7 +312,7 @@
     {
       "id": "pick-a-time-range",
       "title": "Pick the time range a system page charts",
-      "description": "Open the headquarters Huddle 1 room, open the time range on its tab rail, pick the last 7 days, and read the metrics grid redrawn over the week.",
+      "description": "Open the headquarters Huddle 1 room, open the time range on its tab rail, pick the last 7 days, and read Telemetry's trends redrawn over the week.",
       "lab": [],
       "setup": []
     },
@@ -351,6 +344,13 @@
       "id": "read-a-rooms-history-over-an-hour",
       "title": "Read a room's history over the last hour",
       "description": "Open the headquarters Huddle 1 room's Timeline on its 24-hour window, pick the last hour on the tab rail, and read the lanes redrawn over that hour.",
+      "lab": [],
+      "setup": []
+    },
+    {
+      "id": "read-a-switch-port-dependency",
+      "title": "Read what is plugged into a switch port",
+      "description": "Open a network switch and read, port by port, the components that hang off it.",
       "lab": [],
       "setup": []
     },

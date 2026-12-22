@@ -16,6 +16,9 @@ export type Me = {
   // (event rules), which a grant bounded to a location or system never does.
   fleet_permissions?: string[];
   grants: { role: string; scope_kind: string; scope_id?: string }[];
+  // True when the session can change nothing, its own profile included (the
+  // guest login). The server reports it; the console hides the writes.
+  read_only?: boolean;
 };
 
 async function readMe(): Promise<Me | null> {

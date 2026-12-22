@@ -201,7 +201,7 @@ func registerBatchCreateRoutes(api huma.API, a *authenticator, gw storage.Gatewa
 		for i, r := range in.Body.Requests {
 			specs[i] = systemSpecOf(r)
 		}
-		made, warnings, err := admitted(ctx, adm, func(ctx context.Context) ([]*storage.System, error) {
+		made, warnings, err := admittedSystems(ctx, adm, func(ctx context.Context) ([]*storage.System, error) {
 			made, err := gw.BatchCreateSystems(ctx, actorID(ctx), specs, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "create"), a.scopeFor(ctx, "location", "read"), in.Body.ValidateOnly)
 			if err != nil {
 				return nil, batchErr(err, mapSystemErr)
@@ -258,7 +258,7 @@ func registerBatchCreateRoutes(api huma.API, a *authenticator, gw storage.Gatewa
 				return nil, atRow(i, huma.Error403Forbidden(ErrSystemBindNeedsUpdate))
 			}
 			specs[i] = storage.ComponentSpec{Name: r.Name, Label: r.Label, ParentName: r.Parent, SystemName: r.System,
-				LocationName: r.Location, ProductName: r.Product, ExpectedName: r.ExpectedName}
+				LocationName: r.Location, ProductName: r.Product, ExpectedName: r.ExpectedName, Match: a.matchUse(ctx)}
 		}
 		made, err := gw.BatchCreateComponents(ctx, actorID(ctx), specs, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "create"), a.scopeFor(ctx, "location", "read"),
 			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update"), in.Body.ValidateOnly)

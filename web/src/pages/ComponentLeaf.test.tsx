@@ -143,9 +143,12 @@ async function mount(path = `/web/components/${uuidFor("cf-c-bar")}`, membership
     "/components/{name}/effective-placement": { placement: { source: "default" }, candidates: [] },
     "/components/{name}/effective-secrets": { secrets: [] },
     "/components/{name}/dependencies": { upstream: [], downstream: [] },
-    "/components/{name}/identity-bindings": { bindings: [] },
-    "/components/{name}/unbound-identities": { identities: [] },
+    "/components/{name}/relationships": { relationships: [], hidden_upstreams: 0, hidden_downstreams: 0 },
+    "/components/{name}/unmatched": { records: [] },
     "/components/{name}/instances": { keys: [] },
+    "/components/{name}/reported/values": { component: "x", values: null, total: 0, hidden: 0 },
+    "/components/{name}/reported/events": { component: "x", events: null, hidden: 0 },
+    "/components/{name}/reported/logs": { component: "x", logs: null, hidden: 0 },
     "/views/components/{name}/glance": { keys: [], properties: [], metrics: [], instances: [], members: [] },
     "/views/components/{name}/event-rules": { event_rules: [], actions: [] },
     "/views/components/{name}/calc-rules": { calc_rules: [], actions: [] },
@@ -273,7 +276,9 @@ describe("the component leaf", () => {
 
   it("a component filling no slot renders without error", async () => {
     await mount(`/web/components/${uuidFor("cf-c-bar")}`, []);
-    expect(screen.getByText(/Not in any system yet/)).toBeTruthy();
+    // A quiet state takes no space: no card for systems it is not in (#3790).
+    expect(screen.queryByTestId("leaf-memberships")).toBeNull();
+    expect(screen.queryByText(/Not in any system yet/)).toBeNull();
     expect(screen.getByTestId("leaf-collection")).toBeTruthy();
   });
 

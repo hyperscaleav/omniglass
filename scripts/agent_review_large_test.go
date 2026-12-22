@@ -653,3 +653,34 @@ func TestAgentReviewerLeftOutListIsCapped(t *testing.T) {
 		t.Errorf("want the first 200 files and \"and 50 more\":\n%s", pr)
 	}
 }
+
+// A re-review diff holds only what changed since the last review. A file the
+// PR added in an earlier commit is not in it, so the reviewer must be told the
+// PR has it, or it reports an import of that file as missing (#3383).
+func TestAgentReviewerInputNamesFilesAddedEarlierInThePR(t *testing.T) {
+	dir, _, _ := prRepo(t, map[string]string{
+		".gitattributes":                     "docs/src/generated/eval-bench.json linguist-generated=true\n",
+		"docs/src/generated/eval-bench.json": "{\"a\":1}\n",
+		"docs/src/components/EvalBench.tsx":  "import bench from \"../generated/eval-bench.json\"\n",
+	})
+	last := git(t, dir, "rev-parse", "HEAD")
+	if err := os.WriteFile(filepath.Join(dir, "docs/src/components/EvalBench.tsx"), []byte("import bench from \"../generated/eval-bench.json\"\nexport const n = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "second push")
+	delta := filepath.Join(t.TempDir(), "delta.diff")
+	if said, code := reviewIn(t, dir, "", "delta", delta, "main", last); code != 0 {
+		t.Fatalf("delta exit %d: %s", code, said)
+	}
+	_, pr := buildContextEnv(t, dir, []string{"AGENT_REVIEW_BASE_REF=main"}, delta, "", "", last)
+	if !strings.Contains(pr, "docs/src/generated/eval-bench.json") || !strings.Contains(pr, "not regenerated") {
+		t.Errorf("the reviewer is not told the PR adds the generated file:\n%s", pr)
+	}
+	if strings.Contains(pr, "docs/guide.md") {
+		t.Errorf("a file the PR does not touch is listed as in the PR:\n%s", pr)
+	}
+	if strings.Contains(pr, `{"a":1}`) {
+		t.Error("the generated file's contents leaked into the reviewer's input")
+	}
+}

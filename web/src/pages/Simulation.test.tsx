@@ -402,6 +402,25 @@ describe("the Simulation page", () => {
     expect(await screen.findByTestId("sim-status")).toBeTruthy();
   });
 
+  it("lets Ctrl-K reach the window from the fault cell, but keeps Enter and Space from opening the row", async () => {
+    stubFetch();
+    await mount(() => <Simulation />);
+    const rows = await screen.findAllByTestId("sim-row");
+    const menu = within(rows[0]).getByRole("button", { name: /^Break / });
+    const seen: string[] = [];
+    const onKey = (e: KeyboardEvent) => seen.push(e.key);
+    window.addEventListener("keydown", onKey);
+    try {
+      fireEvent.keyDown(menu, { key: "k", ctrlKey: true });
+      expect(seen).toEqual(["k"]);
+      fireEvent.keyDown(menu, { key: "Enter" });
+      fireEvent.keyDown(menu, { key: " " });
+      expect(seen).toEqual(["k"]);
+    } finally {
+      window.removeEventListener("keydown", onKey);
+    }
+  });
+
   it("teaches and offers the add path when a simulator serves nothing yet", async () => {
     current = { fleet: { connected: true, outposts: [{ ...fleet([0, 0]).outposts![0], components: [] }] } };
     stubFetch();

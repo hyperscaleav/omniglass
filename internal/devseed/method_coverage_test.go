@@ -42,7 +42,7 @@ func everyMethodRunsHealthy(t *testing.T, ctx context.Context, gw storage.Gatewa
 	if err != nil {
 		t.Fatal(err)
 	}
-	collects := map[string]bool{}
+	collects, pushed := map[string]bool{}, map[string]bool{}
 	for _, d := range drivers {
 		if len(d.Spec) == 0 {
 			continue // a stub cannot be attached
@@ -52,6 +52,17 @@ func everyMethodRunsHealthy(t *testing.T, ctx context.Context, gw storage.Gatewa
 			t.Fatalf("driver %s: %v", d.Name, err)
 		}
 		collects[d.Name] = readsCollectedValues(spec)
+		pushed[d.Name] = spec.PushedOnly()
+	}
+	products, err := gw.ListProducts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	driverOf := map[string]string{}
+	for _, p := range products {
+		if p.DriverName != nil {
+			driverOf[p.ID] = *p.DriverName
+		}
 	}
 	endpoints, err := gw.ListEndpoints(ctx, all)
 	if err != nil {
@@ -74,6 +85,17 @@ func everyMethodRunsHealthy(t *testing.T, ctx context.Context, gw storage.Gatewa
 		}
 		by[*e.Driver] = append(by[*e.Driver], where)
 		by[e.Transport] = append(by[e.Transport], where)
+	}
+
+	// A driver that only receives pushes has no endpoint (#3633): it runs on
+	// each simulated component of its product.
+	for _, c := range comps {
+		if c.ProductID == nil || !simulated[c.ID] {
+			continue
+		}
+		if d := driverOf[*c.ProductID]; pushed[d] {
+			by[d] = append(by[d], "pushed by "+c.Name)
+		}
 	}
 
 	methods := map[string]string{}

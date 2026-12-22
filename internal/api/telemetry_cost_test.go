@@ -66,31 +66,32 @@ func TestPushCostsOneScopeCheckPerBatch(t *testing.T) {
 		t.Fatalf("a batch of 45 observations issued %d statements, a batch of 3 issued %d: the push route does work per sample\n--- 3:\n%s\n--- 45:\n%s",
 			many, one, strings.Join(oneSQL, "\n"), strings.Join(manySQL, "\n"))
 	}
-	// A system owner (ADR-0422) costs the same shape: one fence per batch,
-	// resolved on the system tier, and no endpoint read, since its batch
-	// names no source.
-	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "huddle-1"}, all, all, all); err != nil {
-		t.Fatalf("create system: %v", err)
+	// A service's records (#3633) cost the same however many there are: one
+	// read says the component is a service, and one read places them all.
+	if _, err := gw.CreateProduct(ctx, "", storage.Product{Name: "booking-cloud", Label: "Booking Cloud", Kind: "service", ComponentType: "display"}); err != nil {
+		t.Fatalf("create product: %v", err)
 	}
-	sysBatch := func(n int) map[string]any {
-		var metrics, properties, events []map[string]any
+	product := "booking-cloud"
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "bookings", ProductName: &product}, all, all, all, all, all); err != nil {
+		t.Fatalf("create service: %v", err)
+	}
+	records := func(n int) map[string]any {
+		var rs []map[string]any
 		for i := 0; i < n; i++ {
-			metrics = append(metrics, map[string]any{"name": "room-temperature", "value": 20 + i})
-			properties = append(properties, map[string]any{"name": "firmware-version", "value": fmt.Sprintf("1.%d", i)})
-			events = append(events, map[string]any{"name": "input-changed", "message": fmt.Sprintf("hdmi%d", i)})
+			rs = append(rs, map[string]any{"record_key": map[string]any{"key": "ucc-room-id", "value": fmt.Sprintf("R-%d", i)},
+				"metrics": []map[string]any{{"name": "room-temperature", "value": 20 + i}}})
 		}
-		return map[string]any{"owner": map[string]any{"kind": "system", "ref": "huddle-1"},
-			"metrics": metrics, "properties": properties, "events": events}
+		return map[string]any{"owner": map[string]any{"kind": "component", "ref": "bookings"}, "records": rs}
 	}
-	sysPush := func(n int) (int, []string) {
+	recordPush := func(n int) (int, []string) {
 		counter.Reset()
-		c.do(tok, http.MethodPost, "/telemetry:push", sysBatch(n), http.StatusAccepted)
+		c.do(tok, http.MethodPost, "/telemetry:push", records(n), http.StatusAccepted)
 		return counter.N(), counter.Summary()
 	}
-	sysOne, sysOneSQL := sysPush(1)
-	sysMany, sysManySQL := sysPush(15)
-	if sysMany != sysOne {
-		t.Fatalf("a system batch of 45 observations issued %d statements, a batch of 3 issued %d\n--- 3:\n%s\n--- 45:\n%s",
-			sysMany, sysOne, strings.Join(sysOneSQL, "\n"), strings.Join(sysManySQL, "\n"))
+	oneRecord, oneRecordSQL := recordPush(1)
+	manyRecords, manyRecordsSQL := recordPush(200)
+	if manyRecords != oneRecord {
+		t.Fatalf("a batch of 200 records issued %d statements, a batch of 1 issued %d\n--- 1:\n%s\n--- 200:\n%s",
+			manyRecords, oneRecord, strings.Join(oneRecordSQL, "\n"), strings.Join(manyRecordsSQL, "\n"))
 	}
 }

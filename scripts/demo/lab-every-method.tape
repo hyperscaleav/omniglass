@@ -4,8 +4,8 @@
 # on both tiers: its built-in data (it reads up, or a pushed endpoint has been heard) and the values
 # its driver reads from the device. The headquarters conference room holds the methods the rest of
 # the fleet does not use; the simulated meeting service is subscribed to its webhook endpoint from
-# the start; and a simulated booking service pushes its rooms' bookings through the API, as a service
-# that may push to those systems and do nothing else (#1370).
+# the start; and a simulated booking service, a component nothing polls, pushes a record of each of
+# its systems' bookings through the API, as a user that may push as it and do nothing else (#1370, #3633).
 
 Type "# The headquarters conference room's extra endpoints: the methods the rest of the fleet never attaches"
 Enter
@@ -53,7 +53,7 @@ Type `omniglass component reachability list "$ucc" | jq -c '.endpoints[] | selec
 Enter
 Wait
 
-Type "# A booking service pushes its headquarters rooms' bookings through POST /telemetry:push"
+Type "# A booking service pushes a record of each headquarters system's bookings through POST /telemetry:push"
 Enter
 Wait
 Type `omniglass user list | jq -c '.users[] | select(.machine.name == "hq-booking-1") | {service: .machine.name, grants: [.grants[] | {role, scope_kind, scope_op}]}'`

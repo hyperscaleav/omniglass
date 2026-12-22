@@ -39,8 +39,8 @@ Adds a key to the governed vocabulary. The name is normalized (a lowercase ident
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--allowed-values` | string | (none) | The value enum a bound value must belong to; omit for free text |
-| `--applies-to` | string | (none) | Entity kinds this key may bind to (component, system, location); omit for universal |
+| `--allowed-values` | string | (none) | The value enum a bound value must belong to; omit for free text (a JSON array) |
+| `--applies-to` | string | (none) | Entity kinds this key may bind to (component, system, location); omit for universal (a JSON array) |
 | `--label` | string | (none) | What an operator reads in lists and pickers (Cost Center); omit to fall back to the name |
 | `--name` | string | (none) | The normalized name (lowercase letters, digits, and hyphens), unique tenant-wide |
 | `--propagates` | bool | `false` | Whether bindings cascade to descendants; defaults true |
@@ -115,8 +115,8 @@ Replaces a key's governance fields (applies_to, propagates) and patches its labe
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--allowed-values` | string | (none) | The value enum a bound value must belong to; omit for free text |
-| `--applies-to` | string | (none) | Entity kinds this key may bind to; omit for universal |
+| `--allowed-values` | string | (none) | The value enum a bound value must belong to; omit for free text (a JSON array) |
+| `--applies-to` | string | (none) | Entity kinds this key may bind to; omit for universal (a JSON array) |
 | `--label` | string | (none) | A new label; an empty string clears it, and the surface falls back to the name. Omit to leave it alone |
 | `--propagates` | bool | `false` | Whether bindings cascade to descendants; defaults true |
 

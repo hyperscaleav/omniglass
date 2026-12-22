@@ -107,6 +107,36 @@ var Peers = []Peer{
 	{Product: "newtron-core-3", SpeedMbps: 1000},
 }
 
+// Wire is one cable of the rack's rule: the port at one end and the product
+// of the peer plugged into the other.
+type Wire struct {
+	Port    string
+	Product string
+}
+
+// Wiring is the cables the rule plugs into a switch product's ports, in port
+// order: the same peers portsFor puts on the ports, so a seed that reads it
+// and a switch that reports its neighbors agree. The uplink and the ports past
+// the rule have none. It is false for a product that is not a switch of the line.
+func Wiring(product string) ([]Wire, bool) {
+	for _, r := range Rows {
+		if r.Product != product {
+			continue
+		}
+		var out []Wire
+		for i := range r.Ports - 1 {
+			if p, ok := peerAt(i); ok {
+				out = append(out, Wire{Port: portName(i), Product: p.Product})
+			}
+		}
+		return out, true
+	}
+	return nil, false
+}
+
+// portName is the name of the port at index i.
+func portName(i int) string { return fmt.Sprintf("ge%d", i+1) }
+
 // uplinkMbps is the uplink's rate.
 const uplinkMbps = 1000
 
@@ -179,13 +209,22 @@ func portsFor(r Row) []any {
 			host, mac = "{room-component:"+p.Product+"}", "{room-component:mac:"+p.Product+"}"
 		}
 		ports[i] = map[string]any{
-			"id": i + 1, "name": fmt.Sprintf("ge%d", i+1), "descr": fmt.Sprintf("Port %d", i+1),
+			"id": i + 1, "name": portName(i), "descr": fmt.Sprintf("Port %d", i+1),
 			"admin": "up", "link": "up", "uplink": i == r.Ports-1,
 			"poe_mw": 0, "in_errors": 0, "out_errors": 0,
 			"neighbor_host": host, "neighbor_mac": mac,
+			// "pulled" while a cable fault holds the cable out of the port
+			// (#3807): the link drops and the peer goes dark.
+			"cable": "in",
+			// "off" while a PoE fault holds the port's power cut (#3807);
+			// poe_capable says whether the component on the port is powered by
+			// the switch at all, which the engine reads to know who goes dark
+			// with a dark switch.
+			"poe": "on", "poe_capable": false,
 		}
 		if p, ok := peerAt(i); ok && host != "" {
 			ports[i].(map[string]any)["poe_mw"] = p.DrawMW
+			ports[i].(map[string]any)["poe_capable"] = p.DrawMW > 0
 		}
 	}
 	return ports
@@ -221,7 +260,7 @@ func Spec() spec.Spec {
 			return spec.Model{Product: r.Product, Model: r.ModelName(), Summary: r.Summary(), State: map[string]any{
 				"status":        map[string]any{"ports": portsFor(r)},
 				"configuration": map[string]any{"device": map[string]any{"model": r.ModelName()}},
-			}}
+			}, Faults: append(cableFaults(r), poeFaults(r)...)}
 		}),
 		Interfaces: []wire.Interface{
 			{
@@ -237,6 +276,37 @@ func Spec() spec.Spec {
 		Ticks:   ticks(),
 		Surface: surfaceOf,
 	}
+}
+
+// cableFaults are the faults that pull one port's cable, a fault for each port
+// the model has (#3807): the port's link held down and its cable marked pulled,
+// which the engine reads to darken what is plugged into it.
+func cableFaults(r Row) []spec.Fault {
+	out := make([]spec.Fault, 0, r.Ports)
+	for i := range r.Ports {
+		out = append(out, spec.Fault{
+			Name:    fmt.Sprintf("cable-pulled-ge%d", i+1),
+			Summary: fmt.Sprintf("The cable is pulled out of port ge%d: the port has no link and whatever is plugged into it has no network", i+1),
+			Pins:    []spec.FaultPin{{Path: portPath(i, "link"), Value: "down"}, {Path: portPath(i, "cable"), Value: "pulled"}},
+		})
+	}
+	return out
+}
+
+// poeFaults are the faults that cut one port's PoE, a fault for each port the
+// model has (#3807): the port's power held at zero and marked off, which the
+// engine reads to darken the component it powers. The port's link follows that
+// component down as it does any dark peer.
+func poeFaults(r Row) []spec.Fault {
+	out := make([]spec.Fault, 0, r.Ports)
+	for i := range r.Ports {
+		out = append(out, spec.Fault{
+			Name:    fmt.Sprintf("poe-off-ge%d", i+1),
+			Summary: fmt.Sprintf("Port ge%d stops powering what is plugged into it: its PoE power reads 0, the device goes dark and the link drops", i+1),
+			Pins:    []spec.FaultPin{{Path: portPath(i, "poe_mw"), Value: "0"}, {Path: portPath(i, "poe"), Value: "off"}},
+		})
+	}
+	return out
 }
 
 // port is one port as the component reads it now.

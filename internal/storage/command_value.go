@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
@@ -352,10 +353,10 @@ func isValueSourceViolation(err error) bool {
 }
 
 func orList(s []string) string {
-	if len(s) == 2 {
-		return s[0] + " or " + s[1]
+	if len(s) < 2 {
+		return strings.Join(s, "")
 	}
-	return s[0]
+	return strings.Join(s[:len(s)-1], ", ") + " or " + s[len(s)-1]
 }
 
 func orNone(raw json.RawMessage) string {

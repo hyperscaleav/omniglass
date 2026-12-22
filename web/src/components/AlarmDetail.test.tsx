@@ -54,6 +54,25 @@ describe("an alarm in the side panel", () => {
     expect(screen.queryByText("Cleared")).toBeNull();
   });
 
+  it("names the components its rule read through, by the relationship each came through, linked when the reader may view them (#3739)", async () => {
+    const PID = "33333333-3333-4333-8333-333333333333";
+    const BID = "44444444-4444-4444-8444-444444444444";
+    await mount({
+      ...onComponent,
+      managed_by: [{ name: "ucc-platform", label: "UCC Platform", id: PID }, { name: "hidden-platform", label: "Hidden Platform" }],
+      scheduled_by: [{ name: "booking-calendar", label: "Booking Calendar", id: BID }],
+    } as Alarm);
+    const box = screen.getByTestId("alarm-managed-by");
+    expect(screen.getByText("Managed by")).toBeTruthy();
+    expect(box.querySelectorAll("a")).toHaveLength(1);
+    expect(box.querySelector("a")!.getAttribute("href")).toMatch(new RegExp(`/components/${PID}$`));
+    expect(box.textContent).toContain("Hidden Platform");
+    expect(box.textContent).toContain("UCC Platform");
+    expect(box.textContent).not.toContain("ucc-platform");
+    expect(screen.getByText("Scheduled by")).toBeTruthy();
+    expect(screen.getByTestId("alarm-scheduled-by").querySelector("a")!.getAttribute("href")).toMatch(new RegExp(`/components/${BID}$`));
+  });
+
   it("keeps what the row knew when the record cannot be read", async () => {
     const { server } = await mount({ ...onComponent, location_path: "HQ / Floor 2" } as Alarm);
     server.set("/components/{name}/alarms", () => new Response("{}", { status: 502 }));
@@ -69,7 +88,7 @@ describe("an alarm in the side panel", () => {
   });
 
   it("drops a snooze and a cause the row knew once the alarm no longer has them, and keeps its place", async () => {
-    const row = { ...onComponent, snoozed_until: "2099-01-01T00:00:00Z", snoozed_by: "bob", consequential: true, location_path: "HQ / Floor 2", systems: ["boardroom"] } as Alarm;
+    const row = { ...onComponent, snoozed_until: "2099-01-01T00:00:00Z", snoozed_by: "bob", caused: true, location_path: "HQ / Floor 2", systems: ["boardroom"] } as Alarm;
     await mount(row, { component: [onComponent] });
     expect(await screen.findByRole("button", { name: "Snooze No route to host" })).toBeTruthy();
     expect(screen.queryByText("Snoozed")).toBeNull();
@@ -90,7 +109,7 @@ describe("an alarm in the side panel", () => {
 
   it("reads a system's alarm from its system: its slots, its cause, and no timeline", async () => {
     const cause = { id: "al-1", component: "bar-1", component_id: CID, message: "No route to host", raised_at: base.raised_at };
-    const { server } = await mount(onSystem, { system: [{ ...onSystem, raised_by_rule: "no-picture", raised_by_rule_kind: "system_event_rule", slots: [{ slot: "display", component: "bar-1", component_id: CID }], consequential: true, root_alarm: cause }] });
+    const { server } = await mount(onSystem, { system: [{ ...onSystem, raised_by_rule: "no-picture", raised_by_rule_kind: "system_event_rule", slots: [{ slot: "display", component: "bar-1", component_id: CID }], caused: true, root_alarm: cause }] });
     expect(await screen.findByText("Raised by system rule")).toBeTruthy();
     expect(value("System")).toBe("boardroom");
     expect(value("Slots")).toContain("display");
@@ -100,8 +119,14 @@ describe("an alarm in the side panel", () => {
     expect(server.calls.some((c) => c.path.includes("/components/"))).toBe(false);
   });
 
-  it("says an alarm was caused by something the reader may not see, without naming it", async () => {
-    await mount({ ...onComponent, consequential: true } as Alarm);
+  it("names a cause the reader may not open as plain text, with no link", async () => {
+    await mount({ ...onComponent, caused: true, root_alarm: { component: "pdu-1", component_label: "Main PDU" } } as Alarm);
+    expect(screen.getByTestId("alarm-root").textContent).toBe("an alarm on Main PDU");
+    expect(screen.queryByRole("link", { name: /pdu-1/ })).toBeNull();
+  });
+
+  it("says an alarm was caused by an upstream outage when no cause is named", async () => {
+    await mount({ ...onComponent, caused: true } as Alarm);
     expect(screen.getByTestId("alarm-root").textContent).toBe("an upstream outage");
   });
 });

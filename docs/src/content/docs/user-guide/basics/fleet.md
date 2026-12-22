@@ -176,7 +176,8 @@ Cause before arithmetic:
 
 - The top of the page gives the health, the reason the server recorded for it, and **caused by** with a
   link to the component or system it started at, when that is known and you may open it.
-- **Alarms** leads, worst first, one line each: severity, message, the down component (click it to open
+- **[Uptime](#uptime)** comes first: whether the system has been up over the last 30 days, before anything else.
+- **Alarms** comes next, worst first, one line each: severity, message, the down component (click it to open
   its panel), and how long ago it was raised. What an alarm caused is folded under it. Click a line to
   open the [alarm in a side panel](/user-guide/daily-work/alarms/), which names the slot it impairs. The box
   is there only while something is alarming, shows up to four lines in full, and scrolls past that; the
@@ -207,11 +208,11 @@ Cause before arithmetic:
   than its quorum. Same arithmetic, different cause.
 - The build a system did not choose never renders; choices are the standard editor's
   vocabulary, not an operator's.
-- **Relationships** follow the components when the system has any: one line for each service that
-  observes it, such as **Observed by Meeting Platform as R-415A** with when it **last reported**, and a
-  count of any you cannot see. The service reads by its label, or its name when it has none, and
-  links to its page. The section is absent when there are none. See
-  [relationships](/concepts/fleet/relationships/#the-relationships-panel).
+- **Manages** and **Schedules** cards follow the components when the system has any: a row for each
+  component that manages or schedules it, with a **managed by** or **scheduled by** badge. One you
+  cannot read is left out, with nothing to say it was. A component reads by its label, or its name when
+  it has none. The cards are absent when there are none. See
+  [relationships](/concepts/fleet/relationships/#the-manages-card).
 - **Event rules** and **Calc rules** follow the components: the rules evaluated on the system, each
   reaching it through its standard or bound to the system itself, read and overridden field by field
   on this system alone with update on it, the same editor a
@@ -272,7 +273,7 @@ the page's, and a pick in the panel leaves the page's address alone.
 
 ## Uptime
 
-**Uptime** sits at the end of Overview: the availability KPI, the number a status page leads with,
+**Uptime** is the first thing on Overview, so you see whether the system is up before anything else: the availability KPI, the number a status page leads with,
 beside the strip of recorded health changes it is measured from. It keeps its own fixed window, the
 healthy share of the last 30 days, never of time the system did not exist for, so it does **not**
 follow the page's time range. A system younger than that reads over its own life and the card says so
@@ -312,6 +313,13 @@ lane; the line on the Health header reads them at that instant (the health, how 
 raised, each property's value and each metric's reading). The time range on the tab rail governs every lane, and
 changing it reads them all again. A read that stops at its cap says so on its lane rather than
 dropping rows silently.
+
+When the owner was first recorded after the range opens (a new lab on a 24-hour range), the time
+before that is shaded with stripes on every lane, ending in a line. The stripes mean nothing was
+recorded yet, not that data went missing. Hover the stripes to see when history begins, and the
+readout under the cursor says "before this system's history began". A member lane marks its own first record, so
+a component added later shows its own start inside an older system. A range that opens after the first
+record draws no stripes.
 
 ## Configure
 
@@ -383,6 +391,12 @@ for reading, and pointing at it shows the exact value. A reachability probe's re
 not a measurement, so it is listed as a property beside the timings it explains: **ICMP
 Reachable** (`up` or `down`) and **TCP Port Open** (`open` or `closed`) for each endpoint that is
 probed.
+
+When a value came in through a [service](/concepts/collection/#shared-api-collection-one-component-many-owners)
+that manages or schedules this component, a **Source** column says so: **managed by UCC Platform**, or
+**scheduled by Booking Calendar** for a booking service. The name is a link to the service's page when you
+may view it, and plain text when you may not. A value the component's own polls read leaves the cell
+blank, and a list where every value is its own has no Source column at all.
 
 Freshness shows only by exception, and every marker follows its value. A fresh value carries
 nothing. A value collection has not seen for three of its poll's intervals (the interval its
@@ -502,38 +516,63 @@ udp or snmp endpoint has nothing to send, so it needs a driver). A stale sample 
 healthy outpost points at the component or the network path, not at collection. An offline outpost
 says nothing about the component. This card is the one place an outpost appears on these pages.
 
-**Identities** appears only on a component that speaks for many owners, a **conduit** (a cloud
-service reporting every meeting space it runs, a controller fronting many components). Each value it reports
-names an identity, a match key and its value (`ucc-room-id` `hq-mr86-1`), and an identity
-binding ties that identity to the system or component it is about, so its values land there and
-not on the conduit
-([shared-API collection](/concepts/collection/#shared-api-collection-one-component-many-owners)).
-The card lists the two halves, with a count of each beside its label. **Fans out to** is every
-binding: the key, the value, and the owner as a link to its page; an owner you cannot read is
-counted (**and 2 more you cannot see**) and never named. A system the conduit observes through an
-[observation relationship](/concepts/fleet/relationships/) is not on this card: it shows on that
-system's **Relationships** panel. **Heard, not bound** is every identity the
-conduit reported that no binding places, with how many times it was heard, when it was last heard
-and the keys its values carried. Those values land on no owner until a binding is made (the raw log
-line of a webhook post still lands on the conduit), and the list keeps an identity for seven days
-after it was last heard.
+**Relationships** lists what manages this component, and, on a **service**, the systems and
+components it manages or schedules. A service is a component that reports on other things, such as a
+cloud platform reporting every system it runs or a controller in front of many components. A
+[manages relationship](/concepts/fleet/relationships/) says which system or component the service is
+reporting on, and the values land there, not on the service
+([shared-API collection](/concepts/collection/#shared-api-collection-one-component-many-owners)). The same
+relationship lets the service send that component's commands, when its driver says how. A booking
+service **schedules** systems instead: its bookings land on them, and only values come through it. A
+component nothing manages, that manages or schedules nothing, shows no card.
 
-**Bind** on an unbound row opens a picker in place: choose the system or component its values land
-on and confirm, and the row moves up to Fans out to; the next value naming it lands on that owner,
-observed, with the conduit named as its source. The picker offers only owners you may update, and
-the button shows only when you may update the conduit, because a binding writes onto both of its
-ends and costs update on both. When the server refuses, the row says why in plain words: **Not
-allowed** (a permission one end lacks, named), **Not found** (the owner is gone, or outside what you
-can see) or **Not a valid binding** (the rules refuse it, such as a location or an outpost as the owner).
-The X on a bound row unbinds it after a confirm, and its next value waits under Heard, not bound
-again. The CLI does the same with `omniglass component identity-binding` (`list`, `update`, `delete`) and `omniglass component unbound-identity list`.
+The section has one card for each kind of relationship: **Manages**, and **Schedules** for a booking
+service and the systems it books. A card is the same table on both pages, the managed thing's and the
+service's. It has a search box and a tab for each kind of row: **Systems**, **Components** and
+**Unmatched**, each with how many rows you can view. A tab with no rows does not show, and a card with
+one kind shows its table with no tab bar. Each row is one thing: its name, its location (the whole
+path), the record (the ID the service knows it by), what comes through it (**Values and commands**, or
+**Values** for a booking service) and, on the right, a badge in this page's words: **managed by** on a
+codec, **manages** on the platform. Two things with one name are told apart by their location. A row shows a
+time only when something is off: **missing 5m** when the service stopped listing it, or a clock and an
+age when the service itself has gone quiet. A relationship whose other end you cannot read is not in the
+card, and nothing says it was left out.
+
+Click a row, or press Enter on its name, to open a side panel with what the service reported on that one
+thing: its values, events and log lines, each record it knows the thing by, and a link to the thing's own
+page. **End**, at the foot of the panel, ends a relationship after a confirm. Values already landed stay,
+and the record goes back under Unmatched when it is next heard. Ending a manages relationship also stops
+commands going through it.
+
+The **Unmatched** tab lists what the service reports on that is not matched to a system or component
+yet: the record, how many times it was heard, when it was last heard and which values it sent. When the
+service's driver [links things by itself](/concepts/fleet/relationships/#when-a-driver-links-things-by-itself),
+the row also says what the thing is (its make, model and serial number) and why it is not linked, such as
+**More than one component has serial number SN-4BE6B5B0E6**. Those values land nowhere until it is
+matched (the raw log line of a webhook post is still kept on the service). A row leaves the list seven
+days after it was last heard. Unmatched shows only when you may update the service, since matching a row
+is the only thing to do with it, and so do the values it keeps. A service that reports on hundreds of
+things shows the first 25 of each table and a **Show more** button. Pointing at the name on a row the
+driver linked says that its match made it, and on which value.
+
+Click an unmatched row to open its side panel: what the service last said, each value with its latest
+value and when it was last observed, in the same table a matched thing shows. Then **Manage** (or **Schedule**, for a booking service's
+calendar). Choose the system or component it is and confirm. The row moves into its Systems or
+Components table, and the next value lands there, with the service named as its source. A booking
+service's record offers only systems, since it schedules systems. A relationship writes onto both of its
+ends, so it needs update on both: the buttons show only when you may update the service, and the picker
+offers only what you may update. When the server says no, the panel says why in plain words: **Not
+allowed** (a permission you lack on one end, named), **Not found** (it is gone, or outside what you can
+see) or **Not a valid relationship** (the rules refuse it). The CLI does the same with
+`omniglass component relationship list`, `omniglass relationship create` and `delete`, and
+`omniglass component unmatched list`.
 
 **Dependencies** says what this component needs and what needs it, apart from where it sits. A
 dependency edge is one of four kinds: **power** (fed from an outlet of the upstream, a PDU),
 **host** (hosted by the upstream, a codec and the peripheral it reboots), **path** (reached
 through the upstream, a gateway or a switch) or **signal** (its function depends on the upstream, a
 decoder on a video server, a speaker on an amplifier, read with its role: media, audio or control).
-A signal edge holds nothing; it says whose outage explains this component's alarms. **Upstream** lists what this component depends on,
+A signal edge holds nothing; it says which component going down leaves this one with no signal. **Upstream** lists what this component depends on,
 each linked, with its kind (and the outlet, on a power edge, the port, on a path edge to a switch, or the role, on a signal edge), its health, **port ge2 down** when
 the switch reports that port down (no link and no PoE through it, which explains this component being
 dark), **ge2: no link reported** when the switch reports no link on that port (not read yet, or not
@@ -598,6 +637,7 @@ An out-of-scope root is absent.
 
 ## Limits today
 
+- **Only the Timeline marks where history begins.** The Telemetry trend cells and the value drawer's plot do not draw the stripes yet, and the range picker gives no hint. Tracked in [#3596](https://github.com/hyperscaleav/omniglass/issues/3596).
 - **A half-built system reads healthy.** A system with empty slots reads healthy while its Warning is open, and the Warning can notify anyone who asked to hear about Warnings. A "not in service" state will stop that. Tracked in [#3648](https://github.com/hyperscaleav/omniglass/issues/3648).
 - **No dashboards.** The fleet page is the one view of your scope; there is no grid of draggable widgets you choose a part of the fleet for. Tracked in [#1833](https://github.com/hyperscaleav/omniglass/issues/1833).
 - **A system's At a glance can trail its values.** The system's cards re-read when the system's health is recomputed (as a member's health is), not when a value changes, so on a system page left open a value can lag its owner's own page and come to read as stale. Open the member for its current values. Tracked in [#2781](https://github.com/hyperscaleav/omniglass/issues/2781).

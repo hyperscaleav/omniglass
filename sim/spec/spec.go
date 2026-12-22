@@ -57,6 +57,10 @@ type Model struct {
 	// State is deep-merged over the family's State for this product, the
 	// per-model difference (its model name, serial prefix, size).
 	State map[string]any
+	// Faults are the faults only this product has, beside the family's: a
+	// switch's cable fault for each port it has (#3807). Each is checked
+	// against the family's state with this model's State merged over it.
+	Faults []Fault
 	// Row is the family's own typed row, the one the table was written in.
 	Row any
 }
@@ -284,13 +288,32 @@ type Surface struct {
 // surface's typed accessors read and write through d).
 type SurfaceFunc func(d Component) Surface
 
-// PushFace is the face of a component that is an outside actor, not a component on the
-// network: it holds a bearer token, reads the systems its grant names and pushes
-// each one's batch on a cadence (#1743). Body is that batch for one system, JSON,
-// read from the component and its clock.
+// PushFace is the face of a service that sends its data itself (#1743,
+// #3633): it holds a bearer token for a user who may push as its component and
+// nothing else, and pushes what it knows as records, one per system it speaks
+// for. Which system a record lands on is Omniglass's to say, by the service's
+// manages relationships; the record only names itself, by its key.
 type PushFace struct {
+	// Every is the time between pushes, or, OnChange, between looks for a
+	// changed record.
 	Every time.Duration
-	Body  func(d Component, owner string) ([]byte, error)
+	// OnChange pushes only the records that differ from what was last
+	// accepted, and nothing at all when none does.
+	OnChange bool
+	// Key is the record key's type, which each record names itself by.
+	Key string
+	// Record is what the service knows about one system now, read from the
+	// component and its clock.
+	Record func(d Component, system string) (Record, error)
+	// Holds, when set, says the service has stopped pushing, read from the
+	// state a fault holds.
+	Holds func(d Component) bool
+}
+
+// Record is one record's values: numbers by metric key, texts by property key.
+type Record struct {
+	Metrics    map[string]float64
+	Properties map[string]string
 }
 
 // Handlers is what a family's protocol servers call.
@@ -303,6 +326,23 @@ type Handlers struct {
 	Push     *PushFace
 	Outlets  OutletsFunc
 	Faults   []Fault
+	Managed  *ManagedFace
+	Hung     func(d Component) bool
+}
+
+// ManagedFace is what a platform that manages the component can do to it
+// (#3633): read its output volume, set it, and reboot it. It is the
+// component's own account of what each does to its state, so the platform's
+// simulator never needs to know the component's state paths. A nil function
+// is something the component cannot be asked.
+type ManagedFace struct {
+	// Volume is the output volume as a ratio from 0 to 1, false when the
+	// component has none.
+	Volume func(d Component) (ratio float64, ok bool)
+	// SetVolume is the state a volume change writes.
+	SetVolume func(d Component, ratio float64) []surface.Change
+	// Reboot is the state a reboot writes. It is what clears a hang too.
+	Reboot func(d Component) []surface.Change
 }
 
 // Outlet is one switched outlet of a power source as it reads now (#2915):
@@ -314,6 +354,10 @@ type Outlet struct {
 	ID          string
 	On          bool
 	OnAt, OffAt time.Time
+	// StatePath is the state path holding whether the outlet is on, so the
+	// engine can read a pin that holds it before the settle writes the pin
+	// (#3807). Empty for a source that offers none.
+	StatePath string
 }
 
 // OutletsFunc reads a power source's outlets from its state. The engine reads
@@ -360,6 +404,13 @@ type Spec struct {
 	// Faults are the named ways the component fails inside itself (see
 	// Fault), which a scene or an operator plants by name (#3175).
 	Faults []Fault
+	// Managed is what a platform that manages the component can ask of it
+	// (#3633), nil for a component no platform manages.
+	Managed *ManagedFace
+	// Hung says the component has locked up and answers nothing on the
+	// network until it is rebooted (#3633), read from the state a fault holds.
+	// The engine keeps a hung component dark, as it does an unplugged one.
+	Hung func(d Component) bool
 }
 
 // validate refuses a family the engine could not serve faithfully.
@@ -394,8 +445,13 @@ func (s Spec) validate() error {
 	if err := validateFaults(s.Name, s.State, s.Faults); err != nil {
 		return err
 	}
-	if s.Push != nil && (s.Push.Body == nil || s.Push.Every < time.Second) {
-		return fmt.Errorf("family %q has a push face with no body or a cadence under a second", s.Name)
+	for _, m := range s.Models {
+		if err := validateFaults(s.Name+" "+m.Product, mergeState(s.State, m.State), m.Faults); err != nil {
+			return err
+		}
+	}
+	if s.Push != nil && (s.Push.Record == nil || s.Push.Key == "" || s.Push.Every < time.Second) {
+		return fmt.Errorf("family %q has a push face with no record, no record key or a cadence under a second", s.Name)
 	}
 	routes := map[string]bool{}
 	for _, r := range s.HTTP {

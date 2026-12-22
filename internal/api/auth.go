@@ -318,10 +318,15 @@ func (a *authenticator) authn(ctx huma.Context, next func(huma.Context)) {
 	// authn (not in require), because the self-scoped routes (update-me,
 	// change-password) skip the capability middleware. The HTTP method is the
 	// reliable mutation signal; only ending the session (stop-impersonation) is
-	// exempt. This is the single choke point a new mutating route cannot forget.
-	if impMode == "view_as" && ctx.Method() != http.MethodGet && ctx.Method() != http.MethodHead && ctx.Operation().OperationID != "stop-impersonation" {
-		_ = huma.WriteErr(a.api, ctx, http.StatusForbidden, "read-only while viewing as another user")
-		return
+	// exempt. A read whose query rides in a POST body (/views:run, a preview) still
+	// reads, so it is admitted by the same rule as the guest login's (#3239). This is
+	// the single choke point a new mutating route cannot forget.
+	if impMode == "view_as" && ctx.Operation().OperationID != "stop-impersonation" {
+		perm, _ := ctx.Operation().Extensions["x-omniglass-permission"].(string)
+		if !guestAdmits(ctx.Method(), ctx.Operation().Path, perm) {
+			_ = huma.WriteErr(a.api, ctx, http.StatusForbidden, "read-only while viewing as another user")
+			return
+		}
 	}
 	// A user an admin has flagged for a forced password change is gated to the
 	// change-password lane on EVERY route until they change it: only reading their own
@@ -363,8 +368,8 @@ func (a *authenticator) authn(ctx huma.Context, next func(huma.Context)) {
 	next(c)
 }
 
-// guestAdmits reports whether a guest-only user (#3226) may make a
-// request: one that reads. A GET or a HEAD reads; so does a POST gated by a
+// guestAdmits reports whether a guest-only user (#3226), or a view-as
+// session (#3239), may make a request: one that reads. A GET or a HEAD reads; so does a POST gated by a
 // <resource>:read permission, a read whose query rides in a body (/views:run,
 // a preview, a validate), unless it acts on the caller's own /auth/me state,
 // where a POST writes whatever its gate (marking the inbox read writes the
@@ -957,6 +962,7 @@ type meOutput struct {
 		// location or system never reaches.
 		FleetPermissions []string    `json:"fleet_permissions" doc:"The permissions the caller holds on an all-scope grant, flattened like permissions. Writing fleet-wide config (an event rule) needs its permission here; a grant bounded to a location or system does not reach it. A UI hint; the server is the authority."`
 		Grants           []grantBody `json:"grants"`
+		ReadOnly         bool        `json:"read_only" doc:"True when this session can change nothing, its own profile, password, avatar and tokens included (the guest login on a public lab). The console hides the self-service writes then. A UI hint; the server refuses each write itself."`
 		Agent            string      `json:"agent,omitempty" doc:"Set when the request authenticated with an agent token: the agent acting on this user's behalf. Permissions and fleet_permissions are then the agent's, bounded by its roles and the agent ceiling."`
 	}
 }
@@ -1011,6 +1017,8 @@ func (a *authenticator) meHandler(ctx context.Context, _ *struct{}) (*meOutput, 
 		out.Body.Machine = &machineBody{Name: pr.Machine.Name}
 	}
 	out.Body.Permissions = perms.Strings()
+	// The same test authn applies before it refuses a guest's writes.
+	out.Body.ReadOnly = impersonationMode(ctx) == "" && rbac.GuestOnly(grantRoles(pr))
 	idx, err := a.roleIndex(ctx)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("resolve roles")

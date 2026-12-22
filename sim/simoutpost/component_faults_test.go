@@ -173,3 +173,30 @@ func TestRoutingStuckAndInputIgnoredHoldAndClear(t *testing.T) {
 		t.Errorf("cleared, set-input leaves the projector on %v, want hdmi2", got)
 	}
 }
+
+// A fault that leaves its component dark (a PDU that lost its mains, #3807)
+// unplugs it, beside the pins that turn its outlets off; a fault that does
+// not leaves the network alone.
+func TestAFaultThatLeavesAComponentDarkUnplugsIt(t *testing.T) {
+	e := shipped.Engine(t)
+	if err := e.LoadComponents([]sim.ComponentSnapshot{
+		{ComponentID: "pdu-1", Hostname: "pdu-1", LoopbackIP: "127.60.0.1", ProfileName: "ferrite-pdu-4c", Version: 1},
+		{ComponentID: "p1", Hostname: "p1", LoopbackIP: "127.60.0.2", ProfileName: "boreal-beam", Product: "boreal-beam-340", Version: 1},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(e.StopAll)
+	wants, errs := operatorWants(e.Components(), map[string]impair.Impairment{
+		"pdu-1": {Faults: []impair.ComponentFault{{Name: "mains-lost"}}},
+		"p1":    {Faults: []impair.ComponentFault{{Name: "lamp-near-end"}}},
+	})
+	if len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	if !wants["pdu-1"].Impairment.Unplugged || len(wants["pdu-1"].Pins) != 4 {
+		t.Errorf("mains-lost wants %+v, want the PDU unplugged and its four outlets pinned", wants["pdu-1"])
+	}
+	if wants["p1"].Impairment.Unplugged {
+		t.Error("a lamp fault unplugged the projector")
+	}
+}

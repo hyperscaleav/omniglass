@@ -28,7 +28,7 @@ Adds a turn's messages after the one you last saw (after), keeps or clears the w
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--after` | int | `0` | The seq of the last message you saw (0 for an empty conversation); anything else is a 409 |
-| `--messages` | string | (none) | The new messages, in order |
+| `--messages` | string | (none) | The new messages, in order (a JSON array) |
 | `--pending` | string | (none) | The write the run paused on, waiting on you; absent clears it |
 | `--usage` | string | (none) | The tokens this turn spent, added to the total |
 
@@ -118,10 +118,10 @@ Runs your prompt (the last user message) as your omnibot, over the stored conver
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--context` | string | (none) | What the person handed over with the prompt, read as data ahead of it; ignored on a resume |
+| `--context` | string | (none) | What the person handed over with the prompt, read as data ahead of it; ignored on a resume (a JSON array) |
 | `--forwardedProps` | string | (none) | An embedded skill to run; ignored on a resume |
-| `--messages` | string | (none) | The client's view of the conversation; only its last user message is read, as the prompt |
-| `--resume` | string | (none) | The answer to the interrupt the last run ended on |
+| `--messages` | string | (none) | The client's view of the conversation; only its last user message is read, as the prompt (a JSON array) |
+| `--resume` | string | (none) | The answer to the interrupt the last run ended on (a JSON array) |
 | `--runId` | string | (none) | The run's id, echoed in its events |
 | `--threadId` | string | (none) | Ignored: the conversation is the thread |
 

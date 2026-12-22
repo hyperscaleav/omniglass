@@ -138,7 +138,7 @@ Records that a human has seen a system's own alarm (a system event rule's), as a
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `id` | string | yes | The alarm id |
-| `name` | string | yes | The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
+| `name` | string | yes | The system's name, or a dotted address (e.g. boi.17c.$sys.av) |
 
 ## `snooze-system-alarm`
 
@@ -155,7 +155,7 @@ Snoozes a system's own alarm (a system event rule's), by its system and dedup_ke
 |---|---|---|---|
 | `duration` | string | yes | How long from now the alarm stays snoozed, from 1m to 7d: a duration such as 15m, 1h, 4h or 24h, or whole days such as 7d. Snoozing a snoozed alarm replaces its deadline, shorter or longer |
 | `id` | string | yes | The alarm id: any alarm of the dedup key to snooze |
-| `name` | string | yes | The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
+| `name` | string | yes | The system's name, or a dotted address (e.g. boi.17c.$sys.av) |
 
 ## `unsnooze-system-alarm`
 
@@ -171,7 +171,7 @@ Ends the snooze on a system's own alarm early; an alarm of that dedup key still 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `id` | string | yes | The alarm id |
-| `name` | string | yes | The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
+| `name` | string | yes | The system's name, or a dotted address (e.g. boi.17c.$sys.av) |
 
 ## `list-system-events`
 
@@ -338,7 +338,7 @@ The change history behind the effective value for one property series, newest fi
 
 List a system's relationships
 
-This system's live relationships, such as the services that observe it, each read as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is counted in hidden, never named. Gated by system:read; a system outside it is a non-disclosing 404.
+This system's live relationships, such as the components that manage it and the booking service that schedules it, each read as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by system:read; a system outside it is a non-disclosing 404.
 
 - Route: `GET /api/v1/systems/{name}/relationships`
 - Gate: `system:read`

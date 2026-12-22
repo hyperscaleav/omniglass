@@ -169,6 +169,31 @@ func admitted[T any](ctx context.Context, m *admission, write func(context.Conte
 	return v, warnings, nil
 }
 
+// admittedSystems is admitted for a write that adds systems (#3434). The plan
+// limit counts the install's systems before the write inserts one, so two
+// creates at once would both count room for one more. It holds the system
+// count lock across the check and the write, so each create counts the
+// systems the one before it made. A dry run adds nothing and a write with no
+// active admission checks nothing, so neither takes the lock.
+func admittedSystems[T any](ctx context.Context, m *admission, write func(context.Context) (T, error), check func(context.Context) ([]capacityWarningBody, error)) (T, []capacityWarningBody, error) {
+	if !m.active() || storage.IsDryRun(ctx) {
+		return admitted(ctx, m, write, check)
+	}
+	var (
+		v        T
+		warnings []capacityWarningBody
+		err      error
+	)
+	if lockErr := m.gw.WithSystemCountLock(ctx, func() error {
+		v, warnings, err = admitted(ctx, m, write, check)
+		return nil
+	}); lockErr != nil {
+		var zero T
+		return zero, nil, lockErr
+	}
+	return v, warnings, err
+}
+
 // deployment is the deployment the model sizes, with this host's speed as
 // the fastest timing so far.
 func (m *admission) deployment() capacity.Deployment {

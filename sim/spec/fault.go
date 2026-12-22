@@ -29,6 +29,9 @@ type Fault struct {
 	Inputs []string
 	// Pins are the state paths it holds.
 	Pins []FaultPin
+	// Dark says the component itself answers nothing while the fault is
+	// planted, as a PDU does that has lost its mains (#3807).
+	Dark bool
 }
 
 // FaultPin holds one state path at a value, written as a pin is (a number, a
@@ -127,6 +130,31 @@ func validateFaults(family string, state map[string]any, faults []Fault) error {
 	return nil
 }
 
+// mergeState is src deep-merged over a copy of dst: maps merge, any other
+// value (a list too) is replaced, as a model's state is over its family's.
+func mergeState(dst, src map[string]any) map[string]any {
+	out := make(map[string]any, len(dst)+len(src))
+	for k, v := range dst {
+		out[k] = v
+	}
+	for k, v := range src {
+		sm, sok := v.(map[string]any)
+		dm, dok := out[k].(map[string]any)
+		if sok && dok {
+			out[k] = mergeState(dm, sm)
+			continue
+		}
+		out[k] = v
+	}
+	return out
+}
+
+// FaultsOfProduct is the faults a product's component may be planted with: the
+// family's and the product's own.
+func FaultsOfProduct(r Resolved) []Fault {
+	return append(FaultsOf(r.Definition), slices.Clone(r.Model.Faults)...)
+}
+
 // FaultsOf is the faults a definition declares, none for one that declares
 // none.
 func FaultsOf(d Definition) []Fault {
@@ -141,7 +169,12 @@ func FaultsOf(d Definition) []Fault {
 // input on a fault that needs one named (it reads no selected input), or an
 // input its fault does not offer, naming what it offers.
 func CheckFault(d Definition, name, input string) error {
-	faults := FaultsOf(d)
+	return CheckFaultIn(FaultsOf(d), name, input)
+}
+
+// CheckFaultIn is CheckFault against the faults a component offers (a
+// product's, FaultsOfProduct).
+func CheckFaultIn(faults []Fault, name, input string) error {
 	names := make([]string, len(faults))
 	for i, f := range faults {
 		names[i] = f.Name

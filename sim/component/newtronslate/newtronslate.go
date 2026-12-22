@@ -52,6 +52,7 @@ const (
 	pathCalendar  = "status.room.cal_booking"
 	pathCurrent   = "status.room.current_meeting"
 	pathNext      = "status.room.next_meeting"
+	pathSerial    = "configuration.device.serial"
 )
 
 const nvpFace = "nvp"
@@ -99,6 +100,10 @@ func Spec() spec.Spec {
 		Elapsed: []spec.Elapsed{{Path: pathUptime, Since: pathBootEpoch}},
 		Ticks:   []spec.Tick{roomBookings()},
 		Surface: surfaceOf,
+		// What a platform that manages the panel can do to it (#3760).
+		Managed: &spec.ManagedFace{Reboot: func(d spec.Component) []surface.Change {
+			return []surface.Change{{Path: pathBootEpoch, Value: d.Now().Unix()}}
+		}},
 	}
 }
 
@@ -130,7 +135,7 @@ type lines struct{ d spec.Component }
 var _ surface.Commander = lines{}
 
 func (lines) Commands() []string {
-	return []string{"GET BOOKING", "BOOK", "RELEASE", "GET NEXT", "GET CURRENT", "SUBSCRIBE BOOKING", "UNSUBSCRIBE BOOKING"}
+	return []string{"GET BOOKING", "BOOK", "RELEASE", "GET NEXT", "GET CURRENT", "SUBSCRIBE BOOKING", "UNSUBSCRIBE BOOKING", "GET SERIAL"}
 }
 
 func (l lines) Handle(line string) (surface.Reply, bool) {
@@ -147,6 +152,8 @@ func (l lines) Handle(line string) (surface.Reply, bool) {
 		return surface.Reply{Text: "NEXT " + spec.String(l.d, pathNext)}, true
 	case "GET CURRENT":
 		return surface.Reply{Text: "CURRENT " + spec.String(l.d, pathCurrent)}, true
+	case "GET SERIAL":
+		return surface.Reply{Text: "SERIAL " + spec.String(l.d, pathSerial)}, true
 	case "SUBSCRIBE BOOKING":
 		return surface.Reply{Text: "OK", Action: surface.ActionSubscribe, Subject: pathBooking, Token: "BOOKING"}, true
 	case "UNSUBSCRIBE BOOKING":

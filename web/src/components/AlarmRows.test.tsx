@@ -3,7 +3,7 @@ import { describe, it, expect } from "vitest";
 import { createSignal } from "solid-js";
 import { render, screen, fireEvent, within } from "../testing/render";
 import AlarmRows, { createFolds, type RowAlarm } from "./AlarmRows";
-import { groupByCause } from "../lib/consequence";
+import { groupByCause } from "../lib/caused";
 import { SEEDED_LEVELS } from "../lib/testseverity";
 import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
@@ -18,10 +18,10 @@ const me = (permissions: string[]): Me => ({ user: { id: "p", kind: "person" }, 
 const OPERATOR = ["alarm:acknowledge", "alarm:snooze"];
 const row = (id: string, over: Partial<RowAlarm> = {}): RowAlarm => ({
   id, severity: "average", message: `${id} is wrong`, raisedAt: ago(42 * 60_000), component: `${id}-1`, componentId: uuidFor(id),
-  acknowledged: false, consequential: false, root: null, ...over,
+  acknowledged: false, caused: false, root: null, ...over,
 });
 const causedBy = (root: string, over: Partial<RowAlarm> = {}): Partial<RowAlarm> => ({
-  consequential: true, root: { id: root, component: `${root}-1`, component_id: uuidFor(root), message: `${root} is wrong`, raised_at: ago(0) }, ...over,
+  caused: true, root: { id: root, component: `${root}-1`, component_id: uuidFor(root), message: `${root} is wrong`, raised_at: ago(0) }, ...over,
 });
 
 async function mount(list: RowAlarm[], who = me(OPERATOR)) {

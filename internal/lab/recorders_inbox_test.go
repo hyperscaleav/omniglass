@@ -34,7 +34,7 @@ func TestInboxRecordingsDoNotShareASeededSendersAddress(t *testing.T) {
 	sending := map[string]bool{} // outposts whose address a seeded webhook sender posts from
 	for _, site := range plan.Sites {
 		for _, p := range site.Pushers {
-			if p.Webhook && p.IsComponent() {
+			if p.Webhook && p.HasAddress() {
 				sending[scenario.SiteOutpost(site.Name)] = true
 			}
 		}

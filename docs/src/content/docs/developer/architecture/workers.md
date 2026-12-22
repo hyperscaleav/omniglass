@@ -52,6 +52,9 @@ server running it, so it runs on every server by design.
 | orphan flush | 1 min | per-server loop | writes the orphaned-batch counts this server saw on each outpost row |
 | rule reconcile | 1 min | clock | event rule state against the newest samples, healing a rare race, read from marks kept in Postgres so a survivor resumes where the holder stopped, reading at most a fixed span of ids a pass and catching up over several; it runs when due, not at every boot |
 | check-in age | 15 s | clock | every claimed outpost's `checkin-age` |
+| heard age | 15 s | clock | `heard-age-ratio` on every component whose driver only receives pushes and declares `expect_every`, all in one pass; a pass that failed counts as time nobody listened |
+| record presence | 15 s | clock | marks each live record not reported for its driver's `record_every` as missing, for services that are heard, and writes `listed-by-service` for every record whose presence changed, all in sets; time the server was away is not counted |
+| record match | 5 s | clock | links each unmatched record to the one component or system its driver's [match lines](/concepts/fleet/relationships/#when-a-driver-links-things-by-itself) find, reading only what changed since the last pass, up to 1,000 changes a transaction; a transaction that fails is split in half until the change that fails it is found, and that one is set aside and tried again later, waiting longer each time, so it never holds up the rest |
 | command queue health | 15 s | clock | the fleet's command queue health, on each outpost's platform component |
 | receipt prune | 1 h | clock | telemetry receipts older than a day |
 | sample retention | 1 h, or 1 min while a lane is behind | clock | samples past their retention window ([storage](/developer/architecture/storage/#what-a-retention-pass-reports)) |
@@ -84,11 +87,17 @@ The axis that decides how a piece of work is written:
 A pipeline batch decides its transitions (a rule firing or ending) in memory and writes them together, so
 the rows a transition writes cost the batch one statement a table, not a handful a transition: its firings,
 its alarms with their slots (a raise that lands on an open alarm of its key writes nothing, as before), its
-events, then health once for each owner it moved, and a notification only where an action rule watches the
-transition. The evaluator's own transitions write no audit row. On the bench's transition-heavy batches the
-statements that write transitions stay at about five a tier however many there are, and a transition costs
-four to nine statements in all (the per-owner health and the reads that decide it among them) where it cost fifteen to twenty
-([scaling](/developer/architecture/scaling/#limits-today)).
+events, then the health of every owner it moved, and a notification only where an action rule watches the
+transition. The health is recomputed for the whole batch at once: the components, the systems they sit in
+and every location above those systems are each locked, read and recorded in a statement a kind, however many
+owners there are and however deep the locations are nested. The locks are taken in the same order as ever
+(components, then systems, then locations, each by id). A raise on a component with an upstream is rooted in
+sets, and so is a system fire of a rule another rule explains, so the notifications they suppress are written
+suppressed. The evaluator's own transitions write no audit row. On the bench's transition-heavy batches the
+statements that write transitions stay at about five a tier however many there are, and a batch with
+dependency edges, an explained rule, notifying action rules and a room for every system costs the same number
+of statements for 12 rooms as for 3. The one exception is the tick that clears them: the evaluator
+re-reads each series it clears (three statements a component), so that tick still grows with the batch.
 
 Every derived sample carries its lineage on the row: `provenance` says where it came from (observed,
 calculated, intended or declared), and a calculated row names its `source_rule` and the rule's id, so its

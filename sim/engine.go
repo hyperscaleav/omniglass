@@ -70,9 +70,17 @@ func NewEngineOver(cat *spec.Catalog) *Engine {
 	// What an outlet feeds is dark while it is off (#2915), wanted afresh on
 	// every settle from the outlets as they read then.
 	e.arb.DeriveWants(PowerSource, e.powerWants)
+	// What a dark switch powers over PoE, or a cut PoE port feeds, is dark
+	// (#3807), derived after the outlets that may darken the switch.
+	e.arb.DeriveWants(PoESource, e.poeWants)
+	// A pulled cable darkens what is plugged into its port (#3807).
+	e.arb.DeriveWants(CableSource, e.cableWants)
 	// A switch port's link follows its peer (#2875), derived after every
 	// source that darkens a peer.
 	e.arb.DeriveWants(LinkSource, e.linkWants)
+	// A component that has locked up is dark until it is rebooted (#3633),
+	// wanted afresh on every settle from the state its fault holds.
+	e.arb.DeriveWants(HangSource, e.hangWants)
 	return e
 }
 
@@ -111,7 +119,7 @@ func (e *Engine) SetSessionPublisher(pub SessionEventPublisher) {
 // expansion so reset-to-defaults yields the same per-room identity.
 type roomKey struct{ site, building, room string }
 
-func roomPeers(snapshots []ComponentSnapshot) map[roomKey]map[string]string {
+func roomPeers(snapshots []ComponentSnapshot, hardwareID func(ComponentSnapshot) string) map[roomKey]map[string]string {
 	peersByRoom := make(map[roomKey]map[string]string)
 	for _, snap := range snapshots {
 		k := roomKey{snap.SiteCode, snap.Building, snap.Room}
@@ -128,7 +136,7 @@ func roomPeers(snapshots []ComponentSnapshot) map[roomKey]map[string]string {
 		}
 		// The address the peer reports of itself, under the same names behind
 		// "mac:" ({room-component:mac:kestrel-vroom}), for a switch's forwarding table.
-		mac := fleet.MAC(snap.ComponentID)
+		mac := fleet.MAC(hardwareID(snap))
 		peers["mac:"+snap.ProfileName] = mac
 		if snap.Product != "" {
 			peers["mac:"+snap.Product] = mac
@@ -137,10 +145,20 @@ func roomPeers(snapshots []ComponentSnapshot) map[roomKey]map[string]string {
 	return peersByRoom
 }
 
+// hardwareID is what a component's serial number and MAC are derived from: the
+// world's id for it, so a platform another simulator serves says the same ones
+// of it (#3760), else the component's own id.
+func (e *Engine) hardwareID(snap ComponentSnapshot) string {
+	if id := e.World().ComponentID(snap.Hostname); id != "" {
+		return id
+	}
+	return snap.ComponentID
+}
+
 // LoadComponents creates simulated components from a fleet snapshot. Listeners
 // start later, in StartAll.
 func (e *Engine) LoadComponents(snapshots []ComponentSnapshot) error {
-	peersByRoom := roomPeers(snapshots)
+	peersByRoom := roomPeers(snapshots, e.hardwareID)
 	for _, snap := range snapshots {
 		dev, err := e.buildComponent(snap, peersByRoom)
 		if err != nil {
@@ -177,7 +195,7 @@ func (e *Engine) buildComponent(snap ComponentSnapshot, peersByRoom map[roomKey]
 	}
 
 	// The component's defaults carry its per-instance identity (hostname,
-	// serial and MAC from its id, address), so a reset to defaults keeps
+	// serial and MAC from its hardware id, address), so a reset to defaults keeps
 	// the identity the component started with. The model's overlay is
 	// merged first, so a token it carries (a switch model's own ports, each
 	// naming its room peer) expands per room like the family's (#2892).
@@ -194,7 +212,7 @@ func (e *Engine) buildComponent(snap ComponentSnapshot, peersByRoom map[roomKey]
 	}
 	peers := peersByRoom[roomKey{snap.SiteCode, snap.Building, snap.Room}]
 	defaults = wire.ExpandIdentityTokens(defaults, snap.SiteCode, snap.Building, snap.Room, peers)
-	fleet.Enrich(defaults, snap.Hostname, snap.ComponentID, ip)
+	fleet.Enrich(defaults, snap.Hostname, e.hardwareID(snap), ip)
 	state := snap.State
 	if state == nil {
 		// A component listed without state (the server assigns components, not
@@ -229,6 +247,7 @@ func (e *Engine) buildComponent(snap ComponentSnapshot, peersByRoom map[roomKey]
 			return nil, fmt.Errorf("registering handlers on %q: %w", snap.Hostname, err)
 		}
 		dev.outlets = g.Handlers().Outlets
+		dev.managed, dev.hung = g.Handlers().Managed, g.Handlers().Hung
 	}
 
 	// A family's shared protocol surfaces (sim/surface) are built for this
@@ -419,7 +438,7 @@ func (e *Engine) Sync(snapshots []ComponentSnapshot) error {
 	}
 
 	// Phase two: build and start the arrivals.
-	peersByRoom := roomPeers(snapshots)
+	peersByRoom := roomPeers(snapshots, e.hardwareID)
 	started := make(map[string]*Component, len(arriving))
 	var errs []error
 	for _, snap := range arriving {
@@ -618,6 +637,16 @@ func (e *Engine) hostAddrs() map[string]string {
 	return out
 }
 
+// byHostname is the component the engine serves by that hostname, nil for none.
+func (e *Engine) byHostname(hostname string) *Component {
+	for _, c := range e.Components() {
+		if c.Hostname == hostname {
+			return c
+		}
+	}
+	return nil
+}
+
 // Components returns the components currently loaded.
 func (e *Engine) Components() []*Component {
 	e.mu.Lock()
@@ -668,6 +697,7 @@ func (e *Engine) installSeams(dev *Component) {
 	dev.arbSrc = func() *Arbiter { return e.arb }
 	dev.productSrc = e.productIdentity
 	dev.addrSrc = e.hostAddrs
+	dev.peerSrc = e.byHostname
 	dev.memo = &e.rooms
 	dev.observe = e.obs.component(dev.ComponentID, dev.Hostname)
 	dev.Logger = func(l RequestLog) {

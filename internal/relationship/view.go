@@ -93,3 +93,63 @@ func has(xs []string, x string) bool {
 	}
 	return false
 }
+
+// RecordRowsSQL is every row, live or ended, of the types that route a
+// record's values (routes_values), as one parenthesized set for a FROM
+// clause: each type's own table, read as relationship_type, id,
+// upstream_component_id, downstream_component_id, downstream_system_id,
+// key_id, value, created_at and ended_at, a column the type lacks read as
+// null. The reads that place a record, or name what a value came through, go
+// through it, so a type that routes values is read wherever one is.
+func RecordRowsSQL(types []Type) string {
+	sorted := append([]Type(nil), types...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name })
+	var parts []string
+	for _, t := range sorted {
+		if !t.Has(BehaviorRoutesValues) {
+			continue
+		}
+		cols := []string{fmt.Sprintf("'%s'::text as relationship_type", t.Name), "id", "upstream_component_id"}
+		for _, k := range []string{KindComponent, KindSystem} {
+			col := EndColumn("downstream", k)
+			if has(t.DownstreamKinds, k) {
+				cols = append(cols, col)
+			} else {
+				cols = append(cols, "null::uuid as "+col)
+			}
+		}
+		cols = append(cols, "key_id", "value", "created_at", "ended_at")
+		parts = append(parts, "select "+strings.Join(cols, ", ")+" from public."+t.Table())
+	}
+	return "(" + strings.Join(parts, " union all ") + ")"
+}
+
+// UpstreamTypeSQL is a scalar SQL expression naming how the component whose
+// id is upstream relates to anything at all: the first type, in name order,
+// with a live row from it, else the first with any row, else null. It is the
+// read of a service that has no row to the owner in hand (a system's alarm or
+// value held by a member's value). Each arm is one exists probe on the type's
+// upstream_component_id index that stops at the first row, so it costs the
+// same however many records the service has; a case tries them in order and
+// stops at the first that holds.
+func UpstreamTypeSQL(types []Type, upstream string) string {
+	sorted := append([]Type(nil), types...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name })
+	var b strings.Builder
+	b.WriteString("case")
+	for _, live := range []bool{true, false} {
+		for _, t := range sorted {
+			if !t.Has(BehaviorRoutesValues) {
+				continue
+			}
+			cond := ""
+			if live {
+				cond = " and r.ended_at is null"
+			}
+			fmt.Fprintf(&b, " when exists (select 1 from public.%s r where r.upstream_component_id = %s%s) then '%s'",
+				t.Table(), upstream, cond, t.Name)
+		}
+	}
+	b.WriteString(" end")
+	return b.String()
+}

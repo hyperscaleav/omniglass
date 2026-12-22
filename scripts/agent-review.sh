@@ -658,6 +658,10 @@ case "$mode" in
     openfile=${4:-}
     issuefile=${5:-}
     last=${6:-}
+    # The PR's base ref comes by environment, not argument: CI runs main's copy
+    # of this script with the PR's workflow, so a new argument would break the
+    # review of the PR that adds it, and an old script ignores the variable.
+    prbase=${AGENT_REVIEW_BASE_REF:-}
     skill=.claude/skills/adversarial-review
     [ -f "$skill/SKILL.md" ] && [ -d "$skill/references/anti-patterns" ] \
       || { printf 'agent-review: context: no adversarial-review skill here; run it in a checkout of the PR head\n' >&2; exit 2; }
@@ -793,6 +797,18 @@ BRIEF
         # generated files cannot push a part past its budget.
         jq -r '.[:200][] | "- \(.path) (+\(.added) -\(.removed))"' "$leftnote"
         jq -r 'if length > 200 then "- and \(length - 200) more" else empty end' "$leftnote"
+      fi
+      # A re-review diff holds only the push since the last review. The files
+      # the PR changed in earlier pushes are not in it, so name them, or the
+      # reviewer reports an import of one of them as missing (#3383).
+      if [ -n "$last" ] && [ -n "$prbase" ] && git rev-parse --verify --quiet "${prbase}^{commit}" >/dev/null; then
+        mapfile -t earlier < <(git diff --name-only --diff-filter=AMR "${prbase}...HEAD" 2>/dev/null \
+          | LC_ALL=C sort -u | grep -vxFf <(printf '%s\n' "${paths[@]}") || true)
+        if [ ${#earlier[@]} -gt 0 ]; then
+          printf '\n## Other files the PR adds or changes (in earlier pushes, so not in this diff)\n\nThese files are in the PR but not in the diff above. Do not report them as missing, stale or not regenerated: they are in the PR.\n\n'
+          printf -- '- %s\n' "${earlier[@]:0:200}"
+          [ ${#earlier[@]} -gt 200 ] && printf -- '- and %s more\n' $(( ${#earlier[@]} - 200 ))
+        fi
       fi
       if [ ${#left[@]} -gt 0 ]; then
         printf '\nLeft out for size (the diff above still has their changes): %s\n' "${left[*]}"

@@ -30,6 +30,7 @@ const types: ComponentType[] = [
 const products: Product[] = [
   { id: uuidFor("p-55"), name: "boreal-edge-55", label: "Boreal Edge 55", kind: "device", component_type: "display", component_type_id: uuidFor("ct-display"), vendor: "boreal", driver: "boreal-edge-snmp", namespace: "builtin", official: true },
   { id: uuidFor("p-65"), name: "boreal-edge-65", label: "Boreal Edge 65", kind: "device", component_type: "display", component_type_id: uuidFor("ct-display"), vendor: "boreal", driver: "boreal-edge-http", namespace: "builtin", official: true },
+  { id: uuidFor("p-booking"), name: "booking-service", label: "Booking Service", kind: "service", component_type: "cloud-service", component_type_id: uuidFor("ct-cloud"), driver: "booking-push", namespace: "local", official: false },
 ];
 const poll = { name: "identity", schedule: { every: "30s" }, request: {}, emits: [] };
 const drivers: Driver[] = [
@@ -52,6 +53,7 @@ const drivers: Driver[] = [
     },
   },
 ];
+drivers.push({ id: uuidFor("d4"), name: "booking-push", label: "Booking Push", namespace: "local", official: false, spec: { version: 1 } });
 const room: Location = { id: uuidFor("l-room"), name: "lobby", label: "Lobby", location_type: "room", effective_tags: {} };
 const systems: System[] = [{ id: uuidFor("s-lobby"), name: "lobby-av", label: "Lobby AV", location_id: room.id, member_count: 0, actions: ["update"] } as System];
 const secrets = [
@@ -339,6 +341,36 @@ describe("AddComponentFlow", () => {
     await waitFor(() => expect(driver.value).toBe("Boreal Edge SNMP"));
     const offered = await typeInPicker(driver, "");
     expect(offered).toEqual(["Boreal Edge SNMPthis product's driver", "Boreal Edge HTTPused by other Display products"]);
+  });
+
+  // A product whose driver only receives pushes takes no endpoint (#3633).
+  it("finishes a product that sends its own data without an endpoint", async () => {
+    const calls = stub();
+    await mount("/components/add?product=booking-service");
+    await next();
+    await waitFor(() => expect(current()).toBe("Where"));
+    await next();
+    await waitFor(() => expect(current()).toBe("Endpoint"));
+    expect(screen.getByTestId("sends-its-own-data").textContent).toMatch(/needs no endpoint/);
+    expect(screen.queryByLabelText("Driver")).toBeNull();
+    expect(screen.queryByLabelText("Collected by")).toBeNull();
+    expect([...document.querySelectorAll("ol[aria-label=Steps] li")].map((s) => s.textContent)).toEqual(["Product", "Where", "Endpoint", "Done"]);
+    await next("Create the component");
+    await waitFor(() => expect(screen.getByTestId("landed").textContent).toBe(C_NEW));
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatch(/^POST \/components .*"product":"booking-service"/);
+  });
+
+  it("offers that product's driver to no other product", async () => {
+    stub();
+    await mount("/components/add?product=boreal-edge-55");
+    await next();
+    await next();
+    await waitFor(() => expect(current()).toBe("Endpoint"));
+    fireEvent.click(screen.getByLabelText("Show every driver"));
+    const offered = await typeInPicker(screen.getByLabelText("Driver"), "");
+    expect(offered.join()).toContain("AA Other");
+    expect(offered.join()).not.toContain("Booking Push");
   });
 
   it("takes the component and its endpoint back out on a cancel from the test", async () => {

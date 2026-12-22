@@ -8,11 +8,12 @@ import (
 	"fmt"
 	"reflect"
 
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
 // Seed writes the lab's catalog as local rows through the operator path the
-// console and the API use: each vendor, driver and product is created when
+// console and the API use: each vendor, property type, driver and product is created when
 // absent and brought to what this release declares when it differs, every
 // write audited under actorID (empty for a system actor). A row already
 // matching is left alone, so a second run writes nothing (ADR-3250). Run it
@@ -27,6 +28,12 @@ import (
 func Seed(ctx context.Context, gw storage.Gateway, actorID string) error {
 	for _, v := range Vendors() {
 		if err := seedVendor(ctx, gw, actorID, v); err != nil {
+			return err
+		}
+	}
+	// The property types before the drivers, which name them.
+	for _, pt := range PropertyTypes() {
+		if err := seedPropertyType(ctx, gw, actorID, pt); err != nil {
 			return err
 		}
 	}
@@ -90,6 +97,52 @@ func seedVendor(ctx context.Context, gw storage.Gateway, actorID string, v Vendo
 	return nil
 }
 
+func seedPropertyType(ctx context.Context, gw storage.Gateway, actorID string, pt PropertyType) error {
+	var validation []byte
+	if len(pt.Validation) > 0 {
+		raw, err := json.Marshal(pt.Validation)
+		if err != nil {
+			return fmt.Errorf("labcatalog: marshal property type %s validation: %w", pt.Name, err)
+		}
+		validation = raw
+	}
+	cur, err := gw.GetPropertyType(ctx, pt.Name)
+	if errors.Is(err, storage.ErrPropertyTypeNotFound) {
+		if _, err := gw.CreatePropertyType(ctx, actorID, storage.PropertyTypeSpec{
+			Name: pt.Name, Label: pt.Label, DataType: pt.DataType, Description: pt.Description, Validation: validation,
+		}); err != nil {
+			return fmt.Errorf("labcatalog: create property type %s: %w", pt.Name, err)
+		}
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("labcatalog: read property type %s: %w", pt.Name, err)
+	}
+	if cur.Official {
+		return errBuiltin("property type", pt.Name)
+	}
+	var patch storage.PropertyTypePatch
+	changed := false
+	if cur.Label != pt.Label {
+		patch.Label, changed = &pt.Label, true
+	}
+	if cur.Description != pt.Description {
+		patch.Description, changed = &pt.Description, true
+	}
+	if same, err := sameJSON(cur.Validation, validation); err != nil {
+		return fmt.Errorf("labcatalog: compare property type %s validation: %w", pt.Name, err)
+	} else if !same {
+		patch.Validation, changed = validation, true
+	}
+	if !changed {
+		return nil
+	}
+	if _, err := gw.UpdatePropertyType(ctx, actorID, pt.Name, patch); err != nil {
+		return fmt.Errorf("labcatalog: update property type %s: %w", pt.Name, err)
+	}
+	return nil
+}
+
 func seedDriver(ctx context.Context, gw storage.Gateway, actorID string, d Driver) error {
 	spec, err := d.specJSON()
 	if err != nil {
@@ -124,6 +177,9 @@ func seedDriver(ctx context.Context, gw storage.Gateway, actorID string, d Drive
 	if !changed {
 		return nil
 	}
+	// The lab's own catalog, written as the platform: its match lines may
+	// match where its services are (#3760).
+	patch.Match = storage.MatchUse{ComponentUpdate: scope.Set{All: true}, SystemUpdate: scope.Set{All: true}}
 	if _, err := gw.UpdateDriver(ctx, actorID, cur.ID, patch); err != nil {
 		return fmt.Errorf("labcatalog: update driver %s: %w", d.Name, err)
 	}
@@ -152,6 +208,7 @@ func seedProduct(ctx context.Context, gw storage.Gateway, actorID string, p Prod
 		return errBuiltin("product", p.Name)
 	default:
 		if patch, changed := productPatch(*cur, p); changed {
+			patch.Match = storage.MatchUse{ComponentUpdate: scope.Set{All: true}, SystemUpdate: scope.Set{All: true}}
 			if _, err := gw.UpdateProduct(ctx, actorID, cur.ID, patch); err != nil {
 				return fmt.Errorf("labcatalog: update product %s: %w", p.Name, err)
 			}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/hyperscaleav/omniglass/internal/relationship"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -67,15 +68,96 @@ type alarmBody struct {
 	// The hold on a rule's alarm whose instance is missing (#2888).
 	InstanceMissingSince *time.Time `json:"instance_missing_since,omitempty" doc:"Since when the instance a rule's open alarm is about, a table row, has been missing from every complete read of its table: the alarm is held, never resolved by the absence, and clears when the instance ends (expired, ended by an operator, or its table or endpoint gone), with that reason on its timeline. Absent while the row is live, and on a cleared or hand-raised alarm"`
 	// The fleet queue's context (#2333): present on GET /alarms only.
-	Location     string   `json:"location,omitempty" doc:"The name of the location the alarm's component sits in (its plane root's location); absent when the component is unplaced or the caller may not read that location (location:read), and on every read but the fleet queue"`
-	LocationPath string   `json:"location_path,omitempty" doc:"That location's dotted ancestor path, root first (for example boi.17c)"`
-	Systems      []string `json:"systems,omitempty" doc:"The names of the systems the alarm's component is a member of; only on the fleet queue"`
-	LocationID   string   `json:"location_id,omitempty" doc:"That location's uuid, the stable form of location; only on the fleet queue"`
-	SystemIDs    []string `json:"system_ids,omitempty" doc:"Those systems' uuids, in the same order as systems; only on the fleet queue"`
+	Location     string                  `json:"location,omitempty" doc:"The name of the location the alarm's component sits in (its plane root's location); absent when the component is unplaced or the caller may not read that location (location:read), and on every read but the fleet queue"`
+	LocationPath string                  `json:"location_path,omitempty" doc:"That location's dotted ancestor path, root first (for example boi.17c)"`
+	Systems      []string                `json:"systems,omitempty" doc:"The names of the systems the alarm's component is a member of; only on the fleet queue"`
+	LocationID   string                  `json:"location_id,omitempty" doc:"That location's uuid, the stable form of location; only on the fleet queue"`
+	SystemIDs    []string                `json:"system_ids,omitempty" doc:"Those systems' uuids, in the same order as systems; only on the fleet queue"`
+	ManagedBy    []upstreamComponentBody `json:"managed_by,omitempty" doc:"The components that manage the alarm's owner and that values holding its rule firing came through (#3633), by current name: each reported a value the rule read. The last set the firing held, kept once the alarm clears. A component the caller may not read (component:read) is named by its name and label alone, as plain text with no id (ADR-3633). Absent for a hand-raised alarm, when the values were the owner's own, and when every such component schedules the owner (scheduled_by)"`
+	ScheduledBy  []upstreamComponentBody `json:"scheduled_by,omitempty" doc:"The components that schedule the alarm's owner and that values holding its rule firing came through (#3633), named as managed_by names its components. A component is in one list or the other, by the relationship its values came through"`
 	// Dependency correlation (#3100, ADR-2895).
-	Consequential bool           `json:"consequential,omitempty" doc:"Whether an upstream's outage explains this alarm (a component it depends on, by power, host, path or signal, directly or further up, is in outage): it is a consequence of root_alarm, grouped under it, and its notifications are written suppressed as a consequence of an upstream outage while it is one (its clear too, unless its raise was told). False for a root"`
-	PromotedAt    *time.Time     `json:"promoted_at,omitempty" doc:"When this alarm stopped being a consequence and became a root of its own: its root cleared and it was still failing once its rule's fire sustain had run since. root_alarm still names the outage that once explained it. Absent otherwise"`
-	RootAlarm     *alarmRootBody `json:"root_alarm,omitempty" doc:"The root alarm this one is (or, once promoted, was) a consequence of: the nearest upstream in outage, a chain of outages naming one root. Absent for a root, and when the root's component is outside the caller's component:read (consequential still says it is one)"`
+	Caused     bool           `json:"caused,omitempty" doc:"Whether another alarm caused this one. A component's alarm is caused only where the cause is defined: a component it depends on stopped answering, so it stopped answering too or has no signal, or the switch port it is plugged into went dark. A system's is caused by the alarms of its members, or by a rule that explains it. A caused alarm is grouped under root_alarm, and its notifications are written suppressed as caused by an upstream outage while it is one (its clear too, unless its raise was told). False for a root"`
+	PromotedAt *time.Time     `json:"promoted_at,omitempty" doc:"When this alarm stopped being a caused alarm and became a root of its own: its root cleared and it was still failing once its rule's fire sustain had run since. root_alarm still names the outage that once explained it. Absent otherwise"`
+	RootAlarm  *alarmRootBody `json:"root_alarm,omitempty" doc:"The root alarm this one is (or, once promoted, was) caused by: the nearest alarm that caused it, a chain naming one root. When the root's component is outside the caller's component:read, it names that component by component and component_label alone, with no id, message or times (ADR-3633). Absent for a root"`
+}
+
+// upstreamComponentBody is a component a value, event, log line or alarm came
+// through (#3633, #3739): the one shape every read names it by.
+type upstreamComponentBody struct {
+	Name  string `json:"name" doc:"The service, by its current name"`
+	Label string `json:"label,omitempty" doc:"What an operator reads for the managing component; absent when it has no label, and the name stands in"`
+	ID    string `json:"id,omitempty" doc:"The managing component's uuid, the stable form of name, so a link survives a rename; left out when the caller may not read the managing component (component:read), who then sees its name and label alone, as plain text (ADR-3633)"`
+}
+
+// splitAlarmServices sorts the components named on an alarm into the list
+// the relationship they relate by says (#3633): a component that schedules
+// the owner is scheduled_by, and any other managed_by, the word a component
+// relates by before schedules routed values.
+func splitAlarmServices(svcs []storage.AlarmService) (managed, scheduled []upstreamComponentBody) {
+	for _, o := range svcs {
+		b := upstreamComponentBody{Name: o.Name, Label: o.Label, ID: o.ID}
+		if o.Through == relationship.TypeSchedules {
+			scheduled = append(scheduled, b)
+		} else {
+			managed = append(managed, b)
+		}
+	}
+	return managed, scheduled
+}
+
+// scrubUpstreams leaves the id off each component the caller may not read
+// (component:read, in scope), keeping its name and label as plain text
+// (ADR-3633), and fills a missing label, in one scope read for every
+// reference given (#3739). A nil reference is skipped.
+func (a *authenticator) scrubUpstreams(ctx context.Context, gw storage.Gateway, refs []*upstreamComponentBody) error {
+	seen := map[string]bool{}
+	var ids []string
+	for _, r := range refs {
+		if r != nil && r.ID != "" && !seen[r.ID] {
+			seen[r.ID] = true
+			ids = append(ids, r.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	visible, err := gw.InScopeIDs(ctx, "component", ids, a.scopeFor(ctx, "component", "read"))
+	if err != nil {
+		return err
+	}
+	labels, err := gw.EntityLabels(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for _, r := range refs {
+		if r == nil {
+			continue
+		}
+		if r.Label == "" {
+			r.Label = labels[r.ID]
+		}
+		if !visible[r.ID] {
+			r.ID = ""
+		}
+	}
+	return nil
+}
+
+// scrubServices leaves the id off each component named on an alarm that the
+// caller may not read (component:read, in scope), keeping its name and label
+// as plain text (ADR-3633): a reader of the alarm sees which component its
+// values came through, and cannot open it from here. One scope read for the
+// whole response.
+func (a *authenticator) scrubServices(ctx context.Context, gw storage.Gateway, bodies []alarmBody) error {
+	var refs []*upstreamComponentBody
+	for i := range bodies {
+		for _, list := range [][]upstreamComponentBody{bodies[i].ManagedBy, bodies[i].ScheduledBy} {
+			for j := range list {
+				refs = append(refs, &list[j])
+			}
+		}
+	}
+	return a.scrubUpstreams(ctx, gw, refs)
 }
 
 // alarmSlotBody is one slot a system alarm names (#3204).
@@ -102,15 +184,17 @@ func toAlarmSlotBodies(slots []storage.AlarmSlot) []alarmSlotBody {
 // alarmRootBody names an alarm's root (#3100): the alarm on the upstream whose
 // outage explains it.
 type alarmRootBody struct {
-	ID          string     `json:"id" doc:"The root alarm's id"`
-	Component   string     `json:"component" doc:"The root alarm's component, by name; empty when the root is a system's own alarm (a system event rule's that explains this one, #3209)"`
-	ComponentID string     `json:"component_id" doc:"That component's uuid; empty for a system's own alarm"`
-	Message     string     `json:"message" doc:"The root alarm's message"`
-	RaisedAt    *time.Time `json:"raised_at,omitempty" doc:"When the root alarm was raised: the outage's start"`
-	ClearedAt   *time.Time `json:"cleared_at,omitempty" doc:"When the root alarm cleared; absent while it is open"`
+	ID             string     `json:"id,omitempty" doc:"The root alarm's id; absent when the caller may not read the root's component"`
+	Component      string     `json:"component" doc:"The root alarm's component, by name; empty when the root is a system's own alarm (a system event rule's that explains this one, #3209)"`
+	ComponentLabel string     `json:"component_label,omitempty" doc:"That component's current label; absent when it has none"`
+	ComponentID    string     `json:"component_id,omitempty" doc:"That component's uuid; absent for a system's own alarm, and when the caller may not read the component (component:read), which is then named by component and component_label alone (ADR-3633)"`
+	Message        string     `json:"message,omitempty" doc:"The root alarm's message; absent when the caller may not read the root's component"`
+	RaisedAt       *time.Time `json:"raised_at,omitempty" doc:"When the root alarm was raised: the outage's start. Absent when the caller may not read the root's component (ADR-3633)"`
+	ClearedAt      *time.Time `json:"cleared_at,omitempty" doc:"When the root alarm cleared; absent while it is open, and when the caller may not read the root's component (ADR-3633), so a root with neither time may be hidden, not open"`
 }
 
 func toAlarmBody(a *storage.Alarm) alarmBody {
+	managed, scheduled := splitAlarmServices(a.Services)
 	return alarmBody{
 		ID:                   a.ID,
 		OwnerKind:            ownerKindOr(a.OwnerKind),
@@ -140,9 +224,11 @@ func toAlarmBody(a *storage.Alarm) alarmBody {
 		Systems:              a.Systems,
 		SystemIDs:            a.SystemIDs,
 		LocationID:           a.LocationID,
-		Consequential:        a.Consequential(),
+		Caused:               a.Caused(),
 		PromotedAt:           a.PromotedAt,
 		RootAlarm:            rootBodyOf(a),
+		ManagedBy:            managed,
+		ScheduledBy:          scheduled,
 	}
 }
 
@@ -160,14 +246,19 @@ func rootBodyOf(a *storage.Alarm) *alarmRootBody {
 	if a.RootAlarmID == "" || (a.RootComponentID == "" && a.OwnerKind != "system") {
 		return nil
 	}
-	return &alarmRootBody{ID: a.RootAlarmID, Component: a.RootComponentName, ComponentID: a.RootComponentID,
+	return &alarmRootBody{ID: a.RootAlarmID, Component: a.RootComponentName, ComponentLabel: a.RootComponentLabel, ComponentID: a.RootComponentID,
 		Message: a.RootMessage, RaisedAt: a.RootRaisedAt, ClearedAt: a.RootClearedAt}
 }
 
-// scrubRoots drops each alarm's root unless the caller may open the root's
-// component (#3100, the rule of #3040): a reader learns that an alarm is a
-// consequence, never which component outside their read caused it.
+// scrubRoots names each alarm's root by its component's name and label alone
+// unless the caller may open that component (ADR-3633): a reader of the alarm
+// sees what caused it, and cannot open the root or read its alarm from here.
+// It does the same for each service the alarm names that the caller may not
+// read.
 func (a *authenticator) scrubRoots(ctx context.Context, gw storage.Gateway, bodies []alarmBody) error {
+	if err := a.scrubServices(ctx, gw, bodies); err != nil {
+		return err
+	}
 	roots := make([]**alarmRootBody, len(bodies))
 	for i := range bodies {
 		roots[i] = &bodies[i].RootAlarm
@@ -175,8 +266,9 @@ func (a *authenticator) scrubRoots(ctx context.Context, gw storage.Gateway, bodi
 	return a.scrubRootRefs(ctx, gw, roots)
 }
 
-// scrubRootRefs clears each named root whose component the caller's
-// component:read does not admit, in one batched scope check.
+// scrubRootRefs cuts each named root whose component the caller's
+// component:read does not admit down to the component's name and label, in
+// one batched scope check.
 func (a *authenticator) scrubRootRefs(ctx context.Context, gw storage.Gateway, roots []**alarmRootBody) error {
 	refs := make([]relatedRef, 0, len(roots))
 	for _, r := range roots {
@@ -193,7 +285,7 @@ func (a *authenticator) scrubRootRefs(ctx context.Context, gw storage.Gateway, r
 	}
 	for _, r := range roots {
 		if *r != nil && (*r).ComponentID != "" && !rel.admits("component", &(*r).ComponentID) {
-			*r = nil
+			*r = &alarmRootBody{Component: (*r).Component, ComponentLabel: (*r).ComponentLabel}
 		}
 	}
 	return nil
@@ -285,6 +377,21 @@ type raiseAlarmInput struct {
 		Severity string `json:"severity" minLength:"1" doc:"How bad it is: a severity level by name (see /severity-levels); the level declares what the alarm does to the component (none, degraded or outage)"`
 		Message  string `json:"message,omitempty" doc:"What is wrong, for the operator reading it later"`
 		DedupKey string `json:"dedup_key,omitempty" doc:"What the alarm is about; defaults to the message. Raising an already-open (component, dedup_key) returns the existing open alarm instead of a duplicate. A key (or, without one, a message) beginning rule: is refused (422): that namespace is a rule's firing"`
+	}
+}
+
+// systemAlarmInput and systemSnoozeAlarmInput are the inputs of a system's alarm
+// verbs: the name is a system's, so its doc says system (#3398).
+type systemAlarmInput struct {
+	Name string `path:"name" doc:"The system's name, or a dotted address (e.g. boi.17c.$sys.av)"`
+	ID   string `path:"id" doc:"The alarm id"`
+}
+
+type systemSnoozeAlarmInput struct {
+	Name string `path:"name" doc:"The system's name, or a dotted address (e.g. boi.17c.$sys.av)"`
+	ID   string `path:"id" doc:"The alarm id: any alarm of the dedup key to snooze"`
+	Body struct {
+		Duration string `json:"duration" doc:"How long from now the alarm stays snoozed, from 1m to 7d: a duration such as 15m, 1h, 4h or 24h, or whole days such as 7d. Snoozing a snoozed alarm replaces its deadline, shorter or longer"`
 	}
 }
 
@@ -556,7 +663,7 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Path:        "/systems/{name}/alarms/{id}:acknowledge",
 		Summary:     "Acknowledge a system's alarm",
 		Description: "Records that a human has seen a system's own alarm (a system event rule's), as acknowledging a component's alarm does: nothing else changes, health is not recomputed, and acknowledging twice keeps the first person and time. Gated by alarm:acknowledge, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, and one it can read but not acknowledge on is a 403.",
-	}, "alarm", "acknowledge"), func(ctx context.Context, in *clearAlarmInput) (*alarmOutput, error) {
+	}, "alarm", "acknowledge"), func(ctx context.Context, in *systemAlarmInput) (*alarmOutput, error) {
 		sysID, err := gw.ResolveActionTarget(ctx, "system", in.Name,
 			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "alarm", "acknowledge"))
 		if err != nil {
@@ -576,7 +683,7 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Path:        "/systems/{name}/alarms/{id}:snooze",
 		Summary:     "Snooze a system's alarm",
 		Description: "Snoozes a system's own alarm (a system event rule's), by its system and dedup_key, for a duration from now (1m to 7d), exactly as snoozing a component's alarm does: its notifications are written suppressed until the snooze ends, and an alarm still raised when it ends is announced again. Gated by alarm:snooze, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, one it can read but not snooze on a 403.",
-	}, "alarm", "snooze"), func(ctx context.Context, in *snoozeAlarmInput) (*alarmOutput, error) {
+	}, "alarm", "snooze"), func(ctx context.Context, in *systemSnoozeAlarmInput) (*alarmOutput, error) {
 		d, err := parseSnoozeDuration(in.Body.Duration)
 		if err != nil {
 			return nil, mapAlarmErr(err)
@@ -599,7 +706,7 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Path:        "/systems/{name}/alarms/{id}:unsnooze",
 		Summary:     "End a system alarm's snooze",
 		Description: "Ends the snooze on a system's own alarm early; an alarm of that dedup key still raised is announced again as raised. A snooze already ended changes nothing. Gated by alarm:snooze on the system tier, as snoozing is.",
-	}, "alarm", "snooze"), func(ctx context.Context, in *clearAlarmInput) (*alarmOutput, error) {
+	}, "alarm", "snooze"), func(ctx context.Context, in *systemAlarmInput) (*alarmOutput, error) {
 		sysID, err := gw.ResolveActionTarget(ctx, "system", in.Name, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "alarm", "snooze"))
 		if err != nil {
 			return nil, mapSystemErr(err)
@@ -663,7 +770,7 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 type alarmTimelineEntryBody struct {
 	At       time.Time `json:"at" doc:"When it happened (a notification: when it was queued, the transition's own moment)"`
 	Kind     string    `json:"kind" enum:"event,audit,notification" doc:"An event carrying the alarm (a rule's fire or clear event), an audit row about it, or a notification about it (#618)"`
-	What     string    `json:"what" doc:"The event's type (e.g. rule-fired), the audit action (raise or clear when a person or a rule edit did it, acknowledge, snooze, unsnooze, hold when the instance a rule's alarm is about went missing, or resume when it returned; snooze-end and promote appear only on rows written before the platform's own acts stopped being audited), or a notification's status as it stands (queued, sent, failed, or suppressed when its alarm was snoozed or is a consequence of an upstream outage)"`
+	What     string    `json:"what" doc:"The event's type (e.g. rule-fired), the audit action (raise or clear when a person or a rule edit did it, acknowledge, snooze, unsnooze, hold when the instance a rule's alarm is about went missing, or resume when it returned; snooze-end and promote appear only on rows written before the platform's own acts stopped being audited), or a notification's status as it stands (queued, sent, failed, or suppressed when its alarm was snoozed or is caused by an upstream outage)"`
 	Actor    string    `json:"actor,omitempty" doc:"Who acted, by name; absent when the platform acted for a rule"`
 	Rule     string    `json:"rule,omitempty" doc:"The event rule the entry belongs to, by name: the rule that wrote the event, or the rule the platform acted for"`
 	Instance string    `json:"instance,omitempty" doc:"The series instance (an endpoint) an event is about"`

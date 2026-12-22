@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -18,16 +19,16 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/world"
 )
 
-// The fleet's one meeting platform is a conduit that speaks for every room and
+// The fleet's one meeting platform is a managing component that speaks for every room and
 // lists every device (#2790, ADR-1282): on a corporate lab, one poll of its
 // paged room list lands each room's call state and headcount on the system
-// the lab's installer bound that room's id to, and one poll of its paged
+// the service manages by that room's id, and one poll of its paged
 // device list lands each device's platform status and firmware on the component
-// its id is bound to, all of it the calendar's and the world's own: the plan's
+// the service manages by its id, all of it the calendar's and the world's own: the plan's
 // scenario resolved at the same size, the world of the headquarters, and the
 // calendar it implies. A signed meeting-started post lands on the system its
-// room id names, and a room id and a device id nobody bound land in the
-// conduit's unbound inbox.
+// room id names, and a room id and a device id no relationship names stay
+// unmatched records.
 func TestIntegrationCorporateMeetingPlatformFansOut(t *testing.T) {
 	ctx := context.Background()
 	const systems = 20
@@ -53,27 +54,44 @@ func TestIntegrationCorporateMeetingPlatformFansOut(t *testing.T) {
 	if cal == nil {
 		t.Fatal("the corporate world holds no calendar")
 	}
-	var conduit string
+	var managedBy string
 	var covers []string
 	for _, svc := range w.Services {
 		if svc.Webhook && svc.Polled {
-			conduit = svc.Name
+			managedBy = svc.Name
 			for _, c := range svc.Covers {
 				covers = append(covers, c.System)
 			}
 		}
 	}
-	if conduit == "" || len(covers) != systems {
-		t.Fatalf("the headquarters' world holds the meeting platform %q covering %d rooms, want it covering all %d", conduit, len(covers), systems)
+	// The platform covers every room of every site, each room once: a sign
+	// that shares a conference room's room is not covered again (#3000).
+	rooms := map[string]bool{}
+	for _, st := range plan.Sites {
+		for _, sy := range st.Systems {
+			rooms[sy.Room] = true
+		}
+	}
+	if managedBy == "" || len(covers) != len(rooms) {
+		t.Fatalf("the headquarters' world holds the meeting platform %q covering %d rooms, want it covering all %d", managedBy, len(covers), len(rooms))
 	}
 	// The platform lists the components it manages; a camera or a microphone
 	// is a room's peripheral on it (#2865).
 	var listed []world.Listing
-	for _, l := range w.Listed(conduit) {
-		if scenario.PlatformManages(l.Type) {
+	signedIn := map[string]bool{}
+	for _, l := range w.Listed(managedBy) {
+		if !scenario.PlatformManages(l.Type) {
+			continue
+		}
+		signedIn[l.System] = true
+		// A training room's scheduling panel may be the one whose serial number
+		// the seed typed on another component too (#3760), which never links.
+		if l.Type != "scheduling-panel" || !strings.Contains(l.System, "training-room") {
 			listed = append(listed, l)
 		}
 	}
+	// A sign's room has nothing signed in to the platform, so it lists none.
+	covers = slices.DeleteFunc(covers, func(sys string) bool { return !signedIn[sys] })
 	if len(listed) <= pageOfDevices {
 		t.Fatalf("the world lists %d devices, want more than the %d a page holds so the poll must walk", len(listed), pageOfDevices)
 	}
@@ -220,7 +238,7 @@ func TestIntegrationCorporateMeetingPlatformFansOut(t *testing.T) {
 	var comp struct {
 		ID string `json:"id"`
 	}
-	if err := get("/components/"+url.PathEscape(conduit), &comp); err != nil {
+	if err := get("/components/"+url.PathEscape(managedBy), &comp); err != nil {
 		t.Fatal(err)
 	}
 	body := fmt.Sprintf(`{"room":%q,"id":"m-lab-2790","participants":3}`, quiet)
@@ -249,37 +267,39 @@ func TestIntegrationCorporateMeetingPlatformFansOut(t *testing.T) {
 		time.Sleep(15 * time.Second)
 	}
 
-	// An unbound room id and an unbound device id land in the conduit's unbound inbox.
-	var unbound struct {
-		Identities []struct {
-			Key, Value string
-		} `json:"identities"`
+	// Every link above is the driver's match, not the seed's (#3760), and what
+	// stays unmatched says why: the device nobody added, and the scheduling panel
+	// whose serial number was typed on another component too.
+	var unmatched struct {
+		Records []struct {
+			Value string
+			Match struct{ Reason string }
+		} `json:"records"`
 	}
 	deadline = time.Now().Add(6 * time.Minute)
 	for {
-		if err := get("/components/"+url.PathEscape(conduit)+"/unbound-identities", &unbound); err == nil {
-			room, device := false, false
-			for _, u := range unbound.Identities {
-				room = room || (u.Key == "ucc-room-id" && strings.HasPrefix(u.Value, "zr-"))
-				device = device || (u.Key == "ucc-device-id" && strings.HasPrefix(u.Value, "zd-"))
-			}
-			if room && device {
-				// The account's rooms list holds rooms only: a device id is
-				// bound as a device, so it never waits as a room (#2757).
-				for _, u := range unbound.Identities {
-					if u.Key == "ucc-room-id" && strings.HasPrefix(u.Value, "dev-") {
-						t.Fatalf("the conduit %s holds %q unbound as a room id, want device ids only as devices", conduit, u.Value)
-					}
+		spare, twice, others := false, 0, 0
+		if err := get("/components/"+url.PathEscape(managedBy)+"/unmatched", &unmatched); err == nil {
+			for _, u := range unmatched.Records {
+				switch {
+				case u.Value == "zd-spare-bar" && strings.HasPrefix(u.Match.Reason, "No component has serial number"):
+					spare = true
+				case strings.HasPrefix(u.Match.Reason, "More than one component has serial number"):
+					twice++
+				default:
+					others++
 				}
+			}
+			if spare && twice <= 1 && others == 0 {
 				break
 			}
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("after six minutes the conduit %s holds %v unbound, want a room and a device nobody bound", conduit, unbound.Identities)
+			t.Fatalf("after six minutes the managing component %s holds %+v unmatched, want the device nobody added and at most one serial number typed twice", managedBy, unmatched.Records)
 		}
 		time.Sleep(10 * time.Second)
 	}
-	t.Logf("%s: %d call-state samples agree with the calendar over %d rooms; %d of %d devices judged; a started post landed on %s", conduit, states, len(judgedRooms), len(judgedDevices), len(listed), quiet)
+	t.Logf("%s: %d call-state samples agree with the calendar over %d rooms; %d of %d devices judged; a started post landed on %s", managedBy, states, len(judgedRooms), len(judgedDevices), len(listed), quiet)
 }
 
 func idsOf(ls []world.Listing) []string {
