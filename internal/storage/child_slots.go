@@ -407,6 +407,10 @@ func (p *PG) unassignChildOnce(ctx context.Context, actorID, systemName, slotNam
 	return nil
 }
 
+// errFillSlotBusy ends a delete attempt that found a slot to lock which an
+// assign holds. retryDeadlock runs the delete again, from lockFillSlots.
+var errFillSlotBusy = errors.New("storage: a slot a delete must lock is busy")
+
 // lockFillSlots takes the position lock of every slot the filler fills, in one
 // sorted statement, before the delete takes any other lock. An assign takes the
 // slot's position lock and then the label and member locks, so a delete that
@@ -468,9 +472,12 @@ func (p *PG) releaseFills(ctx context.Context, tx pgx.Tx, actorID, column, fille
 	if len(fills) == 0 {
 		return nil
 	}
-	// The position lock the assign and unassign paths take, so a fill being
-	// placed or moved in the slot is not raced: every slot's at once, in one
-	// sorted statement, so two deletes cannot take them in crossed orders.
+	// The position locks the assign and unassign paths take, so a fill being
+	// placed or moved in the slot is not raced. lockFillSlots took the ones for
+	// the fills it saw, and asking again for those succeeds at once. A slot it
+	// did not see (a fill that landed since) is only tried: waiting for it now
+	// would hold the label lock against an assign that holds that slot, so a
+	// busy one ends the attempt and the delete starts over from lockFillSlots.
 	keys := make([]string, 0, len(fills))
 	ids := make([]string, 0, len(fills))
 	for _, x := range fills {
@@ -479,8 +486,12 @@ func (p *PG) releaseFills(ctx context.Context, tx pgx.Tx, actorID, column, fille
 	}
 	slices.Sort(keys)
 	keys = slices.Compact(keys)
-	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended(k, 0)) from (select k from unnest($1::text[]) as t(k) order by k) s`, keys); err != nil {
+	var all bool
+	if err := tx.QueryRow(ctx, `select coalesce(bool_and(got), true) from (select pg_try_advisory_xact_lock(hashtextextended(k, 0)) as got from unnest($1::text[]) as t(k)) s`, keys).Scan(&all); err != nil {
 		return fmt.Errorf("storage: lock the slots of %s: %w", fillerID, err)
+	}
+	if !all {
+		return errFillSlotBusy
 	}
 	// The fills read above were read before their locks: an unassign that held
 	// one may have ended its fill since, so the delete takes only the fills

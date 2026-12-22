@@ -17,3 +17,9 @@ func ExportSlotPositionLockKey(systemID, slotID string) string {
 func ExportLockMemberWrite(ctx context.Context, tx pgx.Tx, componentID string) error {
 	return lockMemberWrite(ctx, tx, componentID)
 }
+
+// ExportLockLabelRecompute takes the label lock, so a test can play an assign
+// reaching it.
+func ExportLockLabelRecompute(ctx context.Context, tx pgx.Tx) error {
+	return lockLabelRecompute(ctx, tx)
+}

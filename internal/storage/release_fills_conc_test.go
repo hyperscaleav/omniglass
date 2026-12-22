@@ -200,7 +200,7 @@ func TestComponentDeleteSeesAFillThatLandsWhileItRuns(t *testing.T) {
 		t.Fatalf("the component's delete failed on a fill that landed while it ran: %v", err)
 	}
 	var left int
-	if err := watcher.QueryRow(ctx, `select count(*) from slot_fill where system_id = $1::uuid`, systemID).Scan(&left); err != nil {
+	if err := watcher.QueryRow(ctx, `select count(*) from slot_fill`).Scan(&left); err != nil {
 		t.Fatalf("count fills: %v", err)
 	}
 	if left != 0 {
@@ -393,5 +393,195 @@ func TestComponentDeleteTakesSlotLocksBeforeMemberLocks(t *testing.T) {
 	}
 	if merr != nil || derr != nil {
 		t.Fatalf("assign %v, delete %v", merr, derr)
+	}
+}
+
+// The system version: a child system filling a slot on its parent. The delete
+// of the child must take the slot's position lock before the label lock, as an
+// assign does. The assign is played by hand, as in the component test.
+func TestSystemDeleteTakesSlotLocksBeforeTheLabelLock(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newSysAlarmFixture(t)
+	ctx := f.ctx
+	f.childRoom(t)
+
+	assign, err := pgx.Connect(ctx, f.dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(func() { _ = assign.Close(ctx) })
+	var systemID, slotID string
+	if err := assign.QueryRow(ctx, `select s.id::text, sl.id::text from system s
+		join system_slot sl on sl.system_id = s.id and sl.name = 'codecs' where s.name = 'room-101'`).Scan(&systemID, &slotID); err != nil {
+		t.Fatalf("ids: %v", err)
+	}
+	tx, err := assign.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin assign: %v", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `set local deadlock_timeout = '20ms'`); err != nil {
+		t.Fatalf("deadlock timeout: %v", err)
+	}
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, storage.ExportSlotPositionLockKey(systemID, slotID)); err != nil {
+		t.Fatalf("position lock: %v", err)
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- f.gw.DeleteSystem(ctx, "", "codec-a", f.all, f.all) }()
+	waitForWaiters(t, ctx, tx, 1, nil)
+
+	lerr := storage.ExportLockLabelRecompute(ctx, tx)
+	if lerr == nil {
+		lerr = tx.Commit(ctx)
+	}
+	derr := <-done
+	if isDeadlock(lerr) || isDeadlock(derr) {
+		t.Fatalf("an assign and the delete of its child system deadlocked: assign %v, delete %v", lerr, derr)
+	}
+	if lerr != nil || derr != nil {
+		t.Fatalf("assign %v, delete %v", lerr, derr)
+	}
+}
+
+// A fill can land on a slot the delete did not lock at its start. The delete
+// sees it only once it holds the label lock, and an assign may hold that slot's
+// position lock then. It must not wait for the slot under the label lock: it
+// starts over, and finishes once that assign commits. Three connections: the
+// delete, one that makes the new fill while the delete waits for the label
+// lock, and one that holds the new slot's position lock.
+func TestComponentDeleteDoesNotWaitForANewSlotUnderTheLabelLock(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	ctx := context.Background()
+	dsn := storagetest.NewDSN(t)
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatalf("open gateway: %v", err)
+	}
+	t.Cleanup(gw.Close)
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	all := scope.Set{All: true}
+
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "busy-room"}, all, all, all); err != nil {
+		t.Fatalf("system: %v", err)
+	}
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "busy-room-b"}, all, all, all); err != nil {
+		t.Fatalf("second system: %v", err)
+	}
+	// A membership carries one fill, so the new fill lands on the component's
+	// membership of a second system.
+	for _, x := range [][2]string{{"busy-room", "first"}, {"busy-room-b", "second"}} {
+		if _, err := gw.SetSystemSlot(ctx, "", "system", x[0], storage.SystemSlotSpec{Name: x[1], Label: x[1], Quorum: new(1)}); err != nil {
+			t.Fatalf("declare slot: %v", err)
+		}
+	}
+	product := storagetest.MintProduct(t, ctx, gw, "").Name
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "busy-dsp", ProductName: &product}, all, all, all, all, all); err != nil {
+		t.Fatalf("component: %v", err)
+	}
+	if err := gw.AssignSlot(ctx, "", "busy-room", "first", "busy-dsp", all, all, all, all); err != nil {
+		t.Fatalf("assign: %v", err)
+	}
+	if err := gw.AddMember(ctx, "", "busy-room-b", "busy-dsp", all, all, all, all); err != nil {
+		t.Fatalf("add member: %v", err)
+	}
+
+	open := func() *pgx.Conn {
+		c, err := pgx.Connect(ctx, dsn)
+		if err != nil {
+			t.Fatalf("connect: %v", err)
+		}
+		t.Cleanup(func() { _ = c.Close(ctx) })
+		return c
+	}
+	maker, holder := open(), open()
+	var systemID, secondID, componentID, membershipID string
+	if err := maker.QueryRow(ctx, `select s.id::text, sl.id::text, c.id::text, m.id::text from system s
+		join system_slot sl on sl.system_id = s.id and sl.name = 'second' join component c on c.name = 'busy-dsp'
+		join membership_relationship m on m.downstream_system_id = s.id and m.upstream_component_id = c.id
+		where s.name = 'busy-room-b'`).Scan(&systemID, &secondID, &componentID, &membershipID); err != nil {
+		t.Fatalf("ids: %v", err)
+	}
+
+	// The fill's maker holds the label and member locks, so the delete reads
+	// its fills (one slot), locks that slot, and waits for the label lock.
+	mk, err := maker.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin maker: %v", err)
+	}
+	defer func() { _ = mk.Rollback(ctx) }()
+	if err := storage.ExportLockMemberWrite(ctx, mk, componentID); err != nil {
+		t.Fatalf("member lock: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- gw.DeleteComponent(ctx, "", "busy-dsp", all, all) }()
+	waitForWaiters(t, ctx, mk, 1, nil)
+
+	// Meanwhile the new fill lands, and another assign holds its slot.
+	if _, err := mk.Exec(ctx, `insert into slot_fill (system_id, slot_id, membership_relationship_id, position)
+		values ($1::uuid, $2::uuid, $3::uuid, 1)`, systemID, secondID, membershipID); err != nil {
+		t.Fatalf("new fill: %v", err)
+	}
+	hold, err := holder.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin holder: %v", err)
+	}
+	defer func() { _ = hold.Rollback(ctx) }()
+	if _, err := hold.Exec(ctx, `set local deadlock_timeout = '20ms'`); err != nil {
+		t.Fatalf("deadlock timeout: %v", err)
+	}
+	key := storage.ExportSlotPositionLockKey(systemID, secondID)
+	if _, err := hold.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, key); err != nil {
+		t.Fatalf("position lock: %v", err)
+	}
+	if err := mk.Commit(ctx); err != nil {
+		t.Fatalf("commit maker: %v", err)
+	}
+
+	// The delete now holds the label lock, sees the new fill, and finds its
+	// slot busy. Wait until it is queued on that slot.
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var n int
+		if err := hold.QueryRow(ctx, `select count(*) from pg_locks where locktype = 'advisory' and not granted
+			and ((classid::bigint << 32) | objid::bigint) = hashtextextended($1, 0)`, key).Scan(&n); err != nil {
+			t.Fatalf("watch: %v", err)
+		}
+		if n > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the delete never queued on the new slot")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	// The holder now asks for the label lock, as an assign does. If the delete
+	// were waiting for the slot under it, this would be a deadlock.
+	herr := storage.ExportLockLabelRecompute(ctx, hold)
+	if herr == nil {
+		herr = hold.Commit(ctx)
+	}
+	derr := <-done
+	if isDeadlock(herr) || isDeadlock(derr) {
+		t.Fatalf("the delete waited for a slot under the label lock: holder %v, delete %v", herr, derr)
+	}
+	if herr != nil || derr != nil {
+		t.Fatalf("holder %v, delete %v", herr, derr)
+	}
+	var left int
+	if err := maker.QueryRow(ctx, `select count(*) from slot_fill where system_id = $1::uuid`, systemID).Scan(&left); err != nil {
+		t.Fatalf("count fills: %v", err)
+	}
+	if left != 0 {
+		t.Errorf("fills left = %d, want both ended", left)
 	}
 }
