@@ -481,7 +481,8 @@ func (p *PG) ListOutpostLogs(ctx context.Context, outpostName string, rng Histor
 // narrowed by filter (#1145). Mirrors ListSystemEvents; log lines are
 // component-owned (#589), so the system's own arc contributes nothing here.
 // compRead, the caller's component:read set, decides which members' lines it
-// names (#3040), injected into the query as ListSystemEvents does.
+// names (#3040), injected into the query as ListSystemEvents does. A member's
+// lines are read as the member reads them (componentLogLinesSQL, #3820).
 func (p *PG) ListSystemLogs(ctx context.Context, systemID string, rng HistoryRange, limit int, filter LogFilter, compRead scope.Set) ([]LogLine, error) {
 	if err := checkScopeWiring(compRead, "component"); err != nil {
 		return nil, err
@@ -498,9 +499,8 @@ func (p *PG) ListSystemLogs(ctx context.Context, systemID string, rng HistoryRan
 			coalesce((select c.name from component c where c.id = log_line.component_id), ''),
 			instance, source,
 			coalesce(severity, ''), coalesce(facility, ''), message, attributes, labels, coalesce(correlation_id, ''), received_at, %s
-		from log_line
-		where log_line.component_id in (select m.component_id from system_member m where m.system_id = $1::uuid)
-		  and %s
+		from `+componentLogLinesSQL(systemMembersSQL)+` log_line
+		where %s
 		  and %s%s
 		order by %s desc, log_line.id desc
 		limit $2`, logUpstreamCols, f.Pred("log_line.component_id"), bound, cond, logArrival), args...)
@@ -519,6 +519,10 @@ func (p *PG) ListSystemLogs(ctx context.Context, systemID string, rng HistoryRan
 	return out, rows.Err()
 }
 
+// systemMembersSQL is the match (as componentEventsSQL takes it) of the
+// members of the system $1.
+const systemMembersSQL = "in (select m.component_id from system_member m where m.system_id = $1::uuid)"
+
 // ListSystemLogSources lists the channels the members' lines inside window
 // arrived on (#1145), sorted. compRead keeps it to the members whose lines
 // ListSystemLogs would name (#3040), so a member outside the caller's
@@ -531,9 +535,8 @@ func (p *PG) ListSystemLogSources(ctx context.Context, systemID string, rng Hist
 	f := newReadFilter(componentTable, compRead, len(args)+1)
 	args = append(args, f.Args...)
 	return p.logSources(ctx, f.With+fmt.Sprintf(`
-		select distinct source from log_line
-		where log_line.component_id in (select m.component_id from system_member m where m.system_id = $1::uuid)
-		  and %s
+		select distinct source from `+componentLogLinesSQL(systemMembersSQL)+` log_line
+		where %s
 		  and source <> '' and %s
 		order by source limit 50`, f.Pred("log_line.component_id"), bound), args)
 }

@@ -315,7 +315,11 @@ func (p *PG) ListComponentEvents(ctx context.Context, componentRef string, rng H
 // compRead, the caller's component:read set, decides which members' events it
 // names (#3040, the rule the system's members, health and alarms follow): it is
 // injected into the query, so an event on a member the caller cannot read is
-// never fetched. The system's own events need no second check.
+// never fetched. The system's own events need no second check. A member's
+// events are read as the member reads them (componentEventsSQL, #3820): a
+// service member's own, never what it keeps under a record, and a member's
+// record events through its relationships, held to the reader's scope of that
+// member.
 func (p *PG) ListSystemEvents(ctx context.Context, systemID string, rng HistoryRange, limit int, filter EventFilter, compRead scope.Set) ([]Event, error) {
 	if err := checkScopeWiring(compRead, "component"); err != nil {
 		return nil, err
@@ -332,10 +336,10 @@ func (p *PG) ListSystemEvents(ctx context.Context, systemID string, rng HistoryR
 			coalesce(event.system_id, event.component_id)::text,
 			(select et.name from event_type et where et.id = event.event_type_id), event.event_type_id,
 			instance, origin, message, attributes, provenance, `+sourceRendered("event")+`, `+eventLineageCols+`
-		from event
-		where (event.system_id = $1::uuid
-		   or (event.component_id in (select m.component_id from system_member m where m.system_id = $1::uuid)
-		       and %s))
+		from (select `+eventCols+` from event where system_id = $1::uuid
+			union all
+			select * from `+componentEventsSQL(systemMembersSQL)+` m) event
+		where (event.system_id = $1::uuid or %s)
 		  and %s%s
 		order by ts desc
 		limit $2`, f.Pred("event.component_id"), bound, fcond), args...)

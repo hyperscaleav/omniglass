@@ -1198,3 +1198,65 @@ func TestTheViewsReadFollowsTheRelationship(t *testing.T) {
 		t.Errorf("proj-1's view changes = %+v, want the platform's kept-linked as its own", p)
 	}
 }
+
+// A system's Events and Logs tabs follow the relationship as a member's own
+// reads do (#3820): when the service is itself a member, what it keeps under
+// a record is not read as the service's, and shows once, as the component's
+// the record describes, only to a reader of that component.
+func TestASystemsEventsAndLogsFollowTheRelationship(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	if err := r.gw.AddMember(r.ctx, "", "room-101", "meetings-cloud", r.all, r.all, r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, connectDSN(t, r.dsn), `update manages_relationship set created_at = now() - interval '1 hour' where id = $1`, r.rel)
+	now := time.Now().UTC().Add(-time.Minute)
+	if err := r.gw.InsertEvents(r.ctx, storage.PushWriter(), []storage.EventWrite{
+		{OwnerKind: "component", OwnerID: r.service, Key: "call-started", Instance: "zr-1", Message: "kept-call", Source: "feed", TS: now,
+			Record: &storage.KeptRecord{Relationship: r.rel}},
+		{OwnerKind: "component", OwnerID: r.service, Key: "call-started", Message: "own-call", Source: "feed", TS: now},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.gw.InsertLogLines(r.ctx, []storage.LogLineWrite{
+		{OwnerKind: "component", OwnerID: r.service, Instance: "zr-1", Source: "kept-feed", Message: "kept-line", TS: now},
+		{OwnerKind: "component", OwnerID: r.service, Source: "own-feed", Message: "own-line", TS: now},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	read := func(compRead scope.Set) (events, lines, sources []string) {
+		t.Helper()
+		ev, err := r.gw.ListSystemEvents(r.ctx, r.sysID, storage.Trailing(time.Hour), 50, storage.EventFilter{}, compRead)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range ev {
+			events = append(events, e.Message+"@"+e.Owner)
+		}
+		ls, err := r.gw.ListSystemLogs(r.ctx, r.sysID, storage.Trailing(time.Hour), 50, storage.LogFilter{}, compRead)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, l := range ls {
+			lines = append(lines, l.Message+"@"+l.Component)
+		}
+		if sources, err = r.gw.ListSystemLogSources(r.ctx, r.sysID, storage.Trailing(time.Hour), compRead); err != nil {
+			t.Fatal(err)
+		}
+		return events, lines, sources
+	}
+	ev, ls, src := read(scope.Set{IDs: []string{r.service}})
+	if !slices.Equal(ev, []string{"own-call@meetings-cloud"}) || !slices.Equal(ls, []string{"own-line@meetings-cloud"}) || !slices.Equal(src, []string{"own-feed"}) {
+		t.Errorf("a reader of the platform alone reads events %v, lines %v, sources %v; want only the platform's own", ev, ls, src)
+	}
+	ev, ls, src = read(r.all)
+	if !slices.Contains(ev, "kept-call@"+r.projectorN) || slices.Contains(ev, "kept-call@meetings-cloud") {
+		t.Errorf("a reader of both reads events %v; want kept-call once, on %s", ev, r.projectorN)
+	}
+	if !slices.Contains(ls, "kept-line@"+r.projectorN) || slices.Contains(ls, "kept-line@meetings-cloud") {
+		t.Errorf("a reader of both reads lines %v; want kept-line once, on %s", ls, r.projectorN)
+	}
+	if !slices.Contains(src, "kept-feed") {
+		t.Errorf("a reader of both reads sources %v; want kept-feed among them", src)
+	}
+}
