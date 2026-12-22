@@ -559,13 +559,22 @@ func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc Relatio
 	if before.EndedAt != nil {
 		return ErrRelationshipEnded
 	}
-	// What the sweep owes the component from the record's values is paid
-	// while they still describe it (#3820). Its health locks wait for the
-	// end of the transaction, after every mark below, as the sweep's batch
-	// takes them (#3489).
+	// What the record's values hold on the component is read and locked
+	// once, every lock in order (lockLinkedHold). What the sweep owes the
+	// component from them is paid while they still describe it (#3820). Its
+	// health locks wait for the end of the transaction, after every mark
+	// below, as the sweep's batch takes them (#3489).
+	hold, err := lockLinkedHold(ctx, tx, before.ID)
+	if err != nil {
+		return err
+	}
 	hctx, deferred := deferHealth(ctx)
 	jctx, tb := withTransitions(hctx)
-	if err := p.sweepLinkedDueStreaks(jctx, tx, before.ID, time.Now().UTC()); err != nil {
+	if err := p.sweepLinkedDueStreaks(jctx, tx, hold, time.Now().UTC()); err != nil {
+		return err
+	}
+	// What the sweep owed is written now, so the judging below sees it.
+	if err := p.flushComponentTransitions(hctx, tx, tb); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `update `+relationshipTable(before.Type)+` set ended_at = greatest(now(), created_at) where id = $1`, before.ID); err != nil {
@@ -574,13 +583,12 @@ func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc Relatio
 	if err := keepEnded(ctx, tx, before); err != nil {
 		return err
 	}
-	if err := endLinkedStreaks(ctx, tx, before.ID); err != nil {
+	// Then what the record held there is judged again without it, so an
+	// alarm that stood on the record's value alone ends with the link.
+	if err := p.endLinkedHold(hctx, tx, actorID, before, hold); err != nil {
 		return err
 	}
 	if err := wakeLinkedComponents(ctx, tx, []string{before.ID}); err != nil {
-		return err
-	}
-	if err := p.flushComponentTransitions(hctx, tx, tb); err != nil {
 		return err
 	}
 	if err := deferred.flush(ctx, p, tx); err != nil {

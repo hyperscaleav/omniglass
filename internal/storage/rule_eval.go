@@ -90,6 +90,12 @@ type ruleOwner struct {
 // health lock. A severity
 // level write (UpdateSeverityLevel) enters the same order at its top: the
 // rules naming the level FOR UPDATE, then the level's row, then health.
+// Ending a record's relationship (EndRelationship, #3820) holds the
+// relationship's row, then takes, once each and in order, the rows of the
+// rules the record holds something under (FOR SHARE, by id), the due marks
+// a release may park, and every one of those series locks in one sorted
+// statement (lockLinkedHold); it takes no series lock after that, so it
+// never waits on one out of key order against a batch. Health comes last.
 //
 // Above the rule rows sit the rows a binding's reach turns on (#3252): a
 // product binding's write takes its product's row FOR UPDATE, a component

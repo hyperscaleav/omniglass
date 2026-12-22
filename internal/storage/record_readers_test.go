@@ -848,7 +848,9 @@ func TestASystemIsNotPassedOverWhenAKeptPropertyMoves(t *testing.T) {
 
 // Ending a relationship ends the streaks its record held on the component,
 // but never one whose sustain has already run out (#3820): what the sweep
-// owed the component is paid first, while the record still describes it.
+// owed the component is paid first, while the record still describes it, so
+// the alarm it owed opens. The record's value was all it stood on, so it then
+// clears with the link (link_ended).
 func TestEndingALinkPaysAStreakAlreadyDue(t *testing.T) {
 	t.Parallel()
 	r := newRecordRig(t)
@@ -866,11 +868,23 @@ func TestEndingALinkPaysAStreakAlreadyDue(t *testing.T) {
 	}
 	// the hour ran out, and no sweep has come by yet
 	r.exec(t, `update component_event_rule_state set since = since - interval '2 hours' where component_id = $1::uuid`, r.projector)
-	if err := r.gw.EndRelationship(r.ctx, "", r.rel, allRelScopes()); err != nil {
+	// A person ends it: the clear is theirs, written after the owed fire.
+	zeros := make([]byte, 32)
+	if err := r.gw.UpsertRole(r.ctx, storage.Role{Name: "owner", Official: true, Permissions: []string{"*:*"}}); err != nil {
 		t.Fatal(err)
 	}
-	if got := r.rows(t, `select a.id::text from alarm a where a.component_id = $1::uuid and a.cleared_at is null`, r.projector); len(got) != 1 {
-		t.Errorf("proj-1's open alarms = %v after the link ended past the sustain, want left-on, which the sweep owed", got)
+	if _, err := r.gw.BootstrapOwner(r.ctx, storage.OwnerSpec{Username: "root", SecretHash: zeros, Prefix: "root0000"}); err != nil {
+		t.Fatal(err)
+	}
+	root, err := r.gw.AuthenticateBearer(r.ctx, zeros)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.gw.EndRelationship(r.ctx, root.ID, r.rel, allRelScopes()); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.rows(t, `select coalesce(a.cleared_reason, 'open') from alarm a where a.component_id = $1::uuid`, r.projector); len(got) != 1 || got[0] != storage.ClearReasonLinkEnded {
+		t.Errorf("proj-1's alarms = %v after the link ended past the sustain, want left-on, which the sweep owed, cleared with the link", got)
 	}
 	if got := r.rows(t, streaks, r.projector); len(got) != 0 {
 		t.Errorf("proj-1 holds streaks %v after the record left it, want none", got)

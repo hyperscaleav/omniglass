@@ -204,6 +204,19 @@ func TestACodecRuleRaisesFromAPlatformValueAndItsStreakEndsAtARematch(t *testing
 	if n := f.count(t, streak, "codec-a"); n != 0 {
 		t.Errorf("codec-a holds %d long-call streaks after the record left it, want none", n)
 	}
+	// The record's value was the only one the alarm stood on, so the alarm
+	// ends with the link: no value that could clear it can reach codec-a now.
+	if open, err := f.gw.ListAlarms(f.ctx, "codec-a", storage.AlarmFilter{}); err != nil || len(open) != 0 {
+		t.Errorf("open alarms on codec-a after the record left it = %+v (%v), want none", open, err)
+	}
+	if n := f.count(t, `select count(*) from component_event_rule_firing f join component c on c.id = f.component_id
+		where c.name = $1`, "codec-a"); n != 0 {
+		t.Errorf("codec-a holds %d firings after the record left it, want none", n)
+	}
+	if n := f.count(t, `select count(*) from alarm a join component c on c.id = a.component_id
+		where c.name = $1 and a.cleared_reason = 'link_ended'`, "codec-a"); n != 1 {
+		t.Errorf("codec-a has %d alarms cleared with the reason link_ended, want the in-a-call one", n)
+	}
 	rematched := time.Now()
 	f.manage(t, "meetings-cloud", "zr-s", "component", "codec-b")
 	if err := f.gw.EventTick(f.ctx); err != nil {

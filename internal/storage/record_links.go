@@ -740,56 +740,122 @@ func wakeLinkedComponents(ctx context.Context, tx pgx.Tx, ids []string) error {
 	return markStandardRulesDueIn(withChange(ctx), tx, systems...)
 }
 
-// linkedStreaksSQL is the streaks the record the relationship $1 links held
-// on its component (#3820): a rule's pending fire or clear on the component's
-// own value, on a key the service keeps under the record. cols is what each
-// row selects, over the streak st and its rule ru.
-func linkedStreaksSQL(cols string) string {
-	return `select ` + cols + `
+// linkedSeriesSQL is the rule series the record the relationship $1 links
+// reaches on its component (#3820) that a rule holds something on: a pending
+// streak, a firing, or an open alarm, on the component's own value (the
+// empty instance), for a rule on a key the service keeps under the record. Each row is
+// the rule, the component, and whether the series holds a streak.
+func linkedSeriesSQL() string {
+	return `select ru.id::text, r.downstream_component_id::text, st.rule_id is not null
 		from ` + recordRows + ` r
-		join component_event_rule_state st on st.component_id = r.downstream_component_id and st.instance = ''
-		join component_event_rule ru on ru.id = st.rule_id
+		join component_event_rule ru on true
+		left join component_event_rule_state st on st.rule_id = ru.id and st.component_id = r.downstream_component_id and st.instance = ''
 		where r.id = $1::uuid and r.downstream_component_id is not null
+			and (st.rule_id is not null
+				or exists (select 1 from component_event_rule_firing f where f.rule_id = ru.id
+					and f.component_id = r.downstream_component_id and f.instance = '')
+				or exists (select 1 from alarm a where a.component_id = r.downstream_component_id and a.cleared_at is null
+					and ` + ruleAlarmOn("ru.id", "''") + `))
 			and ((ru.sample_lane = 'metric' and exists (select 1 from metric_series ms join metric_type_in_effect() mt on mt.id = ms.metric_type_id
 					where ms.owner_id = r.upstream_component_id and ms.owner_kind = 'component' and ms.instance = r.value
 						and ms.upstream_component_id is null and mt.name = ru.sample_key))
 				or (ru.sample_lane = 'property' and exists (select 1 from property pr join property_type_in_effect() pt on pt.id = pr.property_type_id
 					where pr.component_id = r.upstream_component_id and pr.instance = r.value
 						and pr.upstream_component_id is null and pt.name = ru.sample_key)))
-		order by st.component_id, st.rule_id, st.instance`
+		order by ru.id`
 }
 
-// sweepLinkedDueStreaks acts, in tx, on every streak the record the live
-// relationship id links held on its component whose sustain has already run
-// out by now (#3820), as the sweep would (sweepStreakIn): the owed fire opens
-// its alarm, the owed clear clears it. Run while the relationship is still
-// live, so the act reads the record's value as the component's, as the sweep
-// would have had it come first. Ending the relationship then ends only the
-// streaks not yet due (endLinkedStreaks), and never swallows what the sweep
-// owed. It takes its locks as the sweep's batch does: every linked streak's
-// rule row, shared, then every one's series lock, each set in order, so
-// endLinkedStreaks finds its series locks held. ctx must defer health
-// (deferHealth), so the caller takes its health locks once, last.
-func (p *PG) sweepLinkedDueStreaks(ctx context.Context, tx pgx.Tx, id string, now time.Time) error {
-	held, err := linkedStreaks(ctx, tx, id)
-	if err != nil || len(held) == 0 {
-		return err
+// linkedHold is what ending a record's relationship must settle on its
+// component (#3820): the rule series the record's values reached there that
+// a rule holds something on, read once and locked once.
+type linkedHold struct {
+	component string
+	// rules is every rule holding something on the component's series,
+	// read under its share lock, in id order.
+	rules []EventRule
+	// streak names the rules among them with a pending streak there.
+	streak map[string]bool
+}
+
+// lockLinkedHold reads, in tx, what the record the live relationship id
+// links holds on its component (linkedSeriesSQL), and takes every lock
+// settling it needs, each set once and in order, the order the sweep's
+// batch and a release take them (prepare, sweepStreakBatch, rejudgeSeries):
+// every rule's row FOR SHARE, then the due marks a release may park
+// (lockReleaseDue), then every series lock, sorted in one statement. Nothing
+// after it takes a series lock, so the end never waits on a series lock out
+// of key order. A streak or a firing that a batch writes after this read is
+// not in the set and is left alone: the sweep reads values through live
+// relationships only (streakStillHolds), so it ends a streak the record left.
+// Nil when the record holds nothing there.
+func lockLinkedHold(ctx context.Context, tx pgx.Tx, id string) (*linkedHold, error) {
+	rows, err := tx.Query(ctx, linkedSeriesSQL(), id)
+	if err != nil {
+		return nil, fmt.Errorf("storage: what the linked record holds: %w", err)
 	}
-	ruleIDs := make([]string, 0, len(held))
-	locks := make([]string, 0, len(held))
+	type series struct {
+		rule, component string
+		streak          bool
+	}
+	held, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (series, error) {
+		var s series
+		return s, r.Scan(&s.rule, &s.component, &s.streak)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("storage: what the linked record holds: %w", err)
+	}
+	if len(held) == 0 {
+		return nil, nil
+	}
+	h := &linkedHold{component: held[0].component, streak: map[string]bool{}}
+	ids := make([]string, 0, len(held))
 	for _, s := range held {
-		ruleIDs = append(ruleIDs, s.rule)
-		locks = append(locks, ruleSeriesLockKey(s.rule, s.component, ""))
+		ids = append(ids, s.rule)
+		if s.streak {
+			h.streak[s.rule] = true
+		}
 	}
-	slices.Sort(ruleIDs)
-	if _, err := tx.Exec(ctx, `select 1 from component_event_rule where id = any($1::uuid[]) order by id for share`, slices.Compact(ruleIDs)); err != nil {
-		return fmt.Errorf("storage: lock the linked record's rules: %w", err)
+	rrows, err := tx.Query(ctx, `select `+eventRuleCols+` from component_event_rule where id = any($1::uuid[]) order by id for share`, ids)
+	if err != nil {
+		return nil, fmt.Errorf("storage: lock the linked record's rules: %w", err)
+	}
+	if h.rules, err = pgx.CollectRows(rrows, func(r pgx.CollectableRow) (EventRule, error) { return scanEventRule(r) }); err != nil {
+		return nil, fmt.Errorf("storage: lock the linked record's rules: %w", err)
+	}
+	insts := make([][]string, len(h.rules))
+	locks := make([]string, len(h.rules))
+	for i, r := range h.rules {
+		insts[i] = []string{""}
+		locks[i] = ruleSeriesLockKey(r.ID, h.component, "")
+	}
+	if err := lockReleaseDue(ctx, tx, h.component, h.rules, insts); err != nil {
+		return nil, err
 	}
 	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended(k, 0)) from (select k from unnest($1::text[]) as t(k) order by k) s`, locks); err != nil {
-		return fmt.Errorf("storage: lock the linked record's series: %w", err)
+		return nil, fmt.Errorf("storage: lock the linked record's series: %w", err)
 	}
-	rows, err := tx.Query(ctx, linkedStreaksSQL(`st.component_id::text, st.instance, st.pending, st.since, `+
-		componentBindingsSQL("st.component_id", "ru.id")+`, `+ruleCols("ru.")), id)
+	return h, nil
+}
+
+// sweepLinkedDueStreaks acts, in tx, on every streak of h whose sustain has
+// already run out by now (#3820), as the sweep would (sweepStreakIn): the
+// owed fire opens its alarm, the owed clear clears it. Run while the
+// relationship is still live, so the act reads the record's value as the
+// component's, as the sweep would have had it come first. Ending the
+// relationship then ends only the streaks not yet due (endLinkedStreaks),
+// and never swallows what the sweep owed. lockLinkedHold took its locks; a
+// streak outside h is left to the sweep. ctx must defer health
+// (deferHealth), so the caller takes its health locks once, last.
+func (p *PG) sweepLinkedDueStreaks(ctx context.Context, tx pgx.Tx, h *linkedHold, now time.Time) error {
+	if h == nil || len(h.streak) == 0 {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `select st.component_id::text, st.instance, st.pending, st.since, `+
+		componentBindingsSQL("st.component_id", "ru.id")+`, `+ruleCols("ru.")+`
+		from component_event_rule_state st
+		join component_event_rule ru on ru.id = st.rule_id
+		where st.component_id = $1::uuid and st.instance = '' and st.rule_id = any($2::uuid[])
+		order by st.rule_id`, h.component, slices.Sorted(maps.Keys(h.streak)))
 	if err != nil {
 		return fmt.Errorf("storage: the linked record's due streaks: %w", err)
 	}
@@ -805,45 +871,49 @@ func (p *PG) sweepLinkedDueStreaks(ctx context.Context, tx pgx.Tx, id string, no
 	return nil
 }
 
-// linkedStreak is a streak a record's relationship held: its rule and the
-// component it is on.
-type linkedStreak struct{ rule, component string }
+// ClearReasonLinkEnded is the reason an alarm clears with when the only
+// value it stood on was a record's, and the relationship linking that record
+// to the component ended (#3820): nothing that could clear it reaches the
+// component any more.
+const ClearReasonLinkEnded = "link_ended"
 
-// linkedStreaks is the streaks the record the relationship id links held on
-// its component (linkedStreaksSQL), in lock order.
-func linkedStreaks(ctx context.Context, tx pgx.Tx, id string) ([]linkedStreak, error) {
-	rows, err := tx.Query(ctx, linkedStreaksSQL(`st.rule_id::text, st.component_id::text`), id)
-	if err != nil {
-		return nil, fmt.Errorf("storage: the linked record's streaks: %w", err)
+// endLinkedHold settles, in tx and after the relationship r ended, what the
+// record held on its component (h, locked by lockLinkedHold) (#3820). Once
+// the relationship ends, the record's values no longer describe the
+// component, so what they started there does not go on: each streak ends,
+// and each series is judged again without the record, as a release judges it
+// (judgeSeriesTx with release). A series the component still has a value for
+// is judged by that value. One left with none lets go of its firing and its
+// alarm, audited as actorID, with the reason link_ended. ctx must defer
+// health (deferHealth).
+func (p *PG) endLinkedHold(ctx context.Context, tx pgx.Tx, actorID string, r *Relationship, h *linkedHold) error {
+	if h == nil {
+		return nil
 	}
-	held, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (linkedStreak, error) {
-		var s linkedStreak
-		return s, r.Scan(&s.rule, &s.component)
-	})
-	if err != nil {
-		return nil, fmt.Errorf("storage: the linked record's streaks: %w", err)
+	for _, rule := range h.rules {
+		if !h.streak[rule.ID] {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `delete from component_event_rule_state where rule_id = $1 and component_id = $2 and instance = ''`,
+			rule.ID, h.component); err != nil {
+			return fmt.Errorf("storage: end the linked record's streak: %w", err)
+		}
 	}
-	return held, nil
-}
-
-// endLinkedStreaks ends, in tx, the streaks the record the relationship id
-// links held on its component (linkedStreaksSQL) (#3820). Once the
-// relationship ends, the record's values no longer describe the component, so
-// what they had started there does not go on. A streak already due was acted
-// on first (sweepLinkedDueStreaks). Each streak's series lock is taken first,
-// in order, as an evaluation takes it.
-func endLinkedStreaks(ctx context.Context, tx pgx.Tx, id string) error {
-	held, err := linkedStreaks(ctx, tx, id)
+	m := newRuleMatcher(p, nil)
+	o, err := m.ownerFacts(ctx, tx, h.component)
 	if err != nil {
 		return err
 	}
-	for _, s := range held {
-		if err := lockRuleSeries(ctx, tx, s.rule, s.component, ""); err != nil {
-			return err
+	cause := clearCause{ClearReasonLinkEnded, "record " + r.Value + " no longer linked from " + r.UpstreamName}
+	for _, rule := range h.rules {
+		if !rule.Enabled {
+			continue
 		}
-		if _, err := tx.Exec(ctx, `delete from component_event_rule_state where rule_id = $1 and component_id = $2 and instance = ''`,
-			s.rule, s.component); err != nil {
-			return fmt.Errorf("storage: end the linked record's streak: %w", err)
+		// The rule as its bindings make it; one no binding reaches any more
+		// still lets go of what it held.
+		bound, _ := m.bound(rule, o, "")
+		if _, err := p.judgeSeriesTx(ctx, tx, actorID, bound, o, "", true, cause); err != nil {
+			return err
 		}
 	}
 	return nil
