@@ -131,16 +131,18 @@ type CommandRecord struct {
 	RelationshipID   string
 	ViaID            string
 	Via              string
+	ViaLabel         string
 	// ViaHidden is a command whose sending component the reader may not read:
-	// what names or quotes that component is left out (HideVia).
+	// that component is named and no more is said of it (HideVia).
 	ViaHidden bool
 }
 
 // HideVia leaves out what a command says of the component that sends it, for
-// a reader who may not read that component: its name, the endpoint, outpost
-// and driver that carry the command, and its answer.
+// a reader who may not read that component: its id, the relationship, the
+// endpoint, outpost and driver that carry the command, and its answer. Its name
+// and label stay, since it touched the component the reader reads (#3869).
 func (r *CommandRecord) HideVia() {
-	r.ViaHidden, r.ViaID, r.Via, r.RelationshipID = true, "", "", ""
+	r.ViaHidden, r.ViaID, r.RelationshipID = true, "", ""
 	r.Endpoint, r.EndpointID, r.Outpost, r.Driver, r.Reply = "", "", "", "", nil
 	if r.ExecError != "" {
 		r.ExecError = "it could not be sent"
@@ -241,7 +243,7 @@ var commandReadCols = `c.id, c.ts, c.component_id::text, comp.name, ct.name, c.i
 	coalesce(ride.id::text, ''), coalesce(ride.name, ''),
 	coalesce(` + collectorNameSQL("ride.outpost_id", "ride.transport") + `, ''),
 	coalesce(drv.name, ''), drv.spec,
-	coalesce(c.relationship_type, ''), coalesce(c.relationship_id::text, ''), coalesce(via.id::text, ''), coalesce(via.name, ''),
+	coalesce(c.relationship_type, ''), coalesce(c.relationship_id::text, ''), coalesce(via.id::text, ''), coalesce(via.name, ''), coalesce(via.label, ''),
 	coalesce(route_key.name, '')`
 
 // commandReadFrom joins what the read shape needs.
@@ -290,7 +292,7 @@ func scanCommandRecord(row pgx.Row, specs specCache) (*CommandRecord, error) {
 		&r.IssuerID, &username, &service, &outpostName,
 		&r.SettleWindowSeconds, &propTarget, &metricTarget, &intendedProp, &intendedMetric,
 		&r.EndpointID, &r.Endpoint, &r.Outpost, &r.Driver, &spec,
-		&r.RelationshipType, &r.RelationshipID, &r.ViaID, &r.Via, &routeKey); err != nil {
+		&r.RelationshipType, &r.RelationshipID, &r.ViaID, &r.Via, &r.ViaLabel, &routeKey); err != nil {
 		return nil, err
 	}
 	r.Issuer = userIdent(username, service, outpostName)

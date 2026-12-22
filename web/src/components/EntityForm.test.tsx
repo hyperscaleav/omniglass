@@ -89,7 +89,7 @@ function formApi(me: Me, systemActions: string[], over: Table = {}): Table {
     "/auth/me": me,
     "/systems": {
       systems: [
-        { id: uuidFor("ef-sys"), name: "huddle", label: "Huddle Room", standard: "huddle-room", system_type: "huddle", location: uuidFor("ef-room"), actions: systemActions },
+        { id: uuidFor("ef-sys"), name: "huddle", label: "Huddle Room", standard: "huddle-room", system_type: "huddle", location: "huddle-room", location_id: uuidFor("ef-room"), actions: systemActions },
       ],
     },
     "/locations": {
@@ -323,6 +323,33 @@ describe("a component's memberships, editable from its own face (#767)", () => {
     const writes = () => server.calls.filter((c) => c.method !== "GET" && c.path.includes("/members/")).map((c) => ({ method: c.method, path: c.path }));
     return { slot: () => slot, server, writes };
   }
+
+  // A system the reader cannot open is named with no id (#3869): there is
+  // nothing to remove or make primary by, so it is a plain chip.
+  it("names a membership the reader cannot open, with no way to remove it, and leaves it on save", async () => {
+    const hidden = { component: "mic", component_id: comp, component_health: "healthy", primary: true, system: "vault", system_label: "Vault AV", system_count: 2 } as unknown as ReturnType<typeof member>;
+    const { slot, writes } = await mountComponent(owner, [hidden, member(gamma, "gamma", false)], memberWrites());
+    expect(screen.getByText("Vault AV")).toBeTruthy();
+    slot().begin();
+    flush();
+    expect(await screen.findByRole("button", { name: "Remove Gamma Room" })).toBeTruthy();
+    const chip = screen.getByText("Vault AV").closest(".badge") as HTMLElement;
+    expect(within(chip).getByText("primary")).toBeTruthy();
+    expect(within(chip).queryByRole("button")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Remove Gamma Room" }));
+    await slot().save();
+    await waitFor(() => expect(writes()).toEqual([{ method: "DELETE", path: `/systems/${gamma}/members/${comp}` }]));
+  });
+
+  it("says where a component sits by name when the reader cannot open the location", async () => {
+    await mountComponent(owner, [], {
+      "/components": { components: [{ id: comp, name: "mic", label: "Mic", product: "generic-device", location: "vault", location_label: "Records Vault", location_withheld: true, system_count: 0, actions: ["update"] }] },
+      // Another location the reader can open shares the name.
+      "/locations": { locations: [{ id: uuidFor("mf-other"), name: "vault", label: "Wine Vault", location_type: "room" }] },
+    });
+    expect(await screen.findByText("Records Vault")).toBeTruthy();
+    expect(screen.queryByText("Wine Vault")).toBeNull();
+  });
 
   const alsoServes = (form: HTMLElement) => within(form).findByRole("combobox", { name: "Also serves..." });
 

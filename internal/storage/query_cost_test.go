@@ -1052,6 +1052,63 @@ func TestQueryCostOfListingComponentsThatMayManage(t *testing.T) {
 	})
 }
 
+// A component's memberships name every system it is in, for a reader who may
+// open none of them, one of them, or all (#3869). Whether the reader may open
+// each is decided in the one statement, from the reader's own scope, so the
+// read costs the same however many systems the fleet holds.
+func TestQueryCostOfReadingAComponentsMemberships(t *testing.T) {
+	t.Parallel()
+	for _, r := range []struct {
+		name string
+		read func(first string) scope.Set
+		open int // how many of the component's systems the reader may open
+	}{
+		{"none of its systems", func(string) scope.Set { return scope.Set{} }, 0},
+		{"one of its systems", func(id string) scope.Set { return scope.Set{IDs: []string{id}} }, 1},
+	} {
+		querycost.Check(t, querycost.Path{
+			Name: "read a component's memberships as a reader who may open " + r.name,
+			Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+				ctx, all := context.Background(), scope.Set{All: true}
+				gw := db.Gateway(t)
+				if err := seed.Run(ctx, gw); err != nil {
+					t.Fatal(err)
+				}
+				db.Exec(t, `insert into component (name, product_id) select 'comp-' || n, id from generate_series(1, $1::int) n, product where name = 'generic-device'`, items)
+				db.Exec(t, `insert into system (name, label) select 'sys-' || n, 'System ' || n from generate_series(1, $1::int) n`, items)
+				db.Exec(t, `insert into system_member (system_id, component_id, is_primary)
+					select s.id, c.id, s.name = c.name from (select id, substr(name, 6) as name from component where name like 'comp-%') c
+					join (select id, substr(name, 5) as name from system where name like 'sys-%') s on s.name = c.name or (c.name = '1' and s.name in ('2', '3'))`)
+				db.Exec(t, `analyze`)
+				var first string
+				if err := db.Conn.QueryRow(ctx, `select id from system where name = 'sys-1'`).Scan(&first); err != nil {
+					t.Fatal(err)
+				}
+				read := r.read(first)
+				return func() error {
+					got, err := gw.ComponentMemberships(ctx, "comp-1", all, read)
+					if err != nil {
+						return err
+					}
+					open := 0
+					for _, m := range got {
+						if m.SystemUUID != "" {
+							open++
+						}
+						if m.SystemLabel == "" {
+							return fmt.Errorf("a membership with no label: %+v", m)
+						}
+					}
+					if len(got) != 3 || open != r.open {
+						return fmt.Errorf("%d systems named and %d open, want 3 and %d", len(got), open, r.open)
+					}
+					return nil
+				}
+			},
+		})
+	}
+}
+
 // The fleet queue lists the system alarms a service's values hold, from a
 // service that manages a large fleet of records but none of these systems
 // (#3633). How it relates is read by a probe per type that stops at its first

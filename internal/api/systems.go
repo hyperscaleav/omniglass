@@ -27,10 +27,12 @@ type systemBody struct {
 	StandardID     string            `json:"standard_id,omitempty" doc:"The standard's uuid; the stable form of standard"`
 	SystemType     string            `json:"system_type,omitempty" doc:"The system_type's name, for display: what this system is for (board, class, video-wall). Omitted for an unclassified system. Distinct from standard, which is the contract it is built to."`
 	SystemTypeID   string            `json:"system_type_id,omitempty" doc:"The system_type's uuid; the stable form of system_type"`
-	ParentID       *string           `json:"parent_id,omitempty" doc:"The parent system's id, the canonical handle"`
-	Parent         *string           `json:"parent,omitempty" doc:"The parent system's name, for display; absent for a root system, and (with parent_id) where the caller may not read the parent"`
-	LocationID     *string           `json:"location_id,omitempty" doc:"The location's id, the canonical handle"`
-	Location       *string           `json:"location,omitempty" doc:"The location's name, for display; absent, with location_id, where the caller may not read it (location:read)"`
+	ParentID       *string           `json:"parent_id,omitempty" doc:"The parent system's id, the canonical handle; absent for a root system, and where the caller may not read the parent (system:read)"`
+	Parent         *string           `json:"parent,omitempty" doc:"The parent system's name, for display; absent for a root system. A caller who may not read the parent still sees its name and label, with no parent_id"`
+	ParentLabel    string            `json:"parent_label,omitempty" doc:"The parent system's label; absent when it has none"`
+	LocationID     *string           `json:"location_id,omitempty" doc:"The location's id, the canonical handle; absent when the system has no location of its own, and where the caller may not read the location (location:read)"`
+	Location       *string           `json:"location,omitempty" doc:"The location's name, for display; absent when the system has no location of its own. A caller who may not read the location still sees its name and label, with no location_id"`
+	LocationLabel  string            `json:"location_label,omitempty" doc:"The location's label; absent when it has none"`
 	MemberCount    int               `json:"member_count" doc:"How many components are bound into this system"`
 	Path           string            `json:"path,omitempty" doc:"The dotted address (e.g. boi.17c.$sys.av). Set on a GET or LIST response; empty on a create/update/move/rename response (refetch the row to see it)."`
 	PathSegments   []string          `json:"path_segments,omitempty" doc:"path split on '.', accessors included, so the round trip through the resolver stays lossless."`
@@ -49,7 +51,7 @@ func toSystemBody(s *storage.System) systemBody {
 		NameGenerated: s.NameGenerated, LabelGenerated: s.LabelGenerated,
 		Standard: derefStr(s.StandardName), StandardID: derefStr(s.StandardID),
 		SystemType: derefStr(s.SystemTypeName), SystemTypeID: derefStr(s.SystemTypeID),
-		ParentID: s.ParentID, Parent: s.ParentName, LocationID: s.LocationID, Location: s.LocationName,
+		ParentID: s.ParentID, Parent: s.ParentName, ParentLabel: s.ParentLabel, LocationID: s.LocationID, Location: s.LocationName, LocationLabel: s.LocationLabel,
 		MemberCount: s.MemberCount,
 		Path:        s.Path, PathSegments: s.PathSegments, Renders: toRenderBody(s.Path, s.Renders),
 	}

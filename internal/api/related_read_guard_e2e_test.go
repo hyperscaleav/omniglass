@@ -16,36 +16,29 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// relatedReadExempt is the guard's only allowance: a response field that may
-// name a row its reader cannot open, each with the decision that admits it.
-// A field here is dropped from a body before it is scanned, on every route
-// when its route is "", else on that route alone; a route is never exempt as
-// a whole. A field with keys is not dropped whole: only those keys of it (of
-// the object, or of each object in the list) are, and the rest is scanned, so
-// the field may name a hidden row by those keys and nothing else.
-var relatedReadExempt = map[string]struct {
-	route, why string
-	keys       []string
-}{
+// relatedReadExempt is the guard's allowance beside the name-only reference
+// (stripNameOnly): a response field that may name a row its reader cannot
+// open, each with the decision that admits it. A field here is dropped from a
+// body before it is scanned, on every route when its route is "", else on that
+// route alone; a route is never exempt as a whole.
+var relatedReadExempt = map[string]struct{ route, why string }{
 	// The dotted address is the row's own address (ADR-0089): it spells the
 	// placement and the ancestors a reference resolves through. Whether it is
 	// served to a reader who cannot open every row it spells is the open
 	// question #3040 records for the architect; the related-row fields beside
 	// it (parent, location, system) are hardened regardless.
-	"path":            {"", "the address (ADR-0089), open on #3040", nil},
-	"path_segments":   {"", "the address (ADR-0089), open on #3040", nil},
-	"renders":         {"", "the address (ADR-0089), open on #3040", nil},
-	"location_path":   {"/search", "the search hit's address (ADR-0089), open on #3040", nil},
-	"location_labels": {"/search", "the search hit's address as words (ADR-0089), open on #3040", nil},
-	// What touched a row the reader can read is named by its name and label,
-	// as plain text, even where the reader cannot open it (ADR-3633): the
-	// component whose alarm caused an alarm, and the services behind the
-	// values of one. Their ids, and the rest of them, are still
-	// scanned. TestAHiddenRootOrManagerIsNamedAndNothingMore pins the exact keys.
-	"root_alarm":   {"", "what caused it, by name and label (ADR-3633)", []string{"component", "component_label"}},
-	"managed_by":   {"", "the service it came through, by name and label (ADR-3633)", []string{"name", "label"}},
-	"scheduled_by": {"", "the booking service it came through, by name and label (ADR-3633)", []string{"name", "label"}},
+	"path":            {"", "the address (ADR-0089), open on #3040"},
+	"path_segments":   {"", "the address (ADR-0089), open on #3040"},
+	"renders":         {"", "the address (ADR-0089), open on #3040"},
+	"location_path":   {"/search", "the search hit's address (ADR-0089), open on #3040"},
+	"location_labels": {"/search", "the search hit's address as words (ADR-0089), open on #3040"},
 }
+
+// readRowFacts are the fields that share a name-only reference's prefix and
+// say something of the row being read, not of the row the reference names: how
+// many systems the component is in, and that its reader may not open its
+// location.
+var readRowFacts = map[string]bool{"system_count": true, "location_withheld": true}
 
 // TestNoReadNamesARowItsReaderCannotOpen is #3040's guard. Three narrowly
 // scoped readers, one on a single component, one on a single system and one on
@@ -54,7 +47,9 @@ var relatedReadExempt = map[string]struct {
 // the reader holds), and no response may carry the name or id of a row the
 // reader cannot open: the component's parent, its location, its primary
 // system, the readable system's parent and location, a hidden member of it,
-// the readable location's parent. A new read that names a
+// the readable location's parent. The one way to name such a row is a
+// name-only reference (ADR-3869): its name and its label, with no id and no
+// other field of it (stripNameOnly). A new read that says anything more of a
 // related row without checking the reader's scope on that row's tier fails
 // here, wherever it is registered.
 func TestNoReadNamesARowItsReaderCannotOpen(t *testing.T) {
@@ -91,6 +86,18 @@ func TestNoReadNamesARowItsReaderCannotOpen(t *testing.T) {
 	c.do(owner, http.MethodPut, "/systems/vis-sys/members/vis-comp", nil, http.StatusNoContent)
 	c.do(owner, http.MethodPost, "/components", map[string]any{"name": "zq-member", "product": "generic-device"}, http.StatusCreated)
 	c.do(owner, http.MethodPut, "/systems/vis-sys/members/zq-member", nil, http.StatusNoContent)
+	// Each hidden row has a label, so a reference to it carries both words a
+	// name-only one may, and the label holds the needle too.
+	for _, r := range []struct{ base, name string }{
+		{"/locations/", "zq-site"}, {"/systems/", "zq-sys"}, {"/systems/", "zq-psys"}, {"/components/", "zq-parent"}, {"/components/", "zq-member"},
+	} {
+		c.do(owner, http.MethodPatch, r.base+r.name, map[string]any{"label": "Label of " + r.name}, http.StatusOK)
+	}
+	// The visible rows' labels are typed, so none is generated from a hidden
+	// row's (that is the open question of #3040, beside the address).
+	for _, path := range []string{"/locations/vis-floor", "/systems/vis-sys", "/components/vis-comp"} {
+		c.do(owner, http.MethodPatch, path, map[string]any{"label": "Visible"}, http.StatusOK)
+	}
 	// Bands on every hidden owner, so the cascades have something to name.
 	c.do(owner, http.MethodPost, "/tags", map[string]any{"name": "band-key"}, http.StatusCreated)
 	for _, base := range []string{"/locations/zq-site", "/systems/zq-sys", "/components/zq-parent"} {
@@ -101,9 +108,10 @@ func TestNoReadNamesARowItsReaderCannotOpen(t *testing.T) {
 			"name": "band-" + o.kind, "value_type": "string", "owner_kind": o.kind, "owner": o.name, "value": "v",
 		}, http.StatusCreated)
 	}
-	// An open alarm on each member, so the alarm reads have rows.
+	// An open alarm on each member, so the alarm reads have rows. Its message
+	// names its component, so a hidden alarm's words are a leak the scan sees.
 	for _, comp := range []string{"vis-comp", "zq-member"} {
-		if _, err := gw.RaiseAlarm(ctx, "", comp, storage.AlarmSpec{Severity: "high", Message: "guard", DedupKey: "guard"}); err != nil {
+		if _, err := gw.RaiseAlarm(ctx, "", comp, storage.AlarmSpec{Severity: "high", Message: "guard " + comp, DedupKey: "guard"}); err != nil {
 			t.Fatalf("raise alarm on %s: %v", comp, err)
 		}
 	}
@@ -266,8 +274,42 @@ func plantHiddenTouches(t *testing.T, ctx context.Context, dsn string) {
 	}
 }
 
-// TestAHiddenRootOrManagerIsNamedAndNothingMore pins the two keyed exemptions
-// above (ADR-3633): a reader of vis-comp sees the component that caused its
+// The guard lets a hidden row be named by a name-only reference wherever one
+// sits, and still sees anything else of that row beside it (ADR-3869): an id,
+// or any other field, inside the reference itself.
+func TestTheGuardStillSeesALeakInsideANameOnlyReference(t *testing.T) {
+	t.Parallel()
+	const id = "0190a0a0-0000-7000-8000-000000000001"
+	for _, tc := range []struct {
+		name, body string
+		leaks      bool
+	}{
+		{"an object of a name and a label", `{"managed_by": [{"name": "zq-row", "label": "Label of zq-row"}]}`, false},
+		{"a field and its label", `{"location": "zq-row", "location_label": "Label of zq-row", "location_withheld": true}`, false},
+		{"a system beside the component's count", `{"system": "zq-row", "system_label": "Label of zq-row", "system_count": 2}`, false},
+		{"under a key the guard has never seen", `{"new_thing": {"deep": [{"name": "zq-row", "label": "Label of zq-row"}]}}`, false},
+		{"an id in the object", `{"managed_by": [{"name": "zq-row", "label": "Label of zq-row", "id": "` + id + `"}]}`, true},
+		{"an id beside the field", `{"location": "zq-row", "location_label": "Label of zq-row", "location_id": "` + id + `"}`, true},
+		{"an id under any other key", `{"root_alarm": {"component": "zq-row", "component_label": "Label of zq-row", "source": "` + id + `"}}`, true},
+		{"another field in the object", `{"managed_by": [{"name": "zq-row", "label": "Label of zq-row", "health": "outage"}]}`, true},
+		{"another field beside the field", `{"system": "zq-row", "system_label": "Label of zq-row", "system_health": "outage"}`, true},
+		{"a name with no label", `{"system": "zq-row"}`, true},
+		{"an object with no label", `{"system": {"name": "zq-row"}}`, true},
+		{"the hidden alarm's words", `{"root_alarm": {"component": "zq-row", "component_label": "Label of zq-row", "message": "zq-row is down"}}`, true},
+	} {
+		var v any
+		if err := json.Unmarshal([]byte(tc.body), &v); err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(stripExempt("/x", v))
+		if got := strings.Contains(string(raw), "zq-row") || strings.Contains(string(raw), id); got != tc.leaks {
+			t.Errorf("%s: the guard sees a leak = %v, want %v: %s, scanned as %s", tc.name, got, tc.leaks, tc.body, raw)
+		}
+	}
+}
+
+// TestAHiddenRootOrManagerIsNamedAndNothingMore pins the name-only references
+// of an alarm (ADR-3869): a reader of vis-comp sees the component that caused its
 // alarm and the service it came through by name and label, and no other
 // field of either, on every read that returns the alarm.
 func TestAHiddenRootOrManagerIsNamedAndNothingMore(t *testing.T) {
@@ -371,18 +413,16 @@ func fillPath(route string, params []string, fill map[string]string) (string, bo
 	return out, true
 }
 
-// stripExempt drops every relatedReadExempt field that applies on route from
-// a decoded JSON value.
+// stripExempt drops every relatedReadExempt field that applies on route, and
+// the words of every name-only reference, from a decoded JSON value.
 func stripExempt(route string, v any) any {
 	switch x := v.(type) {
 	case map[string]any:
+		stripNameOnly(x)
 		for k := range x {
 			if e, ok := relatedReadExempt[k]; ok && (e.route == "" || e.route == route) {
-				if e.keys == nil {
-					delete(x, k)
-					continue
-				}
-				dropKeys(x[k], e.keys)
+				delete(x, k)
+				continue
 			}
 			x[k] = stripExempt(route, x[k])
 		}
@@ -394,18 +434,40 @@ func stripExempt(route string, v any) any {
 	return v
 }
 
-// dropKeys drops keys from an object, or from each object in a list.
-func dropKeys(v any, keys []string) {
-	switch x := v.(type) {
-	case map[string]any:
-		for _, k := range keys {
-			delete(x, k)
-		}
-	case []any:
-		for _, e := range x {
-			dropKeys(e, keys)
+// stripNameOnly drops the name and the label of each name-only reference in m
+// (ADR-3869), known by its shape and not by its key. It is spelled two ways:
+// an object holding a name, a label and nothing else, or a field with its
+// label beside it (location and location_label). Any other field of the named
+// row beside the two (location_id, location_health) makes it no reference, so
+// it is scanned whole and the name in it is a leak.
+func stripNameOnly(m map[string]any) {
+	isText := func(k string) bool { _, ok := m[k].(string); return ok }
+	if len(m) == 2 && isText("name") && isText("label") {
+		delete(m, "name")
+		delete(m, "label")
+		return
+	}
+	var refs []string
+	for k := range m {
+		if isText(k) && isText(k+"_label") && !saysMoreOf(m, k) {
+			refs = append(refs, k)
 		}
 	}
+	for _, k := range refs {
+		delete(m, k)
+		delete(m, k+"_label")
+	}
+}
+
+// saysMoreOf reports whether m holds a field of the row ref names beyond its
+// name and label.
+func saysMoreOf(m map[string]any, ref string) bool {
+	for k := range m {
+		if strings.HasPrefix(k, ref+"_") && k != ref+"_label" && !readRowFacts[k] {
+			return true
+		}
+	}
+	return false
 }
 
 // clip is the stretch of raw around the first leaked name or id.

@@ -86,6 +86,11 @@ type Component struct {
 	PrimarySystem   *string
 	PrimarySystemID *string
 	SystemCount     int
+	// PrimarySystemLabel, ParentLabel and LocationLabel are the labels of the
+	// rows those names are of, "" where a row has none or there is no row.
+	PrimarySystemLabel string
+	ParentLabel        string
+	LocationLabel      string
 	// ReportsOnOthers is whether the component is, or was, the upstream end of a
 	// manages or schedules relationship (#3739).
 	ReportsOnOthers bool
@@ -211,17 +216,18 @@ type ComponentMove struct {
 // --- component CRUD (read/delete via the generic helpers) --------------------
 
 const componentCols = `id, name, coalesce(label, ''), parent_id,
-	-- The primary membership, both forms: the name for display and the id as the
-	-- canonical handle. The arc points at the primary key, so the join is by id.
-	(select s.name from system s join system_member m on m.system_id = s.id
+	-- The primary membership, both forms: the name and label for display and the id
+	-- as the canonical handle. The arc points at the primary key, so the join is by
+	-- id. A name and its label are read together, as one array, in one probe.
+	(select array[s.name, coalesce(s.label, '')] from system s join system_member m on m.system_id = s.id
 	  where m.component_id = component.id and m.is_primary) as primary_system,
 	(select m.system_id from system_member m where m.component_id = component.id and m.is_primary) as primary_system_id,
 	(select count(*) from system_member m where m.component_id = component.id) as system_count,
 	location_id, product_id,
 	-- The names the API addresses these by. The ids stay for the scope walks and
 	-- tree joins, which are internal; a name is what leaves the process.
-	(select p.name from component p where p.id = component.parent_id) as parent_name,
-	(select l.name from location l where l.id = component.location_id) as location_name,
+	(select array[p.name, coalesce(p.label, '')] from component p where p.id = component.parent_id) as parent_name,
+	(select array[l.name, coalesce(l.label, '')] from location l where l.id = component.location_id) as location_name,
 	(select pr.name from product pr where pr.id = component.product_id) as product_handle,
 	name_generated, ordinal, label_generated,
 	created_at, updated_at,
@@ -233,11 +239,24 @@ const componentCols = `id, name, coalesce(label, ''), parent_id,
 
 func scanComponent(row pgx.Row) (*Component, error) {
 	var c Component
-	if err := row.Scan(&c.ID, &c.Name, &c.Label, &c.ParentID, &c.PrimarySystem, &c.PrimarySystemID, &c.SystemCount,
-		&c.LocationID, &c.ProductID, &c.ParentName, &c.LocationName, &c.ProductHandle, &c.NameGenerated, &c.Ordinal, &c.LabelGenerated, &c.CreatedAt, &c.UpdatedAt, &c.ReportsOnOthers); err != nil {
+	var system, parent, location []string
+	if err := row.Scan(&c.ID, &c.Name, &c.Label, &c.ParentID, &system, &c.PrimarySystemID, &c.SystemCount,
+		&c.LocationID, &c.ProductID, &parent, &location, &c.ProductHandle, &c.NameGenerated, &c.Ordinal, &c.LabelGenerated, &c.CreatedAt, &c.UpdatedAt, &c.ReportsOnOthers); err != nil {
 		return nil, err
 	}
+	c.PrimarySystem, c.PrimarySystemLabel = nameAndLabel(system)
+	c.ParentName, c.ParentLabel = nameAndLabel(parent)
+	c.LocationName, c.LocationLabel = nameAndLabel(location)
 	return &c, nil
+}
+
+// nameAndLabel is a related row's name and label from the array a read shape
+// selects them as: nil and "" with no such row.
+func nameAndLabel(ref []string) (name *string, label string) {
+	if len(ref) != 2 {
+		return nil, ""
+	}
+	return &ref[0], ref[1]
 }
 
 var componentConfig = scopedConfig[Component]{

@@ -8,7 +8,7 @@ import { withBase } from "../lib/base";
 
 // One system a component is part of, as its strip draws a row (#3803). `href` is
 // set only where the reader may open the system; a system they may not open is
-// its name alone, as plain text with no link and no health (ADR-3633).
+// its name alone, as plain text with no link and no health (ADR-3869).
 export type StripSystem = {
   key: string;
   label: string;
@@ -25,21 +25,21 @@ export type StripSystem = {
 // SystemsStrip: the systems a component is part of, one strip labelled with the
 // plain noun like its siblings (Location, Component), a row for each system:
 // its icon, its name, its health, the slot this component fills, and PRIMARY
-// where the component is in more than one. A component in no system still shows
-// the card, reading None, so a component's page has the same shape every time;
+// where the component is in more than one. Every system is named, whether or not
+// the reader may open it (#3869). A component in no system still shows the card, reading None, so a component's page has the same shape every time;
 // while its memberships load the card is there and empty. A plain click on a name
 // opens the system over this view (onOpen); a modified click or a middle click
 // still follows the link.
 export default function SystemsStrip(props: {
   systems: StripSystem[];
-  // Systems this component is in that the reader may not read (its count less the rows shown).
-  hidden?: number;
+  // How many systems the component is in, when the read that names them was refused.
+  refused?: number;
   // The memberships are still loading: the card holds its place and says nothing yet.
   loading?: boolean;
   onOpen?: (key: string) => void;
 }) {
-  const hidden = () => Math.max(0, props.hidden ?? 0);
-  const total = () => props.systems.length + hidden();
+  const refused = () => props.refused ?? 0;
+  const total = () => props.systems.length || refused();
   const open = (e: MouseEvent, s: StripSystem) => {
     if (!props.onOpen || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
@@ -55,8 +55,7 @@ export default function SystemsStrip(props: {
         />
         <Show when={props.systems.length > 0} fallback={
           <Show when={!props.loading} fallback={<span data-testid="strip-loading" class="min-h-5 flex-1" />}>
-            {/* TODO(#3869): name hidden systems as plain text */}
-            <span data-testid="strip-none" class="text-muted">{hidden() > 0 ? "Hidden from you" : "None"}</span>
+            <span data-testid="strip-none" class="text-muted">{refused() > 0 ? "Hidden from you" : "None"}</span>
           </Show>
         }>
         <ul class="flex min-w-0 flex-1 flex-col gap-1.5">
@@ -85,10 +84,6 @@ export default function SystemsStrip(props: {
               </li>
             )}
           </For>
-          <Show when={hidden() > 0}>
-            {/* TODO(#3869): name hidden systems as plain text */}
-            <li data-testid="strip-hidden" class="text-muted">{`and ${hidden()} more hidden from you`}</li>
-          </Show>
         </ul>
         </Show>
       </section>

@@ -16,9 +16,9 @@ import (
 // TestRelationReadsNameOnlyWhatTheirReaderCanOpen is #3032, the rule #3021
 // set for a system's health applied to the three reads that list a related
 // row from the other tier: a system's slots and members name only components
-// the reader's own component:read admits, and a component's memberships name
-// only systems its system:read admits, so none of them names a row GET
-// /components/{name} or GET /systems/{name} would answer 404 for. The counts
+// the reader's own component:read admits, so neither names a row GET
+// /components/{name} would answer 404 for. A component's memberships name every
+// system it is in, each it cannot open by name and label alone (ADR-3869). The counts
 // beside them (a slot's assigned and understaffed, a membership's
 // system_count) are the relation's own, counted over every row, the same for
 // everyone who may read the parent.
@@ -67,6 +67,7 @@ func TestRelationReadsNameOnlyWhatTheirReaderCanOpen(t *testing.T) {
 	}
 	type memberWire struct {
 		System      string `json:"system"`
+		SystemID    string `json:"system_id"`
 		Component   string `json:"component"`
 		SystemCount int    `json:"system_count"`
 	}
@@ -199,17 +200,26 @@ func TestRelationReadsNameOnlyWhatTheirReaderCanOpen(t *testing.T) {
 		}
 		if r.readsComponent {
 			ms, raw := memberships(tok)
-			got := []string{}
+			// Every system disp-1 is in is named for whoever reads disp-1
+			// (ADR-3869); the id comes only with the ones they can open.
+			got, opens := []string{}, []string{}
 			for _, m := range ms {
 				got = append(got, m.System)
+				if m.SystemID != "" {
+					opens = append(opens, m.System)
+				}
 				if m.SystemCount != 2 {
 					t.Errorf("%s: disp-1's system_count in %s = %d, want 2: the count is the component's own", r.name, m.System, m.SystemCount)
 				}
 			}
-			if want := opened("room-av", "room-b"); !slices.Equal(got, want) {
-				t.Errorf("%s: memberships %v, want %v", r.name, got, want)
+			if all, want := []string{"room-av", "room-b"}, opened("room-av", "room-b"); !slices.Equal(got, all) || !slices.Equal(opens, want) {
+				t.Errorf("%s: memberships name %v and open %v, want %v and %v", r.name, got, opens, all, want)
 			}
-			hidden(raw, "the memberships read")
+			for _, n := range []string{"room-av", "room-b"} {
+				if !slices.Contains(r.opens, n) && strings.Contains(raw, ids[n]) {
+					t.Errorf("%s: the memberships read carries the id of %s, which the reader cannot open", r.name, n)
+				}
+			}
 		}
 	}
 }

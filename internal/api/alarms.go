@@ -84,9 +84,8 @@ type alarmBody struct {
 // upstreamComponentBody is a component a value, event, log line or alarm came
 // through (#3633, #3739): the one shape every read names it by.
 type upstreamComponentBody struct {
-	Name  string `json:"name" doc:"The service, by its current name"`
-	Label string `json:"label,omitempty" doc:"What an operator reads for the managing component; absent when it has no label, and the name stands in"`
-	ID    string `json:"id,omitempty" doc:"The managing component's uuid, the stable form of name, so a link survives a rename; left out when the caller may not read the managing component (component:read), who then sees its name and label alone, as plain text (ADR-3633)"`
+	NameRef
+	ID string `json:"id,omitempty" doc:"The managing component's uuid, the stable form of name, so a link survives a rename; left out when the caller may not read the managing component (component:read), who then sees its name and label alone, as plain text (ADR-3633)"`
 }
 
 // splitAlarmServices sorts the components named on an alarm into the list
@@ -95,7 +94,7 @@ type upstreamComponentBody struct {
 // relates by before schedules routed values.
 func splitAlarmServices(svcs []storage.AlarmService) (managed, scheduled []upstreamComponentBody) {
 	for _, o := range svcs {
-		b := upstreamComponentBody{Name: o.Name, Label: o.Label, ID: o.ID}
+		b := upstreamComponentBody{NameRef: NameRef{Name: o.Name, Label: o.Label}, ID: o.ID}
 		if o.Through == relationship.TypeSchedules {
 			scheduled = append(scheduled, b)
 		} else {
@@ -137,7 +136,7 @@ func (a *authenticator) scrubUpstreams(ctx context.Context, gw storage.Gateway, 
 			r.Label = labels[r.ID]
 		}
 		if !visible[r.ID] {
-			r.ID = ""
+			*r = r.NameRef.upstream()
 		}
 	}
 	return nil
@@ -246,8 +245,7 @@ func rootBodyOf(a *storage.Alarm) *alarmRootBody {
 	if a.RootAlarmID == "" || (a.RootComponentID == "" && a.OwnerKind != "system") {
 		return nil
 	}
-	return &alarmRootBody{ID: a.RootAlarmID, Component: a.RootComponentName, ComponentLabel: a.RootComponentLabel, ComponentID: a.RootComponentID,
-		Message: a.RootMessage, RaisedAt: a.RootRaisedAt, ClearedAt: a.RootClearedAt}
+	return &alarmRootBody{ID: a.RootAlarmID, Component: a.RootComponentName, ComponentLabel: a.RootComponentLabel, ComponentID: a.RootComponentID}
 }
 
 // scrubRoots names each alarm's root by its component's name and label alone
@@ -263,7 +261,16 @@ func (a *authenticator) scrubRoots(ctx context.Context, gw storage.Gateway, bodi
 	for i := range bodies {
 		roots[i] = &bodies[i].RootAlarm
 	}
-	return a.scrubRootRefs(ctx, gw, roots)
+	return a.scrubAndDescribeRoots(ctx, gw, roots)
+}
+
+// scrubAndDescribeRoots cuts each root the caller may not open down to its
+// component's name and label, then reads what the others say.
+func (a *authenticator) scrubAndDescribeRoots(ctx context.Context, gw storage.Gateway, roots []**alarmRootBody) error {
+	if err := a.scrubRootRefs(ctx, gw, roots); err != nil {
+		return err
+	}
+	return describeRoots(ctx, gw, roots)
 }
 
 // scrubRootRefs cuts each named root whose component the caller's
@@ -285,7 +292,7 @@ func (a *authenticator) scrubRootRefs(ctx context.Context, gw storage.Gateway, r
 	}
 	for _, r := range roots {
 		if *r != nil && (*r).ComponentID != "" && !rel.admits("component", &(*r).ComponentID) {
-			*r = &alarmRootBody{Component: (*r).Component, ComponentLabel: (*r).ComponentLabel}
+			*r = NameRef{Name: (*r).Component, Label: (*r).ComponentLabel}.root()
 		}
 	}
 	return nil

@@ -223,7 +223,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
       <KindBadge kind={p.d.kind} outlet={p.d.outlet} port={p.d.port} role={p.d.role} />
       <PortDown d={p.d} upstream={labelOf(p.d.upstream_id, p.d.upstream)} />
       <PortUnknown d={p.d} upstream={labelOf(p.d.upstream_id, p.d.upstream)} />
-      <Show when={holds().has(p.d.upstream_id)}>
+      <Show when={holds().some((h) => h.id === p.d.upstream_id)}>
         <Tooltip as="span" tabIndex={0} data-testid="dep-holding" class="badge badge-error badge-sm badge-outline" content="This upstream's gate is closed on this component's endpoints, so they are held until it opens.">holding this</Tooltip>
       </Show>
       <HealthBadge health={healthOf(p.d.upstream_id)} size="sm" />
@@ -336,7 +336,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
             </Show>
             <Show when={further().length > 0}>
               <p data-testid="dep-held-through" class="text-xs text-base-content/70">
-                Held through <For each={further()}>{(h, i) => <>{i() > 0 ? ", " : ""}<Show when={h.id} fallback={<>a component you cannot open</>}><a href={withBase(`/components/${h.id}`)} class="underline">{labelOf(h.id, h.name)}</a></Show></>}</For>, further up the chain.
+                Held through <For each={further()}>{(h, i) => <>{i() > 0 ? ", " : ""}<Show when={h.id} fallback={<>{h.name || "a deleted component"}</>}><a href={withBase(`/components/${h.id}`)} class="underline">{labelOf(h.id, h.name)}</a></Show></>}</For>, further up the chain.
               </p>
             </Show>
           </div>

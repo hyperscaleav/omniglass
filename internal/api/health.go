@@ -237,6 +237,9 @@ func (a *authenticator) healthOut(ctx context.Context, gw storage.Gateway, rep *
 	for i := range out.Body.Transitions {
 		roots = append(roots, &out.Body.Transitions[i].RootAlarm)
 	}
+	// The root behind the health is named alone; one on an alarm also says
+	// what it says.
+	named := len(roots)
 	for i := range out.Body.Members {
 		for j := range out.Body.Members[i].Alarms {
 			roots = append(roots, &out.Body.Members[i].Alarms[j].RootAlarm)
@@ -253,6 +256,9 @@ func (a *authenticator) healthOut(ctx context.Context, gw storage.Gateway, rep *
 		roots = append(roots, &out.Body.Alarms[i].RootAlarm)
 	}
 	if err := a.scrubRootRefs(ctx, gw, roots); err != nil {
+		return nil, err
+	}
+	if err := describeRoots(ctx, gw, roots[named:]); err != nil {
 		return nil, err
 	}
 	if err := a.scrubServices(ctx, gw, out.Body.Alarms); err != nil {

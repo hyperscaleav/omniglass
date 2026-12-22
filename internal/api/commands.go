@@ -96,8 +96,9 @@ type commandVia struct {
 	RelationshipType string `json:"relationship_type" enum:"manages" doc:"The relationship type it goes through"`
 	RelationshipID   string `json:"relationship_id,omitempty" doc:"The relationship's uuid"`
 	Component        string `json:"component,omitempty" doc:"The component that sends it, by name; absent once that component is deleted"`
-	ComponentID      string `json:"component_id,omitempty" doc:"The sending component's uuid"`
-	Hidden           bool   `json:"hidden,omitempty" doc:"True when the sending component is outside your component:read: its name, the endpoint, outpost and driver that carry the command, and its answer are left out"`
+	ComponentLabel   string `json:"component_label,omitempty" doc:"That component's current label; absent when it has none"`
+	ComponentID      string `json:"component_id,omitempty" doc:"The sending component's uuid; absent where the caller may not read it (component:read)"`
+	Hidden           bool   `json:"hidden,omitempty" doc:"True when the sending component is outside your component:read: component and component_label name it, and its id, the relationship's id, the endpoint, outpost and driver that carry the command, and its answer are left out"`
 }
 
 // toCommandBody renders a record.
@@ -111,8 +112,12 @@ func toCommandBody(r *storage.CommandRecord) commandBody {
 		Endpoint: r.Endpoint, EndpointID: r.EndpointID, Outpost: r.Outpost, Driver: r.Driver,
 		Issuer: r.Issuer, IssuerID: r.IssuerID, CausedEventID: r.CausedEventID, SettledEventID: r.SettledEventID,
 	}
-	if r.RelationshipType != "" {
-		b.Via = &commandVia{RelationshipType: r.RelationshipType, RelationshipID: r.RelationshipID, Component: r.Via, ComponentID: r.ViaID, Hidden: r.ViaHidden}
+	switch {
+	case r.RelationshipType == "":
+	case r.ViaHidden:
+		b.Via = NameRef{Name: r.Via, Label: r.ViaLabel}.via(r.RelationshipType)
+	default:
+		b.Via = &commandVia{RelationshipType: r.RelationshipType, RelationshipID: r.RelationshipID, Component: r.Via, ComponentLabel: r.ViaLabel, ComponentID: r.ViaID}
 	}
 	if r.ObservedAt != nil && len(r.ObservedValue) > 0 {
 		b.Observed = &commandObservation{Value: r.ObservedValue, At: *r.ObservedAt}
@@ -343,8 +348,9 @@ func resolveCommandReader(ctx context.Context, a *authenticator, gw storage.Gate
 	return id, nil
 }
 
-// hideUnreadableVia leaves the sending component out of every command sent
-// through one the caller may not read, deciding a whole page in one read.
+// hideUnreadableVia leaves out all but the name and label of the sending
+// component of every command sent through one the caller may not read, deciding
+// a whole page in one read.
 func hideUnreadableVia(ctx context.Context, a *authenticator, gw storage.Gateway, recs ...*storage.CommandRecord) error {
 	read := a.scopeFor(ctx, "component", "read")
 	if read.All {

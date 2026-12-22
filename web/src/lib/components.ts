@@ -23,17 +23,20 @@ export type Component = {
   // two components can now legally share a name and only the uuid tells them
   // apart).
   location_id?: string;
-  // True when the component is placed at a location the reader may not read
-  // (#3040): location and location_id are absent, yet it has a location of its
-  // own, so none is to be inferred from its system.
+  location_label?: string;
+  // True when the component is placed at a location the reader may not open:
+  // location and location_label name it, and location_id is absent (#3869).
   location_withheld?: boolean;
   parent?: string;
   parent_id?: string;
+  parent_label?: string;
   // The name of the component's primary system, its default when no system is
   // named, and how many it belongs to in total. Derived from membership: a
   // component can be in several, so there is no single pointer to read.
+  // system_id is absent where the reader may not open the system.
   system?: string;
   system_id?: string;
+  system_label?: string;
   system_count: number;
   // True when the component is, or was, the service in an observation
   // relationship, so its page asks what it reported on others (#3739). Optional

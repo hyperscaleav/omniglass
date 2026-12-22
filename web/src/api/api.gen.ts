@@ -691,9 +691,9 @@ export const AlarmBodyRaisedByRuleKind = {
 export type UpstreamComponentBody = {
   /** The managing component's uuid, the stable form of name, so a link survives a rename; left out when the caller may not read the managing component (component:read), who then sees its name and label alone, as plain text (ADR-3633) */
   id?: string;
-  /** What an operator reads for the managing component; absent when it has no label, and the name stands in */
+  /** What an operator reads for it; absent when it has no label, and the name stands in */
   label?: string;
-  /** The service, by its current name */
+  /** Its current name */
   name: string;
 };
 
@@ -1434,19 +1434,23 @@ export type ComponentBody = {
   label?: string;
   /** Whether the platform rendered this label from a label rule rather than an operator typing it. Read-only: write label to claim it, write an empty label to hand it back. */
   label_generated: boolean;
-  /** The location's name, for display; absent, with location_id, where the caller may not read it (location:read) */
+  /** The location's name, for display; absent when the component has no location of its own. A caller who may not read the location still sees its name and label, with no location_id */
   location?: string;
-  /** The location's id, the canonical handle */
+  /** The location's id, the canonical handle; absent when the component has no location of its own, and where the caller may not read the location (location:read) */
   location_id?: string;
-  /** True when the component is placed at a location the caller may not read, so location and location_id are absent: it has a location of its own, and none is to be inferred from its system */
+  /** The location's label; absent when it has none */
+  location_label?: string;
+  /** True when the component is placed at a location the caller may not read (location:read): location and location_label name it, and location_id is absent */
   location_withheld?: boolean;
   name: string;
   /** Whether the platform picked this name (a server-side generator) rather than an operator typing it. */
   name_generated: boolean;
-  /** The parent component's name, for display; absent for a root component, and (with parent_id) where the caller may not read the parent */
+  /** The parent component's name, for display; absent for a root component. A caller who may not read the parent still sees its name and label, with no parent_id */
   parent?: string;
-  /** The parent component's id, the canonical handle */
+  /** The parent component's id, the canonical handle; absent for a root component, and where the caller may not read the parent (component:read) */
   parent_id?: string;
+  /** The parent component's label; absent when it has none */
+  parent_label?: string;
   /** The dotted address (e.g. boi.17c.415a.$comp.display-1): derived from the component's own placement, never from a system it belongs to. Set on a GET or LIST response; empty on a create/update/move/rename/resetName response (refetch the row to see it). */
   path?: string;
   /**
@@ -1464,12 +1468,14 @@ export type ComponentBody = {
   renders?: RenderBody;
   /** True when this component manages or schedules anything, or did, so it may have reported values, events or log lines on others (the reported reads). A relationship that has ended still counts */
   reports_on_others: boolean;
-  /** Name of the component's primary system, its default when no system is named. A component may belong to several; read /components/{name}/memberships for each one the caller may read. Absent, with system_id, where the caller may not read the primary system (system:read); system_count still counts it. */
+  /** Name of the component's primary system, its default when no system is named. A component may belong to several; read /components/{name}/memberships for each one. A caller who may not read the system still sees its name and label, with no system_id */
   system?: string;
   /** How many systems this component belongs to; more than one means it is shared. */
   system_count: number;
-  /** The primary system's id, the canonical handle */
+  /** The primary system's id, the canonical handle; absent when it is in no system, and where the caller may not read the system (system:read) */
   system_id?: string;
+  /** The primary system's label; absent when it has none */
+  system_label?: string;
 };
 
 export type BatchCreateComponentsOutputBody = {
@@ -1703,19 +1709,23 @@ export type SystemBody = {
   label?: string;
   /** Whether the platform rendered this label from a label rule rather than an operator typing it. Read-only: write label to claim it, write an empty label to hand it back. */
   label_generated: boolean;
-  /** The location's name, for display; absent, with location_id, where the caller may not read it (location:read) */
+  /** The location's name, for display; absent when the system has no location of its own. A caller who may not read the location still sees its name and label, with no location_id */
   location?: string;
-  /** The location's id, the canonical handle */
+  /** The location's id, the canonical handle; absent when the system has no location of its own, and where the caller may not read the location (location:read) */
   location_id?: string;
+  /** The location's label; absent when it has none */
+  location_label?: string;
   /** How many components are bound into this system */
   member_count: number;
   name: string;
   /** Whether the platform picked this name (from the system_type's stem) rather than an operator typing it. */
   name_generated: boolean;
-  /** The parent system's name, for display; absent for a root system, and (with parent_id) where the caller may not read the parent */
+  /** The parent system's name, for display; absent for a root system. A caller who may not read the parent still sees its name and label, with no parent_id */
   parent?: string;
-  /** The parent system's id, the canonical handle */
+  /** The parent system's id, the canonical handle; absent for a root system, and where the caller may not read the parent (system:read) */
   parent_id?: string;
+  /** The parent system's label; absent when it has none */
+  parent_label?: string;
   /** The dotted address (e.g. boi.17c.$sys.av). Set on a GET or LIST response; empty on a create/update/move/rename response (refetch the row to see it). */
   path?: string;
   /**
@@ -2781,9 +2791,11 @@ export const CommandViaRelationshipType = {
 export type CommandVia = {
   /** The component that sends it, by name; absent once that component is deleted */
   component?: string;
-  /** The sending component's uuid */
+  /** The sending component's uuid; absent where the caller may not read it (component:read) */
   component_id?: string;
-  /** True when the sending component is outside your component:read: its name, the endpoint, outpost and driver that carry the command, and its answer are left out */
+  /** That component's current label; absent when it has none */
+  component_label?: string;
+  /** True when the sending component is outside your component:read: component and component_label name it, and its id, the relationship's id, the endpoint, outpost and driver that carry the command, and its answer are left out */
   hidden?: boolean;
   /** The relationship's uuid */
   relationship_id?: string;
@@ -6945,8 +6957,10 @@ export type SystemMemberBody = {
   system: string;
   /** How many systems this component belongs to in total, including any the caller may not read; more than one means it is shared */
   system_count: number;
-  /** The system's uuid, the address to navigate by: a bare name is unique only within its placement, so a shared component's memberships can name two systems that share a name */
-  system_id: string;
+  /** The system's uuid, the address to navigate by: a bare name is unique only within its placement, so a shared component's memberships can name two systems that share a name. Absent where the caller may not read the system (system:read), who sees its name and label alone */
+  system_id?: string;
+  /** The system's label; absent when it has none */
+  system_label?: string;
 };
 
 export type ListComponentMembershipsOutputBody = {
@@ -10644,13 +10658,15 @@ export type ReachReadingBody = {
 };
 
 export type ReachGateReasonBody = {
-  /** An upstream reason only: the name of the component source names, when the caller may read it; absent otherwise, and for every other kind */
+  /** An upstream reason only: the name of the component the endpoint is held by; absent once that one is deleted, and for every other kind */
   component?: string;
+  /** That component's current label; absent when it has none */
+  component_label?: string;
   /** The reason's kind: disrupted, a disruptive command (a reboot) delivered to the endpoint's component, which lifts on the endpoint's first up reading after the command type's quiet period or at its hold backstop; unreachable, two consecutive down readings from the endpoint's reachability probe, which lifts on its next up reading; upstream, a component the endpoint's component is reached through (a path dependency, #1652) has a closed gate on this outpost, which holds the endpoint's probes as well as its polls until the upstream opens, then lifts on the endpoint's own next up reading (at once when it has no probe) */
   kind: string;
   /** When the reason began: for disrupted, the command's delivery; for unreachable, the first of the down readings that closed the gate; for upstream, when the upstream's gate closed this endpoint's */
   since: string;
-  /** What added the reason: for disrupted, the command (command-<id>); for unreachable, the reachability probe's task id; for upstream, the uuid of the component it is held by: the root of the chain (a gateway behind a gateway names the one whose own gate is closed), or the direct upstream once that one opens and waits on its own probe. An upstream the caller may not read (component:read), or one since deleted, leaves it empty: the reason still says the endpoint is held upstream */
+  /** What added the reason: for disrupted, the command (command-<id>); for unreachable, the reachability probe's task id; for upstream, the uuid of the component it is held by: the root of the chain (a gateway behind a gateway names the one whose own gate is closed), or the direct upstream once that one opens and waits on its own probe. An upstream the caller may not read (component:read) leaves it empty and is named by component and component_label alone; one since deleted leaves all three empty: the reason still says the endpoint is held upstream */
   source: string;
 };
 
@@ -19828,7 +19844,7 @@ export const getListComponentMembershipsUrl = (name: string,) => {
 }
 
 /**
- * The systems this component is bound into, ordered by name. A component may belong to several: a rack DSP serving three rooms is a member of all three, and each of them depends on it. Exactly one membership may be marked primary, the default for a question asked without a system in hand. Lists only the systems the caller's system:read admits; each membership's system_count still counts every system. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+ * The systems this component is bound into, ordered by name. A component may belong to several: a rack DSP serving three rooms is a member of all three, and each of them depends on it. Exactly one membership may be marked primary, the default for a question asked without a system in hand. Every system is listed: one outside the caller's system:read is named by its name and label alone, with no system_id. Gated by component:read; an out-of-scope component is a non-disclosing 404.
  * @summary List the systems a component is in
  */
 export const listComponentMemberships = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentMembershipsResponse> => {
