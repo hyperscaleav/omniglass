@@ -116,4 +116,10 @@ describe("silentDevice", () => {
     expect(silentDevice(run([], ["model-number: not found at $.model"]))).toBeNull();
     expect(silentDevice(run([]))).toBeNull();
   });
+  it("leaves a parse fault alone even when the key it names reads like a network failure", () => {
+    const p = "collection: driver poll x/scalars: x/scalars:";
+    expect(silentDevice(run([], [`${p} emit "timeout": not found at $.timeout`]))).toBeNull();
+    expect(silentDevice(run([], [`${p} emit "dial-tone" faulted on 2 of 2 records (all): not found at $.connect: x`]))).toBeNull();
+    expect(silentDevice(run([], [`${p} record_key "host-unreachable": not found`]))).toBeNull();
+  });
 });
