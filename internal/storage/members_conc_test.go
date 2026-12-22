@@ -69,11 +69,11 @@ func TestFirstMembershipRaceIsSerialized(t *testing.T) {
 	// The statement under test, exactly as addMemberTx issues it, preceded by the
 	// serialization that makes it safe.
 	const lock = `select pg_advisory_xact_lock(hashtextextended($1, 0))`
-	const ins = `insert into system_member (system_id, component_id, is_primary)
-		select s.id, c.id, not exists (select 1 from system_member where component_id = c.id)
+	const ins = `insert into membership_relationship (downstream_system_id, upstream_component_id, is_primary, by)
+		select s.id, c.id, not exists (select 1 from membership_relationship where upstream_component_id = c.id), 'hand'
 		from system s, component c
 		where s.name = $1 and c.name = $2
-		on conflict (system_id, component_id) do nothing`
+		on conflict (downstream_system_id, upstream_component_id) where upstream_component_id is not null do nothing`
 
 	txA, err := a.Begin(ctx)
 	if err != nil {
@@ -140,9 +140,9 @@ func TestFirstMembershipRaceIsSerialized(t *testing.T) {
 	}
 
 	// Both memberships exist and exactly one is the default.
-	rows, err := a.Query(ctx, `select s.name, m.is_primary from system_member m
-		join system s on s.id = m.system_id
-		where m.component_id = (select id from component where name = 'race-dsp')`)
+	rows, err := a.Query(ctx, `select s.name, m.is_primary from membership_relationship m
+		join system s on s.id = m.downstream_system_id
+		where m.upstream_component_id = (select id from component where name = 'race-dsp')`)
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}

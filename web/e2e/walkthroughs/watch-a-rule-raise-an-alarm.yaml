@@ -14,7 +14,7 @@
 # are break-a-device-in-one-click's to show.
 #
 # The system's view refreshes on its own (#940), so it is opened in the page,
-# from the panel's Systems it serves, before the alarm opens, and the alarm
+# from the systems strip at the top of its page, before the alarm opens, and the alarm
 # lands in Alarms while it is open: no reload.
 title: Watch a rule raise an alarm
 description: A simulated touch panel has just been unplugged. Open the system it serves, and watch the official reachability rule open a High alarm that takes the system to outage while you look.
@@ -26,7 +26,7 @@ steps:
     caption: This is the touch panel in the Hubble system.
   - wait: { text: unplugged, exact: true }
     caption: It was unplugged a moment ago.
-  - click: '[data-testid="leaf-memberships"] button:has([data-system-label]:text-is("Hubble"))'
+  - click: '[data-testid="strip-systems"] a:has([data-system-label]:text-is("Hubble"))'
     caption: Open the system. The rule waits 15 seconds, so one missed check never pages.
   - wait: { selector: '[data-testid="alarms-box"]:has-text("hq-mr86-1-touch-control-1")', timeout: 45000 }
     caption: The panel stayed down, so the rule opened a High alarm, with no reload.

@@ -43,7 +43,7 @@ the builtins it admits, and its run budget. The table below is generated from th
   A rule that reads one slot's member this way runs once for each component in that slot.
 
   A rule can also read the system **whole**, as lists. `members` lists every component in the system, in
-  a slot or not, and each child system that fills a slot. `unslotted` lists those in no slot. `slots`
+  a slot or not, and each system that fills a slot. `unslotted` lists those in no slot. `slots`
   lists the slots in use: those outside any choice, and those of a choice's active setup. One slot reads
   as `slot.<name>` (written `slot["confidence-monitor"]` when its name has a hyphen), with its
   `members`. A member has a `name`, a `slot` (empty when it fills none), an `alarm_effect` (`outage`,
@@ -51,7 +51,7 @@ the builtins it admits, and its run budget. The table below is generated from th
   list function (`#["temperature"]`). A component that does not report a key is left out of a list read
   by that key. A slot also has a `name`, a `quorum`, `satisfying` (how many members have no open alarm that
   means outage) and `healthy` (how many have none that means outage or degraded). In a slot that holds
-  systems, each member is a child system: it reads the child's own values (a calc rule's output on it,
+  systems, each member is a system that fills the slot: it reads the child's own values (a calc rule's output on it,
   say), never its `health`. The list functions fold a list: `any`, `all`, `count`, `filter`, `sum` and
   `len`. `sum(slot.sensors.members, #["temperature"]) / len(slot.sensors.members)` is an average, and
   `count(slot.mics.members, .alarm_effect == "outage")` counts the microphones that are down. The shipped

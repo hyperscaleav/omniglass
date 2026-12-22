@@ -804,18 +804,18 @@ describe("a slot that holds systems", () => {
     return { ...result, server };
   }
 
-  it("offers this system's own children built to an accepted standard and not in a slot, and nothing else", async () => {
+  it("offers any system built to an accepted standard and not in a slot here, its own children or not (#3636)", async () => {
     const { getByLabelText, queryByLabelText } = await mountHalf();
     const picker = getByLabelText("System to fill half") as HTMLSelectElement;
-    expect(Array.from(picker.options).map((o) => o.value)).toEqual(["", uuidFor("half-b")]);
+    expect(Array.from(picker.options).map((o) => o.value)).toEqual(["", uuidFor("half-b"), uuidFor("half-d")]);
     // No component control on a slot that takes systems.
     expect(queryByLabelText("Component to fill half")).toBeNull();
     expect(queryByLabelText("Expected input for half")).toBeNull();
   });
 
-  it("offers every child where the slot names no standard", async () => {
+  it("offers every other system where the slot names no standard", async () => {
     const { getByLabelText } = await mountHalf({ slot: { ...half, accepted_standards: [] } });
-    expect(Array.from((getByLabelText("System to fill half") as HTMLSelectElement).options).map((o) => o.value)).toEqual(["", uuidFor("half-b"), uuidFor("half-c")]);
+    expect(Array.from((getByLabelText("System to fill half") as HTMLSelectElement).options).map((o) => o.value)).toEqual(["", uuidFor("half-b"), uuidFor("half-c"), uuidFor("half-d")]);
   });
 
   it("assigns the picked child and reads the slots and health again", async () => {
@@ -848,7 +848,7 @@ describe("a slot that holds systems", () => {
   it("says what is missing when no child can fill it, instead of an empty picker", async () => {
     const { getByText, queryByLabelText } = await mountHalf({ systems: [system, sys("half-a")] });
     expect(queryByLabelText("System to fill half")).toBeNull();
-    expect(getByText("No child system left to assign. Add one under this system, built to Divisible half.")).toBeTruthy();
+    expect(getByText("No system left to fill it, built to Divisible half.")).toBeTruthy();
   });
 
   // Filling a slot changes the child too, so it takes update on both.
@@ -866,8 +866,8 @@ describe("a slot that holds systems", () => {
 
   it("says the systems could not be read, and reads them again on Retry, instead of none left", async () => {
     const { getByRole, queryByText, findByLabelText, server } = await mountHalf({ routes: { "/systems": () => reply({ status: 502, title: "Bad Gateway", detail: "upstream down" }, 502) } });
-    expect(getByRole("alert").textContent).toContain("The child systems could not be read: upstream down");
-    expect(queryByText(/No child system left/)).toBeNull();
+    expect(getByRole("alert").textContent).toContain("The systems could not be read: upstream down");
+    expect(queryByText(/No system left/)).toBeNull();
     server.set("/systems", { systems: fleet });
     fireEvent.click(getByRole("button", { name: "Retry" }));
     expect(await findByLabelText("System to fill half")).toBeTruthy();

@@ -312,7 +312,7 @@ func TestReclassifyingASystemRestampsItsMembers(t *testing.T) {
 }
 
 // Membership is the write path nothing in the epic's own list named: a
-// component's primary system is a row in system_member, and every act that
+// component's primary system is a row in membership_relationship, and every act that
 // binds, unbinds or re-defaults one changes what SystemTypeLabel reads.
 func TestMembershipChangesRestampTheComponent(t *testing.T) {
 	t.Parallel()

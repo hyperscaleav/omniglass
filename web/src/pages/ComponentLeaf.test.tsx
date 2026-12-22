@@ -10,7 +10,7 @@ import { type Me } from "../lib/auth";
 import { type Command } from "../lib/commands";
 import { uuidFor } from "../lib/testids";
 import { SEEDED_LEVELS } from "../lib/testseverity";
-import { serve, type Table, type Req } from "../testing/server";
+import { serve, reply, type Table, type Req } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
 import { idleWatch } from "../testing/idle_watch";
 import { tipOf } from "../test-tip";
@@ -181,21 +181,22 @@ describe("the component leaf", () => {
     await mount();
     const trail = screen.getByTestId("breadcrumb");
     expect(within(trail).getByRole("link", { name: "Explore" })).toBeTruthy();
-    expect(within(trail).getAllByRole("link").filter((a) => !a.closest('[data-testid="lead-system"]'))[0].textContent).toBe("Explore");
+    expect(within(trail).getAllByRole("link")[0].textContent).toBe("Explore");
     fireEvent.click(within(trail).getByRole("link", { name: "Explore" }));
     expect(await screen.findByTestId("fleet-page")).toBeTruthy();
     expect(window.location.pathname + window.location.search).toBe(`/web/explore?node=${uuidFor("cf-c-bar")}`);
   });
 
   // The two-line header (#2575): line 1 is the kind's list, the label as the one
-  // h1 and the primary system; line 2 is the location path, as links.
-  it("line 1 reads Components / label (system), line 2 the location path, one h1, no body breadcrumb", async () => {
+  // h1; line 2 is the location path, as links. The systems ride the strip
+  // under the header (#3803), not the title.
+  it("line 1 reads Components / label, line 2 the location path, one h1, no body breadcrumb", async () => {
     await mount();
     const bar = document.querySelector("header")!;
     const line1 = within(bar).getByTestId("header-line-1");
     expect(within(line1).getByRole("link", { name: "Components" })).toBeTruthy();
-    expect(within(line1).getByRole("link", { name: "Boardroom System" })).toBeTruthy();
-    expect(line1.textContent).toBe("Components/Video Bar 1(Boardroom System)");
+    expect(within(line1).queryByRole("link", { name: "Boardroom System" })).toBeNull();
+    expect(line1.textContent).toBe("Components/Video Bar 1");
     const trail = within(bar).getByTestId("breadcrumb");
     expect(line1.contains(trail)).toBe(false);
     expect(within(trail).getByRole("link", { name: "Headquarters" })).toBeTruthy();
@@ -217,23 +218,25 @@ describe("the component leaf", () => {
     expect(within(card).queryByText(/driven by/)).toBeNull();
   });
 
-  // Each fact once (#872 audit): in the room its one system makes, the location
-  // and the system are one thing, already named by "Systems it serves" (and
-  // the path), so no location card says it again.
-  it("shows no location card where its location is the room of a system it serves", async () => {
+  // The page has the same shape every time (#3803): the SYSTEM card, then the
+  // LOCATION card, even where the location is the room of its one system.
+  it("shows both the system and the location card where its location is the room of its system", async () => {
     await mount();
-    expect(screen.queryByTestId("location-card")).toBeNull();
-    expect(within(screen.getByTestId("leaf-memberships")).getByText("Boardroom System")).toBeTruthy();
+    expect(within(screen.getByTestId("strip-systems")).getByText("Boardroom System")).toBeTruthy();
+    const card = screen.getByTestId("location-card");
+    expect(within(card).getByText("Boardroom A")).toBeTruthy();
+    const strip = screen.getByTestId("strip-systems");
+    expect(strip.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   // A system is its name and its address (#2757): "Boardroom System" at the
   // room "Boardroom A" reads as the two, the address beside the name.
-  it("lists each system it serves by name with its address beside it", async () => {
+  it("names each system with its address beside it", async () => {
     await mount();
-    const row = within(screen.getByTestId("leaf-memberships")).getByText("Boardroom System", { selector: "[data-system-label]" }).closest("[data-testid=system-name]") as HTMLElement;
+    const row = within(screen.getByTestId("strip-systems")).getByText("Boardroom System", { selector: "[data-system-label]" }).closest("[data-testid=system-name]") as HTMLElement;
     expect(within(row).getByText("Boardroom A", { selector: "[data-system-address]" })).toBeTruthy();
     // An unplaced system has no address to add.
-    const overflow = within(screen.getByTestId("leaf-memberships")).getByText("Overflow", { selector: "[data-system-label]" }).closest("[data-testid=system-name]") as HTMLElement;
+    const overflow = within(screen.getByTestId("strip-systems")).getByText("Overflow", { selector: "[data-system-label]" }).closest("[data-testid=system-name]") as HTMLElement;
     expect(overflow.querySelector("[data-system-address]")).toBeNull();
   });
 
@@ -242,6 +245,178 @@ describe("the component leaf", () => {
     const card = screen.getByTestId("location-card");
     expect(within(card).getByText("Headquarters")).toBeTruthy();
     expect(within(card).getByTestId("location-provenance").textContent).toBe("set here");
+  });
+
+  // The systems strip (#3803): the plain noun, a row for each system, its health,
+  // the slot this component fills, and PRIMARY where there are several.
+  describe("the systems strip (#3803)", () => {
+    const sid = (n: string) => uuidFor(n);
+    const one = [{ component: "videobar-1", system: "boardroom", system_id: sid("cf-s-a"), primary: true, system_count: 1 }];
+    const two = [
+      { component: "videobar-1", system: "boardroom", system_id: sid("cf-s-a"), primary: true, system_count: 2 },
+      { component: "videobar-1", system: "overflow", system_id: sid("cf-s-b"), primary: false, system_count: 2 },
+    ];
+
+    it("labels one system System, with its icon, name as a link, health and slot", async () => {
+      await mount(undefined, one);
+      const strip = screen.getByTestId("strip-systems");
+      expect(within(strip).getByText("System")).toBeTruthy();
+      expect(within(strip).queryByText("Systems")).toBeNull();
+      expect(within(strip).getAllByTestId("strip-system")).toHaveLength(1);
+      expect(within(strip).getByRole("img", { name: "System" })).toBeTruthy();
+      const a = within(strip).getByRole("link", { name: /Boardroom System/ });
+      expect(a.getAttribute("href")).toBe(`/web/systems/${sid("cf-s-a")}`);
+      expect(within(strip).getByText("degraded")).toBeTruthy();
+      expect(await within(strip).findByText("Conferencing Bar slot")).toBeTruthy();
+      expect(within(strip).queryByText("primary")).toBeNull();
+    });
+
+    it("says Systems once for several, a row each, the primary marked, each with its own health", async () => {
+      await mount(undefined, two);
+      const strip = screen.getByTestId("strip-systems");
+      expect(within(strip).getAllByText("Systems")).toHaveLength(1);
+      const rows = within(strip).getAllByTestId("strip-system");
+      expect(rows).toHaveLength(2);
+      expect(within(rows[0]).getByRole("link", { name: /Boardroom System/ })).toBeTruthy();
+      expect(within(rows[0]).getByText("degraded")).toBeTruthy();
+      expect(within(rows[0]).getByText("primary")).toBeTruthy();
+      expect(within(rows[1]).getByRole("link", { name: /Overflow/ })).toBeTruthy();
+      expect(within(rows[1]).getByText("healthy")).toBeTruthy();
+      expect(within(rows[1]).queryByText("primary")).toBeNull();
+    });
+
+    // A read that fails is not a read still loading: the card falls through to
+    // what it can say from the component's own count, never a blank forever.
+    // A refused fleet read stops the whole page at its error, so the System
+    // card never gets to say None about a component that is in systems.
+    it("never shows the System card when the fleet view read is refused", async () => {
+      const inTwo = { ...bar, system_count: 2 } as Component;
+      await mount(undefined, undefined, inTwo, me, undefined, { routes: { "/views/fleet": () => reply({ title: "Forbidden", status: 403 }, 403) } });
+      await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
+      expect(screen.queryByTestId("strip-systems")).toBeNull();
+      expect(screen.queryByText("None")).toBeNull();
+    });
+
+    it("says Hidden from you, not a blank, when the memberships read is refused", async () => {
+      const denied = { ...bar, system_count: 1 } as Component;
+      await mount(undefined, [], denied, me, undefined, { routes: { "/components/{name}/memberships": () => reply({ title: "Forbidden", status: 403 }, 403) } });
+      const strip = screen.getByTestId("strip-systems");
+      await waitFor(() => expect(within(strip).getByText("Hidden from you")).toBeTruthy());
+      expect(within(strip).queryByTestId("strip-loading")).toBeNull();
+    });
+
+    it("never says Part of, and the Systems it serves card is gone", async () => {
+      await mount(undefined, two);
+      expect(screen.queryByText(/part of/i)).toBeNull();
+      expect(screen.queryByTestId("leaf-memberships")).toBeNull();
+      expect(screen.queryByText("Systems it serves")).toBeNull();
+    });
+
+    // A plain click opens the system over the view (covered on the blade in ComponentDetail.test);
+    // a modified click leaves the link alone, so the browser opens it in a new tab.
+    it("leaves a modified click on a system to the browser", async () => {
+      await mount(undefined, one);
+      const a = within(screen.getByTestId("strip-systems")).getByRole("link", { name: /Boardroom System/ });
+      expect(fireEvent.click(a, { ctrlKey: true })).toBe(true);
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("is its own strip above the location strip, which then names only the location", async () => {
+      await mount(undefined, two, { ...bar, location: "hq", location_id: uuidFor("cf-hq") } as unknown as Component);
+      const card = screen.getByTestId("location-card");
+      expect(within(card).getByText("Headquarters")).toBeTruthy();
+      expect(within(card).queryByTestId("strip-systems")).toBeNull();
+      const strip = screen.getByTestId("strip-systems");
+      expect(strip.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(screen.getAllByTestId("strip-systems")).toHaveLength(1);
+    });
+
+    it("keeps the system card, reading None, when it is in no system", async () => {
+      await mount(undefined, []);
+      const strip = screen.getByTestId("strip-systems");
+      expect(within(strip).getByText("System")).toBeTruthy();
+      expect(within(strip).getByText("None")).toBeTruthy();
+      expect(within(strip).queryAllByTestId("strip-system")).toHaveLength(0);
+    });
+
+    it("keeps the location card beside a None system card when it is in no system", async () => {
+      await mount(undefined, [], { ...bar, location: "hq", location_id: uuidFor("cf-hq") } as unknown as Component);
+      expect(screen.getByTestId("location-card")).toBeTruthy();
+      expect(within(screen.getByTestId("strip-systems")).getByText("None")).toBeTruthy();
+    });
+
+    it("keeps the location card, reading None, when it has no location and no system", async () => {
+      await mount(undefined, [], { ...bar, location: undefined, location_id: undefined } as unknown as Component);
+      const card = screen.getByTestId("location-card");
+      expect(within(card).getByText("Location")).toBeTruthy();
+      expect(within(card).getByText("None")).toBeTruthy();
+      expect(within(card).queryByRole("link")).toBeNull();
+    });
+
+    it("keeps the location card, saying Hidden from you, with no link when the location is withheld", async () => {
+      await mount(undefined, one, { ...bar, location: undefined, location_id: undefined, location_withheld: true } as unknown as Component);
+      const card = screen.getByTestId("location-card");
+      expect(within(card).getByText("Hidden from you")).toBeTruthy();
+      expect(within(card).queryByRole("link")).toBeNull();
+    });
+
+    // A system the reader may not read is not in the memberships, but system_count counts it:
+    // the card must not say None for a component that is in a system.
+    it("reads Hidden from you, never None, when its only system is one the reader may not read", async () => {
+      await mount(undefined, [], { ...bar, system_count: 1 } as unknown as Component);
+      const strip = screen.getByTestId("strip-systems");
+      expect(within(strip).getByText("System")).toBeTruthy();
+      expect(within(strip).getByText("Hidden from you")).toBeTruthy();
+      expect(within(strip).queryByText("None")).toBeNull();
+    });
+
+    it("says Systems and Hidden from you when several are all hidden", async () => {
+      await mount(undefined, [], { ...bar, system_count: 2 } as unknown as Component);
+      const strip = screen.getByTestId("strip-systems");
+      expect(within(strip).getByText("Systems")).toBeTruthy();
+      expect(within(strip).getByText("Hidden from you")).toBeTruthy();
+    });
+
+    it("adds one line, and N more hidden from you, after the rows it can read", async () => {
+      await mount(undefined, one, { ...bar, system_count: 3 } as unknown as Component);
+      const strip = screen.getByTestId("strip-systems");
+      expect(within(strip).getAllByTestId("strip-system")).toHaveLength(1);
+      expect(within(strip).getByText("and 2 more hidden from you")).toBeTruthy();
+      expect(within(strip).queryByText("None")).toBeNull();
+    });
+
+    it("says nothing hidden when it can read every system", async () => {
+      await mount(undefined, one, { ...bar, system_count: 1 } as unknown as Component);
+      expect(within(screen.getByTestId("strip-systems")).queryByText(/hidden from you/)).toBeNull();
+    });
+
+    it("reads None only when system_count is 0", async () => {
+      await mount(undefined, [], { ...bar, system_count: 0 } as unknown as Component);
+      expect(within(screen.getByTestId("strip-systems")).getByText("None")).toBeTruthy();
+    });
+
+    it("names a system the reader cannot open as plain text, no link and no health", async () => {
+      await mount(undefined, [{ component: "videobar-1", system: "hidden-sys", primary: true, system_count: 1 }]);
+      const strip = screen.getByTestId("strip-systems");
+      expect(within(strip).getByText("hidden-sys")).toBeTruthy();
+      expect(within(strip).queryByRole("link")).toBeNull();
+      expect(within(strip).queryByText(/healthy|degraded|outage/)).toBeNull();
+    });
+
+    it("lets a long system name truncate inside its strip, the full name on hover", async () => {
+      const long = "A very long system name that would otherwise push the strip past its card ".repeat(2).trim();
+      const longView = { ...view, systems: [{ ...view.systems![0], label: long }, view.systems![1]] } as unknown as FleetView;
+      await mount(undefined, one, bar, me, undefined, { view: longView });
+      const strip = screen.getByTestId("strip-systems");
+      const label = within(strip).getByText(long, { selector: "[data-system-label]" });
+      expect(label.className).toMatch(/truncate/);
+      // Every box between the label and the strip may shrink, or the name pushes past the card.
+      const link = within(strip).getByRole("link");
+      expect(link.className).toMatch(/\bmin-w-0\b/);
+      expect(link.className).toMatch(/\bmax-w-full\b/);
+      expect(label.closest("[data-testid=system-name]")!.className).toMatch(/\bmax-w-full\b/);
+      expect(strip.className).not.toMatch(/overflow-visible/);
+    });
   });
 
   it("names its product once, under what it is, not in the header too", async () => {
@@ -256,14 +431,14 @@ describe("the component leaf", () => {
     expect(screen.queryByTestId("fleet-summary")).toBeNull();
   });
 
-  it("names the slot it fills in each system it serves, the primary marked, in no inline prose", async () => {
+  it("names the slot it fills in each system, the primary marked, in no inline prose", async () => {
     await mount();
-    const card = screen.getByTestId("leaf-memberships");
-    expect(within(card).getByText("Boardroom System")).toBeTruthy();
-    expect(within(card).getByText("Overflow")).toBeTruthy();
-    expect(await within(card).findByText("Conferencing Bar")).toBeTruthy();
-    expect(within(card).getByText("primary")).toBeTruthy();
-    expect(within(card).queryByText(/Location follows/)).toBeNull();
+    const strip = screen.getByTestId("strip-systems");
+    expect(within(strip).getByText("Boardroom System")).toBeTruthy();
+    expect(within(strip).getByText("Overflow")).toBeTruthy();
+    expect(await within(strip).findByText("Conferencing Bar slot")).toBeTruthy();
+    expect(within(strip).getByText("primary")).toBeTruthy();
+    expect(within(strip).queryByText(/Location follows/)).toBeNull();
   });
 
   it("distinguishes a stale sample under a healthy outpost from an offline outpost", async () => {
@@ -277,8 +452,8 @@ describe("the component leaf", () => {
 
   it("a component filling no slot renders without error", async () => {
     await mount(`/web/components/${uuidFor("cf-c-bar")}`, []);
-    // A quiet state takes no space: no card for systems it is not in (#3790).
-    expect(screen.queryByTestId("leaf-memberships")).toBeNull();
+    // The system card still shows, reading None (#3803).
+    expect(within(screen.getByTestId("strip-systems")).getByText("None")).toBeTruthy();
     expect(screen.queryByText(/Not in any system yet/)).toBeNull();
     expect(screen.getByTestId("leaf-collection")).toBeTruthy();
   });

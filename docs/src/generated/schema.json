@@ -1417,6 +1417,118 @@
      }
     ]
    },
+   "membership_relationship": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "default": "uuidv7()",
+      "pk": true
+     },
+     {
+      "name": "upstream_component_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "upstream_system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "upstream_instance",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "downstream_system_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "downstream_instance",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "is_primary",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
+     },
+     {
+      "name": "by",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "ended_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     }
+    ],
+    "checks": [
+     {
+      "name": "membership_relationship_by_check",
+      "expr": "CHECK ((by = ANY (ARRAY['hand'::text, 'proposal'::text, 'match'::text, 'derived'::text, 'seed'::text])))"
+     },
+     {
+      "name": "membership_relationship_downstream_instance_check",
+      "expr": "CHECK ((downstream_instance IS NULL))"
+     },
+     {
+      "name": "membership_relationship_ended_check",
+      "expr": "CHECK ((ended_at IS NULL))"
+     },
+     {
+      "name": "membership_relationship_not_itself_check",
+      "expr": "CHECK ((upstream_system_id IS DISTINCT FROM downstream_system_id))"
+     },
+     {
+      "name": "membership_relationship_primary_check",
+      "expr": "CHECK (((NOT is_primary) OR (upstream_component_id IS NOT NULL)))"
+     },
+     {
+      "name": "membership_relationship_upstream_check",
+      "expr": "CHECK ((num_nonnulls(upstream_component_id, upstream_system_id) = 1))"
+     },
+     {
+      "name": "membership_relationship_upstream_instance_check",
+      "expr": "CHECK ((upstream_instance IS NULL))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "membership_relationship_component_key",
+      "definition": "CREATE UNIQUE INDEX membership_relationship_component_key ON public.membership_relationship USING btree (downstream_system_id, upstream_component_id) WHERE (upstream_component_id IS NOT NULL)"
+     },
+     {
+      "name": "membership_relationship_fill_key",
+      "definition": "CREATE UNIQUE INDEX membership_relationship_fill_key ON public.membership_relationship USING btree (id, downstream_system_id)"
+     },
+     {
+      "name": "membership_relationship_one_primary_key",
+      "definition": "CREATE UNIQUE INDEX membership_relationship_one_primary_key ON public.membership_relationship USING btree (upstream_component_id) WHERE is_primary"
+     },
+     {
+      "name": "membership_relationship_system_key",
+      "definition": "CREATE UNIQUE INDEX membership_relationship_system_key ON public.membership_relationship USING btree (downstream_system_id, upstream_system_id) WHERE (upstream_system_id IS NOT NULL)"
+     }
+    ]
+   },
    "outpost": {
     "columns": [
      {
@@ -4623,59 +4735,6 @@
       "definition": "CREATE UNIQUE INDEX system_parent_name_key ON public.system USING btree (parent_id, name) WHERE (parent_id IS NOT NULL)"
      }
     ]
-   },
-   "system_member": {
-    "columns": [
-     {
-      "name": "id",
-      "type": "uuid",
-      "nullable": false,
-      "default": "uuidv7()",
-      "pk": true
-     },
-     {
-      "name": "is_primary",
-      "type": "boolean",
-      "nullable": false,
-      "default": "false"
-     },
-     {
-      "name": "created_at",
-      "type": "timestamp with time zone",
-      "nullable": false,
-      "default": "now()"
-     },
-     {
-      "name": "updated_at",
-      "type": "timestamp with time zone",
-      "nullable": false,
-      "default": "now()"
-     },
-     {
-      "name": "component_id",
-      "type": "uuid",
-      "nullable": false,
-      "fk": true,
-      "fk_target": "component.id"
-     },
-     {
-      "name": "system_id",
-      "type": "uuid",
-      "nullable": false,
-      "fk": true,
-      "fk_target": "system.id"
-     }
-    ],
-    "uniques": [
-     {
-      "name": "system_member_one_primary_idx",
-      "definition": "CREATE UNIQUE INDEX system_member_one_primary_idx ON public.system_member USING btree (component_id) WHERE is_primary"
-     },
-     {
-      "name": "system_member_system_id_component_id_key",
-      "definition": "CREATE UNIQUE INDEX system_member_system_id_component_id_key ON public.system_member USING btree (system_id, component_id)"
-     }
-    ]
    }
   },
   "identity": {
@@ -5055,6 +5114,68 @@
      }
     ]
    },
+   "slot_fill": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "default": "uuidv7()",
+      "pk": true
+     },
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "slot_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "system_slot.id"
+     },
+     {
+      "name": "position",
+      "type": "integer",
+      "nullable": false
+     },
+     {
+      "name": "route_instance",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "membership_relationship_id",
+      "type": "uuid",
+      "nullable": false
+     },
+     {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ],
+    "checks": [
+     {
+      "name": "slot_fill_position_check",
+      "expr": "CHECK ((\"position\" \u003e= 1))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "slot_fill_membership_key",
+      "definition": "CREATE UNIQUE INDEX slot_fill_membership_key ON public.slot_fill USING btree (membership_relationship_id) WHERE (membership_relationship_id IS NOT NULL)"
+     },
+     {
+      "name": "slot_fill_position_key",
+      "definition": "CREATE UNIQUE INDEX slot_fill_position_key ON public.slot_fill USING btree (system_id, slot_id, \"position\")"
+     }
+    ]
+   },
    "system_slot": {
     "columns": [
      {
@@ -5176,89 +5297,6 @@
      {
       "name": "system_slot_name_key",
       "definition": "CREATE UNIQUE INDEX system_slot_name_key ON public.system_slot USING btree (owner_kind, standard_id, system_id, name) NULLS NOT DISTINCT"
-     }
-    ]
-   },
-   "system_slot_assignment": {
-    "columns": [
-     {
-      "name": "id",
-      "type": "uuid",
-      "nullable": false,
-      "default": "uuidv7()",
-      "pk": true
-     },
-     {
-      "name": "slot_id",
-      "type": "uuid",
-      "nullable": false,
-      "fk": true,
-      "fk_target": "system_slot.id"
-     },
-     {
-      "name": "created_at",
-      "type": "timestamp with time zone",
-      "nullable": false,
-      "default": "now()"
-     },
-     {
-      "name": "component_id",
-      "type": "uuid",
-      "nullable": true,
-      "fk": true,
-      "fk_target": "component.id"
-     },
-     {
-      "name": "system_id",
-      "type": "uuid",
-      "nullable": false,
-      "fk": true,
-      "fk_target": "system.id"
-     },
-     {
-      "name": "position",
-      "type": "integer",
-      "nullable": false
-     },
-     {
-      "name": "route_instance",
-      "type": "text",
-      "nullable": true
-     },
-     {
-      "name": "child_system_id",
-      "type": "uuid",
-      "nullable": true,
-      "fk": true,
-      "fk_target": "system.id"
-     }
-    ],
-    "checks": [
-     {
-      "name": "system_slot_assignment_member_check",
-      "expr": "CHECK ((num_nonnulls(component_id, child_system_id) = 1))"
-     },
-     {
-      "name": "system_slot_assignment_position_check",
-      "expr": "CHECK ((\"position\" \u003e= 1))"
-     }
-    ],
-    "uniques": [
-     {
-      "name": "system_slot_assignment_child_key",
-      "definition": "CREATE UNIQUE INDEX system_slot_assignment_child_key ON public.system_slot_assignment USING btree (system_id, child_system_id) WHERE (child_system_id IS NOT NULL)"
-     },
-     {
-      "name": "system_slot_assignment_component_key",
-      "definition": "CREATE UNIQUE INDEX system_slot_assignment_component_key ON public.system_slot_assignment USING btree (system_id, component_id)"
-     },
-     {
-      "name": "system_slot_assignment_position_key",
-      "definition": "CREATE UNIQUE INDEX system_slot_assignment_position_key ON public.system_slot_assignment USING btree (system_id, slot_id, \"position\")"
-     },
-     {
-      "name": "system_slot_assignment_system_id_slot_id_component_id_key",
-      "definition": "CREATE UNIQUE INDEX system_slot_assignment_system_id_slot_id_component_id_key ON public.system_slot_assignment USING btree (system_id, slot_id, component_id)"
      }
     ]
    },

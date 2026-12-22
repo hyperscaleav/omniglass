@@ -123,7 +123,7 @@ size and hit rate; and the subjects are server-only, out of reach of outpost and
   mark is held in memory by the server that holds the system's evaluation key, and written to Postgres
   (`system_event_rule_due`) for a system another server holds. Some writes mark durably on any server, a
   single one included: a value written on the system itself (a sample or a calculated value), a value on
-  a child system that the parent's rules read, an alarm opening, clearing, changing severity or changing
+  a system in a slot that the rules of the system holding the slot read, an alarm opening, clearing, changing severity or changing
   its root on a member or child system, a member joining or leaving, and a rule or binding edit. Correctness is the persisted state (open
   alarms, streaks, durable marks), and a reconcile pass over the property lane's index, from its
   watermark, catches an in-memory mark lost to a crash. A durable mark is a row per write, and an

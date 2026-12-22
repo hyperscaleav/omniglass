@@ -651,8 +651,8 @@ func componentPlaceChains(ctx context.Context, q querier, ids []string) (map[str
 		psys(start, id, parent_id) as (
 			select a.start, s.id, s.parent_id from anc a
 			  join component c on c.id = a.id and c.location_id is null
-			  join system_member m on m.component_id = c.id and m.is_primary
-			  join system s on s.id = m.system_id
+			  join membership_relationship m on m.upstream_component_id = c.id and m.is_primary
+			  join system s on s.id = m.downstream_system_id
 			union all
 			select psys.start, s.id, s.parent_id from system s join psys on s.id = psys.parent_id
 		) cycle id set is_cycle2 using path2,

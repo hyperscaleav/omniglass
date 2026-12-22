@@ -725,7 +725,7 @@ func (p *PG) ListSystemAlarms(ctx context.Context, systemID string, rng AlarmRan
 	rows, err := p.pool.Query(ctx, f.With+`
 		select `+alarmCols+`
 		from alarm a
-		where ((a.component_id in (select m.component_id from system_member m where m.system_id = $1::uuid)
+		where ((a.component_id in (select m.upstream_component_id from membership_relationship m where m.downstream_system_id = $1::uuid and m.upstream_component_id is not null)
 		    and `+f.Pred("a.component_id")+`)
 		  -- the system's own alarms (#3204): the caller already reads it
 		  or a.system_id = $1::uuid)
@@ -858,11 +858,11 @@ func (p *PG) ListFleetAlarms(ctx context.Context, read, systemRead scope.Set, fi
 		with recursive comp as (`+compSQL+`)`+ctes+`
 		select `+alarmCols+`, coalesce(l.rank, 0),
 			case when a.system_id is not null then array[(select s.name from system s where s.id = a.system_id)] else
-			coalesce((select array_agg(s.name order by s.name, s.id) from system_member m join system s on s.id = m.system_id
-				where m.component_id = a.component_id and `+sf.Pred("s.id")+`), '{}') end,
+			coalesce((select array_agg(s.name order by s.name, s.id) from membership_relationship m join system s on s.id = m.downstream_system_id
+				where m.upstream_component_id = a.component_id and `+sf.Pred("s.id")+`), '{}') end,
 			case when a.system_id is not null then array[a.system_id::text] else
-			coalesce((select array_agg(s.id::text order by s.name, s.id) from system_member m join system s on s.id = m.system_id
-				where m.component_id = a.component_id and `+sf.Pred("s.id")+`), '{}') end
+			coalesce((select array_agg(s.id::text order by s.name, s.id) from membership_relationship m join system s on s.id = m.downstream_system_id
+				where m.upstream_component_id = a.component_id and `+sf.Pred("s.id")+`), '{}') end
 		from alarm a
 		left join severity_level l on l.name = a.severity
 		where `+strings.Join(where, " and ")+`
@@ -1042,7 +1042,7 @@ func decodeAlarmCursor(tok string) (*alarmCursor, error) {
 // component, so the report can name the alarm behind a down occupant. Takes the
 // component's id directly (resolveHealthSlots' assignee join already has it;
 // see resolvedSlot.AssignedIDs), not its name: two components can share a name
-// once #627 lands, but system_slot_assignment.component_id never does.
+// once #627 lands, but the component id a slot fill points at never does.
 func (p *PG) activeAlarms(ctx context.Context, q txQuerier, componentID string) ([]Alarm, error) {
 	rows, err := q.Query(ctx, `
 		select `+alarmCols+`

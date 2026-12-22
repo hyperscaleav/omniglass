@@ -110,7 +110,7 @@ export const NO_COMPONENTS = "no components yet";
 // Omniglass's own parts (its servers' and outposts' components). It is placed
 // nowhere by design and the platform refuses to move it, so it is not a place
 // for Explore to ask an operator to fill (#2989); its own page is Platform.
-const PLATFORM_SYSTEM_TYPE = "platform";
+export const PLATFORM_SYSTEM_TYPE = "platform";
 
 // withoutPlatform drops the platform system from the fleet view's systems, so
 // every count of "systems" (Explore's header, Home's tile) is the same set.

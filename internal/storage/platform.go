@@ -202,7 +202,7 @@ func (p *PG) insertPlatformComponent(ctx context.Context, tx pgx.Tx, actorID, na
 		}
 		return "", fmt.Errorf("storage: create platform component %q: %w", name, err)
 	}
-	if _, err := tx.Exec(ctx, `insert into system_member (system_id, component_id, is_primary) values ($1, $2, true)`, systemID, c.ID); err != nil {
+	if _, err := tx.Exec(ctx, `insert into membership_relationship (downstream_system_id, upstream_component_id, is_primary, by) values ($1, $2, true, 'hand')`, systemID, c.ID); err != nil {
 		return "", fmt.Errorf("storage: join component %q to the platform system: %w", name, err)
 	}
 	// The platform system's rules read every component in it (#3696).

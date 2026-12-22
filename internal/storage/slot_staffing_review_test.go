@@ -34,7 +34,7 @@ func waitForWaiters(t *testing.T, ctx context.Context, tx pgx.Tx, n int, done fu
 			return
 		}
 		var c int
-		if err := tx.QueryRow(ctx, `select count(*) from pg_locks where not granted`).Scan(&c); err != nil {
+		if err := tx.QueryRow(ctx, `select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid where not l.granted and a.datname = current_database()`).Scan(&c); err != nil {
 			t.Fatal(err)
 		}
 		if c >= n {
@@ -107,7 +107,7 @@ func TestSlotWithdrawalWaitsForAStandardChange(t *testing.T) {
 	}
 	f.declareSlot(t, ctx, "huddle-next", storage.SystemSlotSpec{Name: "other", Label: "Other", Quorum: new(1)})
 	var lowest string
-	if err := f.conn.QueryRow(ctx, `select id from system_slot_assignment where position = 1`).Scan(&lowest); err != nil {
+	if err := f.conn.QueryRow(ctx, `select id from slot_fill where position = 1`).Scan(&lowest); err != nil {
 		t.Fatal(err)
 	}
 	// A third transaction holds the row the change locks first (a component
@@ -117,7 +117,7 @@ func TestSlotWithdrawalWaitsForAStandardChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = z.Rollback(ctx) }()
-	if _, err := z.Exec(ctx, `select 1 from system_slot_assignment where id = $1 for update`, lowest); err != nil {
+	if _, err := z.Exec(ctx, `select 1 from slot_fill where id = $1 for update`, lowest); err != nil {
 		t.Fatal(err)
 	}
 	next := "huddle-next"
@@ -333,9 +333,10 @@ func TestASaveThatRacesAStandardChangeCarriesNothing(t *testing.T) {
 	// The raw change carried nothing, so bar-1 is still on health-huddle's
 	// table-mic: a save that ran the carry itself would have moved it.
 	var standard string
-	if err := f.conn.QueryRow(ctx, `select st.name from system_slot_assignment ra
+	if err := f.conn.QueryRow(ctx, `select st.name from slot_fill ra
+		join membership_relationship ram on ram.id = ra.membership_relationship_id
 		join system_slot r on r.id = ra.slot_id join standard st on st.id = r.standard_id
-		where ra.component_id = (select id from component where name = 'bar-1')`).Scan(&standard); err != nil {
+		where ram.upstream_component_id = (select id from component where name = 'bar-1')`).Scan(&standard); err != nil {
 		t.Fatalf("read bar-1's assignment: %v", err)
 	}
 	if standard != "health-huddle" {

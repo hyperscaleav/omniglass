@@ -167,9 +167,10 @@ func noteChangeOn(tx pgx.Tx, kind, id string) {
 // child system fills a slot of. An acknowledgement and a snooze call it: they
 // move no health, so no recompute names these for them (#3722).
 func (p *PG) noteAlarmChange(ctx context.Context, q txQuerier, kind, id string) error {
-	listing := `select system_id::text from system_member where component_id = $1::uuid`
+	listing := `select downstream_system_id::text from membership_relationship where upstream_component_id = $1::uuid`
 	if kind == "system" {
-		listing = `select distinct system_id::text from system_slot_assignment where child_system_id = $1::uuid`
+		listing = `select distinct f.system_id::text from slot_fill f
+			join membership_relationship fm on fm.id = f.membership_relationship_id where fm.upstream_system_id = $1::uuid`
 	}
 	rows, err := q.Query(ctx, listing, id)
 	if err != nil {
