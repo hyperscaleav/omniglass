@@ -226,11 +226,11 @@ func (p *PG) setPropertyTx(ctx context.Context, tx pgx.Tx, actorID, ownerKind, o
 			order by id desc
 			limit 1
 		)
-		insert into property (owner_kind, %s, property_type_id, instance, provenance, value)
-		select $1, $2, (select id from property_type_in_effect() property_type where name = $3), $4, '`+declaredProvenance+`', $5::jsonb
+		insert into property (owner_kind, %s, property_type_id, instance, provenance, value, declared_by)
+		select $1, $2, (select id from property_type_in_effect() property_type where name = $3), $4, '`+declaredProvenance+`', $5::jsonb, $6::uuid
 		where not exists (select 1 from cur where cur.value = $5::jsonb)
 		returning `+declaredSeriesCols, col, col)
-	pv, err := scanProperty(tx.QueryRow(ctx, sql, ownerKind, arc, propertyName, instance, []byte(value)))
+	pv, err := scanProperty(tx.QueryRow(ctx, sql, ownerKind, arc, propertyName, instance, []byte(value), typist(actorID)))
 	if errors.Is(err, pgx.ErrNoRows) {
 		// The value already current: nothing appended, nothing to audit. Return
 		// the current row so the caller still holds its id.
@@ -251,6 +251,17 @@ func (p *PG) setPropertyTx(ctx context.Context, tx pgx.Tx, actorID, ownerKind, o
 		return nil, err
 	}
 	return pv, nil
+}
+
+// typist is who a declared row says typed it (#3889): the acting person's
+// user id, null when the write names none (the lab seed, a test). The match
+// links a record on a typed value by itself only when this person could have
+// made the link by hand.
+func typist(actorID string) any {
+	if !isUUID(actorID) {
+		return nil
+	}
+	return actorID
 }
 
 // auditProperty is a declared value as its audit image (ADR-1442): the series
@@ -356,13 +367,13 @@ func (p *PG) ClearProperty(ctx context.Context, actorID, ownerKind, ownerID, pro
 			order by id desc
 			limit 1
 		)
-		insert into property (owner_kind, %s, property_type_id, instance, provenance, value)
-		select $1, $2, (select id from property_type_in_effect() property_type where name = $3), $4, '`+declaredProvenance+`', 'null'::jsonb
+		insert into property (owner_kind, %s, property_type_id, instance, provenance, value, declared_by)
+		select $1, $2, (select id from property_type_in_effect() property_type where name = $3), $4, '`+declaredProvenance+`', 'null'::jsonb, $5::uuid
 		from cur
 		where cur.value is not null
 		returning id::text`, col, col)
 	var tombstoneID string
-	if err := tx.QueryRow(ctx, sql, ownerKind, arc, propertyName, instance).Scan(&tombstoneID); err != nil {
+	if err := tx.QueryRow(ctx, sql, ownerKind, arc, propertyName, instance, typist(actorID)).Scan(&tombstoneID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrPropertyNotFound
 		}
