@@ -138,7 +138,7 @@ type createComponentInputBody struct {
 	// BeingAdded is the Add a component page's mark (#3546, ADR-3546): the
 	// page makes the component before the operator is done, so the server
 	// removes it if the page never finishes it.
-	BeingAdded bool `json:"being_added,omitempty" doc:"Mark the component as still being added: it is left out of the component list until POST /components/{name}:finishAdding clears the mark, and the server removes it, with its endpoints, if that has not happened within 30 minutes. For a page that makes a component before the person is done, so a closed tab leaves nothing behind."`
+	BeingAdded   bool    `json:"being_added,omitempty" doc:"Mark the component as still being added: it is left out of the component list until POST /components/{name}:finishAdding clears the mark, and the server removes it, with its endpoints, if that has not happened within 30 minutes. For a page that makes a component before the person is done, so a closed tab leaves nothing behind."`
 	ExpectedName *string `json:"expected_name,omitempty" minLength:"1" maxLength:"100" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The name a create form previewed (POST /components:renderLabel returns it). The create is refused with a 409 naming what it would produce instead, rather than silently landing a different name, if the number was taken or the type's stem moved while the form was open. It does not name the row (the platform still does, and the row is still name_generated): it only asserts what that name will be. Applies only when the platform names the row: sending it beside a name is a 422."`
 }
 
