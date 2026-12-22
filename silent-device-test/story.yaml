@@ -1,0 +1,31 @@
+title: A silent device must not pass the add test
+setup:
+  - post: /secrets
+    body: { name: public, secret_type: snmp-community, owner_kind: platform, fields: { community: public } }
+steps:
+  - goto: /components/add
+    caption: Add a component
+  - type: { target: '[data-step=product] >> role=combobox', text: Generic Device }
+    caption: Choose product
+  - click: '[role=option]:has-text("Generic Device")'
+    caption: Generic device
+  - click: { role: button, name: Next }
+    caption: Where
+  - click: { role: button, name: Next }
+    caption: Endpoint
+  - type: { target: '[data-step=endpoint] input[placeholder=host]', text: 192.0.2.10 }
+    caption: An address nothing answers at
+  - click: { role: button, name: Next }
+    caption: Credentials
+  - type: { target: '[data-step=credentials] [role=combobox]', text: public }
+    caption: Secret
+  - click: '[role=option]:has-text("public")'
+    caption: Pick it
+  - click: { role: button, name: Create and test }
+    caption: Test
+  - wait: { selector: '[data-step=test] [data-testid=poll-result]', timeout: 30000 }
+    caption: Result
+    hold: 3000
+  - wait: { selector: '[data-testid=flow-fix]', timeout: 10000 }
+    caption: A device that never answered offers to fix the endpoint
+    hold: 3000
