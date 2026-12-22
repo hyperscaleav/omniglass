@@ -828,3 +828,29 @@ func TestAnApprovalTakesTheRecordsRowsInThePasssOrder(t *testing.T) {
 	}
 	r.wantLink("approved", "cloud", "d1", "codec-1 by proposal")
 }
+
+// An item's id names nothing its reader may not read: a move whose new
+// target and current link sit outside the caller's read lists without either
+// one's uuid, in its id as in the rest of it. Approved by one who may read
+// both, the same id still goes through.
+func TestAnItemIDNamesNothingTheCallerMayNotRead(t *testing.T) {
+	t.Parallel()
+	r, _ := moveRig(t)
+	link := r.relationship("manages_relationship", "cloud", "d1")
+	cloud := scope.Set{SelfIDs: []string{r.ids["cloud"]}}
+	sc := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: cloud, SystemRead: cloud,
+		ComponentUpdate: all, SystemUpdate: all}, LocationRead: all}
+	got := r.approvals(storage.ApprovalFilter{}, sc)
+	if len(got) != 1 || len(got[0].Choices) != 0 || !got[0].CurrentHidden || got[0].CanApprove {
+		t.Fatalf("the reader of the service alone sees %+v, want one move naming neither end", got)
+	}
+	for name, id := range map[string]string{"codec-1": r.ids["codec-1"], "codec-2": r.ids["codec-2"], "the live link": link} {
+		if strings.Contains(got[0].ID, id) {
+			t.Errorf("the item's id %q carries %s's uuid, which its reader may not read", got[0].ID, name)
+		}
+	}
+	if res := r.approve(got[0].ID, ""); res.Err != nil {
+		t.Fatalf("approving by the same id, reading both ends: %v", res.Err)
+	}
+	r.wantLink("approved", "cloud", "d1", "codec-2 by proposal")
+}

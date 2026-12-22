@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
 	"slices"
@@ -34,33 +35,56 @@ func (recordApprovals) Kinds() []string {
 	return []string{ApprovalAmbiguousMatch, ApprovalLinkMove, ApprovalRePoint}
 }
 
-// recordItem is one record item as its id says it: the kind, the record, and
-// for a move or a re-point the one target it moves the link to and the link
-// it ends. Naming the link means an item whose link a person changed since it
-// was read is a different item, so approving the old one ends nothing the
-// admin was not shown.
+// recordItem is one record item: the kind, the record, and for a move or a
+// re-point the one target it moves the link to and the link it ends. Naming
+// the link means an item whose link a person changed since it was read is a
+// different item, so approving the old one ends nothing the admin was not
+// shown.
 type recordItem struct {
 	kind, service, keyID, value, target, ends string
 }
 
+// id addresses the item. The target and the link are in it only as a digest
+// of the two (#3835): either may sit outside its reader's read, so the id
+// never carries their uuids. Decide reads the record's item again under its
+// lock and takes the one whose digest the id holds.
 func (it recordItem) id() string {
-	return strings.Join([]string{it.kind, it.service, it.keyID, base64.RawURLEncoding.EncodeToString([]byte(it.value)), it.target, it.ends}, string(approvalSep))
+	return strings.Join([]string{it.kind, it.service, it.keyID, base64.RawURLEncoding.EncodeToString([]byte(it.value)), it.moveDigest()}, string(approvalSep))
 }
 
-func parseRecordItem(id string) (recordItem, bool) {
+// moveDigest is the digest of a move's or a re-point's target and link,
+// empty for an item with neither.
+func (it recordItem) moveDigest() string {
+	if it.target == "" && it.ends == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(it.target + "/" + it.ends))
+	return base64.RawURLEncoding.EncodeToString(sum[:16])
+}
+
+// parsedRecordItem is what an item's id says: the record, and for a move or
+// a re-point the digest of its target and link.
+type parsedRecordItem struct {
+	kind, service, keyID, value, digest string
+}
+
+// moveDigestLen is the length of a digest as an id spells it.
+var moveDigestLen = base64.RawURLEncoding.EncodedLen(16)
+
+func parseRecordItem(id string) (parsedRecordItem, bool) {
 	parts := strings.Split(id, string(approvalSep))
-	if len(parts) != 6 || !isUUID(parts[1]) || !isUUID(parts[2]) || (parts[4] != "" && !isUUID(parts[4])) || (parts[5] != "" && !isUUID(parts[5])) {
-		return recordItem{}, false
+	if len(parts) != 5 || !isUUID(parts[1]) || !isUUID(parts[2]) || (parts[4] != "" && len(parts[4]) != moveDigestLen) {
+		return parsedRecordItem{}, false
 	}
 	// A value Postgres cannot hold as text (a NUL, or bytes that are not
 	// UTF-8) is no record's: not found, rather than an error on the lock.
 	value, err := base64.RawURLEncoding.DecodeString(parts[3])
 	if err != nil || len(value) == 0 || slices.Contains(value, 0) || !utf8.Valid(value) {
-		return recordItem{}, false
+		return parsedRecordItem{}, false
 	}
-	it := recordItem{kind: parts[0], service: parts[1], keyID: parts[2], value: string(value), target: parts[4], ends: parts[5]}
-	if (it.kind == ApprovalAmbiguousMatch) != (it.target == "") || (it.kind == ApprovalAmbiguousMatch) != (it.ends == "") {
-		return recordItem{}, false
+	it := parsedRecordItem{kind: parts[0], service: parts[1], keyID: parts[2], value: string(value), digest: parts[4]}
+	if (it.kind == ApprovalAmbiguousMatch) != (it.digest == "") {
+		return parsedRecordItem{}, false
 	}
 	return it, true
 }
@@ -454,7 +478,7 @@ func (recordApprovals) Decide(ctx context.Context, tx pgx.Tx, actorID string, d 
 	if err != nil {
 		return ApprovalDone{}, err
 	}
-	i := slices.IndexFunc(ws, func(w waitingRecord) bool { return w.kind == it.kind && w.target == it.target && w.ends == it.ends })
+	i := slices.IndexFunc(ws, func(w waitingRecord) bool { return w.kind == it.kind && w.moveDigest() == it.digest })
 	if i < 0 {
 		return ApprovalDone{}, ErrApprovalChanged
 	}
