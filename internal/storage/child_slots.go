@@ -422,11 +422,11 @@ func (p *PG) releaseFills(ctx context.Context, tx pgx.Tx, actorID, column, fille
 	if err != nil {
 		return fmt.Errorf("storage: fills of %s: %w", fillerID, err)
 	}
-	type fill struct{ id, systemID, slotID, system, slot, filler string }
+	type fill struct{ ID, systemID, slotID, system, slot, filler string }
 	var fills []fill
 	for rows.Next() {
 		var x fill
-		if err := rows.Scan(&x.id, &x.systemID, &x.slotID, &x.system, &x.slot, &x.filler); err != nil {
+		if err := rows.Scan(&x.ID, &x.systemID, &x.slotID, &x.system, &x.slot, &x.filler); err != nil {
 			rows.Close()
 			return fmt.Errorf("storage: scan fill of %s: %w", fillerID, err)
 		}
@@ -453,11 +453,11 @@ func (p *PG) releaseFills(ctx context.Context, tx pgx.Tx, actorID, column, fille
 			before["child_system"] = x.filler
 		}
 		var position int
-		if err := tx.QueryRow(ctx, `delete from slot_fill where id = $1::uuid returning position`, x.id).Scan(&position); err != nil {
-			return fmt.Errorf("storage: end fill %s: %w", x.id, err)
+		if err := tx.QueryRow(ctx, `delete from slot_fill where id = $1::uuid returning position`, x.ID).Scan(&position); err != nil {
+			return fmt.Errorf("storage: end fill %s: %w", x.ID, err)
 		}
 		before["position"] = position
-		if err := writeAuditRes(ctx, tx, actorID, "delete", "slot_fill", x.id, before, nil); err != nil {
+		if err := writeAuditRes(ctx, tx, actorID, "delete", "slot_fill", x.ID, before, nil); err != nil {
 			return err
 		}
 		parents = append(parents, x.systemID)
