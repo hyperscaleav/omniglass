@@ -15,6 +15,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest/accesspath"
+	"github.com/hyperscaleav/omniglass/internal/tail"
 )
 
 // A service keeps the values it reports about a record on itself, under the
@@ -1144,5 +1145,56 @@ func TestABatchDoesNotRaiseFromARecordWhoseLinkEndedAfterItsRead(t *testing.T) {
 	}
 	if got := r.rows(t, `select 1 from component_event_rule_firing where component_id = $1::uuid`, r.projector); len(got) != 0 {
 		t.Errorf("proj-1 holds %d firings, want none", len(got))
+	}
+}
+
+// The views read follows the relationship as every other read does (#3820):
+// a view of the service shows none of what it keeps under a record (that is
+// the component's, held to the reader's scope of the component), and a view
+// of the component shows it, as its own, in raw points, buckets and changes.
+func TestTheViewsReadFollowsTheRelationship(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	mustExec(t, connectDSN(t, r.dsn), `update manages_relationship set created_at = now() - interval '1 hour' where id = $1`, r.rel)
+	now := time.Now().UTC().Add(-time.Minute)
+	r.keepMetric(t, "light-source-hours", 4242.125, now)
+	r.keepProperty(t, "power-state", "kept-linked", now)
+	from := now.Add(-2 * time.Hour)
+	bind := func(ref string, p tail.Lane, key string, step time.Duration) storage.ViewBinding {
+		return storage.ViewBinding{Primitive: p, Kind: "component", Refs: []string{ref}, Keys: []string{key}, From: from, Step: step, Read: r.all}
+	}
+	read := func(ref string) []storage.ViewResult {
+		t.Helper()
+		snap, err := r.gw.ReadViews(r.ctx, []storage.ViewBinding{
+			bind(ref, tail.LaneMetric, "light-source-hours", 0),
+			bind(ref, tail.LaneMetric, "light-source-hours", time.Hour),
+			bind(ref, tail.LaneProperty, "power-state", 0),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return snap.Results
+	}
+	svc := read("meetings-cloud")
+	if len(svc[0].Metric) != 0 || len(svc[1].Metric) != 0 || len(svc[2].Property) != 0 {
+		t.Errorf("the platform's view shows what it keeps about proj-1: points %+v, buckets %+v, changes %+v", svc[0].Metric, svc[1].Metric, svc[2].Property)
+	}
+	comp := read(r.projectorN)
+	if m := comp[0].Metric; len(m) != 1 || m[0].Instance != "" || len(m[0].Points) != 1 || m[0].Points[0].Value != 4242.125 {
+		t.Errorf("proj-1's view points = %+v, want the platform's 4242.125 as its own", m)
+	}
+	if m := comp[1].Metric; len(m) != 1 || m[0].Instance != "" {
+		t.Errorf("proj-1's view buckets = %+v, want one series of its own", m)
+	} else {
+		n := int64(0)
+		for _, b := range m[0].Buckets {
+			n += b.Count
+		}
+		if n != 1 {
+			t.Errorf("proj-1's view buckets hold %d samples, want the platform's one", n)
+		}
+	}
+	if p := comp[2].Property; len(p) != 1 || p[0].Instance != "" || len(p[0].Points) != 1 || p[0].Points[0].Value != "kept-linked" {
+		t.Errorf("proj-1's view changes = %+v, want the platform's kept-linked as its own", p)
 	}
 }

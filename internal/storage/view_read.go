@@ -612,18 +612,25 @@ func (p *PG) viewMetric(ctx context.Context, q querier, b ViewBinding, ids []str
 		}
 	}
 	covered := r.From
+	// A component reads its records' series through their relationships,
+	// each inside its relationship's time, and a service none it keeps under
+	// a record (#3820).
+	from := `(select s.*, '-infinity'::timestamptz as valid_from, 'infinity'::timestamptz as valid_to from metric_series s)`
+	if b.Kind == "component" {
+		from = metricSeriesOfSQL("= any($2::uuid[])", "= $1::uuid", true)
+	}
 	for _, key := range b.Keys {
 		t, ok := types[key]
 		if !ok {
 			continue
 		}
-		read := metricReadSQL("s.id", "$3::timestamptz", "$4::timestamptz", "$5")
+		read := metricReadSQL("s.id", "greatest($3::timestamptz, s.valid_from)", "least($4::timestamptz, s.valid_to)", "$5")
 		if b.Step == 0 {
 			split := splitMetricRead(r.From, now, 0, t.days, trendDays)
 			covered = later(covered, split.covered)
 			rows, err := q.Query(ctx, `
 				select s.owner_id::text, s.instance, m.ts, m.value
-				from metric_series s cross join lateral (`+read+`) m
+				from `+from+` s cross join lateral (`+read+`) m
 				where s.metric_type_id = $1::uuid and s.owner_kind = $6 and s.owner_id = any($2::uuid[])
 				  and s.provenance in `+measuredProvenance+`
 				order by s.owner_id, s.instance, `+metricSampleOrder("m", false)+`, s.id
@@ -661,9 +668,10 @@ func (p *PG) viewMetric(ctx context.Context, q querier, b ViewBinding, ids []str
 			rows, err := q.Query(ctx, `
 				select s.owner_id::text, s.instance, date_bin(make_interval(secs => $3), tr.hour, timestamptz 'epoch'),
 					sum(tr.count)::bigint, min(tr.min), max(tr.max), sum(tr.sum), (array_agg(tr.last order by tr.hour desc, s.id desc))[1]
-				from metric_series s join metric_trend tr on tr.series_id = s.id
+				from `+from+` s join metric_trend tr on tr.series_id = s.id
 				where s.metric_type_id = $1::uuid and s.owner_kind = $6 and s.owner_id = any($2::uuid[])
 				  and s.provenance in `+measuredProvenance+` and tr.hour >= $4 and tr.hour < $5
+				  and tr.hour >= s.valid_from and tr.hour + interval '1 hour' <= s.valid_to
 				group by 1, 2, 3`, t.id, ids, b.Step.Seconds(), split.trendFrom, split.rawFrom, b.Kind)
 			if err != nil {
 				return fmt.Errorf("storage: read view metric trends %s: %w", key, err)
@@ -686,7 +694,7 @@ func (p *PG) viewMetric(ctx context.Context, q querier, b ViewBinding, ids []str
 			select s.owner_id::text, s.instance, date_bin(make_interval(secs => $7), m.ts, timestamptz 'epoch'),
 				count(*), min(m.value), max(m.value), sum(m.value),
 				(array_agg(m.value order by m.ts desc, s.id desc, `+metricLineageOrder("m", true)+`))[1]
-			from metric_series s cross join lateral (`+read+`) m
+			from `+from+` s cross join lateral (`+read+`) m
 			where s.metric_type_id = $1::uuid and s.owner_kind = $6 and s.owner_id = any($2::uuid[])
 			  and s.provenance in `+measuredProvenance+`
 			group by 1, 2, 3`, t.id, ids, split.rawFrom, g.hi, laneDays, b.Kind, b.Step.Seconds())
@@ -739,6 +747,13 @@ func (p *PG) viewProperty(ctx context.Context, q querier, b ViewBinding, ids []s
 	}
 	points := 0
 	covered := r.From
+	// A component reads its records' rows through their relationships, each
+	// inside its relationship's time, and a service none it keeps under a
+	// record (#3820).
+	table := "property"
+	if b.Kind == "component" {
+		table = propertiesOfSQL("= any($1::uuid[])", "= $2::uuid", true)
+	}
 	for _, key := range b.Keys {
 		t, ok := types[key]
 		if !ok {
@@ -761,7 +776,7 @@ func (p *PG) viewProperty(ctx context.Context, q querier, b ViewBinding, ids []s
 		}
 		rows, err := q.Query(ctx, fmt.Sprintf(`
 			select distinct on (pr.%[1]s, pr.instance) pr.%[1]s::text, pr.instance, pr.value #>> '{}'
-			from property pr
+			from `+table+` pr
 			where pr.%[1]s = any($1::uuid[]) and pr.property_type_id = $2::uuid and pr.provenance in `+measuredProvenance+`
 			  and pr.ts >= $3 and pr.ts < $4
 			order by pr.%[1]s, pr.instance, pr.ts desc, pr.id desc`, col), ids, t.id, floor, lo)
@@ -786,7 +801,7 @@ func (p *PG) viewProperty(ctx context.Context, q querier, b ViewBinding, ids []s
 		}
 		rows, err = q.Query(ctx, fmt.Sprintf(`
 			select pr.%[1]s::text, pr.instance, pr.ts, pr.value #>> '{}'
-			from property pr
+			from `+table+` pr
 			where pr.%[1]s = any($1::uuid[]) and pr.property_type_id = $2::uuid and pr.provenance in `+measuredProvenance+`
 			  and pr.ts >= $3 and pr.ts < $4
 			order by pr.%[1]s, pr.instance, pr.ts, pr.id
