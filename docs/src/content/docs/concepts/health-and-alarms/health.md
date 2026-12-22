@@ -197,8 +197,8 @@ unchanged: a cause never moves a value, so an outage is an outage whoever caused
 - **A system** is impacted when every open alarm holding it at its health is caused by a
   root **outside** the system. Outside means not on the system, not on a member of it (in a slot or
   not, so a PDU in the system that fills no slot is inside), not on a child system of it at any depth, and not
-  on a member of one of those. A system that fills one of its slots without being its child still counts
-  as outside until system parents come out
+  on a member of one of those. For now, a system that fills one of this system's slots but is not its
+  child still counts as outside. That changes when system parents are replaced by membership
   ([#3780](https://github.com/hyperscaleav/omniglass/issues/3780)). A system alarm is caused by an outside root only when every
   component alarm behind it has an outside root; otherwise it names the earliest inside root. So a display
   down because a PDU outside the system went down reads `impacted`, and a second display dead on its own
