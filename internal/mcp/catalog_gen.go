@@ -1519,7 +1519,7 @@ var catalog = []tooldef.Def{
 	{
 		Name:        "list-system-relationships",
 		Title:       "List a system's relationships",
-		Description: "This system's live relationships, such as the components that manage it and the booking service that schedules it, each read as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by system:read; a system outside it is a non-disclosing 404.",
+		Description: "This system's live relationships at either end, such as the components that manage it, the booking service that schedules it, the system it is a member of and its own members, each read as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by system:read; a system outside it is a non-disclosing 404.",
 		Method:      "GET",
 		Path:        "/systems/{name}/relationships",
 		Permission:  "system:read",

@@ -184,3 +184,30 @@ func TestWithdrawingASlotEndsItsSystemsMembership(t *testing.T) {
 		t.Fatalf("hall into booth after booth left hall = %v, want filled", err)
 	}
 }
+
+// A system's own relationship list holds both ends of a membership: the
+// system it is a member of, and the systems that are members of it.
+func TestASystemListsTheMembershipsItIsAnEndOf(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	f.plainSystem(t, "hall")
+	f.systemSlot(t, "hall", "rooms")
+	f.plainSystem(t, "booth")
+	if err := f.gw.AssignChildSystem(f.ctx, "", "hall", "rooms", "booth", f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	all := storage.RelationshipScopes{ComponentRead: f.all, ComponentUpdate: f.all, SystemRead: f.all, SystemUpdate: f.all}
+	for _, sys := range []string{"booth", "hall"} {
+		l, err := f.gw.ListSystemRelationships(f.ctx, sys, all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, r := range l.Relationships {
+			got = append(got, r.Type+":"+r.UpstreamName+">"+r.DownstreamName)
+		}
+		if strings.Join(got, ",") != "membership:booth>hall" {
+			t.Fatalf("%s's relationships = %v, want booth's membership of hall", sys, got)
+		}
+	}
+}

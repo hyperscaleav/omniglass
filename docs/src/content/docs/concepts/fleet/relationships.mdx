@@ -396,7 +396,8 @@ history keeps the names even after an end is gone.
 
 ## Reading relationships
 
-`GET /systems/{name}/relationships` (`system:read`) lists a system's live relationships.
+`GET /systems/{name}/relationships` (`system:read`) lists a system's live relationships, at either end:
+what manages or schedules it, its members, and the system it is a member of.
 `GET /components/{name}/relationships` (`component:read`) lists a component's, at either end: what it
 manages or schedules, and what manages it (`?type=manages` narrows it to one type). `GET /relationships`
 lists them across the fleet, filtered by type or by either end. You see a relationship only when you can

@@ -338,7 +338,7 @@ The change history behind the effective value for one property series, newest fi
 
 List a system's relationships
 
-This system's live relationships, such as the components that manage it and the booking service that schedules it, each read as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by system:read; a system outside it is a non-disclosing 404.
+This system's live relationships at either end, such as the components that manage it, the booking service that schedules it, the system it is a member of and its own members, each read as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by system:read; a system outside it is a non-disclosing 404.
 
 - Route: `GET /api/v1/systems/{name}/relationships`
 - Gate: `system:read`

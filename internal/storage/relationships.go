@@ -850,11 +850,15 @@ func fleetRelationshipsQuery(relType, upstreamKind, upstreamID, downstreamKind, 
 	return relationshipsQuery(relType, [][]relationshipEndIs{ends}, sc)
 }
 
-// systemRelationshipsQuery is one system's list statements. No type built has
-// a system as its upstream, so the system is the downstream, read by the
-// table's own column so the downstream index serves it.
+// systemRelationshipsQuery is one system's list statements: those it is the
+// downstream of and those it is the upstream of (a membership, when it fills
+// a slot on another system, #3636), each read by that end's own index. A
+// membership never has one system at both ends, so no row is in both.
 func systemRelationshipsQuery(systemID string, sc RelationshipScopes) relationshipListQuery {
-	q, _ := relationshipsQuery("", [][]relationshipEndIs{{{"downstream", relationship.KindSystem, systemID}}}, sc)
+	q, _ := relationshipsQuery("", [][]relationshipEndIs{
+		{{"downstream", relationship.KindSystem, systemID}},
+		{{"upstream", relationship.KindSystem, systemID}},
+	}, sc)
 	return q
 }
 
