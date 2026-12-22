@@ -277,7 +277,7 @@ export function UnmatchedPanel(props: { record: UnmatchedRecord; now: number; re
   return (
     <Drawer open={!props.closing} wide onClose={props.onClose} title={<span class="font-data text-sm">{u().value}</span>}>
       <div data-testid="related-panel" class="flex flex-col gap-4 text-sm">
-        <p class="text-base-content/80">Not matched to a system or component yet. Its values land nowhere until it is matched.</p>
+        <p class="text-base-content/80">Not matched to a system or component yet. Its values stay on the service until it is matched.</p>
         <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-xs">
           <dt class="text-faint">ID</dt>
           <dd class="font-data break-all">{u().value}</dd>

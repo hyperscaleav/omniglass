@@ -164,8 +164,8 @@ func registerTelemetryRoutes(api huma.API, a *authenticator, gw storage.Gateway,
 			"by name on every lane; a key a calc rule outputs is rejected " +
 			"naming the rule. The owner is the component that sends the batch. A system as the owner is refused with a " +
 			"422: what a service knows about a system goes in its records. Each record names itself with a record_key, " +
-			"and the service's manages relationship for that key and value says where its values land. A record no " +
-			"relationship matches lands nowhere and waits in the service's unmatched records, and the sender never " +
+			"and the service's manages relationship for that key and value says what it describes. A record no " +
+			"relationship matches is kept on the service, under the record, and waits in the service's unmatched records, and the sender never " +
 			"chooses where a record goes. Only a component whose product is a service may send records. The batch's source is its observer: a source naming a transport claims " +
 			"one of the owner's endpoints, so one naming no endpoint on the owner refuses the batch with a 422 naming it " +
 			"and listing the owner's endpoints, while a sender's own name or no source lands. A batch that carries records may not name an endpoint as its source at all (a 422): a record is observed by the push, not by an endpoint. An " +

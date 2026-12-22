@@ -265,7 +265,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
       ? ` The driver's match will not link it to ${entityLabel({ label: row.rel.downstream_label, name: row.rel.downstream })} again.`
       : "";
     const body =
-      `Values already there stay. New ones land nowhere until you match it again, from Unmatched on ${upstream}'s page.` +
+      `What it already reported stays in the history. New values stay on ${upstream} until you match it again, from Unmatched on ${upstream}'s page.` +
       (row.rel.type === "manages" ? " Commands can no longer be sent through it, and what was already sent stays in the history." : "") +
       matched;
     if (!(await confirmAction({ title: `End "${sentence(row, details().get(endKey(row)))}"?`, body, confirmLabel: "End", tone: "danger" }))) return;

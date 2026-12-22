@@ -13,10 +13,12 @@ import { query } from "@solidjs/router";
 // A SERVICE is a component that reports on other things (a meeting platform, a
 // controller in front of many components). Each thing it reports on is a RECORD,
 // named by a key (a registered property type) and a value (the service's own id
-// for it). A RELATIONSHIP says which system or component a record is about,
-// and the record's values land there: manages (commands can go back through
-// the service too) or schedules (a booking service's system). A record with no
-// relationship is UNMATCHED: its values land nowhere until one is made. Making
+// for it). A RELATIONSHIP says which system or component a record is about:
+// manages (commands can go back through the service too) or schedules (a
+// booking service's system). A record's values stay on the service, under the
+// record, and a component shows them only while a relationship links it (a
+// system's land on the system). A record with no relationship is UNMATCHED:
+// its values show only on the service until one is made (#3820). Making
 // or ending a relationship writes onto both ends, so it takes update on both.
 // Only someone who can make one sees a service's unmatched records.
 

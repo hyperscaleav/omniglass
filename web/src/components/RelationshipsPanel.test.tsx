@@ -479,6 +479,10 @@ describe("RelationshipsPanel", () => {
       await waitFor(() => expect(del).toBe(`/relationships/${byRoom.id}`));
       expect(asked.mock.calls[0]![0]).toContain('End "Managed by UCC Platform"?');
       expect(asked.mock.calls[0]![0]).toContain("Commands can no longer be sent through it");
+      // The service keeps the values (#3820): none is lost, and none is left
+      // on the component as if it were still current.
+      expect(asked.mock.calls[0]![0]).toContain("What it already reported stays in the history. New values stay on UCC Platform until");
+      expect(asked.mock.calls[0]![0]).not.toContain("nowhere");
       await waitFor(() => expect(cells(row(q, managed))[2]).toBe("dev-42"));
       expect(screen.getByTestId(`related-rel-${managed.id}`)).toBeTruthy();
     });
