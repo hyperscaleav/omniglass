@@ -196,9 +196,10 @@ says which system a room id is, and another which component a device id is.
 A page-number API: `paginate: { style: page, page_param: page, first_page: 1, size_param: per_page, size: 100, pages_from: meta.total_pages }`.
 `paginate` rides a GET poll that declares `records`; a save refuses it anywhere else.
 
-A record's values land on the system or component the record is **about**, never on the service that
-reported it ([shared-API
-collection](/concepts/collection/#shared-api-collection-one-component-many-owners)). A driver can say
+A record's values show on the system or component the record is **about** ([shared-API
+collection](/concepts/collection/#shared-api-collection-one-component-many-owners)). The service keeps
+them under the record, and the component reads them through the relationship; a system's land on the
+system. A driver can say
 how to tell what a record is about, by its serial number for example, and then the records
 [link by themselves](/concepts/fleet/relationships/#when-a-driver-links-things-by-itself). When it does not, or
 the match finds none or several, you say it by making a
@@ -211,13 +212,13 @@ omniglass relationship create --type manages \
   --downstream-kind system --downstream hq-huddle-room-1
 ```
 
-Until you do, the record is **unmatched**: its values land nowhere. List a service's unmatched
+Until you do, the record is **unmatched**: its values show only on the service. List a service's unmatched
 records with `omniglass component unmatched list hq-meeting-1`. Each row shows the key, the value,
 how often the record was heard, the keys it carried and the relationship type that would match it. Only
-someone who may update the service can list them. Once the relationship is made, the next value
-lands. Making one needs update on both ends: the service and the system or component.
+someone who may update the service can list them. Once the relationship is made, its values
+show on what it names. Making one needs update on both ends: the service and the system or component.
 
-Only collected keys land this way. Each value lands on the system or component itself (the empty
+Only collected keys land this way. Each value shows on the system or component itself (the empty
 instance), and its source names the service and its endpoint (`hq-meeting-1/https`).
 
 ## Tables over SNMP: walk

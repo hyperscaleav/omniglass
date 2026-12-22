@@ -10234,7 +10234,7 @@ export type PushInputBody = {
      */
   properties?: PushProperty[] | null;
   /**
-     * What a service says about the systems and components it manages, one record each. Only a component whose product is a service may send them. A record that matches no manages relationship lands nowhere and waits in the service's unmatched records
+     * What a service says about the systems and components it manages, one record each. Only a component whose product is a service may send them. The service keeps each record's values under the record, and they show on what its relationship names. A record that matches no relationship shows on nothing else and waits in the service's unmatched records
      * @nullable
      */
   records?: PushRecord[] | null;
@@ -12270,7 +12270,7 @@ export const UnmatchedRecordBodyRelationshipType = {
 } as const;
 
 /**
- * A record a service reported that has no relationship yet, so its values land nowhere until an operator says which system or component it is about. The console lists it under Unmatched.
+ * A record a service reported that has no relationship yet, so its values show only on the service until an operator says which system or component it is about. The console lists it under Unmatched.
  */
 export type UnmatchedRecordBody = {
   /** How many samples named the record, across the time it has been heard */
@@ -20105,7 +20105,7 @@ export const getListUnmatchedRecordsUrl = (name: string,) => {
 }
 
 /**
- * A service reports records about other systems and components. A record's values land on the system or component its relationship (manages or schedules) names. A record with no relationship lands on nothing and is kept here, one row per key and value, with how many samples named it, when it was first and last heard, what its samples carried, what the service says the thing is, the latest value of each metric and property it sent, and, when the service's driver matches records to components and systems by itself, why this one did not match. A component or system it found that the caller cannot read is counted, never named. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making a relationship for a record (POST /relationships) takes it off this list, and its next values land. Only someone who can match a record sees the list, its values included: gated by component:update on the service, the write a match costs there. A service outside the caller's read is a non-disclosing 404, and one it reads but cannot update a 403.
+ * A service reports records about other systems and components. The service keeps a record's values under the record, and they show on the system or component its relationship (manages or schedules) names. A record with no relationship shows on nothing else and is listed here, one row per key and value, with how many samples named it, when it was first and last heard, what its samples carried, what the service says the thing is, the latest value of each metric and property it sent, and, when the service's driver matches records to components and systems by itself, why this one did not match. A component or system it found that the caller cannot read is counted, never named. A service keeps at most 1024, the least recently heard going first, and one not heard for seven days goes. Making a relationship for a record (POST /relationships) takes it off this list, and its values show on what the relationship names. Only someone who can match a record sees the list, its values included: gated by component:update on the service, the write a match costs there. A service outside the caller's read is a non-disclosing 404, and one it reads but cannot update a 403.
  * @summary List the records a service reported that no relationship names
  */
 export const listUnmatchedRecords = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listUnmatchedRecordsResponse> => {
@@ -27301,7 +27301,7 @@ export const getCreateRelationshipUrl = () => {
 }
 
 /**
- * Makes one relationship on one record the upstream reports, named by its key (a registered property type) and value, so the upstream's values for that record land on the downstream. manages: a component (such as a UCC platform) manages a system or another component; a managed component's commands and declared values can also be sent through it, as its driver allows. schedules: a booking service schedules a system, the value its calendar resource ID. A component does not manage itself (422): its own values already land on it. A record has one subject: one that already has a live relationship of either type on this upstream is a 409. A manages relationship that would close a loop of managing components is a 409. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system, component:update for a component) and on the upstream (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new relationship takes its record off the upstream's unmatched records.
+ * Makes one relationship on one record the upstream reports, named by its key (a registered property type) and value, so the upstream's values for that record show on the downstream (a component reads them through the relationship from the upstream, which keeps them under the record; a system's land on the system). manages: a component (such as a UCC platform) manages a system or another component; a managed component's commands and declared values can also be sent through it, as its driver allows. schedules: a booking service schedules a system, the value its calendar resource ID. A component does not manage itself (422): its own values already land on it. A record has one subject: one that already has a live relationship of either type on this upstream is a 409. A manages relationship that would close a loop of managing components is a 409. It writes onto both ends, so it costs a write on both: gated by component:update or system:update, it also needs update on the downstream (system:update for a system, component:update for a component) and on the upstream (component:update). An end outside the caller's read is a non-disclosing 404, one readable but not writable a 403 naming that end. A new relationship takes its record off the upstream's unmatched records.
  * @summary Make a relationship
  */
 export const createRelationship = async (createRelationshipInputBody: NonReadonly<CreateRelationshipInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createRelationshipResponse> => {

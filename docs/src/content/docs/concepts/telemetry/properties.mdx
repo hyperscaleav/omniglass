@@ -115,8 +115,10 @@ empty falls back to its index with a fault, and two rows sharing a name in one r
 `<name>#<index>` with a fault naming the duplicate, the read still complete. A poll declaring both a
 `record_key` and an `instance` reads an **identified table**
 ([ADR-2865](/developer/architecture/decisions/adr-2865/),
-amending ADR-2877 point 11): each record lands on the owner its relationship names, at the row
-its `instance` names, rows named within their owner; no complete read is accounted for it, so its rows
+amending ADR-2877 point 11): a record its relationship links to a system lands there, at the row
+its `instance` names, rows named within their owner, and a record linked to a component is kept on the
+service at `<record>/<row>` ([ADR-3820](/developer/architecture/decisions/adr-3820/)), which the component
+does not read yet; no complete read is accounted for it, so its rows
 are not tracked missing or ended (a room's peripherals on a UCC platform are read this way). An SNMP poll reads a table by **walking** its columns
 (`walk:`, [the driver spec](/developer/integration/driver-spec/)): each row is an instance of every emit reading a
 column, named by a declared name column of the same row (`ifName` on IF-MIB), else by its OID index

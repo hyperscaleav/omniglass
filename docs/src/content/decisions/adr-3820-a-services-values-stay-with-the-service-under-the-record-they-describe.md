@@ -1,0 +1,66 @@
+---
+title: "A service's values stay with the service, under the record they describe"
+date: 2026-12-21
+status: Accepted
+summary: "A service keeps every value, event and log line it reports about a record on itself, under the record, whether a relationship names the record or not. Which component the record describes is the relationship, and a read of that component takes the service's rows through it: live relationships for current values, each relationship's own time for history and rule windows. Rules on the component evaluate the record's values as its own. A record linked to a system still lands on the system. Reverses how #3778 stored a matched record's values, and moves the values it stored."
+refs: [3820, 3634, 3739, 3760, 3778, 3781, 3773, 3839, 3840]
+---
+
+- **Date:** 2026-12-21 | **Status:** Accepted | **Pages:** [relationships](/concepts/fleet/relationships/#where-a-records-values-are-stored), [collection](/concepts/collection/#shared-api-collection-one-component-many-owners), [storage](/developer/architecture/storage/#a-services-records), [drivers](/admin-guide/catalog/drivers/#records-and-record-keys-one-answer-about-many-owners)
+- **Context:** before this, a matched record's values were stored on the component it described, naming the
+  service as the component they came through ([ADR-3739](/developer/architecture/decisions/adr-3739/), as
+  [#3778](https://github.com/hyperscaleav/omniglass/pull/3778) built the match of
+  [ADR-3760](/developer/architecture/decisions/adr-3760/)). An unmatched record kept only its latest values
+  (ADR-3760, point 10). So a record had no history until it was linked, and a record that moved from one
+  component to another left its values split between them, with no one place that held them all. A switch
+  already keeps what it reports about each port on itself, under the port. The architect ruled on 2026-12-21
+  that a service's records work the same way
+  ([ADR-3781](/developer/architecture/decisions/adr-3781/), decision 5).
+- **Decision:** (#3820)
+  1. **Data stays where it was reported.** A service keeps what it reports about a record on itself, with the
+     record's value as the instance (the relationship's `upstream_instance`). This holds for metrics,
+     properties, events and log lines, linked or not, so an unmatched record now keeps its history. A sample
+     that names a part of the record (a room's camera) is kept under `<value>/<part>`.
+  2. **The relationship says what it describes, by time.** A read of a component takes the service's rows
+     through the relationships that name it. A current value reads through the live ones, whatever the row's
+     time, since a property is a state that still holds. History (series, events, log lines) and a rule's
+     window read through every relationship, live or ended, and only inside each one's time. So a record that
+     moves leaves each component's past where it was, and nothing is copied. A value dated before its
+     relationship began is not in the component's history or a rule's window: it is still on the service.
+  3. **It reads as it always did.** A row read this way has no instance of its own and names
+     `<service>/<endpoint>` as its source, with the service as the component it came through, so the origin
+     line, `managed_by` and the service's own reported lists read the same as before.
+  4. **Rules follow the relationship.** The evaluator sends a record's values to the component its live
+     relationship names and evaluates them as the component's own. A value of a record no live relationship
+     names is evaluated by no rule, on the service or anywhere else. Ending a relationship ends the streaks the
+     record held on the component, in the same transaction. Making one marks the record's series due and
+     wakes the component's calc rules, so they read its current value at the next pass.
+  5. **A part is not read through yet.** A sample about a part of a record stays on the service under
+     `<value>/<part>` and does not show on the component. A managed command's reply about a part still lands
+     on the component, naming the service, as before.
+  6. **A record linked to a system still lands on the system.** Only links to components changed.
+  7. **Each link change is audited as before:** a person's or a token's write leaves its audit row in the same
+     transaction, and every change leaves a relationship history row. A match writes no audit row, as
+     ADR-3760 says.
+  8. **What was stored the old way moves.** A migration puts each value the server had stored on a component
+     from a service back on the service, under the record: the same rows, values and times. It moves a
+     component's values only when the service has had exactly one relationship to it, still live, so every
+     value is that record's. Where there were more, the rows do not say which record each came from, so they
+     stay on the component and still read as its own. Parts, rule output and a metric series whose new key is
+     already taken stay too, so no two series merge. A relationship that began after its record's first moved
+     value is dated back to that value, so the component's history keeps it.
+- **Rejected:**
+  - Keeping the copy on the component and adding history for unmatched records beside it. Two places would hold
+    one record's values, and a move would still split them.
+  - A new table of links with their own times. The manages relationship already has a start and an end, and
+    is never edited in place, so it is the link.
+  - Clipping a current value to the relationship's start. A property that has not changed since before the
+    relationship would never show on the component.
+  - Guessing which record an old row came from where a service had several relationships to one component.
+    A wrong guess would file a value under another record, so those rows stay as they were.
+- **Consequences:** calc rules that fold a component's values over time (a sum over hours, time in a state)
+  and event rules on log lines do not follow the relationship yet
+  ([#3839](https://github.com/hyperscaleav/omniglass/issues/3839)), and the Relationships page says so. Parts
+  read through the relationship come with [#3840](https://github.com/hyperscaleav/omniglass/issues/3840). How
+  long an unmatched record's values are kept is
+  [#3773](https://github.com/hyperscaleav/omniglass/issues/3773).

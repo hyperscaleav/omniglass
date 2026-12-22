@@ -56,6 +56,9 @@ refs: [3624, 50, 422, 752, 1743, 1002, 1248, 2036, 3331, 1282, 2877, 2875, 2895,
      through its schedules rows). A collection path, such as a sensor on a processor's bus, is an
      explicit manages row with the bus address as its record key; when the managing component is
      down, what it manages reads as unreachable, not failed.
+     **Amended (#3820):** a record linked to a component is stored on the managing component, under the
+     record, and the component reads it through the manages row by time; a record linked to a system is
+     still stored on the system ([ADR-3820](/developer/architecture/decisions/adr-3820/)).
      Amends [ADR-0422](/developer/architecture/decisions/adr-0422/) (a system's values arrive
      through a relationship, not a push naming it),
      [ADR-0752](/developer/architecture/decisions/adr-0752/) (the fence is unchanged and now

@@ -312,6 +312,42 @@ reference landing takes the rule rows. A deadlock abort still retries the whole 
 The server's landing pool confines and persists inline, and answers the outpost only after the commit
 ([messaging](/developer/architecture/messaging/#ingest-a-batch-is-a-request)).
 
+## A service's records
+
+A service, such as a UCC platform, reports on many records at once. Each row it reports about a record is
+stored on the service, with the record's value as the row's `instance` and the endpoint that read it as
+its `source` ([ADR-3820](/developer/architecture/decisions/adr-3820/)). It is the same row a component
+writes about one of its own ports, so the same indexes find it: `metric_series_key` and
+`property_series_idx` lead with the owner, the type and the instance, and `event` and `log_line` each have
+an index on (component, instance, time). A sample about a part of a record is stored at
+`<record>/<part>`.
+
+A manages relationship says which component a record describes, from `created_at` to `ended_at`. A read of
+the component adds the service's rows to its own through `recordLinksWhereSQL` (in
+`internal/storage/record_links.go`): every read of a component's values, events and lines, every rule
+read, and the service's own reported lists go through it, so no reader draws the line elsewhere. The
+added rows look like rows the service relayed to the component: an empty instance, the source
+`<service>/<endpoint>`, and the service in `upstream_component_id`.
+
+- **Current reads** (the newest value, an instance table, a rule's newest sample) take the live
+  relationship and any row of the record, whatever its time.
+- **History reads** (a series over a range, events, log lines, a rule's window) take every relationship,
+  live or ended, and only the rows inside each one's time.
+- **The landing routes the evaluation.** A kept row carries the relationship the batch resolved
+  (`KeptRecord`). If that relationship is still live when the batch commits, the row is evaluated as the
+  component's own value; if not, no rule evaluates it.
+- **A link change is one transaction.** Ending a relationship ends the streaks its record held on the
+  component. Making one marks the record's series due on the component, so its rules read the current
+  value on the next pass.
+
+A record a relationship links to a system is stored on the system, as any value about a system is.
+
+An older release stored a matched record's rows on the component, with the service in
+`upstream_component_id`. The migration `20261221180000_record_values_stay_with_the_service` moves them onto
+the service, keeping each row's id, value and time, where the service had exactly one relationship to the
+component. It dates that relationship back to the record's first moved value, so the component's history
+still holds it. Run again, it changes nothing.
+
 ## Retention: what is kept, and for how long
 
 The server prunes each telemetry lane to a window, set in the `retention` settings namespace (any

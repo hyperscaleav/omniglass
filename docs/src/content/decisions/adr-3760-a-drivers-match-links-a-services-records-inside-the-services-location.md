@@ -54,6 +54,10 @@ refs: [3760, 3624, 3639, 3761, 3087, 1395, 1282, 3294, 3062]
      sent, with no history, events or logs, beside its compared values, for people who can approve its match
      (`component:update` on the managing component, as the unmatched list asks).
      They go when it links or leaves the unmatched list.
+     **Amended (#3820):** the service now also keeps every value, event and log line of an unmatched record,
+     with its history, on itself under the record, and keeps them when the record links
+     ([ADR-3820](/developer/architecture/decisions/adr-3820/)). The latest values above are still kept for the
+     unmatched list.
 - **Rejected:**
   - Matching by name, even as a last line. Names are shared and changed, and the link would look as sure as one
     made by serial number. Offering it as a suggestion is for later.

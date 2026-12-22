@@ -112,7 +112,7 @@ type pushInput struct {
 		Properties []pushProperty `json:"properties,omitempty" doc:"Categorical observations, validated against property_type and each type's validation schema"`
 		Events     []pushEvent    `json:"events,omitempty" doc:"Natively caught occurrences, validated against event_type"`
 		Logs       []pushLog      `json:"logs,omitempty" doc:"Raw untyped log lines. No catalog gate"`
-		Records    []pushRecord   `json:"records,omitempty" doc:"What a service says about the systems and components it manages, one record each. Only a component whose product is a service may send them. A record that matches no manages relationship lands nowhere and waits in the service's unmatched records"`
+		Records    []pushRecord   `json:"records,omitempty" doc:"What a service says about the systems and components it manages, one record each. Only a component whose product is a service may send them. The service keeps each record's values under the record, and they show on what its relationship names. A record that matches no relationship shows on nothing else and waits in the service's unmatched records"`
 	}
 }
 

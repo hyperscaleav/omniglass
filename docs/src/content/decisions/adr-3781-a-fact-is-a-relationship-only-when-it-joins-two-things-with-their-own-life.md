@@ -31,8 +31,9 @@ refs: [3781, 3624, 3780, 3635, 3804, 3808, 3820]
      `parent_id` moves to a runtime bay, membership, location or manages, as those issues list.
   5. **Data and its subject** (ruled 2026-12-21, [#3820](https://github.com/hyperscaleav/omniglass/issues/3820)).
      Data is stored on the component that reported it, under the instance or record it was reported for.
-     Which component or system it describes is a relationship. This is a direction for that work and is
-     not built yet.
+     Which component or system it describes is a relationship. **Amended (#3820):** built for a
+     service's records linked to components, as [ADR-3820](/developer/architecture/decisions/adr-3820/)
+     records; a record linked to a system still lands on the system.
   6. **A port is not a relationship** (ruled 2026-12-21,
      [#3804](https://github.com/hyperscaleav/omniglass/issues/3804),
      [#3808](https://github.com/hyperscaleav/omniglass/issues/3808)). A port is an entity on a
@@ -51,5 +52,5 @@ refs: [3781, 3624, 3780, 3635, 3804, 3808, 3820]
     connector and protocols would have no home.
 - **Consequences:** a new fact is placed by the test, not by argument. The Relationships page carries
   the test. The page describes only what is built: instance parents still in place is a limit there
-  today, and data stored where reported and ports as entities reach the page with the slices that build
-  them (#3820, #3808).
+  today, data stored where reported reached the page with #3820, and ports as entities reach it with the
+  slice that builds them (#3808).

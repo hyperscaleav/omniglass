@@ -56,13 +56,13 @@ A record is named by a **key** (a registered property type, such as `ucc-room-id
 
 The relationship ties one such record to the system or component it describes. The service, the
 **managing component**, is the upstream, the system or component is the downstream, and the record is
-the upstream's instance. From then on, the service's values for that record land on the downstream, not
-on the service:
+the upstream's instance. From then on, the service's values for that record show on the downstream:
 
-- Each value is stored once, on the system or component, and its `source` names the service and how it
-  came in: the endpoint a poll read it through (`<service>/<endpoint>`), or for a push the sender's name
-  (`<service>/<sender>`), or `<service>/push` when the push names no sender.
-- The values show on its page and are read by its
+- Each value is stored once (see [where a record's values are stored](#where-a-records-values-are-stored)),
+  and its `source` names the service and how it came in: the endpoint a poll read it through
+  (`<service>/<endpoint>`), or for a push the sender's name (`<service>/<sender>`), or `<service>/push`
+  when the push names no sender.
+- The values show on its page and are read by its rules and
   [calc rules](/concepts/rules/calculations/), the same as any of its own values.
 - The relationship keeps when the service last reported its record (`last_reported_at`). It is
   stamped by the server's clock each time a batch names the record.
@@ -76,10 +76,36 @@ relationship and make a new one. A component does not manage itself (422): its o
 on it. A chain of managing components that comes back to where it started is refused too (409).
 
 **A record with no relationship is unmatched.** A driver can say how to link it, and then nobody has to:
-see [when a driver links things by itself](#when-a-driver-links-things-by-itself). Until it is linked, its values land nowhere, and the service keeps it in
-its [unmatched records](#unmatched-records). Making the relationship takes the record off that list, and
-ending it lets the record show up there again when it is next heard. Values that landed before you
-ended it stay where they are.
+see [when a driver links things by itself](#when-a-driver-links-things-by-itself). Until it is linked, its
+values show on nothing but the service, and the service lists it in its
+[unmatched records](#unmatched-records). Making the relationship takes the record off that list, and
+ending it lets the record show up there again when it is next heard. Values that arrived before you
+ended it stay on the component's history.
+
+### Where a record's values are stored
+
+A service keeps everything it reports about a record on itself, under the record: every metric,
+property, event and log line, with the record's value as the instance (`R-415A`). That holds whether a
+relationship names the record or not, so an unmatched record keeps its history too. A switch keeps what
+it reports about each of its ports the same way.
+
+The relationship says which component the record describes, and when. A component's page, its rules and
+the API read the service's rows through it:
+
+- **Current values** come through the live relationship, whatever their time. A power state that has not
+  changed since before the relationship was made still shows.
+- **History** (a chart, the events and log lines, a rule's window over the last few minutes) comes
+  through every relationship that named the component, live or ended, and only from when each one began
+  to when it ended. So when a record moves from one codec to another, each codec keeps its own past, and
+  nothing is copied or moved.
+- **Rules.** While the relationship is live, the component's rules evaluate the record's values as its own.
+  Ending the relationship ends any streak the record was building on the component. Making one has the
+  component's rules read the record's current value at their next pass. A value of a record that no live
+  relationship names is evaluated by no rule at all.
+- **It reads like any value that came through a service.** A value read this way has no instance of its own
+  on the component, and its `source` and `managed_by` name the service, as above.
+
+A record linked to a **system** is different: its values are still stored on the system itself.
 
 ## When a driver links things by itself
 
@@ -88,7 +114,7 @@ says the same serial number of itself. So nobody should have to tell Omniglass t
 
 The service's driver says how to tell. Its **match lines** each compare something the service says with
 something a component or a system says. When exactly one thing fits, Omniglass makes the manages
-relationship itself, marked `by: match`, and values land from the next report on. Commands go through the
+relationship itself, marked `by: match`, and the record's values show on the component at once. Commands go through the
 same relationship, when the driver says how. A match makes only manages relationships: a booking
 service's records are never matched, so its schedules relationship is always made by a person (or the lab
 seed). A match to a system makes only the relationship; it never puts the service in one of the system's
@@ -165,10 +191,11 @@ has not reported for seven days goes, unless it is linked. This is checked when 
 record that is not linked, a thousand old records at a time. A poll that says the same values again writes
 none of them again.
 
-Until a record is linked, Omniglass also keeps the latest value of each metric and property it sent, so a
-person who can match it can tell what the thing is doing. Only the latest is kept: no history, and no
-events or logs. `GET /components/{name}/unmatched` returns them as `values`, to someone with `component:update` on the service, as it does the rest of the list. Once the record links, they go,
-and its values land on the component from then on.
+Until a record is linked, the unmatched list also shows the latest value of each metric and property it
+sent, so a person who can match it can tell what the thing is doing. `GET /components/{name}/unmatched`
+returns them as `values`, to someone with `component:update` on the service, as it does the rest of the
+list. Once the record links, they leave the list, and its values show on the component. Its full history
+stays on the service either way.
 
 ### Sending through a managing component
 
@@ -225,9 +252,9 @@ values:
 }
 ```
 
-**The relationship decides where a record lands, never the sender.** Each record lands on the system
-or component the service's live manages or schedules relationship names. A record that matches none
-lands nowhere and waits in the service's unmatched records. The answer is the same either way, so the
+**The relationship decides what a record describes, never the sender.** Each record's values show on the
+system or component the service's live manages or schedules relationship names. A record that matches
+none shows on nothing but the service and waits in the service's unmatched records. The answer is the same either way, so the
 sender learns nothing about the fleet. Someone who steals the service's token can send false values
 for what it manages or schedules, and for nothing else.
 
@@ -248,7 +275,8 @@ each key and value, with how many times it was heard, when it was first and last
 values it carried. Each row also says which type would match it, in `relationship_type`: `manages`, or
 `schedules` for a booking service's records. That is the type its driver gives for the record's key, and
 the type to make with `POST /relationships`. A service keeps at most 1,024 of them, dropping the one
-heard least recently first, and one not heard for seven days goes.
+heard least recently first, and one not heard for seven days goes. A record's values are not in this
+list: the service keeps them under the record, with their history, whether the record is listed or not.
 
 `GET /components/{name}/unmatched` lists them (`omniglass component unmatched list`). Only someone who
 can match a record sees the list, so it needs `component:update` on the service, the same write making
@@ -440,9 +468,10 @@ matching a record is the only thing to do with it, in the console, the API and t
 opens its own side panel, with its record, how many times it was heard, when it was first and last heard,
 and **Manage** (or **Schedule**). Under them is **Values it carried**: each value the service sent, with
 its latest value and when it was last observed (to within a minute), in the same table as **Values**
-above. What its driver compares, such as the serial number, is in the table too. Only the latest of each
-is kept, with no history. A name the service sent that is not a value, such as an event, is listed
-beneath. The values go when the thing is linked, since they then land on it, and when it leaves the list.
+above. What its driver compares, such as the serial number, is in the table too. The panel shows only the
+latest of each; the service keeps the rest under the record. A name the service sent that is not a value,
+such as an event, is listed beneath. The values leave the panel when the thing is linked, since they then
+show on it, and when it leaves the list.
 
 When its driver has match lines, each unmatched row also says **what it is** (its make and model, serial
 number and so on, as the service says them) and why it is **not linked**, such as "No component has
@@ -588,8 +617,8 @@ is about. The managing component's own page shows it too, so you can read it fro
   carries `relationship_ended` and the console says so.
 - **Only a managing component is asked.** A component says `reports_on_others` once it manages or
   schedules anything, or did. A page asks for the three reads only then.
-- **A log line lands once.** If its record is placed on a component, the line is stored there and not
-  also on the managing component. A line about a system, or about a record nothing matches, stays on
+- **A log line is stored once,** on the managing component, under its record. A component reads the
+  lines of a record linked to it. A line about a system, or about a record nothing matches, shows only on
   the managing component.
 
 The reads are `GET /components/{name}/reported/values`, `.../reported/events` and
@@ -673,7 +702,7 @@ generated from them.
   in later phases of
   [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
 - **Moving a record takes two steps.** You end its relationship, then make the new one. Values that
-  arrive in between do not land, and they are not kept to land later. A single step that moves a
+  arrive in between are kept on the service, under the record, but are in neither component's history. A single step that moves a
   record, and choosing between two components a match found, come with
   [#3761](https://github.com/hyperscaleav/omniglass/issues/3761). Moving one without the match comes with
   [#3639](https://github.com/hyperscaleav/omniglass/issues/3639).
@@ -702,6 +731,18 @@ generated from them.
 - **A property reported before its stamp was kept is not on the managing component's list.** The list
   finds a property through the stamp each landing writes ([#3091](https://github.com/hyperscaleav/omniglass/issues/3091)).
   An older one is on its owner and not on the managing component's list.
+- **Calc rules that fold values over time do not read a record's values yet.** A calc rule that sums or
+  averages a component's values hour by hour, or counts time in a state, reads only the component's own
+  values, not those a service keeps under a record linked to it ([#3839](https://github.com/hyperscaleav/omniglass/issues/3839)).
+- **An event rule on log lines does not read a record's lines yet.** It reads the lines a component sent
+  itself, not those a service keeps under a record linked to it ([#3839](https://github.com/hyperscaleav/omniglass/issues/3839)).
+- **A part of a record does not show on the component.** A value the service reports about a part of a
+  record (a room's camera) is kept on the service under `<record>/<part>` and is not read through the
+  relationship yet ([#3840](https://github.com/hyperscaleav/omniglass/issues/3840)).
+- **Some values an older release stored on a component stay there.** An older release stored a matched
+  record's values on the component. The upgrade moves them onto the service, except where the service had
+  more than one relationship to that component, since the rows do not say which record each came from.
+  Those still show on the component as its own.
 - **A log line about a system stays on the managing component.** A system has no log of its own yet
   ([#3772](https://github.com/hyperscaleav/omniglass/issues/3772)).
 - **A system's own values show one service for each key.** When two services report the same key on a

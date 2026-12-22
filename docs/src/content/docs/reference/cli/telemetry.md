@@ -28,7 +28,7 @@ Accepts per-lane observations (metrics, properties, events) and raw log lines fo
 | `--metrics` | string | (none) | Numeric observations, validated against metric_type (a JSON array) |
 | `--owner` | string | (none) | The component that sent the batch. Its own values and log lines land on it, and its records on what it manages |
 | `--properties` | string | (none) | Categorical observations, validated against property_type and each type's validation schema (a JSON array) |
-| `--records` | string | (none) | What a service says about the systems and components it manages, one record each. Only a component whose product is a service may send them. A record that matches no manages relationship lands nowhere and waits in the service's unmatched records (a JSON array) |
+| `--records` | string | (none) | What a service says about the systems and components it manages, one record each. Only a component whose product is a service may send them. The service keeps each record's values under the record, and they show on what its relationship names. A record that matches no relationship shows on nothing else and waits in the service's unmatched records (a JSON array) |
 | `--source` | string | (none) | Who observed this batch, recorded as the source on every row: an endpoint of the owner by name (an endpoint is named by its transport), or the sender's own name (a cloud service). A source naming a transport the owner has no endpoint of refuses the batch with a 422, and so does one naming any endpoint when the batch carries records |
 | `--ts` | string | (none) | Batch timestamp; a per-item timestamp overrides it |
 

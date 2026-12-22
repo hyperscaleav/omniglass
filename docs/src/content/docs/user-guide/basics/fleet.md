@@ -520,7 +520,7 @@ says nothing about the component. This card is the one place an outpost appears 
 components it manages or schedules. A service is a component that reports on other things, such as a
 cloud platform reporting every system it runs or a controller in front of many components. A
 [manages relationship](/concepts/fleet/relationships/) says which system or component the service is
-reporting on, and the values land there, not on the service
+reporting on, and the values show there, read through the relationship
 ([shared-API collection](/concepts/collection/#shared-api-collection-one-component-many-owners)). The same
 relationship lets the service send that component's commands, when its driver says how. A booking
 service **schedules** systems instead: its bookings land on them, and only values come through it. A
