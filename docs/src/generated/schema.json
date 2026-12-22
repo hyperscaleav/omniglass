@@ -938,6 +938,57 @@
    }
   },
   "collection": {
+   "approval_rejection": {
+    "columns": [
+     {
+      "name": "kind",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "service_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "service_record.service_id"
+     },
+     {
+      "name": "key_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "service_record.key_id"
+     },
+     {
+      "name": "value",
+      "type": "text",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "service_record.value"
+     },
+     {
+      "name": "target_ids",
+      "type": "ARRAY",
+      "nullable": false
+     },
+     {
+      "name": "rejected_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ],
+    "checks": [
+     {
+      "name": "approval_rejection_kind_check",
+      "expr": "CHECK ((kind = ANY (ARRAY['ambiguous_match'::text, 'link_move'::text, 're_point'::text])))"
+     }
+    ]
+   },
    "deleted_endpoint_instance": {
     "columns": [
      {
@@ -2180,6 +2231,12 @@
       "type": "timestamp with time zone",
       "nullable": false,
       "default": "now()"
+     },
+     {
+      "name": "moved",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
      }
     ],
     "checks": [
