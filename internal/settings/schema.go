@@ -66,7 +66,7 @@ type CapacitySettings struct {
 
 // PlanLimit is the capacity.plan_limit value.
 type PlanLimit struct {
-	MaxUtilization map[string]float64 `json:"max_utilization,omitempty" doc:"The highest forecast utilization a write may push a queue to, by queue name (ingest, evaluation, calc_tick, outbox, database_pool), 1 meaning every worker busy; a queue not named has no limit"`
+	MaxUtilization map[string]float64 `json:"max_utilization,omitempty" doc:"The highest forecast utilization a write may push a queue to, by queue name (ingest, evaluation, calc_tick, database_pool; outbox is refused, it has no forecast yet), 1 meaning every worker busy; a queue not named has no limit"`
 	MaxSystems     int                `json:"max_systems,omitempty" minimum:"1" doc:"The most systems the install may hold; absent has no limit"`
 }
 

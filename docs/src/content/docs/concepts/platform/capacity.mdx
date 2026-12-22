@@ -101,7 +101,11 @@ The forecast counts three kinds of work, each as a rate a second:
   small lab would read as if each system brought the platform's rules with it, and every what-if would
   say a server holds far fewer systems than it does.
 - **Calc rule evaluations**: the calc rules' share of those evaluations, which the calculation tick
-  runs, plus once a tick each calc rule a write would add.
+  runs. A calc rule a write would add (binding a standard to a system) is priced at the share the
+  pipeline is measured to run: the measured calc evaluations a second per system, over the calc rules
+  bound per system. That load lands on both the calc tick and the evaluation queue, so a bind and the
+  forecast agree on the same rules. With no measured rate, or no rules bound yet to divide by, each
+  added rule is counted once every tick, an upper bound.
 
 Only when no rate is known at all (no reading and no bench rate) is every sample counted as an
 evaluation. That is an upper bound, far above what the server runs, and the page labels the figure
@@ -277,7 +281,7 @@ written. Writes that add systems take turns at the check, so two creates sent at
 are hidden until they are proven (see [Limits today](#limits-today)), so a `max_utilization` set for them
 refuses nothing. The calc tick and the sweep keep their forecasts on the page, but a write is checked
 against the evaluation queue they are part of, not against them one by one, so they neither warn nor
-refuse either. The outbox has no forecast yet. So today the ingest queue is the only one a write is
+refuse either. The outbox has no forecast yet, so the setting refuses a `max_utilization` for it. So today the ingest queue is the only one a write is
 checked against. `max_systems` is not affected. See
 [the plan limit](/admin-guide/values/settings/#the-plan-limit).
 

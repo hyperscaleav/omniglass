@@ -2367,7 +2367,7 @@ export type CapacityPollInput = {
 };
 
 /**
- * The highest forecast utilization a write may push a queue to, by queue name (ingest, evaluation, calc_tick, outbox, database_pool), 1 meaning every worker busy; a queue not named has no limit
+ * The highest forecast utilization a write may push a queue to, by queue name (ingest, evaluation, calc_tick, database_pool; outbox is refused, it has no forecast yet), 1 meaning every worker busy; a queue not named has no limit
  */
 export type PlanLimitMaxUtilization = {[key: string]: number};
 
@@ -2377,7 +2377,7 @@ export type PlanLimit = {
      * @minimum 1
      */
   max_systems?: number;
-  /** The highest forecast utilization a write may push a queue to, by queue name (ingest, evaluation, calc_tick, outbox, database_pool), 1 meaning every worker busy; a queue not named has no limit */
+  /** The highest forecast utilization a write may push a queue to, by queue name (ingest, evaluation, calc_tick, database_pool; outbox is refused, it has no forecast yet), 1 meaning every worker busy; a queue not named has no limit */
   max_utilization?: PlanLimitMaxUtilization;
 };
 
