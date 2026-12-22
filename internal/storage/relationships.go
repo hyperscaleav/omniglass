@@ -797,6 +797,11 @@ func (p *PG) PurgeRelationship(ctx context.Context, actorID, id string, sc Relat
 		return fmt.Errorf("storage: begin purge relationship: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// A purge writes a row naming the service (kept_record), so it takes the
+	// service's row before the relationship's, as an end does.
+	if err := lockUpstreamComponent(ctx, tx, id); err != nil {
+		return err
+	}
 	before, err := lockRelationshipForWrite(ctx, tx, id, sc)
 	if err != nil {
 		return err

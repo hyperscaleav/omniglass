@@ -395,8 +395,8 @@ added rows look like rows the service relayed to the component: an empty instanc
   abort, as a component delete is.
 - **An end locks its service's row before the link's.** A service delete locks the service's row, then its
   links. An end writes a row that names the service, which waits on the service's row, so an end that
-  locked the link first would deadlock with the delete. An end takes a key-share lock on the service's row
-  before it locks the link (`lockUpstreamComponent`, `TestALinkEndAndAServiceDeleteTakeTheServiceFirst`).
+  locked the link first would deadlock with the delete. An end, and a purge (which notes the record in
+  `kept_record`), take a key-share lock on the service's row before they lock the link (`lockUpstreamComponent`, `TestALinkEndAndAServiceDeleteTakeTheServiceFirst`).
 
 - **A service's own reads leave its records out.** Its identity, its own values and their history (the charts of them too), its
   events, its log lines and its instance lists skip a row whose instance is one of its records, or a part of one (`ownRecordInstanceSQL`): a record of

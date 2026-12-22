@@ -88,7 +88,9 @@ ended it stay on the component's history.
 A service keeps everything it reports about a record on itself, under the record: every metric,
 property, event and log line, with the record's key and value as the instance (the key by its id, then
 `:R-415A`), so a room and a device that share a value keep apart. That holds whether a
-relationship names the record or not, so an unmatched record keeps its history too. A switch keeps what
+relationship names the record or not, so an unmatched record keeps its history too. A record's key must be a
+registered property type: a metric, property or event whose record key is none is stored nowhere and
+counted `unidentified`, and such a log line stays the service's own. A switch keeps what
 it reports about each of its ports the same way.
 
 The relationship says which component the record describes, and when. A component's page, its rules and
