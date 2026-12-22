@@ -215,6 +215,7 @@ describe("a location the reader may not read (#3040)", () => {
     await mountPage(undefined, unplaced({ location_withheld: true }));
     await screen.findByTestId("component-detail");
     expect(screen.queryByTestId("location-provenance")).toBeNull();
+    expect(within(screen.getByTestId("location-card")).getByText("Hidden from you")).toBeTruthy();
   });
 });
 
@@ -227,8 +228,10 @@ describe("one body in two hosts", () => {
     const blade = await screen.findByRole("dialog");
     await within(blade).findByTestId("component-detail");
     const inBlade = await sectionsPerTab(() => within(blade).getByTestId("component-detail"));
+    // The blade has no breadcrumb, so its location card also says where the location sits.
+    for (const tab of Object.keys(inBlade)) inBlade[tab] = inBlade[tab].filter((t) => t !== "location-path");
     expect(inBlade).toEqual(onPage);
-    expect(onPage.Overview).toEqual(expect.arrayContaining(["leaf-header", "tab-rail", "alarms-box", "leaf-identity", "leaf-memberships", "leaf-collection"]));
+    expect(onPage.Overview).toEqual(expect.arrayContaining(["leaf-header", "tab-rail", "alarms-box", "leaf-identity", "leaf-collection"]));
     // #3093: no Vitals and no metrics grid on Overview; every value is on
     // Telemetry, the charts and Activity's lists on the Timeline.
     expect(onPage.Overview).not.toContain("leaf-vitals");
@@ -519,8 +522,8 @@ describe("a nested open stacks on the ambient stack", () => {
   it("a system it serves opens over the component's blade", async () => {
     const r = await mountBlade("/web/explore");
     const blade = await screen.findByRole("dialog");
-    const serves = await within(blade).findByTestId("leaf-memberships");
-    fireEvent.click(within(serves).getByRole("button", { name: /^Boardroom System/ }));
+    const serves = await within(blade).findByTestId("strip-systems");
+    fireEvent.click(within(serves).getByRole("link", { name: /Boardroom System/ }));
     await waitFor(() => expect(r.controller().stack().map((x) => x.kind)).toEqual(["component", "system"]));
   });
 });

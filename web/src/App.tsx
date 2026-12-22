@@ -93,7 +93,7 @@ const App: ParentComponent = (props) => {
         <Sidebar collapsed={collapsed()} onToggle={() => setCollapsed(!collapsed())} />
       </Show>
       <div class="flex min-w-0 flex-1 flex-col">
-        <TopBar onOpenNav={phone() ? () => setNavOpen(true) : undefined} section={section()} title={title()} hint={pageHeader()?.hint} trail={pageHeader()?.trail} kind={pageHeader()?.kind} system={pageHeader()?.system} onOpenPalette={() => setPaletteOpen(true)} onOpenOmnibot={mayAsk() ? () => openOmnibot() : undefined} />
+        <TopBar onOpenNav={phone() ? () => setNavOpen(true) : undefined} section={section()} title={title()} hint={pageHeader()?.hint} trail={pageHeader()?.trail} kind={pageHeader()?.kind} onOpenPalette={() => setPaletteOpen(true)} onOpenOmnibot={mayAsk() ? () => openOmnibot() : undefined} />
         <main id="scroll-main" class="mx-auto w-full max-w-330 flex-1 overflow-y-auto px-4 pb-16 pt-5 md:px-8 md:pt-7">
           {props.children}
         </main>

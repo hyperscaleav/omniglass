@@ -65,15 +65,6 @@ export function componentCrumbs(view: FleetView, locationId: string | null | und
   return chain;
 }
 
-// Whether a location is the room one of these systems makes: a system that is
-// the only one at that location. There the location and the system are one thing,
-// so a view that names the system has already named the location (#872).
-export function isRoomOf(view: FleetView, locationId: string | null | undefined, systemIds: (string | null | undefined)[]): boolean {
-  if (!locationId) return false;
-  const here = systemsAtLocation(view, locationId);
-  return here.length === 1 && systemIds.includes(here[0].id);
-}
-
 // The slots a component staffs in one system, by label: read from the
 // system's declared slots, since a membership says THAT a component belongs,
 // and the slot says what it does there.

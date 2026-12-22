@@ -346,10 +346,22 @@ view, the location's own section under Configure, and the new label read everywh
 
 ## A component
 
-A component is a piece of a system, so its view opens with its **location card** too, saying
-whether the location is the component's own (**set here**) or its system's standing in for one
-it does not have (**from its system**). A component placed somewhere you cannot read shows no
-location card at all, rather than its system's in its place. Then the component card: the health and since when
+A component's view has the same shape every time. It opens with a **System** card: one row for the
+system it is in, or one row for each under **Systems** when it is in several. A row shows the
+system's icon, its name as a link, its health, and the slot this component fills there (for
+example "Conferencing Bar slot"). When the component is in several systems, the main one is
+marked **PRIMARY**. Click a name to open the system over the component. A component in no system
+still has the card, and it reads **None**. A component in a system you may not read reads
+**Hidden from you** instead, and with systems you can read it adds "and 2 more hidden from you"
+after the rows. A system you cannot open is named as plain text, with
+no link and no health.
+
+Under it is the **Location** card, which is always there. It names the location and says whether
+the location is the component's own (**set here**) or its system's standing in for one it does not
+have (**from its system**). A component with no location reads **None**. A component placed
+somewhere you cannot read reads **Hidden from you**, with no link, and its system's location does
+not stand in. The title does not repeat the system.
+Then the component card: the health and since when
 (a component has no recorded transitions, so since-when is what took it down: the worst active
 alarm and its age), its product, and its four tabs: **Overview**, **Telemetry**, **Timeline** and
 **Configure**.
@@ -357,9 +369,8 @@ alarm and its age), its product, and its four tabs: **Overview**, **Telemetry**,
 Overview opens with **Alarms** when the component has any open (severity, message, age, and whether
 anyone has acknowledged it; a cleared alarm is history, not a state). With none open the box is not
 there. Then **at a glance** (below), **what it is** (product, vendor, driver, and every
-property the contract resolved to a value: model, serial, firmware, the RMA facts), the
-**systems it serves**, each with the slot it fills there and the primary marked when there
-is more than one, and how it is collected (below). Each section's explainer is on its label's
+property the contract resolved to a value: model, serial, firmware, the RMA facts), and how it
+is collected (below). The systems it is in sit in the System card above the component card. Each section's explainer is on its label's
 tooltip. Every value the component holds is on Telemetry, and its charts are metric lines on the
 Timeline; Overview repeats only the starred ones.
 
