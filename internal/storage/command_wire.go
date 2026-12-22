@@ -769,7 +769,7 @@ func (p *PG) settleFromResponse(ctx context.Context, tx pgx.Tx, commandID int64,
 	// component's own binding, and the value it carries is that component's
 	// report about this one (#3633).
 	err := tx.QueryRow(ctx, `select e.name, e.transport, d.spec, c.relationship_id is not null, coalesce(c.via_component_id::text, ''), coalesce(v.name, ''),
-			coalesce(rk.name, ''), coalesce(r.value, ''), coalesce(`+commandTargetSQL+`, '')
+			coalesce(rk.name, ''), coalesce(`+recordInstanceSQL("r")+`, ''), coalesce(`+commandTargetSQL+`, '')
 		from command c join command_type ct on ct.id = c.command_type_id
 		join endpoint e on e.id = $1 join driver d on d.id = e.driver_id
 		left join component v on v.id = c.via_component_id

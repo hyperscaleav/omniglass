@@ -18,9 +18,11 @@ refs: [3820, 3634, 3739, 3760, 3778, 3781, 3773, 3839, 3840, 1282, 2865]
   ([ADR-3781](/developer/architecture/decisions/adr-3781/), decision 5).
 - **Decision:** (#3820)
   1. **Data stays where it was reported.** A service keeps what it reports about a record on itself, with the
-     record's value as the instance (the relationship's `upstream_instance`). This holds for metrics,
+     record's key and value as the instance (`<key id>:<value>`, the key by its id, which a rename does not
+     change). A record is its key and its value, so a room `7` and a device `7` of one service keep apart.
+     This holds for metrics,
      properties, events and log lines, linked or not, so an unmatched record now keeps its history. A sample
-     that names a part of the record (a room's camera) is kept under `<value>/<part>`.
+     that names a part of the record (a room's camera) is kept under `<key id>:<value>/<part>`.
   2. **The relationship says what it describes, by time.** A read of a component takes the service's rows
      through the relationships that name it. A current value reads through the live ones, whatever the row's
      time, since a property is a state that still holds. History (series, events, log lines) and a rule's
@@ -42,7 +44,7 @@ refs: [3820, 3634, 3739, 3760, 3778, 3781, 3773, 3839, 3840, 1282, 2865]
      removes, and every refusal the delete can make comes before the first part, so a refused delete ends no link.
      Making a relationship marks the record's series due and wakes the component's calc rules, so they read its current value at the next pass.
   5. **A part is not read through yet.** A sample about a part of a record stays on the service under
-     `<value>/<part>` and does not show on the component. A managed command's reply about a part still lands
+     `<key id>:<value>/<part>` and does not show on the component. A managed command's reply about a part still lands
      on the component, naming the service, as before.
   6. **A record linked to a system still lands on the system.** Only links to components changed.
   7. **Each link change is audited as before:** a person's or a token's write leaves its audit row in the same
@@ -59,8 +61,10 @@ refs: [3820, 3634, 3739, 3760, 3778, 3781, 3773, 3839, 3840, 1282, 2865]
      history and no audit row: it is a data move, not a person's act.
   9. **A service's own reads leave its records out.** Its identity, its own values and their history, its
      events, its log lines and its instance lists skip every row at an instance that is one of its records
-     (a live or ended relationship's, or one it has kept a row under, noted in `kept_record`, which outlasts
-     the unmatched list and a purged relationship) or a part of one. Those rows show in its reported lists and its unmatched records,
+     (a live or ended relationship's, or one it has kept a row under, noted in `kept_record` by its key and value, which outlasts
+     the unmatched list and a purged relationship) or a part of one. The upgrade notes there every record a
+     relationship named, so a moved record's rows stay out even once deleting the component its
+     relationship linked to takes the relationship. Those rows show in its reported lists and its unmatched records,
      each held to the reader's scope of the component. A purged relationship takes its record's rows off
      both: they stay stored on the service, under the record, and no page reads them, since no relationship
      says what the record described.

@@ -16,7 +16,10 @@ import (
 // through ("-" for none), sorted.
 func (f *fanIngest) logsHeld(t *testing.T) []string {
 	t.Helper()
-	rows, err := f.conn.Query(f.ctx, `select c.name, l.message, coalesce(o.name, '-'), l.instance
+	// A line under a room record is shown by the record's value: its key's
+	// id is no part of what these tests read.
+	rows, err := f.conn.Query(f.ctx, `select c.name, l.message, coalesce(o.name, '-'),
+			replace(l.instance, (select id::text from property_type where name = 'ucc-room-id') || ':', '')
 		from log_line l join component c on c.id = l.component_id left join component o on o.id = l.upstream_component_id`)
 	if err != nil {
 		t.Fatal(err)

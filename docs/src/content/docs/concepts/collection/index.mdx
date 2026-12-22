@@ -527,7 +527,7 @@ one credential. We call it a **service**. Its data shows on the systems and comp
   manages relationship, but only at the service's own location and below. So a compromised outpost or
   a leaked webhook token reaches only what its own service manages or schedules, or could.
 - **Each value is stored once,** and only for a `collected` key. The service keeps it under its record,
-  with the record's value as the instance, whether a relationship names the record or not. A component
+  with the record's key and value as the instance, whether a relationship names the record or not. A component
   the record is linked to reads it through the relationship, by time
   ([where a record's values are stored](/concepts/fleet/relationships/#where-a-records-values-are-stored)).
   On the component it shows at the empty instance, and its `source` names the service and how the value

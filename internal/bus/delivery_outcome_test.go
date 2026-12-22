@@ -156,7 +156,7 @@ func TestFanOutTalliesUnmatchedAndUnidentified(t *testing.T) {
 	// record (#3820): none of them is counted as lost or set aside.
 	t.Run("unmatched", func(t *testing.T) {
 		var tally delivery.Tally
-		_, kept, _, _, _ := s.fanOut(fanned(), bound, reg, &storage.IdentityResolution{ManagedByName: "c"}, &tally)
+		_, kept, _, _, _ := s.fanOut(fanned(), bound, reg, &storage.IdentityResolution{ManagedByName: "c", KeyIDs: fanKeys()}, &tally)
 		if len(kept.Metrics) != 1 || len(kept.Properties) != 1 || len(kept.Events) != 1 {
 			t.Fatalf("kept = %+v, want each sample on the service", kept)
 		}
@@ -170,7 +170,7 @@ func TestFanOutTalliesUnmatchedAndUnidentified(t *testing.T) {
 		var tally delivery.Tally
 		ev := &ogv1.TelemetryBatch{Metrics: []*ogv1.MetricSample{{Name: "no-such-key", Value: 1, Identity: room("zr-a")}}}
 		res := &storage.IdentityResolution{ManagedByName: "c", Owners: map[storage.IdentityKey]storage.IdentityOwner{
-			{Key: "ucc-room-id", Value: "zr-a"}: {Kind: "system", ID: "sys-a"}}}
+			{Key: "ucc-room-id", Value: "zr-a"}: {Kind: "system", ID: "sys-a"}}, KeyIDs: fanKeys()}
 		if rows, _, _, _, _ := s.fanOut(ev, bound, reg, res, &tally); rows != nil {
 			t.Fatalf("rows = %+v, want none", rows)
 		}

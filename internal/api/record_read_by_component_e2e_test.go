@@ -38,7 +38,7 @@ func TestAComponentGrantAloneReadsValuesAServiceReportedForItOverHTTP(t *testing
 		t.Fatal(err)
 	}
 	if err := r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.manager,
-		Key: "participant-count", Instance: "zr-3", Value: 9, Source: "http"}}); err != nil {
+		Key: "participant-count", Instance: roomRecord(t, r.ctx, conn, "zr-3"), Value: 9, Source: "http"}}); err != nil {
 		t.Fatal(err)
 	}
 

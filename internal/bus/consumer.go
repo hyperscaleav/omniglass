@@ -968,7 +968,7 @@ func (s *Server) fanOut(fanned *ogv1.TelemetryBatch, bind ingestBinding, reg col
 		tallySamples(t, fanned, delivery.Unidentified)
 		return nil, keptRows{}, nil, nil, all
 	}
-	plan := planFanOut(fanned, bind.ManagedBy, res.ManagedByName, bind.ManagedByEndpoint, res.Owners, reg, time.Now().UTC(), t)
+	plan := planFanOut(fanned, bind.ManagedBy, res.ManagedByName, bind.ManagedByEndpoint, res.Owners, res.KeyIDs, reg, time.Now().UTC(), t)
 	var rows *storage.FannedRows
 	if len(plan.rows.Metrics)+len(plan.rows.Properties)+len(plan.rows.Events)+len(plan.rows.LogLines) > 0 {
 		rows = &plan.rows

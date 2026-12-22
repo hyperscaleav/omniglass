@@ -15,8 +15,8 @@ import (
 )
 
 // A service keeps what it reports about a record on itself, under the
-// record's instance (#3820, ADR-3820): the record's value, which is the
-// relationship's upstream_instance. Which component the record describes is
+// record's instance (#3820, ADR-3820): the record's key and value
+// (RecordInstance), so two keys that share a value keep apart. Which component the record describes is
 // the relationship, and a read of that component takes the service's rows
 // through it, by time. These are the pieces every component read shares, so
 // no reader draws the line elsewhere.
@@ -49,6 +49,42 @@ type KeptRecord struct {
 	Relationship string
 }
 
+// RecordInstance is the instance a service keeps a record's rows under
+// (#3820): the id of the record's key (its property type, which a rename
+// does not change), a colon, and the record's value, so two records of one
+// service that share a value under two keys (a room and a device both "7")
+// never share an instance. A sample that names a part of the record (a
+// room's camera) is kept under that, a slash, and the part. Pure.
+func RecordInstance(keyID, value, part string) string {
+	inst := keyID + ":" + value
+	if part != "" {
+		inst += "/" + part
+	}
+	return inst
+}
+
+// recordInstanceSQL is RecordInstance of the record a relationship row r (an
+// alias of recordRows, or any row with key_id and value) names, as SQL.
+func recordInstanceSQL(r string) string {
+	return `(` + r + `.key_id::text || ':' || ` + r + `.value)`
+}
+
+// recordKeySQL is the key id at the head of a record's instance (an SQL
+// expression), or null for an instance that is no record's (a port, the
+// empty instance): only an instance that starts with a uuid and a colon is
+// cast, so no other instance can fail the read.
+func recordKeySQL(instance string) string {
+	return `(case when ` + instance + ` ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:' then left(` + instance + `, 36)::uuid end)`
+}
+
+// recordValuesSQL is the values a record's instance (an SQL expression) may
+// name: the text after the key, whole, and up to its first slash (a part of
+// the record).
+func recordValuesSQL(instance string) string {
+	v := `substr(` + instance + `, 38)`
+	return `(` + v + `, split_part(` + v + `, '/', 1))`
+}
+
 // recordLinksSQL is the relationships that name the component owner (an SQL
 // expression) as what a service's record describes (recordLinksWhereSQL).
 func recordLinksSQL(owner string, history bool) string {
@@ -67,7 +103,7 @@ func recordLinksWhereSQL(where string, history bool) string {
 		from, to, live = "r.created_at", "coalesce(r.ended_at, 'infinity'::timestamptz)", ""
 	}
 	return `(select r.upstream_component_id as service, ` + serviceNameSQL("r") + ` as service_name,
-			r.downstream_component_id as component, r.value as record, ` + from + ` as valid_from, ` + to + ` as valid_to,
+			r.downstream_component_id as component, ` + recordInstanceSQL("r") + ` as record, ` + from + ` as valid_from, ` + to + ` as valid_to,
 			r.created_at as linked_at
 		from ` + recordRows + ` r
 		where r.downstream_component_id is not null and ` + where + live + `)`
@@ -75,21 +111,21 @@ func recordLinksWhereSQL(where string, history bool) string {
 
 // ownRecordInstanceSQL is whether a row the component owner (an SQL
 // expression) holds at instance (an SQL expression) is one it keeps under one
-// of its records (#3820): the instance is a record's value, or a part of one
-// (<value>/<part>), of any relationship the owner is the upstream of, live or
+// of its records (#3820): the instance is a record's (RecordInstance), or a
+// part of one (<key>:<value>/<part>), of any relationship the owner is the upstream of, live or
 // ended, or of a record it has kept a row under (kept_record, which outlasts
 // the unmatched list and the match). A service's own reads (its identity, its
 // own values and history, its events and lines, its instance list) leave such
 // rows out: they are about the things its records describe, and show in its
 // reported-on-others lists and its unmatched records instead, each held to
 // the reader's scope. The empty instance is never a record. A part is matched
-// by the text before its first slash. Each test is a probe of the owner's
-// relationship and kept-record indexes by value.
+// by the value's text before its first slash. Each test is a probe of the
+// owner's relationship and kept-record indexes by key and value.
 func ownRecordInstanceSQL(owner, instance string) string {
-	values := `(` + instance + `, split_part(` + instance + `, '/', 1))`
+	key, values := recordKeySQL(instance), recordValuesSQL(instance)
 	return `(` + instance + ` <> '' and (exists (select 1 from ` + recordRows + ` r
-			where r.upstream_component_id = ` + owner + ` and r.value in ` + values + `)
-		or exists (select 1 from kept_record k where k.service_id = ` + owner + ` and k.value in ` + values + `)))`
+			where r.upstream_component_id = ` + owner + ` and r.key_id = ` + key + ` and r.value in ` + values + `)
+		or exists (select 1 from kept_record k where k.service_id = ` + owner + ` and k.key_id = ` + key + ` and k.value in ` + values + `)))`
 }
 
 // notKeptOwnSQL is the predicate, after an and, that a component's own row
@@ -365,12 +401,13 @@ func metricSeriesOfSQL(match, types string, history bool) string {
 // it (kept_record, as ownRecordInstanceSQL reads it), or a relationship names
 // it. Each probe is one index lookup.
 func keptRowSQL(owner, instance string) string {
+	key, values := recordKeySQL(instance), recordValuesSQL(instance)
 	return `(exists (select 1 from service_record sr where sr.service_id = ` + owner + `
-			and sr.value in (` + instance + `, split_part(` + instance + `, '/', 1)))
+			and sr.key_id = ` + key + ` and sr.value in ` + values + `)
 		or exists (select 1 from kept_record k where k.service_id = ` + owner + `
-			and k.value in (` + instance + `, split_part(` + instance + `, '/', 1)))
+			and k.key_id = ` + key + ` and k.value in ` + values + `)
 		or exists (select 1 from ` + recordRows + ` r where r.upstream_component_id = ` + owner + `
-			and r.value in (` + instance + `, split_part(` + instance + `, '/', 1))))`
+			and r.key_id = ` + key + ` and r.value in ` + values + `))`
 }
 
 // linkedHeldSQL is the predicate that a service keeps, under a record a live
@@ -381,8 +418,8 @@ func keptRowSQL(owner, instance string) string {
 func linkedHeldSQL(component, metricMatch, propertyMatch string) string {
 	return `exists (select 1 from ` + recordRows + ` hr where hr.ended_at is null and hr.downstream_component_id = ` + component + ` and (
 			exists (select 1 from metric_series hs where hs.owner_id = hr.upstream_component_id and hs.owner_kind = 'component'
-				and hs.instance = hr.value and hs.upstream_component_id is null and hs.metric_type_id = ` + metricMatch + `)
-			or exists (select 1 from property hx where hx.component_id = hr.upstream_component_id and hx.instance = hr.value
+				and hs.instance = ` + recordInstanceSQL("hr") + ` and hs.upstream_component_id is null and hs.metric_type_id = ` + metricMatch + `)
+			or exists (select 1 from property hx where hx.component_id = hr.upstream_component_id and hx.instance = ` + recordInstanceSQL("hr") + `
 				and hx.upstream_component_id is null and hx.property_type_id = ` + propertyMatch + `)))`
 }
 
@@ -662,30 +699,46 @@ func withKeptRoutes(ctx context.Context, q txQuerier, ids []string) (context.Con
 }
 
 // keptPairs is records services keep rows under: each service with the
-// record's value of the same index.
+// record's key (its id) and value of the same index.
 type keptPairs struct {
-	services, values []string
+	services, keys, values []string
+}
+
+// ParseRecordInstance reads a record's key id and value back from the
+// instance a service keeps its rows under (RecordInstance), the value up to
+// its first slash (a part of the record names the record). ok is false for an
+// instance that is no record's. Pure.
+func ParseRecordInstance(instance string) (keyID, value string, ok bool) {
+	keyID, rest, found := strings.Cut(instance, ":")
+	if !found || !isUUID(keyID) || rest == "" {
+		return "", "", false
+	}
+	value, _, _ = strings.Cut(rest, "/")
+	return keyID, value, value != ""
 }
 
 // keptRecordsOf is, for each row of evs a service keeps under a record (of
 // gives its KeptRecord and instance), the service (its arc in arcs, aligned
-// with evs) and the record's value, once each pair: what noteKeptRecords
-// writes. A row with no instance is no record's. Pure.
+// with evs) and the record's key and value, once each: what noteKeptRecords
+// writes. A row whose instance is no record's is passed over. Pure.
 func keptRecordsOf[T any](evs []T, arcs []string, of func(T) (*KeptRecord, string)) keptPairs {
 	var out keptPairs
-	seen := map[[2]string]bool{}
+	seen := map[[3]string]bool{}
 	for i, ev := range evs {
 		rec, instance := of(ev)
-		if rec == nil || instance == "" || i >= len(arcs) {
+		if rec == nil || i >= len(arcs) {
 			continue
 		}
-		value, _, _ := strings.Cut(instance, "/")
-		k := [2]string{arcs[i], value}
+		key, value, ok := ParseRecordInstance(instance)
+		if !ok {
+			continue
+		}
+		k := [3]string{arcs[i], key, value}
 		if seen[k] {
 			continue
 		}
 		seen[k] = true
-		out.services, out.values = append(out.services, arcs[i]), append(out.values, value)
+		out.services, out.keys, out.values = append(out.services, arcs[i]), append(out.keys, key), append(out.values, value)
 	}
 	return out
 }
@@ -694,15 +747,15 @@ func keptRecordsOf[T any](evs []T, arcs []string, of func(T) (*KeptRecord, strin
 // its record (#3820), so its own reads leave those
 // rows out for as long as they last (ownRecordInstanceSQL), after the
 // unmatched list and the match have let the record go. One statement for the
-// batch, in key order; a pair already noted is passed over.
+// batch, in key order; a record already noted is passed over.
 func noteKeptRecords(ctx context.Context, tx pgx.Tx, kept keptPairs) error {
 	if len(kept.services) == 0 {
 		return nil
 	}
-	if _, err := tx.Exec(ctx, `insert into kept_record (service_id, value)
-		select distinct k.service::uuid, k.value from unnest($1::text[], $2::text[]) as k(service, value)
-		order by 1, 2
-		on conflict do nothing`, kept.services, kept.values); err != nil {
+	if _, err := tx.Exec(ctx, `insert into kept_record (service_id, key_id, value)
+		select distinct k.service::uuid, k.key::uuid, k.value from unnest($1::text[], $2::text[], $3::text[]) as k(service, key, value)
+		order by 1, 2, 3
+		on conflict do nothing`, kept.services, kept.keys, kept.values); err != nil {
 		return fmt.Errorf("storage: note the kept records: %w", err)
 	}
 	return nil
@@ -775,7 +828,7 @@ func markLinkedRecordsDue(ctx context.Context, tx pgx.Tx, ids []string) error {
 			join metric_type_in_effect() mt on mt.name = k.sample_key
 			cross join lateral (
 				select ms.source from metric_series ms
-				where ms.owner_id = r.upstream_component_id and ms.metric_type_id = mt.id and ms.instance = r.value
+				where ms.owner_id = r.upstream_component_id and ms.metric_type_id = mt.id and ms.instance = `+recordInstanceSQL("r")+`
 					and ms.owner_kind = 'component' and ms.upstream_component_id is null and ms.provenance = 'observed'
 				offset 0) ms
 			where r.id = any($1::uuid[]) and r.downstream_component_id is not null
@@ -786,7 +839,7 @@ func markLinkedRecordsDue(ctx context.Context, tx pgx.Tx, ids []string) error {
 			join property_type_in_effect() pt on pt.name = k.sample_key
 			cross join lateral (
 				select pr.source from property pr
-				where pr.component_id = r.upstream_component_id and pr.property_type_id = pt.id and pr.instance = r.value
+				where pr.component_id = r.upstream_component_id and pr.property_type_id = pt.id and pr.instance = `+recordInstanceSQL("r")+`
 					and pr.upstream_component_id is null and pr.provenance = 'observed'
 				offset 0) pr
 			where r.id = any($1::uuid[]) and r.downstream_component_id is not null
@@ -872,10 +925,10 @@ func linkedSeriesSQL(held bool) string {
 		left join component_event_rule_state st on st.rule_id = ru.id and st.component_id = r.downstream_component_id and st.instance = ''
 		where r.id = any($1::uuid[]) and r.downstream_component_id is not null` + holds + `
 			and ((ru.sample_lane = 'metric' and exists (select 1 from metric_series ms join metric_type_in_effect() mt on mt.id = ms.metric_type_id
-					where ms.owner_id = r.upstream_component_id and ms.owner_kind = 'component' and ms.instance = r.value
+					where ms.owner_id = r.upstream_component_id and ms.owner_kind = 'component' and ms.instance = ` + recordInstanceSQL("r") + `
 						and ms.upstream_component_id is null and mt.name = ru.sample_key))
 				or (ru.sample_lane = 'property' and exists (select 1 from property pr join property_type_in_effect() pt on pt.id = pr.property_type_id
-					where pr.component_id = r.upstream_component_id and pr.instance = r.value
+					where pr.component_id = r.upstream_component_id and pr.instance = ` + recordInstanceSQL("r") + `
 						and pr.upstream_component_id is null and pt.name = ru.sample_key)))
 		order by r.downstream_component_id, ru.id, r.id`
 }

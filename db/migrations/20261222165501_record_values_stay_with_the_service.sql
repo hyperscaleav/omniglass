@@ -6,7 +6,9 @@
 -- upstream_component_id and in source as <service>/<endpoint>. This moves
 -- those values back onto the service: the same rows, the same ids, the same
 -- values and the same times, each now on the service, under the record's
--- instance, its source the endpoint alone, with no upstream_component_id. The
+-- instance (the record's key id, a colon and its value, so two keys that
+-- share a value keep apart), its source the endpoint alone, with no
+-- upstream_component_id. The
 -- component reads them through the relationship as it reads every value the
 -- service reports now, so its page shows the same values before and after.
 --
@@ -55,7 +57,7 @@
 -- months of such history would want it moved in bounded batches instead.
 
 CREATE TEMP TABLE record_move ON COMMIT DROP AS
-SELECT r.id, r.upstream_component_id AS service, r.downstream_component_id AS component, r.value AS record
+SELECT r.id, r.upstream_component_id AS service, r.downstream_component_id AS component, r.key_id::text || ':' || r.value AS record
 FROM public.manages_relationship r
 WHERE r.ended_at IS NULL
   AND r.downstream_component_id IS NOT NULL

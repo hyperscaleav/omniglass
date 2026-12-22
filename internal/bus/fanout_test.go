@@ -21,6 +21,20 @@ func fanCatalog() collection.Catalog {
 
 func room(id string) *ogv1.Identity { return &ogv1.Identity{Key: "ucc-room-id", Value: id} }
 
+// Stand-in ids of the record keys, as the batch's resolution carries them.
+const (
+	roomKeyID   = "00000000-0000-0000-0000-00000000000a"
+	deviceKeyID = "00000000-0000-0000-0000-00000000000b"
+)
+
+// fanKeys is the ids of the record keys the unit tests name.
+func fanKeys() map[string]string {
+	return map[string]string{"ucc-room-id": roomKeyID, "ucc-device-id": deviceKeyID}
+}
+
+// roomInstance is the instance the service keeps room record value under.
+func roomInstance(value string) string { return storage.RecordInstance(roomKeyID, value, "") }
+
 // TestSplitIdentified: a batch's identified samples are taken out for the
 // fan-out, and what stays is exactly the managing component's own samples, untouched.
 func TestSplitIdentified(t *testing.T) {
@@ -73,7 +87,7 @@ func TestPlanFanOut(t *testing.T) {
 		{Key: "ucc-room-id", Value: "zr-b"}:  {Kind: "system", ID: "sys-b", RelationshipID: "rel-b"},      // named by no sample
 		{Key: "ucc-room-id", Value: "zr-c"}:  {Kind: "component", ID: "codec-c", RelationshipID: "rel-c"}, // a component's record
 	}
-	p := planFanOut(fanned, "observer-1", "meetings-cloud", "webhook", owners, fanCatalog(), t0.Add(time.Hour), nil)
+	p := planFanOut(fanned, "observer-1", "meetings-cloud", "webhook", owners, fanKeys(), fanCatalog(), t0.Add(time.Hour), nil)
 
 	if len(p.rows.Metrics) != 1 || len(p.rows.Events) != 1 || len(p.rows.Properties) != 0 {
 		t.Fatalf("rows = %+v, want zr-a's metric and event only", p.rows)
@@ -113,9 +127,9 @@ func TestPlanFanOut(t *testing.T) {
 		kept = append(kept, fmt.Sprintf("property %s %s/%s [%s] %s %v", r.Key, r.OwnerKind, r.OwnerID, r.Instance, r.Source, r.Value))
 	}
 	want := []string{
-		"metric participant-count component/observer-1 [zr-x] webhook 2",
-		"metric participant-count component/observer-1 [zr-c/cam-2] webhook 5",
-		"property call-state component/observer-1 [zr-x] webhook active",
+		"metric participant-count component/observer-1 [" + roomInstance("zr-x") + "] webhook 2",
+		"metric participant-count component/observer-1 [" + roomInstance("zr-c") + "/cam-2] webhook 5",
+		"property call-state component/observer-1 [" + roomInstance("zr-x") + "] webhook active",
 	}
 	if strings.Join(kept, "|") != strings.Join(want, "|") {
 		t.Errorf("kept on the service = %v, want %v", kept, want)
@@ -130,17 +144,42 @@ func TestPlanFanOut(t *testing.T) {
 	}
 }
 
-// A service keeps a record's sample under the record's value, and a sample
-// that names a part of the record (its own instance) under the value and the
-// part (#3820).
+// A service keeps a record's sample under the record's key and value, and a
+// sample that names a part of the record (its own instance) under those and
+// the part (#3820).
 func TestRecordInstanceNamesTheRecordAndItsPart(t *testing.T) {
-	for _, c := range []struct{ value, instance, want string }{
-		{"zr-1", "", "zr-1"},
-		{"zr-1", "cam-2", "zr-1/cam-2"},
+	for _, c := range []struct{ rec, instance, want string }{
+		{roomInstance("zr-1"), "", roomKeyID + ":zr-1"},
+		{roomInstance("zr-1"), "cam-2", roomKeyID + ":zr-1/cam-2"},
 	} {
-		if got := recordInstance(c.value, c.instance); got != c.want {
-			t.Errorf("recordInstance(%q, %q) = %q, want %q", c.value, c.instance, got, c.want)
+		if got := recordInstance(c.rec, c.instance); got != c.want {
+			t.Errorf("recordInstance(%q, %q) = %q, want %q", c.rec, c.instance, got, c.want)
 		}
+	}
+}
+
+// Two records of one service that share a value under two keys (a room and
+// a device both "7") are two records: each is kept under its own instance,
+// and only the linked one names its relationship (#3820). A record whose key
+// no catalog holds names no record and is dropped.
+func TestTwoKeysThatShareAValueAreKeptApart(t *testing.T) {
+	device := &ogv1.Identity{Key: "ucc-device-id", Value: "7"}
+	p := planFanOut(&ogv1.TelemetryBatch{Metrics: []*ogv1.MetricSample{
+		{Name: "participant-count", Value: 1, Identity: room("7")},
+		{Name: "participant-count", Value: 2, Identity: device},
+		{Name: "participant-count", Value: 3, Identity: &ogv1.Identity{Key: "no-such-key", Value: "7"}},
+	}}, "svc", "cloud", "", map[storage.IdentityKey]storage.IdentityOwner{{Key: "ucc-device-id", Value: "7"}: {Kind: "component", ID: "codec-c", RelationshipID: "rel-d"}},
+		fanKeys(), fanCatalog(), time.Now(), nil)
+	got := map[string]string{}
+	for _, m := range p.kept.Metrics {
+		got[fmt.Sprint(m.Value)] = m.Instance + " " + m.Record.Relationship
+	}
+	want := map[string]string{"1": roomKeyID + ":7 ", "2": deviceKeyID + ":7 rel-d"}
+	if len(got) != len(want) || got["1"] != want["1"] || got["2"] != want["2"] {
+		t.Errorf("kept = %v, want the room's and the device's 7 apart, %v", got, want)
+	}
+	if p.invalid != 1 {
+		t.Errorf("invalid = %d, want the one sample whose key no catalog holds", p.invalid)
 	}
 }
 

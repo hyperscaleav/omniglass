@@ -1029,6 +1029,14 @@
       "fk_target": "component.id"
      },
      {
+      "name": "key_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "property_type.id"
+     },
+     {
       "name": "value",
       "type": "text",
       "nullable": false,

@@ -143,8 +143,9 @@ func identityKeys(fanned *ogv1.TelemetryBatch) []storage.IdentityKey {
 type fanStray struct {
 	line *ogv1.LogLine
 	task bool
-	// record is the value of the record the line named, its instance on the
-	// managing component (#3820); empty for a line that named no valid record.
+	// record is the instance of the record the line named on the managing
+	// component (#3820, storage.RecordInstance, with no part); empty for a
+	// line that named no valid record.
 	record string
 }
 
@@ -209,15 +210,15 @@ type keptRows struct {
 const pushedRecordSource = "push"
 
 // recordInstance is the instance a service keeps a record's sample under
-// (#3820): the record's value, which is the instance its relationships name
-// (upstream_instance), and, when the sample names an instance of its own
-// (a part of the thing, such as a room's camera), that instance after a
-// slash.
-func recordInstance(value, instance string) string {
+// (#3820): rec, the record's own (storage.RecordInstance: its key and value,
+// so two keys of one service that share a value keep apart), and, when the
+// sample names an instance of its own (a part of the thing, such as a room's
+// camera), that instance after a slash. Pure.
+func recordInstance(rec, instance string) string {
 	if instance == "" {
-		return value
+		return rec
 	}
-	return value + "/" + instance
+	return rec + "/" + instance
 }
 
 // keptRelationship is the relationship a row kept under a record names
@@ -258,7 +259,7 @@ const (
 // carried. now dates a sample that carries no time. t counts each sample that
 // lands no row under its outcome (#1641): unidentified, or its lane's refusal.
 func planFanOut(fanned *ogv1.TelemetryBatch, managedByID, managedByName, endpoint string,
-	owners map[storage.IdentityKey]storage.IdentityOwner, reg collection.Catalog, now time.Time, t *delivery.Tally) fanPlan {
+	owners map[storage.IdentityKey]storage.IdentityOwner, keyIDs map[string]string, reg collection.Catalog, now time.Time, t *delivery.Tally) fanPlan {
 	w := storage.FanoutWriter(managedByID)
 	p := fanPlan{rows: storage.FannedRows{Writer: w}}
 	source := managedByName + "/" + cmp.Or(endpoint, pushedRecordSource)
@@ -323,26 +324,39 @@ func planFanOut(fanned *ogv1.TelemetryBatch, managedByID, managedByName, endpoin
 		return b
 	}
 	keep := newRecordFields(managedByID, reg)
-	route := func(id *ogv1.Identity, name string, known bool) (storage.IdentityKey, storage.IdentityOwner, fanRoute, bool) {
+	// keyID is the id of a record's key (keyIDs): a record is its key and
+	// its value, so its rows are kept under both. A key no catalog in effect
+	// holds names no record a relationship could name.
+	keyID := func(k storage.IdentityKey) (string, bool) {
+		id, ok := keyIDs[k.Key]
+		return id, ok
+	}
+	// route also returns the record's instance on the service (rec).
+	route := func(id *ogv1.Identity, name string, known bool) (k storage.IdentityKey, o storage.IdentityOwner, to fanRoute, alone bool, rec string) {
 		k, ok := identityKey(id)
+		var key string
+		if ok {
+			key, ok = keyID(k)
+		}
 		if !ok {
 			p.invalid++
-			return storage.IdentityKey{}, storage.IdentityOwner{}, routeNone, false
+			return storage.IdentityKey{}, storage.IdentityOwner{}, routeNone, false, ""
 		}
+		rec = storage.RecordInstance(key, k.Value, "")
 		keep.named(k)
-		o, ok := owners[k]
+		o, ok = owners[k]
 		if !ok {
 			hear(k, name, known)
-			return k, storage.IdentityOwner{}, routeService, true
+			return k, storage.IdentityOwner{}, routeService, true, rec
 		}
 		if o.Kind == "component" {
-			return k, o, routeService, false
+			return k, o, routeService, false, rec
 		}
-		return k, o, routeOwner, false
+		return k, o, routeOwner, false, rec
 	}
 	for _, m := range fanned.GetMetrics() {
 		_, known := reg.MetricIn(m.GetNamespace(), m.GetName())
-		k, o, to, alone := route(m.GetIdentity(), m.GetName(), known)
+		k, o, to, alone, rec := route(m.GetIdentity(), m.GetName(), known)
 		switch to {
 		case routeNone:
 			t.Add(delivery.Metric, delivery.Unidentified, 1)
@@ -351,7 +365,7 @@ func planFanOut(fanned *ogv1.TelemetryBatch, managedByID, managedByName, endpoin
 			b.Metrics = append(b.Metrics, &ogv1.MetricSample{Namespace: m.GetNamespace(), Name: m.GetName(), Instance: m.GetInstance(), Value: m.GetValue(), Ts: m.GetTs()})
 		case routeService:
 			b := kept(o, m.GetInstance())
-			b.Metrics = append(b.Metrics, &ogv1.MetricSample{Namespace: m.GetNamespace(), Name: m.GetName(), Instance: recordInstance(k.Value, m.GetInstance()), Value: m.GetValue(), Ts: m.GetTs()})
+			b.Metrics = append(b.Metrics, &ogv1.MetricSample{Namespace: m.GetNamespace(), Name: m.GetName(), Instance: recordInstance(rec, m.GetInstance()), Value: m.GetValue(), Ts: m.GetTs()})
 		}
 		if alone {
 			keep.metric(k, m)
@@ -362,7 +376,7 @@ func planFanOut(fanned *ogv1.TelemetryBatch, managedByID, managedByName, endpoin
 		if k, ok := identityKey(s.GetIdentity()); ok {
 			keep.add(k, s)
 		}
-		k, o, to, alone := route(s.GetIdentity(), s.GetName(), known)
+		k, o, to, alone, rec := route(s.GetIdentity(), s.GetName(), known)
 		switch to {
 		case routeNone:
 			t.Add(delivery.Property, delivery.Unidentified, 1)
@@ -371,7 +385,7 @@ func planFanOut(fanned *ogv1.TelemetryBatch, managedByID, managedByName, endpoin
 			b.Properties = append(b.Properties, &ogv1.PropertySample{Namespace: s.GetNamespace(), Name: s.GetName(), Instance: s.GetInstance(), ValueJson: s.GetValueJson(), Ts: s.GetTs()})
 		case routeService:
 			b := kept(o, s.GetInstance())
-			b.Properties = append(b.Properties, &ogv1.PropertySample{Namespace: s.GetNamespace(), Name: s.GetName(), Instance: recordInstance(k.Value, s.GetInstance()), ValueJson: s.GetValueJson(), Ts: s.GetTs()})
+			b.Properties = append(b.Properties, &ogv1.PropertySample{Namespace: s.GetNamespace(), Name: s.GetName(), Instance: recordInstance(rec, s.GetInstance()), ValueJson: s.GetValueJson(), Ts: s.GetTs()})
 		}
 		if alone {
 			keep.property(k, s)
@@ -379,7 +393,7 @@ func planFanOut(fanned *ogv1.TelemetryBatch, managedByID, managedByName, endpoin
 	}
 	for _, e := range fanned.GetEvents() {
 		_, known := reg.EventIn(e.GetNamespace(), e.GetName())
-		k, o, to, _ := route(e.GetIdentity(), e.GetName(), known)
+		_, o, to, _, rec := route(e.GetIdentity(), e.GetName(), known)
 		switch to {
 		case routeNone:
 			t.Add(delivery.Event, delivery.Unidentified, 1)
@@ -388,7 +402,7 @@ func planFanOut(fanned *ogv1.TelemetryBatch, managedByID, managedByName, endpoin
 			b.Events = append(b.Events, &ogv1.EventSample{Namespace: e.GetNamespace(), Name: e.GetName(), Instance: e.GetInstance(), Message: e.GetMessage(), Payload: e.GetPayload(), Ts: e.GetTs()})
 		case routeService:
 			b := kept(o, e.GetInstance())
-			b.Events = append(b.Events, &ogv1.EventSample{Namespace: e.GetNamespace(), Name: e.GetName(), Instance: recordInstance(k.Value, e.GetInstance()), Message: e.GetMessage(), Payload: e.GetPayload(), Ts: e.GetTs()})
+			b.Events = append(b.Events, &ogv1.EventSample{Namespace: e.GetNamespace(), Name: e.GetName(), Instance: recordInstance(rec, e.GetInstance()), Message: e.GetMessage(), Payload: e.GetPayload(), Ts: e.GetTs()})
 		}
 	}
 	// The owner passed to the lanes names no endpoint, so a lane stamps no
@@ -429,10 +443,12 @@ func planFanOut(fanned *ogv1.TelemetryBatch, managedByID, managedByName, endpoin
 	placeLine := func(l *ogv1.LogLine, task bool) {
 		st := fanStray{line: l, task: task}
 		if k, ok := identityKey(l.GetIdentity()); ok {
-			if _, found := owners[k]; !found {
-				hear(k, "", false)
+			if key, known := keyID(k); known {
+				if _, found := owners[k]; !found {
+					hear(k, "", false)
+				}
+				st.record = storage.RecordInstance(key, k.Value, "")
 			}
-			st.record = k.Value
 		}
 		p.strays = append(p.strays, st)
 	}

@@ -27,10 +27,10 @@ const recordServiceName = "evalbench-cloud"
 const recordKey = "ucc-room-id"
 
 // BenchRecord is one component the service reports as a record: the service,
-// the record's value (the component's own id, which is unique) and the
-// relationship that links the record to the component.
+// the record's key (its id) and value (the component's own id, which is
+// unique) and the relationship that links the record to the component.
 type BenchRecord struct {
-	Service, ServiceName, Value, Relationship string
+	Service, ServiceName, KeyID, Value, Relationship string
 }
 
 // pickRecordOwners is the components the service reports as records: the
@@ -76,6 +76,10 @@ func seedRecords(ctx context.Context, dsn string, fleet *Fleet, share float64) e
 	} else if err != nil {
 		return fmt.Errorf("evalbench: the records fleet's service: %w", err)
 	}
+	var keyID string
+	if err := conn.QueryRow(ctx, `select id::text from property_type_in_effect() where name = $1`, recordKey).Scan(&keyID); err != nil {
+		return fmt.Errorf("evalbench: the records fleet's key: %w", err)
+	}
 	have := map[string]string{}
 	rows, err := conn.Query(ctx, `select downstream_component_id::text, id::text from manages_relationship
 		where upstream_component_id = $1::uuid and ended_at is null and downstream_component_id is not null`, service)
@@ -105,7 +109,7 @@ func seedRecords(ctx context.Context, dsn string, fleet *Fleet, share float64) e
 			}
 			rel = r.ID
 		}
-		fleet.Records[owner] = BenchRecord{Service: service, ServiceName: recordServiceName, Value: owner, Relationship: rel}
+		fleet.Records[owner] = BenchRecord{Service: service, ServiceName: recordServiceName, KeyID: keyID, Value: owner, Relationship: rel}
 	}
 	// The fleet's database is reused from run to run, so a run with a smaller
 	// share ends the links an earlier, larger one made: the fleet linked is

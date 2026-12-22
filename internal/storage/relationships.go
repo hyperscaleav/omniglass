@@ -795,8 +795,11 @@ func (p *PG) PurgeRelationship(ctx context.Context, actorID, id string, sc Relat
 	// the service under it, and nothing noted them in kept_record. Note it
 	// before the row goes, so those rows stay out of the service's own reads.
 	if before.UpstreamKind == "component" && before.Value != "" {
-		if err := noteKeptRecords(ctx, tx, keptPairs{services: []string{before.UpstreamID}, values: []string{before.Value}}); err != nil {
-			return err
+		if _, err := tx.Exec(ctx, `insert into kept_record (service_id, key_id, value)
+			select upstream_component_id, key_id, value from `+relationshipTable(before.Type)+`
+			where id = $1 and upstream_component_id is not null and key_id is not null and value is not null
+			on conflict do nothing`, before.ID); err != nil {
+			return fmt.Errorf("storage: note the purged relationship's record: %w", err)
 		}
 	}
 	if _, err := tx.Exec(ctx, `delete from `+relationshipTable(before.Type)+` where id = $1`, before.ID); err != nil {

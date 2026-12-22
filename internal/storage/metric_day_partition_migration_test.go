@@ -138,7 +138,7 @@ func stubRelationshipTable(t *testing.T, conn *pgx.Conn) bool {
 	}
 	mustExec(t, conn, `create table manages_relationship (id uuid, upstream_component_id uuid, downstream_component_id uuid, downstream_system_id uuid, key_id uuid, value text, created_at timestamptz, ended_at timestamptz)`)
 	mustExec(t, conn, `create table schedules_relationship (id uuid, upstream_component_id uuid, downstream_component_id uuid, downstream_system_id uuid, key_id uuid, value text, created_at timestamptz, ended_at timestamptz)`)
-	mustExec(t, conn, `create table kept_record (service_id uuid, value text)`)
+	mustExec(t, conn, `create table kept_record (service_id uuid, key_id uuid, value text)`)
 	return true
 }
 

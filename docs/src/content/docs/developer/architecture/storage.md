@@ -317,12 +317,13 @@ The server's landing pool confines and persists inline, and answers the outpost 
 ## A service's records
 
 A service, such as a UCC platform, reports on many records at once. Each row it reports about a record is
-stored on the service, with the record's value as the row's `instance` and the endpoint that read it as
+stored on the service, with the record's key and value as the row's `instance` (`<key id>:<value>`, so two
+keys that share a value keep apart, and a rename of the key changes nothing) and the endpoint that read it as
 its `source` ([ADR-3820](/developer/architecture/decisions/adr-3820/)). It is the same row a component
 writes about one of its own ports, so the same indexes find it: `metric_series_key` and
 `property_series_idx` lead with the owner, the type and the instance, and `event` and `log_line` each have
 an index on (component, instance, time). A sample about a part of a record is stored at
-`<record>/<part>`.
+`<key id>:<value>/<part>`.
 
 A manages relationship says which component a record describes, from `created_at` to `ended_at`. A read of
 the component adds the service's rows to its own through `recordLinksWhereSQL` (in
@@ -393,12 +394,12 @@ added rows look like rows the service relayed to the component: an empty instanc
 - **A service's own reads leave its records out.** Its identity, its own values and their history (the charts of them too), its
   events, its log lines and its instance lists skip a row whose instance is one of its records, or a part of one (`ownRecordInstanceSQL`): a record of
   any relationship it is the upstream of, live or ended, or one it has kept a row under. Every write of a
-  kept row notes its record in `kept_record`, one row per service and record, which nothing lets go of
-  while the service lasts. Purging a relationship notes its record there too, so the rows an older
+  kept row notes its record in `kept_record`, one row per service and record (its key and value), which nothing lets go of
+  while the service lasts. The upgrade notes every record a relationship named, and purging a relationship notes its record there too, so the rows an older
   release left under it (moved onto the service with nothing else to name them) stay out after the
   relationship is gone. The unmatched list drops a record past its bound or its age, and the match
   drops an aged one, but the record's rows stay on the service, so they must never turn back into the
-  service's own. Each test is a probe by value of the relationship and `kept_record` indexes. This is a
+  service's own. Each test is a probe by key and value of the relationship and `kept_record` indexes. This is a
   scope rule as much as a display one: a reader who may read the service but not a component its record
   describes must not read that component's rows through the service. They show on the component, and on
   the service's reported lists, each held to the reader's scope of the component.

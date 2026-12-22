@@ -128,9 +128,10 @@ func (f *recordsE2E) push(tok, component string, records ...map[string]any) push
 // landed is every booking-count stored, as "<owner kind> <owner name>=value".
 func (f *recordsE2E) landed() map[string]int {
 	f.t.Helper()
-	// A row a service keeps under a record names the record (#3820).
+	// A row a service keeps under a record names the record (#3820), shown
+	// here by its value: the key id before it is no part of these tests.
 	rows, err := f.conn.Query(f.ctx, `select m.owner_kind || ' ' || coalesce(s.name, c.name)
-			|| case when m.instance = '' then '' else '[' || m.instance || ']' end || '=' || m.value
+			|| case when m.instance = '' then '' else '[' || regexp_replace(m.instance, '^[0-9a-f-]{36}:', '') || ']' end || '=' || m.value
 		from `+storagetest.MetricRows+` m join metric_type t on t.id = m.metric_type_id
 		left join system s on s.id = m.system_id left join component c on c.id = m.component_id
 		where t.name = 'booking-count'`)

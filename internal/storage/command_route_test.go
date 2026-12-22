@@ -661,8 +661,9 @@ func TestAManagersReplySettlesACommand(t *testing.T) {
 		if reply == "ERR" {
 			continue
 		}
-		if n := r.count(t, `select count(*) from property where component_id = $1 and instance = 'D-1' and provenance = 'observed' and source = $2
-			and upstream_component_id is null and property_type_id = (select id from property_type where name = 'mute')`, r.ucc, r.uccEP); n != 1 {
+		if n := r.count(t, `select count(*) from property where component_id = $1 and instance = $3 and provenance = 'observed' and source = $2
+			and upstream_component_id is null and property_type_id = (select id from property_type where name = 'mute')`, r.ucc, r.uccEP,
+			recordInstanceIn(t, r.ctx, r.dsn, "ucc-room-id", "D-1")); n != 1 {
 			t.Errorf("reply %q kept %d mute readings on the platform under D-1, want 1", reply, n)
 		}
 		if n := r.count(t, `select count(*) from property where component_id = $1 and provenance = 'observed' and property_type_id = (select id from property_type where name = 'mute')`, r.codec); n != 0 {

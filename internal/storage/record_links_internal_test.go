@@ -31,3 +31,33 @@ func TestLinkedPart(t *testing.T) {
 		}
 	}
 }
+
+// A record's instance names its key and its value, and reads back to both;
+// a part names its record; an instance that is no record's reads as none
+// (#3820).
+func TestRecordInstanceReadsBack(t *testing.T) {
+	t.Parallel()
+	const key = "00000000-0000-0000-0000-00000000000a"
+	for _, tc := range []struct {
+		instance, key, value string
+		ok                   bool
+	}{
+		{RecordInstance(key, "7", ""), key, "7", true},
+		{RecordInstance(key, "zr-1", "cam-2"), key, "zr-1", true},
+		{RecordInstance(key, "a:b", ""), key, "a:b", true},
+		{"7", "", "", false},
+		{"port-9", "", "", false},
+		{"not-a-uuid:7", "", "", false},
+		{key + ":", "", "", false},
+		{"", "", "", false},
+	} {
+		k, v, ok := ParseRecordInstance(tc.instance)
+		if k != tc.key || v != tc.value || ok != tc.ok {
+			t.Errorf("ParseRecordInstance(%q) = %q, %q, %v; want %q, %q, %v", tc.instance, k, v, ok, tc.key, tc.value, tc.ok)
+		}
+	}
+	// Two keys that share a value are two records.
+	if a, b := RecordInstance(key, "7", ""), RecordInstance("00000000-0000-0000-0000-00000000000b", "7", ""); a == b {
+		t.Errorf("two keys sharing the value 7 both keep under %q", a)
+	}
+}

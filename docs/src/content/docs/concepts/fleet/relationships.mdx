@@ -86,7 +86,8 @@ ended it stay on the component's history.
 ### Where a record's values are stored
 
 A service keeps everything it reports about a record on itself, under the record: every metric,
-property, event and log line, with the record's value as the instance (`R-415A`). That holds whether a
+property, event and log line, with the record's key and value as the instance (the key by its id, then
+`:R-415A`), so a room and a device that share a value keep apart. That holds whether a
 relationship names the record or not, so an unmatched record keeps its history too. A switch keeps what
 it reports about each of its ports the same way.
 
@@ -762,7 +763,7 @@ generated from them.
 - **An event rule on log lines does not read a record's lines yet.** It reads the lines a component sent
   itself, not those a service keeps under a record linked to it ([#3839](https://github.com/hyperscaleav/omniglass/issues/3839)).
 - **A part of a record does not show on the component.** A value the service reports about a part of a
-  record (a room's camera) is kept on the service under `<record>/<part>` and is not read through the
+  record (a room's camera) is kept on the service under the record's instance and `/<part>` and is not read through the
   relationship yet ([#3840](https://github.com/hyperscaleav/omniglass/issues/3840)).
 - **Some values an older release stored on a component stay there.** An older release stored a matched
   record's values on the component. The upgrade moves them onto the service, except where the service had

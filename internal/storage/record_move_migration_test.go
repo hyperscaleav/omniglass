@@ -46,6 +46,13 @@ type fannedStore struct {
 	gw       *storage.PG
 }
 
+// record is the instance the platform keeps its device record value under:
+// the key's id and the value (storage.RecordInstance).
+func (f fannedStore) record(t *testing.T, value string) string {
+	t.Helper()
+	return storage.RecordInstance(f.scalarText(t, `select id::text from property_type where name = 't-device-id'`), value, "")
+}
+
 func plantFannedStore(t *testing.T) fannedStore {
 	t.Helper()
 	if testing.Short() {
@@ -242,7 +249,7 @@ func TestEveryMatchedValueMovesToTheServiceUnderItsRecord(t *testing.T) {
 			continue
 		}
 		wantSource := strings.TrimPrefix(b.Source, "platform/")
-		if a.Owner != f.platform || a.Instance != "CODEC-1" || a.Source != wantSource || a.Up != "" {
+		if a.Owner != f.platform || a.Instance != f.record(t, "CODEC-1") || a.Source != wantSource || a.Up != "" {
 			t.Fatalf("row %+v moved to %+v, want it on the platform under CODEC-1 from %q", b, a, wantSource)
 		}
 		moved[b.Table]++
@@ -278,7 +285,7 @@ func TestAMovedRecordsRelationshipStartsAtItsFirstValue(t *testing.T) {
 	if n := f.scalar(t, `select count(*) from relationship_history where relationship_id = $1 and change = 'updated'`, f.link); n != 1 {
 		t.Errorf("%d updated rows in CODEC-1's relationship history, want 1", n)
 	}
-	if n := f.scalar(t, `select count(*) from property_observed where component_id = $1 and instance = 'CODEC-1' and observer = 'feed'`, f.platform); n != 1 {
+	if n := f.scalar(t, `select count(*) from property_observed where component_id = $1 and instance = $2 and observer = 'feed'`, f.platform, f.record(t, "CODEC-1")); n != 1 {
 		t.Errorf("%d stamps on the platform under CODEC-1 from feed, want 1", n)
 	}
 	if n := f.scalar(t, `select count(*) from property_observed where component_id = $1`, f.codec1); n != 0 {
@@ -307,7 +314,7 @@ func TestValuesWhoseRecordIsNotPlainStayWhereTheyAre(t *testing.T) {
 	if got := held(f.codec2); got != codec2 {
 		t.Errorf("codec-2 holds %d rows after the move, want all %d it held", got, codec2)
 	}
-	if n := f.scalar(t, `select count(*) from metric_series where component_id = $1 and instance = 'CODEC-3' and source = 'feed'`, f.platform); n != 1 {
+	if n := f.scalar(t, `select count(*) from metric_series where component_id = $1 and instance = $2 and source = 'feed'`, f.platform, f.record(t, "CODEC-3")); n != 1 {
 		t.Errorf("%d of codec-3's series moved to the platform, want 1", n)
 	}
 	if n := f.scalar(t, `select count(*) from metric_series where component_id = $1 and upstream_component_id = $2`, f.codec3, f.platform); n != 1 {

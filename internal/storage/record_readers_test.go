@@ -1,6 +1,7 @@
 package storage_test
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"strconv"
@@ -48,12 +49,36 @@ func newRecordRig(t *testing.T) *recordRig {
 	return &recordRig{sysAlarmFixture: f, service: c.ID, rel: rel.ID}
 }
 
+// inst is the instance the platform keeps record (key, value) under
+// (storage.RecordInstance).
+func (r *recordRig) inst(t *testing.T, key, value string) string {
+	t.Helper()
+	return recordInstanceIn(t, r.ctx, r.dsn, key, value)
+}
+
+// recordInstanceIn is the instance a service keeps record (key, value) under
+// (storage.RecordInstance), with the key's id read from the database at dsn.
+func recordInstanceIn(t *testing.T, ctx context.Context, dsn, key, value string) string {
+	t.Helper()
+	var id string
+	if err := connectDSN(t, dsn).QueryRow(ctx, `select id::text from property_type where name = $1`, key).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return storage.RecordInstance(id, value, "")
+}
+
+// rec is the instance the platform keeps its room record value under.
+func (r *recordRig) rec(t *testing.T, value string) string {
+	t.Helper()
+	return r.inst(t, "ucc-room-id", value)
+}
+
 // keepMetric lands a metric the platform reports about zr-1, at ts, as the
 // bus lands it: on the platform, under the record, naming the relationship.
 func (r *recordRig) keepMetric(t *testing.T, key string, v float64, ts time.Time) {
 	t.Helper()
 	if err := r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.service,
-		Key: key, Instance: "zr-1", Value: v, Source: "feed", TS: ts, Record: &storage.KeptRecord{Relationship: r.rel}}}); err != nil {
+		Key: key, Instance: r.rec(t, "zr-1"), Value: v, Source: "feed", TS: ts, Record: &storage.KeptRecord{Relationship: r.rel}}}); err != nil {
 		t.Fatalf("keep %s = %v: %v", key, v, err)
 	}
 }
@@ -62,7 +87,7 @@ func (r *recordRig) keepMetric(t *testing.T, key string, v float64, ts time.Time
 func (r *recordRig) keepProperty(t *testing.T, key, v string, ts time.Time) {
 	t.Helper()
 	if err := r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.service,
-		Key: key, Instance: "zr-1", Value: v, Source: "feed", TS: ts, Record: &storage.KeptRecord{Relationship: r.rel}}}); err != nil {
+		Key: key, Instance: r.rec(t, "zr-1"), Value: v, Source: "feed", TS: ts, Record: &storage.KeptRecord{Relationship: r.rel}}}); err != nil {
 		t.Fatalf("keep %s = %q: %v", key, v, err)
 	}
 }
@@ -178,7 +203,7 @@ func TestARoutedCommandSettlesOnTheValueThePlatformKeeps(t *testing.T) {
 	keep := func(v float64) {
 		t.Helper()
 		if err := r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.ucc,
-			Key: "volume", Instance: "D-1", Value: v, Source: r.uccEP, TS: r.dbNow(t), Record: &storage.KeptRecord{Relationship: r.rel}}}); err != nil {
+			Key: "volume", Instance: recordInstanceIn(t, r.ctx, r.dsn, "ucc-room-id", "D-1"), Value: v, Source: r.uccEP, TS: r.dbNow(t), Record: &storage.KeptRecord{Relationship: r.rel}}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -213,7 +238,7 @@ func TestAnUnlinkedRecordsValueIsEvaluatedByNoRule(t *testing.T) {
 	}
 	bindComponents(t, r.gw, "worn-lamp", "meetings-cloud")
 	if err := r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.service,
-		Key: "light-source-hours", Instance: "zr-9", Value: 150, Source: "feed", TS: time.Now().UTC(), Record: &storage.KeptRecord{}}}); err != nil {
+		Key: "light-source-hours", Instance: r.inst(t, "serial-number", "zr-9"), Value: 150, Source: "feed", TS: time.Now().UTC(), Record: &storage.KeptRecord{}}}); err != nil {
 		t.Fatal(err)
 	}
 	// the bus notes the record it heard but could not match
@@ -310,7 +335,7 @@ func TestALinkMadeLaterWakesTheComponentsRules(t *testing.T) {
 	}
 	// zr-1 is linked to nothing now: its value is kept and evaluated nowhere
 	if err := r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.service,
-		Key: "light-source-hours", Instance: "zr-1", Value: 150, Source: "feed", TS: time.Now().UTC(), Record: &storage.KeptRecord{}}}); err != nil {
+		Key: "light-source-hours", Instance: r.rec(t, "zr-1"), Value: 150, Source: "feed", TS: time.Now().UTC(), Record: &storage.KeptRecord{}}}); err != nil {
 		t.Fatal(err)
 	}
 	r.tick(t)
@@ -358,7 +383,7 @@ func TestTheLatestPropertyShowsWhenThePlatformLastSawIt(t *testing.T) {
 	r := newRecordRig(t)
 	// landed as the bus lands a batch: each series it saw is stamped seen
 	if _, err := r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: "zr-1-power", Writer: storage.PushWriter(),
-		Properties: []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.service, Key: "power-state", Instance: "zr-1",
+		Properties: []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.service, Key: "power-state", Instance: r.rec(t, "zr-1"),
 			Value: "on", Source: "feed", TS: time.Now().UTC(), Record: &storage.KeptRecord{Relationship: r.rel}}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -418,13 +443,13 @@ func TestAMemberReadFindsAKeptValueByItsRecord(t *testing.T) {
 			select 'fleet-' || g, (select id from product where name = 'generic-device') from generate_series(1, 5000) g`,
 		`insert into property (ts, owner_kind, instance, provenance, source, component_id, property_type_id, value)
 			select p.ts, p.owner_kind, '', p.provenance, p.source, c.id, p.property_type_id, p.value
-			from property p, component c where p.component_id = $1::uuid and p.instance = 'zr-1' and c.name like 'fleet-%'`,
+			from property p, component c where p.component_id = $1::uuid and p.instance = '` + r.rec(t, "zr-1") + `' and c.name like 'fleet-%'`,
 		`insert into property (ts, owner_kind, instance, provenance, source, component_id, property_type_id, value)
-			select p.ts, p.owner_kind, 'zr-x' || g, p.provenance, p.source, p.component_id, p.property_type_id, p.value
-			from property p, generate_series(1, 3000) g where p.component_id = $1::uuid and p.instance = 'zr-1'`,
+			select p.ts, p.owner_kind, '` + r.rec(t, "zr-x") + `' || g, p.provenance, p.source, p.component_id, p.property_type_id, p.value
+			from property p, generate_series(1, 3000) g where p.component_id = $1::uuid and p.instance = '` + r.rec(t, "zr-1") + `'`,
 		`insert into metric_series (owner_kind, component_id, metric_type_id, instance, provenance, source)
-			select s.owner_kind, s.component_id, s.metric_type_id, 'zr-x' || g, s.provenance, s.source
-			from metric_series s, generate_series(1, 3000) g where s.owner_id = $1::uuid and s.instance = 'zr-1'`,
+			select s.owner_kind, s.component_id, s.metric_type_id, '` + r.rec(t, "zr-x") + `' || g, s.provenance, s.source
+			from metric_series s, generate_series(1, 3000) g where s.owner_id = $1::uuid and s.instance = '` + r.rec(t, "zr-1") + `'`,
 	} {
 		var args []any
 		if strings.Contains(sql, "$1") {
@@ -458,7 +483,7 @@ func TestAComponentFindsARecordsLinesByArrival(t *testing.T) {
 	r := newRecordRig(t)
 	now := time.Now().UTC()
 	if err := r.gw.InsertLogLines(r.ctx, []storage.LogLineWrite{
-		{OwnerKind: "component", OwnerID: r.service, Instance: "zr-1", Source: "feed", Message: "kept-line", TS: now},
+		{OwnerKind: "component", OwnerID: r.service, Instance: r.rec(t, "zr-1"), Source: "feed", Message: "kept-line", TS: now},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -471,10 +496,10 @@ func TestAComponentFindsARecordsLinesByArrival(t *testing.T) {
 	// planner sees a service that holds far more than one record's lines.
 	for _, sql := range []string{
 		`insert into log_line (ts, component_id, instance, source, message, received_at)
-			select now() - g * interval '1 minute', $1::uuid, 'zr-x' || (g % 3000), 'feed', 'other', now() - g * interval '1 minute'
+			select now() - g * interval '1 minute', $1::uuid, '` + r.rec(t, "zr-x") + `' || (g % 3000), 'feed', 'other', now() - g * interval '1 minute'
 			from generate_series(1, 30000) g`,
 		`insert into log_line (ts, component_id, instance, source, message, received_at)
-			select now() - g * interval '1 minute', $1::uuid, 'zr-1', 'feed', 'old', now() - g * interval '1 minute'
+			select now() - g * interval '1 minute', $1::uuid, '` + r.rec(t, "zr-1") + `', 'feed', 'old', now() - g * interval '1 minute'
 			from generate_series(1, 1440) g`,
 		`analyze log_line`,
 	} {
@@ -519,9 +544,9 @@ func TestAServicesOwnReadsLeaveOutItsRecords(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	keep("zr-1", r.rel, 4242.125, "kept-linked")
-	keep("zr-1/cam-1", "", 4343.125, "kept-part")
-	keep("zr-9", "", 4444.125, "kept-unmatched")
+	keep(r.rec(t, "zr-1"), r.rel, 4242.125, "kept-linked")
+	keep(r.rec(t, "zr-1")+"/cam-1", "", 4343.125, "kept-part")
+	keep(r.rec(t, "zr-9"), "", 4444.125, "kept-unmatched")
 	conn := connectDSN(t, r.dsn)
 	mustExec(t, conn, `insert into unmatched_record (upstream_component_id, key_id, value, heard_count, first_heard_at, last_heard_at)
 		values ($1, (select id from property_type where name = 'ucc-room-id'), 'zr-9', 1, now(), now())`, r.service)
@@ -581,11 +606,11 @@ func TestARecordLetGoOfStaysOutOfTheServicesOwnReads(t *testing.T) {
 	r := newRecordRig(t)
 	now := time.Now().UTC()
 	if err := r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.service,
-		Key: "light-source-hours", Instance: "zr-9", Value: 4444.125, Source: "feed", TS: now, Record: &storage.KeptRecord{}}}); err != nil {
+		Key: "light-source-hours", Instance: r.rec(t, "zr-9"), Value: 4444.125, Source: "feed", TS: now, Record: &storage.KeptRecord{}}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.service,
-		Key: "power-state", Instance: "zr-9", Value: "kept-forgotten", Source: "feed", TS: now, Record: &storage.KeptRecord{}}}); err != nil {
+		Key: "power-state", Instance: r.rec(t, "zr-9"), Value: "kept-forgotten", Source: "feed", TS: now, Record: &storage.KeptRecord{}}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.service,
@@ -633,14 +658,14 @@ func TestAServicesOwnHistoryLeavesOutItsRecords(t *testing.T) {
 	r.keepMetric(t, "light-source-hours", 4242.125, now)
 	r.keepProperty(t, "power-state", "kept-linked", now)
 	if err := r.gw.InsertEvents(r.ctx, storage.PushWriter(), []storage.EventWrite{
-		{OwnerKind: "component", OwnerID: r.service, Key: "call-started", Instance: "zr-1", Message: "kept-call", Source: "feed", TS: now,
+		{OwnerKind: "component", OwnerID: r.service, Key: "call-started", Instance: r.rec(t, "zr-1"), Message: "kept-call", Source: "feed", TS: now,
 			Record: &storage.KeptRecord{Relationship: r.rel}},
 		{OwnerKind: "component", OwnerID: r.service, Key: "call-started", Message: "own-call", Source: "feed", TS: now},
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.gw.InsertLogLines(r.ctx, []storage.LogLineWrite{
-		{OwnerKind: "component", OwnerID: r.service, Instance: "zr-1", Source: "feed", Message: "kept-line", TS: now},
+		{OwnerKind: "component", OwnerID: r.service, Instance: r.rec(t, "zr-1"), Source: "feed", Message: "kept-line", TS: now},
 		{OwnerKind: "component", OwnerID: r.service, Source: "feed", Message: "own-line", TS: now},
 	}); err != nil {
 		t.Fatal(err)
@@ -696,13 +721,13 @@ func TestAServicesReportedListsShowWhatItKeepsUnderARecord(t *testing.T) {
 	r.exec(t, `update manages_relationship set created_at = now() - interval '2 hours' where id = $1::uuid`, r.rel)
 	now := time.Now().UTC().Add(-time.Minute)
 	if err := r.gw.InsertEvents(r.ctx, storage.PushWriter(), []storage.EventWrite{
-		{OwnerKind: "component", OwnerID: r.service, Key: "call-started", Instance: "zr-1", Message: "kept-call", Source: "feed", TS: now,
+		{OwnerKind: "component", OwnerID: r.service, Key: "call-started", Instance: r.rec(t, "zr-1"), Message: "kept-call", Source: "feed", TS: now,
 			Record: &storage.KeptRecord{Relationship: r.rel}},
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.gw.InsertLogLines(r.ctx, []storage.LogLineWrite{
-		{OwnerKind: "component", OwnerID: r.service, Instance: "zr-1", Source: "feed", Message: "kept-line", TS: now},
+		{OwnerKind: "component", OwnerID: r.service, Instance: r.rec(t, "zr-1"), Source: "feed", Message: "kept-line", TS: now},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -733,7 +758,7 @@ func TestAPurgedRelationshipsRecordStaysOutOfTheServicesOwnReads(t *testing.T) {
 	t.Parallel()
 	r := newRecordRig(t)
 	if err := r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.service,
-		Key: "power-state", Instance: "zr-1", Value: "kept-moved", Source: "feed", TS: time.Now().UTC()}}); err != nil {
+		Key: "power-state", Instance: r.rec(t, "zr-1"), Value: "kept-moved", Source: "feed", TS: time.Now().UTC()}}); err != nil {
 		t.Fatal(err)
 	}
 	r.exec(t, `delete from kept_record where service_id = $1::uuid`, r.service)
@@ -777,7 +802,7 @@ func TestAServicesBucketReadsLeaveOutItsRecords(t *testing.T) {
 		Key: "power-state", Value: "own-whole", Source: "feed", TS: now}}); err != nil {
 		t.Fatal(err)
 	}
-	record := "zr-1"
+	record := r.rec(t, "zr-1")
 	mb, err := r.gw.ListMetricBuckets(r.ctx, "component", "meetings-cloud", "light-source-hours", &record, 4*time.Hour, time.Hour)
 	if err != nil {
 		t.Fatal(err)
@@ -929,7 +954,7 @@ func TestDeletingTheServiceClearsAnAlarmItsRecordAloneHeld(t *testing.T) {
 func (r *recordRig) keepPropertyFor(t *testing.T, owner, rel, record, key, v string) {
 	t.Helper()
 	if err := r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: owner,
-		Key: key, Instance: record, Value: v, Source: "feed", TS: time.Now().UTC(), Record: &storage.KeptRecord{Relationship: rel}}}); err != nil {
+		Key: key, Instance: r.rec(t, record), Value: v, Source: "feed", TS: time.Now().UTC(), Record: &storage.KeptRecord{Relationship: rel}}}); err != nil {
 		t.Fatalf("keep %s of %s = %q: %v", key, record, v, err)
 	}
 }
@@ -1212,14 +1237,14 @@ func TestASystemsEventsAndLogsFollowTheRelationship(t *testing.T) {
 	mustExec(t, connectDSN(t, r.dsn), `update manages_relationship set created_at = now() - interval '1 hour' where id = $1`, r.rel)
 	now := time.Now().UTC().Add(-time.Minute)
 	if err := r.gw.InsertEvents(r.ctx, storage.PushWriter(), []storage.EventWrite{
-		{OwnerKind: "component", OwnerID: r.service, Key: "call-started", Instance: "zr-1", Message: "kept-call", Source: "feed", TS: now,
+		{OwnerKind: "component", OwnerID: r.service, Key: "call-started", Instance: r.rec(t, "zr-1"), Message: "kept-call", Source: "feed", TS: now,
 			Record: &storage.KeptRecord{Relationship: r.rel}},
 		{OwnerKind: "component", OwnerID: r.service, Key: "call-started", Message: "own-call", Source: "feed", TS: now},
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.gw.InsertLogLines(r.ctx, []storage.LogLineWrite{
-		{OwnerKind: "component", OwnerID: r.service, Instance: "zr-1", Source: "kept-feed", Message: "kept-line", TS: now},
+		{OwnerKind: "component", OwnerID: r.service, Instance: r.rec(t, "zr-1"), Source: "kept-feed", Message: "kept-line", TS: now},
 		{OwnerKind: "component", OwnerID: r.service, Source: "own-feed", Message: "own-line", TS: now},
 	}); err != nil {
 		t.Fatal(err)

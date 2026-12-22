@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 
 	"github.com/hyperscaleav/omniglass/internal/relationship"
 )
@@ -39,6 +40,11 @@ type IdentityOwner struct {
 type IdentityResolution struct {
 	ManagedByName string
 	Owners        map[IdentityKey]IdentityOwner
+	// KeyIDs is the id of each record key the batch named, by name, as the
+	// catalogs in effect hold it: a service keeps a record's rows under its
+	// key and value (RecordInstance). A key absent is no key a record can
+	// have.
+	KeyIDs map[string]string
 }
 
 // ResolveRecordOwners resolves, in one read, the records named on each
@@ -100,6 +106,31 @@ func (p *PG) ResolveRecordOwners(ctx context.Context, ids map[string][]IdentityK
 		return nil, fmt.Errorf("storage: resolve the records: %w", err)
 	}
 	rows.Close()
+	// The id of each key named, so the fan-out keeps a record's rows under its
+	// key and its value (#3820).
+	keyIDs := map[string]string{}
+	if len(out) > 0 {
+		names := slices.Compact(slices.Sorted(slices.Values(keys)))
+		krows, err := p.pool.Query(ctx, `select name, id::text from property_type_in_effect() where name = any($1::text[])`, names)
+		if err != nil {
+			return nil, fmt.Errorf("storage: resolve the record keys: %w", err)
+		}
+		for krows.Next() {
+			var name, id string
+			if err := krows.Scan(&name, &id); err != nil {
+				krows.Close()
+				return nil, fmt.Errorf("storage: resolve the record keys: %w", err)
+			}
+			keyIDs[name] = id
+		}
+		krows.Close()
+		if err := krows.Err(); err != nil {
+			return nil, fmt.Errorf("storage: resolve the record keys: %w", err)
+		}
+	}
+	for _, res := range out {
+		res.KeyIDs = keyIDs
+	}
 	// Each manages relationship whose record the batch named is stamped
 	// as last reported now (absorbing #3607's last-named stamp), by the
 	// coalesced stamp an endpoint's last-seen time uses: one statement per

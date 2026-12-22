@@ -126,8 +126,12 @@ func writeUnmatchedRecords(ctx context.Context, tx pgx.Tx, us []UnmatchedRecordW
 	}
 	// The service keeps what it heard about each under the record, its log
 	// lines too (#3820), for longer than the list holds the record.
-	if err := noteKeptRecords(ctx, tx, keptPairs{services: ids, values: values}); err != nil {
-		return err
+	if _, err := tx.Exec(ctx, `insert into kept_record (service_id, key_id, value)
+		select distinct u.upstream::uuid, t.id, u.value from unnest($1::text[], $2::text[], $3::text[]) as u(upstream, key, value)
+		join property_type_in_effect() t on t.name = u.key
+		order by 1, 2, 3
+		on conflict do nothing`, ids, keys, values); err != nil {
+		return fmt.Errorf("storage: note the kept records: %w", err)
 	}
 	// A record let go of for the bound keeps what the match compares, so it is
 	// still matched, and lets go of the values kept for a person to read. One

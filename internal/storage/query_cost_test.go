@@ -1261,10 +1261,10 @@ func TestQueryCostOfReadingAServicesOwnValues(t *testing.T) {
 			// What it keeps under each record, and one value of its own.
 			db.Exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, instance, value, provenance, source)
 				select now() - interval '1 minute', 'component', u.id, (select id from property_type where name = 'call-state'), inst, '"active"', 'observed', 'http'
-				from (select 'R-' || n as inst from generate_series(1, $1::int) n union all select '') i cross join (select id from component where name = $2) u`, items, service)
+				from (select (select id::text from property_type where name = 'ucc-room-id') || ':R-' || n as inst from generate_series(1, $1::int) n union all select '') i cross join (select id from component where name = $2) u`, items, service)
 			db.Exec(t, `with s as (insert into metric_series (metric_type_id, owner_kind, component_id, instance, provenance, source)
 					select (select id from metric_type where name = 'participant-count'), 'component', u.id, inst, 'observed', 'http'
-					from (select 'R-' || n as inst from generate_series(1, $1::int) n union all select '') i cross join (select id from component where name = $2) u
+					from (select (select id::text from property_type where name = 'ucc-room-id') || ':R-' || n as inst from generate_series(1, $1::int) n union all select '') i cross join (select id from component where name = $2) u
 					returning id)
 				insert into metric (series_id, ts, value) select id, now() - interval '1 minute', 3 from s`, items, service)
 			db.Exec(t, `analyze`)
@@ -1336,21 +1336,21 @@ func TestQueryCostOfReadingAServicesOwnAndReportedEvents(t *testing.T) {
 			// and ten of the service's own, older than all of them.
 			db.Exec(t, `insert into event (ts, owner_kind, component_id, event_type_id, instance, origin, message, provenance, source)
 				select now() - k * interval '1 minute' - n * interval '1 millisecond', 'component', u.id, (select id from event_type where name = 'rule-fired'),
-					'R-' || n, 'caught', 'kept', 'observed', 'http'
+					(select id::text from property_type where name = 'ucc-room-id') || ':R-' || n, 'caught', 'kept', 'observed', 'http'
 				from generate_series(1, $1::int) n, generate_series(1, 3) k, (select id from component where name = $2) u`, items, service)
 			db.Exec(t, `insert into event (ts, owner_kind, component_id, event_type_id, instance, origin, message, provenance, source)
 				select now() - interval '90 minutes' - k * interval '1 second', 'component', u.id, (select id from event_type where name = 'rule-fired'),
 					'', 'caught', 'own', 'observed', 'http'
 				from generate_series(1, 10) k, (select id from component where name = $1) u`, service)
 			db.Exec(t, `insert into log_line (ts, received_at, component_id, instance, source, severity, message)
-				select t, t, u.id, 'R-' || n, 'http', 'info', 'kept'
+				select t, t, u.id, (select id::text from property_type where name = 'ucc-room-id') || ':R-' || n, 'http', 'info', 'kept'
 				from generate_series(1, $1::int) n, generate_series(1, 3) k, (select id from component where name = $2) u,
 					lateral (select now() - k * interval '1 minute' - n * interval '1 millisecond' as t) x`, items, service)
 			db.Exec(t, `insert into log_line (ts, received_at, component_id, instance, source, severity, message)
 				select t, t, u.id, '', 'http', 'info', 'own'
 				from generate_series(1, 10) k, (select id from component where name = $1) u,
 					lateral (select now() - interval '90 minutes' - k * interval '1 second' as t) x`, service)
-			db.Exec(t, `insert into kept_record (service_id, value) select id, 'R-' || n from component, generate_series(1, $1::int) n where name = $2`, items, service)
+			db.Exec(t, `insert into kept_record (service_id, key_id, value) select id, (select id from property_type where name = 'ucc-room-id'), 'R-' || n from component, generate_series(1, $1::int) n where name = $2`, items, service)
 			var id string
 			if err := db.Conn.QueryRow(ctx, `select id::text from component where name = $1`, service).Scan(&id); err != nil {
 				t.Fatal(err)
@@ -1409,7 +1409,7 @@ func TestQueryCostOfReadingARecordsCurrentValue(t *testing.T) {
 			// record's rows shows.
 			db.Exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, instance, value, provenance, source)
 				select now() - n * interval '1 second', 'component', (select id from component where name = 'ucc'),
-					(select id from property_type where name = 'call-state'), r, to_jsonb(case when n % 2 = 1 then 'active' else 'idle' end), 'observed', s
+					(select id from property_type where name = 'call-state'), (select id::text from property_type where name = 'ucc-room-id') || ':' || r, to_jsonb(case when n % 2 = 1 then 'active' else 'idle' end), 'observed', s
 				from generate_series(1, $1::int * 25) n, unnest(array['zr-1', 'zr-2']) r, unnest(array['feed', 'poll']) s`, items)
 			if err := db.Conn.QueryRow(ctx, `select (select id::text from component where name = 'codec-1'), (select id::text from property_type where name = 'call-state')`).Scan(&codec, &typeID); err != nil {
 				t.Fatal(err)
@@ -1487,7 +1487,7 @@ func TestQueryCostOfDeletingAServiceThatKeepsManyRecords(t *testing.T) {
 				from generate_series(1, $1::int) i`, items)
 			db.Exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, instance, value, provenance, source)
 				select now(), 'component', (select id from component where name = 'ucc'), (select id from property_type where name = 'call-state'),
-					'zr-' || i, to_jsonb('idle'::text), 'observed', 'feed'
+					(select id::text from property_type where name = 'ucc-room-id') || ':zr-' || i, to_jsonb('idle'::text), 'observed', 'feed'
 				from generate_series(1, $1::int) i`, items)
 			if _, err := gw.CreateEventRule(ctx, "", storage.EventRuleSpec{Name: "in-call", SampleKey: "call-state",
 				Fire: exprCriteria(`value == "active"`), Severity: "warning", FireEventType: "rule-fired"}, all); err != nil {

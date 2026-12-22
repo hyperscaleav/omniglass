@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"sort"
@@ -45,16 +46,28 @@ func newRelayedRig(t *testing.T) *relayedRig {
 		t.Fatal(err)
 	}
 	w := storage.PushWriter()
-	if err := r.gw.InsertMetricSamples(r.ctx, w, []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.manager, Key: "participant-count", Instance: "zr-2", Value: 4, Source: "http"}}); err != nil {
+	zr2 := roomRecord(t, r.ctx, conn, "zr-2")
+	if err := r.gw.InsertMetricSamples(r.ctx, w, []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.manager, Key: "participant-count", Instance: zr2, Value: 4, Source: "http"}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.gw.InsertEvents(r.ctx, w, []storage.EventWrite{{OwnerKind: "component", OwnerID: r.manager, Key: "call-started", Instance: "zr-2", Message: "started", Source: "http", TS: time.Now().UTC().Add(-time.Minute)}}); err != nil {
+	if err := r.gw.InsertEvents(r.ctx, w, []storage.EventWrite{{OwnerKind: "component", OwnerID: r.manager, Key: "call-started", Instance: zr2, Message: "started", Source: "http", TS: time.Now().UTC().Add(-time.Minute)}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.gw.InsertLogLines(r.ctx, []storage.LogLineWrite{{OwnerKind: "component", OwnerID: r.manager, Instance: "zr-2", Source: "rooms-feed", Message: "codec joined", TS: time.Now().UTC().Add(-time.Minute)}}); err != nil {
+	if err := r.gw.InsertLogLines(r.ctx, []storage.LogLineWrite{{OwnerKind: "component", OwnerID: r.manager, Instance: zr2, Source: "rooms-feed", Message: "codec joined", TS: time.Now().UTC().Add(-time.Minute)}}); err != nil {
 		t.Fatal(err)
 	}
 	return r
+}
+
+// roomRecord is the instance a service keeps its room record value under
+// (storage.RecordInstance).
+func roomRecord(t *testing.T, ctx context.Context, conn *pgx.Conn, value string) string {
+	t.Helper()
+	var id string
+	if err := conn.QueryRow(ctx, `select id::text from property_type where name = 'ucc-room-id'`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return storage.RecordInstance(id, value, "")
 }
 
 // through is what each read says the value came through, for one reader.

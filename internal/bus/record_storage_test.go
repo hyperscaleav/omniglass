@@ -42,7 +42,7 @@ func (f *fanIngest) serviceSeries(t *testing.T, record string) []float64 {
 	t.Helper()
 	rows, err := f.conn.Query(f.ctx, `select m.value from `+storagetest.MetricRows+` m
 		join metric_type t on t.id = m.metric_type_id
-		where m.component_id = $1::uuid and m.instance = $2 and t.name = 'participant-count' order by m.ts`, f.managedBy, record)
+		where m.component_id = $1::uuid and m.instance = $2 and t.name = 'participant-count' order by m.ts`, f.managedBy, f.rec(t, record))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestAnUnmatchedRecordKeepsItsHistoryOnTheService(t *testing.T) {
 		t.Errorf("the service holds %v under zr-u, want every value it reported, [3 4 5]", got)
 	}
 	var times []time.Time
-	rows, err := f.conn.Query(f.ctx, `select m.ts from `+storagetest.MetricRows+` m where m.component_id = $1::uuid and m.instance = 'zr-u' order by m.ts`, f.managedBy)
+	rows, err := f.conn.Query(f.ctx, `select m.ts from `+storagetest.MetricRows+` m where m.component_id = $1::uuid and m.instance = $2 order by m.ts`, f.managedBy, f.rec(t, "zr-u"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,14 +185,14 @@ func TestAFutureDatedRecordValueStaysWithTheComponentItDescribed(t *testing.T) {
 
 	var stored time.Time
 	if err := f.conn.QueryRow(f.ctx, `select m.ts from `+storagetest.MetricRows+` m
-		where m.component_id = $1::uuid and m.instance = 'zr-f' and m.value = 1`, f.managedBy).Scan(&stored); err != nil {
+		where m.component_id = $1::uuid and m.instance = $2 and m.value = 1`, f.managedBy, f.rec(t, "zr-f")).Scan(&stored); err != nil {
 		t.Fatal(err)
 	}
 	if !stored.Before(ahead.Add(-24 * time.Hour)) {
 		t.Errorf("the value dated %v is stored at %v, want it held to the server's clock", ahead, stored)
 	}
 	if err := f.conn.QueryRow(f.ctx, `select l.ts from log_line l
-		where l.component_id = $1::uuid and l.instance = 'zr-f' and l.message = 'dated ahead'`, f.managedBy).Scan(&stored); err != nil {
+		where l.component_id = $1::uuid and l.instance = $2 and l.message = 'dated ahead'`, f.managedBy, f.rec(t, "zr-f")).Scan(&stored); err != nil {
 		t.Fatal(err)
 	}
 	if !stored.Before(ahead.Add(-24 * time.Hour)) {
@@ -314,5 +314,32 @@ func TestEachLinkChangeLeavesAnAuditRowInItsTransaction(t *testing.T) {
 		if len(changes) == 0 {
 			t.Errorf("link %s left no history", id)
 		}
+	}
+}
+
+// A record is its key and its value (#3820): a service that reports a room
+// "7" and a device "7" keeps them apart. Only the device is linked to codec-c,
+// so codec-c reads the device's values alone, never the unmatched room's.
+func TestTwoRecordsThatShareAValueKeepApart(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newFanIngest(t)
+	f.codecs(t, "codec-c")
+	if _, err := f.gw.CreateRelationship(f.ctx, f.actor, storage.RelationshipSpec{Type: "manages", Upstream: "meetings-cloud",
+		DownstreamKind: "component", Downstream: "codec-c", Key: "ucc-device-id", Value: "7"}, allRelationshipScopes()); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Add(time.Second)
+	subject, ev := f.webhookLane(&ogv1.TelemetryBatch{Metrics: []*ogv1.MetricSample{
+		{Name: "participant-count", Value: 5, Ts: timestamppb.New(now), Identity: room("7")},
+		{Name: "participant-count", Value: 9, Ts: timestamppb.New(now), Identity: &ogv1.Identity{Key: "ucc-device-id", Value: "7"}},
+	}})
+	f.deliver(t, subject, ev, "")
+	if got := f.componentSeries(t, "codec-c"); !slices.Equal(got, []float64{9}) {
+		t.Errorf("codec-c reads %v, want only its device's 9, not the room 7's 5", got)
+	}
+	if got := f.serviceSeries(t, "7"); !slices.Equal(got, []float64{5}) {
+		t.Errorf("the service keeps %v under the room 7, want its own 5", got)
 	}
 }

@@ -113,6 +113,17 @@ func allRelationshipScopes() storage.RelationshipScopes {
 	return storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
 }
 
+// rec is the instance the managing component keeps its room record value
+// under (storage.RecordInstance).
+func (f *fanIngest) rec(t *testing.T, value string) string {
+	t.Helper()
+	var id string
+	if err := f.conn.QueryRow(f.ctx, `select id::text from property_type where name = 'ucc-room-id'`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return storage.RecordInstance(id, value, "")
+}
+
 // manage makes service's record (ucc-room-id, value) about a system or a
 // component, and returns the relationship's id.
 func (f *fanIngest) manage(t *testing.T, service, value, kind, name string) string {
@@ -244,11 +255,11 @@ func TestBothArrivalsFanOutTheSameRows(t *testing.T) {
 		if n := f.count(t, `select count(*) from `+storagetest.MetricRows+` metric where component_id = $1 and instance = ''`, f.managedBy); n != 1 {
 			t.Errorf("%s: the managing component holds %d metric rows of its own, want its one unidentified sample", lane, n)
 		}
-		if n := f.count(t, `select count(*) from property where component_id = $1 and instance <> 'zr-x'`, f.managedBy); n != 0 {
+		if n := f.count(t, `select count(*) from property where component_id = $1 and instance <> $2`, f.managedBy, f.rec(t, "zr-x")); n != 0 {
 			t.Errorf("%s: a value about a placed record landed on the managing component (%d rows)", lane, n)
 		}
-		if n := f.count(t, `select (select count(*) from property where component_id = $1 and instance = 'zr-x')
-			+ (select count(*) from `+storagetest.MetricRows+` metric where component_id = $1 and instance = 'zr-x')`, f.managedBy); n != 2 {
+		if n := f.count(t, `select (select count(*) from property where component_id = $1 and instance = $2)
+			+ (select count(*) from `+storagetest.MetricRows+` metric where component_id = $1 and instance = $2)`, f.managedBy, f.rec(t, "zr-x")); n != 2 {
 			t.Errorf("%s: the managing component keeps %d values under the unmatched record zr-x, want its two", lane, n)
 		}
 		// The owner-level read shows it: an empty instance is the owner's
