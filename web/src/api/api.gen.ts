@@ -1155,6 +1155,8 @@ export type AvatarOutputBody = {
 export type CreateComponentInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /** Mark the component as still being added: it is left out of the component list until POST /components/{name}:finishAdding clears the mark, and the server removes it, with its endpoints, if that has not happened within 30 minutes. For a page that makes a component before the person is done, so a closed tab leaves nothing behind. */
+  being_added?: boolean;
   /**
      * The name a create form previewed (POST /components:renderLabel returns it). The create is refused with a 409 naming what it would produce instead, rather than silently landing a different name, if the number was taken or the type's stem moved while the form was open. It does not name the row (the platform still does, and the row is still name_generated): it only asserts what that name will be. Applies only when the platform names the row: sending it beside a name is a 422.
      * @minLength 1
@@ -1247,6 +1249,8 @@ export type ComponentBody = {
      * @nullable
      */
   actions?: string[] | null;
+  /** True while the component was made with being_added and has not been finished with :finishAdding. It is left out of the component list until then, and the server removes it with its endpoints if it is not finished within 30 minutes. */
+  being_added?: boolean;
   /** The resolved effective tags (key -> winning value) that cascade onto this component; for the Tags column. Provenance is in the effective-tags detail view. */
   effective_tags?: ComponentBodyEffectiveTags;
   id: string;
@@ -20303,6 +20307,50 @@ export const listUnmatchedRecords = async (name: string, options?: Parameters<ty
   {
     ...options,
     method: 'GET'
+
+
+  }
+);}
+
+
+
+export type finishAddingComponentResponse200 = {
+  data: ComponentBody
+  status: 200
+}
+
+export type finishAddingComponentResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type finishAddingComponentResponseSuccess = (finishAddingComponentResponse200) & {
+  headers: Headers;
+};
+export type finishAddingComponentResponseError = (finishAddingComponentResponseDefault) & {
+  headers: Headers;
+};
+
+export type finishAddingComponentResponse = (finishAddingComponentResponseSuccess | finishAddingComponentResponseError)
+
+export const getFinishAddingComponentUrl = (name: string,) => {
+
+
+
+
+  return `/components/${name}:finishAdding`
+}
+
+/**
+ * Clears the mark a create with being_added put on the component, so it shows in the component list and the server no longer removes it. A component already finished, or never marked, is returned unchanged. One marked for longer than 30 minutes is refused (409): the server is removing it, so add it again. Gated by component:create, since it ends a create; read and create scopes drive the 404 versus 403 split.
+ * @summary Finish adding a component
+ */
+export const finishAddingComponent = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<finishAddingComponentResponse> => {
+
+  return ogFetch<finishAddingComponentResponse>(getFinishAddingComponentUrl(name),
+  {
+    ...options,
+    method: 'POST'
 
 
   }
