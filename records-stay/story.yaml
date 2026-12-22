@@ -1,0 +1,24 @@
+# #3820: a service keeps what it reports about a record on itself, under the
+# record, and the component the record is linked to reads it through the link.
+title: A service keeps its records, and the device reads them through the link
+description: A video bar's page shows the meeting platform's values for it, read through the record link, and the platform's page lists the record it keeps.
+ready:
+  goto: /components/hq-mr86-1-video-bar-1?tab=telemetry&range=1h
+  wait: { selector: '[data-testid=upstream-link]', timeout: 180000 }
+steps:
+  - goto: /components/hq-mr86-1-video-bar-1?tab=telemetry&range=1h
+    caption: A video bar in a meeting room. Some of its values are read by its own polls, and some come from the meeting platform.
+  - wait: { selector: '[data-testid=upstream-link]' }
+    caption: These say managed by the meeting platform. The platform keeps them under its record for this bar, and the bar reads them through the link between the two.
+    hold: 2500
+    poster: true
+  - goto: /components/hq-meeting-1
+    caption: The meeting platform's own page.
+  - wait: { selector: '[data-testid=relationships-manages] [data-testid^="relationship-"] >> nth=0', timeout: 15000 }
+    caption: Its Manages card lists each record and what it describes, rooms here and devices under Components. The values stay with the platform, and each link says what they are about.
+    hold: 2500
+  - goto: /components/hq-meeting-1?tab=telemetry&range=1h
+    caption: The platform's Telemetry.
+  - wait: { selector: '[data-testid=reported-values] [data-testid^="reported-owner-"]', timeout: 15000 }
+    caption: What it reported on others, grouped by what each record describes. A device reads its record through the link, so if the record moves, each device keeps its own past.
+    hold: 2500
