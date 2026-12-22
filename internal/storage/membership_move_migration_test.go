@@ -16,9 +16,9 @@ import (
 // database just below the move, fills the old tables as the old server did,
 // runs the move's backfill twice, migrates the rest of the way, and compares.
 
-const membershipMoveVersion = "20261222052700"
+const membershipMoveVersion = "20261222161500"
 
-const membershipMoveFile = "migrations/20261222052700_membership_and_slot_fills.sql"
+const membershipMoveFile = "migrations/20261222161500_membership_and_slot_fills.sql"
 
 func TestEveryMemberAndAssignmentMovesOnce(t *testing.T) {
 	t.Parallel()

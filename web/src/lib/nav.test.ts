@@ -261,7 +261,7 @@ describe("nav IA rework", () => {
   });
 
   it("keeps governance plus Settings under Admin for an owner", () => {
-    expect(section("Admin", [">"])).toEqual(["Users", "Roles", "User groups", "Audit", "Outposts", "Platform health", "Settings"]);
+    expect(section("Admin", [">"])).toEqual(["Users", "Roles", "User groups", "Audit", "Approvals", "Outposts", "Platform health", "Settings"]);
   });
 
   it("shows a bare *:read viewer only Outposts under Admin: settings:read is sensitive (#2442)", () => {

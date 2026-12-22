@@ -79,6 +79,18 @@ type Forecast struct {
 
 func exact(k string) func(string) bool { return func(s string) bool { return s == k } }
 
+// AddedRuleRate is the evaluations a second one added calc rule brings: the
+// measured calc evaluations a second per system over the calc rules bound per
+// system, the share of its ticks the pipeline really runs it. It reports false
+// with no measured rate or no rules per system to divide by; the rule is then
+// counted once every tick, an upper bound.
+func AddedRuleRate(rates EvaluationRates, known bool, dep Deployment) (float64, bool) {
+	if !known || !positive(rates.CalcPerSystem) || !positive(dep.CalcRulesPerSystem) {
+		return 0, false
+	}
+	return math.Min(rates.CalcPerSystem/dep.CalcRulesPerSystem, 1/CalcTickSeconds), true
+}
+
 // evaluationRates is the rates a forecast reads: the volume's own (this
 // install's, measured), else the bench's per system from the cost table.
 // With neither the second result is false, and the caller counts every
@@ -102,8 +114,8 @@ func evaluationRates(v Volume, costs SizingCosts) (EvaluationRates, bool) {
 // fleet a few evaluations come of every hundred samples. The rate is the
 // volume's (measured on this install) or the bench's, per system, times the
 // systems; only with neither is every sample counted, as an upper bound.
-// The calc tick runs the calc rules' share of those evaluations, plus each
-// calc rule a delta adds once a tick.
+// The calc tick runs the calc rules' share of those evaluations, plus the
+// calc rules a delta adds, each priced by AddedRuleRate on both queues.
 //
 // A queue's service time is the time one item holds its worker (the cost
 // table's wall time), so the forecast reads in the same unit as the live
@@ -135,7 +147,14 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 	rates, known := evaluationRates(volumes, costs)
 	f.EvaluationsFrom, f.EvaluationsLabel = rates.From, evaluationsLabel(rates.From)
 	evaluations := samples
-	calcRules := float64(max(volumes.CalcRules, 0)) / CalcTickSeconds
+	// An added calc rule runs once a tick (an upper bound) unless the rates
+	// are measured: then it is priced at the share the pipeline is measured
+	// to evaluate, a bound rule's evaluations a second (see AddedRuleRate).
+	addedRules := float64(max(volumes.CalcRules, 0))
+	calcRules := addedRules / CalcTickSeconds
+	if share, ok := AddedRuleRate(rates, known, dep); ok {
+		calcRules = addedRules * share
+	}
 	calcArrival := (float64(systems)*nonNegative(dep.CalcRulesPerSystem))/CalcTickSeconds + calcRules
 	// The platform's own evaluations are a fixed load: the same at any
 	// count of systems.
@@ -145,6 +164,14 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 		evaluations = nonNegative(rates.PerSystem)*float64(systems) + ownEvals
 		calcArrival = nonNegative(rates.CalcPerSystem)*float64(systems) + ownCalc + calcRules
 	}
+	// The calc rules a delta adds are evaluations too: with a measured
+	// rate they land on the evaluation queue as the bound ones do. Counted
+	// every sample, the calc tick's own time rides the pipeline below.
+	addedEvals := 0.0
+	if known {
+		addedEvals = calcRules
+	}
+	evaluations += addedEvals
 	f.EvaluationsPerSecond = evaluations
 
 	evalRows := rows(costs.UnitCosts, func(k string) bool { return k == "evaluation" || strings.HasPrefix(k, "evaluation:") })
@@ -283,7 +310,8 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 	cores[QueueIngest] = samples * cpu(ingest, QueueIngest)
 
 	evalWall, evalOK := wall(evalRows, QueueEvaluation)
-	cores[QueueEvaluation] = evaluations * cpu(evalRows, QueueEvaluation)
+	// The added rules' CPU is the calc tick's, priced below, not twice.
+	cores[QueueEvaluation] = (evaluations - addedEvals) * cpu(evalRows, QueueEvaluation)
 
 	calc := rows(costs.UnitCosts, exact("calc_tick"))
 	calcWall, calcOK := wall(calc, QueueCalcTick)

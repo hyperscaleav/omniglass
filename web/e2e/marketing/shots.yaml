@@ -56,7 +56,7 @@ viewport: { width: 1440, height: 900 }
 # Off camera, before the first shot: the main display of five rooms at other
 # sites unplugged, so the fleet reads mixed (some healthy rooms, some down,
 # each display down) rather than uniformly green. The shipped reachability rule
-# raises its High alarm on each; the wait holds until the fifth is open.
+# raises its High alarm on each; the waits hold until all five rooms are down.
 setup:
   - put: /components/{branch-03.branch-03-main.branch-03-main-1.branch-03-main-1-01.$comp.branch-03-huddle-room-1-main-display-1}/impairment
     body: { unplugged: true }
@@ -68,7 +68,11 @@ setup:
     body: { unplugged: true }
   - put: /components/{regional-06.regional-06-main.regional-06-main-1.regional-06-main-1-01.$comp.regional-06-huddle-room-1-main-display-1}/impairment
     body: { unplugged: true }
-  - wait: { get: /alarms?limit=50, field: alarms.4.active, equals: true, timeout: 180000 }
+  - wait: { get: /systems/branch-03-huddle-room-1/health, field: health, equals: outage, timeout: 180000 }
+  - wait: { get: /systems/branch-09-huddle-room-1/health, field: health, equals: outage, timeout: 180000 }
+  - wait: { get: /systems/regional-01-huddle-room-1/health, field: health, equals: outage, timeout: 180000 }
+  - wait: { get: /systems/regional-04-huddle-room-1/health, field: health, equals: outage, timeout: 180000 }
+  - wait: { get: /systems/regional-06-huddle-room-1/health, field: health, equals: outage, timeout: 180000 }
   # The conference room's video bar takes a call at lab start (#2754), so by
   # the device-everything shot it has run a while on its own: its call stats
   # drifting, its participants coming and going, its log lines and events.
@@ -110,7 +114,7 @@ shots:
       - wait: { selector: '[data-testid=alarms-box]' }
         focus: here
         expect: ["Alarms", "Reachability lost", "main-display-1"]
-        zoom: 1.4
+        zoom: 1.25
         hold: 1600
       # Beat 4: the display the alarm names, its outage at the top of its page.
       # Whichever room lists first, its alarm names that room's main display.
@@ -147,7 +151,7 @@ shots:
           name: display-wrong-input
           label: Display on the wrong input
           description: A meeting room display is showing an input other than the room's laptop input, hdmi1.
-          selector: { component_types: [display] }
+          product: boreal-edge-86
           sample_key: video-input
           fire_criteria: { op: ne, value: hdmi1 }
           severity: high
@@ -198,9 +202,11 @@ shots:
       # running as an alarm bar over the last hour.
       - click: 'aside[data-blade] [data-testid=system-detail] [role=tab]:text-is("Timeline")'
         hold: 300
-      - wait: { selector: 'aside[data-blade] [data-testid=timeline-alarm-row]:has-text("hq-mr86-1-main-display-1")' }
-        focus: 'aside[data-blade] [data-testid=timeline-alarm-row] >> nth=0'
-        expect: ["hq-mr86-1-main-display-1"]
+      # The row reads by the member's label and the rule's key ("Main Display ·
+      # display-wrong-input", #3597); the display's full name is in its tooltip.
+      - wait: { selector: 'aside[data-blade] [data-testid=timeline-alarm-row]:has-text("display-wrong-input")' }
+        focus: 'aside[data-blade] [data-testid=timeline-alarm-row]:has-text("display-wrong-input")'
+        expect: ["Main Display", "display-wrong-input"]
         zoom: 1.8
         hold: 1800
       # 6. The ongoing outage opened: the alarm that explains it. The Properties
@@ -340,8 +346,10 @@ shots:
         focus: out
       - click: 'aside[data-blade] button[aria-label=Expand]'
       # Beat 2: the room's system, its components as a table.
-      - wait: { text: Scheduling Panel }
-        focus: '[data-testid=overview-tab] section:has(:text-is("Scheduling Panel"))'
+      # Uptime leads the Overview (#3802), so the components sit below the fold:
+      # the hover scrolls them into the frame.
+      - hover: '[data-testid=overview-tab] section:has(> div :text-is("Components")) >> nth=0'
+        focus: '[data-testid=overview-tab] section:has(> div :text-is("Components"))'
         expect: ["Main Display", "Scheduling Panel", "Touch Control", "Video Bar"]
         zoom: 1.4
         hold: 1300
@@ -382,12 +390,13 @@ shots:
         expect: ["Regional Office 06"]
         zoom: 1.5
         hold: 1000
-      # 3. One site opens: a regional office, its building, its floors. A site
-      # of one building is one row in the outline ("Regional Office 04 /
-      # Main"), so its floors open beneath it.
+      # 3. One site opens: a regional office, its building, its floors. The
+      # building is its own row under the campus, so it opens too.
       - click: '[role=treeitem][aria-level="1"]:has(:text-is("Regional Office 04")) svg >> nth=0'
         hold: 300
-      - wait: { selector: '[role=treeitem][aria-level="2"]:has(:text-is("Floor 1"))' }
+      - click: '[role=treeitem][aria-level="2"]:has(:text-is("Main")) svg >> nth=0'
+        hold: 300
+      - wait: { selector: '[role=treeitem][aria-level="3"]:has(:text-is("Floor 1"))' }
         focus: '[role=treeitem][aria-level="1"]:has(:text-is("Regional Office 04"))'
         expect: ["Regional Office 04", "Main"]
         zoom: 1.6

@@ -96,6 +96,9 @@ var Subsystems = []Cluster{
 		// components and systems, each record a service reported with the same
 		// fields and what was found for it, and what to look at again.
 		"match_key", "match_value", "service_record", "service_record_field", "match_due", "manages_match", "match_ended",
+		// An approvals inbox item a person rejected, kept until what the
+		// match found changes (#3761).
+		"approval_rejection",
 		// table_read and table_instance are which rows each table a task
 		// reads last saw (#2886, ADR-2877): a table row is live while the
 		// latest complete read of its table saw it.

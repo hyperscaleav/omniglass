@@ -126,6 +126,11 @@ var valueChecks = map[string]func(any) error{
 			if !known {
 				return fmt.Errorf("max_utilization names %q, which is not a measured queue", name)
 			}
+			// The outbox is measured but not forecast yet (#3411): a
+			// ceiling on it could never refuse a write.
+			if name == string(capacity.QueueOutbox) {
+				return &safeError{"max_utilization cannot name outbox: it has no forecast yet, so a ceiling on it would refuse nothing"}
+			}
 			if n, ok := c.(float64); !ok || n <= 0 {
 				return &safeError{fmt.Sprintf("max_utilization for %s must be above 0", name)}
 			}

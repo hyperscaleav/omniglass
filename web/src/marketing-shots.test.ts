@@ -48,6 +48,7 @@ import {
   pointerX,
   referencedResources,
   replayProblems,
+  setupProblems,
   shotFiles,
 } from "../e2e/marketinglib.mjs";
 
@@ -983,5 +984,29 @@ describe("the questions a shot asks the lab's recorded omnibot (#2526)", () => {
     const recorded = [...rec.matchAll(/^\s*-?\s*prompt:\s*(.+)$/gm)].map((m) => m[1].trim());
     expect(recorded).toContain("Why is the 86-inch meeting room down?");
     expect(replayProblems(list.shots as never, recorded)).toEqual([]);
+  });
+});
+
+describe("the calls a shot's setup makes, against the published API (#3731)", () => {
+  const spec = JSON.parse(readFileSync(join(__dirname, "../../api/openapi.json"), "utf8"));
+  const withSetup = (item: string) => parseShots(`${LAB}shots:\n${STILL}    setup:\n      - ${item}\n`).list!;
+  it("names a field the API does not take, at any depth", () => {
+    const got = setupProblems(withSetup("post: /event-rules\n        body: { name: a, sample_key: b, fire_event_type: c, clear_event_type: d, fire_criteria: { op: ne, value: x, nope: 1 }, selector: {} }"), spec);
+    expect(got).toEqual([
+      "shot a-still: POST /event-rules does not take fire_criteria.nope",
+      "shot a-still: POST /event-rules does not take selector",
+    ]);
+  });
+  it("names a field the API needs", () => {
+    const got = setupProblems(withSetup("post: /event-rules\n        body: { name: a, sample_key: b, fire_criteria: { op: ne, value: x } }"), spec);
+    expect(got).toContain("shot a-still: POST /event-rules needs fire_event_type");
+  });
+  it("names a call the API does not have", () => {
+    expect(setupProblems(withSetup("put: /components/{a.b}/nothing\n        body: { a: 1 }"), spec)).toEqual(["shot a-still: PUT /components/{a.b}/nothing: the API has no such call"]);
+  });
+  it("the shipped shot list makes only calls the API takes", () => {
+    const list = parseShots(readFileSync(join(__dirname, "../e2e/marketing/shots.yaml"), "utf8")).list!;
+    expect(list.setup.length).toBeGreaterThan(0);
+    expect(setupProblems(list, spec)).toEqual([]);
   });
 });
