@@ -53,3 +53,12 @@ func TestPlanLimitValidatesAndReadsTyped(t *testing.T) {
 		}
 	}
 }
+
+// The outbox has no forecast yet (#3411), so a ceiling on it would refuse
+// nothing; the setting refuses it instead of accepting a limit that never acts.
+func TestPlanLimitRefusesTheOutbox(t *testing.T) {
+	err := Validate("capacity", map[string]any{"plan_limit": map[string]any{"max_utilization": map[string]any{"outbox": 0.9}}})
+	if err == nil || !strings.Contains(err.Error(), "outbox") {
+		t.Fatalf("an outbox ceiling error = %v, want one naming outbox", err)
+	}
+}

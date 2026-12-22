@@ -128,8 +128,9 @@ its utilization before and after. Today only the ingest queue has a forecast a w
 `capacity.plan_limit` makes the limit a refusal. It holds either or both of:
 
 - `max_utilization`: the highest forecast utilization a write may push a queue to, by queue name
-  (`ingest`, `evaluation`, `calc_tick`, `outbox`, `database_pool`, `server_cpu`); `1` is every worker
-  busy. Only `ingest` refuses today: the others are accepted and refuse nothing, for the reasons below;
+  (`ingest`, `evaluation`, `calc_tick`, `database_pool`, `server_cpu`); `1` is every worker
+  busy. Only `ingest` refuses today: the others are accepted and refuse nothing, for the reasons below.
+  `outbox` is refused outright, since it has no forecast to hold a ceiling against.
 - `max_systems`: the most systems the install may hold.
 
 ```sh
@@ -139,12 +140,11 @@ omniglass setting update capacity --body '{"plan_limit": null}'    # back to no 
 
 A write over the limit is a `409` problem of type `plan-limit-exceeded` that names the limit, the queue
 and what the write would have brought it to, and nothing is written. A write that does not raise a queue
-is never held against it, however loaded it already is. Why the other queues refuse nothing: the outbox
-has no forecast yet ([#3411](https://github.com/hyperscaleav/omniglass/issues/3411)); the calc tick keeps
+is never held against it, however loaded it already is. Why the other queues refuse nothing: the calc tick keeps
 its forecast on the capacity page, but a write is checked against the rule evaluation pipeline it is part
 of, not against the calc tick alone; and the evaluation, database pool and server CPU forecasts are
 hidden until they are proven ([#3612](https://github.com/hyperscaleav/omniglass/issues/3612)), so a
-`max_utilization` set for `calc_tick`, `outbox`, `evaluation`, `database_pool` or `server_cpu` refuses
+`max_utilization` set for `calc_tick`, `evaluation`, `database_pool` or `server_cpu` refuses
 nothing for now.
 
 Every write that adds load is checked the same way: creating a system (one, a batch, or a simulated
@@ -166,7 +166,7 @@ access. The setting is empty by default. It is a platform setting, changed with 
 ## Limits today
 
 - **The plan limit checks only the queues the unit-cost table prices.** The outbox queue has no
-  forecast yet, so it neither warns nor counts against `max_utilization`; the capacity page lists it as
+  forecast yet, so it neither warns nor counts against `max_utilization`, and the setting refuses a ceiling on it; the capacity page lists it as
   not yet calibrated ([#3411](https://github.com/hyperscaleav/omniglass/issues/3411)). `max_systems`
   needs no calibration.
 - **The plan limit does not check the evaluation queue, the database pool or the server CPU.** Their
