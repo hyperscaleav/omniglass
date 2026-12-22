@@ -86,6 +86,10 @@ export type DriverSpec = {
   polls?: { name: string; schedule: { every: string }; request: Record<string, unknown>; emits: DriverEmit[] }[];
   listeners?: { name: string; arm?: string[]; match: DriverMatch; emits: DriverEmit[] }[];
   commands?: { command_type: string; request: Record<string, unknown> }[];
+  // A held session's login step, when the driver declares one.
+  session?: Record<string, unknown>;
+  // "server" when the server collects every endpoint of this driver (#3555).
+  collector?: string;
 };
 
 export type Driver = {

@@ -9,7 +9,7 @@ sidebar:
 
 What a client may assume of each tool, and its agent class, are explained on the [MCP tools overview](/reference/mcp/).
 
-35 tools.
+36 tools.
 
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
@@ -48,6 +48,7 @@ What a client may assume of each tool, and its agent class, are explained on the
 | [`remove-component-tag`](#remove-component-tag) | Remove a tag value from a component | `component:update` | destructive |
 | [`set-component-tag`](#set-component-tag) | Set a tag value on a component | `component:update` | adds |
 | [`batch-create-components`](#batch-create-components) | Create many components in one write | `component:create` | adds |
+| [`test-component`](#test-component) | Test a device before adding it as a component | `component:create` | destructive, open-world |
 
 ## `list-components`
 
@@ -656,3 +657,24 @@ Creates components in one transaction: each request is the body POST /components
 |---|---|---|---|
 | `requests` | array | yes | The components to create, each the body POST /components takes, in order: a parent before its children |
 | `validate_only` | boolean | no | Run every request in the transaction and roll it back: the response is what the write would create (names minted, ids empty), or the row that would refuse it, and nothing is written |
+
+## `test-component`
+
+Test a device before adding it as a component
+
+Runs a driver's polls once against the device a new component would describe, before anything is saved, and answers as preview-driver does: the samples each poll read, each emit that did not locate, and an excerpt of the raw answer, masked of every secret the test used. No component, endpoint or sample is stored. It takes what the add-a-component form holds: where the component would sit (location), its product, the driver (absent, the product's driver), the inputs an attach would take, and an outpost pin; with no pin the server picks the outpost the new endpoint would be collected by, as create-endpoint does. The caller must be able to add the component and its endpoint there: component:create and endpoint:create at the location (a 403 naming the one missing; with no location, both all-scoped), and secret:bind on each secret input, since the test hands it to the device. A location outside the caller's location:read is a 422. A driver the test cannot run before saving (a poll that rides a held session or a bound socket) or an endpoint the server would collect is a 422: add the component, then test its endpoint (run-endpoint-poll). The outpost's gates, its answers and its bounds are preview-driver's, and each outpost runs only a few tests and previews at once: past that it is a 429. Audited on the outpost and on each secret used. Gated by component:create.
+
+- Route: `POST /api/v1/components:test`
+- Gate: `component:create`
+- Assume: destructive, open-world
+- Agent class: credential_destination
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `driver` | string | no | The driver to test, by name or id; absent, the product's driver |
+| `inputs` | object | no | The inputs an attach would take (host, port, a secret by name); a secret must be one you may bind (secret:bind), since the test hands it to the device |
+| `location` | string | no | Where the component would sit, by name or id; omit for none (then component:create and endpoint:create must be all-scoped) |
+| `outpost` | string | no | Pin the test to an outpost, by name or id, as an endpoint create's pin does; absent, the outpost the location gives |
+| `polls` | array | no | The polls to run, by name; absent runs every poll |
+| `product` | string | no | The component's product, by name or id; with no driver named, its driver is the one tested |
+| `timeout_seconds` | integer | no | How long the outpost may take for the whole test (default 15, at most 30) |

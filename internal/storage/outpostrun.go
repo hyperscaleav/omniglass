@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/transport"
@@ -113,7 +115,22 @@ func (p *PG) PlanDriverPreview(ctx context.Context, actorID string, in PreviewIn
 		return nil, fmt.Errorf("storage: begin preview: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	plan, err := p.planPreviewTx(ctx, tx, actorID, n, in, nil)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("storage: commit preview: %w", err)
+	}
+	return plan, nil
+}
 
+// planPreviewTx is the preview's plan on the outpost n, inside a transaction
+// the caller owns and commits: both the driver preview and the test of a
+// component not yet made (#3871) plan through it, so there is one dry run.
+// note is added to the outpost's audit row, to say what asked for it.
+func (p *PG) planPreviewTx(ctx context.Context, tx pgx.Tx, actorID string, n *Outpost, in PreviewInput, note map[string]any) (*PreviewPlan, error) {
+	var err error
 	d := &Driver{Name: previewEndpointName}
 	raw := in.Spec
 	if in.Driver != "" {
@@ -212,13 +229,14 @@ func (p *PG) PlanDriverPreview(ctx context.Context, actorID string, in PreviewIn
 		plan.Polls = append(plan.Polls, poll.Name)
 	}
 	outpostID := n.UserID
-	if err := writeAuditRes(ctx, tx, actorID, "preview", "outpost", outpostID, nil, map[string]any{
+	row := map[string]any{
 		"driver": plan.Driver, "transport": sp.Transport, "target": plan.Target, "polls": plan.Polls, "secrets": secretNames,
-	}); err != nil {
-		return nil, err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, fmt.Errorf("storage: commit preview: %w", err)
+	for k, v := range note {
+		row[k] = v
+	}
+	if err := writeAuditRes(ctx, tx, actorID, "preview", "outpost", outpostID, nil, row); err != nil {
+		return nil, err
 	}
 	return plan, nil
 }

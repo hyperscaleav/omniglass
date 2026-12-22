@@ -30,6 +30,28 @@ export async function runEndpointPoll(endpoint: string, poll: string): Promise<P
   return data as PollRun;
 }
 
+// The body a test of a device not saved yet takes (#3871): what the add-a-component
+// form holds. location is a uuid or a name; outpost pins the collector.
+export type ComponentTestBody = {
+  location?: string;
+  product?: string;
+  driver: string;
+  outpost?: string;
+  inputs: Record<string, string>;
+  polls?: string[];
+};
+
+// testNewComponent runs a driver's poll against a device before anything is
+// saved (POST /components:test), through the outpost the new endpoint would
+// take, and answers as a run now does. Nothing is stored. A refusal is thrown
+// as the problem the server answered.
+export async function testNewComponent(body: ComponentTestBody, poll: string): Promise<PollRun> {
+  const { data, error } = await api.POST("/components:test", { body: { ...body, polls: [poll] } });
+  if (error) throw error;
+  const r = data?.results?.[0];
+  return { endpoint: "", outpost: data?.outpost ?? "", poll: r?.poll ?? poll, samples: r?.samples ?? [], faults: r?.faults ?? [], took_ms: r?.took_ms ?? 0 };
+}
+
 // testPollRefusal is why the caller may not run a poll, or null when it may. A
 // hint for the control only (can() is not scope-aware): the server is the authority.
 export function testPollRefusal(me: Me | null | undefined): string | null {
@@ -58,11 +80,18 @@ export function classifyPollFailure(e: unknown): PollFailure {
       // The title says nothing was sent; the reason keeps the gate's own words.
       if (/^the endpoint is (held|gated), so the poll was not sent: /.test(reason))
         return { kind: "gated", title: "The endpoint is gated, so nothing was sent", reason: reason.replace(/^the endpoint is (held|gated), so the poll was not sent: /, "") };
+      // A test before saving (#3871) is held by the outpost's gate on the device's host.
+      if (/^the outpost held the preview, so nothing was sent: /.test(reason))
+        return { kind: "gated", title: "The outpost held the test, so nothing was sent", reason: reason.replace(/^the outpost held the preview, so nothing was sent: /, "") };
       return { kind: "failed", title: "The poll was not run", reason };
     case 504:
       return { kind: "timeout", title: "The outpost did not answer in time", reason };
     case 429:
       return { kind: "busy", title: "Too many runs in flight", reason };
+    case 403:
+      return { kind: "failed", title: "Not allowed", reason };
+    case 422:
+      return { kind: "failed", title: "The test could not run", reason };
     default:
       return { kind: "failed", title: "The poll failed", reason };
   }

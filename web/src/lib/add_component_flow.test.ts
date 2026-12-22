@@ -21,6 +21,9 @@ import {
   sendsItsOwnData,
   collectorOf,
   undoCreated,
+  testsBeforeSaving,
+  testBody,
+  filledInputs,
   type FlowDraft,
   type FlowIO,
 } from "./add_component_flow";
@@ -418,5 +421,45 @@ describe("collectorOf", () => {
     expect(collectorOf(SERVER_PIN, { outpost: "other", source: "platform" })).toBe("");
     expect(collectorOf("", { outpost: "other", source: "platform" })).toBe("other");
     expect(collectorOf("", { source: "default" })).toBe("");
+  });
+});
+
+// #3871: which drivers the test step runs before anything is saved, and what
+// that test sends.
+describe("testsBeforeSaving", () => {
+  const poll = { name: "identity", schedule: { every: "30s" }, request: {}, emits: [] };
+  const drv = (spec: Driver["spec"]): Driver => ({ id: "d", name: "d", label: "D", namespace: "builtin", official: true, spec });
+  it.each([
+    ["an http driver on an outpost", drv({ version: 1, transport: "http", polls: [poll] }), "edge-hq", false, true],
+    ["an snmp driver on an outpost", drv({ version: 1, transport: "snmp", polls: [poll] }), "edge-hq", false, true],
+    ["a tcp line with no session", drv({ version: 1, transport: "tcp", polls: [poll] }), "edge-hq", false, true],
+    ["a tcp driver that holds a session", drv({ version: 1, transport: "tcp", session: { login: [] }, polls: [poll] }), "edge-hq", false, false],
+    ["a telnet driver", drv({ version: 1, transport: "telnet", polls: [poll] }), "edge-hq", false, false],
+    ["a driver the server collects", drv({ version: 1, transport: "http", collector: "server", polls: [poll] }), "edge-hq", false, false],
+    ["an endpoint the server would collect", drv({ version: 1, transport: "http", polls: [poll] }), "", false, false],
+    ["a simulated device", drv({ version: 1, transport: "snmp", polls: [poll] }), "edge-hq", true, false],
+    ["a driver with no polls", drv({ version: 1, transport: "http" }), "edge-hq", false, false],
+  ])("%s: %s", (_name, d, collector, simulated, want) => {
+    expect(testsBeforeSaving(d, collector, simulated)).toBe(want);
+  });
+  it("is false with no driver", () => {
+    expect(testsBeforeSaving(undefined, "edge-hq", false)).toBe(false);
+  });
+});
+
+describe("testBody", () => {
+  const d: FlowDraft = { ...emptyDraft(), product: "boreal-edge-55", location: "l-1", driver: "boreal-edge-snmp", inputs: { host: " 10.0.0.5 ", port: "", community: "sim-community" } };
+  it("sends the place, product, driver and the filled inputs, with no pin", () => {
+    expect(testBody(d)).toEqual({ location: "l-1", product: "boreal-edge-55", driver: "boreal-edge-snmp", outpost: undefined, inputs: { host: "10.0.0.5", community: "sim-community" } });
+  });
+  it("sends an outpost pin, but not the server pin", () => {
+    expect(testBody({ ...d, outpost: "edge-hq" }).outpost).toBe("edge-hq");
+    expect(testBody({ ...d, outpost: SERVER_PIN }).outpost).toBeUndefined();
+  });
+  it("leaves out a place the draft has none of", () => {
+    expect(testBody({ ...d, location: "" }).location).toBeUndefined();
+  });
+  it("filledInputs trims and drops the empty", () => {
+    expect(filledInputs({ a: " x ", b: "  ", c: "" })).toEqual({ a: "x" });
   });
 });

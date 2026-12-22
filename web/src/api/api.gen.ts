@@ -12363,6 +12363,37 @@ export type TagValuesOutputBody = {
   values: string[] | null;
 };
 
+/**
+ * The inputs an attach would take (host, port, a secret by name); a secret must be one you may bind (secret:bind), since the test hands it to the device
+ */
+export type TestComponentInputBodyInputs = {[key: string]: string};
+
+export type TestComponentInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The driver to test, by name or id; absent, the product's driver */
+  driver?: string;
+  /** The inputs an attach would take (host, port, a secret by name); a secret must be one you may bind (secret:bind), since the test hands it to the device */
+  inputs?: TestComponentInputBodyInputs;
+  /** Where the component would sit, by name or id; omit for none (then component:create and endpoint:create must be all-scoped) */
+  location?: string;
+  /** Pin the test to an outpost, by name or id, as an endpoint create's pin does; absent, the outpost the location gives */
+  outpost?: string;
+  /**
+     * The polls to run, by name; absent runs every poll
+     * @nullable
+     */
+  polls?: string[] | null;
+  /** The component's product, by name or id; with no driver named, its driver is the one tested */
+  product?: string;
+  /**
+     * How long the outpost may take for the whole test (default 15, at most 30)
+     * @minimum 1
+     * @maximum 30
+     */
+  timeout_seconds?: number;
+};
+
 export type TestDraftInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -20802,6 +20833,48 @@ export const renderComponentLabel = async (renderComponentLabelInputBody: NonRea
   {
     ...options,
     ...jsonRequestOptions('POST', renderComponentLabelInputBody, options?.headers)
+  }
+);}
+
+
+
+export type testComponentResponse200 = {
+  data: PreviewDriverOutputBody
+  status: 200
+}
+
+export type testComponentResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type testComponentResponseSuccess = (testComponentResponse200) & {
+  headers: Headers;
+};
+export type testComponentResponseError = (testComponentResponseDefault) & {
+  headers: Headers;
+};
+
+export type testComponentResponse = (testComponentResponseSuccess | testComponentResponseError)
+
+export const getTestComponentUrl = () => {
+
+
+
+
+  return `/components:test`
+}
+
+/**
+ * Runs a driver's polls once against the device a new component would describe, before anything is saved, and answers as preview-driver does: the samples each poll read, each emit that did not locate, and an excerpt of the raw answer, masked of every secret the test used. No component, endpoint or sample is stored. It takes what the add-a-component form holds: where the component would sit (location), its product, the driver (absent, the product's driver), the inputs an attach would take, and an outpost pin; with no pin the server picks the outpost the new endpoint would be collected by, as create-endpoint does. The caller must be able to add the component and its endpoint there: component:create and endpoint:create at the location (a 403 naming the one missing; with no location, both all-scoped), and secret:bind on each secret input, since the test hands it to the device. A location outside the caller's location:read is a 422. A driver the test cannot run before saving (a poll that rides a held session or a bound socket) or an endpoint the server would collect is a 422: add the component, then test its endpoint (run-endpoint-poll). The outpost's gates, its answers and its bounds are preview-driver's, and each outpost runs only a few tests and previews at once: past that it is a 429. Audited on the outpost and on each secret used. Gated by component:create.
+ * @summary Test a device before adding it as a component
+ */
+export const testComponent = async (testComponentInputBody: NonReadonly<TestComponentInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<testComponentResponse> => {
+
+  return ogFetch<testComponentResponse>(getTestComponentUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', testComponentInputBody, options?.headers)
   }
 );}
 

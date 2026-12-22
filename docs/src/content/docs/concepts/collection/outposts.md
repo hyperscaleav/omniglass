@@ -260,6 +260,8 @@ the run's budget another (504), and a run past the operator queue's cap is refus
 
 - A **preview** stores nothing and touches no held session; its excerpt is scrubbed of the credential.
   It takes the lane of the endpoint its transport and target name, or runs off-lane when it names none.
+  An outpost runs at most four previews at once, lane or not, and refuses one past that at once (429)
+  with a plain reason. A test of a component before it is saved is a preview.
 - A **run now** takes its endpoint's lane ahead of the scheduled work, borrows the endpoint's session,
   honors its gate, and publishes exactly as a scheduled run would; the schedule is untouched.
 

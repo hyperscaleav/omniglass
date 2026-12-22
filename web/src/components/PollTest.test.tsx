@@ -256,4 +256,32 @@ describe("PollTest", () => {
     await waitFor(() => expect(screen.getAllByTestId("poll-result").map((c) => c.getAttribute("data-state"))).toEqual(["ok", "gated"]));
     expect(runs(server)).toHaveLength(2);
   });
+
+  // #3871: a device not saved yet. The card offers the driver's polls and
+  // runs each through the preview it is handed, reading no endpoint.
+  it("tests a device not saved yet through the preview it is handed, reading no endpoint", async () => {
+    const asked: string[] = [];
+    const server = serve({
+      "/auth/me": viewer,
+      "/drivers": { drivers: [driver(["identity", "status"])] },
+      "/metric-types": { metric_types: [] },
+    });
+    render(() => (
+      <PollTest
+        preview={{ driver: "ferrite-pdu-api", allowed: true, run: async (poll) => { asked.push(poll); return { endpoint: "", outpost: "edge-hq", poll, samples: [{ name: "model-number", text: "PDU 4C", ts: "2026-12-22T14:00:00Z" }], took_ms: 2 }; } }}
+        autoRun
+      />
+    ));
+    await waitFor(() => expect(screen.getAllByTestId("poll-result").map((c) => c.getAttribute("data-state"))).toEqual(["ok", "ok"]));
+    expect(asked).toEqual(["identity", "status"]);
+    expect(server.calls.some((c) => c.path.startsWith("/endpoints"))).toBe(false);
+    expect(screen.getAllByText("PDU 4C")).toHaveLength(2);
+  });
+
+  it("shows no preview to a caller it is not allowed for", async () => {
+    const server = serve({ "/auth/me": operator, "/drivers": { drivers: [driver(["identity"])] }, "/metric-types": { metric_types: [] } });
+    render(() => <PollTest preview={{ driver: "ferrite-pdu-api", allowed: false, run: async () => { throw new Error("not run"); } }} />);
+    await server.settle();
+    expect(screen.queryByTestId("poll-test")).toBeNull();
+  });
 });

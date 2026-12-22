@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -31,6 +32,54 @@ const defaultRunTimeout = 20 * time.Second
 // queue's cap.
 const lanesFull = "the outpost's operator lanes are full; retry in a moment"
 
+// previewsAtOnce is how many previews an outpost runs at once (#3871). A
+// preview that names no endpoint the outpost holds takes no lane, so the
+// operator queue's cap never bounds it; the server bounds runs in all and per
+// user, and this bounds them per outpost, so one outpost is never asked for
+// more than it should run beside its scheduled work.
+const previewsAtOnce = 4
+
+// previewSlots counts the previews an outpost has taken and not yet
+// answered, up to its cap. A nil one bounds nothing.
+type previewSlots struct {
+	mu   sync.Mutex
+	n    int
+	most int
+}
+
+func newPreviewSlots(most int) *previewSlots { return &previewSlots{most: most} }
+
+// take holds a slot, or answers false at the cap.
+func (s *previewSlots) take() bool {
+	if s == nil {
+		return true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.n >= s.most {
+		return false
+	}
+	s.n++
+	return true
+}
+
+// done frees a slot.
+func (s *previewSlots) done() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.n > 0 {
+		s.n--
+	}
+}
+
+// full is the plain answer to a preview past the cap.
+func (s *previewSlots) full() string {
+	return fmt.Sprintf("the outpost is already running %d previews at once, its most; retry in a moment", s.most)
+}
+
 // runRoute is what a run request needs on the outpost: where a run now lands
 // what it reads, what it borrows and books, and the lanes both kinds take.
 type runRoute struct {
@@ -41,6 +90,8 @@ type runRoute struct {
 	sched    *pollSchedule
 	report   *collectionReport
 	pool     *lanePool
+	// previews bounds the previews in flight on this outpost.
+	previews *previewSlots
 }
 
 // subscribeRuns takes the server's run requests for this outpost.
@@ -85,7 +136,12 @@ func takeRun(ctx context.Context, rt runRoute, req collection.RunRequest, respon
 			respond(reply)
 			return
 		}
+		if !rt.previews.take() {
+			respond(collection.RunReply{Full: true, Error: rt.previews.full()})
+			return
+		}
 		run := func() {
+			defer rt.previews.done()
 			left := time.Until(deadline)
 			if left <= 0 {
 				respond(collection.RunReply{Error: "the run's budget passed before the outpost could take it"})
@@ -99,6 +155,7 @@ func takeRun(ctx context.Context, rt runRoute, req collection.RunRequest, respon
 			return
 		}
 		if !rt.pool.offer(ep, laneOperator, run) {
+			rt.previews.done()
 			respond(collection.RunReply{Full: true, Error: lanesFull})
 		}
 	case collection.RunNow:

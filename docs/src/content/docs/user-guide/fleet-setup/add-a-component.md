@@ -1,13 +1,13 @@
 ---
 title: Component onboarding
-description: "Adding a component in one flow: its product and name, the system it serves and its location, its endpoint and driver, the credential it accepts, a test that reads its first values, and its own page."
+description: "Adding a component in one flow: its product and name, the system it serves and its location, its endpoint and driver, the credential it accepts, a test that reads the device before anything is saved, and its own page."
 sidebar:
   order: 301
 ---
 
 Adding a component is one flow that ends with data. **Add a component** walks six steps on one page:
 what it is, where it sits, how the outpost reaches it, the credential it accepts, a test that reads
-it now, and the component's own page with its first values. Each step is a piece of the console you
+it now before anything is saved, and the component's own page. Each step is a piece of the console you
 also meet elsewhere (the create form's naming, the placement pickers, a driver's inputs, the secret
 form, an endpoint's poll test), so what you learn here is what you read later. The model behind the
 pieces is [the model in one pass](/getting-started/the-model/) and [data collection](/concepts/collection/).
@@ -47,18 +47,40 @@ form (advanced)**.
    read, never typed by name. A missing one is created in place: type its label and choose
    **Create a secret**, or **New secret**, and the secret form opens with the kind already set. The
    endpoint keeps the secret's name; its value stays sealed on the server.
-5. **Test.** **Create and test** creates the component and its endpoint, then the outpost runs each
-   of the driver's polls at once and shows every value it read, or the real reason it could not. A
-   refused login points you back to **Credentials**; anything else (no answer, the wrong port, an
-   outpost not connected) back to **Endpoint**. Going back takes the component and its endpoint out
-   again, so the next try starts clean.
-6. **Done.** **Open the component** lands on its Overview, where the values the test read are
-   already collected. If the device is not answering yet and you want to keep it anyway, **Keep it
-   untested** does the same.
+5. **Test.** **Test** runs each of the driver's polls against the device, through the outpost that
+   would collect it, and shows every value it read, or the real reason it could not. Nothing is saved
+   yet: not the component, not its endpoint, not what the test read. A refused login points you back
+   to **Credentials**; anything else (no answer, the wrong port, an outpost not connected) back to
+   **Endpoint**. Fix it and test again.
+6. **Done.** **Add** saves the component and its endpoint and lands on the component's Telemetry
+   tab, where collection starts on its schedule. If the device is not answering yet and you want to
+   add it anyway, **Add it untested** does the same.
 
-Nothing is created before **Create and test**. **Cancel**, **Back** from the test, or leaving the
-page before the last step removes the component and endpoint the flow created, so an abandoned add
-leaves nothing behind.
+Nothing is saved before **Add**, so **Cancel**, **Back**, or closing the tab at any step leaves
+nothing behind. The test needs the same rights as the add: `component:create` and `endpoint:create`
+at the location, and `secret:bind` on each credential it uses, since the test hands it to the device.
+Each credential the test uses is recorded in the audit log, and its value never comes back in the
+answer.
+
+### Devices that are saved before the test
+
+Some devices cannot be tested before they are saved, so the flow saves them first and then tests
+them. The last button on **Credentials** then reads **Create and test**. This is the case for:
+
+- a **simulated component**, which only answers once its component exists (below);
+- an endpoint the **server** collects: the test before saving runs only on an outpost;
+- a driver whose polls ride a held session (telnet, ssh, tls, websocket, udp, or tcp with a login).
+
+For these, **Create and test** creates the component and its endpoint, and the outpost runs each poll
+on the new endpoint. **Back** from the test, **Cancel**, or leaving the page before the last step
+takes the component and its endpoint out again. **Open the component** (or **Keep it untested**)
+keeps them.
+
+## Limits today
+
+- A driver whose polls ride a held session, and an endpoint the server collects, are still saved
+  before their test, because the test before saving cannot run them yet
+  ([#3872](https://github.com/hyperscaleav/omniglass/issues/3872)).
 
 ## A simulated component
 

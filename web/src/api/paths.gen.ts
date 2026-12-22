@@ -1238,6 +1238,16 @@ export interface paths {
       error: og.renderComponentLabelResponseError["data"];
     };
   };
+  "/components:test": {
+    post: {
+      path: never;
+      query: never;
+      body: NonNullable<Parameters<typeof og.testComponent>[0]>;
+      bodyRequired: true;
+      data: og.testComponentResponseSuccess["data"];
+      error: og.testComponentResponseError["data"];
+    };
+  };
   "/dependency-proposals": {
     get: {
       path: never;

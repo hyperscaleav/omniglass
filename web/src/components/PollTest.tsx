@@ -18,7 +18,9 @@ import { awaitsProbe, classifyPollFailure, pollNames, silentDevice, readSample, 
 // for an endpoint with a driver that has polls (a bare probe has none to run).
 //
 // Takes the endpoint's id and reads the rest off the shared caches, so a page
-// mounts it with one line.
+// mounts it with one line. Or, for a device not saved yet (#3871), takes a
+// preview: the driver whose polls it offers and how to run one, with nothing
+// stored. The card, its buttons and its results are the same either way.
 
 type Result =
   | { state: "pending" }
@@ -38,14 +40,25 @@ export type PollOutcome = { ok: true; run: PollRun } | { ok: false; failure: Pol
 // refusal stand as the answer. Any other refusal stands at once.
 export type RetryUnreachable = { within: number; every: number };
 
-export default function PollTest(props: { endpoint: string; autoRun?: boolean; retryUnreachable?: RetryUnreachable; onResult?: (poll: string, outcome: PollOutcome) => void }) {
+// A preview is a test of a device that is not saved yet (#3871): the driver
+// whose polls are offered, how one is run, and whether the caller may.
+export type PollPreview = { driver: string; run: (poll: string) => Promise<PollRun>; allowed: boolean };
+
+export default function PollTest(props: {
+  endpoint?: string;
+  preview?: PollPreview;
+  autoRun?: boolean;
+  retryUnreachable?: RetryUnreachable;
+  onResult?: (poll: string, outcome: PollOutcome) => void;
+}) {
   const me = useMe();
-  const permitted = () => testPollRefusal(me.data) === null;
-  const endpoints = useRead(endpointsQuery, () => permitted() && ([] as const));
+  const permitted = () => (props.preview ? props.preview.allowed : testPollRefusal(me.data) === null);
+  const endpoints = useRead(endpointsQuery, () => permitted() && !props.preview && ([] as const));
   const drivers = useRead(driversQuery, () => permitted() && ([] as const));
   const metrics = useRead(metricTypesQuery, () => permitted() && ([] as const));
   const ep = createMemo(() => endpoints.data?.find((e) => e.id === props.endpoint));
-  const polls = createMemo(() => pollNames(drivers.data?.find((d) => d.name === ep()?.driver)));
+  const driverName = () => props.preview?.driver ?? ep()?.driver;
+  const polls = createMemo(() => pollNames(drivers.data?.find((d) => d.name === driverName())));
   const [results, setResults] = createStore<Record<string, Result | undefined>>({});
   const busy = () => polls().some((p) => results[p]?.state === "pending");
 
@@ -57,7 +70,7 @@ export default function PollTest(props: { endpoint: string; autoRun?: boolean; r
     if (!alive) return;
     // An endpoint nothing collects is known from its row: nothing to send. One the
     // server collects is run like any other.
-    if (ep()?.collected_by === "none") {
+    if (!props.preview && ep()?.collected_by === "none") {
       const reason = ep()?.collection_note || "Server collection is off and no outpost holds this endpoint.";
       setResults((r) => { r[poll] = { state: "no-outpost", failure: { kind: "no-outpost", title: "Nothing collects this endpoint", reason } }; });
       return;
@@ -67,7 +80,7 @@ export default function PollTest(props: { endpoint: string; autoRun?: boolean; r
     const until = patience ? Date.now() + patience.within : 0;
     for (;;) {
       try {
-        const run = await runEndpointPoll(props.endpoint, poll);
+        const run = props.preview ? await props.preview.run(poll) : await runEndpointPoll(props.endpoint ?? "", poll);
         if (!alive) return;
         const silent = silentDevice(run);
         if (silent) {
@@ -104,7 +117,7 @@ export default function PollTest(props: { endpoint: string; autoRun?: boolean; r
 
   let ran = false;
   createTrackedEffect(() => {
-    if (!props.autoRun || ran || !ep() || polls().length === 0) return;
+    if (!props.autoRun || ran || (!props.preview && !ep()) || polls().length === 0) return;
     ran = true;
     void testAll();
   });
@@ -115,7 +128,11 @@ export default function PollTest(props: { endpoint: string; autoRun?: boolean; r
         <div class="flex flex-wrap items-center gap-2">
           <Eyebrow
             label="Test"
-            hint="Runs a poll now, through the outpost that holds this endpoint, and shows what it read. The samples land as a scheduled run's do; the schedule is unchanged. A gated endpoint refuses the run and names why."
+            hint={
+              props.preview
+                ? "Runs a poll now, through the outpost that would collect this device, and shows what it read. Nothing is saved: not the component, not its endpoint, not what it read."
+                : "Runs a poll now, through the outpost that holds this endpoint, and shows what it read. The samples land as a scheduled run's do; the schedule is unchanged. A gated endpoint refuses the run and names why."
+            }
           />
           <For each={polls()}>
             {(p) => (

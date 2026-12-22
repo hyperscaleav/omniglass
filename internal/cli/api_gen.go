@@ -3906,6 +3906,59 @@ func generatedCommands() []*cobra.Command {
 			return parent
 		}())
 		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				var fDriver string
+				var fInputs string
+				var fLocation string
+				var fOutpost string
+				var fPolls string
+				var fProduct string
+				var fTimeoutSeconds int
+				cmd := &cobra.Command{
+					Use:     "test",
+					Short:   "Test a device before adding it as a component",
+					Long:    "Runs a driver's polls once against the device a new component would describe, before anything is saved, and answers as preview-driver does: the samples each poll read, each emit that did not locate, and an excerpt of the raw answer, masked of every secret the test used. No component, endpoint or sample is stored. It takes what the add-a-component form holds: where the component would sit (location), its product, the driver (absent, the product's driver), the inputs an attach would take, and an outpost pin; with no pin the server picks the outpost the new endpoint would be collected by, as create-endpoint does. The caller must be able to add the component and its endpoint there: component:create and endpoint:create at the location (a 403 naming the one missing; with no location, both all-scoped), and secret:bind on each secret input, since the test hands it to the device. A location outside the caller's location:read is a 422. A driver the test cannot run before saving (a poll that rides a held session or a bound socket) or an endpoint the server would collect is a 422: add the component, then test its endpoint (run-endpoint-poll). The outpost's gates, its answers and its bounds are preview-driver's, and each outpost runs only a few tests and previews at once: past that it is a 429. Audited on the outpost and on each secret used. Gated by component:create.",
+					Example: "  omniglass component test",
+					Args:    pathArgs(0),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/components:test")
+						body := map[string]any{}
+						if cmd.Flags().Changed("driver") {
+							body["driver"] = fDriver
+						}
+						if cmd.Flags().Changed("inputs") {
+							body["inputs"] = jsonOrString(fInputs)
+						}
+						if cmd.Flags().Changed("location") {
+							body["location"] = fLocation
+						}
+						if cmd.Flags().Changed("outpost") {
+							body["outpost"] = fOutpost
+						}
+						if cmd.Flags().Changed("polls") {
+							body["polls"] = jsonOrString(fPolls)
+						}
+						if cmd.Flags().Changed("product") {
+							body["product"] = fProduct
+						}
+						if cmd.Flags().Changed("timeout-seconds") {
+							body["timeout_seconds"] = fTimeoutSeconds
+						}
+						return runAPICommand(cmd, "POST", path, body)
+					},
+				}
+				cmd.Flags().StringVar(&fDriver, "driver", "", "The driver to test, by name or id; absent, the product's driver")
+				cmd.Flags().StringVar(&fInputs, "inputs", "", "The inputs an attach would take (host, port, a secret by name); a secret must be one you may bind (secret:bind), since the test hands it to the device (a JSON object)")
+				cmd.Flags().StringVar(&fLocation, "location", "", "Where the component would sit, by name or id; omit for none (then component:create and endpoint:create must be all-scoped)")
+				cmd.Flags().StringVar(&fOutpost, "outpost", "", "Pin the test to an outpost, by name or id, as an endpoint create's pin does; absent, the outpost the location gives")
+				cmd.Flags().StringVar(&fPolls, "polls", "", "The polls to run, by name; absent runs every poll (a JSON array)")
+				cmd.Flags().StringVar(&fProduct, "product", "", "The component's product, by name or id; with no driver named, its driver is the one tested")
+				cmd.Flags().IntVar(&fTimeoutSeconds, "timeout-seconds", 0, "How long the outpost may take for the whole test (default 15, at most 30)")
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
 			parent := &cobra.Command{
 				Use:   "unmatched",
 				Short: "Commands for the unmatched resource",

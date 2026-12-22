@@ -1,6 +1,7 @@
 package outpost
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -146,5 +147,57 @@ func TestRunNowCommitsOnlyWhatPublished(t *testing.T) {
 	sched.commitChanged("t1", landed)
 	if got := sched.changed("t1", []collection.Sample{ev}); len(got) != 0 {
 		t.Fatalf("a published landing was not committed: %v", got)
+	}
+}
+
+// heldGetter answers each get only once release closes, counting the gets
+// that have started.
+type heldGetter struct {
+	release chan struct{}
+	started chan struct{}
+}
+
+func (g heldGetter) Get(ctx context.Context, _, _ string, _ []string, _ time.Duration) (map[string]string, error) {
+	g.started <- struct{}{}
+	select {
+	case <-g.release:
+	case <-ctx.Done():
+	}
+	return map[string]string{"1.3.6.1.2.1.1.1.0": "Boreal Edge 86"}, nil
+}
+
+// An outpost runs only so many previews at once (#3871): a preview that names
+// no endpoint the outpost holds takes no lane, so the lanes' cap never
+// bounded it. Past the outpost's own cap one is refused at once, with a plain
+// reason, and a slot frees when a preview answers.
+func TestPreviewsInFlightAreCappedPerOutpost(t *testing.T) {
+	t.Parallel()
+	g := heldGetter{release: make(chan struct{}), started: make(chan struct{}, 8)}
+	runner := &collection.Runner{SNMP: g}
+	rt := runRoute{outpost: "edge", runner: runner, sessions: newSessionManager(nil, sessionHooks{}), previews: newPreviewSlots(2)}
+	req := collection.RunRequest{Kind: collection.RunPreview, TimeoutMs: 5000, Tasks: []collection.TaskSpec{snmpPreviewTask()}}
+	got := &replies{}
+	for range 2 {
+		takeRun(t.Context(), rt, req, got.respond)
+	}
+	for range 2 {
+		<-g.started
+	}
+	takeRun(t.Context(), rt, req, got.respond)
+	if all := got.all(); len(all) != 1 || !all[0].Full || !strings.Contains(all[0].Error, "2 previews at once") {
+		t.Fatalf("a third preview answered %+v, want refused as full, naming the cap", all)
+	}
+	close(g.release)
+	deadline := time.Now().Add(5 * time.Second)
+	for len(got.all()) < 3 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	takeRun(t.Context(), rt, req, got.respond)
+	for len(got.all()) < 4 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	all := got.all()
+	if len(all) != 4 || all[3].Full || all[3].Error != "" {
+		t.Fatalf("a preview after the others answered = %+v, want it run", all)
 	}
 }

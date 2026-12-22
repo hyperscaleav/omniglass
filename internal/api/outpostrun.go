@@ -76,6 +76,18 @@ type previewDriverInput struct {
 	}
 }
 
+type testComponentInput struct {
+	Body struct {
+		Location       string            `json:"location,omitempty" doc:"Where the component would sit, by name or id; omit for none (then component:create and endpoint:create must be all-scoped)"`
+		Product        string            `json:"product,omitempty" doc:"The component's product, by name or id; with no driver named, its driver is the one tested"`
+		Driver         string            `json:"driver,omitempty" doc:"The driver to test, by name or id; absent, the product's driver"`
+		Outpost        string            `json:"outpost,omitempty" doc:"Pin the test to an outpost, by name or id, as an endpoint create's pin does; absent, the outpost the location gives"`
+		Inputs         map[string]string `json:"inputs,omitempty" doc:"The inputs an attach would take (host, port, a secret by name); a secret must be one you may bind (secret:bind), since the test hands it to the device"`
+		Polls          []string          `json:"polls,omitempty" doc:"The polls to run, by name; absent runs every poll"`
+		TimeoutSeconds int               `json:"timeout_seconds,omitempty" minimum:"1" maximum:"30" doc:"How long the outpost may take for the whole test (default 15, at most 30)"`
+	}
+}
+
 type pollRunBody struct {
 	Poll             string                 `json:"poll" doc:"The poll that ran"`
 	Samples          []collection.RunSample `json:"samples" doc:"What its emits extracted"`
@@ -173,29 +185,51 @@ func registerOutpostRunRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		if err != nil {
 			return nil, mapOutpostRunErr(err)
 		}
-		reply, err := runner.RunPreview(ctx, plan.OutpostName, plan.Tasks, plan.Sealed, runBudget(in.Body.TimeoutSeconds))
+		return runPreviewPlan(ctx, runner, plan, in.Body.TimeoutSeconds)
+	})
+
+	huma.Register(api, a.conditionalGated(a.gated(huma.Operation{
+		OperationID: "test-component",
+		// The same dry run as preview-driver: a poll's request is whatever the
+		// driver says, so it can change the device it reaches.
+		Extensions: mcpExposed(tooldef.Hints{Destructive: true, OpenWorld: true}),
+		Method:     http.MethodPost,
+		Path:       "/components:test",
+		Summary:    "Test a device before adding it as a component",
+		Description: "Runs a driver's polls once against the device a new component would describe, before anything is saved, and answers as preview-driver does: the samples each poll read, each emit that did not locate, and an excerpt of the raw answer, masked of every secret the test used. No component, endpoint or sample is stored. It takes what the add-a-component form holds: where the component would sit (location), its product, the driver (absent, the product's driver), the inputs an attach would take, and an outpost pin; with no pin the server picks the outpost the new endpoint would be collected by, as create-endpoint does. " +
+			"The caller must be able to add the component and its endpoint there: component:create and endpoint:create at the location (a 403 naming the one missing; with no location, both all-scoped), and secret:bind on each secret input, since the test hands it to the device. A location outside the caller's location:read is a 422. A driver the test cannot run before saving (a poll that rides a held session or a bound socket) or an endpoint the server would collect is a 422: add the component, then test its endpoint (run-endpoint-poll). The outpost's gates, its answers and its bounds are preview-driver's, and each outpost runs only a few tests and previews at once: past that it is a 429. Audited on the outpost and on each secret used. Gated by component:create.",
+	}, "component", "create"), "secret", "bind"), func(ctx context.Context, in *testComponentInput) (*previewDriverOutput, error) {
+		if runner == nil {
+			return nil, huma.Error503ServiceUnavailable("no bus is wired, so no outpost can run a test")
+		}
+		if in.Body.Driver == "" && in.Body.Product == "" {
+			return nil, huma.Error422UnprocessableEntity("give a driver, or a product that has one")
+		}
+		user := actorID(ctx)
+		if !runs.acquire(user) {
+			return nil, huma.NewError(http.StatusTooManyRequests, "too many on-demand runs are in flight; retry in a moment")
+		}
+		defer runs.release(user)
+		plan, err := gw.PlanComponentTest(ctx, user, storage.ComponentTestInput{
+			Location: in.Body.Location, Product: in.Body.Product, Driver: in.Body.Driver, Outpost: in.Body.Outpost,
+			Inputs: in.Body.Inputs, Polls: in.Body.Polls,
+			ComponentCreate: a.scopeFor(ctx, "component", "create"),
+			EndpointCreate:  a.scopeFor(ctx, "endpoint", "create"),
+			LocationRead:    a.scopeFor(ctx, "location", "read"),
+			Secrets:         a.secretBind(ctx),
+		})
 		if err != nil {
+			switch {
+			case errors.Is(err, storage.ErrComponentTestForbidden):
+				return nil, huma.Error403Forbidden(strings.TrimPrefix(err.Error(), "storage: component test forbidden: "))
+			case errors.Is(err, storage.ErrLocationNotFound):
+				return nil, huma.Error422UnprocessableEntity("location not found")
+			case errors.Is(err, storage.ErrProductNotFound):
+				return nil, huma.Error422UnprocessableEntity("product not found")
+			}
 			return nil, mapOutpostRunErr(err)
 		}
-		if reply.Full {
-			return nil, huma.NewError(http.StatusTooManyRequests, reply.Error)
-		}
-		if reply.Gated {
-			// The outpost's own gates hold the endpoint the preview resolves to,
-			// or the target's host (#1650, #1249): it answered at once with
-			// the reason and sent nothing, so this is no gateway fault.
-			return nil, huma.Error409Conflict("the outpost held the preview, so nothing was sent: " + redact.Secrets(reply.Error, plan.Sealed...))
-		}
-		if reply.Error != "" {
-			return nil, huma.Error502BadGateway("the outpost could not run the preview: " + redact.Secrets(reply.Error, plan.Sealed...))
-		}
-		out := &previewDriverOutput{}
-		out.Body.Outpost, out.Body.Driver, out.Body.Target = plan.OutpostName, plan.Driver, plan.Target
-		out.Body.Results = make([]pollRunBody, 0, len(reply.Results))
-		for _, r := range reply.Results {
-			out.Body.Results = append(out.Body.Results, pollRunOf(r, plan.Sealed))
-		}
-		return out, nil
+		return runPreviewPlan(ctx, runner, plan, in.Body.TimeoutSeconds)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -260,6 +294,34 @@ func newRunLimiter(total, per int) *waitLimiter {
 		per = defaultOutpostRunsPerUser
 	}
 	return newWaitLimiter(total, per)
+}
+
+// runPreviewPlan asks the plan's outpost to run it and maps the answer, masked
+// of every secret the plan carries: a preview's and a component test's alike.
+func runPreviewPlan(ctx context.Context, runner OutpostRunner, plan *storage.PreviewPlan, seconds int) (*previewDriverOutput, error) {
+	reply, err := runner.RunPreview(ctx, plan.OutpostName, plan.Tasks, plan.Sealed, runBudget(seconds))
+	if err != nil {
+		return nil, mapOutpostRunErr(err)
+	}
+	if reply.Full {
+		return nil, huma.NewError(http.StatusTooManyRequests, reply.Error)
+	}
+	if reply.Gated {
+		// The outpost's own gates hold the endpoint the preview resolves to,
+		// or the target's host (#1650, #1249): it answered at once with
+		// the reason and sent nothing, so this is no gateway fault.
+		return nil, huma.Error409Conflict("the outpost held the preview, so nothing was sent: " + redact.Secrets(reply.Error, plan.Sealed...))
+	}
+	if reply.Error != "" {
+		return nil, huma.Error502BadGateway("the outpost could not run the preview: " + redact.Secrets(reply.Error, plan.Sealed...))
+	}
+	out := &previewDriverOutput{}
+	out.Body.Outpost, out.Body.Driver, out.Body.Target = plan.OutpostName, plan.Driver, plan.Target
+	out.Body.Results = make([]pollRunBody, 0, len(reply.Results))
+	for _, r := range reply.Results {
+		out.Body.Results = append(out.Body.Results, pollRunOf(r, plan.Sealed))
+	}
+	return out, nil
 }
 
 // runBudget is a run's budget: the caller's, else the default.

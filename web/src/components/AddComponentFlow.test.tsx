@@ -73,7 +73,7 @@ let fake!: Server;
 // What the API answers the flow: the catalogs its pickers read, the system's slots,
 // the simulator's plan, and the writes it makes. `calls` lists the writes, each as
 // its method, path and body, in the order the flow made them.
-function stub(opts: { pollFails?: { status: number; detail: string }; addressTaken?: boolean; hiddenOccupants?: boolean; presentation?: string; bindings?: unknown[] } = {}) {
+function stub(opts: { pollFails?: { status: number; detail: string }; testFails?: { status: number; detail: string }; addressTaken?: boolean; hiddenOccupants?: boolean; presentation?: string; bindings?: unknown[] } = {}) {
   const log: string[] = [];
   let endpoints: unknown[] = [];
   let created = false;
@@ -144,6 +144,12 @@ function stub(opts: { pollFails?: { status: number; detail: string }; addressTak
       wrote(req);
       if (opts.pollFails) return reply({ title: "x", ...opts.pollFails }, opts.pollFails.status);
       return { endpoint: "snmp", outpost: "edge-hq", poll: "identity", samples: [{ name: "model-number", text: "Edge 55", ts: "2026-11-23T14:00:00Z" }], took_ms: 4 };
+    },
+    // A test before saving (#3871): runs the poll and stores nothing.
+    "POST /components:test": (req: Req) => {
+      wrote(req);
+      if (opts.testFails) return reply({ title: "x", ...opts.testFails }, opts.testFails.status);
+      return { outpost: "edge-hq", driver: "boreal-edge-snmp", target: "10.0.0.5:161", stored: false, results: [{ poll: "identity", samples: [{ name: "model-number", text: "Edge 55", ts: "2026-12-22T14:00:00Z" }], took_ms: 4 }] };
     },
     "DELETE /endpoints/{endpoint}": (req: Req) => {
       wrote(req);
@@ -301,7 +307,7 @@ describe("AddComponentFlow", () => {
     expect(body.pinned_to_server).toBeUndefined();
   });
 
-  it("still pins to a chosen outpost (#3514)", async () => {
+  it("still pins to a chosen outpost, for the test before saving and the endpoint it adds (#3514, #3871)", async () => {
     const calls = stub({ bindings: [] });
     await mount();
     await toEndpoint();
@@ -309,10 +315,66 @@ describe("AddComponentFlow", () => {
     fireEvent.change(screen.getByLabelText("Collected by"), { target: { value: "edge-hq" } });
     await next();
     await pickInPicker(screen.getByLabelText("community"), "Sim community");
-    await next("Create and test");
-    await waitFor(() => expect(current()).toBe("Test"));
+    await next("Test");
+    await screen.findByText("Edge 55", {}, { timeout: 5000 });
+    const tested = JSON.parse(calls.find((c) => c.startsWith("POST /components:test"))!.slice("POST /components:test ".length));
+    expect(tested.outpost).toBe("edge-hq");
+    await next("Add");
+    await screen.findByTestId("landed");
     const body = JSON.parse(calls.find((c) => c.startsWith("POST /endpoints"))!.slice("POST /endpoints ".length));
     expect(body.outpost).toBe("edge-hq");
+  });
+
+  // #3871: a real device the outpost can test on its own is tested before
+  // anything is saved, and Add saves it.
+  async function walkRealDevice(calls: Calls) {
+    await mount();
+    await toEndpoint({ system: true });
+    fireEvent.input(await screen.findByLabelText(/host/), { target: { value: "10.0.0.5" } });
+    await next();
+    await waitFor(() => expect(current()).toBe("Credentials"));
+    await pickInPicker(screen.getByLabelText("community"), "Sim community");
+    await next("Test");
+    await waitFor(() => expect(current()).toBe("Test"));
+    expect(screen.getByTestId("test-before-saving").textContent).toMatch(/Nothing is saved yet/);
+    return calls;
+  }
+
+  it("tests a real device before saving anything, then Add saves it and lands on it (#3871)", async () => {
+    const calls = await walkRealDevice(stub({ bindings: [lobbyBinding] }));
+    await screen.findByText("Edge 55", {}, { timeout: 5000 });
+    expect([...calls]).toHaveLength(1);
+    expect(JSON.parse(calls[0].slice("POST /components:test ".length))).toEqual({
+      location: room.id,
+      product: "boreal-edge-55",
+      driver: "boreal-edge-snmp",
+      inputs: { host: "10.0.0.5", community: "sim-community" },
+      polls: ["identity"],
+    });
+    await next("Add");
+    await waitFor(() => expect(screen.getByTestId("landed").textContent).toBe(C_NEW));
+    expect(calls.slice(1).map((c) => c.split(" ").slice(0, 2).join(" "))).toEqual(["POST /components", "POST /endpoints"]);
+    expect(calls.some((c) => c.includes(":run") || c.startsWith("DELETE"))).toBe(false);
+  });
+
+  it("leaves nothing behind when cancelled after a test before saving (#3871)", async () => {
+    const calls = await walkRealDevice(stub({ bindings: [lobbyBinding] }));
+    await screen.findByText("Edge 55", {}, { timeout: 5000 });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await screen.findByTestId("explore");
+    expect(calls.every((c) => c.startsWith("POST /components:test"))).toBe(true);
+  });
+
+  it("sends a refused login back to the credentials with nothing to take out (#3871)", async () => {
+    const calls = await walkRealDevice(
+      stub({ bindings: [lobbyBinding], testFails: { status: 409, detail: "the outpost held the preview, so nothing was sent: auth: the agent answered authorizationError for the community" } }),
+    );
+    const fix = await screen.findByTestId("flow-fix", {}, { timeout: 5000 });
+    expect(fix.textContent).toMatch(/refused the credential.*Nothing is saved/);
+    expect(screen.getByRole("button", { name: "Add it untested" })).toBeTruthy();
+    fireEvent.click(within(fix).getByRole("button", { name: "Fix the credentials" }));
+    await waitFor(() => expect(current()).toBe("Credentials"));
+    expect(calls.every((c) => c.startsWith("POST /components:test"))).toBe(true);
   });
 
   it("in a lab with no binding the server is the default, so no simulated device is offered (#3514)", async () => {

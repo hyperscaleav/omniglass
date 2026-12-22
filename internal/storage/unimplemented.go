@@ -1475,6 +1475,9 @@ func (UnimplementedGateway) DriverSpecFindings(context.Context, []byte) ([]drive
 func (UnimplementedGateway) PlanDriverPreview(context.Context, string, PreviewInput) (*PreviewPlan, error) {
 	return nil, nil
 }
+func (UnimplementedGateway) PlanComponentTest(context.Context, string, ComponentTestInput) (*PreviewPlan, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) PlanEndpointRun(context.Context, string, string, string, scope.Set, scope.Set) (*EndpointPoll, error) {
 	return nil, nil
 }

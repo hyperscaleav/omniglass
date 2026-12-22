@@ -5,7 +5,7 @@ import { outpostPlacement, SERVER_PIN } from "./outposts";
 import type { Placement } from "./placement";
 import type { Secret } from "./secrets";
 import type { EffectiveSlot } from "./system_slots";
-import type { PollFailure } from "./poll_test";
+import type { ComponentTestBody, PollFailure } from "./poll_test";
 import type { PickerOption } from "../components/ui/Picker";
 import { entityLabel } from "./entities";
 import { componentSlots } from "./child_slots";
@@ -16,11 +16,16 @@ import { componentSlots } from "./child_slots";
 // test sends the operator back to, and the create/undo sequence); the
 // component (components/AddComponentFlow.tsx) only draws it.
 //
-// Nothing is created until the operator commits at the credentials step: the
-// poll test needs a real endpoint to run, so "Create and test" creates the
-// component and its endpoint, and every way out short of Done (Back from the
-// test, Cancel, leaving the page) takes both back out. A commit refused half
-// way takes back what it made, so a refusal also leaves nothing.
+// Nothing is created before the operator presses Add (#3871): for a driver the
+// outpost can run on its own (an http, https or snmp poll, or a tcp line with
+// no session), the test step runs the polls against the device as described,
+// storing nothing, and Add creates the component and its endpoint after. A
+// driver the test cannot run that way (one that holds a session, a server
+// collected one) and a simulated device, which only answers once its component
+// exists, are still created first: "Create and test" makes both, and every way
+// out short of Done (Back from the test, Cancel, leaving the page) takes both
+// back out. A commit refused half way takes back what it made, so a refusal
+// also leaves nothing.
 
 // addComponentHref: the flow's address, starting where the operator stands.
 export function addComponentHref(at: { system?: string; under?: string; product?: string; simulated?: boolean }): string {
@@ -245,6 +250,45 @@ export function failureStep(f: PollFailure): "endpoint" | "credentials" {
   return /^auth\b|unauthori[sz]ed|authori[sz]ation|credential|community|login|\b401\b|\b403\b/i.test(f.reason) ? "credentials" : "endpoint";
 }
 
+// The transports whose polls an outpost runs without an endpoint: a request of
+// its own (the server's previewable transports). A tcp poll is one only when
+// the driver holds no session.
+const TESTED_BEFORE_SAVING = ["http", "https", "snmp", "tcp"];
+
+// testsBeforeSaving: whether the test step can run before anything is saved
+// (#3871). It needs a driver with polls whose transport the outpost runs on
+// its own, an outpost to run it (collector, "" for the server), and a real
+// device: a simulated one answers only once its component exists.
+export function testsBeforeSaving(driver: Driver | undefined, collector: string, simulated: boolean): boolean {
+  const sp = driver?.spec;
+  if (!sp?.transport || simulated || !collector || sp.collector === "server") return false;
+  if (!(sp.polls ?? []).length || !TESTED_BEFORE_SAVING.includes(sp.transport)) return false;
+  return !(sp.transport === "tcp" && sp.session);
+}
+
+// filledInputs: the inputs the operator filled in, trimmed; an empty one is
+// left out, so the driver's default applies.
+export function filledInputs(inputs: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(inputs)
+      .map(([k, v]) => [k, v.trim()])
+      .filter(([, v]) => v !== ""),
+  );
+}
+
+// testBody: what a test before saving sends, read off the draft: where the
+// component would sit, its product and driver, an outpost pin when the
+// operator set one, and the inputs.
+export function testBody(d: FlowDraft): ComponentTestBody {
+  return {
+    location: d.location || undefined,
+    product: d.product || undefined,
+    driver: d.driver,
+    outpost: d.outpost && d.outpost !== SERVER_PIN ? d.outpost : undefined,
+    inputs: filledInputs(d.inputs),
+  };
+}
+
 export type Created = { component: string; endpoint?: string };
 
 export type FlowIO = {
@@ -271,12 +315,7 @@ export async function commitFlow(d: FlowDraft, io: FlowIO): Promise<Created> {
   try {
     if (d.system && d.slot) await io.assignSlot(d.system, d.slot, c.id);
     if (!d.driver) return { component: c.id };
-    const inputs = Object.fromEntries(
-      Object.entries(d.inputs)
-        .map(([k, v]) => [k, v.trim()])
-        .filter(([, v]) => v !== ""),
-    );
-    const ep = await io.createEndpoint({ driver: d.driver, inputs, component: c.id, ...outpostPlacement(d.outpost) });
+    const ep = await io.createEndpoint({ driver: d.driver, inputs: filledInputs(d.inputs), component: c.id, ...outpostPlacement(d.outpost) });
     return { component: c.id, endpoint: ep.id };
   } catch (e) {
     await undoCreated({ component: c.id }, io);

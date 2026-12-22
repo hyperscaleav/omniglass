@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { awaitsProbe, classifyPollFailure, silentDevice, pollNames, readSample, runEndpointPoll, testPollRefusal } from "./poll_test";
+import { awaitsProbe, classifyPollFailure, silentDevice, pollNames, readSample, runEndpointPoll, testNewComponent, testPollRefusal } from "./poll_test";
 
 // An operator's test of an endpoint's poll (#2427): the data layer holds what
 // the run answered and what each refusal means, so the component only draws.
@@ -28,7 +28,30 @@ describe("runEndpointPoll", () => {
   });
 });
 
+describe("testNewComponent", () => {
+  // #3871: a test before saving runs one poll through /components:test and
+  // reads its answer as a run now's.
+  it("posts what the form holds, for one poll, and reads the answer as a run", async () => {
+    const body = { outpost: "edge-hq", driver: "boreal-edge-snmp", target: "10.0.0.5:161", stored: false, results: [{ poll: "identity", samples: [{ name: "model-number", text: "Edge 55", ts: "2026-12-22T14:00:00Z" }], took_ms: 3 }] };
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } }));
+    const run = await testNewComponent({ location: "l-1", driver: "boreal-edge-snmp", inputs: { host: "10.0.0.5" } }, "identity");
+    const req = fetchMock.mock.calls[0][0] as Request;
+    expect(req.method).toBe("POST");
+    expect(req.url).toContain("/api/v1/components:test");
+    expect(await req.json()).toEqual({ location: "l-1", driver: "boreal-edge-snmp", inputs: { host: "10.0.0.5" }, polls: ["identity"] });
+    expect(run).toEqual({ endpoint: "", outpost: "edge-hq", poll: "identity", samples: body.results[0].samples, faults: [], took_ms: 3 });
+  });
+});
+
 describe("classifyPollFailure", () => {
+  it("reads a test the outpost held as gated, keeping the gate's own words (#3871)", () => {
+    const f = classifyPollFailure(problem(409, "the outpost held the preview, so nothing was sent: auth: the agent answered authorizationError"));
+    expect(f).toMatchObject({ kind: "gated", reason: "auth: the agent answered authorizationError" });
+  });
+  it("names a refusal of the caller's rights and a test that could not run", () => {
+    expect(classifyPollFailure(problem(403, "adding a component at lobby needs endpoint:create there"))).toMatchObject({ kind: "failed", title: "Not allowed" });
+    expect(classifyPollFailure(problem(422, "no outpost is set for this location"))).toMatchObject({ kind: "failed", title: "The test could not run" });
+  });
   it("reads a gate as held, keeping the gate's own words", () => {
     const f = classifyPollFailure(problem(409, "the endpoint is gated, so the poll was not sent: auth: the agent answered authorizationError for the community; fix what refused it, or retry the endpoint (retry-endpoint)"));
     expect(f.kind).toBe("gated");

@@ -553,6 +553,10 @@ type Gateway interface {
 	// spec's polls once against a target, secrets unsealed only where the
 	// caller may bind them (#2047), the asking audited (#1163).
 	PlanDriverPreview(ctx context.Context, actorID string, in PreviewInput) (*PreviewPlan, error)
+	// PlanComponentTest plans a test of a component not yet made (#3871): the
+	// preview's plan, on the outpost the new endpoint would take, for a caller
+	// who may create the component and its endpoint where they would sit.
+	PlanComponentTest(ctx context.Context, actorID string, in ComponentTestInput) (*PreviewPlan, error)
 	// PlanEndpointRun resolves an attached endpoint's poll for a run now,
 	// under the caller's read and run scopes, the asking audited (#1163).
 	PlanEndpointRun(ctx context.Context, actorID, ref, poll string, read, action scope.Set) (*EndpointPoll, error)

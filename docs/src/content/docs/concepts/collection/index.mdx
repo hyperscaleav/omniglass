@@ -484,6 +484,13 @@ a schedule:
 - **Run now** (`POST /endpoints/{endpoint}/polls/{poll}:run`, `endpoint:run`) runs one of an attached
   endpoint's polls outside its schedule and **lands** what it reads.
 
+A fourth route is the preview for someone adding a device rather than writing a driver: **test a
+component** (`POST /components:test`) runs a stored driver's polls against a device before any
+component or endpoint exists, and stores nothing. It takes the rights an add takes, not
+`driver:preview`: `component:create` and `endpoint:create` at the location, and `secret:bind` on each
+secret. The server picks the outpost the new endpoint would take. The add-a-component page
+[uses it at its test step](/user-guide/fleet-setup/add-a-component/).
+
 What each answers, and when each is refused, is on
 [check, preview, and run a poll now](/admin-guide/catalog/drivers/#check-preview-and-run-a-poll-now) and
 [test a poll now](/user-guide/collection/outposts/#test-a-poll-now).
@@ -491,7 +498,9 @@ Preview and run now share one primitive, the on-demand outpost run
 ([outposts](/concepts/collection/outposts/#on-demand-runs-asked-answered-once)). A poll's request may be a
 `POST` or any line, so a preview reaches the device as a command does. Both hold a request open while
 an outpost works, so they are bounded more tightly than the API: a few runs in flight per server, fewer
-per caller, and a run past either is refused (429) before anything is asked. On the outpost they are
+per caller, and a run past either is refused (429) before anything is asked. Each outpost also runs
+only four previews at once, a component test included, and refuses one past that with a plain reason
+(429). On the outpost they are
 operator work on the [endpoint lane](/concepts/collection/outposts/#the-endpoint-lane), ahead of scheduled
 polls.
 

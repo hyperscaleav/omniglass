@@ -35,6 +35,8 @@ import {
   sendsItsOwnData,
   stepReady,
   stepsFor,
+  testBody,
+  testsBeforeSaving,
   undoCreated,
   type Created,
   type FlowDraft,
@@ -62,6 +64,7 @@ import { nameRefused, useLabelDraft } from "../lib/labeldraft";
 import { pathTo } from "../lib/treeselect";
 import { createFormActions } from "../lib/formactions";
 import { can, useMe } from "../lib/auth";
+import { testNewComponent } from "../lib/poll_test";
 import { describeError } from "../lib/format";
 import { entityLabel } from "../lib/entities";
 import { useNavigate, withBase } from "../lib/base";
@@ -73,8 +76,10 @@ import { useNavigate, withBase } from "../lib/base";
 // driver's polls through the outpost, and the component's own page. Each
 // step is the console's existing piece (the create form's identity section,
 // the placement pickers, the driver inputs, the secret form, the poll test),
-// not a copy. Nothing is created until "Create and test"; every way out
-// short of the end takes what was created back out (lib/add_component_flow).
+// not a copy. A device the outpost can test on its own is tested before
+// anything is saved, and Add creates it (#3871); any other is created at
+// "Create and test", and every way out short of the end takes it back out
+// (lib/add_component_flow).
 //
 // Entry: /components/add, with ?under= (a location), ?system=, ?product= and
 // ?simulated=1 to start where the operator stood. The plain create form stays
@@ -233,6 +238,8 @@ export default function AddComponentFlow(): JSX.Element {
   const simPlanned = createMemo(() => (plan.data ? simChoice(plan.data) : null));
   const simulated = createMemo(() => (onServer() ? null : simPlanned()));
   const usingSim = () => !!simulated() && d.inputs.host === simulated()!.address && collector() === simulated()!.outpost;
+  // Whether the test step runs before anything is saved (#3871).
+  const early = createMemo(() => !sendsOwn() && testsBeforeSaving(driver(), collector(), usingSim()));
   const collectorHint = () =>
     onServer()
       ? "The server collects it. It cannot reach this lab's simulated components, which answer only on an outpost's network."
@@ -276,7 +283,10 @@ export default function AddComponentFlow(): JSX.Element {
     if (made && !finished()) void undoCreated(made, IO).catch(() => undefined);
   });
 
-  async function commit() {
+  // commit creates what the draft describes. then is where the flow goes next:
+  // the test, for a device tested once it exists, or the component's page,
+  // for one already tested before saving.
+  async function commit(then: "test" | "finish" = "test") {
     setBusy(true);
     setErr(null);
     try {
@@ -301,7 +311,7 @@ export default function AddComponentFlow(): JSX.Element {
       // by) is not sent: the Where step said so, and the server would refuse it.
       const send = { ...draft, driver: sendsOwn() ? "" : draft.driver, system: mayBind() ? draft.system : "", slot: mayBind() ? draft.slot : "" };
       const made = sim ? await commitReplanning(send, IO, replan) : await commitFlow(send, IO);
-      if (!made.endpoint) return await finish(made);
+      if (!made.endpoint || then === "finish") return await finish(made);
       await revalidated(endpointsQuery.key);
       setSimWait(sim);
       setCreated(made);
@@ -374,7 +384,9 @@ export default function AddComponentFlow(): JSX.Element {
     get submitLabel() {
       const s = step();
       if (s === "endpoint" && sendsOwn()) return "Create the component";
-      return s === "credentials" ? "Create and test" : s === "test" ? (anyRead() ? "Open the component" : "Keep it untested") : "Next";
+      if (s === "credentials") return early() ? "Test" : "Create and test";
+      if (s === "test" && !created()) return anyRead() ? "Add" : "Add it untested";
+      return s === "test" ? (anyRead() ? "Open the component" : "Keep it untested") : "Next";
     },
     get submitIcon() {
       const s = step();
@@ -382,7 +394,14 @@ export default function AddComponentFlow(): JSX.Element {
     },
     submit: () => {
       const s = step();
+      if (s === "credentials" && early()) {
+        setOutcomes((o) => {
+          for (const k of Object.keys(o)) o[k] = undefined;
+        });
+        return void setStep("test");
+      }
       if (s === "credentials" || (s === "endpoint" && sendsOwn())) return void commit();
+      if (s === "test" && !created()) return void commit("finish");
       if (s === "test") return void finish();
       setStep(steps()[stepIndex() + 1].key);
     },
@@ -563,7 +582,7 @@ export default function AddComponentFlow(): JSX.Element {
 
           <Match when={step() === "credentials"}>
             <div class="flex flex-col gap-4" data-step="credentials">
-              <Show when={split().secrets.length} fallback={<p class="text-sm text-muted">This driver needs no credential. Create it and test it.</p>}>
+              <Show when={split().secrets.length} fallback={<p class="text-sm text-muted">{early() ? "This driver needs no credential. Test it." : "This driver needs no credential. Create it and test it."}</p>}>
                 <p class="flex items-center gap-1 text-xs text-muted">
                   Pick the secret the device accepts. The endpoint keeps its name; the value stays sealed on the server.
                   <InfoTip label="Credentials" text="A secret is named here, never copied: the outpost resolves it when it polls, so rotating the secret needs no edit to the endpoint." />
@@ -575,6 +594,31 @@ export default function AddComponentFlow(): JSX.Element {
                   idPrefix="flow-input-"
                   secretControl={(input, id) => <SecretPicker id={id} secretType={input.secret_type} value={d.inputs[input.name] ?? ""} onChange={(v) => setD((s) => { s.inputs[input.name] = v; })} />}
                 />
+              </Show>
+            </div>
+          </Match>
+
+          <Match when={step() === "test" && !created()}>
+            <div class="flex flex-col gap-4" data-step="test" data-testid="test-before-saving">
+              <p class="text-sm text-base-content/70">
+                Nothing is saved yet. <span class="font-data">{collector()}</span>, the outpost that would collect it, runs each of the driver's polls against the device and shows what it read. Add saves the component and its endpoint.
+              </p>
+              <PollTest
+                preview={{ driver: d.driver, run: (poll) => testNewComponent(testBody(d), poll), allowed: mayAdd() }}
+                autoRun
+                onResult={(poll, o) => setOutcomes((s) => { s[poll] = o; })}
+              />
+              <Show when={!anyRead() && firstFailure()}>
+                {(f) => (
+                  <div role="alert" class="alert alert-warning alert-soft flex flex-wrap items-center gap-2 text-sm" data-testid="flow-fix">
+                    <span class="flex-1">
+                      {failureStep(f()) === "credentials" ? "The device refused the credential." : "The device did not answer as set up."} Nothing is saved, so fix it and test again.
+                    </span>
+                    <Button size="sm" intent="quiet" icon={ChevronLeft} onClick={() => void back(failureStep(f()))} disabled={busy()}>
+                      {failureStep(f()) === "credentials" ? "Fix the credentials" : "Fix the endpoint"}
+                    </Button>
+                  </div>
+                )}
               </Show>
             </div>
           </Match>
