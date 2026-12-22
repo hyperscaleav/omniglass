@@ -527,7 +527,10 @@ state-bench:
 # single_replica=a.json,b.json wake_drops=c.json two_replicas=d.json
 # capacity=f.json,g.json no_actions=h.json correctness=e.json" (no_actions is the
 # one-replica run with -actions=false, to show the evaluators without the action
-# rules, #3354). EVAL_BENCH_ARGS="-capacity-steps
+# rules, #3354). The standards campaign's runs (#3618) are stored slim and need
+# -standards-ref, where their full reports are kept, as <git ref>:<directory>:
+# "-standards-ref refs/bench/campaign-3618:bench/campaign-3618
+# standards=a.json,b.json". EVAL_BENCH_ARGS="-capacity-steps
 # 3000,6000,12000 -candidates production -replicas 2" steps the fleet size on the
 # wall clock until a size does not hold one tick (#3353). Diagnostic, never a gate (ADR-0094), not in make test.
 eval-bench:

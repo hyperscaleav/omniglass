@@ -15,7 +15,9 @@ import (
 // into the one file the scaling page renders (docs/src/generated/
 // eval-bench.json), a section a question, every run keeping its own host
 // and settings. `evalbench merge` is its generator; nothing in it is
-// written by hand but the section titles and the notes below.
+// written by hand but the section titles and the notes below. The standards
+// section's runs are stored slim, each naming where its full report is kept
+// (slim.go); every other section's runs are stored in full.
 
 // The sections a merged report holds, in the page's order.
 const (
