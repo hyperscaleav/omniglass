@@ -90,8 +90,8 @@ omniglass component simulation fire panel-1 --surface nvp --command "GET INPUT" 
 
 ## Add a component
 
-To add a device you will monitor the way you would add real hardware (its product, its system and
-slot, its driver, its credential, a test), use **Add and monitor a device**, which opens
+To add a component you will monitor the way you would add real hardware (its product, its system and
+slot, its driver, its credential, a test), use **Add and monitor a component**, which opens
 [the add-a-component flow](/user-guide/fleet-setup/add-a-component/) with a new simulated component as its address.
 The button below is the quick path: it creates the component and its endpoint in one go.
 
@@ -107,7 +107,7 @@ omniglass simulation profiles                                               # th
 omniglass simulation add-component edge-hq --name panel-9 --product newtron-panel-7
 ```
 
-The argument is the outpost whose simulator serves the device (`<outpost>` in the help); the new
+The argument is the outpost whose simulator serves the component (`<outpost>` in the help); the new
 component's name is `--name`.
 
 In the drawer, **Product** and **Change** move a component among the products its profile simulates (a
@@ -116,9 +116,9 @@ display line in its sizes, say), which keeps its endpoint valid (with `component
 removes it from the simulation (with `component:delete`).
 
 A component you build by hand and aim at a simulated component's address (an endpoint on the simulator's
-outpost targeting that host) is not a second simulation. The simulation list keeps the one device, with
+outpost targeting that host) is not a second simulation. The simulation list keeps the one component, with
 its own profile and status, and the component's Simulation card says which simulated component serves
-it (`served_by` on the component's simulation read) and shows that device's state. The earlier
+it (`served_by` on the component's simulation read) and shows that component's state. The earlier
 component keeps the address; a later one aimed at it is served by it.
 
 ## Add a whole system
@@ -153,9 +153,9 @@ tabs, the last one chosen being remembered for the session.
   actions always agree.
 - **Impairments**: unplug, latency, jitter, loss and rate, with **Repair** to clear them all.
 - **Operations**: the API surface, below.
-- **Behaviors**: what the profile changes on the device by itself over time (a temperature that drifts),
+- **Behaviors**: what the profile changes on the component by itself over time (a temperature that drifts),
   read-only, or "No behaviors declared".
-- **Events**: the device's own log of what reached it is not kept yet ([#2524](https://github.com/hyperscaleav/omniglass/issues/2524));
+- **Events**: the component's own log of what reached it is not kept yet ([#2524](https://github.com/hyperscaleav/omniglass/issues/2524));
   the tab shows what the simulator does count, its hits and last hit. Terminal sessions on a line protocol
   are also not built yet ([#2525](https://github.com/hyperscaleav/omniglass/issues/2525)).
 
@@ -176,7 +176,7 @@ do, so a display and a microphone get different menus:
 Nothing is typed: an action fires the profile's own route with the body it needs, the same request an
 operation row below would send. **Unplug** is what trips the reachability rule: once the component's
 endpoint has read down for the rule's sustain, it opens its alarm on the component, and **Restore** (or
-**Replug**) clears it on the next reading. **Power off** changes only the device's state (a powered-off
+**Replug**) clears it on the next reading. **Power off** changes only the component's state (a powered-off
 simulated display still answers its probes, and no shipped rule reads a display's power yet), so it
 shows as a fault chip but raises no alarm of its own.
 
@@ -206,28 +206,28 @@ breaks:
 - **Loss**: a share of packets toward the component dropped.
 - **Rate**: a bandwidth limit on the component's link, both ways.
 - **Faults inside**: on a component whose family declares them (#3175), the problems an AV team
-  chases on a device that still answers: a projector's lamp near the end of its life
+  chases on a component that still answers: a projector's lamp near the end of its life
   (`lamp-near-end`), its filter due a clean (`filter-due`), or no picture on an input (`no-sync`, on
-  the input picked, or the one the device has selected). The device reports each on its own faces,
+  the input picked, or the one the component has selected). The component reports each on its own faces,
   so its page shows the reading (its signal, its light-source life, its filter). The lamp and the
   filter raise their shipped rules (`light-source-worn`, `filter-due`); `no-sync` is evaluated by the
-  room's standard, not by one box: on the input the slot expects, with the device on, the standard's
-  no-picture rule raises an alarm on the room (#3200). The rest of a
+  system's standard, not by one box: on the input the slot expects, with the component on, the standard's
+  no-picture rule raises an alarm on the system (#3200). The rest of a
   teaching space's gear has its own (#3220): a wireless mic's battery nearly flat (`battery-low`), a
   capture appliance's disk nearly full (`storage-full`) or its recorder failed (`recording-failed`), a
   document camera's lamp out (`lamp-out`), and a lectern computer's agent no longer beating
   (`agent-stale`), each raising its shipped rule; and a mic left muted (`muted`) or a DSP input
   clipping (`input-clipping`), each a reading only, since a mute or a level is right or wrong only
-  for the room.
+  for the system.
   Two faults break the routing between boxes (#3208). A control processor holds the display input it
   has routed to each of its four outputs (`out1` to `out4`, `hdmi1` until a macro says otherwise, and
   the start-meeting macro routes every output back to `hdmi1`), and reports them as the
   `selected-source` property, one instance per output. `routing-stuck` (on the processor, naming the
   output) holds that output's selection at `hdmi2`: the processor believes it routed `hdmi2` and the
   display never followed. `input-ignored` (on a projector or display, naming the input) keeps the
-  device on that input and ignores set-input: the pin undoes a changed input within ten seconds. Each
+  component on that input and ignores set-input: the pin undoes a changed input within ten seconds. Each
   shows as a reading only: the processor's `selected-source` and the display's `video-input` now
-  disagree, which is for the room's standard to evaluate (#3200).
+  disagree, which is for the system's standard to evaluate (#3200).
 
 **Save impairment** sets the whole impairment at once (a field left empty is zero), and **Repair**
 clears it.
@@ -247,7 +247,7 @@ omniglass component impairment set projector-1 --faults '[{"name":"lamp-near-end
 omniglass component impairment set processor-1 --faults '[{"name":"routing-stuck","input":"out1"}]'
 ```
 
-A fault inside needs no `NET_ADMIN`: the simulator holds the device's state, not its network.
+A fault inside needs no `NET_ADMIN`: the simulator holds the component's state, not its network.
 
 Unplugging closes the monitoring loop with nobody in between. Once the component's endpoint has
 read `down` for the official reachability rule's fire sustain ([the shipped rules](/admin-guide/automation/rules/#the-rules-that-ship)),
@@ -259,7 +259,7 @@ lasts. Repair it and the next `up` reading clears the alarm and the health recov
 ### The faults the lab starts with
 
 The learner's lab comes up with five faults already set (three network impairments, one inside a display and one inside a microphone: the training scene's faults), so its first alarms are true ones a presenter
-can lift live. The seed sets each impairment once, as it wires the device, and never again, so a
+can lift live. The seed sets each impairment once, as it wires the component, and never again, so a
 fault you repair stays repaired across a lab restart (`omniglass lab run --fresh` puts them all back).
 
 - **The Hall's DSP is unplugged** (`hq-auditorium-1-dsp-1`, in the headquarters' auditorium). The
@@ -272,11 +272,11 @@ fault you repair stays repaired across a lab restart (`omniglass lab run --fresh
   shows the alarm and its health does not change, since a Warning moves no health.
 - **The Hall's amplifier answers 400 ms late too** (`hq-auditorium-1-amplifier-1`). The same rule opens
   a second **Warning**, so the Hall carries two open alarms at once, the DSP's and the amplifier's.
-- **The Hubble room's display shows no picture** (`hq-mr86-1-main-display-1`, a `no-sync` fault
+- **The Hubble system's display shows no picture** (`hq-mr86-1-main-display-1`, a `no-sync` fault
   inside it). It answers on every protocol and its **Signal State** reads `absent`; no picture on the
-  input a room expects is the room's, so the meeting room's standard raises **No picture on the Main
-  Display** on the room, the alarm's side panel naming the slot and the display. Lift the fault in the drawer
-  and the signal reads `present` again, and the room's alarm clears.
+  input a system expects is the system's, so the meeting standard raises **No picture on the Main
+  Display** on the system, the alarm's side panel naming the slot and the display. Lift the fault in the drawer
+  and the signal reads `present` again, and the system's alarm clears.
 - **The training room's presenter mic is nearly flat** (`hq-training-room-1-presenter-mic-1`, a
   `battery-low` fault inside it). Its **Battery Charge** reads 6%, so the official `battery-low` rule
   opens a **Warning**. Lift the fault and the charge reads back; the alarm clears once the pack is past
@@ -289,11 +289,11 @@ it `set-power` `on` from its Commands panel and the alarm clears.
 
 **Repair** either one and the next healthy reading clears its alarm, with the clear event beside the
 fire on the component's activity. Neither the seed nor anyone else writes an alarm row: each is raised
-and cleared by its rule. The lab's readiness line counts an impaired device's endpoints as broken on
+and cleared by its rule. The lab's readiness line counts an impaired component's endpoints as broken on
 purpose, so it never waits for them.
 
 Loss shows from the far end too. [Platform health](/user-guide/platform/platform-health/#with-a-simulator)
 sets what each simulated component saw beside what the outpost sent and the server collected: drop an snmp
-device's packets and the outpost's **sent, not received** gap for snmp opens, read as impaired rather than
-lost, while the device's received count falls; repair it and the attribution clears once the window
+component's packets and the outpost's **sent, not received** gap for snmp opens, read as impaired rather than
+lost, while the component's received count falls; repair it and the attribution clears once the window
 slides past the change.

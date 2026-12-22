@@ -217,7 +217,7 @@ secrets it is bound to (never a value), whether it is an out-of-band management 
 poll with its interval, what it last read, and the **Test** that runs it now. The long
 sections fold under a one-line summary.
 
-- A new device gets its first endpoint in [the add-a-component flow](/user-guide/fleet-setup/add-a-component/),
+- A new component gets its first endpoint in [the add-a-component flow](/user-guide/fleet-setup/add-a-component/),
   which picks the product's driver and credential and tests it before it ends.
 - With `endpoint:create`, **Add endpoint** on the component detail creates one, in either of
   two faces:
@@ -312,6 +312,9 @@ A test runs the poll once, now, through the outpost that holds the endpoint, out
   outpost measured, and the outpost that ran it. The samples land as a scheduled run's do. Emits
   that did not locate their value are listed under the samples, and a poll that answered but
   read nothing says so.
+- **No answer:** a run that read no samples and whose faults say the connect or the wait failed
+  (a timeout, a refused connection, no route) is a failed test, not a read. The card shows the
+  fault as written, and the add-a-component flow offers to go back and fix the endpoint.
 - **Gated:** an endpoint the outpost holds (a refusal such as a wrong community, a changed key, an
   unreachable probe, or a reboot in flight) refuses the run and nothing is sent. The card carries
   the gate's own reason, the same one the endpoint's notice shows. The notice beside the card

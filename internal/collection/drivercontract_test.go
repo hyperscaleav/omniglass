@@ -726,22 +726,56 @@ func TestThePoESwitchTablesProposeWhatIsPluggedIntoEachPort(t *testing.T) {
 	}
 	tables := discovery.SwitchTables{Switch: "sw-r"}
 	ports := rows("ports")
-	for name, idx := range ports["port-index"] {
-		tables.Ports = append(tables.Ports, discovery.Port{Name: name, Index: idx})
+	for name := range ports["port-index"] {
+		tables.Ports = append(tables.Ports, name)
 	}
 	// The server reads a table's rows in their natural order (ge2 before
 	// ge10); a map's order is random, so sort as it does.
-	slices.SortFunc(tables.Ports, func(a, b discovery.Port) int { return discovery.NaturalCompare(a.Name, b.Name) })
+	slices.SortFunc(tables.Ports, discovery.NaturalCompare)
 	if len(tables.Ports) != 8 {
 		t.Fatalf("the ports poll indexed %d ports, want 8: %v", len(tables.Ports), ports["port-index"])
 	}
+	// Each neighbor and each learned address is placed on its port the way
+	// the server places it (#3808): the driver's own port_of key, matched to
+	// the port whose port-index holds that value.
+	portOf := func(poll, row string, values map[string]string) string {
+		t.Helper()
+		i := slices.IndexFunc(sp.Polls, func(p driver.Poll) bool { return p.Name == poll })
+		if i < 0 || sp.Polls[i].PortOf == nil {
+			t.Fatalf("driver %s's %s poll declares no port_of", drv, poll)
+		}
+		key, err := driver.CompilePortKey(sp.Polls[i].PortOf.Key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := key.Of(row, values)
+		if err != nil {
+			t.Fatalf("%s row %s: %v", poll, row, err)
+		}
+		for name, idx := range ports[sp.Polls[i].PortOf.Lookup] {
+			if idx == want {
+				return name
+			}
+		}
+		return ""
+	}
+	byRow := func(cols map[string]map[string]string, row string) map[string]string {
+		out := map[string]string{}
+		for k, vs := range cols {
+			if v, ok := vs[row]; ok {
+				out[k] = v
+			}
+		}
+		return out
+	}
 	lldp := rows("neighbors")
 	for row, name := range lldp["lldp-neighbor-name"] {
-		tables.Neighbors = append(tables.Neighbors, discovery.LLDPRow{Row: row, SystemName: name,
+		tables.Neighbors = append(tables.Neighbors, discovery.LLDPRow{Row: row, Port: portOf("neighbors", row, byRow(lldp, row)), SystemName: name,
 			ChassisID: lldp["lldp-neighbor-chassis-id"][row], PortID: lldp["lldp-neighbor-port-id"][row]})
 	}
-	for row, port := range rows("forwarding")["fdb-port"] {
-		tables.Forwarding = append(tables.Forwarding, discovery.FDBRow{Row: row, Port: port})
+	fdb := rows("forwarding")
+	for row := range fdb["fdb-port"] {
+		tables.Forwarding = append(tables.Forwarding, discovery.FDBRow{Row: row, Port: portOf("forwarding", row, byRow(fdb, row))})
 	}
 	known := []discovery.Known{
 		{ID: "bar-r", Name: "bar-r", MACs: []string{fleet.MAC("bar-r")}},

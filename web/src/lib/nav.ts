@@ -101,7 +101,7 @@ export const navItems: NavItem[] = [
     label: "Values", icon: Icons.Sliders,
     children: [
       { label: "Variables", path: "/variables", live: true, resource: "variable", hint: "Free interpolated values (macros), resolved down the scope cascade." },
-      { label: "Secrets", path: "/secrets", live: true, resource: "secret", hint: "Shared device and platform credentials, resolved down the scope cascade." },
+      { label: "Secrets", path: "/secrets", live: true, resource: "secret", hint: "Shared component and platform credentials, resolved down the scope cascade." },
       // Files are operator-uploaded content, not a cascaded value: a flat, tenant-wide
       // store of opaque bytes kept beside the fleet. It sits in Values as the
       // non-cascading member (deliberately off the exclusive arc).
@@ -193,13 +193,13 @@ export const OFF_RAIL: { path: string; label: string; hint: string; resource?: s
   // The fleet kinds (#798, #861): Explore's outline lists them and each bare
   // URL redirects there, but the detail view routes (/locations/{id} and
   // friends) still resolve identity and gate here.
-  { path: "/components", label: "Components", resource: "component", hint: "A component's detail view: its declared values, properties, and tags. Device endpoints are a panel on the component." },
+  { path: "/components", label: "Components", resource: "component", hint: "A component's detail view: its declared values, properties, and tags. Endpoints are a panel on the component." },
   { path: "/systems", label: "Systems", resource: "system", hint: "A system's detail view: its standard, slots, health, and the components that make it up." },
   { path: "/locations", label: "Locations", resource: "location", hint: "A location's detail view: where it sits, what it holds, and the systems placed there." },
   { path: "/products", label: "Products", resource: "product", hint: "A concrete SKU: a vendor's product, its driver, kind, and the component type it is classified under." },
   { path: "/vendors", label: "Vendors", resource: "vendor", hint: "The organizations behind products: manufacturers, integrators, developers." },
   { path: "/drivers", label: "Drivers", resource: "driver", hint: "The implementations that get, emit, and set a product's signals." },
-  { path: "/component-types", label: "Component types", resource: "component_type", hint: "The device-class type catalog: display, projector, mic, and your own, each carrying the icon, stem, and abbreviation its products inherit." },
+  { path: "/component-types", label: "Component types", resource: "component_type", hint: "The component type catalog: display, projector, mic, and your own, each carrying the icon, stem, and abbreviation its products inherit." },
   { path: "/standards", label: "Standards", resource: "standard", hint: "The contracts a system is built to, each declaring the properties every conforming system exposes." },
   { path: "/system-types", label: "System types", resource: "system_type", hint: "The system type catalog: what a system is for (meeting, teaching, signage), each carrying the icon, stem, and abbreviation its systems inherit." },
   { path: "/location-types", label: "Location types", resource: "location_type", hint: "The location classifier catalog: the shipped types and your own, and where each may sit." },

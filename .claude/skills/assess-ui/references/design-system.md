@@ -457,6 +457,11 @@ same keys and focus, and the library underneath is swappable in one directory.
 | An on/off state | `Switch` | a stable label, never the state's wording |
 | A mode or filter over one view | `SegmentedControl` | two to five segments |
 
+**Stacking layers have one scale.** A tooltip and a toast are portalled to the body, so they have to
+sit above every drawer, a drawer opened from a blade included. Their layers (and that drawer's) are
+named in `web/src/lib/layers.ts` and set from there as an inline `z-index`; a new floating layer
+goes in that file, never as a bigger number in a component (#3858).
+
 **Native stays where native is good.** A plain `<select>` over a short list of strings, a checkbox
 in a list of choices, a radio and a stateless `<details>` disclosure are not replaced: the browser's
 own control is accessible and needs no wrapper. The outline tree and `TreeSelect`'s tree stay ours

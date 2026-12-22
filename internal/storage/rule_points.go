@@ -121,7 +121,8 @@ func resolveBindingOwner(ctx context.Context, q querier, tbl scopeTable, name st
 // driver emits, an outpost observation every endpoint carries, or a key a
 // component calc rule derives (fitsProduct);
 // a component also reports a key its own endpoints' drivers emit, whatever
-// its product's driver. The fit check every component rule kind binds by.
+// its product's driver, and a key a component that manages it sends it
+// (relayedTo). The fit check every component rule kind binds by.
 func pointReports(ctx context.Context, q querier, pt resolvedPoint, key string) (bool, error) {
 	// A key only some transports' probes land reaches only the components
 	// with an endpoint on such a transport (#3257): tcp-connect-time fits the
@@ -155,6 +156,30 @@ func pointReports(ctx context.Context, q querier, pt resolvedPoint, key string) 
 		where e.component = $1::uuid and (x->>'name' = $2 or left(x->>'name', length($2) + 1) = $2 || '['))`,
 		pt.componentID, key).Scan(&ok); err != nil {
 		return false, fmt.Errorf("storage: whether a component reports %q: %w", key, err)
+	}
+	if ok {
+		return true, nil
+	}
+	return relayedTo(ctx, q, pt.componentID, key)
+}
+
+// relayedTo is whether a component gets the key from a component that
+// manages it (#3766): a live manages relationship ends at the component, and
+// the driver of the manager, its product's or one on its endpoints, says in a
+// provides entry for components that it sends that key (bare or at an
+// instance). The value lands on the component, so a rule on it is a rule on
+// something the component really has.
+func relayedTo(ctx context.Context, q querier, componentID, key string) (bool, error) {
+	var ok bool
+	if err := q.QueryRow(ctx, `select exists (select 1 from manages_relationship r
+		join driver d on d.id = (select p.driver_id from component m join product p on p.id = m.product_id where m.id = r.upstream_component_id)
+			or d.id in (select e.driver_id from endpoint e where e.component = r.upstream_component_id)
+		cross join lateral jsonb_array_elements(case when jsonb_typeof(d.spec->'provides') = 'array' then d.spec->'provides' else '[]'::jsonb end) pv
+		cross join lateral jsonb_array_elements_text(case when jsonb_typeof(pv->'values') = 'array' then pv->'values' else '[]'::jsonb end) v
+		where r.downstream_component_id = $1::uuid and r.ended_at is null
+		  and pv->>'type' = 'manages' and pv->>'for' = 'component'
+		  and (v = $2 or left(v, length($2) + 1) = $2 || '['))`, componentID, key).Scan(&ok); err != nil {
+		return false, fmt.Errorf("storage: whether a component gets %q from a component that manages it: %w", key, err)
 	}
 	return ok, nil
 }

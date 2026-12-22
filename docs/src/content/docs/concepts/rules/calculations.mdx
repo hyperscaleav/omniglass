@@ -490,7 +490,7 @@ the input is missing and nothing is written. The output is a system-owned calcul
 A **fold input** on a system rule reads the **system's own** recorded series of its key, never its
 members' (a property's transitions, or a metric's samples and trends, as on a component): it binds one
 number, and no member's record holds it. So `avg` over `last_7d` of a booking count a service pushes for
-the room reads the room's own series. A system's
+the system reads the system's own series. A system's
 availability is a system rule folding its own `health`, which the rollup records on the system:
 
 `{"alias": "avail", "key": "health", "window": "month", "zone": "America/Denver", "fold": "time_in_state(\"healthy\")"}`

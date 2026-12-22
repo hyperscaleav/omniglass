@@ -277,7 +277,7 @@ export function CreateStandardForm(p: { onCreated: (s: Standard) => void }): JSX
       <Show when={formErr()}>
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{formErr()}</span></div>
       </Show>
-      <IdentityFields identity={identity} labelPlaceholder="Meeting room" namePlaceholder="meeting-room" />
+      <IdentityFields identity={identity} labelPlaceholder="Front display" namePlaceholder="front-display" />
       <FieldRow label="Variant of" hint="A standard this one specializes. Optional.">
         <ParentStandardSelect value={parentId()} onChange={setParentId} />
       </FieldRow>

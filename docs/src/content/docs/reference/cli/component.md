@@ -481,7 +481,7 @@ Effective tags for a component
 omniglass component effective-tag list <name> [flags]
 ```
 
-Resolves the tags that cascade onto a component (platform -> location -> system -> component): keys union and the most specific binding shadows the rest, with the winner and the shadowed candidates. A non-propagating key resolves only from a binding on the component itself. The system band comes from MEMBERSHIP: pass ?system= (a name or a uuid, ADR-0062) to resolve against one the component belongs to (a shared device answers differently for each), within the caller's system:read, so a system it cannot read resolves an empty band as one that does not exist does, or omit it to resolve against its primary membership. Gated by component:read; the component must be in the caller's component read scope.
+Resolves the tags that cascade onto a component (platform -> location -> system -> component): keys union and the most specific binding shadows the rest, with the winner and the shadowed candidates. A non-propagating key resolves only from a binding on the component itself. The system band comes from MEMBERSHIP: pass ?system= (a name or a uuid, ADR-0062) to resolve against one the component belongs to (a shared component answers differently for each), within the caller's system:read, so a system it cannot read resolves an empty band as one that does not exist does, or omit it to resolve against its primary membership. Gated by component:read; the component must be in the caller's component read scope.
 
 Arguments:
   <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -960,6 +960,29 @@ Example:
 
 ```sh
 omniglass component outpost-binding set <name>
+```
+
+### `omniglass component port`
+
+Commands for the port resource
+
+#### `omniglass component port list`
+
+List a component's ports
+
+```
+omniglass component port list <name>
+```
+
+Every port of the component: each row of a table one of its endpoints' drivers declares as ports (`port:` on the poll), named by the instance its data is reported under (ge2, 3), with its port type, the protocols it carries, every value reported under it, the rows of other tables the driver maps to it (`port_of:`, an LLDP neighbor), and the components plugged into it. Nothing is stored for a port: it is read from what the device reports. Gated by component:read; an out-of-scope component is a non-disclosing 404, and a plugged-in component the reader cannot read is left out.
+
+Arguments:
+  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass component port list core-switch
 ```
 
 ### `omniglass component previewLabels`

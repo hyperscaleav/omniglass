@@ -179,7 +179,7 @@ over it, so the newest row is still the platform's own), and exist on no other i
 ([ADR-2726](/developer/architecture/decisions/adr-2726/)).
 
 Computing health on read would keep no history at all. Computing on read and writing the result through
-is worse: the history looks real but is sampled by whoever opens a page, so a room that broke on Friday
+is worse: the history looks real but is sampled by whoever opens a page, so a system that broke on Friday
 night and was opened on Monday reads as breaking on Monday.
 
 ### Health carries its cause
@@ -206,7 +206,7 @@ unchanged: a cause never moves a value, so an outage is an outage whoever caused
 - **A dependent rooted after its own alarm opened** (an outage adopting it, the delivery tick
   catching a race) is marked and recomputed by the rule sweep, so its transition lands a sweep later.
 - **A change of cause is a transition.** The row is written when the value, the cause or the root
-  changes, so the series says when an outage stopped being the switch's and became the room's own.
+  changes, so the series says when an outage stopped being the switch's and became the system's own.
 
 The reads carry it: `cause` and `root_alarm` on the health explanation and on each transition. A reader
 whose `component:read` admits the root's component gets it in full; any other reader gets the
@@ -218,7 +218,7 @@ The stored shape is what service levels read ([#2607](#where-health-goes-next)),
 record: **experienced availability** is the share of a window an owner read `healthy`; **attributable
 availability** is the share it read `healthy` or was `impacted` (what the owner's own team answers for);
 **minutes lost by root** groups the non-healthy stretches by `root_alarm_id`, so one switch's outage is
-charged once across every room it took down. Rows recorded before causes existed read `own`.
+charged once across every system it took down. Rows recorded before causes existed read `own`.
 
 A system's experienced availability is computed today by a calc rule: a [system rule folding the
 system's own `health`](/concepts/rules/calculations/#system-rules) over a standard window,
@@ -265,7 +265,7 @@ A recompute takes a transaction-scoped advisory lock on every owner it visits an
 a concurrent recompute of the same owner reads this one's committed result. Two recomputes with
 overlapping chains therefore contend, and what keeps contention from becoming deadlock is that both
 visit owners in one order: **components, then systems, then locations, each ascending by id**. The key
-is the id because names are unique only within their parent: two rooms under different buildings may
+is the id because names are unique only within their parent: two locations under different parents may
 both be `415a`, and an order that can tie is no order at all.
 
 The order holds inside one recompute, so **a transaction recomputes once**. A transaction that ran two

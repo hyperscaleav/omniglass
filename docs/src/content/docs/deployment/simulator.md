@@ -6,7 +6,7 @@ sidebar:
 ---
 
 The simulator is the same binary, so a deployment can serve simulated components to an outpost
-without a device. This page is the how-to for standing one up and granting it what it needs; the
+without a physical device. This page is the how-to for standing one up and granting it what it needs; the
 concept is [simulation](/concepts/collection/simulation/) and the operator's walk-through is
 [simulate a fleet](/user-guide/platform/simulation/). To try it with nothing to set up but Docker, use
 [the lab](/developer/contributing/lab/).

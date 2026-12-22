@@ -75,8 +75,8 @@ its name in brackets: `value > var["max-temperature"]` (or `var.hysteresis` for 
 The value is resolved down the [cascade](/concepts/values/cascade/) for the owner being evaluated: a
 component's (platform, its location, its primary system, the component) for an event rule, a system's
 (platform, its location, the system) for a system event rule, and the cascade of the
-component or system a calc rule computes on (platform, location, system, component). So one shipped rule serves every room,
-and a room that runs warm sets `max-temperature` at its own location and changes only its own threshold.
+component or system a calc rule computes on (platform, location, system, component). So one shipped rule serves every system,
+and a system that runs warm sets `max-temperature` at its own location and changes only its own threshold.
 
 - **A number.** `var` binds a variable whose value is an `int` or a `float`, read as a number. A name is
   always a constant, so what a rule reads is known when it is saved.

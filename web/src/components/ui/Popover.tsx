@@ -1,3 +1,4 @@
+import { layerStyle } from "../../lib/layers";
 import { omit, onSettled } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
@@ -67,7 +68,7 @@ export default function Popover(props: PopoverProps) {
         <KT gutter={4} openDelay={150} closeDelay={own.titleThrough ? 0 : 100} ignoreSafeArea={own.titleThrough}>
           <KT.Trigger as={K.Trigger} {...(trigger as object)} title={undefined}>{own.children}</KT.Trigger>
           <KT.Portal>
-            <KT.Content class={own.titleThrough ? TOOLTIP_THROUGH_CLASS : TOOLTIP_CLASS}>{trigger.title}</KT.Content>
+            <KT.Content class={own.titleThrough ? TOOLTIP_THROUGH_CLASS : TOOLTIP_CLASS} style={layerStyle("tooltip")}>{trigger.title}</KT.Content>
           </KT.Portal>
         </KT>
       </Show>

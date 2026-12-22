@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -22,13 +23,14 @@ import (
 
 // The keys a switch's tables are read into (internal/seed/drivers.yaml,
 // gantry-poe-snmp): the port table's ifIndex, the LLDP neighbor's system
-// name, chassis id and port id, and the forwarding table's port.
+// name, chassis id and port id, and the forwarding table's port. The spec
+// check refuses a poll emitting one of the last four with no port_of.
 const (
 	keyPortIndex     = "port-index"
-	keyLLDPName      = "lldp-neighbor-name"
-	keyLLDPChassisID = "lldp-neighbor-chassis-id"
-	keyLLDPPortID    = "lldp-neighbor-port-id"
-	keyFDBPort       = "fdb-port"
+	keyLLDPName      = driver.KeyLLDPNeighborName
+	keyLLDPChassisID = driver.KeyLLDPNeighborChassisID
+	keyLLDPPortID    = driver.KeyLLDPNeighborPortID
+	keyFDBPort       = driver.KeyFDBPort
 )
 
 // The keys a component reports of itself that a neighbor may name it by.
@@ -160,44 +162,56 @@ func readsSwitchTables(spec driver.Spec) bool {
 
 // switchTables reads a switch's live rows of its port, neighbor and
 // forwarding tables. A missing row (one the latest complete read lacked) is
-// not read: the switch no longer sees it.
+// not read: the switch no longer sees it. Each neighbor and forwarding row
+// is on the port its driver's declared lookup finds (driver.Poll.PortOf,
+// #3808); a row whose key no port carries is on the port its key names (a
+// switch whose local port is not its ifIndex, ADR-2875 point 4), and a row
+// whose key cannot be read is on none. The spec check refuses a poll that
+// emits these keys with no port_of at save and at seed. The shipped drivers
+// are re-checked by the seed on every boot; an operator's spec stored before
+// #3808 is checked again only when it is next saved, and until then such a
+// poll's rows sit on no port and propose nothing.
 func (p *PG) switchTables(ctx context.Context, sw string) (discovery.SwitchTables, error) {
 	t := discovery.SwitchTables{Switch: sw}
 	keys, err := p.ComponentInstances(ctx, sw, "", scope.Set{All: true})
 	if err != nil {
 		return t, fmt.Errorf("storage: the tables of switch %s: %w", sw, err)
 	}
-	byKey := map[string]map[string]string{}
-	var lldpRows []string
-	for _, k := range keys {
-		vals := map[string]string{}
-		for _, in := range k.Instances {
-			if in.Presence != PresenceLive {
-				continue
-			}
-			var s string
-			if json.Unmarshal(in.Value, &s) != nil {
-				s = strings.Trim(string(in.Value), `"`)
-			}
-			vals[in.Instance] = s
-			if k.Key == keyPortIndex {
-				t.Ports = append(t.Ports, discovery.Port{Name: in.Instance, Index: s})
-			}
-			if k.Key == keyLLDPName || k.Key == keyLLDPChassisID {
-				if !slices.Contains(lldpRows, in.Instance) {
-					lldpRows = append(lldpRows, in.Instance)
-				}
-			}
+	decls, err := p.componentPortPolls(ctx, sw)
+	if err != nil {
+		return t, err
+	}
+	ports, err := GroupPorts(keys, decls)
+	if err != nil {
+		return t, fmt.Errorf("storage: the ports of switch %s: %w", sw, err)
+	}
+	for _, pt := range ports {
+		if pt.Presence == PresenceLive {
+			t.Ports = append(t.Ports, pt.Name)
 		}
-		byKey[k.Key] = vals
 	}
-	for _, row := range lldpRows {
-		t.Neighbors = append(t.Neighbors, discovery.LLDPRow{Row: row, SystemName: byKey[keyLLDPName][row],
-			ChassisID: byKey[keyLLDPChassisID][row], PortID: byKey[keyLLDPPortID][row]})
+	rows, err := MappedPortRows(keys, decls)
+	if err != nil {
+		return t, fmt.Errorf("storage: the mapped rows of switch %s: %w", sw, err)
 	}
-	for row, port := range byKey[keyFDBPort] {
-		t.Forwarding = append(t.Forwarding, discovery.FDBRow{Row: row, Port: port})
+	for _, r := range rows {
+		if !r.Live {
+			continue
+		}
+		port := cmp.Or(r.Port, r.Key)
+		vals := map[string]string{}
+		for _, v := range r.Values {
+			vals[v.Key] = rawText(v.Value)
+		}
+		if name, chassis := vals[keyLLDPName], vals[keyLLDPChassisID]; name != "" || chassis != "" {
+			t.Neighbors = append(t.Neighbors, discovery.LLDPRow{Row: r.Instance, Port: port, SystemName: name,
+				ChassisID: chassis, PortID: vals[keyLLDPPortID]})
+		}
+		if _, ok := vals[keyFDBPort]; ok {
+			t.Forwarding = append(t.Forwarding, discovery.FDBRow{Row: r.Instance, Port: port})
+		}
 	}
+	slices.SortFunc(t.Neighbors, func(a, b discovery.LLDPRow) int { return driver.CompareOIDs(a.Row, b.Row) })
 	slices.SortFunc(t.Forwarding, func(a, b discovery.FDBRow) int { return driver.CompareOIDs(a.Row, b.Row) })
 	return t, nil
 }

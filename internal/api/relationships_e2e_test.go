@@ -169,8 +169,8 @@ func TestRelationshipRoundTripsOverHTTP(t *testing.T) {
 			t.Errorf("audit row %q names no person", a)
 		}
 	}
-	if !slices.Equal(verbs, []string{"create", "delete", "purge"}) {
-		t.Fatalf("audit verbs = %v, want create, delete, purge", got)
+	if !slices.Equal(verbs, []string{"create", "end", "purge"}) {
+		t.Fatalf("audit verbs = %v, want create, end, purge", got)
 	}
 	f.c.do(f.owner, http.MethodDelete, "/relationships/"+r.ID, nil, http.StatusNotFound)
 
@@ -542,7 +542,7 @@ func TestManagesAComponentOverHTTP(t *testing.T) {
 			t.Errorf("audit row %q, want one naming the person and the type", a)
 		}
 	}
-	if !slices.Equal(verbs, []string{"create", "delete", "purge"}) {
+	if !slices.Equal(verbs, []string{"create", "end", "purge"}) {
 		t.Errorf("audit verbs = %v", verbs)
 	}
 }

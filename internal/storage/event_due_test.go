@@ -22,9 +22,21 @@ import (
 // the pipeline evaluates them on its tick, from the wake the landing sent or, when
 // the wake never came, from the mark.
 
-type dropWaker struct{ n atomic.Int64 }
+// delay makes a landing slow, as a busy machine does: the wake takes this long
+// to hand over, so the landing commits later than the one second an old mark
+// waits before the backstop reads it.
+type dropWaker struct {
+	n     atomic.Int64
+	delay time.Duration
+}
 
-func (w *dropWaker) Wake(_ context.Context, wakes []storage.Wake) { w.n.Add(int64(len(wakes))) }
+func (w *dropWaker) Wake(_ context.Context, wakes []storage.Wake) {
+	time.Sleep(w.delay)
+	w.n.Add(int64(len(wakes)))
+}
+
+// slowLanding is longer than the age at which the backstop takes a mark.
+const slowLanding = 1200 * time.Millisecond
 
 // switchHolder holds every key while held is set, none otherwise: a replica
 // that lost its lease.
@@ -80,6 +92,7 @@ func TestALostWakeIsRecoveredFromItsDueMark(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(gw.Close)
+	gw.EventKicks() // the test drives the evaluation: a landing evaluates nothing itself
 	if err := insertMetrics(ctx, gw, hot("bar-1")); err != nil {
 		t.Fatal(err)
 	}
@@ -509,11 +522,12 @@ func TestAMoveAndABatchTakeTheMarksBeforeTheHealthLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gw, err := storage.NewPG(ctx, f.dsn, storage.WithWaker(&dropWaker{}))
+	gw, err := storage.NewPG(ctx, f.dsn, storage.WithWaker(&dropWaker{delay: slowLanding}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(gw.Close)
+	gw.EventKicks() // the test drives the evaluation: a landing evaluates nothing itself
 	if err := insertMetrics(ctx, gw, hot("bar-1")); err != nil {
 		t.Fatal(err)
 	}
@@ -584,12 +598,13 @@ func TestTheBackstopEvaluatesTheObservedValueNotADeclaredOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	bindComponents(t, f.gw, "fw-down", "bar-1")
-	waker := &dropWaker{}
+	waker := &dropWaker{delay: slowLanding}
 	gw, err := storage.NewPG(ctx, f.dsn, storage.WithWaker(waker))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(gw.Close)
+	gw.EventKicks() // the test drives the evaluation: a landing evaluates nothing itself
 	if err := insertProperties(ctx, gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: "bar-1", Key: "firmware-version",
 		Value: "down", TS: time.Now().Add(-time.Minute)}}); err != nil {
 		t.Fatal(err)

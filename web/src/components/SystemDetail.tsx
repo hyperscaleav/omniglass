@@ -467,11 +467,11 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                       component, in which slot, since when. */}
                   <AlarmsBox alarms={alarms()} health={recorded()} now={now()} on={alarmOn} where={(a) => (a.owner === "system" ? undefined : a.where.replace(/^in /, ""))} />
                   {/* At a glance (#3163, #3069): the system's own starred
-                      values (a platform's fanned out to the room), then each
+                      values (a platform's fanned out to the system), then each
                       member's, in the Components section's order. The heading
                       shows only while a card does. */}
                   <section data-testid="system-at-a-glance" class="hidden flex-col gap-2 has-[[data-testid=at-a-glance]]:flex">
-                    <Eyebrow label="At a glance" hint="The values worth seeing first: each value whose driver stars its key, the system's own (a value a platform fans out to the room) and then each member's, grouped under the member in the order the Components section lists them. A member you cannot read is never listed. Open a member for every value it holds." />
+                    <Eyebrow label="At a glance" hint="The values worth seeing first: each value whose driver stars its key, the system's own (a value a platform fans out to the system) and then each member's, grouped under the member in the order the Components section lists them. A member you cannot read is never listed. Open a member for every value it holds." />
                     <AtAGlance
                       owner="systems"
                       id={id()}

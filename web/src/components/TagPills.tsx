@@ -65,7 +65,7 @@ function OneLine(props: { children: JSX.Element; full: () => JSX.Element }): JSX
       placement="top-start"
       as="span"
       class="flex w-full min-w-0 cursor-default align-middle"
-      contentClass="z-100 max-w-sm rounded-box border border-base-300 bg-base-100 p-2 shadow-lg"
+      contentClass="max-w-sm rounded-box border border-base-300 bg-base-100 p-2 shadow-lg"
       content={props.full()}
     >
       <span ref={attach} class={["flex w-full min-w-0 flex-nowrap items-center gap-1 overflow-hidden", { "tag-fade": overflowing() }]}>
