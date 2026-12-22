@@ -182,6 +182,8 @@ values in carries this too, so there is nothing more to make:
 - **Values can go through it.** A volume set on the codec can be sent by the platform. It is
   confirmed when a later reading of the codec's volume agrees.
 
+Sending a command this way takes `command:issue` on the codec alone, and nothing on the platform
+([identity and access](/concepts/access/identity-access/#a-command-sent-through-a-managing-component)).
 What can be sent is what the managing component's driver says it can send
 ([relationships in a driver](#relationships-in-a-driver)). A system takes no command, so a manages
 relationship to a system only brings values in.

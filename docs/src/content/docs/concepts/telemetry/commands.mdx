@@ -155,11 +155,14 @@ codec's. The read adds `via`, which names the relationship and the component tha
 who may not see that component gets `hidden` and no name. In the console, the opened command says
 **Sent via** and links to that component.
 
-**It takes permission on both ends.** You need `command:issue` on the codec and on the component that
-sends. Without the second, the answer is a 403. It names the sending component only if you may read
-it.
+**It takes permission on the codec alone.** You need `command:issue` on the codec, as for any command,
+and nothing on the component that sends it. That grant gives you nothing else of the sender: you still
+cannot read it, its endpoints or its secrets, or command another component it manages
+([identity and access](/concepts/access/identity-access/#a-command-sent-through-a-managing-component)).
+The audit row names you, the codec and the sender.
 
-**It is refused when the sender cannot pass it on** (409, with the reason in plain words):
+**It is refused when the sender cannot pass it on** (409, with the reason in plain words). The reason
+names the sender by its name and says nothing else of it:
 
 - the sender has an open alarm that means outage;
 - the endpoint that would send it last read down;

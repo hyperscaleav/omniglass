@@ -491,9 +491,29 @@ its location, and adding or changing a driver's match lines or giving a product 
 write is refused (403), and the reason names what is missing. Admin and Owner hold update over the whole fleet,
 so for them this asks nothing more.
 
-A match gives no one a right they did not have. Sending a command through a service still takes
-`command:issue` on the component and on the service
-([commands](/concepts/telemetry/commands/#sent-through-another-component)).
+A match gives no one a right they did not have. A command sent through a service takes `command:issue`
+on the component it is for, as it would without the service, and a grant on the service alone commands
+none of the components it manages ([below](#a-command-sent-through-a-managing-component)).
+
+### A command sent through a managing component
+
+Some components take their commands through another component that manages them: a display a cloud
+display platform controls, or a codec a meeting room platform controls. Access to those commands goes
+with the component, not the platform. A person with `command:issue` on one display can reboot it through
+the platform with no grant on the platform at all
+([ADR-3889](/developer/architecture/decisions/adr-3889/),
+[commands](/concepts/telemetry/commands/#sent-through-another-component)).
+
+This is how you hand an integrator the service work for one system without handing over the platform.
+They gain nothing else there:
+
+- They cannot read the platform, its other components, its endpoints or its secrets. Each is the same
+  404 a missing one gets.
+- A command to another display the platform manages needs a grant on that display.
+- The command they sent shows the platform as hidden. When the platform cannot pass a command on, the
+  refusal names the platform by its name, and nothing else of it.
+
+The audit row of each command names the person, the component and the platform it went through.
 
 ### Coverage grows with the surface, by test
 

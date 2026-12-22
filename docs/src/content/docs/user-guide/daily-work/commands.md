@@ -63,8 +63,8 @@ new command live, from queued to its outcome, and its **Open** brings you to its
 Some components can be commanded through another one. A UCC platform can reboot a codec it lists. When
 a [manages relationship](/concepts/fleet/relationships/#sending-through-a-managing-component)
 says so and the codec cannot take the command itself, the platform sends it. You issue it on the codec
-as usual, from the API or the CLI. You need `command:issue` on both. If the platform cannot pass it on,
-the answer says why and nothing is sent.
+as usual, from the API or the CLI. You need `command:issue` on the codec only, and nothing on the
+platform. If the platform cannot pass it on, the answer says why and nothing is sent.
 
 ### When none can reach the component
 
