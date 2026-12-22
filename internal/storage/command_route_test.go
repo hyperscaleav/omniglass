@@ -850,6 +850,23 @@ func TestAMatchGivesNobodyACommand(t *testing.T) {
 		t.Errorf("with the codec alone once the outpost reads over a value pushed a year ahead = %v, want it sent", err)
 	}
 
+	// A reading the outpost made before a push, landing after it, does not
+	// replace the pushed value: it is not what the codec says now. Its next
+	// reading does.
+	_, err = r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: "pushed-now", Writer: storage.PushWriter(), Properties: []storage.PropertySampleWrite{
+		{OwnerKind: "component", OwnerID: r.codec, Key: "ucc-room-id", Value: "D-4", TS: r.dbNow(t)}}})
+	must(err)
+	_, err = r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: "read-late", Writer: storage.OutpostWriter(r.codec, r.codecEP),
+		Properties: []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.codec, Key: "ucc-room-id", Value: "D-1", Source: r.codecEP, TS: r.dbNow(t).Add(-time.Hour)}}})
+	must(err)
+	if _, err = r.gw.IssueComponentCommand(r.ctx, r.actor, id, "reboot", "", nil, nil, codecOnly); !errors.As(err, &refused) || !refused.Forbidden {
+		t.Errorf("with the codec alone after a reading older than the push = %v, want a forbidden refusal", err)
+	}
+	outpostReads()
+	if _, err = r.gw.IssueComponentCommand(r.ctx, r.actor, id, "reboot", "", nil, nil, codecOnly); err != nil {
+		t.Errorf("with the codec alone once the outpost reads after the push = %v, want it sent", err)
+	}
+
 	// The second read of a newly compared field finds a newer pushed value
 	// than the one the outpost marked (a push that landed while the driver
 	// was saved, so no match_value row kept it): the value it writes is not

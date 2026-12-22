@@ -434,11 +434,13 @@ func polledReadingsOf(evs []PropertySampleWrite, arcs []string, stamps []time.Ti
 // five arrays (owner, key, namespace, value, time) says. Any other write of a
 // value cleared the mark (match_value_keep, fillMatchValues), so a typed or
 // pushed value carries it only while the outpost reads the same. A pushed
-// value the outpost does not read is replaced by the reading, whatever its
-// date: a push dated ahead would otherwise hold the field against every
-// reading until that date. Of a batch's readings of one field the latest
-// counts. It writes nothing once a value is marked. Its placeholders start at
-// the one named.
+// value the outpost does not read is replaced by a reading no older than it,
+// or by any reading when the push is dated further ahead than the outposts'
+// clock skew: such a push would otherwise hold the field against every
+// reading until that date. A reading older than the push is not what the
+// component says now, so it leaves the push. Of a batch's readings of one
+// field the latest counts. It writes nothing once a value is marked. Its
+// placeholders start at the one named.
 func markPolledSQL(first int) string {
 	return fmt.Sprintf(`update match_value v set polled = true,
 			value = case when char_length(u.value) between 1 and 256 then u.value end,
@@ -448,7 +450,9 @@ func markPolledSQL(first int) string {
 		left join property_type_in_effect() it on it.name = u.key and u.ns = ''
 		left join property_type qt on qt.namespace = u.ns and qt.name = u.key and u.ns <> ''
 		where v.owner_id = u.owner::uuid and v.key_id = coalesce(it.id, qt.id)
-		  and not v.declared and not v.polled`, first, first+1, first+2, first+3, first+4)
+		  and not v.declared and not v.polled
+		  and (v.value = u.value or u.at >= v.seen_ts or v.seen_ts > now() + make_interval(secs => %d))`,
+		first, first+1, first+2, first+3, first+4, int(outpostClockSkew.Seconds()))
 }
 
 // markPolled marks the readings' match values polled on its own, for a write
