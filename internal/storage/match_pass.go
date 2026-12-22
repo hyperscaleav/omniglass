@@ -487,7 +487,7 @@ func (r *matchRecord) decide(line *match.Line, found []matchCandidate, crowded b
 }
 
 // matchCountedMost is how many candidates a lookup counts before it stops:
-// as many as a record keeps, so an admin choosing between them sees every one
+// as many as a record keeps, so whoever approves sees every one
 // (#3761); one past it is more than that. A record a person took off some of
 // them counts that many more.
 const matchCountedMost = matchCandidatesKept
