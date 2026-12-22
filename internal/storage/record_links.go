@@ -71,6 +71,24 @@ func recordLinksWhereSQL(where string, history bool) string {
 		where r.downstream_component_id is not null and ` + where + live + `)`
 }
 
+// ownRecordInstanceSQL is whether a row the component owner (an SQL
+// expression) holds at instance (an SQL expression) is one it keeps under one
+// of its records (#3820): the instance is a record's value, or a part of one
+// (<value>/<part>), of any relationship the owner is the upstream of, live or
+// ended, or of a record on its unmatched list. A service's own reads (its
+// identity, its own values, its instance list) leave such rows out: they are
+// about the things its records describe, and show in its reported-on-others
+// lists and its unmatched records instead. The empty instance is never a
+// record. A part is matched by the text before its first slash, so a part of
+// a record whose own value holds a slash is not caught. Each test is a probe
+// of the owner's relationship and unmatched indexes by value.
+func ownRecordInstanceSQL(owner, instance string) string {
+	values := `(` + instance + `, split_part(` + instance + `, '/', 1))`
+	return `(` + instance + ` <> '' and (exists (select 1 from ` + recordRows + ` r
+			where r.upstream_component_id = ` + owner + ` and r.value in ` + values + `)
+		or exists (select 1 from unmatched_record u where u.upstream_component_id = ` + owner + ` and u.value in ` + values + `)))`
+}
+
 // serviceNameSQL is the name of the service a relationship row r (an alias
 // of recordRows) starts at, looked up rather than joined: joined, the planner
 // may reach the service's rows by the service alone and test each against

@@ -105,6 +105,11 @@ the API read the service's rows through it:
 - **It reads like any value that came through a service.** A value read this way has no instance of its own
   on the component, and its `source` and `managed_by` name the service, as above.
 
+The service's own page keeps them apart from its own values. Its identity card, its own Telemetry rows
+and its instance lists leave out every value it keeps under a record, linked or unmatched; they show in
+its [reported lists](#data-that-came-through-a-managing-component-seen-from-both-sides) and its
+[unmatched records](#unmatched-records) instead.
+
 A record linked to a **system** is different: its values are still stored on the system itself.
 
 ## When a driver links things by itself
@@ -742,7 +747,8 @@ generated from them.
 - **Some values an older release stored on a component stay there.** An older release stored a matched
   record's values on the component. The upgrade moves them onto the service, except where the service had
   more than one relationship to that component, since the rows do not say which record each came from.
-  Those still show on the component as its own.
+  Those still show on the component as its own
+  ([#3840](https://github.com/hyperscaleav/omniglass/issues/3840)).
 - **A log line about a system stays on the managing component.** A system has no log of its own yet
   ([#3772](https://github.com/hyperscaleav/omniglass/issues/3772)).
 - **A system's own values show one service for each key.** When two services report the same key on a

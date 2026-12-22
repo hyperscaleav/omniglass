@@ -339,13 +339,15 @@ func (p *PG) instanceCandidates(ctx context.Context, arc, key string) ([]instanc
 		select pt.name, 'property', coalesce(pt.label, ''), pt.data_type, ''
 		from property_type_in_effect() pt
 		where exists (select 1 from `+propertiesOfSQL("= $1::uuid", "", false)+` v where v.owner_kind = 'component' and v.component_id = $1::uuid
-			and v.property_type_id = pt.id and v.provenance = 'observed' and ($2 <> '' or v.instance <> ''))
+			and v.property_type_id = pt.id and v.provenance = 'observed' and ($2 <> '' or v.instance <> '')
+			and not (v.upstream_component_id is null and `+ownRecordInstanceSQL("$1::uuid", "v.instance")+`))
 		  and ($2 = '' or pt.name = $2)
 		union all
 		select mt.name, 'metric', coalesce(mt.label, ''), mt.data_type, coalesce(mt.unit, '')
 		from metric_type_in_effect() mt
 		where exists (select 1 from `+metricSeriesOfSQL("= $1::uuid", "", false)+` s where s.owner_kind = 'component' and s.owner_id = $1::uuid
-			and s.metric_type_id = mt.id and s.provenance = 'observed' and ($2 <> '' or s.instance <> ''))
+			and s.metric_type_id = mt.id and s.provenance = 'observed' and ($2 <> '' or s.instance <> '')
+			and not (s.upstream_component_id is null and `+ownRecordInstanceSQL("$1::uuid", "s.instance")+`))
 		  and ($2 = '' or mt.name = $2)
 		order by 1, 2`, arc, key)
 	if err != nil {

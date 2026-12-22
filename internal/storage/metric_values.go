@@ -231,6 +231,7 @@ func effectiveMetricsQuery(oc ownerContract, ownerKind, arc, lane string) (strin
 			cross join lateral `+ownerMetricSeriesSQL("%[3]s", "inst.arc", "", false)+` s
 			cross join lateral (%[1]s) n
 			where s.provenance in ('observed', 'calculated')
+			  and not (%[3]s = 'component' and s.upstream_component_id is null and `+ownRecordInstanceSQL("inst.arc", "s.instance")+`)
 			order by s.metric_type_id, s.instance, s.upstream_component_id, `+sourceKeySQL("s.source", "s.upstream_component_id")+`, n.ts desc, n.id desc
 		),
 		classified as materialized (

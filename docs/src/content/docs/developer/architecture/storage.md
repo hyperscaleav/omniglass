@@ -340,6 +340,11 @@ added rows look like rows the service relayed to the component: an empty instanc
   component. Making one marks the record's series due on the component, so its rules read the current
   value on the next pass.
 
+- **A service's own reads leave its records out.** Its identity, its own values and its instance lists
+  skip a row whose instance is one of its records, or a part of one (`ownRecordInstanceSQL`): a record of
+  any relationship it is the upstream of, live or ended, or one on its unmatched list. Each test is a probe
+  by value of the relationship and unmatched indexes.
+
 A record a relationship links to a system is stored on the system, as any value about a system is.
 
 An older release stored a matched record's rows on the component, with the service in

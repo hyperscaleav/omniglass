@@ -91,9 +91,9 @@ func observedPerspectivesSQL(lane, value, col string) (walk, newest string) {
 					where owner_kind = $1 and %[3]s = $2 and %[1]s_type_id = (select k.id from %[1]s_type_in_effect() k where k.name = $3)
 					  and instance = i.instance and source = i.source and provenance = 'observed'
 					order by ts desc, id desc limit 1) n
-			where n.value is not null
+			where n.value is not null%[5]s
 			order by i.instance, n.upstream_component_id, %[4]s, n.ts desc, n.id desc)`, lane, value, col,
-		sourceKeySQL("i.source", "n.upstream_component_id"))
+		sourceKeySQL("i.source", "n.upstream_component_id"), notOwnRecordSQL(col, "$2::uuid", "i.instance"))
 	if col == "component_id" {
 		newest = `(select * from ` + newest + ` own union all ` + linkedPerspectivesSQL(lane, value) + `)`
 	}
@@ -115,6 +115,16 @@ func linkedPerspectivesSQL(lane, value string) string {
 				  and instance = l.record and provenance = 'observed' and upstream_component_id is null
 				order by source, ts desc, id desc) n
 			where $1 = 'component' and n.value is not null)`, lane, value)
+}
+
+// notOwnRecordSQL is the predicate, after a where, that leaves out a row a
+// component (the owner arc on column col) keeps under one of its records
+// (ownRecordInstanceSQL); nothing for any other owner kind.
+func notOwnRecordSQL(col, owner, instance string) string {
+	if col != "component_id" {
+		return ""
+	}
+	return " and not " + ownRecordInstanceSQL(owner, instance)
 }
 
 // latestObservedMetricPerInstanceSQL is latestObservedPerInstanceSQL on the
@@ -142,6 +152,7 @@ func observedMetricPerspectivesSQL(lane, where string) string {
 		from metric_series s cross join lateral (` + metricNewestSQL("s.id", lane) + `) n
 		where ` + metricSeriesWhere("s", "$1", "$2::uuid", typeID) + `
 		  and s.provenance = 'observed' and ` + where + `
+		  and not ($1 = 'component' and ` + ownRecordInstanceSQL("$2::uuid", "s.instance") + `)
 		order by s.instance, s.upstream_component_id, ` + sourceKeySQL("s.source", "s.upstream_component_id") + `, n.ts desc, n.id desc)
 		union all
 		-- The component's own value a service reports under a record a live

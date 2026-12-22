@@ -1,6 +1,7 @@
 package storage_test
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -443,5 +444,79 @@ func TestAMemberReadFindsAKeptValueByItsRecord(t *testing.T) {
 		}) {
 			t.Errorf("the %s read does not search the platform's rows by the record:\n\t%s", relation, plan)
 		}
+	}
+}
+
+// A service's own reads show only its own facts (#3820). It keeps what it
+// reports about its records on itself, under each record, but those values
+// belong in its reported-on-others lists and its unmatched records, never on
+// its identity card, its own Telemetry rows or its instance list. Here the
+// platform keeps a value under zr-1 (linked to proj-1), under a part of
+// zr-1, and under zr-9 (unmatched), and reports two values of its own: one
+// about itself and one at an instance of its own (port-9).
+func TestAServicesOwnReadsLeaveOutItsRecords(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	now := time.Now().UTC()
+	keep := func(instance, rel string, v float64, s string) {
+		t.Helper()
+		if err := r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.service,
+			Key: "light-source-hours", Instance: instance, Value: v, Source: "feed", TS: now, Record: &storage.KeptRecord{Relationship: rel}}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.service,
+			Key: "power-state", Instance: instance, Value: s, Source: "feed", TS: now, Record: &storage.KeptRecord{Relationship: rel}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keep("zr-1", r.rel, 4242.125, "kept-linked")
+	keep("zr-1/cam-1", "", 4343.125, "kept-part")
+	keep("zr-9", "", 4444.125, "kept-unmatched")
+	conn := connectDSN(t, r.dsn)
+	mustExec(t, conn, `insert into unmatched_record (upstream_component_id, key_id, value, heard_count, first_heard_at, last_heard_at)
+		values ($1, (select id from property_type where name = 'ucc-room-id'), 'zr-9', 1, now(), now())`, r.service)
+	own := func(instance string, v float64, s string) {
+		t.Helper()
+		if err := r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.service,
+			Key: "light-source-hours", Instance: instance, Value: v, Source: "feed", TS: now}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.service,
+			Key: "power-state", Instance: instance, Value: s, Source: "feed", TS: now}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	own("", 11, "own-whole")
+	own("port-9", 19, "own-port")
+
+	text := func(v any, err error) string {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	for name, got := range map[string]string{
+		"identity (effective properties)": text(r.gw.EffectiveProperties(r.ctx, "component", r.service, r.all)),
+		"own metrics (effective metrics)": text(r.gw.EffectiveMetrics(r.ctx, "component", r.service, r.all)),
+		"instances of power-state":        text(r.gw.ComponentInstances(r.ctx, "meetings-cloud", "power-state", r.all)),
+		"instances of light-source-hours": text(r.gw.ComponentInstances(r.ctx, "meetings-cloud", "light-source-hours", r.all)),
+	} {
+		for _, leak := range []string{"kept-", "zr-1", "zr-9", "4242.125", "4343.125", "4444.125"} {
+			if strings.Contains(got, leak) {
+				t.Errorf("the platform's %s shows %q, a value it keeps under a record:\n%s", name, leak, got)
+			}
+		}
+		if !strings.Contains(got, "own-") && !strings.Contains(got, "port-9") {
+			t.Errorf("the platform's %s lost its own values:\n%s", name, got)
+		}
+	}
+	// The record's values still show where they belong: on proj-1.
+	if v, err := r.gw.LatestValue(r.ctx, "component", r.projectorN, "power-state", "", "observed", r.all); err != nil || v == nil || string(v.Value) != `"kept-linked"` {
+		t.Errorf("proj-1's power-state = %+v (%v), want the platform's kept-linked", v, err)
 	}
 }

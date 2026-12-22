@@ -47,8 +47,13 @@ refs: [3820, 3634, 3739, 3760, 3778, 3781, 3773, 3839, 3840]
      component's values only when the service has had exactly one relationship to it, still live, so every
      value is that record's. Where there were more, the rows do not say which record each came from, so they
      stay on the component and still read as its own. Parts, rule output and a metric series whose new key is
-     already taken stay too, so no two series merge. A relationship that began after its record's first moved
-     value is dated back to that value, so the component's history keeps it.
+     already taken stay too, so no two series merge (of two series that would share a key, the older one,
+     by id, moves). A relationship that began after its record's first moved value is dated back to that
+     value, so the component's history keeps it. That change leaves one `updated` row in the relationship's
+     history and no audit row: it is a data move, not a person's act.
+  9. **A service's own reads leave its records out.** Its identity, its own values and its instance lists
+     skip every row at an instance that is one of its records (a live or ended relationship's, or one on
+     its unmatched list) or a part of one. Those rows show in its reported lists and its unmatched records.
 - **Rejected:**
   - Keeping the copy on the component and adding history for unmatched records beside it. Two places would hold
     one record's values, and a move would still split them.

@@ -1228,3 +1228,82 @@ func TestQueryCostOfSweepingManySystemFiringsWithFewRelationships(t *testing.T) 
 		t.Error("the sweep's check did not run")
 	}
 }
+
+// A service's own page reads only its own values (#3820): its identity, its
+// own metrics and the instances of a key leave out every value it keeps under
+// a record, linked or unmatched. Each row it keeps is tested against its
+// records by value, one index probe each, so the statements stay the same
+// whatever the number of records.
+func TestQueryCostOfReadingAServicesOwnValues(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "read a service's own values while it keeps values under many records",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := gw.EnsureMetricPartitions(ctx); err != nil {
+				t.Fatal(err)
+			}
+			const service = "ucc"
+			db.Exec(t, `insert into component (name, product_id) values ($1, (select id from product limit 1))`, service)
+			db.Exec(t, `insert into component (name, product_id) select 'codec-' || n, (select id from product limit 1) from generate_series(1, $1::int, 2) n`, items)
+			// Odd records link to a codec; even ones are unmatched.
+			db.Exec(t, `insert into manages_relationship (upstream_component_id, key_id, value, upstream_instance, downstream_component_id, by)
+				select u.id, (select id from property_type where name = 'ucc-room-id'), 'R-' || n, 'R-' || n, c.id, 'seed'
+				from generate_series(1, $1::int, 2) n cross join (select id from component where name = $2) u
+				join component c on c.name = 'codec-' || n`, items, service)
+			db.Exec(t, `insert into unmatched_record (upstream_component_id, key_id, value, heard_count, first_heard_at, last_heard_at)
+				select u.id, (select id from property_type where name = 'ucc-room-id'), 'R-' || n, 1, now(), now()
+				from generate_series(2, $1::int, 2) n cross join (select id from component where name = $2) u`, items, service)
+			// What it keeps under each record, and one value of its own.
+			db.Exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, instance, value, provenance, source)
+				select now() - interval '1 minute', 'component', u.id, (select id from property_type where name = 'call-state'), inst, '"active"', 'observed', 'http'
+				from (select 'R-' || n as inst from generate_series(1, $1::int) n union all select '') i cross join (select id from component where name = $2) u`, items, service)
+			db.Exec(t, `with s as (insert into metric_series (metric_type_id, owner_kind, component_id, instance, provenance, source)
+					select (select id from metric_type where name = 'participant-count'), 'component', u.id, inst, 'observed', 'http'
+					from (select 'R-' || n as inst from generate_series(1, $1::int) n union all select '') i cross join (select id from component where name = $2) u
+					returning id)
+				insert into metric (series_id, ts, value) select id, now() - interval '1 minute', 3 from s`, items, service)
+			db.Exec(t, `analyze`)
+			var id string
+			if err := db.Conn.QueryRow(ctx, `select id::text from component where name = $1`, service).Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			return func() error {
+				props, err := gw.EffectiveProperties(ctx, "component", id, all)
+				if err != nil {
+					return err
+				}
+				for _, p := range props {
+					if p.Reconciliation != nil && p.Reconciliation.IsInstance != "" {
+						return fmt.Errorf("its identity reads %s at %q, a record's", p.PropertyTypeName, p.Reconciliation.IsInstance)
+					}
+				}
+				metrics, err := gw.EffectiveMetrics(ctx, "component", id, all)
+				if err != nil {
+					return err
+				}
+				for _, m := range metrics {
+					if m.InstanceCount > 1 || m.Instance != "" {
+						return fmt.Errorf("its own %s reads %d instances, at %q", m.MetricTypeName, m.InstanceCount, m.Instance)
+					}
+				}
+				keys, err := gw.ComponentInstances(ctx, service, "call-state", all)
+				if err != nil {
+					return err
+				}
+				for _, k := range keys {
+					for _, in := range k.Instances {
+						if in.Instance != "" {
+							return fmt.Errorf("its call-state lists the instance %q, a record's", in.Instance)
+						}
+					}
+				}
+				return nil
+			}
+		},
+	})
+}
