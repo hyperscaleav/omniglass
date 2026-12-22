@@ -66,7 +66,7 @@ terms:
       # room. Only the plain phrasings are banned; a lab's own names, a standard
       # called Huddle Room and a room as a location a customer typed stay legal.
       - word: the room as a system
-        pattern: '(?i)\b(?:the|a|each|every|one) rooms?(?:''s)? (?:health|page|alarms?|standard|slots?)\b|\bfans? out to the room\b|\bin another room\b|\bposition in a room\b|\bdown to a room\b'
+        pattern: '(?i)\b(?:the|a|each|every|one) rooms?(?:''s)? (?:health|page|alarms?|standard|slots?)\b|\bfans? out to the room\b|\bin another room\b|\bposition in a room\b|\bdown to a room\b|\brooms? (?:inside|expects?)\b|\b(?:the|a|each|every|one) rooms?(?:''s)? (?:components?|members?|gear)\b'
         origin: "#3789"
         replacement: system (a system is any integrated system, not a room), or location for a place
   - word: system type

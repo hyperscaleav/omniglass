@@ -972,6 +972,9 @@ func TestSystemComponentWordsFire(t *testing.T) {
 		"from a campus down to a room, in the customer's own tree",
 		"A slot is a position in a room",
 		"it takes on a new device at its next pull",
+		"grant a field tech the rooms inside a building",
+		"no picture on the input a room expects is a condition across the room's components",
+		"the room's gear and the room's members",
 	} {
 		if !fires(line) {
 			t.Errorf("no #3789 entry matched %q", line)

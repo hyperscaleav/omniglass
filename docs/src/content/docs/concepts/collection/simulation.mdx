@@ -504,7 +504,7 @@ outlets feed goes dark in the same settle, and the PDU answers nothing.
 The driver reads each the way it reads the real one: `lamp-near-end` as `light-source-life` under a
 tenth, which the official `light-source-worn` rule raises; `filter-due` as `filter-state` `due`, which
 `filter-due` raises; and `no-sync` as `signal-state` `absent`. A component's alarm states a truth of
-that one box, and no picture on the input a room expects is a condition across the room's components
+that one box, and no picture on the input a system expects is a condition across the system's components
 (the source, the switcher, the display), so it is the system's standard that evaluates it: a
 [system event rule](/admin-guide/catalog/standards/#system-event-rules) bound to it raises on the system
 ([ADR-3175](/developer/architecture/decisions/adr-3175/), [ADR-3200](/developer/architecture/decisions/adr-3200/)).
@@ -682,7 +682,7 @@ the seam a test pins; that clock is the engine's own, real time plus an **offset
 `sim.Clock`, [ADR-2800](/developer/architecture/decisions/adr-2800/)).
 A lab started with `--sim-clock-offset` (the `OMNIGLASS_SIM_CLOCK_OFFSET` variable of each simulator) runs
 the simulated world ahead of real time, so a test stands the calendar's "now" inside a chosen meeting
-and reads the room's components live. The offset moves what the world reads and writes in its own time (the
+and reads the system's components live. The offset moves what the world reads and writes in its own time (the
 a tick's clock, an override's `now`, uptime and the anchor it counts from, a webhook body's `ts`) and
 nothing Omniglass owns: the outpost's collection cadence, a sample's collection time, a request hit and a
 webhook signature's timestamp stay on real time. It is the first, fixed-speed step of the accelerated
@@ -898,12 +898,12 @@ Components that read the calendar:
   input between meetings and through a no-show, so it is on a real source exactly when the video bar in the
   room is in a call; an operator's route inside a meeting holds until the meeting asks for another. The
   extender carries a signal exactly while a meeting is held, its link staying the cable's. The room phase's `in_use` and
-  `sharing` are the two readings the room's components share. A component whose room has no calendar keeps
+  `sharing` are the two readings the system's components share. A component whose room has no calendar keeps
   its previous state. The bar's and the codec's content sharing is the same stretch (the phase's `sharing`), so
   the switcher is on the laptop input exactly while the bar shares; a bar in a room with no calendar, or
   in a call someone dialed, keeps its own random draw. An operator's share or stop holds until the calendar's sharing next changes.
 - **Rack power** (#2777): the Ferrite PDU's outlet load is a pure function of the calendar, not a
-  walk. Its outlets map to the room's gear by a fixed table in the family (outlet 1 the video chain
+  walk. Its outlets map to the system's gear by a fixed table in the family (outlet 1 the video chain
   of display, bar and codec, outlet 2 the DSP and the control processor, outlet 3 the amplifier,
   outlet 4 nothing plugged in; the corporate conference room's `feeds` wire the same gear to the same
   outlets, [an outlet powers what it feeds](#an-outlet-powers-what-it-feeds)), so no new function and no
