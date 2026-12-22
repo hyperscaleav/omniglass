@@ -854,3 +854,41 @@ func TestAnItemIDNamesNothingTheCallerMayNotRead(t *testing.T) {
 	}
 	r.wantLink("approved", "cloud", "d1", "codec-2 by proposal")
 }
+
+// An item is the record's own key, by uuid, never its key's name: once an
+// operator's property type of the same name shadows the shipped one, a
+// record kept under the shipped key still lists described by its own finding,
+// and approving it is refused as a key no longer in effect, rather than
+// ending its link and linking a record under the operator's key.
+func TestAnItemKeepsToItsRecordsOwnKey(t *testing.T) {
+	t.Parallel()
+	r, _ := moveRig(t)
+	var shipped, local string
+	r.must(r.conn.QueryRow(r.ctx, `select id::text from property_type_in_effect() where name = 'ucc-device-id'`).Scan(&shipped))
+	// The console refuses a local row of a shipped name, so the twin is
+	// written past that trigger: the state a builtin row seeded under a name
+	// an operator already holds reaches, as catalog_key_e2e_test.go builds it.
+	_, err := r.conn.Exec(r.ctx, `set session_replication_role = replica`)
+	r.must(err)
+	r.must(r.conn.QueryRow(r.ctx, `insert into property_type select (jsonb_populate_record(null::property_type,
+			to_jsonb(t) || jsonb_build_object('id', gen_random_uuid(), 'namespace', 'local', 'official', false))).*
+		from property_type t where t.id = $1 returning id::text`, shipped).Scan(&local))
+	_, err = r.conn.Exec(r.ctx, `set session_replication_role = origin`)
+	r.must(err)
+	var inEffect string
+	r.must(r.conn.QueryRow(r.ctx, `select id::text from property_type_in_effect() where name = 'ucc-device-id'`).Scan(&inEffect))
+	if inEffect != local {
+		t.Fatalf("the operator's ucc-device-id does not shadow the shipped one")
+	}
+	a := r.only("the key is shadowed")
+	if a.Kind != storage.ApprovalLinkMove || a.Subject.Key != "ucc-device-id" || len(a.Choices) != 1 || a.Choices[0].Name != "codec-2" {
+		t.Fatalf("the item is %+v, want the move to codec-2 under its own key", a)
+	}
+	if res := r.approve(a.ID, ""); !errors.Is(res.Err, storage.ErrRecordKeyNotInEffect) {
+		t.Errorf("approving a record under a shadowed key: %v, want it refused as a key not in effect", res.Err)
+	}
+	r.wantLink("refused", "cloud", "d1", "codec-1 by match")
+	if n := r.count(`select count(*) from manages_relationship where key_id = $1`, local); n != 0 {
+		t.Errorf("%d links under the operator's key, want none", n)
+	}
+}

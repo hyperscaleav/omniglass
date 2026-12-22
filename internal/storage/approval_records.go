@@ -208,7 +208,7 @@ func describeWaitingRecords(ctx context.Context, q querier, ws []waitingRecord, 
 	asks := make([]recordAsk, len(ws))
 	var ids, services []string
 	for i, w := range ws {
-		asks[i] = recordAsk{w.service, w.key, w.value}
+		asks[i] = recordAsk{w.service, w.keyID, w.value}
 		ids = append(ids, w.targets...)
 		if w.current != "" {
 			ids = append(ids, w.current)
@@ -517,9 +517,12 @@ func (recordApprovals) Decide(ctx context.Context, tx pgx.Tx, actorID string, d 
 			return ApprovalDone{}, err
 		}
 	}
+	// The link is on the record's own key, by uuid: recordKeyID refuses it
+	// when another row of its name is in effect now, rather than placing a
+	// record under that other row.
 	t, _ := relationship.ByName(relationship.TypeManages)
 	spec := RelationshipSpec{Type: t.Name, UpstreamKind: relationship.KindComponent, Upstream: it.service, DownstreamKind: w.targetKind,
-		Downstream: target, Key: w.key, Value: w.value, By: relationship.ByProposal}
+		Downstream: target, Key: w.keyID, Value: w.value, By: relationship.ByProposal}
 	if err := spec.nameInstance(); err != nil {
 		return ApprovalDone{}, err
 	}

@@ -44,7 +44,10 @@ type MatchedThing struct{ Kind, ID, Name, Label string }
 // RecordField is one thing a service says of what a record is about.
 type RecordField struct{ Key, Label, Value string }
 
-// recordAsk is a record to read the finding of.
+// recordAsk is a record to read the finding of. Its key is a property
+// type's name, read as the one in effect, or a uuid, read as that row: a
+// record kept under a key since shadowed by another of its name is still
+// its own record.
 type recordAsk struct{ service, key, value string }
 
 // recordFinding is what is kept for a record, before it is worded.
@@ -82,7 +85,10 @@ func readFindings(ctx context.Context, q querier, asks []recordAsk, components, 
 	}
 	rows, err := q.Query(ctx, with+`ask as materialized (
 			select u.n, u.service, t.id as key_id, u.value from unnest($1::uuid[], $2::text[], $3::text[]) with ordinality as u(service, key, value, n)
-			join property_type_in_effect() t on t.name = u.key
+			cross join lateral (
+				select e.id from property_type_in_effect() e where e.name = u.key
+				union all
+				select p.id from property_type p where p.id::text = u.key) t
 		), svc as materialized (
 			select s.service as id, component_chain_place(s.service) is not null as at_location,
 				exists (select 1 from component c join product p on p.id = c.product_id join driver d on d.id = p.driver_id
