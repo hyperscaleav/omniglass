@@ -116,21 +116,32 @@ func TestARematchLeavesTheFirstComponentsPastWhereItWas(t *testing.T) {
 	}
 	f := newFanIngest(t)
 	f.codecs(t, "codec-a", "codec-b")
-	report := func(v float64) {
+	// Every time is pinned, half an hour apart, from one clock: the values'
+	// dates and the relationships' bounds, so no skew between this process
+	// and the database orders them.
+	t0 := time.Now().UTC().Add(-3 * time.Hour).Truncate(time.Second)
+	at := func(m int) time.Time { return t0.Add(time.Duration(m) * time.Minute) }
+	report := func(v float64, ts time.Time) {
 		t.Helper()
-		subject, ev := f.webhookLane(recordValue("zr-q", v, time.Now().UTC()))
+		subject, ev := f.webhookLane(recordValue("zr-q", v, ts))
 		f.deliver(t, subject, ev, "")
 	}
-	report(1) // unmatched
-	time.Sleep(5 * time.Millisecond)
+	bound := func(id string, from time.Time, to *time.Time) {
+		t.Helper()
+		if _, err := f.conn.Exec(f.ctx, `update manages_relationship set created_at = $2, ended_at = $3 where id = $1::uuid`, id, from, to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report(1, at(0)) // unmatched
 	a := f.manage(t, "meetings-cloud", "zr-q", "component", "codec-a")
-	time.Sleep(5 * time.Millisecond)
-	report(2)
-	time.Sleep(5 * time.Millisecond)
+	bound(a, at(30), nil)
+	report(2, at(60))
 	f.end(t, a)
-	f.manage(t, "meetings-cloud", "zr-q", "component", "codec-b")
-	time.Sleep(5 * time.Millisecond)
-	report(3)
+	ended := at(90)
+	bound(a, at(30), &ended)
+	b := f.manage(t, "meetings-cloud", "zr-q", "component", "codec-b")
+	bound(b, at(90), nil)
+	report(3, at(120))
 
 	if got := f.serviceSeries(t, "zr-q"); !slices.Equal(got, []float64{1, 2, 3}) {
 		t.Errorf("the service holds %v under zr-q, want [1 2 3]", got)
