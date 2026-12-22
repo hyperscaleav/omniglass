@@ -295,8 +295,10 @@ sits under; whether they should is the open question of #3040. A filter that nam
 within read too: `GET /alarms?location=` naming a location the caller cannot read narrows to nothing, as
 a location that does not exist does.
 
-What touched a row the caller can read is the one exception
-([ADR-3633](/developer/architecture/decisions/adr-3633/)). A reader of a component or a system sees all
+What touched a row the caller can read is one exception
+([ADR-3633](/developer/architecture/decisions/adr-3633/)); the other is a command refusal that names the
+platform a display's command goes through
+([below](#a-command-sent-through-a-managing-component)). A reader of a component or a system sees all
 of its data, and each outside thing that touched it by that thing's name and label, as plain text: the
 component whose alarm caused one of its alarms (`root_alarm`, on the alarm, health and notification
 reads) and each service that reported the values behind an alarm (`managed_by` and `scheduled_by`). Neither
@@ -512,6 +514,13 @@ They gain nothing else there:
 - A command to another display the platform manages needs a grant on that display.
 - The command they sent shows the platform as hidden. When the platform cannot pass a command on, the
   refusal names the platform by its name, and nothing else of it.
+
+One link takes a grant on the platform too: a manages relationship a match made only from a value a
+person typed on the display. Whoever may edit the display could type the id of a record the platform
+lists for some other device, and the match would link it. So a command through that link also needs
+`command:issue` on the platform, else a 403 that names the platform. A link a person made by hand (which
+takes `update` on both ends), or one a match made from a value the display reported itself, needs the
+display alone.
 
 The audit row of each command names the person, the component and the platform it went through.
 

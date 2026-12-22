@@ -64,7 +64,9 @@ Some components can be commanded through another one. A UCC platform can reboot 
 a [manages relationship](/concepts/fleet/relationships/#sending-through-a-managing-component)
 says so and the codec cannot take the command itself, the platform sends it. You issue it on the codec
 as usual, from the API or the CLI. You need `command:issue` on the codec only, and nothing on the
-platform. If the platform cannot pass it on, the answer says why and nothing is sent.
+platform. The one exception: when the codec is linked to the platform only because someone typed a value
+on the codec, you need `command:issue` on the platform too. If the platform cannot pass it on, the answer
+says why and nothing is sent.
 
 ### When none can reach the component
 

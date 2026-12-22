@@ -139,7 +139,7 @@ func (r *routeRig) issue(commandType, value, params string) (*storage.Command, e
 	if params != "" {
 		p = []byte(params)
 	}
-	return r.gw.IssueComponentCommand(r.ctx, r.actor, r.codec, commandType, "", v, p)
+	return r.gw.IssueComponentCommand(r.ctx, r.actor, r.codec, commandType, "", v, p, scope.Set{All: true})
 }
 
 func (r *routeRig) mustIssue(t *testing.T, commandType, value, params string) *storage.Command {
@@ -716,9 +716,14 @@ func TestADeletedManagerLeavesTheCommand(t *testing.T) {
 }
 
 // A manages relationship a match made hands nobody a command (#3760): one
-// sent through it takes command:issue on the component it is for, as through
-// a relationship made by hand, and command:issue on the platform alone
-// commands none of the components it manages (#3889).
+// sent through it takes command:issue on the component it is for, and
+// command:issue on the platform alone commands none of the components it
+// manages (#3889). While the link stands only on a value a person typed on the
+// component, whoever may edit the component could have typed it to point the
+// platform at someone else's device, so the command also needs command:issue
+// on the platform. Once the component reports that value itself, the link
+// stands on its own word and its grant alone sends the command, as through a
+// relationship made by hand.
 func TestAMatchGivesNobodyACommand(t *testing.T) {
 	t.Parallel()
 	r := newRouteRig(t, codecSpec)
@@ -761,9 +766,33 @@ func TestAMatchGivesNobodyACommand(t *testing.T) {
 			t.Errorf("a caller with command:issue on %s = %v, want forbidden", who, err)
 		}
 	}
-	id, err := r.gw.ResolveActionTarget(r.ctx, "component", r.codec, all, scope.Set{IDs: []string{r.codec}})
+	codecOnly := scope.Set{IDs: []string{r.codec}}
+	id, err := r.gw.ResolveActionTarget(r.ctx, "component", r.codec, all, codecOnly)
 	must(err)
-	cmd, err := r.gw.IssueComponentCommand(r.ctx, r.actor, id, "reboot", "", nil, nil)
+
+	// The link stands on a typed value: the codec alone is not enough.
+	_, err = r.gw.IssueComponentCommand(r.ctx, r.actor, id, "reboot", "", nil, nil, codecOnly)
+	var refused *storage.CommandRouteRefusal
+	if !errors.As(err, &refused) || !refused.Forbidden || !strings.Contains(refused.Reason, "ucc-cloud manages this component only because of a value a person typed") {
+		t.Fatalf("with the codec alone over a typed value = %v, want a forbidden refusal naming the platform", err)
+	}
+	if strings.Contains(refused.Reason, "D-1") || strings.Contains(refused.Reason, r.uccEP) {
+		t.Errorf("the refusal tells more than the platform's name: %s", refused.Reason)
+	}
+	if n := r.count(t, `select count(*) from command where component_id = $1`, r.codec); n != 0 {
+		t.Errorf("a refused reboot left %d commands", n)
+	}
+	cmd, err := r.gw.IssueComponentCommand(r.ctx, r.actor, id, "reboot", "", nil, nil, scope.Set{IDs: []string{r.codec, r.ucc}})
+	must(err)
+	if v := r.command(t, cmd.ID).Via; v != "ucc-cloud" {
+		t.Errorf("with the codec and the platform the reboot went through %q, want the platform", v)
+	}
+
+	// The codec says the value itself: the codec alone sends it.
+	_, err = r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: "own-word", Writer: storage.PushWriter(), Properties: []storage.PropertySampleWrite{
+		{OwnerKind: "component", OwnerID: r.codec, Key: "ucc-room-id", Value: "D-1", TS: time.Now()}}})
+	must(err)
+	cmd, err = r.gw.IssueComponentCommand(r.ctx, r.actor, id, "reboot", "", nil, nil, codecOnly)
 	must(err)
 	if v := r.command(t, cmd.ID).Via; v != "ucc-cloud" {
 		t.Errorf("with the codec alone the reboot went through %q, want the platform", v)

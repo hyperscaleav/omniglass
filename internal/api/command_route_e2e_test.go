@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/scope"
@@ -255,4 +256,72 @@ func TestACommandThroughAPlatformNeedsOnlyTheDisplay(t *testing.T) {
 		t.Errorf("a reboot while the platform is out = %d %s, want a 409 naming it", st, got)
 	}
 	tells("the refusal", got)
+}
+
+// A link a match made from a value a person typed is not the display's own
+// word, so it hands the display's editor no command through the platform
+// (#3889): an operator who may edit and command one display types the id of a
+// record the platform lists that nothing matched, the match links that record
+// to their display, and a reboot through the platform is refused with a 403
+// until they may command the platform too. Nothing reaches the record.
+func TestATypedValueDoesNotPointThePlatformAtAnotherDevice(t *testing.T) {
+	t.Parallel()
+	r := newRoutedHTTP(t)
+	f := r.relationshipE2E
+	all := scope.Set{All: true}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.component("panel-2", f.display)
+	f.ids["panel-2"] = entityID(t, f.c, f.owner, "/components", "panel-2")
+
+	// The platform matches its records by the room id a component says.
+	name := "ucc-matching"
+	spec := `{"version": 1, "transport": "tcp", "inputs": [{"name": "host", "kind": "string", "required": true}],
+		"polls": [{"name": "status", "schedule": {"every": "30s"}, "request": {"line": "GET"}, "emits": [{"name": "volume", "extract": {"regex": "^VOL (\\S+)$"}}]}],
+		"provides": [{"type": "manages", "instances": "records", "for": "component", "record_key": {"key": "ucc-room-id", "unique": true},
+			"match": ["record[\"ucc-room-id\"] == component[\"ucc-room-id\"]"]}]}`
+	_, err := r.pg.CreateDriver(f.ctx, "", storage.Driver{Name: name, Label: name, Version: "1.0.0", Spec: []byte(spec)})
+	must(err)
+	_, err = r.pg.CreateProduct(f.ctx, "", storage.Product{Name: name, Label: name, Kind: string(storage.ProductService), DriverID: &name, ComponentType: "display"})
+	must(err)
+	_, err = r.pg.UpdateComponent(f.ctx, "", "ucc-cloud", storage.ComponentPatch{ProductName: &name, Match: storage.MatchUse{ComponentUpdate: all, SystemUpdate: all}}, all, all)
+	must(err)
+	// It lists D-9, a room nothing in the inventory is.
+	now := time.Now()
+	_, err = r.pg.LandBatch(f.ctx, storage.IngestBatch{BatchID: "records", Writer: storage.PushWriter(),
+		Unmatched: []storage.UnmatchedRecordWrite{{ManagedByID: f.ids["ucc-cloud"], Key: "ucc-room-id", Value: "D-9", Count: 1, FirstAt: now, LastAt: now}},
+		Records:   []storage.ServiceRecordWrite{{ServiceID: f.ids["ucc-cloud"], Key: "ucc-room-id", Value: "D-9", Fields: map[string]string{"ucc-room-id": "D-9"}}}})
+	must(err)
+
+	// The panel's editor types D-9 on the panel, and the match links it.
+	on := func(role string) grant { return grant{role: role, scopeKind: "component", scopeID: f.ids["panel-2"]} }
+	editor := f.user("panel-2-editor", on("operator"), on("component-editor"))
+	f.c.do(editor, http.MethodPut, "/components/panel-2/properties/ucc-room-id", map[string]any{"value": "D-9"}, http.StatusOK)
+	_, err = r.pg.MatchRecords(f.ctx)
+	must(err)
+	if n := f.count(`select count(*) from manages_relationship where by = 'match' and ended_at is null and downstream_component_id = $1`, f.ids["panel-2"]); n != 1 {
+		t.Fatalf("the match made %d links to the panel, want one", n)
+	}
+	_, err = r.pg.ResolveRecordOwners(f.ctx, map[string][]storage.IdentityKey{f.ids["ucc-cloud"]: {{Key: "ucc-room-id", Value: "D-9"}}})
+	must(err)
+
+	// The reboot is refused, names the platform alone, and reaches nothing.
+	st, got := f.c.send(editor, http.MethodPost, "/components/panel-2/commands:issue", map[string]any{"command_type": "reboot"})
+	if st != http.StatusForbidden || !strings.Contains(string(got), "ucc-cloud manages this component only because of a value a person typed") {
+		t.Errorf("a reboot over a typed value = %d %s, want a 403 naming the platform", st, got)
+	}
+	for _, s := range []string{f.ids["ucc-cloud"], "edge-cloud", r.endpoint, "ucc-proto"} {
+		if strings.Contains(string(got), s) {
+			t.Errorf("the refusal holds %q: %s", s, got)
+		}
+	}
+	pulled, err := r.pg.PendingOutpostCommands(f.ctx, "edge-cloud")
+	must(err)
+	if len(pulled) != 0 {
+		t.Errorf("the platform's outpost pulled %+v, want nothing", pulled)
+	}
 }

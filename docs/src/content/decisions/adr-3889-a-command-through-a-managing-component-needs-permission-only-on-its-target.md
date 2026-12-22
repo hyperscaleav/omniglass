@@ -2,8 +2,8 @@
 title: "A command through a managing component needs permission only on its target"
 date: 2026-12-22
 status: Accepted
-summary: "Access to the commands a component hands to the component that manages it is governed by the component. `command:issue` on a display is the whole check for a command that goes through its platform: no grant on the platform is asked for, and none is gained. It replaces #3764's check on both ends. A refusal names the platform by its name alone; the audit row names the person, the display and the platform."
-refs: [3889, 3764, 3633, 3753]
+summary: "Access to the commands a component hands to the component that manages it is governed by the component. `command:issue` on a display is the whole check for a command that goes through its platform: no grant on the platform is asked for, and none is gained. It replaces #3764's check on both ends. A link a match made only from a value a person typed on the display also needs `command:issue` on the platform. A refusal names the platform by its name alone; the audit row names the person, the display and the platform."
+refs: [3889, 3764, 3633, 3753, 3040]
 ---
 
 - **Date:** 2026-12-22 | **Status:** Accepted | **Pages:** [identity and access](/concepts/access/identity-access/#a-command-sent-through-a-managing-component), [commands](/concepts/telemetry/commands/#sent-through-another-component), [relationships](/concepts/fleet/relationships/#sending-through-a-managing-component), [commands in daily work](/user-guide/daily-work/commands/#sent-through-another-component)
@@ -27,7 +27,15 @@ refs: [3889, 3764, 3633, 3753]
   4. **The audit row says who, what and through what.** Each command's audit row names the person, the
      display and the platform it went through (`via`), so the platform's owner can see every command that
      went through it.
-  5. **The same rule for ports and outlets.** An action on a switch port or a power outlet that a
+  5. **A link made from a typed value also takes the platform.** A manages relationship a match made only
+     from a value a person typed on the display (no compared field of the record agrees with a value the
+     display reported itself) also needs `command:issue` on the platform, else a 403 that names the
+     platform by its name alone. Whoever may update the display could type the id of a record the platform
+     lists for another device, and the match would link it, so the display's grant would reach a device
+     nobody gave them. A link made by hand takes `update` on both ends, and a value the display reported
+     is its own word, so either needs the display alone. A link whose value came through another
+     service's link is treated as typed.
+  6. **The same rule for ports and outlets.** An action on a switch port or a power outlet that a
      component hands to the switch or power unit it plugs into (#3753) takes the same rule when it is built:
      permission on the component it is for, nothing on the switch or power unit.
 - **Context:** the architect, 2026-12-22: "When we delegate commands and telemetry to a component, access
@@ -38,7 +46,8 @@ refs: [3889, 3764, 3633, 3753]
   keys. Under the two-sided check, rebooting one display through a meeting room platform took a command
   grant on the whole platform, which is the opposite.
 - **Cost accepted:** a person who may command a display can make the platform act for it, and learns the
-  platform's name when the platform cannot. The platform does only what its driver declares it can do for
+  platform's name when the platform cannot (amending [ADR-3040](/developer/architecture/decisions/adr-3040/),
+  which otherwise answers a row outside read as no row). The platform does only what its driver declares it can do for
   that one display, and nothing about the platform beyond its name reaches the caller.
 - **Not chosen:** keeping the check on both ends (it makes delegation of one system impossible without
   handing over the platform); a separate "may route through" permission on the platform (a second grant to
