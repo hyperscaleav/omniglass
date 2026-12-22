@@ -1,0 +1,26 @@
+# #3314: a system made without a label wears its place's label. The create
+# form now says which label it will get, and the system's page names the system.
+title: A system shows its own name
+description: Create a system with no label, see the label it will get before saving, then see the system's name beside it on its page.
+steps:
+  - goto: /systems/create?under=hq-tower-14
+    caption: A new system for Floor 14. The label is left to the platform.
+  - click: { role: radio, name: From a standard }
+    caption: Build it from a standard.
+  - select: { target: '[data-testid=create-from-standard] select[aria-label=Standard]', value: ds55 }
+    caption: A digital sign standard.
+  - click: '[data-testid=create-from-standard] >> text=Unclassified'
+    caption: Choose what kind of system it is.
+  - click: '[role=option]:has-text("Board Meeting")'
+    caption: A board meeting system.
+  - wait: { selector: '[data-testid=create-from-standard] input[placeholder*="Floor 14"]' }
+    caption: The Label box shows the label it will get, so a blank label holds no surprise.
+    hold: 1500
+    poster: true
+  - type: { target: '[data-testid=create-from-standard] input[placeholder="minted from its type"]', text: lobby-sign-14 }
+    caption: Give the system its own name.
+  - click: { role: button, name: Create system }
+    caption: Create it.
+  - wait: { selector: '[data-system-address]:has-text("lobby-sign-14")', timeout: 20000 }
+    caption: The page title shows the label and the system's own name beside it, so you know which system this is.
+    hold: 2000
