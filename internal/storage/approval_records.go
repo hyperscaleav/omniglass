@@ -112,7 +112,7 @@ var waitingRecordsSQL = `
 		union all
 		select 'link_move', s.service_id, s.key_id, s.value, r.id, s.candidate_ids[1:1], s.decided_at
 		from service_record s join live r on r.upstream_component_id = s.service_id and r.key_id = s.key_id and r.value = s.value
-		where s.outcome = 'matched' and s.service_id = any($1::uuid[])
+		where s.outcome = 'matched' and s.moved and s.service_id = any($1::uuid[])
 		  and coalesce(r.downstream_component_id, r.downstream_system_id) <> s.candidate_ids[1]
 		union all
 		select 're_point', s.service_id, s.key_id, s.value, o.id, s.candidate_ids[1:1], s.decided_at
@@ -170,9 +170,13 @@ func scanWaitingRecords(rows pgx.Rows) ([]waitingRecord, error) {
 }
 
 func (recordApprovals) List(ctx context.Context, tx pgx.Tx, f ApprovalFilter, sc ApprovalScopes) ([]Approval, error) {
-	// The services with anything waiting, then those the caller may update,
-	// each held to the whole of its grant.
-	rows, err := tx.Query(ctx, `select distinct service_id::text from service_record where outcome in ('several', 'shared', 'matched')`)
+	// The services with anything waiting that the caller's update scope may
+	// reach, read by the partial index and bound into the statement, then each
+	// held to the whole of its grant (an exclusion the filter leaves to the
+	// check).
+	rf := newReadFilter(componentTable, sc.ComponentUpdate, 1)
+	rows, err := tx.Query(ctx, rf.With+` select distinct s.service_id::text from service_record s
+		where (s.outcome in ('several', 'shared') or s.moved) and `+rf.Pred("s.service_id"), rf.Args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read the services with records waiting: %w", err)
 	}
@@ -333,10 +337,17 @@ func approvalThings(ctx context.Context, q querier, ids []string, sc ApprovalSco
 		return out, nil
 	}
 	var comps, syss []string
-	rows, err := q.Query(ctx, `
-		select c.id::text, 'component', c.name, coalesce(c.label, ''), coalesce(component_place(c.id)::text, '') from component c where c.id = any($1::uuid[])
+	// Each is read inside the caller's read scope, so a thing outside it is
+	// not read at all: absent is how it is unreadable here.
+	cf := newNamedReadFilter(componentTable, sc.ComponentRead, 2, "cread")
+	sf := newNamedReadFilter(systemTable, sc.SystemRead, 2+len(cf.Args), "sread")
+	args := append(append([]any{ids}, cf.Args...), sf.Args...)
+	rows, err := q.Query(ctx, joinReadFilters(cf, sf)+`
+		select c.id::text, 'component', c.name, coalesce(c.label, ''), coalesce(component_place(c.id)::text, '') from component c
+		where c.id = any($1::uuid[]) and `+cf.Pred("c.id")+`
 		union all
-		select y.id::text, 'system', y.name, coalesce(y.label, ''), coalesce(system_place(y.id)::text, '') from system y where y.id = any($1::uuid[])`, ids)
+		select y.id::text, 'system', y.name, coalesce(y.label, ''), coalesce(system_place(y.id)::text, '') from system y
+		where y.id = any($1::uuid[]) and `+sf.Pred("y.id"), args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read what approvals name: %w", err)
 	}
@@ -346,6 +357,7 @@ func approvalThings(ctx context.Context, q querier, ids []string, sc ApprovalSco
 			rows.Close()
 			return nil, fmt.Errorf("storage: read what approvals name: %w", err)
 		}
+		t.read = true
 		out[t.ID] = t
 		if t.Kind == relationship.KindComponent {
 			comps = append(comps, t.ID)
@@ -357,21 +369,17 @@ func approvalThings(ctx context.Context, q querier, ids []string, sc ApprovalSco
 		return nil, fmt.Errorf("storage: read what approvals name: %w", err)
 	}
 	for _, tier := range []struct {
-		tbl          scopeTable
-		ids          []string
-		read, update scope.Set
-	}{{componentTable, comps, sc.ComponentRead, sc.ComponentUpdate}, {systemTable, syss, sc.SystemRead, sc.SystemUpdate}} {
-		read, err := inScopeTreeMany(ctx, q, tier.tbl, tier.ids, tier.read)
-		if err != nil {
-			return nil, err
-		}
+		tbl    scopeTable
+		ids    []string
+		update scope.Set
+	}{{componentTable, comps, sc.ComponentUpdate}, {systemTable, syss, sc.SystemUpdate}} {
 		update, err := inScopeTreeMany(ctx, q, tier.tbl, tier.ids, tier.update)
 		if err != nil {
 			return nil, err
 		}
 		for _, id := range tier.ids {
 			t := out[id]
-			t.read, t.update = read[id], read[id] && update[id]
+			t.update = update[id]
 			out[id] = t
 		}
 	}

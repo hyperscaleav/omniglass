@@ -1003,6 +1003,7 @@ func writeMatches(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, err
 	}
 	var outcomes, lines, fields, says, kinds, cands []string
 	var found []int32
+	var moved []bool
 	for _, r := range recs {
 		line, field, kind := "", "", ""
 		if r.line != nil {
@@ -1018,6 +1019,9 @@ func writeMatches(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, err
 		counted := min(len(r.found), matchCountedMost+1)
 		outcomes, lines, fields, says = append(outcomes, r.outcome), append(lines, line), append(fields, field), append(says, r.fields[field])
 		kinds, found, cands = append(kinds, kind), append(found, int32(counted)), append(cands, pgTextArray(ids))
+		// A move waits for an admin: the match finds one target and the live
+		// link leads to another.
+		moved = append(moved, r.outcome == MatchMatched && r.link != "" && r.target != r.found[0].id)
 	}
 	// A rejection answers one finding (#3761): where the finding changes, it
 	// goes, so the same finding coming back later waits again. The delete reads
@@ -1036,15 +1040,15 @@ func writeMatches(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, err
 	}
 	if _, err := tx.Exec(ctx, `
 		update service_record s set outcome = u.outcome, line = nullif(u.line, ''), field_key_id = t.id, said_value = nullif(u.says, ''),
-			target_kind = nullif(u.kind, ''), found = u.found, candidate_ids = u.cands::uuid[],
+			target_kind = nullif(u.kind, ''), found = u.found, candidate_ids = u.cands::uuid[], moved = u.moved,
 			-- When the finding last changed, so an approval waits since it first stood (#3761).
 			decided_at = case when s.outcome is distinct from u.outcome or s.candidate_ids is distinct from u.cands::uuid[]
 				then now() else s.decided_at end
-		from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::int[], $10::text[])
-			as u(service, key_id, value, outcome, line, field, says, kind, found, cands)
+		from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::int[], $10::text[], $11::bool[])
+			as u(service, key_id, value, outcome, line, field, says, kind, found, cands, moved)
 		left join property_type_in_effect() t on t.name = u.field
 		where s.service_id = u.service and s.key_id = u.key_id and s.value = u.value`,
-		services, keyIDs, values, outcomes, lines, fields, says, kinds, found, cands); err != nil {
+		services, keyIDs, values, outcomes, lines, fields, says, kinds, found, cands, moved); err != nil {
 		return 0, fmt.Errorf("storage: keep what the records matched: %w", err)
 	}
 	return linked, nil

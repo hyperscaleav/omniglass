@@ -1356,6 +1356,57 @@ func TestQueryCostOfListingApprovals(t *testing.T) {
 	})
 }
 
+// An admin opens Approvals in a fleet where every record is linked and none
+// waits (#3761). The list reads the records that wait, by their partial
+// index, so what it reads does not grow with the linked records.
+func TestQueryCostOfListingApprovalsAmongLinkedRecords(t *testing.T) {
+	t.Parallel()
+	sc := storage.ApprovalScopes{RelationshipScopes: storage.RelationshipScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}, LocationRead: all}
+	r := querycost.Check(t, querycost.Path{
+		Name:         "list the approvals when only linked records exist",
+		LogEveryPlan: true,
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw := waitingFleet(t, db, items)
+			// Only the linked records stay: the ambiguous ones are let go.
+			db.Exec(t, `delete from service_record where outcome = 'several'`)
+			db.Exec(t, `analyze service_record`)
+			return func() error {
+				got, err := gw.ListApprovals(context.Background(), storage.ApprovalFilter{}, sc)
+				if err == nil && len(got) != 0 {
+					err = fmt.Errorf("%d items listed, want none", len(got))
+				}
+				return err
+			}
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var linked int
+			if err := db.Conn.QueryRow(context.Background(), `select count(*) from service_record where outcome = 'matched'`).Scan(&linked); err != nil {
+				t.Fatal(err)
+			}
+			if linked != items {
+				t.Errorf("%d linked records, want %d", linked, items)
+			}
+		},
+	})
+	found := false
+	for sql, large := range r.Large.Costs {
+		if !strings.Contains(sql, "from service_record s") || !strings.Contains(sql, "s.moved") {
+			continue
+		}
+		found = true
+		small := r.Small.Costs[sql]
+		if large.Read < 0 || small.Read < 0 {
+			t.Errorf("no plan was logged for the waiting-services read")
+		}
+		if large.Read > small.Read {
+			t.Errorf("the read of the waiting services read %d rows with %d linked records and %d with %d: it must not grow", small.Read, r.Small.Items, large.Read, r.Large.Items)
+		}
+	}
+	if !found {
+		t.Error("the waiting-services read did not run")
+	}
+}
+
 // The sweep of unfinished adds runs every five minutes over a fleet where
 // nothing is being added (#3546): it reads only the marked rows, through their
 // partial index, whatever the fleet's size.
