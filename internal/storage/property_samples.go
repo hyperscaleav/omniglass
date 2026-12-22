@@ -206,7 +206,7 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 		if ts.IsZero() {
 			ts = time.Now().UTC()
 		}
-		if stamps[i], err = clock.cap(ctx, ev.Key, ts, ev.Record != nil); err != nil {
+		if stamps[i], err = clock.cap(ctx, ev.Key, ev.Instance, ts); err != nil {
 			return 0, err
 		}
 	}

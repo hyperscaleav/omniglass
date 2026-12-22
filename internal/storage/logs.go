@@ -38,10 +38,6 @@ type LogLineWrite struct {
 	// line the ingest placed on the component its record is about, empty on a
 	// line a component reported itself.
 	UpstreamID string
-	// Kept is a line a service keeps under one of its records (#3820): its
-	// time is held to the database's clock as a kept value's is
-	// (sampleClock).
-	Kept bool
 }
 
 // OutpostLogWrite is one of an outpost's own log lines to persist: the self-log lane
@@ -188,7 +184,7 @@ func (p *PG) writeLogLines(ctx context.Context, tx pgx.Tx, lines []LogLineWrite)
 			ts[i] = time.Now().UTC()
 		}
 		var err error
-		if ts[i], err = clock.cap(ctx, "", ts[i], l.Kept); err != nil {
+		if ts[i], err = clock.cap(ctx, "", l.Instance, ts[i]); err != nil {
 			return err
 		}
 		arc, err := p.ownerArcValue(ctx, tx, "component", l.OwnerID)

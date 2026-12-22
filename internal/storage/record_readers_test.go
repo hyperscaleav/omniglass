@@ -16,6 +16,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest/accesspath"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest/querycount"
 	"github.com/hyperscaleav/omniglass/internal/tail"
 )
 
@@ -1022,9 +1023,9 @@ func TestDeletingAServiceSettlesItsLinksAFewSeriesAtATime(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.gw.ExportSetLinkHook(nil)
-	// One link's two series locks a part, and the shared lock that holds the
-	// rules' keys.
-	if parts < 4 || most > 3 {
+	// One link's two series locks a part, the shared lock that holds the
+	// rules' keys, and the label and member locks a component's delete takes.
+	if parts < 4 || most > 5 {
 		t.Errorf("the delete locked its four links' series in %d parts, holding at most %d advisory locks, want four parts of one link each", parts, most)
 	}
 	if got := r.rows(t, alarms, comps); len(got) != 4 || slices.ContainsFunc(got, func(s string) bool { return s != storage.ClearReasonLinkEnded }) {
@@ -1398,5 +1399,172 @@ func TestALinkEndingAsItsRecordFirstReportsAKeyLeavesNoAlarm(t *testing.T) {
 	}
 	if got := r.rows(t, `select 1 from component_event_rule_firing where component_id = $1::uuid`, r.projector); len(got) != 0 {
 		t.Errorf("proj-1 holds %d firings after the link ended, want none", len(got))
+	}
+}
+
+// Ending a record's link leaves alone what the component's own values hold
+// (#3820). An end locks the series of every rule bound to the component, but
+// it settles only those on a key the record carries: a streak on another key
+// goes on from when it began.
+func TestEndingALinkLeavesTheComponentsOwnStreaks(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "left-on", SampleKey: "power-state",
+		Fire: exprCriteria(`value == "on"`), FireSustain: time.Hour, Severity: "warning", FireEventType: "rule-fired"}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	bindComponents(t, r.gw, "left-on", r.projectorN)
+	r.keepMetric(t, "light-source-hours", 150, time.Now().UTC())
+	if err := r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.projector,
+		Key: "power-state", Value: "on", Source: "feed", TS: time.Now().UTC()}}); err != nil {
+		t.Fatal(err)
+	}
+	r.tick(t)
+	streak := `select s.since::text from component_event_rule_state s join component_event_rule e on e.id = s.rule_id
+		where e.name = 'left-on' and s.component_id = $1::uuid`
+	before := r.rows(t, streak, r.projector)
+	if len(before) != 1 {
+		t.Fatalf("proj-1 holds streaks %v, want the one its own value started", before)
+	}
+	if err := r.gw.EndRelationship(r.ctx, "", r.rel, allRelScopes()); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.rows(t, streak, r.projector); !slices.Equal(got, before) {
+		t.Errorf("proj-1's own streak = %v after a record that never reported its key left, want %v", got, before)
+	}
+}
+
+// A push may name a record's instance itself, with no relationship beside it.
+// The row lands among the record's rows, so its time is held to the server's
+// clock as theirs is (#3820, ADR-3820 point 10): dated a year ahead, it would
+// outrank every report about the record's next component until then.
+func TestARowPushedToARecordsInstanceIsHeldToTheClock(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	ahead := time.Now().UTC().AddDate(1, 0, 0)
+	if err := r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.service,
+		Key: "power-state", Instance: r.rec(t, "zr-1"), Value: "on", Source: "feed", TS: ahead}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.gw.EndRelationship(r.ctx, "", r.rel, allRelScopes()); err != nil {
+		t.Fatal(err)
+	}
+	next, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "proj-2"}, r.all, r.all, r.all, r.all, r.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, err := r.gw.CreateRelationship(r.ctx, "", manage("meetings-cloud", "zr-1", next.Name), allRelScopes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.keepPropertyFor(t, r.service, rel.ID, "zr-1", "power-state", "off")
+	v, err := r.gw.LatestValue(r.ctx, "component", next.Name, "power-state", "", "observed", r.all)
+	if err != nil || v == nil || string(v.Value) != `"off"` {
+		t.Errorf("proj-2's power state = %+v (%v), want its own report, off, not the value pushed with a time a year ahead", v, err)
+	}
+}
+
+// A value an older release stored on the component from the platform, and that
+// the upgrade could not move, has the same observer as what the platform keeps
+// now (#3820). The newer of the two speaks for that observer: an alarm the old
+// value raised clears once the platform reports otherwise, and the component's
+// page shows one value, not two.
+func TestAnOlderStoredValueGivesWayToWhatThePlatformKeepsNow(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "lamp-on", SampleKey: "power-state",
+		Fire: exprCriteria(`value == "on"`), Severity: "warning", FireEventType: "rule-fired"}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	r.exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, instance, value, provenance, source, upstream_component_id)
+		values (now() - interval '1 hour', 'component', $1, (select id from property_type where name = 'power-state'), '', '"on"', 'observed', 'meetings-cloud/feed', $2)`,
+		r.projector, r.service)
+	r.exec(t, `with s as (insert into metric_series (metric_type_id, owner_kind, component_id, provenance, source, upstream_component_id)
+			values ((select id from metric_type where name = 'light-source-hours'), 'component', $1, 'observed', 'meetings-cloud/feed', $2) returning id)
+		insert into metric (series_id, ts, value) select id, now() - interval '1 minute', 7 from s`, r.projector, r.service)
+	bindComponents(t, r.gw, "lamp-on", r.projectorN)
+	r.tick(t)
+	open := `select a.id::text from alarm a where a.component_id = $1::uuid and a.cleared_at is null`
+	if got := r.rows(t, open, r.projector); len(got) != 1 {
+		t.Fatalf("proj-1's open alarms = %v, want lamp-on from the value stored on it", got)
+	}
+	r.keepProperty(t, "power-state", "off", time.Now().UTC())
+	r.keepMetric(t, "light-source-hours", 8, time.Now().UTC())
+	r.tick(t)
+	if got := r.rows(t, open, r.projector); len(got) != 0 {
+		t.Errorf("proj-1's open alarms = %v after the platform reported off, want none", got)
+	}
+	// Another service's record says off too, and its link ends: the end
+	// evaluates the rule again on what the component still reads.
+	other, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "other-cloud"}, r.all, r.all, r.all, r.all, r.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, err := r.gw.CreateRelationship(r.ctx, "", manage("other-cloud", "zr-9", r.projectorN), allRelScopes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.keepPropertyFor(t, other.ID, rel.ID, "zr-9", "power-state", "on")
+	r.tick(t)
+	if got := r.rows(t, open, r.projector); len(got) != 1 {
+		t.Fatalf("proj-1's open alarms = %v, want lamp-on from the other service", got)
+	}
+	if err := r.gw.EndRelationship(r.ctx, "", rel.ID, allRelScopes()); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.rows(t, open, r.projector); len(got) != 0 {
+		t.Errorf("proj-1's open alarms = %v once the other service's link ended, want none: the platform says off, and the older value stored on it is not a second voice", got)
+	}
+	for key, want := range map[string]string{"power-state": `"off"`, "light-source-hours": "8"} {
+		keys, err := r.gw.ComponentInstances(r.ctx, r.projectorN, key, r.all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(keys) != 1 || len(keys[0].Instances) != 1 || string(keys[0].Instances[0].Value) != want {
+			t.Errorf("proj-1's %s = %+v, want the one value %s from meetings-cloud/feed", key, keys, want)
+		}
+	}
+}
+
+// A landing that evaluates its samples (the bench's reference) asks once which
+// of its components a record links to (#3820), not once for each sample: a
+// batch brings many samples of one component, and the answer is the same for
+// all of them.
+func TestALandingAsksOnceWhichComponentsARecordLinks(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "left-on", SampleKey: "power-state",
+		Fire: exprCriteria(`value == "on"`), FireSustain: time.Hour, Severity: "warning", FireEventType: "rule-fired"}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	bindComponents(t, r.gw, "left-on", r.projectorN)
+	counter := querycount.New()
+	gw, err := storage.NewPG(r.ctx, r.dsn, storage.WithQueryTracer(counter))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(gw.Close)
+	reference, err := gw.Evaluator("per-mark-serial")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	batch := storage.IngestBatch{Writer: storage.PushWriter()}
+	for i := range 20 {
+		batch.Properties = append(batch.Properties, storage.PropertySampleWrite{OwnerKind: "component", OwnerID: r.projector,
+			Key: "power-state", Source: "feed", Value: []string{"on", "off"}[i%2], TS: now.Add(time.Duration(i-20) * time.Second)})
+	}
+	counter.Reset()
+	if res, err := reference.Land(r.ctx, batch); err != nil || !res.Landed {
+		t.Fatalf("land the batch: %+v, %v", res, err)
+	}
+	asked := 0
+	for _, sql := range counter.Statements() {
+		if strings.Contains(sql, "bool_or(r.ended_at is null)") {
+			asked++
+		}
+	}
+	if asked != 1 {
+		t.Errorf("a batch of 20 samples of one component asked %d times which components a record links to, want once", asked)
 	}
 }

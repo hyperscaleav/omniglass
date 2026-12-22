@@ -95,25 +95,53 @@ func observedPerspectivesSQL(lane, value, col string) (walk, newest string) {
 			order by i.instance, n.upstream_component_id, %[4]s, n.ts desc, n.id desc)`, lane, value, col,
 		sourceKeySQL("i.source", "n.upstream_component_id"), notOwnRecordSQL(col, "$2::uuid", "i.instance"))
 	if col == "component_id" {
-		newest = `(select * from ` + newest + ` own union all ` + linkedPerspectivesSQL(lane, value) + `)`
+		newest = newestPerspectivesSQL(`select * from ` + newest + ` own union all ` + linkedPerspectivesSQL(lane, value))
 	}
 	return walk, newest
+}
+
+// newestPerspectivesSQL is the newest row of each perspective among rows (a
+// query of rows as observedPerspectivesSQL's newest shapes them): a
+// component's own beside those it reads through a relationship (#3820). A row
+// an older release stored on the component from the same service and endpoint
+// is the same perspective, so the newer of the two is its value, never both.
+func newestPerspectivesSQL(rows string) string {
+	key := sourceKeySQL("z.source", "z.upstream_component_id")
+	return `(select distinct on (z.instance, z.upstream_component_id, ` + key + `) z.* from (` + rows + `) z
+		order by z.instance, z.upstream_component_id, ` + key + `, z.ts desc, z.id desc)`
 }
 
 // linkedPerspectivesSQL is the newest observed row of each perspective of
 // one key ($3) a component ($1 owner kind, $2 arc) reads through a live
 // relationship to a service's record (#3820, recordLinksSQL): per service and
 // endpoint, the newest row the service keeps under the record, shaped as
-// observedPerspectivesSQL's newest reads it. lane and value are its.
+// observedPerspectivesSQL's newest reads it. lane and value are its. The
+// service's sources of the key are walked one index probe at a time, and each
+// one's newest row under the record is a probe of its own
+// (property_source_series_idx leads with owner, type, source and instance), so
+// the read never grows with the record's history. The walk names no record:
+// a service has a source an endpoint, and one that reported nothing under
+// this record costs one empty probe.
 func linkedPerspectivesSQL(lane, value string) string {
 	return fmt.Sprintf(`(
 			select n.value, n.ts, n.id, n.provenance, ''::text as instance, `+linkedSourceSQL("l", "n")+` as source, l.service as upstream_component_id
 			from `+recordLinksSQL("$2::uuid", false)+` l
 			cross join lateral (
-				select distinct on (source) %[2]s as value, ts, provenance, id, source from %[1]s
-				where component_id = l.service and %[1]s_type_id = (select k.id from %[1]s_type_in_effect() k where k.name = $3)
-				  and instance = l.record and provenance = 'observed' and upstream_component_id is null
-				order by source, ts desc, id desc) n
+				with recursive k(id) as (select k.id from %[1]s_type_in_effect() k where k.name = $3),
+				src(source) as (
+					(select x.source from %[1]s x
+						where x.component_id = l.service and x.%[1]s_type_id = (select id from k) and x.provenance = 'observed'
+						order by x.source limit 1)
+					union all
+					select nx.source from src cross join lateral (select x.source from %[1]s x
+						where x.component_id = l.service and x.%[1]s_type_id = (select id from k) and x.provenance = 'observed'
+						  and x.source > src.source
+						order by x.source limit 1) nx)
+				select nv.*, src.source from src cross join lateral (
+					select %[2]s as value, ts, provenance, id from %[1]s
+					where component_id = l.service and %[1]s_type_id = (select id from k) and instance = l.record
+					  and source = src.source and provenance = 'observed' and upstream_component_id is null
+					order by ts desc, id desc limit 1) nv) n
 			where $1 = 'component' and n.value is not null)`, lane, value)
 }
 
@@ -147,7 +175,7 @@ func latestObservedMetricPerInstanceSQL(lane string) string {
 // instancePerspectivesSQL). lane is the metric lane's days.
 func observedMetricPerspectivesSQL(lane, where string) string {
 	typeID := "(select k.id from metric_type_in_effect() k where k.name = $3)"
-	return `((
+	return newestPerspectivesSQL(`(
 		select distinct on (s.instance, s.upstream_component_id, ` + sourceKeySQL("s.source", "s.upstream_component_id") + `) n.value, n.ts, n.id, s.provenance, s.instance, s.source, s.upstream_component_id
 		from metric_series s cross join lateral (` + metricNewestSQL("s.id", lane) + `) n
 		where ` + metricSeriesWhere("s", "$1", "$2::uuid", typeID) + `
@@ -166,7 +194,7 @@ func observedMetricPerspectivesSQL(lane, where string) string {
 			where $1 = 'component') s
 		cross join lateral (` + metricNewestSQL("s.id", lane) + `) n
 		where ` + where + `
-		order by s.upstream_component_id, s.source, n.ts desc, n.id desc))`
+		order by s.upstream_component_id, s.source, n.ts desc, n.id desc)`)
 }
 
 // sourceKeySQL is a row's source as two rows of one perspective compare it

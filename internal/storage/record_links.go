@@ -912,12 +912,20 @@ func wakeComponents(ctx context.Context, tx pgx.Tx, comps []string) error {
 // the link ends, after the end read what the record carries, and its rule's
 // series must be one the end locks, so the batch waits for the end and then
 // judges no value of a link that has ended. Each row is the relationship,
-// the rule, the component, and whether the series holds a streak. held
-// narrows it to the series a rule holds something on: a pending streak, a
-// firing, or an open alarm.
+// the rule, the component, and whether the series holds a streak.
+//
+// held is what the end settles, read once it holds the locks: the series on a
+// key the record carries that a rule holds something on (a pending streak, a
+// firing, or an open alarm). A bound rule on a key the record never carried
+// is left out: what it holds came from the component's own values, and ending
+// the link must not start its streak again.
 func linkedSeriesSQL(held bool) string {
-	holds := ""
+	holds, bound := "", `
+				or (ru.enabled and ru.sample_lane in ('metric', 'property') and exists (select 1 from component_event_rule_binding b
+					where b.rule_id = ru.id and (b.component_id = r.downstream_component_id
+						or b.product_id = (select bc.product_id from component bc where bc.id = r.downstream_component_id))))`
 	if held {
+		bound = ""
 		holds = `
 			and (st.rule_id is not null
 				or exists (select 1 from component_event_rule_firing f where f.rule_id = ru.id
@@ -935,10 +943,7 @@ func linkedSeriesSQL(held bool) string {
 						and ms.upstream_component_id is null and mt.name = ru.sample_key))
 				or (ru.sample_lane = 'property' and exists (select 1 from property pr join property_type_in_effect() pt on pt.id = pr.property_type_id
 					where pr.component_id = r.upstream_component_id and pr.instance = ` + recordInstanceSQL("r") + `
-						and pr.upstream_component_id is null and pt.name = ru.sample_key))
-				or (ru.enabled and ru.sample_lane in ('metric', 'property') and exists (select 1 from component_event_rule_binding b
-					where b.rule_id = ru.id and (b.component_id = r.downstream_component_id
-						or b.product_id = (select bc.product_id from component bc where bc.id = r.downstream_component_id)))))
+						and pr.upstream_component_id is null and pt.name = ru.sample_key))` + bound + `)
 		order by r.downstream_component_id, ru.id, r.id`
 }
 
@@ -1137,10 +1142,9 @@ func (p *PG) lockLinkedHolds(ctx context.Context, tx pgx.Tx, ids []string, limit
 	for _, s := range held {
 		r, ok := byID[s.rule]
 		if !ok {
-			// A rule the reach did not name. No rule comes onto a key here
-			// while the keys lock is held, so this is a key the record first
-			// carried after the reach was read. Its series is not locked, so
-			// it is left as it is.
+			// A rule the reach did not name: on a key the record first carried
+			// after the reach was read, and not bound to the component then.
+			// Its series is not locked, so it is left as it is.
 			continue
 		}
 		h := holds[s.rel]

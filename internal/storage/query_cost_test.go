@@ -1430,6 +1430,14 @@ func TestQueryCostOfReadingARecordsCurrentValue(t *testing.T) {
 				if cv == nil || !strings.Contains(string(cv.Value), "active") {
 					return fmt.Errorf("the current value = %+v, want active", cv)
 				}
+				// The component's page: its newest value from each source.
+				keys, err := gw.ComponentInstances(ctx, "codec-1", "call-state", scope.Set{All: true})
+				if err != nil {
+					return err
+				}
+				if len(keys) != 1 || len(keys[0].Instances) != 1 || string(keys[0].Instances[0].Value) != `"active"` || len(keys[0].Instances[0].Sources) != 2 {
+					return fmt.Errorf("the page's values = %+v, want active from each source", keys)
+				}
 				tx, err := pool.Begin(ctx)
 				if err != nil {
 					return err

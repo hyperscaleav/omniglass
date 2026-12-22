@@ -813,13 +813,17 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string, 
 	// relationship links to it (#3820): each endpoint's newest, found as the
 	// own arm finds them, a walk of the record's sources by
 	// property_source_series_idx and one probe of each for its newest row, so
-	// the read never grows with the record's history. Left out for a
+	// the read never grows with the record's history. It joins the component's
+	// own rows before the newest of each observer is taken: a row an older
+	// release stored on the component from the same service and endpoint is the
+	// same observer, so the newer of the two speaks for it. Left out for a
 	// component no live relationship names, so its read plans as it always did.
 	linkedArm := ""
 	if linked {
-		linkedArm = `			union all
-			select ln.source, ln.value, ln.observer, ln.upstream_component_id from (
-				select ` + linkedSourceSQL("l", "n") + ` as source, n.value, n.source as observer, l.service as upstream_component_id
+		linkedArm = `
+				union all
+				select ln.source, ln.value, ln.ts, ln.id, ln.observer, ln.upstream_component_id from (
+				select ` + linkedSourceSQL("l", "n") + ` as source, n.value, n.ts, n.id, n.source as observer, l.service as upstream_component_id
 				from ` + recordLinksSQL(component, false) + ` l
 				cross join lateral (
 					with recursive lsrc(source) as (
@@ -832,7 +836,7 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string, 
 							where x.component_id = l.service and x.property_type_id = %[2]s and x.provenance = 'observed'
 							  and x.instance = l.record and x.upstream_component_id is null and x.source > lsrc.source
 							order by x.source limit 1) nx)
-					select lsrc.source, nv.value from lsrc cross join lateral (select x.value #>> '{}' as value from property x
+					select lsrc.source, nv.value, nv.ts, nv.id from lsrc cross join lateral (select x.value #>> '{}' as value, x.ts, x.id from property x
 						where x.component_id = l.service and x.property_type_id = %[2]s and x.provenance = 'observed'
 						  and x.instance = l.record and x.upstream_component_id is null and x.source = lsrc.source
 						order by x.ts desc, x.id desc limit 1) nv) n
@@ -856,14 +860,13 @@ func seriesNewestSQL(lane rules.Lane, component, typeID, instance, days string, 
 					where x.component_id = %[1]s and x.property_type_id = %[2]s and x.provenance = 'observed' and x.instance = %[3]s
 					  and x.source = src.source
 					order by x.ts desc, x.id desc limit 1) n
-				where %[5]s = any(%[6]s) or %[4]s) b
+				where %[5]s = any(%[6]s) or %[4]s`+linkedArm+`) b
 			order by b.observer, b.upstream_component_id, b.ts desc, b.id desc)
 			union all
 			select t.source, t.value, t.source, null::uuid from (select x.source, x.value #>> '{}' as value, x.provenance from property x
 				where x.component_id = %[1]s and x.property_type_id = %[2]s and x.instance = %[3]s
 				order by x.ts desc, x.id desc limit 1) t
-			where t.provenance <> 'observed'
-			`+linkedArm+`) o`, component, typeID, instance,
+			where t.provenance <> 'observed') o`, component, typeID, instance,
 		observerLiveSQL(instance, "n.source", "n.upstream_component_id", "'component'", component, transports, key, native), key, native,
 		sourceKeySQL("n.source", "n.upstream_component_id"),
 		observerLiveSQL(instance, "ln.source", "ln.upstream_component_id", "'component'", component, transports, key, native))

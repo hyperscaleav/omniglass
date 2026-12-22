@@ -136,7 +136,9 @@ func (p *PG) sampleWriteOnce(ctx context.Context, what string, write func(contex
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	hooks := &commitHooks{}
-	wctx, finishDue := p.collectDue(context.WithValue(ctx, commitHooksKey{}, hooks), tx)
+	// The attempt asks once which of its components a record links to (#3820),
+	// not once for each sample it evaluates.
+	wctx, finishDue := p.collectDue(withLinkMemo(context.WithValue(ctx, commitHooksKey{}, hooks)), tx)
 	if err := write(wctx, tx); err != nil {
 		return err
 	}
@@ -362,7 +364,7 @@ func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) (
 		if ts.IsZero() {
 			ts = time.Now().UTC()
 		}
-		if stamps[i], err = clock.cap(ctx, ev.Key, ts, ev.Record != nil); err != nil {
+		if stamps[i], err = clock.cap(ctx, ev.Key, ev.Instance, ts); err != nil {
 			return err
 		}
 		stamps[i] = metrictime.MetricTime(stamps[i])

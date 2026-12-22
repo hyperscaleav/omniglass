@@ -480,18 +480,22 @@ const outpostClockSkew = 5 * time.Minute
 // sampleClock caps a sample's time at the database's now when it is dated
 // further ahead than outpostClockSkew, reading the clock once, on first need,
 // for two kinds of row. An outpost-probe sample, whose latest row is the
-// outpost's current account of an endpoint (ADR-0161). And a row a service
-// keeps under one of its records (kept, #3820): the record's values form one
+// outpost's current account of an endpoint (ADR-0161). And a row that lands
+// where a service keeps a record's rows (#3820): the record's values form one
 // series, read by whichever component the record is linked to at the time,
 // so a row dated ahead would read as the newest value of the record's next
-// component, ahead of every real report there, until its date came. Any
-// other row keeps the time its producer sent.
+// component, ahead of every real report there, until its date came. Where it
+// lands is what counts (its instance is a record's, ParseRecordInstance), not
+// who wrote it: a push may name that instance itself. The instance alone
+// says so, so no row costs a read of the service's records. Any other row
+// keeps the time its producer sent.
 type sampleClock struct {
 	q   querier
 	now time.Time
 }
 
-func (c *sampleClock) cap(ctx context.Context, key string, ts time.Time, kept bool) (time.Time, error) {
+func (c *sampleClock) cap(ctx context.Context, key, instance string, ts time.Time) (time.Time, error) {
+	_, _, kept := ParseRecordInstance(instance)
 	if class, ok := writerclass.Reserved(key); !kept && (!ok || class != writerclass.OutpostProbe) {
 		return ts, nil
 	}
