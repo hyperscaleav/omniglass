@@ -37,11 +37,21 @@ export const childChangeable = (s: Pick<System, "actions"> | undefined): boolean
 
 // childInSlot is the id of the system a slot names: names repeat across places,
 // so the link and the way out of the slot go by id. The health read names it by
-// id; until it answers, a child of this system wins over one elsewhere.
+// id; until it answers, a child of this system wins, then the one system in the
+// fleet with the name. Two elsewhere with it name none, so no chip links to or
+// takes out the wrong one.
 export function childInSlot(system: string, slot: string, name: string, systems: System[], health: FleetHealth | undefined): string | undefined {
   return (health?.members ?? []).find((m) => m.kind === "system" && m.slot === slot && m.name === name)?.id
     ?? systems.find((s) => s.parent_id === system && s.name === name)?.id
-    ?? systems.find((s) => s.name === name)?.id;
+    ?? onlyNamed(systems, name)?.id;
+}
+
+// onlyNamed is the one system with this name, or none when no system or more
+// than one has it: a name is unique only within its placement, so a second
+// match would be a guess.
+function onlyNamed(systems: System[], name: string): System | undefined {
+  const named = systems.filter((s) => s.name === name);
+  return named.length === 1 ? named[0] : undefined;
 }
 
 // childRefusal is the server's refusal in words. It names both systems where it

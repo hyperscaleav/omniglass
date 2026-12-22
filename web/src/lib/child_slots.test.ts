@@ -47,4 +47,22 @@ describe("childInSlot", () => {
     const elsewhere = sys("elsewhere", "codec-b", { parent_id: uuidFor("other-room") } as Partial<System>);
     expect(childInSlot(uuidFor("room"), "codecs", "codec-b", [elsewhere], undefined)).toBe(uuidFor("elsewhere"));
   });
+
+  it("prefers this system's own child when another system shares its name", () => {
+    const child = sys("child", "codec", { parent_id: uuidFor("room") } as Partial<System>);
+    const twin = sys("twin", "codec", { parent_id: uuidFor("other-room") } as Partial<System>);
+    expect(childInSlot(uuidFor("room"), "codecs", "codec", [twin, child], undefined)).toBe(uuidFor("child"));
+  });
+
+  it("names no system when health has not answered and two outside it share the name", () => {
+    const one = sys("one", "codec", { parent_id: uuidFor("other-room") } as Partial<System>);
+    const two = sys("two", "codec", { parent_id: uuidFor("third-room") } as Partial<System>);
+    expect(childInSlot(uuidFor("room"), "codecs", "codec", [one, two], undefined)).toBeUndefined();
+  });
+
+  it("takes the id health gives over any name match", () => {
+    const one = sys("one", "codec", { parent_id: uuidFor("other-room") } as Partial<System>);
+    const health = { members: [{ kind: "system", id: uuidFor("two"), name: "codec", slot: "codecs" }] } as unknown as FleetHealth;
+    expect(childInSlot(uuidFor("room"), "codecs", "codec", [one], health)).toBe(uuidFor("two"));
+  });
 });
