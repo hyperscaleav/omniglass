@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -220,16 +221,21 @@ func run() error {
 // merge is `evalbench merge`: it puts run reports into the one file the
 // scaling page renders, a section a question:
 //
-//	evalbench merge [-out path] [-host-kind what] [-standby-on where] section=report.json[,report.json...] ...
+//	evalbench merge [-out path] [-host-kind what] [-standby-on where] [-standards-ref ref:dir] section=report.json[,report.json...] ...
 //
 // The sections are single_replica, wake_drops, two_replicas, capacity (runs
 // of -capacity-steps), no_actions (the single-replica run with -actions=false,
-// for the action rules' effect on the evaluators) and correctness; every run must come from one host class.
+// for the action rules' effect on the evaluators), correctness and standards
+// (the capacity campaign, #3618); every run must come from one host class.
+// The standards runs are stored slim: each names where its full report is
+// kept (-standards-ref, a git ref and the directory in it that holds the
+// reports by file name) and the SHA-256 of its bytes.
 func merge(args []string) error {
 	fs := flag.NewFlagSet("merge", flag.ContinueOnError)
 	out := fs.String("out", "docs/src/generated/eval-bench.json", "the merged report's path")
 	kind := fs.String("host-kind", "", "what the host is (VM, laptop), as the page says it")
 	standbyOn := fs.String("standby-on", "", "where the synchronous standby ran (no run can read it), as the page says it")
+	standardsRef := fs.String("standards-ref", "", "where the standards runs' full reports are kept, as <git ref>:<directory> (refs/bench/campaign-3618:bench/campaign-3618); each report is the file of its name there")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -244,11 +250,14 @@ func merge(args []string) error {
 		}
 		s := evalbench.SectionInput{ID: id}
 		for _, p := range strings.Split(paths, ",") {
-			r, err := evalbench.ReadReport(p)
+			r, sum, err := evalbench.ReadReport(p)
 			if err != nil {
 				return err
 			}
 			s.Reports = append(s.Reports, r)
+			if id == evalbench.SectionStandards && *standardsRef != "" {
+				s.Stored = append(s.Stored, evalbench.StoredReport{Ref: storedAt(*standardsRef, p), SHA256: sum})
+			}
 		}
 		in = append(in, s)
 	}
@@ -258,4 +267,10 @@ func merge(args []string) error {
 	}
 	fmt.Println(m.HostClass.Summary)
 	return evalbench.WriteMerged(*out, m)
+}
+
+// storedAt is where the report read from path is kept under ref
+// ("<git ref>:<directory>"): the file of its name in that directory.
+func storedAt(ref, path string) string {
+	return strings.TrimSuffix(ref, "/") + "/" + filepath.Base(path)
 }

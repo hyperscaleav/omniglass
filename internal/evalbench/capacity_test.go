@@ -402,7 +402,7 @@ func TestMergeTakesACapacitySection(t *testing.T) {
 	r2 := capacityRun(2.3)
 	r2.Settings.Replicas = 2
 	r2.Capacity = []CapacityResult{{Candidate: "production", Replicas: 2, LargestHeld: 3000}}
-	m, err := Merge([]SectionInput{{SectionCapacity, []Report{r1, r2}}}, "VM", "")
+	m, err := Merge([]SectionInput{{ID: SectionCapacity, Reports: []Report{r1, r2}}}, "VM", "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -126,7 +126,7 @@ func TestARunReportRecordsItsBuild(t *testing.T) {
 	if !strings.Contains(string(raw), `"evaluator_hash": "`+want.EvaluatorHash+`"`) {
 		t.Errorf("the report file does not carry the evaluator hash:\n%s", raw)
 	}
-	got, err := ReadReport(path)
+	got, _, err := ReadReport(path)
 	if err != nil || got.Build != want {
 		t.Errorf("read back build %+v, %v; want %+v", got.Build, err, want)
 	}

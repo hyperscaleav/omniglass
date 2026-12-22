@@ -1,6 +1,8 @@
 package evalbench
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -96,12 +98,20 @@ type Section struct {
 	// section's when it ran none. Empty for the capacity section.
 	DigestBaseline string   `json:"digest_baseline"`
 	Runs           []Report `json:"runs"`
+	// stored is, for the standards section, where each run's full report is
+	// kept: its runs are written slim (MarshalJSON). Nil for every other
+	// section, whose runs are written in full.
+	stored []StoredReport
 }
 
 // SectionInput is a section's runs, as Merge reads them.
 type SectionInput struct {
 	ID      string
 	Reports []Report
+	// Stored is where each report's full file is kept and its hash, one per
+	// report in order. The standards section needs it, as its runs are
+	// written slim; other sections leave it empty.
+	Stored []StoredReport
 }
 
 // Merge puts the sections' runs into one file. Every run must come from
@@ -123,6 +133,12 @@ func Merge(in []SectionInput, kind, standbyOn string) (Merged, error) {
 			return Merged{}, fmt.Errorf("evalbench merge: section %s has no run", s.ID)
 		}
 		sec := Section{ID: s.ID, Title: title, Measurement: true, Runs: copyReports(s.Reports)}
+		if s.ID == SectionStandards {
+			if err := checkStored(s.ID, len(s.Reports), s.Stored); err != nil {
+				return Merged{}, err
+			}
+			sec.stored = append([]StoredReport(nil), s.Stored...)
+		}
 		for i := range sec.Runs {
 			r := &sec.Runs[i]
 			if first == nil {
@@ -305,17 +321,28 @@ func majorMinor(v string) string {
 	return v
 }
 
-// ReadReport reads one run's report.
-func ReadReport(path string) (Report, error) {
+// ReadReport reads one run's report, and the SHA-256 of the file's bytes
+// in hex.
+func ReadReport(path string) (Report, string, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return Report{}, err
+		return Report{}, "", err
 	}
+	r, sum, err := parseReport(b)
+	if err != nil {
+		return Report{}, "", fmt.Errorf("evalbench merge: %s: %w", path, err)
+	}
+	return r, sum, nil
+}
+
+// parseReport is the report b holds, and the SHA-256 of b in hex.
+func parseReport(b []byte) (Report, string, error) {
 	var r Report
 	if err := json.Unmarshal(b, &r); err != nil {
-		return Report{}, fmt.Errorf("evalbench merge: %s: %w", path, err)
+		return Report{}, "", err
 	}
-	return r, nil
+	sum := sha256.Sum256(b)
+	return r, hex.EncodeToString(sum[:]), nil
 }
 
 // WriteMerged writes m to path, indented, with a trailing newline.
