@@ -129,13 +129,15 @@ but one `jsonpath`, and a table emit with a `name[instance]` suffix (the row is 
 
 A poll declaring both a `record_key` and an `instance` reads an **identified table**
 ([ADR-2865](/developer/architecture/decisions/adr-2865/),
-amending ADR-2877 point 11): each record goes to the owner its relationship names (manages or schedules), and
-lands there at the instance its `instance` field names, so one poll lands a room's two cameras as two
-instances on that room. Rows are named within their owner (two rooms may each hold a row of one name);
-a name shared within one owner lands as `<name>#<index>`, the index its position among that owner's rows,
-with a fault. No complete read is accounted for an identified table, so its rows are not tracked
-missing or ended and it takes no `expiry`: a row a read stops listing holds its last value, live to the
-owner's reads, until the poll stops emitting the key or the relationship ends. The lab's `ucc-rooms` driver reads each
+amending ADR-2877 point 11). A record its relationship (manages or schedules) links to a system lands
+on the system, at the instance its `instance` field names, so one poll lands a room's two cameras as two
+instances on that room. A record linked to a component is kept on the service, at `<record>/<row>`
+([ADR-3820](/developer/architecture/decisions/adr-3820/)), and the component does not read those rows yet
+([#3840](https://github.com/hyperscaleav/omniglass/issues/3840)). Rows are named within their owner (two
+rooms may each hold a row of one name); a name shared within one owner lands as `<name>#<index>`, the index
+its position among that owner's rows, with a fault. No complete read is accounted for an identified table,
+so its rows are not tracked missing or ended and it takes no `expiry`: a row a read stops listing holds its
+last value until the poll stops emitting the key or the relationship ends. The lab's `ucc-rooms` driver reads each
 room's peripherals this way (`records: peripherals`, `record_key` the room, `instance: { jsonpath: id }`).
 
 A row instance is **live** while the latest complete read of its table saw it: a read that no longer
