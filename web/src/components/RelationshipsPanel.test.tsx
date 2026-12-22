@@ -1291,6 +1291,16 @@ describe("RelationshipsPanel", () => {
       expect(q.server.calls.filter((c) => ["/systems", "/components", "/locations"].includes(c.path))).toEqual([]);
     });
 
+    // Every component is a member of some system, and a system has its
+    // members: those rows are no card's, so they draw nothing and read no list.
+    it("renders nothing and reads no list when its only rows are memberships", async () => {
+      const member = rel("", { type: "membership", upstream: "codec-1", upstream_id: CODEC, upstream_label: "Codec 1", upstream_verb: "member of", downstream_verb: "has member", downstream_kind: "system", downstream: "boardroom-a", downstream_id: uuidFor("boardroom-a"), key: undefined, value: undefined, upstream_instance: undefined, comes_through: [] });
+      const q = await mount({ id: CODEC, rels: { relationships: [member] } });
+      expect(q.queryByTestId("relationships")).toBeNull();
+      expect(q.container.textContent).toBe("");
+      expect(q.server.calls.filter((c) => ["/systems", "/components", "/locations"].includes(c.path))).toEqual([]);
+    });
+
     it("renders nothing on a quiet system", async () => {
       const q = await mount({ kind: "system", systemRels: { relationships: [] } });
       expect(q.container.textContent).toBe("");
