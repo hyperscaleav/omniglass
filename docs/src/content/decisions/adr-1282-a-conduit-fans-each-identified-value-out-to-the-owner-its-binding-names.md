@@ -95,3 +95,9 @@ refs: [1282, 456, 1024, 510, 422, 161]
   ends. `unbound_identity` is now `unmatched_record`, the `source_conduit_id` column is now
   `upstream_component_id`, and a driver function says `record_key` where it said `identity`. The text above keeps
   the names it was decided with ([ADR-3624](/developer/architecture/decisions/adr-3624/)).
+- **Amended (#3820):** points 6 and 7 changed. A value about a record linked to a component no longer
+  lands on the component: the service keeps it on itself, under the record, and the component reads it
+  through the relationship. A record no relationship names is kept the same way, with its history, not
+  dropped. Only a record linked to a system still lands on the system. A webhook post's raw log line still
+  lands on the service as its own
+  ([ADR-3820](/developer/architecture/decisions/adr-3820/)).

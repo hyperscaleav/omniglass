@@ -3,7 +3,7 @@ title: "A service's values stay with the service, under the record they describe
 date: 2026-12-21
 status: Accepted
 summary: "A service keeps every value, event and log line it reports about a record on itself, under the record, whether a relationship names the record or not. Which component the record describes is the relationship, and a read of that component takes the service's rows through it: live relationships for current values, each relationship's own time for history and rule windows. Rules on the component evaluate the record's values as its own. A record linked to a system still lands on the system. Reverses how #3778 stored a matched record's values, and moves the values it stored."
-refs: [3820, 3634, 3739, 3760, 3778, 3781, 3773, 3839, 3840]
+refs: [3820, 3634, 3739, 3760, 3778, 3781, 3773, 3839, 3840, 1282, 2865]
 ---
 
 - **Date:** 2026-12-21 | **Status:** Accepted | **Pages:** [relationships](/concepts/fleet/relationships/#where-a-records-values-are-stored), [collection](/concepts/collection/#shared-api-collection-one-component-many-owners), [storage](/developer/architecture/storage/#a-services-records), [drivers](/admin-guide/catalog/drivers/#records-and-record-keys-one-answer-about-many-owners), [fleet](/user-guide/basics/fleet/), [messaging](/developer/architecture/messaging/)
