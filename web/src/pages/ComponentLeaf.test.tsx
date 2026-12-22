@@ -10,7 +10,7 @@ import { type Me } from "../lib/auth";
 import { type Command } from "../lib/commands";
 import { uuidFor } from "../lib/testids";
 import { SEEDED_LEVELS } from "../lib/testseverity";
-import { serve, type Table, type Req } from "../testing/server";
+import { serve, reply, type Table, type Req } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
 import { idleWatch } from "../testing/idle_watch";
 import { tipOf } from "../test-tip";
@@ -282,6 +282,16 @@ describe("the component leaf", () => {
       expect(within(rows[1]).getByRole("link", { name: /Overflow/ })).toBeTruthy();
       expect(within(rows[1]).getByText("healthy")).toBeTruthy();
       expect(within(rows[1]).queryByText("primary")).toBeNull();
+    });
+
+    // A read that fails is not a read still loading: the card falls through to
+    // what it can say from the component's own count, never a blank forever.
+    it("says Hidden from you, not a blank, when the memberships read is refused", async () => {
+      const denied = { ...bar, system_count: 1 } as Component;
+      await mount(undefined, [], denied, me, undefined, { routes: { "/components/{name}/memberships": () => reply({ title: "Forbidden", status: 403 }, 403) } });
+      const strip = screen.getByTestId("strip-systems");
+      await waitFor(() => expect(within(strip).getByText("Hidden from you")).toBeTruthy());
+      expect(within(strip).queryByTestId("strip-loading")).toBeNull();
     });
 
     it("never says Part of, and the Systems it serves card is gone", async () => {

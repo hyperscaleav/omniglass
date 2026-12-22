@@ -281,6 +281,13 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   });
   // A blade has no gate of its own above it: the body says pending and miss.
   const pending = () => view.isPending || components.isPending;
+  // Systems this component is in that the strip cannot show: those its reader
+  // may not read, or every one when the memberships read itself was refused.
+  const stripHidden = () => {
+    const count = component()?.system_count ?? rows().length;
+    if (memberships.error) return count;
+    return view.data && memberships.data ? count - rows().length : 0;
+  };
 
   return (
     <DetailGate
@@ -297,7 +304,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
             every time. A blade has no breadcrumb, so its location
             strip says where the location sits. A plain click on a system
             opens it over this view. */}
-        <SystemsStrip systems={stripSystems()} hidden={view.data && memberships.data ? (component()?.system_count ?? rows().length) - rows().length : 0} loading={!view.data || !memberships.data} onOpen={(id) => blades.push({ kind: "system", id })} />
+        <SystemsStrip systems={stripSystems()} hidden={stripHidden()} loading={view.isPending || memberships.isPending} onOpen={(id) => blades.push({ kind: "system", id })} />
         <LocationCard locationId={locationId() ?? undefined} withheld={!!component()?.location_withheld} showName provenance={provenance()} path={props.host === "blade"} />
           <section data-testid="component-card" class="card overflow-hidden border border-base-300 bg-base-200 p-0">
             {/* State, age, identity: the header every detail view opens with.
