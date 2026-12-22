@@ -245,15 +245,27 @@ export function failureStep(f: PollFailure): "endpoint" | "credentials" {
   return /^auth\b|unauthori[sz]ed|authori[sz]ation|credential|community|login|\b401\b|\b403\b/i.test(f.reason) ? "credentials" : "endpoint";
 }
 
-export type Created = { component: string; endpoint?: string };
+// Created is what the save made: the component's id and the name a person
+// reads (for the delete prompt), and its endpoint when the driver takes one.
+export type Created = { component: string; name?: string; endpoint?: string };
 
 export type FlowIO = {
-  createComponent: (b: { product: string; name?: string; expected_name?: string; label?: string; system?: string; location?: string }) => Promise<{ id: string }>;
+  createComponent: (b: { product: string; name?: string; expected_name?: string; label?: string; system?: string; location?: string }) => Promise<{ id: string; name?: string; label?: string }>;
   assignSlot: (system: string, slot: string, component: string) => Promise<void>;
   createEndpoint: (b: { driver: string; inputs: Record<string, string>; component: string; outpost?: string; pinned_to_server?: boolean }) => Promise<{ id: string }>;
+  updateEndpoint: (id: string, b: { inputs: Record<string, string>; outpost?: string; pinned_to_server?: boolean }) => Promise<unknown>;
   deleteEndpoint: (id: string) => Promise<void>;
   deleteComponent: (id: string) => Promise<void>;
 };
+
+// filledInputs is the draft's inputs as the API takes them: trimmed, blanks left out.
+function filledInputs(d: FlowDraft): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(d.inputs)
+      .map(([k, v]) => [k, v.trim()])
+      .filter(([, v]) => v !== ""),
+  );
+}
 
 // commitFlow creates what the draft describes: the component (in its system
 // and place), its slot, then the driver attach with every input filled. A
@@ -270,14 +282,10 @@ export async function commitFlow(d: FlowDraft, io: FlowIO): Promise<Created> {
   });
   try {
     if (d.system && d.slot) await io.assignSlot(d.system, d.slot, c.id);
-    if (!d.driver) return { component: c.id };
-    const inputs = Object.fromEntries(
-      Object.entries(d.inputs)
-        .map(([k, v]) => [k, v.trim()])
-        .filter(([, v]) => v !== ""),
-    );
-    const ep = await io.createEndpoint({ driver: d.driver, inputs, component: c.id, ...outpostPlacement(d.outpost) });
-    return { component: c.id, endpoint: ep.id };
+    const name = c.name ? entityLabel({ name: c.name, label: c.label }) : undefined;
+    if (!d.driver) return { component: c.id, name };
+    const ep = await io.createEndpoint({ driver: d.driver, inputs: filledInputs(d), component: c.id, ...outpostPlacement(d.outpost) });
+    return { component: c.id, name, endpoint: ep.id };
   } catch (e) {
     await undoCreated({ component: c.id }, io);
     throw e;
@@ -315,6 +323,22 @@ export async function commitReplanning(
       draft = await replan(draft);
     }
   }
+}
+
+// placementPatch is the endpoint update's fields for an outpost select's value
+// (#3881). Unlike a create, an update must clear what the last save set: a
+// blank takes both pins off, so the endpoint follows its bindings again.
+export function placementPatch(value: string): { outpost?: string; pinned_to_server?: boolean } {
+  if (value === SERVER_PIN) return { pinned_to_server: true };
+  return { outpost: value, pinned_to_server: false };
+}
+
+// saveAgain saves the draft on top of what was saved before (#3881): the
+// endpoint takes the new inputs and placement in place. Nothing is deleted and
+// nothing is made twice. The driver is the endpoint's for good, so it is not sent.
+export async function saveAgain(made: Created, d: FlowDraft, io: Pick<FlowIO, "updateEndpoint">): Promise<Created> {
+  if (made.endpoint) await io.updateEndpoint(made.endpoint, { inputs: filledInputs(d), ...placementPatch(d.outpost) });
+  return made;
 }
 
 // undoCreated takes a commit back out: the endpoint first, since a component

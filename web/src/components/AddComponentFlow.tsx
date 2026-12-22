@@ -4,6 +4,7 @@ import { createStore } from "solid-js";
 import { useSearchParams } from "@solidjs/router";
 import { revalidated, useRead } from "../lib/read";
 import Button from "./Button";
+import ConfirmDialog from "./ui/ConfirmDialog";
 import FieldRow from "./FieldRow";
 import Eyebrow from "./Eyebrow";
 import InfoTip from "./InfoTip";
@@ -36,6 +37,7 @@ import {
   stepReady,
   stepsFor,
   undoCreated,
+  saveAgain,
   type Created,
   type FlowDraft,
   type FlowIO,
@@ -50,7 +52,7 @@ import { locationTypesQuery } from "../lib/location_types";
 import { outpostsQuery } from "../lib/outposts";
 import { locationEffectivePlacementQuery, outpostBindingsQuery, type Placement } from "../lib/placement";
 import { componentsQuery, createComponent, deleteComponent } from "../lib/components";
-import { endpointsQuery, createEndpoint, deleteEndpoint } from "../lib/endpoints";
+import { endpointsQuery, createEndpoint, deleteEndpoint, updateEndpoint } from "../lib/endpoints";
 import { assignSlot, systemSlotsQuery } from "../lib/system_slots";
 import { fleetViewQuery } from "../lib/fleet";
 import { useShowcase } from "../lib/authStatus";
@@ -74,8 +76,9 @@ import { useNavigate, withBase } from "../lib/base";
 // step is the console's existing piece (the create form's identity section,
 // the placement pickers, the driver inputs, the secret form, the poll test),
 // not a copy. Nothing is created until "Create and test". From then on the
-// component is saved and kept (#3881): leaving the page keeps it, and only Back
-// or a Fix from the test takes it back out, so fixing it starts clean.
+// component is saved (#3881): Back and the test's Fix go to an earlier step
+// and "Save and test" updates the endpoint in place. Only a Delete the person
+// presses in Cancel's prompt deletes it; leaving the page keeps it.
 //
 // Entry: /components/add, with ?under= (a location), ?system=, ?product= and
 // ?simulated=1 to start where the operator stood. The plain create form stays
@@ -95,6 +98,7 @@ const IO: FlowIO = {
   createComponent: (b) => createComponent(b),
   assignSlot,
   createEndpoint: (b) => createEndpoint(b),
+  updateEndpoint,
   deleteEndpoint,
   deleteComponent,
 };
@@ -132,6 +136,9 @@ export default function AddComponentFlow(): JSX.Element {
   const [created, setCreated] = createSignal<Created | null>(null);
   const [busy, setBusy] = createSignal(false);
   const [err, setErr] = createSignal<string | null>(null);
+  // Cancel after the save asks first (#3881): deleting takes a pressed Delete.
+  const [asking, setAsking] = createSignal(false);
+  const [deleteErr, setDeleteErr] = createSignal<string | null>(null);
   const [outcomes, setOutcomes] = createStore<Record<string, PollOutcome | undefined>>({});
 
   const typesByName = createMemo(() => new Map((types.data ?? []).map((t) => [t.name, t])));
@@ -256,24 +263,22 @@ export default function AddComponentFlow(): JSX.Element {
   }
   createEffect(simulated, (s) => { if (s && param("simulated") === "1" && !d.inputs.host) useSimulated(); });
 
-  async function undo() {
-    const made = created();
-    if (!made) return;
-    setCreated(null);
-    setSimWait(false);
-    setOutcomes((o) => {
-      for (const k of Object.keys(o)) o[k] = undefined;
-    });
-    try {
-      await undoCreated(made, IO);
-    } finally {
-      await revalidated([componentsQuery.key, endpointsQuery.key, fleetViewQuery.key]);
-    }
-  }
   async function commit() {
     setBusy(true);
     setErr(null);
     try {
+      const saved = created();
+      if (saved) {
+        // Saved before: save on top of it, then test again.
+        await saveAgain(saved, { ...d, inputs: { ...d.inputs } }, IO);
+        await revalidated(endpointsQuery.key);
+        setOutcomes((o) => {
+          for (const k of Object.keys(o)) o[k] = undefined;
+        });
+        setSimWait(usingSim());
+        setStep("test");
+        return;
+      }
       const sim = usingSim();
       // The plan reserves nothing, so a simulated component is planned again at
       // the commit: another add since the endpoint step may have taken the
@@ -308,28 +313,42 @@ export default function AddComponentFlow(): JSX.Element {
     }
   }
 
-  async function back(to?: StepKey) {
+  // Back never deletes (#3881): a saved component stays saved, and the step it
+  // goes to saves on top of it.
+  function back(to?: StepKey) {
     setErr(null);
-    const target = to ?? steps()[Math.max(0, stepIndex() - 1)].key;
-    if (created()) {
-      setBusy(true);
-      try {
-        await undo();
-      } catch (e) {
-        setErr(describeError(e));
-        return;
-      } finally {
-        setBusy(false);
-      }
-    }
-    setStep(target);
+    setStep(to ?? steps()[Math.max(0, stepIndex() - 1)].key);
   }
 
-  // Leaving keeps what was saved (#3881): a saved component is a real one,
-  // whether or not its test passed. Its own page can delete it.
+  // Cancel before the save leaves with nothing made. After it, it asks: Delete
+  // removes the component and its endpoint, Keep it leaves them as they are.
   function cancel() {
+    if (created()) return void setAsking(true);
     navigate("/explore");
   }
+
+  async function deleteSaved() {
+    const made = created();
+    if (!made) return;
+    setBusy(true);
+    setDeleteErr(null);
+    try {
+      await undoCreated(made, IO);
+    } catch (e) {
+      setDeleteErr(describeError(e));
+      return;
+    } finally {
+      setBusy(false);
+    }
+    setCreated(null);
+    setAsking(false);
+    await revalidated([componentsQuery.key, endpointsQuery.key, fleetViewQuery.key]);
+    navigate("/explore");
+  }
+
+  // Once saved, Product and Where are changed on the component's own page: the
+  // flow saves on top of the endpoint only, so Back stops at the Endpoint step.
+  const editable = (k: StepKey) => !created() || k === "endpoint" || k === "credentials" || k === "test";
 
   async function finish(made = created()) {
     if (!made) return;
@@ -362,7 +381,7 @@ export default function AddComponentFlow(): JSX.Element {
     get submitLabel() {
       const s = step();
       if (s === "endpoint" && sendsOwn()) return "Create the component";
-      return s === "credentials" ? "Create and test" : s === "test" ? (anyRead() ? "Open the component" : "Keep it untested") : "Next";
+      return s === "credentials" ? (created() ? "Save and test" : "Create and test") : s === "test" ? (anyRead() ? "Open the component" : "Keep it untested") : "Next";
     },
     get submitIcon() {
       const s = step();
@@ -377,13 +396,17 @@ export default function AddComponentFlow(): JSX.Element {
     busy,
     disabled: () => busy() || !mayAdd() || !ready() || (step() === "test" && simWait()),
     cancel,
-    secondary: () => (step() === "product" ? undefined : { label: "Back", icon: ChevronLeft, onClick: () => void back() }),
+    secondary: () => {
+      const i = stepIndex();
+      if (i === 0 || !editable(steps()[i - 1].key)) return undefined;
+      return { label: "Back", icon: ChevronLeft, onClick: () => back() };
+    },
   });
 
   return (
     <section class="fade-in flex max-w-3xl flex-col gap-4" data-testid="add-component-flow">
       <div class="flex items-center justify-between gap-3">
-        <Button class="flex-none" onClick={cancel}>{"←"} Explore</Button>
+        <Button class="flex-none" onClick={() => navigate("/explore")}>{"←"} Explore</Button>
         <a href={withBase(`/components/create${param("under") ? `?under=${encodeURIComponent(param("under"))}` : ""}`)} class="link link-hover text-xs text-muted">
           Use the plain form (advanced)
         </a>
@@ -400,7 +423,7 @@ export default function AddComponentFlow(): JSX.Element {
                   data-content={i < stepIndex() ? "✓" : String(i + 1)}
                 >
                   <Show
-                    when={i < stepIndex() && !created() && !busy()}
+                    when={i < stepIndex() && editable(s().key) && !busy()}
                     fallback={<span class={{ "font-semibold": s().key === step() }}>{s().title}</span>}
                   >
                     <button type="button" class="link link-hover" onClick={() => setStep(s().key)}>{s().title}</button>
@@ -499,7 +522,7 @@ export default function AddComponentFlow(): JSX.Element {
                         A new {product() ? entityLabel(product()!) : d.product} answers at <span class="font-data">{s().address}</span> beside <span class="font-data">{s().outpost}</span>.
                       </span>
                       <div class="ml-auto">
-                        <Show when={!usingSim()} fallback={<span class="badge badge-healthy badge-sm">in use</span>}>
+                        <Show when={!usingSim() && !created()} fallback={<Show when={usingSim()}><span class="badge badge-healthy badge-sm">in use</span></Show>}>
                           <Button size="sm" intent="quiet" icon={FlaskConical} onClick={useSimulated}>Use a simulated component</Button>
                         </Show>
                       </div>
@@ -521,7 +544,11 @@ export default function AddComponentFlow(): JSX.Element {
                   </div>
                 )}
               </Show>
-              <FieldRow label="Driver" info="How the outpost talks to it and what it reads. The product's own driver comes first, then the drivers other products of its type use.">
+              <FieldRow
+                label="Driver"
+                info="How the outpost talks to it and what it reads. The product's own driver comes first, then the drivers other products of its type use."
+                hint={created() ? "Saved with this driver. Its address, collector and credentials can still change here." : undefined}
+              >
                 <Picker
                   options={choices().map((c) => ({
                     value: c.driver.name,
@@ -531,6 +558,7 @@ export default function AddComponentFlow(): JSX.Element {
                   value={d.driver || null}
                   onChange={(v) => { const inputs = usingSim() ? d.inputs : {}; setD((s) => { s.driver = v ?? ""; s.inputs = inputs; }); }}
                   placeholder="Choose a driver"
+                  disabled={!!created()}
                 />
               </FieldRow>
               <label class="flex items-center gap-2 text-xs text-muted">
@@ -571,7 +599,7 @@ export default function AddComponentFlow(): JSX.Element {
             {(made) => (
               <div class="flex flex-col gap-4" data-step="test">
                 <p class="text-sm text-base-content/70">
-                  Saved, with its endpoint collected by <span class="font-data">{collector() || "the server"}</span>. The collector runs each of the driver's polls now and shows what it read. The component is kept if you leave, whether or not the test passes; <strong>Back</strong> takes it out again so you can change it.
+                  Saved, with its endpoint collected by <span class="font-data">{collector() || "the server"}</span>. The collector runs each of the driver's polls now and shows what it read. It is kept whether or not the test passes. <strong>Back</strong> lets you change its endpoint and save again; only a Delete you press removes it.
                 </p>
                 <Show when={simWait()}>
                   <p class="flex items-center gap-2 text-sm text-muted" data-testid="sim-wait">
@@ -584,9 +612,9 @@ export default function AddComponentFlow(): JSX.Element {
                   {(f) => (
                     <div role="alert" class="alert alert-warning alert-soft flex flex-wrap items-center gap-2 text-sm" data-testid="flow-fix">
                       <span class="flex-1">
-                        {failureStep(f()) === "credentials" ? "The device refused the credential." : "The device did not answer as set up."} Going back takes this component out, so fixing it starts clean.
+                        {failureStep(f()) === "credentials" ? "The device refused the credential." : "The device did not answer as set up."} The component stays saved: fix it, then save again.
                       </span>
-                      <Button size="sm" intent="quiet" icon={ChevronLeft} onClick={() => void back(failureStep(f()))} disabled={busy()}>
+                      <Button size="sm" intent="quiet" icon={ChevronLeft} onClick={() => back(failureStep(f()))} disabled={busy()}>
                         {failureStep(f()) === "credentials" ? "Fix the credentials" : "Fix the endpoint"}
                       </Button>
                     </div>
@@ -599,6 +627,22 @@ export default function AddComponentFlow(): JSX.Element {
 
         <FormActionBar actions={actions} inline />
       </div>
+      <ConfirmDialog
+        open={asking()}
+        onClose={() => { setAsking(false); setDeleteErr(null); }}
+        onCancel={() => { setAsking(false); navigate("/explore"); }}
+        title={<>Delete {created()?.name ?? "this component"}?</>}
+        confirmLabel="Delete"
+        cancelLabel="Keep it"
+        tone="danger"
+        busy={busy()}
+        error={deleteErr()}
+        onConfirm={() => void deleteSaved()}
+      >
+        <p class="text-sm">
+          It was saved when you pressed Create and test. Delete removes the component and its endpoint for good. Keep it leaves both as they are and takes you to Explore.
+        </p>
+      </ConfirmDialog>
     </section>
   );
 }

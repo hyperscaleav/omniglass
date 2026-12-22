@@ -17,7 +17,7 @@ import { revalidated } from "../lib/read";
 // The add-a-component flow (#2460), walked as an operator walks it against a
 // stubbed API: each step, the driver the product suggests, the simulated
 // device that fills the address, the credential picked from a list, the test,
-// and the promise that a saved component is kept unless Back takes it out (#3881).
+// and the promise that a saved component is only ever deleted by a Delete (#3881).
 
 const C_NEW = uuidFor("c-new");
 const E_NEW = uuidFor("e-new");
@@ -81,7 +81,7 @@ function stub(opts: { pollFails?: { status: number; detail: string }; addressTak
   // after the create does not list it, the next one serves it.
   let simReads = 0;
   let plans = 0;
-  const wrote = (req: Req) => log.push(`${req.method} ${req.path}` + (req.method === "POST" || req.method === "PUT" ? ` ${req.body === undefined ? "" : JSON.stringify(req.body)}` : ""));
+  const wrote = (req: Req) => log.push(`${req.method} ${req.path}` + (req.method === "POST" || req.method === "PUT" || req.method === "PATCH" ? ` ${req.body === undefined ? "" : JSON.stringify(req.body)}` : ""));
   const renderLabel = (req: Req) => {
     const b = req.body as { name?: string };
     return b.name ? { name: b.name, label: "", rule: "" } : { name: "display-3", ordinal: 3, label: "Display 3", rule: "" };
@@ -144,6 +144,10 @@ function stub(opts: { pollFails?: { status: number; detail: string }; addressTak
       wrote(req);
       if (opts.pollFails) return reply({ title: "x", ...opts.pollFails }, opts.pollFails.status);
       return { endpoint: "snmp", outpost: "edge-hq", poll: "identity", samples: [{ name: "model-number", text: "Edge 55", ts: "2026-11-23T14:00:00Z" }], took_ms: 4 };
+    },
+    "PATCH /endpoints/{endpoint}": (req: Req) => {
+      wrote(req);
+      return reply(endpoints[0], 200);
     },
     "DELETE /endpoints/{endpoint}": (req: Req) => {
       wrote(req);
@@ -374,9 +378,9 @@ describe("AddComponentFlow", () => {
   });
 
   // #3881: saving makes a real component. It is created with no hidden
-  // "being added" mark, so it shows in every list at once, and leaving the test
-  // (Cancel, or any other page) keeps it: nothing deletes it, now or later.
-  it("keeps the saved component and its endpoint when the test is left", async () => {
+  // "being added" mark, so it shows in every list at once, and nothing deletes
+  // it without a person pressing Delete.
+  it("creates the component with no mark, and leaving by the Explore link keeps it with no prompt", async () => {
     const calls = stub();
     await mount();
     await walkToCredentials();
@@ -384,10 +388,55 @@ describe("AddComponentFlow", () => {
     await waitFor(() => expect(current()).toBe("Test"));
     expect(JSON.parse(calls[0].slice("POST /components ".length))).not.toHaveProperty("being_added");
     await screen.findByText("Edge 55", {}, { timeout: 5000 });
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: /Explore/ }));
     await screen.findByTestId("explore");
     await fake.settle();
     expect(calls.filter((c) => c.startsWith("DELETE") || c.includes(":finishAdding"))).toEqual([]);
+  });
+
+  it("asks on a Cancel after the save, and Keep it keeps the component", async () => {
+    const calls = stub();
+    await mount();
+    await walkToCredentials();
+    await next("Create and test");
+    await screen.findByText("Edge 55", {}, { timeout: 5000 });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toMatch(/Delete display-3\?/);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep it" }));
+    await screen.findByTestId("explore");
+    await fake.settle();
+    expect(calls.filter((c) => c.startsWith("DELETE"))).toEqual([]);
+  });
+
+  it("asks on a Cancel after the save, and Delete removes the endpoint, then the component", async () => {
+    const calls = stub();
+    await mount();
+    await walkToCredentials();
+    await next("Create and test");
+    await screen.findByText("Edge 55", {}, { timeout: 5000 });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await screen.findByTestId("explore");
+    expect(calls.filter((c) => c.startsWith("DELETE"))).toEqual([`DELETE /endpoints/${E_NEW}`, `DELETE /components/${C_NEW}`]);
+  });
+
+  it("goes Back from the test without deleting, and saving again updates the endpoint in place", async () => {
+    const calls = stub();
+    await mount();
+    await walkToCredentials();
+    await next("Create and test");
+    await screen.findByText("Edge 55", {}, { timeout: 5000 });
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await waitFor(() => expect(current()).toBe("Credentials"));
+    await next("Save and test");
+    await waitFor(() => expect(current()).toBe("Test"));
+    const patch = calls.find((c) => c.startsWith(`PATCH /endpoints/${E_NEW} `));
+    expect(patch).toBeTruthy();
+    expect(JSON.parse(patch!.slice(`PATCH /endpoints/${E_NEW} `.length)).inputs).toEqual({ host: "127.60.0.9", port: "161", community: "sim-community" });
+    expect(calls.filter((c) => c.startsWith("POST /components ") || c.startsWith("POST /endpoints "))).toHaveLength(2);
+    expect(calls.filter((c) => c.startsWith("DELETE"))).toEqual([]);
   });
 
   it("creates nothing when cancelled before the commit", async () => {
@@ -469,7 +518,7 @@ describe("AddComponentFlow", () => {
     expect((screen.getByLabelText(/host/) as HTMLInputElement).value).toBe("10.0.0.5");
   });
 
-  it("names a refused login and goes back to the credentials, taking the pair back out", async () => {
+  it("names a refused login and goes back to the credentials, keeping the pair, and saving again updates the endpoint", async () => {
     const calls = stub({ pollFails: { status: 409, detail: "the endpoint is gated, so the poll was not sent: auth: the agent answered authorizationError for the community" } });
     await mount();
     await walkToCredentials();
@@ -478,7 +527,10 @@ describe("AddComponentFlow", () => {
     expect(fix.textContent).toMatch(/refused the credential/);
     fireEvent.click(within(fix).getByRole("button", { name: "Fix the credentials" }));
     await waitFor(() => expect(current()).toBe("Credentials"));
-    expect(calls.filter((c) => c.startsWith("DELETE"))).toEqual([`DELETE /endpoints/${E_NEW}`, `DELETE /components/${C_NEW}`]);
+    await next("Save and test");
+    await waitFor(() => expect(current()).toBe("Test"));
+    expect(calls.some((c) => c.startsWith(`PATCH /endpoints/${E_NEW} `))).toBe(true);
+    expect(calls.filter((c) => c.startsWith("DELETE"))).toEqual([]);
   });
 
   it("starts in the system it was opened from, by name, with the system's location", async () => {
@@ -522,13 +574,16 @@ describe("AddComponentFlow", () => {
     await waitFor(() => expect((b as HTMLButtonElement).disabled).toBe(true));
   });
 
-  it("sends an address that did not answer back to the endpoint step", async () => {
-    stub({ pollFails: { status: 504, detail: "no answer from 127.60.0.9:161" } });
+  it("sends an address that did not answer back to the endpoint step, keeping the pair", async () => {
+    const calls = stub({ pollFails: { status: 504, detail: "no answer from 127.60.0.9:161" } });
     await mount();
     await walkToCredentials();
     await next("Create and test");
     const fix = await screen.findByTestId("flow-fix", {}, { timeout: 5000 });
     fireEvent.click(within(fix).getByRole("button", { name: "Fix the endpoint" }));
     await waitFor(() => expect(current()).toBe("Endpoint"));
+    // Saved: the driver is the endpoint's for good, and Back stops here.
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+    expect(calls.filter((c) => c.startsWith("DELETE"))).toEqual([]);
   });
 });

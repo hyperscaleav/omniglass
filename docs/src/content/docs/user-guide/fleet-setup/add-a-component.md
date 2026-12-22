@@ -50,8 +50,9 @@ form (advanced)**.
 5. **Test.** **Create and test** creates the component and its endpoint, then the outpost runs each
    of the driver's polls at once and shows every value it read, or the real reason it could not. A
    refused login points you back to **Credentials**; anything else (no answer, the wrong port, an
-   outpost not connected) back to **Endpoint**. Going back takes the component and its endpoint out
-   again, so the next try starts clean.
+   outpost not connected) back to **Endpoint**. Going back keeps the component and its endpoint:
+   fix what was wrong and press **Save and test**, which updates the endpoint in place and runs the
+   test again.
 6. **Done.** **Open the component** lands on its Overview, where the values the test read are
    already collected. If the device is not answering yet and you want to keep it anyway, **Keep it
    untested** does the same.
@@ -61,14 +62,22 @@ nothing.
 
 **Create and test** saves the component and its endpoint, the same as any other create. From that
 moment it is a real component: it shows in the component list and on the Explore canvas at once,
-before its test runs, and it is kept whether or not the test passes. **Cancel**, closing the tab or
-moving to another page keeps it, and nothing removes it later. Only **Back** from the test, or the
-test's own **Fix the credentials** or **Fix the endpoint**, takes it out again, so the next try
-starts clean.
+before its test runs, and it is kept whether or not the test passes.
 
-To get rid of a component you saved and no longer want, open its page and use **Delete** in the bar
-at the foot of it. Its endpoint is in the way of the delete, and the dialog lets you delete that
-first ([delete, and what is in the way](/user-guide/fleet-setup/entities/#delete-and-what-is-in-the-way)).
+After the save, nothing deletes it unless you press a **Delete** button:
+
+- **Back** from the test, or the test's **Fix the credentials** or **Fix the endpoint**, goes to an
+  earlier step and keeps the component. **Save and test** saves your changes on top of it. You can go
+  back as far as **Endpoint**: the address, the collector and the credentials can change there, but
+  not the driver. To change the product, the system or the location, use the component's own page.
+- **Cancel** asks first: **Delete** removes the component and its endpoint, and **Keep it** leaves
+  both as they are and goes to Explore.
+- The **Explore** link, closing the tab or moving to another page keeps the component, with no
+  question.
+
+To delete a saved component later, open its page and use **Delete** in the bar at the foot of it.
+Its endpoint is in the way of the delete, and the dialog lets you delete that first
+([delete, and what is in the way](/user-guide/fleet-setup/entities/#delete-and-what-is-in-the-way)).
 
 ## A simulated component
 

@@ -21,6 +21,8 @@ import {
   sendsItsOwnData,
   collectorOf,
   undoCreated,
+  saveAgain,
+  placementPatch,
   type FlowDraft,
   type FlowIO,
 } from "./add_component_flow";
@@ -243,6 +245,9 @@ function fakeIO(fail?: "component" | "slot" | "endpoint"): FlowIO & { log: strin
       if (fail === "endpoint") throw new Error("endpoint refused");
       return { id: "e-1" };
     }),
+    updateEndpoint: vi.fn(async (id, b) => {
+      log.push(`update endpoint ${id} ${JSON.stringify(b)}`);
+    }),
     deleteEndpoint: vi.fn(async (id) => void log.push(`delete endpoint ${id}`)),
     deleteComponent: vi.fn(async (id) => void log.push(`delete component ${id}`)),
   };
@@ -418,5 +423,32 @@ describe("collectorOf", () => {
     expect(collectorOf(SERVER_PIN, { outpost: "other", source: "platform" })).toBe("");
     expect(collectorOf("", { outpost: "other", source: "platform" })).toBe("other");
     expect(collectorOf("", { source: "default" })).toBe("");
+  });
+});
+
+// #3881: a saved component is saved on top of, never deleted and made again.
+describe("saveAgain", () => {
+  it("updates the endpoint in place with the draft's inputs and placement, and deletes nothing", async () => {
+    const io = fakeIO();
+    await saveAgain({ component: "c-1", endpoint: "e-1" }, { ...full, outpost: "edge-hq", inputs: { host: " 10.0.0.9 ", port: "" } }, io);
+    expect(io.log).toEqual([`update endpoint e-1 {"inputs":{"host":"10.0.0.9"},"outpost":"edge-hq","pinned_to_server":false}`]);
+  });
+
+  it("does nothing for a component with no endpoint", async () => {
+    const io = fakeIO();
+    await saveAgain({ component: "c-1" }, full, io);
+    expect(io.log).toEqual([]);
+  });
+});
+
+describe("placementPatch", () => {
+  it("clears both pins for a blank, so the endpoint follows its bindings again", () => {
+    expect(placementPatch("")).toEqual({ outpost: "", pinned_to_server: false });
+  });
+  it("pins to an outpost and takes the server pin off", () => {
+    expect(placementPatch("edge-hq")).toEqual({ outpost: "edge-hq", pinned_to_server: false });
+  });
+  it("pins to the server", () => {
+    expect(placementPatch(SERVER_PIN)).toEqual({ pinned_to_server: true });
   });
 });
