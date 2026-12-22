@@ -407,6 +407,26 @@ func (p *PG) unassignChildOnce(ctx context.Context, actorID, systemName, slotNam
 	return nil
 }
 
+// lockFillSlots takes the position lock of every slot the filler fills, in one
+// sorted statement, before the delete takes any other lock. An assign takes the
+// slot's position lock and then the label and member locks, so a delete that
+// took those first and the position locks after would wait on an assign that
+// waits on it. column is upstream_component_id or upstream_system_id. The fills
+// are read again under the member locks (releaseFills), so a fill that lands in
+// between is still seen.
+func lockFillSlots(ctx context.Context, tx pgx.Tx, column, fillerID string) error {
+	if column != "upstream_component_id" && column != "upstream_system_id" {
+		return fmt.Errorf("storage: lock fill slots of %q", column)
+	}
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended(k, 0)) from (
+		select distinct 'slot_fill/' || f.system_id::text || '/' || f.slot_id::text as k
+		from slot_fill f join membership_relationship m on m.id = f.membership_relationship_id
+		where m.`+column+` = $1::uuid order by 1) s`, fillerID); err != nil {
+		return fmt.Errorf("storage: lock the slots %s fills: %w", fillerID, err)
+	}
+	return nil
+}
+
 // releaseFills ends every slot fill the component or system given holds, in
 // the delete's own transaction (#3755). A system may fill a slot on any other,
 // so the one who fills it can sit where its admin has no write on the system

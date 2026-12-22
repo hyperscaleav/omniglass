@@ -211,8 +211,8 @@ func TestComponentDeleteSeesAFillThatLandsWhileItRuns(t *testing.T) {
 // The same race when the component is already a member of the system: the
 // assign then reuses the membership and inserts only the fill, so nothing
 // key-locks the component row. The assign holds the member-write locks from its
-// membership write to commit; the delete must wait on them, so it reads the
-// fills after the assign lands and ends that one too.
+// membership write to commit. The delete waits on them, then reads the fills
+// again, so it ends that fill too.
 func TestComponentDeleteSeesAFillMadeOnAnExistingMembership(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -309,5 +309,89 @@ func TestComponentDeleteSeesAFillMadeOnAnExistingMembership(t *testing.T) {
 	}
 	if left != 0 {
 		t.Errorf("fills left on member-room = %d, want the deleted component's fill ended", left)
+	}
+}
+
+// An assign takes the slot's position lock, then the member-write locks. A
+// delete of the component filling that slot must take them in the same order:
+// the position lock first. If it took the member-write locks first, it would
+// wait on the position lock while the assign waits on the member-write locks,
+// and the two would deadlock. The assign here is played by hand: it holds the
+// position lock, the delete starts, and only then does the assign ask for the
+// member-write locks. It looks for the cycle first, so it is the side Postgres
+// ends.
+func TestComponentDeleteTakesSlotLocksBeforeMemberLocks(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	ctx := context.Background()
+	dsn := storagetest.NewDSN(t)
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatalf("open gateway: %v", err)
+	}
+	t.Cleanup(gw.Close)
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	all := scope.Set{All: true}
+
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "order-room"}, all, all, all); err != nil {
+		t.Fatalf("system: %v", err)
+	}
+	if _, err := gw.SetSystemSlot(ctx, "", "system", "order-room", storage.SystemSlotSpec{Name: "mic", Label: "Mic", Quorum: new(1)}); err != nil {
+		t.Fatalf("declare slot: %v", err)
+	}
+	product := storagetest.MintProduct(t, ctx, gw, "").Name
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "order-dsp", ProductName: &product}, all, all, all, all, all); err != nil {
+		t.Fatalf("component: %v", err)
+	}
+	if err := gw.AssignSlot(ctx, "", "order-room", "mic", "order-dsp", all, all, all, all); err != nil {
+		t.Fatalf("assign: %v", err)
+	}
+
+	open := func() *pgx.Conn {
+		c, err := pgx.Connect(ctx, dsn)
+		if err != nil {
+			t.Fatalf("connect: %v", err)
+		}
+		t.Cleanup(func() { _ = c.Close(ctx) })
+		return c
+	}
+	assign := open()
+	var systemID, slotID, componentID string
+	if err := assign.QueryRow(ctx, `select s.id::text, sl.id::text, c.id::text from system s
+		join system_slot sl on sl.system_id = s.id and sl.name = 'mic' join component c on c.name = 'order-dsp'
+		where s.name = 'order-room'`).Scan(&systemID, &slotID, &componentID); err != nil {
+		t.Fatalf("ids: %v", err)
+	}
+
+	tx, err := assign.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin assign: %v", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `set local deadlock_timeout = '20ms'`); err != nil {
+		t.Fatalf("deadlock timeout: %v", err)
+	}
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended('slot_fill/' || $1 || '/' || $2, 0))`, systemID, slotID); err != nil {
+		t.Fatalf("position lock: %v", err)
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- gw.DeleteComponent(ctx, "", "order-dsp", all, all) }()
+	waitForWaiters(t, ctx, tx, 1, nil)
+
+	merr := storage.ExportLockMemberWrite(ctx, tx, componentID)
+	if merr == nil {
+		merr = tx.Commit(ctx)
+	}
+	derr := <-done
+	if isDeadlock(merr) || isDeadlock(derr) {
+		t.Fatalf("an assign and the delete of its component deadlocked: assign %v, delete %v", merr, derr)
+	}
+	if merr != nil || derr != nil {
+		t.Fatalf("assign %v, delete %v", merr, derr)
 	}
 }

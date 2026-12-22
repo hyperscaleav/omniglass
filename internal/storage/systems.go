@@ -613,6 +613,11 @@ var systemConfig = scopedConfig[System]{
 		if err := refusePlatformSystem(ctx, tx, before.ID); err != nil {
 			return err
 		}
+		// The slots it fills first, as an assignment takes them: their position
+		// locks come before the label lock (see Locking in label_recompute.go).
+		if err := lockFillSlots(ctx, tx, "upstream_system_id", before.ID); err != nil {
+			return err
+		}
 		// The label lock before any row, as a move takes it: releasing the
 		// members below needs it, and a label cascade holding it goes on to
 		// lock this system's row (see Locking in label_recompute.go).
