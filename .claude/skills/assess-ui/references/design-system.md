@@ -391,6 +391,15 @@ the title names the thing, the body says what goes with it, the button carries t
 act as `run`, the dialog runs it and, on a refused delete, lists the blockers the 409 names, each
 with its own link and delete. The browser's `confirm()` is barred under `web/src` by a guard test.
 
+**Nothing a person creates deletes itself** ([ADR-3881.2](/developer/architecture/decisions/adr-3881-2/)).
+Only a Delete button the person presses, behind its confirm, removes what they made. Back, a Fix
+button, Cancel, leaving or closing the page and a save the server refused part way delete nothing:
+a refused save keeps what it made and says what was refused. A Cancel on a page that already saved
+may ask, as Add a component does: a `ConfirmDialog` whose red button is **Delete** and whose named
+cancel (`cancelLabel` with `onCancel`, so it carries no x) keeps the thing and moves on, while Esc
+and the corner x only close. Rows the server manages may still clean themselves up (retention,
+expired sessions).
+
 ## Primitives (the reuse target)
 
 `ListShell` (with its `FlatList` / `TreeList` bodies), `FilterBar`, `Drawer`, `ConfirmDialog`,

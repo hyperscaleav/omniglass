@@ -104,15 +104,18 @@ The lab's UCC platform has two lines for a codec or a panel, and one for a syste
 - **The lines are tried in order.** The first one that finds anything settles it. A line is skipped when
   the service does not say the value it needs.
 - **One fits: it is linked.** Two or more fit: nothing is linked, since a guess could put one codec's
-  values on another. None fits: it waits in Unmatched. It is tried again when something changes: what
+  values on another, and it waits in [Approvals](/admin-guide/approvals/) for a person to pick one.
+  None fits: it waits in Unmatched. It is tried again when something changes: what
   the service says, what a component says, who is in a system, or where the service is.
 - **Two of the service's records cannot share one thing.** If two records say the serial number of one
   codec, neither is linked, and both wait in Unmatched saying why. Linking both would make the codec's
   values flip between the two on every report. When one of them goes, the other is tried again and links.
+  If one of the two is linked and the other is not, as when a service gives a device a new ID, a
+  **re-point** waits in Approvals: approving it moves the link to the new record.
 - **A match never closes a loop.** If the component it finds already manages the service, through any
   chain, nothing is linked and the record says so. Once that chain is gone, it is tried again.
 - **A value many things share costs no more.** When hundreds of records and components all say `N/A`, the
-  match looks the value up once, stops counting at two, and moves on.
+  match looks the value up once, stops counting past 20, and moves on.
 - **Either side can be typed.** A component's own value counts whether the component reported it or a person
   typed it. When the two differ, the component is not linked until they agree. A name is never compared:
   two things can share one, and anyone can change it.
@@ -122,8 +125,12 @@ The lab's UCC platform has two lines for a codec or a panel, and one for a syste
   made it.
 
 **A person's choice wins.** A link made by hand is never moved or ended by a match. A link made by a match
-stays too, even if the values later stop agreeing. The link then says what the match would do now, and a
-person decides. When a person ends a link, whoever made it, the match never makes that same link again,
+stays too, even if the values later stop agreeing. The link then says what the match would do now. When the
+match now finds one other thing, a **link move** waits in [Approvals](/admin-guide/approvals/) whoever made
+the link. When it finds nothing, or several things, the link stays and nothing waits. Approving a move ends the old
+link, which stays in the history, and makes the new one, marked `by: proposal`. Like a link made by hand,
+a link made by approval is never moved by the match again. Rejecting it hides the question until the match
+finds something different. When a person ends a link, whoever made it, the match never makes that same link again,
 even after the ended link is removed.
 
 ### A service only matches where it is
@@ -449,14 +456,16 @@ beneath. The values go when the thing is linked, since they then land on it, and
 When its driver has match lines, each unmatched row also says **what it is** (its make and model, serial
 number and so on, as the service says them) and why it is **not linked**, such as "No component has
 serial number SN1" or "More than one component has serial number SN2", with a link to each one you can
-see. When two of the service's things say one serial number, each says "Something else this service
+see. When it found more than one, the record's panel lists each one under **Found by the match**, with a
+**This one** button that links the record to it. When two of the service's things say one serial number, each says "Something else this service
 reports has serial number SN2 too, so neither links by itself"; both stay in the tab until a person
 matches them. A service can report on hundreds of things, so each table starts with 25 rows and has its
 own **Show more** button.
 
 Point at the name of a thing the driver linked and the tip says that its match made the link, and on which
 value. When the match now says something else of a link that stands, such as another component, a note
-under the name says so and links what it found. Nothing moves or ends the link: a person decides.
+under the name says so and links what it found. Nothing moves or ends the link: a person decides, in
+[Approvals](/admin-guide/approvals/).
 
 You can make and end relationships from the side panel, with the same two update permissions the API
 asks for (update on this page and on the other end):
@@ -674,10 +683,9 @@ generated from them.
   (power, network and signal ride on a connection), and moving dependencies into relationships, come
   in later phases of
   [#3624](https://github.com/hyperscaleav/omniglass/issues/3624).
-- **Moving a record takes two steps.** You end its relationship, then make the new one. Values that
-  arrive in between do not land, and they are not kept to land later. A single step that moves a
-  record, and choosing between two components a match found, come with
-  [#3761](https://github.com/hyperscaleav/omniglass/issues/3761). Moving one without the match comes with
+- **Moving a record by hand takes two steps.** You end its relationship, then make the new one. Values
+  that arrive in between do not land, and they are not kept to land later. A move the match proposes is
+  one step, in [Approvals](/admin-guide/approvals/). Moving one without the match in one step comes with
   [#3639](https://github.com/hyperscaleav/omniglass/issues/3639).
 - **A service that both manages and schedules the same thing is always named as managing it.** A value
   does not keep which of the two relationships it came through, so its origin, its Source and an alarm's

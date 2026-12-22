@@ -48,9 +48,10 @@ type Grant struct {
 // LocationIDs are cross-tier roots (#1498): location ids whose subtree places a
 // system or component in scope. They are populated only for the system,
 // component and endpoint resources (an endpoint matched by its owning
-// component's placement, #2687), only for read and create, and only from
+// component's placement, #2687), only for read and create (plus an endpoint's
+// run, #3873, so a tech can test the device they added), and only from
 // subtree-op location grants, so a field tech holding a location grant can
-// build out, commission and see the systems and components placed in it while
+// build out, commission, test and see the systems and components placed in it while
 // every modify action keeps its own tier (#10). They are location-table ids, never compared against the
 // target's own ancestor chain: the gateway matches a row by its placement.
 //
@@ -144,7 +145,8 @@ func (s Set) AdmitsPlacement(locChain []string) bool {
 // tier yields that scope id. A grant scoped to a tier below the resource (a
 // system scope does not confer location access) does not apply. A location
 // grant also reaches across tiers for system, component and endpoint read and
-// create (crossTierLocation): its root lands in LocationIDs.
+// create, and endpoint run (#3873) (crossTierLocation): its root lands in
+// LocationIDs.
 func Resolve(grants []Grant, idx rbac.RoleIndex, resource, action string) Set {
 	kinds := applicableKinds(resource)
 	// subtree_excl_root narrows only the modify actions; read and create-placement
@@ -230,12 +232,18 @@ func Resolve(grants []Grant, idx rbac.RoleIndex, resource, action string) Set {
 // action across tiers (#1498): the systems and components placed under the
 // location, and the endpoints on those components (#2687, so the device a
 // location grant places can be commissioned to collect), for read and create
-// only. An endpoint resolves on the component tier, so its roots match the
+// only, plus an endpoint's run (#3873), so a tech can test the device they
+// added. An endpoint resolves on the component tier, so its roots match the
 // components placed under the location exactly as a component's do. The modify
 // actions, the other resources that hang off a component, and the group scope
 // kind stay on their own tier until the rest of the cross-tier expansion lands
 // (#10).
 func crossTierLocation(resource, action string) bool {
+	if resource == "endpoint" && action == "run" {
+		// The test step of Add a component runs a poll on the endpoint it
+		// just created, so run reaches what create reaches (#3873).
+		return true
+	}
 	return (resource == "system" || resource == "component" || resource == "endpoint") && (action == "read" || action == "create")
 }
 
@@ -278,7 +286,8 @@ func Covers(resource, target string) bool {
 // TestEveryGatedResourceRegistersItsScope (internal/api) enforces over the live
 // route set. Each fleet tree entity is scoped by its own kind here; the one
 // cross-tier reach (a location grant reading and creating the systems and
-// components placed beneath it, #1498) rides in Set.LocationIDs instead, so
+// components placed beneath it, #1498, and running their endpoints, #3873)
+// rides in Set.LocationIDs instead, so
 // these same-tier ids are never compared against another tier's chain.
 // interface and task are the exception:
 // they are not tree entities of their own, they hang off a component (an

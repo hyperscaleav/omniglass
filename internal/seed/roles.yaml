@@ -107,7 +107,7 @@ roles:
     label: Deploy
     description: >-
       Integrator or field tech: create, update, rename, and move on locations,
-      systems, and components, create and update their endpoints, and no delete.
+      systems, and components, create and update their endpoints and run their polls to test them, and no delete.
       Granted at a location with the "under only" operator, it builds out and
       edits the rooms under that location, never the location itself, plus the
       secrets those locations own. The same grant reads the systems and
@@ -123,11 +123,13 @@ roles:
       - "component:create,update,rename,move"
       # endpoint:create,update commissions a device (#2687): building out a
       # room means the devices placed in it collect, and an endpoint is what
-      # makes one collect. Not retry or run (operating a running endpoint is
-      # operator's), and not delete (the role deletes nothing). At a location
+      # makes one collect. run lets the tech test the device they just added
+      # (the test step of Add a component, #3873). Not retry (operating a
+      # running endpoint is operator's), and not delete (the role deletes
+      # nothing). At a location
       # the create reaches the components placed under it (ADR-2687); the
       # update stays on the component tier, as the component's own does (#10).
-      - "endpoint:create,update"
+      - "endpoint:create,update,run"
       - "secret:read,reveal,bind,create,update"
       - "file:create"
   - id: admin

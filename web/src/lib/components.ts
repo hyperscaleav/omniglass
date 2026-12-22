@@ -169,13 +169,6 @@ export async function checkComponentRename(name: string, to: string): Promise<Na
   return nameCheckOf(error, to);
 }
 
-// finishAddingComponent clears the being-added mark a create put on a component
-// (#3546), so it shows in lists and the server no longer removes it.
-export async function finishAddingComponent(name: string): Promise<void> {
-  const { error } = await api.POST("/components/{name}:finishAdding", { params: { path: { name } } });
-  if (error) throw error;
-}
-
 export async function deleteComponent(name: string): Promise<void> {
   const { error } = await api.DELETE("/components/{name}", { params: { path: { name } } });
   if (error) throw error;

@@ -368,10 +368,6 @@ func (UnimplementedGateway) DeleteBlockersOf(context.Context, string, string, fu
 func (UnimplementedGateway) DeleteComponent(context.Context, string, string, scope.Set, scope.Set) error {
 	return nil
 }
-func (UnimplementedGateway) FinishAddingComponent(context.Context, string, string, scope.Set, scope.Set) (*Component, error) {
-	return nil, nil
-}
-func (UnimplementedGateway) SweepAbandonedAdds(context.Context) (int, error) { return 0, nil }
 func (UnimplementedGateway) ListEndpoints(context.Context, scope.Set) ([]Endpoint, error) {
 	return nil, nil
 }
@@ -1468,6 +1464,15 @@ func (UnimplementedGateway) ComparedRecordFields(context.Context) (map[string]bo
 	return nil, nil
 }
 func (UnimplementedGateway) ListUnmatchedRecords(context.Context, string, scope.Set, scope.Set) ([]UnmatchedRecord, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) ListApprovals(context.Context, ApprovalFilter, ApprovalScopes) ([]Approval, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) ApproveApprovals(context.Context, string, []ApprovalDecision, ApprovalScopes) ([]ApprovalResult, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) RejectApprovals(context.Context, string, []string, ApprovalScopes) ([]ApprovalResult, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) ClaimUnclaimedSource(context.Context, string, string, string) (bool, error) {

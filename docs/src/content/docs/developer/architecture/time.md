@@ -21,7 +21,7 @@ state in Postgres rows, so a restart loses nothing. Where a job runs depends on 
   work without doing any of it twice.
 - **A singleton job** (sample retention, the rule reconcile, the receipt prune, the check-in age, the
   command queue health, the single sign-on re-check, the outbound heartbeat, the worklist nudge
-  forwarder, the switch port discovery pass and the sweep of unfinished adds) must run once per deployment, so it runs on **the clock**.
+  forwarder and the switch port discovery pass) must run once per deployment, so it runs on **the clock**.
 - **A per-server loop** (the settlement sweep with its rule sweep stamp, the sweep ages, the orphan
   count flush) reads or writes the state of the server running it, so each server runs its own.
 
@@ -62,7 +62,6 @@ goes to the server component's log lines, not an event row.
 | outbound heartbeat | the heartbeat interval | the clock | sends one beat per deployment, after a [liveness check](/developer/architecture/self-monitoring/#what-an-alarm-inside-the-platform-cannot-see) |
 | worklist nudge forwarder | on change | the clock, long-running | forwards each announced worklist change to its outpost |
 | switch port discovery | 1 min | the clock | opens and withdraws proposed switch port dependencies, never an edge |
-| unfinished add sweep | 5 min | the clock | removes each component [Add a component](/user-guide/fleet-setup/add-a-component/) made and never finished in 30 minutes, with its endpoints ([ADR-3546](/developer/architecture/decisions/adr-3546/)) |
 
 The pattern that makes absence visible is the **age**: rather than a timer that fires when something
 stops, a loop writes how long it has been since something happened, as an ordinary metric, and an
