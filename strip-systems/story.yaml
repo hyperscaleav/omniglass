@@ -1,14 +1,25 @@
-title: See which system a component is part of
-description: A component's page names its system in the strip at the top, as a link to the system.
+title: See which systems a component is part of
+description: A component's page opens with a strip naming each system it is part of, with its health and the slot the component fills. Click a name to open the system.
+setup:
+  # The booking service serves the Hall and Wilkins, so it is in two systems.
+  - put: /systems/hq-auditorium-1/members/hq-booking-1
+    body: {}
+  - put: /systems/hq-mr65-1/members/hq-booking-1
+    body: {}
 steps:
   - goto: /components/hq-huddle-room-1-conf-bar-1
     caption: A component's page. The title is just its name.
   - wait: { selector: '[data-testid=strip-systems]' }
-    caption: The strip at the top names the system this component is part of.
+    caption: The strip at the top names its system, with the system's health and the slot this component fills.
+    hold: 2000
+  - goto: /components/hq-booking-1
+    caption: The booking service serves two systems.
+  - wait: { selector: '[data-testid=strip-system]:nth-child(2)' }
+    caption: The strip lists each one, with its own health. One system is down and one is healthy.
     poster: true
-    hold: 1500
-  - click: '[data-testid=strip-systems] a'
-    caption: The system is a link. Click it to open the system.
-  - wait: { selector: '[data-testid=breadcrumb]' }
-    caption: The system's own page opens.
-    hold: 1500
+    hold: 2500
+  - click: '[data-testid=strip-system]:first-child a'
+    caption: Click a system's name to open it.
+  - wait: { role: dialog }
+    caption: The system opens over the component.
+    hold: 2000
