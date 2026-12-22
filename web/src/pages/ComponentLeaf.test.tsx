@@ -286,6 +286,16 @@ describe("the component leaf", () => {
 
     // A read that fails is not a read still loading: the card falls through to
     // what it can say from the component's own count, never a blank forever.
+    // A refused fleet read stops the whole page at its error, so the System
+    // card never gets to say None about a component that is in systems.
+    it("never shows the System card when the fleet view read is refused", async () => {
+      const inTwo = { ...bar, system_count: 2 } as Component;
+      await mount(undefined, undefined, inTwo, me, undefined, { routes: { "/views/fleet": () => reply({ title: "Forbidden", status: 403 }, 403) } });
+      await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
+      expect(screen.queryByTestId("strip-systems")).toBeNull();
+      expect(screen.queryByText("None")).toBeNull();
+    });
+
     it("says Hidden from you, not a blank, when the memberships read is refused", async () => {
       const denied = { ...bar, system_count: 1 } as Component;
       await mount(undefined, [], denied, me, undefined, { routes: { "/components/{name}/memberships": () => reply({ title: "Forbidden", status: 403 }, 403) } });
