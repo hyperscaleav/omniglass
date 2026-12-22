@@ -436,9 +436,9 @@ func (p *PG) staffedMarkingFaults(ctx context.Context, q txQuerier, comps []stri
 				  and p.instance = '' and p.provenance = 'calculated'
 				order by p.id desc limit 1) l on true),
 		staffed as (
-			select m.system_id, bool_or(x.faulty) as faulty
-			from system_member m join x on x.id = m.component_id
-			group by m.system_id),
+			select m.downstream_system_id as system_id, bool_or(x.faulty) as faulty
+			from membership_relationship m join x on x.id = m.upstream_component_id
+			group by m.downstream_system_id),
 		due as (
 			insert into system_event_rule_due (system_id, by_change)
 			select s.id, $5 from system s join staffed f on f.system_id = s.id and f.faulty
@@ -1145,17 +1145,18 @@ func (p *PG) resolveHealthSlotsMany(ctx context.Context, q txQuerier, systemIDs 
 		select slots.sys_id::text, slots.id, slots.name, slots.label, slots.quorum,
 		       -- names for display, ids to look an assignee's own verdict up
 		       -- unambiguously (#627): both come off the same
-		       -- ra.component_id = ac.id join.
+		       -- ram.upstream_component_id = ac.id join.
 		       -- A child system fills a slot that holds systems (#3657).
 		       coalesce((select array_agg(coalesce(ac.name, cs.name) order by ra.position)
-		                   from system_slot_assignment ra left join component ac on ac.id = ra.component_id
-		                   left join system cs on cs.id = ra.child_system_id
+		                   from slot_fill ra join membership_relationship ram on ram.id = ra.membership_relationship_id
+		                   left join component ac on ac.id = ram.upstream_component_id
+		                   left join system cs on cs.id = ram.upstream_system_id
 		                  where ra.slot_id = slots.id and ra.system_id = slots.sys_id), '{}'),
-		       coalesce((select array_agg(coalesce(ra.component_id, ra.child_system_id)::text order by ra.position)
-		                   from system_slot_assignment ra
+		       coalesce((select array_agg(coalesce(ram.upstream_component_id, ram.upstream_system_id)::text order by ra.position)
+		                   from slot_fill ra join membership_relationship ram on ram.id = ra.membership_relationship_id
 		                  where ra.slot_id = slots.id and ra.system_id = slots.sys_id), '{}'),
-		       coalesce((select array_agg(ra.child_system_id is not null order by ra.position)
-		                   from system_slot_assignment ra
+		       coalesce((select array_agg(ram.upstream_system_id is not null order by ra.position)
+		                   from slot_fill ra join membership_relationship ram on ram.id = ra.membership_relationship_id
 		                  where ra.slot_id = slots.id and ra.system_id = slots.sys_id), '{}'),
 		       slots.alternate_id, ca.name, ca.position, rc.id, rc.name
 		from slots
@@ -1394,11 +1395,11 @@ func systemMembersOf(ctx context.Context, q txQuerier, systemID string, read sco
 		return nil, nil
 	}
 	cols := `select c.id, c.name,
-		       coalesce((select r.name from system_slot_assignment ra join system_slot r on r.id = ra.slot_id
-		                 where ra.system_id = m.system_id and ra.component_id = m.component_id
+		       coalesce((select r.name from slot_fill ra join system_slot r on r.id = ra.slot_id
+		                 where ra.membership_relationship_id = m.id
 		                 order by r.name limit 1), '')
-		from system_member m join component c on c.id = m.component_id
-		where m.system_id = $1::uuid`
+		from membership_relationship m join component c on c.id = m.upstream_component_id
+		where m.downstream_system_id = $1::uuid`
 	order := ` order by c.name, c.id`
 	sql, args := cols+order, []any{systemID}
 	if !read.All {

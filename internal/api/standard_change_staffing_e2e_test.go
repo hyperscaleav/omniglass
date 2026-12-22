@@ -45,7 +45,8 @@ func TestChangingAStandardKeepsTheComponentStaffable(t *testing.T) {
 	}
 	// The display's slot does not exist on std-new: it is released, still a
 	// member, and nothing holds it.
-	if n := f.count(`select count(*) from system_slot_assignment ra join component c on c.id = ra.component_id where c.name = 'swap-display'`); n != 0 {
+	if n := f.count(`select count(*) from slot_fill ra join membership_relationship ram on ram.id = ra.membership_relationship_id
+		join component c on c.id = ram.upstream_component_id where c.name = 'swap-display'`); n != 0 {
 		t.Fatalf("the display still holds %d assignment(s) after its slot left with the standard", n)
 	}
 	if members := f.memberNames("swap-room"); len(members) != 2 {

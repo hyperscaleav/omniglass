@@ -66,6 +66,11 @@ current name or a retired one and matches the kind's rows under both, and every 
 `current_resource`, the name its kind goes by now, so a rule's history reads as one list across the
 rename. An old `"calc_rule"` row reads as the tier its image's `OwnerKind` names.
 
+Two more kinds took a new name when a membership became a relationship and a slot assignment became
+a fill: rows written as `system_member` now read as `relationship`, and rows written as
+`system_slot_assignment` read as `slot_fill`. Since `relationship` holds every kind of relationship,
+a `system_member` filter returns the manages and schedules rows too, not only memberships.
+
 ## Retention and integrity
 
 Audit is append-only by construction.

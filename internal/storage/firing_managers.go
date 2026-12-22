@@ -31,11 +31,13 @@ import (
 // by its downstream end, so a check never reads every row a service of many
 // records has.
 var systemOwnerSQL = `(exists (select 1 from ` + recordRows + ` r where r.ended_at is null and r.upstream_component_id = u.o and r.downstream_system_id = x.system_id)
-	or exists (select 1 from system_member m join ` + recordRows + ` r on r.downstream_component_id = m.component_id
-		where m.system_id = x.system_id and r.ended_at is null and r.upstream_component_id = u.o)
-	or exists (select 1 from system_slot_assignment ra join ` + recordRows + ` r on r.downstream_component_id = ra.component_id
+	or exists (select 1 from membership_relationship m join ` + recordRows + ` r on r.downstream_component_id = m.upstream_component_id
+		where m.downstream_system_id = x.system_id and m.upstream_component_id is not null and r.ended_at is null and r.upstream_component_id = u.o)
+	or exists (select 1 from slot_fill ra join membership_relationship ram on ram.id = ra.membership_relationship_id
+		join ` + recordRows + ` r on r.downstream_component_id = ram.upstream_component_id
 		where ra.system_id = x.system_id and r.ended_at is null and r.upstream_component_id = u.o)
-	or exists (select 1 from system_slot_assignment ra join ` + recordRows + ` r on r.downstream_system_id = ra.child_system_id
+	or exists (select 1 from slot_fill ra join membership_relationship ram on ram.id = ra.membership_relationship_id
+		join ` + recordRows + ` r on r.downstream_system_id = ram.upstream_system_id
 		where ra.system_id = x.system_id and r.ended_at is null and r.upstream_component_id = u.o))`
 
 // dropManagersWithoutRelationship removes, from every open firing and open

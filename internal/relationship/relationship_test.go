@@ -11,7 +11,7 @@ import (
 // (#3633, ADR-3624).
 func TestTheShippedCatalogHoldsManagesAndSchedules(t *testing.T) {
 	t.Parallel()
-	if got := relationship.Names(); strings.Join(got, ",") != "manages,schedules" {
+	if got := relationship.Names(); strings.Join(got, ",") != "manages,membership,schedules" {
 		t.Fatalf("catalog types = %v, want [manages schedules]", got)
 	}
 }
@@ -44,7 +44,7 @@ func TestTheShippedCatalogHoldsManages(t *testing.T) {
 	if strings.Join(m.ExtraColumns, ",") != "key,value" || m.UpstreamPermission != relationship.PermissionUpdate {
 		t.Errorf("extra columns %v, upstream permission %q", m.ExtraColumns, m.UpstreamPermission)
 	}
-	if m.OnDelete.Upstream != relationship.OnDeleteRefusedWhileFilling || m.OnDelete.Downstream != relationship.OnDeleteRemoved {
+	if m.OnDelete.Upstream != relationship.OnDeleteRemoved || m.OnDelete.Downstream != relationship.OnDeleteRemoved {
 		t.Errorf("on delete = %+v", m.OnDelete)
 	}
 	if m.QuorumAllowed || m.FillsSlots || !m.Proposals || m.Freshness != "upstream_record" {

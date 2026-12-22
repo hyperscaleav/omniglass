@@ -74,6 +74,12 @@ func TestSlotRenameCarriesEveryRow(t *testing.T) {
 	if err := migrate.Run(dsn); err != nil {
 		t.Fatalf("migrate forward: %v", err)
 	}
+	// Assignments became slot fills later (#3636); step back to just before
+	// that, which brings the assignment table back with its rows, to read
+	// what this rename left.
+	if err := migrate.RollbackBelow(dsn, membershipMoveVersion); err != nil {
+		t.Fatalf("roll back to before membership: %v", err)
+	}
 	if left := snapshotRows(t, conn, schemaSystemRoleNames, true); len(left) > 0 {
 		t.Errorf("after the rename the schema still spells the system role: %v", left)
 	}

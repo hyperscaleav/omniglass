@@ -336,7 +336,8 @@ func dueRecords(ctx context.Context, tx pgx.Tx, marks []int64, drivers []matchDr
 		touched(component_id, system_id) as materialized (
 			select component_id, system_id from due where component_id is not null or system_id is not null
 			union
-			select m.component_id, null from due join system_member m on m.system_id = due.system_id),
+			select m.upstream_component_id, null from due
+			join membership_relationship m on m.downstream_system_id = due.system_id and m.upstream_component_id is not null),
 		vals(cand, says) as materialized (
 			select field_key_id, said_value from due where said_value is not null
 			union select v.key_id, v.value from touched t join match_value v on v.component_id = t.component_id where v.value is not null
@@ -516,8 +517,8 @@ const inMatchScopeSQL = `svc_place as materialized (
 	), sysneed as materialized (
 		select distinct system as id from aimed where system is not null
 		union
-		select m.system_id from (select distinct component from aimed where component is not null) a
-		join system_member m on m.component_id = a.component and m.is_primary
+		select m.downstream_system_id from (select distinct component from aimed where component is not null) a
+		join membership_relationship m on m.upstream_component_id = a.component and m.is_primary
 		where not exists (select 1 from cplace where cplace.target = a.component)
 	), sup(target, parent_id, location_id, n) as (
 		select s.id, s.parent_id, s.location_id, 1 from sysneed x join system s on s.id = x.id
@@ -527,7 +528,7 @@ const inMatchScopeSQL = `svc_place as materialized (
 		select distinct on (target) target, location_id from sup where location_id is not null order by target, n
 	), placed as materialized (
 		select a.*, case when a.component is not null then coalesce(cp.location_id,
-				(select sp.location_id from system_member m join splace sp on sp.target = m.system_id where m.component_id = a.component and m.is_primary limit 1))
+				(select sp.location_id from membership_relationship m join splace sp on sp.target = m.downstream_system_id where m.upstream_component_id = a.component and m.is_primary limit 1))
 			else sp.location_id end as place
 		from aimed a left join cplace cp on cp.target = a.component left join splace sp on sp.target = a.system
 	), scoped as materialized (
@@ -605,8 +606,8 @@ func lookupCandidates(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int
 			union all
 			select h.qn, h.most, h.service, h.cand, h.says, h.rel, h.system_id, null, h.system_id from hits h where h.kind = 'system' and not h.members
 			union all
-			select h.qn, h.most, h.service, h.cand, h.says, h.rel, h.component_id, null, m.system_id
-			from hits h join system_member m on m.component_id = h.component_id where h.members
+			select h.qn, h.most, h.service, h.cand, h.says, h.rel, h.component_id, null, m.downstream_system_id
+			from hits h join membership_relationship m on m.upstream_component_id = h.component_id where h.members
 		), `+inMatchScopeSQL+`, ranked as materialized (
 			select s.*, coalesce(s.component, s.system) as target, dense_rank() over (partition by s.qn order by coalesce(s.component, s.system)) as k
 			from scoped s
@@ -773,9 +774,9 @@ func holdWholeLine(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int, h
 			select u.n, nullif(u.link, '')::uuid as link, u.cand, u.cand as owner, false as member, t.id as key_id, t.name
 			from unnest($1::bigint[], $2::text[], $3::uuid[], $5::text[]) as u(n, link, cand, key) join property_type_in_effect() t on t.name = u.key
 			union all
-			select u.n, nullif(u.link, '')::uuid, u.cand, m.component_id, true, t.id, t.name
+			select u.n, nullif(u.link, '')::uuid, u.cand, m.upstream_component_id, true, t.id, t.name
 			from unnest($1::bigint[], $2::text[], $3::uuid[], $4::text[], $5::text[]) as u(n, link, cand, kind, key) join property_type_in_effect() t on t.name = u.key
-			join system_member m on m.system_id = u.cand where u.kind = 'system'
+			join membership_relationship m on m.downstream_system_id = u.cand and m.upstream_component_id is not null where u.kind = 'system'
 		), hits as materialized (
 			select w.*, v.value as says, null::uuid as rel from want w join match_value v on v.owner_id = w.owner and v.key_id = w.key_id where v.value is not null
 			union all

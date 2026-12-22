@@ -370,8 +370,8 @@ func (p *PG) ComponentPlaces(ctx context.Context, ids []string, systemRead, loca
 	}
 	sf := newReadFilter(systemTable, systemRead, 2)
 	rows, err := p.pool.Query(ctx, sf.With+`
-		select c.id::text, coalesce((select s.name from system s join system_member m on m.system_id = s.id
-		                              where m.component_id = c.id and m.is_primary and `+sf.Pred("s.id")+`), '')
+		select c.id::text, coalesce((select s.name from system s join membership_relationship m on m.downstream_system_id = s.id
+		                              where m.upstream_component_id = c.id and m.is_primary and `+sf.Pred("s.id")+`), '')
 		from component c where c.id = any($1::uuid[])`, append([]any{ids}, sf.Args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: component places: %w", err)

@@ -181,13 +181,18 @@ system gets any, or a conforming one adds more). Each carries:
 - a **typed-slot guard**: the component types a filler's product must fall within (self or a
   descendant; none listed accepts any), and optionally the exact products it may be.
 
-A slot **holds** components (the default) or systems. A slot that holds systems is filled by the
-system's own **child systems**, a codec system inside a meeting system, say, and can name the standards a
-child must be built to (none named accepts any child). It takes no types or products, and what a slot
-holds changes only while it is empty. A child fills at most one slot on its parent, and counts there by
-its alarms, as a component does: it works unless it has an open alarm that means outage. A
-child in a slot cannot be moved or deleted until it is taken out, and the refusal names the slot.
-Putting a child in a slot or taking it out
+A slot **holds** components (the default) or systems. A slot that holds systems is filled by another
+system, a codec system for a meeting system, say. It can be any system you may change: it need not sit
+inside this one. The slot can name the standards a filling system must be built to (none named accepts
+any system). It takes no types or products, and what a slot holds changes only while it is empty. A
+system fills at most one slot on a given system, and counts there by its alarms, as a component does: it
+works unless it has an open alarm that means outage. Filling a slot makes it a
+[member](#membership-what-a-slot-attaches-to) of that system, and a loop of members is refused (409). The
+[platform system](/user-guide/platform/platform-health/) neither fills a slot nor takes a system in one of
+its own (409). A
+system in a slot can move. Deleting it ends its fills in the same step, each audited, and the slot it
+filled goes short. Taking it out of its last slot there ends its membership.
+Putting a system in a slot or taking it out
 (`PUT` and `DELETE /systems/{name}/slots/{slot}/system-assignments/{child}`) needs `system:update` on
 both systems and is audited. A system rule reads a child's values (a calc rule's output on it, say)
 through the slot, never its `health`.
@@ -207,7 +212,8 @@ component "panel-1" is a display; slot "table-mic" wants a video-bar
 ```
 
 Changing a system's standard carries each occupant onto the new standard's slot of the same name
-when it still fits, and releases the rest (they keep their membership), in one audited transaction.
+when it still fits, and releases the rest in one audited transaction. A released component keeps its
+membership; a released system stops being a member, since a system is a member only while it fills a slot.
 `EffectiveSlots(system)` is the one read: the standard's slots and the system's own, each with its
 guard, quorum, fillers and how many more it needs.
 
@@ -215,14 +221,16 @@ guard, quorum, fillers and how many more it needs.
 
 <SchemaTable table="system_slot_standard" notes={{ slot_id: 'A slot that holds systems', standard_id: 'A standard a child filling it may be built to' }} />
 
-<SchemaTable table="system_slot_assignment" notes={{ component_id: 'The component filling it; on delete restrict, so a filling component cannot vanish', child_system_id: 'The child system filling it, in a slot that holds systems; exactly one of the two is set', position: 'Its position within the slot' }} />
+A slot is filled by a `slot_fill` row, on the membership of the component or system that fills it (see
+[how a slot is filled](/concepts/fleet/relationships/#how-a-slot-is-filled)).
 
 ### Membership: what a slot attaches to
 
-A component doing a job in a system is a **member** of it (`system_member`), and a slot is what that
-membership does. Membership is many-valued: a rack DSP feeding three systems is a member of all three.
-Filling a slot creates the membership; giving the slot up does not end it, and a member with no slot
-is ordinary. `is_primary` marks the one membership that seeds the
+A component doing a job in a system is a **member** of it, written as a
+[membership relationship](/concepts/fleet/relationships/#membership-a-component-or-system-is-a-member-of-a-system),
+and a slot is what that membership does. Membership is many-valued: a rack DSP feeding three systems is a
+member of all three. Filling a slot creates the membership; giving the slot up does not end it, and a
+member with no slot is ordinary. A system is a member of another only while it fills one of its slots. `is_primary` marks the one membership that seeds the
 [cascade](/concepts/values/cascade/#structural-multi-membership-a-component-in-n-systems) for a caller
 with no system in hand; the first membership takes it, and a partial unique index forbids a second.
 
@@ -235,8 +243,6 @@ component's update. A system's members and slot occupants are only those the cal
 and the counts beside them still count every row. A component's memberships name every system it is in:
 one the caller may not read (`system:read`) comes with its name and label and no `system_id`
 ([identity and access](/concepts/access/identity-access/)).
-
-<SchemaTable table="system_member" notes={{ is_primary: 'The membership that seeds the cascade for a context-free caller' }} />
 
 ### The seed model: templates versus canonical catalogs
 
@@ -407,9 +413,10 @@ DDL pattern is on [storage](/developer/architecture/storage/).
 ## Lifecycle: delete
 
 A delete is refused while the row still has structural children or something still references
-it: a location with child locations, a system with subsystems, a component filling a slot, a
-product or type still classifying something. Deleting a system removes its memberships and keeps
-the components. The console shows what is in the way ([entities](/user-guide/fleet-setup/entities/#delete-and-what-is-in-the-way)).
+it: a location with child locations, a system with subsystems, a product or type still
+classifying something. Deleting a system removes its memberships and keeps the components.
+Deleting a component or system that fills a slot is not refused: its fills end with it, and
+each end is audited. The console shows what is in the way ([entities](/user-guide/fleet-setup/entities/#delete-and-what-is-in-the-way)).
 
 ## How an entity is identified
 
