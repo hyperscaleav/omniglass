@@ -69,8 +69,11 @@ discriminates. Each provenance has exactly one stamper:
   carries records may not name an endpoint at all (422): name the sender, or leave `source` out. Its
   `instance` names which value of the key it is, or none for the owner's own; one naming a
   transport names an endpoint, an observer, so it is a 422 that points the endpoint at `source`.
-  A value a service reports about another system or component lands owner-level there, its observer named in `source` as
-  `<component>/<endpoint>` when polled, or `<component>/<sender>` (`<component>/push` with no sender) when pushed.
+  A value a service reports about a system lands owner-level on the system. A value it reports about a
+  component is kept on the service, under the record, and shows owner-level on the component through the
+  relationship ([where a record's values are stored](/concepts/fleet/relationships/#where-a-records-values-are-stored)).
+  Either way its observer is named in `source` as `<component>/<endpoint>` when polled, or
+  `<component>/<sender>` (`<component>/push` with no sender) when pushed.
 - **declared**: owner-level, the empty instance, on every shipped route.
 - **intended**: the command's instance, empty for an owner-level command.
 - **calculated** and **health**: always the empty instance. An entity has one health.
