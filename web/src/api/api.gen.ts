@@ -1021,7 +1021,7 @@ export type ApprovalBody = {
   /** Whether the caller holds it on at least one choice, and on what the subject is linked to now. An item it cannot approve is refused */
   can_approve: boolean;
   /**
-     * What approving links the subject to: the one for a link_move or a re_point, the candidates to choose from for an ambiguous_match. Only those the caller can read are named
+     * What approving links the subject to: the one for a link_move, a re_point or a typed_match, the candidates to choose from for an ambiguous_match. Only those the caller can read are named
      * @nullable
      */
   choices: ApprovalChoiceBody[] | null;
@@ -1035,7 +1035,7 @@ export type ApprovalBody = {
   found: number;
   /** The item's address for a decision. It says what was read, so deciding an item that changed since is refused */
   id: string;
-  /** What waits: ambiguous_match is a record the driver's match found two or more candidates for, which a person chooses between; link_move is a linked record the match now finds another thing for, which moves only on approval (a link made by a person is pinned, so this is how the match proposes a change to it); re_point is a record with no link that matches what another record of the same service is linked to, as when the service gives a thing a new ID */
+  /** What waits: ambiguous_match is a record the driver's match found two or more candidates for, which a person chooses between; link_move is a linked record the match now finds another thing for, which moves only on approval (a link made by a person is pinned, so this is how the match proposes a change to it); re_point is a record with no link that matches what another record of the same service is linked to, as when the service gives a thing a new ID; typed_match is a record the match found one thing for, by a value a person typed on it who may not make that link by hand, so it links only on approval */
   kind: string;
   /**
      * Where its choices and current link are, among those the caller can read: what the location filter looks at
@@ -6991,7 +6991,7 @@ export const RelationshipBodyDownstreamKind = {
 } as const;
 
 /**
- * What the driver's match found: matched is one, none is nothing, several is more than one, which never links, shared is one that another record of the same service also matches or is linked to, so neither links, disagrees is one that says two different values of itself, no_field is that the service said nothing the driver compares, unlinked is one that a person ended the link to, no_location is that the service has no location to match in, loop is one component that already manages the service, which it does not manage back
+ * What the driver's match found: matched is one, none is nothing, several is more than one, which never links, shared is one that another record of the same service also matches or is linked to, so neither links, disagrees is one that says two different values of itself, no_field is that the service said nothing the driver compares, unlinked is one that a person ended the link to, no_location is that the service has no location to match in, loop is one component that already manages the service, which it does not manage back, typed is one found by a value a person typed on it who may not make the link by hand, which waits in approvals for someone who may
  */
 export type RecordMatchBodyOutcome = typeof RecordMatchBodyOutcome[keyof typeof RecordMatchBodyOutcome];
 
@@ -7006,6 +7006,7 @@ export const RecordMatchBodyOutcome = {
   unlinked: 'unlinked',
   no_location: 'no_location',
   loop: 'loop',
+  typed: 'typed',
 } as const;
 
 export type RecordMatchBody = {
@@ -7022,7 +7023,7 @@ export type RecordMatchBody = {
   found: number;
   /** The driver's match line that decided, or the first one tried; on a relationship a match made, the line that made it */
   line?: string;
-  /** What the driver's match found: matched is one, none is nothing, several is more than one, which never links, shared is one that another record of the same service also matches or is linked to, so neither links, disagrees is one that says two different values of itself, no_field is that the service said nothing the driver compares, unlinked is one that a person ended the link to, no_location is that the service has no location to match in, loop is one component that already manages the service, which it does not manage back */
+  /** What the driver's match found: matched is one, none is nothing, several is more than one, which never links, shared is one that another record of the same service also matches or is linked to, so neither links, disagrees is one that says two different values of itself, no_field is that the service said nothing the driver compares, unlinked is one that a person ended the link to, no_location is that the service has no location to match in, loop is one component that already manages the service, which it does not manage back, typed is one found by a value a person typed on it who may not make the link by hand, which waits in approvals for someone who may */
   outcome: RecordMatchBodyOutcome;
   /** What it found, in a sentence; absent when the relationship and the match agree */
   reason?: string;
@@ -15424,7 +15425,7 @@ export const getListApprovalsUrl = (params?: ListApprovalsParams,) => {
 }
 
 /**
- * The approvals inbox: every change that waits for someone who may approve it, newest first, each with its kind, its subject, why it waits, what approving it does, and the permission that approves it. Today its items come from the driver's match: a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), and a record with no link that matches what another record of the same service is linked to (re_point). An item goes when its record links or the match finds something else. Gated by component:update: an item about a record lists only when the caller may update the service that reports it, and its choices and current link are named only within the caller's read. can_approve says whether the caller may also update what it would link to; POST /approvals:approve refuses an item it may not.
+ * The approvals inbox: every change that waits for someone who may approve it, newest first, each with its kind, its subject, why it waits, what approving it does, and the permission that approves it. Today its items come from the driver's match: a record with two or more candidates (ambiguous_match), a linked record the match now finds another thing for (link_move; nothing moves a link by itself, and a link made by a person is pinned), a record with no link that matches what another record of the same service is linked to (re_point), and a record the match found one thing for only by a value typed by someone who may not make the link by hand (typed_match; a match never does what its typist could not do by hand). An item goes when its record links or the match finds something else. Gated by component:update: an item about a record lists only when the caller may update the service that reports it, and its choices and current link are named only within the caller's read. can_approve says whether the caller may also update what it would link to; POST /approvals:approve refuses an item it may not.
  * @summary List what waits for someone to approve or reject
  */
 export const listApprovals = async (params?: ListApprovalsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listApprovalsResponse> => {
@@ -19066,7 +19067,7 @@ export const getIssueComponentCommandUrl = (name: string,
 }
 
 /**
- * Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer). command:issue on this component is the whole check: the caller needs no grant on the managing component and gains none there. The one exception is a link a match made from a value a person typed on this component (not one the component reported itself): that also needs command:issue on the managing component, else a 403. To a caller who may not read the managing component, via is hidden and a refusal names it by its name alone. A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component.
+ * Records a command invocation, writes a caused event, and (for a settleable command) opens an intended value the observed value settles against. Answers with the command as it stands (as the command read returns it) and the computed settlement; with wait, once it settles, fails or times out, or wait_timeout passes. Gated by command:issue, whose scope is resolved on the component tier from that permission (not from component:read); a component outside the caller's component:read is a non-disclosing 404, and one it can read but not command is a 403. While the component's own polls are up its own command is sent; otherwise, when a component that manages it can send the command, it goes through that one (via in the answer). command:issue on this component is the whole check: the caller needs no grant on the managing component and gains none there. The one exception is a link a match made, before typists were recorded, from a value a person typed on this component (one it does not report itself): that also needs command:issue on the managing component, else a 403. The match makes no such link now: a typed value links on its own only when its typist could have made the link by hand. To a caller who may not read the managing component, via is hidden and a refusal names it by its name alone. A 409 says why the managing component cannot pass it on now: it is down, or it has never reported this component.
  * @summary Issue a command to a component
  */
 export const issueComponentCommand = async (name: string,

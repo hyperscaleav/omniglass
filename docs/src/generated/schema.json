@@ -1074,6 +1074,12 @@
       "name": "proof_relationship_id",
       "type": "uuid",
       "nullable": true
+     },
+     {
+      "name": "trusted",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
      }
     ]
    },
@@ -1397,6 +1403,11 @@
       "name": "seen_ts",
       "type": "timestamp with time zone",
       "nullable": false
+     },
+     {
+      "name": "declared_by",
+      "type": "uuid",
+      "nullable": true
      }
     ],
     "checks": [
@@ -2242,7 +2253,7 @@
     "checks": [
      {
       "name": "service_record_outcome_check",
-      "expr": "CHECK ((outcome = ANY (ARRAY['matched'::text, 'no_field'::text, 'none'::text, 'several'::text, 'shared'::text, 'disagrees'::text, 'unlinked'::text, 'no_location'::text, 'loop'::text])))"
+      "expr": "CHECK ((outcome = ANY (ARRAY['matched'::text, 'no_field'::text, 'none'::text, 'several'::text, 'shared'::text, 'disagrees'::text, 'unlinked'::text, 'no_location'::text, 'loop'::text, 'typed'::text])))"
      },
      {
       "name": "service_record_target_kind_check",
@@ -8971,6 +8982,11 @@
      },
      {
       "name": "root_alarm_id",
+      "type": "uuid",
+      "nullable": true
+     },
+     {
+      "name": "declared_by",
       "type": "uuid",
       "nullable": true
      }
