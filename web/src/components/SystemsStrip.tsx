@@ -26,13 +26,16 @@ export type StripSystem = {
 // plain noun like its siblings (Location, Component), a row for each system:
 // its icon, its name, its health, the slot this component fills, and PRIMARY
 // where the component is in more than one. A component in no system still shows
-// the card, reading None, so a component's page has the same shape every time. A plain click on a name
+// the card, reading None, so a component's page has the same shape every time;
+// while its memberships load the card is there and empty. A plain click on a name
 // opens the system over this view (onOpen); a modified click or a middle click
 // still follows the link.
 export default function SystemsStrip(props: {
   systems: StripSystem[];
   // Systems this component is in that the reader may not read (its count less the rows shown).
   hidden?: number;
+  // The memberships are still loading: the card holds its place and says nothing yet.
+  loading?: boolean;
   onOpen?: (key: string) => void;
 }) {
   const hidden = () => Math.max(0, props.hidden ?? 0);
@@ -51,8 +54,10 @@ export default function SystemsStrip(props: {
           hint="Each system this component is in. A name opens its system, and the badge names the slot this component fills there."
         />
         <Show when={props.systems.length > 0} fallback={
-          // TODO(#3869): name hidden systems as plain text
-          <span data-testid="strip-none" class="text-muted">{hidden() > 0 ? "Hidden from you" : "None"}</span>
+          <Show when={!props.loading} fallback={<span data-testid="strip-loading" class="min-h-5 flex-1" />}>
+            {/* TODO(#3869): name hidden systems as plain text */}
+            <span data-testid="strip-none" class="text-muted">{hidden() > 0 ? "Hidden from you" : "None"}</span>
+          </Show>
         }>
         <ul class="flex min-w-0 flex-1 flex-col gap-1.5">
           <For each={props.systems}>

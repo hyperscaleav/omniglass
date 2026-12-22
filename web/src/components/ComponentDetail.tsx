@@ -297,7 +297,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
             every time. A blade has no breadcrumb, so its location
             strip says where the location sits. A plain click on a system
             opens it over this view. */}
-        <SystemsStrip systems={stripSystems()} hidden={view.data && memberships.data ? (component()?.system_count ?? rows().length) - rows().length : 0} onOpen={(id) => blades.push({ kind: "system", id })} />
+        <SystemsStrip systems={stripSystems()} hidden={view.data && memberships.data ? (component()?.system_count ?? rows().length) - rows().length : 0} loading={!view.data || !memberships.data} onOpen={(id) => blades.push({ kind: "system", id })} />
         <LocationCard locationId={locationId() ?? undefined} withheld={!!component()?.location_withheld} showName provenance={provenance()} path={props.host === "blade"} />
           <section data-testid="component-card" class="card overflow-hidden border border-base-300 bg-base-200 p-0">
             {/* State, age, identity: the header every detail view opens with.
