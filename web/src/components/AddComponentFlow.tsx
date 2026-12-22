@@ -66,9 +66,9 @@ import { describeError } from "../lib/format";
 import { entityLabel } from "../lib/entities";
 import { useNavigate, withBase } from "../lib/base";
 
-// AddComponentFlow (#2460): adding a device is one path that ends with data.
+// AddComponentFlow (#2460): adding a component is one path that ends with data.
 // Six steps on one page: the product and the name, where it sits (system,
-// slot, location), the endpoint (driver, outpost, address, or a simulated device
+// slot, location), the endpoint (driver, outpost, address, or a simulated component
 // in a lab), the credentials (picked, never typed), a test that runs the
 // driver's polls through the outpost, and the component's own page. Each
 // step is the console's existing piece (the create form's identity section,
@@ -80,13 +80,13 @@ import { useNavigate, withBase } from "../lib/base";
 // ?simulated=1 to start where the operator stood. The plain create form stays
 // at /components/create, linked here as the advanced way.
 
-// How long the test waits for the simulator to take on a new device before
+// How long the test waits for the simulator to take on a new component before
 // it runs anyway. The lab's outpost pulls every few seconds.
 const SIM_WAIT_MS = 20_000;
 
 // How long the test waits for a new endpoint's probe to read it up. The probe
 // reads a device down until the device answers, and a gate it closed reopens on
-// its next up verdict, which a learner's lab gives every 10s; a test run in the
+// its next up reading, which a learner's lab gives every 10s; a test run in the
 // gap would report the stale gate as the device's answer (#3144).
 const PROBE_WAIT = { within: 15_000, every: 1_000 };
 
@@ -114,11 +114,11 @@ export default function AddComponentFlow(): JSX.Element {
   const locations = useRead(locationsQuery);
   const locationTypes = useRead(locationTypesQuery);
   const outposts = useRead(outpostsQuery);
-  // A showcase (#3225) hides the lab's simulator: the flow offers no simulated device.
+  // A showcase (#3225) hides the lab's simulator: the flow offers no simulated component.
   const showcase = useShowcase();
   const mayReadSim = () => can(me.data, "simulation", "read") && !showcase();
   const mayAdd = () => can(me.data, "component", "create") && (sendsOwn() || can(me.data, "endpoint", "create"));
-  // A new simulated device answers from the simulator's next pull, so the
+  // A new simulated component answers from the simulator's next pull, so the
   // test waits until the simulator reports serving it (simWait, below).
   const [simWait, setSimWait] = createSignal(false);
   const sim = useRead(simulationQuery, () => mayReadSim() && ([] as const), { refetchInterval: () => (simWait() ? 1000 : false) });
@@ -209,12 +209,12 @@ export default function AddComponentFlow(): JSX.Element {
     },
   );
 
-  // In a lab: a new simulated device of this product, planned by the server
+  // In a lab: a new simulated component of this product, planned by the server
   // (its free address, and the driver attach the simulator answers to).
   const simOutpost = () => simOutpostFor(sim.data?.outposts ?? [], outposts.data ?? [], locations.data ?? [], d.location, collector());
   const simulatedKin = createMemo(() => (sim.data?.outposts ?? []).flatMap((o) => (o.components ?? []).filter((c) => c.product === d.product)));
   // The plan is read on the Endpoint step. Once read it stays for the steps
-  // after (the commit reads it to know a simulated device is in use) for as
+  // after (the commit reads it to know a simulated component is in use) for as
   // long as the product and outpost are the same.
   let planHeld: readonly [string, string] | undefined;
   const planArgs = () => {
@@ -227,7 +227,7 @@ export default function AddComponentFlow(): JSX.Element {
     return planHeld && planHeld[0] === want[0] && planHeld[1] === want[1] ? want : false;
   };
   const plan = useRead(simComponentPlanQuery, planArgs, { retry: false });
-  // The server cannot reach the simulated devices, which answer only on an
+  // The server cannot reach the simulated components, which answer only on an
   // outpost's network, so a server choice offers none and prefills none (#3513).
   const onServer = () => !collector();
   const simPlanned = createMemo(() => (plan.data ? simChoice(plan.data) : null));
@@ -235,11 +235,11 @@ export default function AddComponentFlow(): JSX.Element {
   const usingSim = () => !!simulated() && d.inputs.host === simulated()!.address && collector() === simulated()!.outpost;
   const collectorHint = () =>
     onServer()
-      ? "The server collects it. It cannot reach this lab's simulated devices, which answer only on an outpost's network."
+      ? "The server collects it. It cannot reach this lab's simulated components, which answer only on an outpost's network."
       : d.outpost
         ? "Pinned to this outpost, whatever its location says."
-        : "Set an outpost on a location once, and every device there uses it. Pin one here to override it.";
-  // Choosing the server starts the endpoint over: what the simulated device
+        : "Set an outpost on a location once, and every component there uses it. Pin one here to override it.";
+  // Choosing the server starts the endpoint over: what the simulated component
   // filled in goes, what the operator typed stays.
   function collectBy(v: string) {
     const s = simPlanned();
@@ -248,7 +248,7 @@ export default function AddComponentFlow(): JSX.Element {
       draft.outpost = v;
     });
   }
-  // The simulated device answers on its outpost's network. When that is already
+  // The simulated component answers on its outpost's network. When that is already
   // the outpost the location gives, no pin is needed.
   function useSimulated() {
     const s = simulated();
@@ -281,7 +281,7 @@ export default function AddComponentFlow(): JSX.Element {
     setErr(null);
     try {
       const sim = usingSim();
-      // The plan reserves nothing, so a simulated device is planned again at
+      // The plan reserves nothing, so a simulated component is planned again at
       // the commit: another add since the endpoint step may have taken the
       // address it showed, and the fresh plan names the next free one. An add
       // that lands in the moment between this plan and the endpoint create
@@ -506,13 +506,13 @@ export default function AddComponentFlow(): JSX.Element {
                   <div class="flex flex-col gap-2 rounded-box border border-base-300 bg-base-100 p-3" data-testid="simulated-device">
                     <div class="flex flex-wrap items-center gap-2">
                       <FlaskConical size={15} />
-                      <Eyebrow label="Simulated device" hint="This is a lab: a simulator beside the outpost answers as any product it has a profile for, at an address of its own. Using one fills in the outpost, the address and the driver's inputs, so nothing has to be read off the Simulation page." />
+                      <Eyebrow label="Simulated component" hint="This is a lab: a simulator beside the outpost answers as any product it has a profile for, at an address of its own. Using one fills in the outpost, the address and the driver's inputs, so nothing has to be read off the Simulation page." />
                       <span class="text-sm">
                         A new {product() ? entityLabel(product()!) : d.product} answers at <span class="font-data">{s().address}</span> beside <span class="font-data">{s().outpost}</span>.
                       </span>
                       <div class="ml-auto">
                         <Show when={!usingSim()} fallback={<span class="badge badge-healthy badge-sm">in use</span>}>
-                          <Button size="sm" intent="quiet" icon={FlaskConical} onClick={useSimulated}>Use a simulated device</Button>
+                          <Button size="sm" intent="quiet" icon={FlaskConical} onClick={useSimulated}>Use a simulated component</Button>
                         </Show>
                       </div>
                     </div>
@@ -588,7 +588,7 @@ export default function AddComponentFlow(): JSX.Element {
                 <Show when={simWait()}>
                   <p class="flex items-center gap-2 text-sm text-muted" data-testid="sim-wait">
                     <span class="loading loading-spinner loading-xs" />
-                    Waiting for the simulator to answer at <span class="font-data">{d.inputs.host}</span>: it takes on a new device at its next pull.
+                    Waiting for the simulator to answer at <span class="font-data">{d.inputs.host}</span>: it takes on a new component at its next pull.
                   </p>
                 </Show>
                 <PollTest endpoint={made().endpoint!} autoRun={!simWait()} retryUnreachable={PROBE_WAIT} onResult={(poll, o) => setOutcomes((s) => { s[poll] = o; })} />

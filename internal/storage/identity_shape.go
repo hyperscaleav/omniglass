@@ -304,7 +304,10 @@ var IdentityShapes = map[string]TableIdentity{
 	"reserved_key": {Shape: ShapeFixedKey, Reason: "keyed by a name writerclass reserves, a closed set the code declares and the boot seed reconciles the table to"},
 	// relationship_type is the relationship type catalog (#3632): the code
 	// declares each type, and the boot seed holds the table to them.
-	"relationship_type":   {Shape: ShapeFixedKey, Reason: "keyed by a relationship type's name, a closed set the code declares and the boot seed reconciles the table to"},
+	"relationship_type": {Shape: ShapeFixedKey, Reason: "keyed by a relationship type's name, a closed set the code declares and the boot seed reconciles the table to"},
+	// port_type is the port type catalog (#3808): the code declares each
+	// type, and the boot seed holds the table to them.
+	"port_type":           {Shape: ShapeFixedKey, Reason: "keyed by a port type's name, a closed set the code declares and the boot seed reconciles the table to"},
 	"rule_reconcile_mark": {Shape: ShapeIDOnly},
 	// lease is the clock's job leases (#3301): the code declares each job's name.
 	"system_health_switch": {Shape: ShapeIDOnly},

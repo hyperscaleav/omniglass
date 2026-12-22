@@ -431,6 +431,17 @@ type Poll struct {
 	// that names rows: a table read, or one whose emits declare static
 	// instances (`name[instance]`).
 	Row string `json:"row,omitempty"`
+	// Port says each row of the poll is a port of the component (#3808): the
+	// port is named by the row's instance (ge2, 3), its type is the physical
+	// side (rj45, iec-outlet) and its protocols the logical side it carries
+	// (network, poe, ac_power). Everything the device reports under that
+	// instance belongs to the port. Only on a poll that reads a table.
+	Port *PortDecl `json:"port,omitempty"`
+	// PortOf says which port each row of the poll belongs to (#3808): an
+	// LLDP neighbor row, named by its own index, belongs to the port whose
+	// Lookup value equals Key evaluated over the row. Only on a poll that
+	// reads a table, and never beside Port.
+	PortOf *PortOfDecl `json:"port_of,omitempty"`
 	// MinInterval is the fastest a settle watch may read the poll (#2891):
 	// a delivered command whose target the poll emits reads it every second
 	// until it settles, never faster than this. A duration above zero and no
@@ -969,6 +980,12 @@ func (s *Spec) Validate(cat Catalog) error {
 		if err := validateRow(p); err != nil {
 			return err
 		}
+		if err := validatePort(p); err != nil {
+			return err
+		}
+	}
+	if err := validatePortLookups(s.Polls); err != nil {
+		return err
 	}
 	for _, l := range s.Listeners {
 		if l.Name == "" {

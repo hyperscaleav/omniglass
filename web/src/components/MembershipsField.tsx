@@ -109,7 +109,7 @@ export default function MembershipsField(props: {
     <BladeField
       label="Memberships"
       edit={props.slot}
-      info="The systems this component serves. The primary is its default when no system is named; a shared device is in several. Also serves adds a system and keeps the others; Move to (under Placement) changes which system it is in. Changing them writes each system's membership, so it needs system:update."
+      info="The systems this component serves. The primary is its default when no system is named; a shared component is in several. Also serves adds a system and keeps the others; Move to (under Placement) changes which system it is in. Changing them writes each system's membership, so it needs system:update."
       hint={props.slot.editing() ? props.why() : undefined}
       read={read}
       value={() => props.members().map((m) => m.system).join(", ")}

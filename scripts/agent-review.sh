@@ -122,7 +122,7 @@
 #                                       one-shot review as a lens result named
 #                                       oneshot: a finding verify refuted is
 #                                       dropped, one it gave no word on kept
-#   agent-review.sh gate                read {mergeable, ignore, require, checks} and
+#   agent-review.sh gate                read {mergeable, ignore, require, checks, runs?} and
 #                                       print whether to review this head now:
 #                                       review, wait (another check runs), or
 #                                       hold: <why> (a conflict or a red check)
@@ -1150,7 +1150,15 @@ BRIEF
       (.ignore // "^$") as $ig
       # A re-run or superseded run leaves older runs of the same name on the
       # head; only the newest counts (#2629).
-      | ([.checks[] | select(type == "object") | select((.name // "") | test($ig) | not)] | group_by(.name) | map(max_by(.id // 0))) as $c
+      # runs (optional) lists the head'"'"'s workflow runs {id, workflow_id,
+      # check_suite_id}. Only the checks of the newest run of each workflow
+      # count (#3743): a cancelled run leaves checks no later run reuses. A
+      # check whose suite is in no run is kept.
+      | ([(.runs // [])[] | select(type == "object")] | group_by(.workflow_id) | map(max_by(.id // 0).check_suite_id)) as $newest
+      | ([(.runs // [])[] | select(type == "object") | .check_suite_id]) as $suites
+      | ([.checks[] | select(type == "object") | select((.name // "") | test($ig) | not)
+          | select((.suite // null) as $s | ($s == null) or (($suites | index($s)) == null) or (($newest | index($s)) != null))]
+          | group_by(.name) | map(max_by(.id // 0))) as $c
       | ([$c[] | select(.status == "completed"
           and ((.conclusion // "") | IN("failure", "timed_out", "cancelled", "action_required", "startup_failure")))
           | .name] | unique) as $red

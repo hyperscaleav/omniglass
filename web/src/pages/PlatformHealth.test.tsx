@@ -562,7 +562,7 @@ describe("PlatformHealth folded sections", () => {
 
   it("folds the simulator section too, with its own summary", async () => {
     await mount(full, { open: "", fleet: connected, body: simBody([{ ...measured, gaps: [{ ...measured.gaps![0] }] }]) });
-    expect(summaries()).toContain("no loss, 1 device");
+    expect(summaries()).toContain("no loss, 1 component");
     expect(screen.queryByTestId("platform-sim-devices")).toBeNull();
   });
 });
@@ -590,7 +590,7 @@ describe("PlatformHealth simulator device table", () => {
   it("filters by name, system or place, back to the first page, and says when nothing matches", async () => {
     await mount(full, { fleet: connected, body: simBody([many(60)]) });
     fireEvent.click(screen.getByRole("button", { name: "Next page" }));
-    const filter = screen.getByRole("searchbox", { name: /Filter edge-alpha's devices/ });
+    const filter = screen.getByRole("searchbox", { name: /Filter edge-alpha's components/ });
     fireEvent.input(filter, { target: { value: "room-17" } });
     await waitFor(() => expect(screen.getAllByTestId("platform-sim-device")).toHaveLength(1));
     expect(screen.getByTestId("pager-range")).toHaveTextContent("1-1 of 1");
@@ -598,7 +598,7 @@ describe("PlatformHealth simulator device table", () => {
     fireEvent.input(filter, { target: { value: "camera system-1" } });
     await waitFor(() => expect(screen.getAllByTestId("platform-sim-device").length).toBeGreaterThan(1));
     fireEvent.input(filter, { target: { value: "zzz" } });
-    await waitFor(() => expect(screen.getByText("No device matches the filter.")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("No component matches the filter.")).toBeInTheDocument());
   });
 
   it("tells repeated names apart by place and fills every State cell, aligned in the row's own cells", async () => {
@@ -618,7 +618,7 @@ describe("PlatformHealth simulator device table", () => {
 
   it("keeps the filter when the window flaps to restarted and back, which unmounts the table", async () => {
     const { server } = await mount(full, { fleet: connected, body: simBody([many(60)]) });
-    fireEvent.input(screen.getByRole("searchbox", { name: /Filter edge-alpha's devices/ }), { target: { value: "room-1" } });
+    fireEvent.input(screen.getByRole("searchbox", { name: /Filter edge-alpha's components/ }), { target: { value: "room-1" } });
     await waitFor(() => expect(screen.getByTestId("pager-range")).toHaveTextContent("of 11"));
     server.set("/views/platform/simulation", simBody([{ ...many(60), state: "restarted" }]));
     await revalidated();
@@ -628,7 +628,7 @@ describe("PlatformHealth simulator device table", () => {
     await revalidated();
     await server.settle();
     await waitFor(() => expect(screen.getByTestId("pager-range")).toHaveTextContent("1-11 of 11"));
-    expect((screen.getByRole("searchbox", { name: /Filter edge-alpha's devices/ }) as HTMLInputElement).value).toBe("room-1");
+    expect((screen.getByRole("searchbox", { name: /Filter edge-alpha's components/ }) as HTMLInputElement).value).toBe("room-1");
   });
 });
 

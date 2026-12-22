@@ -770,6 +770,10 @@ collection: {
     name: text {constraint: primary_key}
     platform_component_id: uuid {constraint: foreign_key}
   }
+  port_type: {
+    shape: sql_table
+    name: text {constraint: primary_key}
+  }
   property_observed: {
     shape: sql_table
     instance: text {constraint: primary_key}

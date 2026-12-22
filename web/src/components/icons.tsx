@@ -227,7 +227,7 @@ export const DoorOpen: Component<P> = (p) => (
   <Svg size={p.size}><path d="M13 4h3a2 2 0 0 1 2 2v14" /><path d="M2 20h3M13 20h9" /><path d="M13 4.5 5 6v14l8 1.5z" /><path d="M10 12v.01" /></Svg>
 );
 
-// Device-class glyphs: the leading icon a component_type wears (the seeded
+// Component type glyphs: the leading icon a component_type wears (the seeded
 // tree's icon keys, internal/seed/component_types.yaml), resolved the same
 // way a location_type's icon is (see resolveIcon below).
 export const Monitor: Component<P> = (p) => (

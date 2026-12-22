@@ -185,7 +185,7 @@ Cause before arithmetic:
   ([ADR-3203](/developer/architecture/decisions/adr-3203/)). A component's page has the same box.
 - **At a glance** comes next, its values picked the way [a component's](#at-a-glance) are. The
   system's own starred values lead, under the system's name: a meeting platform's driver that
-  stars a room's status and call state shows them on the room it fanned them out to. Then each
+  stars a system's status and call state shows them on the system it fanned them out to. Then each
   member filling a slot that holds a starred value gets a card under its name, in the order the components
   list below them; **Open** opens the member's panel, and on the page a value's **Show on
   Timeline** opens the member's Timeline (in a panel, **Open** is the way there). The cards are one
@@ -233,8 +233,8 @@ under it; hover or focus a marker for its slot, product, health and any alarm, a
 open its panel. A dashed ring is a position nobody staffs, labelled with its slot.
 
 The map is cropped to the positions the system holds (#2465): a system with a few members shows a
-small map around them rather than the whole room with most of it empty, and a system spread across
-the room shows the whole room.
+small map around them rather than the whole map with most of it empty, and a system spread across
+the map shows the whole map.
 
 The map redraws to the width it has. A label never runs past the edge of the map: a marker
 near a side hangs its label inward, one near the bottom puts it above its icon, and a phone
@@ -248,7 +248,7 @@ and health as any other marker.
 ## Telemetry: the values the system holds
 
 **Telemetry** lists every value the system holds itself, in the same list a component's Telemetry
-uses: a property (a state it is in) or a metric (a measurement, such as a room's temperature a rule
+uses: a property (a state it is in) or a metric (a measurement, such as a system's temperature a rule
 computes from its members), each with its unit, its current value and when it was last observed.
 Group it by key, by instance or by kind, filter it by kind or by name, and open a row's menu for its
 **Source** (where the value came from) or its **History**, which opens the
@@ -566,6 +566,27 @@ allowed** (a permission you lack on one end, named), **Not found** (it is gone, 
 see) or **Not a valid relationship** (the rules refuse it). The CLI does the same with
 `omniglass component relationship list`, `omniglass relationship create` and `delete`, and
 `omniglass component unmatched list`.
+
+### Ports
+
+**Ports** lists a component's ports, one row each: a switch's ports, a PDU's outlets. Its driver
+finds them in what the device reports, so a switch with 48 ports shows 48 rows and nobody lists them
+by hand. A port's name is the name its data is reported under (`ge2`, or `3` for an outlet). Its
+**Type** is the connector (RJ45, SFP, IEC outlet); hover it to see what the port carries (Network,
+PoE, AC power). **State** is whether it is up or down, on or off, colored to match. Then a column for
+each value reported under the port (link speed, PoE power, errors; not the number the driver
+only uses to find the port, such as a switch's port index), a column for each kind of row the
+driver finds for it (**Neighbor**, the device the switch sees on that port by LLDP, or **Address**, the
+addresses it learned there), and **Plugged in**, the components whose dependencies name this port,
+each linked. Two plugged-in components with the same label show their system beside it, so you can
+tell them apart. A long neighbor name is cut in the middle, so its end still shows; hover it for
+the whole name and the rest of what the switch sees there. A column empty for every port is not shown, and a component with no ports shows no
+card. A port the switch stopped reporting reads **missing** until its row expires. You need
+`component:read` on the component; a plugged-in component you cannot read is left out, and its
+system's name shows only if you can read the system. The CLI lists the same with
+`omniglass component port list`.
+
+### Dependencies
 
 **Dependencies** says what this component needs and what needs it, apart from where it sits. A
 dependency edge is one of four kinds: **power** (fed from an outlet of the upstream, a PDU),

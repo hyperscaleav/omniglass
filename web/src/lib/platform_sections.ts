@@ -77,7 +77,7 @@ export function simulationSummary(outposts: PlatformSimOutpost[] | null | undefi
   const fault = sortGaps(gaps).find((g) => gapTone(g) === "fault");
   if (fault) return { tone: "bad", text: `losing at ${gapName(fault.gap)} (${ratioText(fault.ratio)})` };
   const expected = gaps.some((g) => gapTone(g) === "expected");
-  return { tone: "ok", text: `${expected ? "no loss beyond impairments" : "no loss"}, ${plural(devices, "device")}` };
+  return { tone: "ok", text: `${expected ? "no loss beyond impairments" : "no loss"}, ${plural(devices, "component")}` };
 }
 
 // Open state lives in the URL (?open=pipeline,outposts) so a reload, a back
