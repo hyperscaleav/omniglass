@@ -103,6 +103,97 @@ type ClassCosts struct {
 	// Queues are the queues the bench drives flat out: each one's measured
 	// maximum by fleet size and its measured target.
 	Queues []QueueRow `json:"queues,omitempty"`
+	// PhaseModel is the per-phase cost model fitted on the bench's
+	// standards campaign (#3619), with its held-out result. It is absent
+	// when the bench has no standards section.
+	PhaseModel *PhaseModel `json:"phase_model,omitempty"`
+}
+
+// PhaseModel is the per-phase cost model as fitted (#3619): each phase's
+// terms and their cost, where the costs came from, and how well they
+// forecast standards they were not fitted on. A reader prices a fleet with
+// it instead of fitting again.
+type PhaseModel struct {
+	Source  PhaseModelSource  `json:"source"`
+	Phases  []PhaseModelPhase `json:"phases"`
+	HeldOut PhaseModelHeldOut `json:"held_out"`
+}
+
+// PhaseModelSource is what the model was fitted on: a bench file's section,
+// its runs' dates, the builds they ran, the standards they were built to and
+// the one left out of every fit.
+type PhaseModelSource struct {
+	File                string       `json:"file"`
+	Section             string       `json:"section"`
+	Runs                int          `json:"runs"`
+	Dates               []string     `json:"dates"`
+	Builds              []BenchBuild `json:"builds"`
+	Standards           []string     `json:"standards"`
+	NeverFittedStandard string       `json:"never_fitted_standard"`
+}
+
+// BenchBuild is the build a bench run measured: its commit and the hash and
+// file count of the evaluator's code.
+type BenchBuild struct {
+	Commit         string `json:"commit"`
+	EvaluatorHash  string `json:"evaluator_hash"`
+	EvaluatorFiles int    `json:"evaluator_files"`
+}
+
+// PhaseModelPhase is one phase's cost: a pass with nothing to do, and each
+// term of its form with its fitted cost.
+type PhaseModelPhase struct {
+	Phase         string           `json:"phase"`
+	IdleMsPerPass float64          `json:"idle_ms_per_pass"`
+	Terms         []PhaseModelTerm `json:"terms"`
+}
+
+// PhaseModelTerm is one term (named as Term.String names it) and its cost in
+// milliseconds per unit.
+type PhaseModelTerm struct {
+	Term      string  `json:"term"`
+	MsPerUnit float64 `json:"ms_per_unit"`
+}
+
+// PhaseModelHeldOut is the held-out test's result and its verdict: proven,
+// or unproven with the first reason why.
+type PhaseModelHeldOut struct {
+	Verdict      string         `json:"verdict"`
+	Reason       string         `json:"reason,omitempty"`
+	BandSteps    int            `json:"band_steps"`
+	BandPassed   int            `json:"band_passed"`
+	BelowSteps   int            `json:"below_steps"`
+	BelowPassed  int            `json:"below_passed"`
+	MinBandRatio float64        `json:"min_band_ratio"`
+	MaxBandRatio float64        `json:"max_band_ratio"`
+	Gate         PhaseModelGate `json:"gate"`
+}
+
+// PhaseModelGate is the gate the verdict was reached by, so a reader can
+// tell when the gate in the code has moved since.
+type PhaseModelGate struct {
+	BandLowBusy             float64 `json:"band_low_busy"`
+	BandHighBusy            float64 `json:"band_high_busy"`
+	LowRatio                float64 `json:"low_ratio"`
+	HighRatio               float64 `json:"high_ratio"`
+	BelowPoints             float64 `json:"below_points"`
+	MinBandStepsPerStandard int     `json:"min_band_steps_per_standard"`
+}
+
+func (m PhaseModel) check() error {
+	switch m.HeldOut.Verdict {
+	case VerdictProven:
+		if m.HeldOut.Reason != "" {
+			return errors.New("a proven model has no reason")
+		}
+	case VerdictUnproven:
+		if m.HeldOut.Reason == "" {
+			return errors.New("an unproven model says why")
+		}
+	default:
+		return fmt.Errorf("unknown verdict %q", m.HeldOut.Verdict)
+	}
+	return nil
 }
 
 // QueueRow is one queue's measured capacity (#3281, #3353): the most it
@@ -216,6 +307,11 @@ func ParseUnitCosts(b []byte) (UnitCostFile, error) {
 				if err := m.PerSecond.check(); err != nil {
 					return UnitCostFile{}, fmt.Errorf("parse unit costs: %s queue %s at %d systems: %w", c.Host.Name, qr.Queue, m.Systems, err)
 				}
+			}
+		}
+		if c.PhaseModel != nil {
+			if err := c.PhaseModel.check(); err != nil {
+				return UnitCostFile{}, fmt.Errorf("parse unit costs: %s phase model: %w", c.Host.Name, err)
 			}
 		}
 		for _, b := range c.Bases {

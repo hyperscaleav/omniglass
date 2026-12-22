@@ -286,6 +286,15 @@ func Generate(in Inputs) ([]byte, error) {
 			f.Classes[i].Queues = queueRows(eb, f, in.EvalBench.Path)
 		}
 	}
+	pm, err := phaseModel(in.EvalBench)
+	if err != nil {
+		return nil, err
+	}
+	for i := range f.Classes {
+		if pm != nil && f.Classes[i].Host.Name == evalClass {
+			f.Classes[i].PhaseModel = pm
+		}
+	}
 	return f.JSON()
 }
 
