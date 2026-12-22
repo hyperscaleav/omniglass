@@ -210,6 +210,13 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
     return !!hit && mayUpdateEnd(me.data, row.other.kind as DownstreamKind, hit.actions);
   };
 
+  // Whether the caller may link to a candidate: its own row's actions, as for
+  // mayWrite; a candidate whose row is not found cannot be chosen.
+  const mayChoose = (c: { kind: string; id: string }) => {
+    const hit = (c.kind === "system" ? systemById() : componentById()).get(c.id);
+    return !!hit && mayUpdateEnd(me.data, c.kind as DownstreamKind, hit.actions);
+  };
+
   const choices = createMemo(() => {
     const { systems: s, components: c } = downstreamChoices(systems.data ?? [], components.data ?? [], props.id, me.data);
     return {
@@ -486,7 +493,7 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                                   icon={Check}
                                   label={`${matchVerb(u().relationship_type)} ${u().value} as ${entityLabel(c)}`}
                                   loading={busy()}
-                                  disabled={!mayUpdateEnd(me.data, c.kind)}
+                                  disabled={!mayChoose(c)}
                                   onClick={() => void relate(u(), `${c.kind}:${c.id}`)}
                                 >
                                   This one

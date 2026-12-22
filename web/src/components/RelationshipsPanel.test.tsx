@@ -682,6 +682,22 @@ describe("RelationshipsPanel", () => {
         expect(made!.body).toEqual({ type: "manages", upstream: PLATFORM, key: "ucc-device-id", value: "dev-9", downstream_kind: "component", downstream: uuidFor("panel-1") });
       });
 
+      it("offers a candidate only when the reader may update that candidate's row (#3835)", async () => {
+        const three = { ...codec9, match: { ...codec9.match, found: 3, candidates: [
+          { kind: "component", id: CODEC, name: "codec-1", label: "Codec 1" },
+          { kind: "component", id: uuidFor("panel-1"), name: "panel-1", label: "Panel 1" },
+          { kind: "component", id: uuidFor("elsewhere"), name: "elsewhere", label: "Elsewhere" },
+        ] } };
+        const comps = components.map((c) => (c.id === uuidFor("panel-1") ? { ...c, actions: ["read"] } : c));
+        const q = await mount({ rels: bound, unmatched: inbox(three), components: comps });
+        const panel = await openUnmatched(q, "dev-9", "ucc-device-id");
+        const found = within(panel).getByTestId("unmatched-candidates");
+        expect((within(found).getByRole("button", { name: "Manage dev-9 as Codec 1" }) as HTMLButtonElement).disabled).toBe(false);
+        // Read only on its own row, and a row the page does not know: neither may be chosen.
+        expect((within(found).getByRole("button", { name: "Manage dev-9 as Panel 1" }) as HTMLButtonElement).disabled).toBe(true);
+        expect((within(found).getByRole("button", { name: "Manage dev-9 as Elsewhere" }) as HTMLButtonElement).disabled).toBe(true);
+      });
+
       it("does not say the reader cannot see what the match only stopped counting", async () => {
         // The match counts past what it keeps: found is one more than the
         // twenty it names, every one of which the reader may see.
