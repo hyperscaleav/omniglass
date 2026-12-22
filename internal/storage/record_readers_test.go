@@ -1285,3 +1285,45 @@ func TestASystemsEventsAndLogsFollowTheRelationship(t *testing.T) {
 		t.Errorf("a reader of both reads sources %v; want kept-feed among them", src)
 	}
 }
+
+// Ending a link and deleting its service take the service before the link
+// (#3820): the delete locks the service row, then the service's links; the end
+// takes the service row too before the link's, so neither holds what the
+// other waits on. Here the delete starts while the end is under way. It waits
+// on the service row, not on the link, and both finish.
+func TestALinkEndAndAServiceDeleteTakeTheServiceFirst(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	deleted := make(chan error, 1)
+	var waitedOn []string
+	var once sync.Once
+	r.gw.ExportSetLinkHook(func(stage string) {
+		if stage != "reach" {
+			return
+		}
+		once.Do(func() {
+			go func() { deleted <- r.gw.DeleteComponent(r.ctx, "", "meetings-cloud", r.all, r.all) }()
+			// The row a waiting lock is on: the tuple lock its waiter holds.
+			for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline) && len(waitedOn) == 0; time.Sleep(10 * time.Millisecond) {
+				waitedOn = r.rows(t, `select l.relation::regclass::text from pg_locks l
+					where l.locktype = 'tuple' and l.pid in (select a.pid from pg_stat_activity a
+						where a.wait_event_type = 'Lock' and a.datname = current_database())`)
+			}
+		})
+	})
+	if err := r.gw.EndRelationship(r.ctx, "", r.rel, allRelScopes()); err != nil {
+		t.Fatalf("end the link while its service is deleted: %v", err)
+	}
+	r.gw.ExportSetLinkHook(nil)
+	select {
+	case err := <-deleted:
+		if err != nil {
+			t.Fatalf("delete the service while its link ends: %v", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the service was never deleted")
+	}
+	if !slices.Equal(waitedOn, []string{"component"}) {
+		t.Errorf("the delete waited on %v, want the service's row (component): an end that takes the link first deadlocks with it", waitedOn)
+	}
+}

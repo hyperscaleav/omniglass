@@ -554,6 +554,9 @@ func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc Relatio
 		return fmt.Errorf("storage: begin end relationship: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := lockUpstreamComponent(ctx, tx, id); err != nil {
+		return err
+	}
 	before, err := lockRelationshipForWrite(ctx, tx, id, sc)
 	if err != nil {
 		return err
@@ -563,6 +566,31 @@ func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc Relatio
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("storage: commit end relationship: %w", err)
+	}
+	return nil
+}
+
+// lockUpstreamComponent takes, in tx, a key-share lock on the component a
+// relationship (by id) starts at, if it starts at one, before the end locks
+// the relationship's row (#3820). Deleting a service locks the service's row
+// first and then its links (lockComponentForDelete, liveServiceLinks), and
+// an end writes a row naming the service (keepEnded), which waits on the
+// service's row: taken in the other order, the two would each hold what the
+// other waits on. Taken first, the end waits for the delete, or the delete
+// for the end. An id that names no relationship locks nothing.
+func lockUpstreamComponent(ctx context.Context, tx pgx.Tx, id string) error {
+	if !isUUID(id) {
+		return nil
+	}
+	for _, name := range relationship.Names() {
+		t, _ := relationship.ByName(name)
+		if !slices.Contains(t.UpstreamKinds, relationship.KindComponent) {
+			continue
+		}
+		col := relationship.EndColumn("upstream", relationship.KindComponent)
+		if _, err := tx.Exec(ctx, `select 1 from component where id = (select `+col+` from `+t.Table()+` where id = $1) for key share`, id); err != nil {
+			return fmt.Errorf("storage: lock the relationship's upstream: %w", err)
+		}
 	}
 	return nil
 }
