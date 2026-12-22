@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -34,10 +33,10 @@ func TestARecordsMatchOverTheAPI(t *testing.T) {
 	f.component("cloud", "platform")
 	f.ids["cloud"] = entityID(t, f.c, f.owner, "/components", "cloud")
 	f.component("panel-2", f.display)
+	// The owner types each serial number, so a match on it links on its own
+	// (ADR-3889.2).
 	for _, c := range []string{"panel-1", "panel-2"} {
-		id := entityID(t, f.c, f.owner, "/components", c)
-		_, err := f.gw.SetProperty(f.ctx, "", "component", id, "serial-number", "", json.RawMessage(`"SN1"`), scope.Set{All: true}, scope.Set{All: true})
-		must(err)
+		f.c.do(f.owner, http.MethodPut, "/components/"+c+"/properties/serial-number", map[string]any{"value": "SN1"}, http.StatusOK)
 	}
 	now := time.Now()
 	_, err := f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: "m1", Writer: storage.PushWriter(),
@@ -107,8 +106,7 @@ func TestARecordsMatchOverTheAPI(t *testing.T) {
 	}
 
 	// One panel changes, and the record links.
-	_, err = f.gw.SetProperty(f.ctx, "", "component", entityID(t, f.c, f.owner, "/components", "panel-2"), "serial-number", "", json.RawMessage(`"SN2"`), scope.Set{All: true}, scope.Set{All: true})
-	must(err)
+	f.c.do(f.owner, http.MethodPut, "/components/panel-2/properties/serial-number", map[string]any{"value": "SN2"}, http.StatusOK)
 	_, err = f.gw.MatchRecords(f.ctx)
 	must(err)
 	var l struct {

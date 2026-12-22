@@ -1,7 +1,6 @@
 package api_test
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -59,10 +58,10 @@ func TestAMoveCannotWidenAServicesMatchPastTheCallersUpdate(t *testing.T) {
 			Unmatched: []storage.UnmatchedRecordWrite{{ManagedByID: cloud, Key: "ucc-device-id", Value: value, Count: 1, FirstAt: now, LastAt: now}}})
 		must(err)
 	}
+	// The owner types each serial number, so a match on it links on its own
+	// (ADR-3889.2).
 	for c, sn := range map[string]string{"victim": "SN1", "drifter": "SN2"} {
-		_, err := f.gw.SetProperty(f.ctx, "", "component", entityID(t, f.c, f.owner, "/components", c), "serial-number", "", json.RawMessage(`"`+sn+`"`),
-			all, all)
-		must(err)
+		f.c.do(f.owner, http.MethodPut, "/components/"+c+"/properties/serial-number", map[string]any{"value": sn}, http.StatusOK)
 	}
 	land("d1", "SN1")
 	land("d2", "SN2")
