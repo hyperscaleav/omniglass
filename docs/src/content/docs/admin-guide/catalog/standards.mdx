@@ -156,11 +156,13 @@ The standard's blade carries a **Slots** panel beside its contract. Each slot ha
   wanting `video-bar` accepts the lab's Kestrel VRoom and any other product classified under it,
   but not a display.
 
-**A slot can hold systems.** Set **Holds** to **Systems** and the slot is filled by one of the system's own
-child systems instead of a component: a codec system inside a meeting room, say. Instead of types and
-products, such a slot can name **accepted standards**, the standards a child must be built to; none named
-accepts any child. The child counts the way a component does: it is a working member unless it has an
-open alarm that means outage, so a child's trouble reaches its parent only through the shipped rules. What a slot holds
+**A slot can hold systems.** Set **Holds** to **Systems** and the slot is filled by another system
+instead of a component: a codec system for a meeting room, say. It can be any system you may change; it
+need not sit inside this one. Instead of types and products, such a slot can name **accepted
+standards**, the standards a filling system must be built to; none named accepts any system. A loop of
+members is refused: a system cannot fill a slot on a system that is already its member. The filling
+system counts the way a component does: it is a working member unless it has an open alarm that means
+outage, so its trouble reaches this system only through the shipped rules. What a slot holds
 changes only while no system fills it. In the console, a slot set to hold systems asks for accepted
 standards in place of types and products. The same from the CLI:
 
