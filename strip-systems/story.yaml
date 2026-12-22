@@ -1,5 +1,5 @@
-title: See which systems a component is part of
-description: A component's page opens with a strip naming each system it is part of, with its health and the slot the component fills. Click a name to open the system.
+title: See a component's system and location
+description: A component's page always opens with a System card and a Location card. The System card names each system it is in, with its health and the slot the component fills. Click a name to open the system.
 setup:
   # The booking service serves the Hall and Wilkins, so it is in two systems.
   - put: /systems/hq-auditorium-1/members/hq-booking-1
@@ -9,13 +9,13 @@ setup:
 steps:
   - goto: /components/hq-huddle-room-1-conf-bar-1
     caption: A component's page. The title is just its name.
-  - wait: { selector: '[data-testid=strip-systems]' }
-    caption: The strip at the top names its system, with the system's health and the slot this component fills.
+  - wait: { selector: '[data-testid=location-card]' }
+    caption: The System card names its system, with its health and the slot this component fills. The Location card sits under it.
     hold: 2000
   - goto: /components/hq-booking-1
     caption: The booking service serves two systems.
   - wait: { selector: '[data-testid=strip-system]:nth-child(2)' }
-    caption: The strip lists each one, with its own health. One system is down and one is healthy.
+    caption: The System card lists each one, with its own health. One system is down and one is healthy.
     poster: true
     hold: 2500
   - click: '[data-testid=strip-system]:first-child a'
