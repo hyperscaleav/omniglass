@@ -57,6 +57,9 @@ const (
 	// some chain: managing it back would close a loop, which a person is
 	// refused too.
 	MatchLoop = "loop"
+	// MatchTyped is one, found by a value a person typed on it who could not
+	// have made the link by hand (#3889): it waits for someone who can.
+	MatchTyped = "typed"
 )
 
 const (
@@ -287,10 +290,15 @@ type matchRecord struct {
 // matchCandidate is one component or system the record's value was found on.
 // proof is the link the value came through, empty when the candidate or a
 // person said it. torn is a candidate that also says another value, and ended
-// one a person took this record off.
+// one a person took this record off. sure is a value the candidate reported of
+// itself, or one that came through a trusted link: a link on it needs nobody's
+// word (#3889). Otherwise typists is who typed the value on it, and a link on
+// it stands only when one of them could have made it by hand.
 type matchCandidate struct {
 	id, proof   string
 	torn, ended bool
+	sure        bool
+	typists     []string
 }
 
 // dueRecords reads the records the marks touch, each with its fields, its live
@@ -584,11 +592,13 @@ func lookupCandidates(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int
 				with ordinality as u(service, kind, members, cand, says, most, qn)
 			join property_type_in_effect() t on t.name = u.cand
 		), hits as materialized (
-			select q.qn, q.most, q.service, q.kind, q.members, q.cand, q.says, v.component_id, v.system_id, null::uuid as rel
+			select q.qn, q.most, q.service, q.kind, q.members, q.cand, q.says, v.component_id, v.system_id, null::uuid as rel,
+				v.declared as typed, v.declared_by as typist, false as rel_trusted
 			from q join match_value v on v.value = q.says and v.key_id = q.cand
 			where (v.component_id is not null) = (q.kind = 'component' or q.members)
 			union all
-			select q.qn, q.most, q.service, q.kind, q.members, q.cand, q.says, r.downstream_component_id, r.downstream_system_id, r.id
+			select q.qn, q.most, q.service, q.kind, q.members, q.cand, q.says, r.downstream_component_id, r.downstream_system_id, r.id,
+				false, null::uuid, not exists (select 1 from manages_match mm where mm.relationship_id = r.id and not mm.trusted)
 			from q cross join lateral (
 				select f.service_id, f.key_id, f.value from service_record_field f
 				where f.said_value = q.says and f.field_key_id = q.cand and f.compared offset 0) f
@@ -600,12 +610,14 @@ func lookupCandidates(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int
 				and v.key_id = q.cand and v.value is not null)
 		), aimed as materialized (
 			-- owner is what carries the value: the candidate, or a member of it.
-			select h.qn, h.most, h.service, h.cand, h.says, h.rel, coalesce(h.component_id, h.system_id) as owner, h.component_id as component, null::uuid as system
+			select h.qn, h.most, h.service, h.cand, h.says, h.rel, h.typed, h.typist, h.rel_trusted,
+				coalesce(h.component_id, h.system_id) as owner, h.component_id as component, null::uuid as system
 			from hits h where h.kind = 'component'
 			union all
-			select h.qn, h.most, h.service, h.cand, h.says, h.rel, h.system_id, null, h.system_id from hits h where h.kind = 'system' and not h.members
+			select h.qn, h.most, h.service, h.cand, h.says, h.rel, h.typed, h.typist, h.rel_trusted, h.system_id, null, h.system_id
+			from hits h where h.kind = 'system' and not h.members
 			union all
-			select h.qn, h.most, h.service, h.cand, h.says, h.rel, h.component_id, null, m.system_id
+			select h.qn, h.most, h.service, h.cand, h.says, h.rel, h.typed, h.typist, h.rel_trusted, h.component_id, null, m.system_id
 			from hits h join system_member m on m.component_id = h.component_id where h.members
 		), `+inMatchScopeSQL+`, ranked as materialized (
 			select s.*, coalesce(s.component, s.system) as target, dense_rank() over (partition by s.qn order by coalesce(s.component, s.system)) as k
@@ -613,7 +625,8 @@ func lookupCandidates(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int
 		)
 		-- What each question kept: the candidate, the link its value came
 		-- through, the links that stands on, whether it says another value
-		-- of itself, and the other links that say another value of it.
+		-- of itself, the other links that say another value of it, and whose
+		-- word the value is: typed and by whom, or through a trusted link.
 		select k.qn, k.target::text, coalesce(k.rel::text, ''),
 			case when k.rel is not null then `+soundThrough("k.rel")+`::text[] end,
 			k.rel is null and exists (select 1 from match_value o where o.owner_id = k.owner and o.key_id = k.cand and o.value <> k.says),
@@ -622,10 +635,10 @@ func lookupCandidates(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int
 					and f.field_key_id = k.cand and f.compared
 				where r.ended_at is null and f.said_value <> k.says
 				  and (r.downstream_component_id = k.owner or r.downstream_system_id = k.owner)) end,
-			false
+			k.typed, coalesce(k.typist::text, ''), k.rel_trusted, false
 		from ranked k where k.k <= k.most
 		union all
-		select qn, '', '', null, false, '{}', true from ranked group by qn having max(k) > max(most)`,
+		select qn, '', '', null, false, '{}', false, '', false, true from ranked group by qn having max(k) > max(most)`,
 		services, kinds, members, cands, says, most)
 	if err != nil {
 		return nil, nil, fmt.Errorf("storage: look up what records match: %w", err)
@@ -637,7 +650,7 @@ func lookupCandidates(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int
 		var qn int64
 		var a matchAnswer
 		var more bool
-		if err := rows.Scan(&qn, &a.target, &a.rel, &a.through, &a.ownTorn, &a.tornBy, &more); err != nil {
+		if err := rows.Scan(&qn, &a.target, &a.rel, &a.through, &a.ownTorn, &a.tornBy, &a.typed, &a.typist, &a.relTrusted, &more); err != nil {
 			return nil, nil, fmt.Errorf("storage: look up what records match: %w", err)
 		}
 		if more {
@@ -661,12 +674,17 @@ func lookupCandidates(ctx context.Context, tx pgx.Tx, asks []*matchRecord, n int
 // link its value came through (empty when the candidate says the value
 // itself), the links that link stands on (nil when it is not sound proof),
 // whether the candidate says another value of itself, and the other live
-// links that say another value of it.
+// links that say another value of it. Whose word the value is (#3889): typed
+// is a value a person typed on it, by typist when known; relTrusted is a link
+// it came through that is trusted.
 type matchAnswer struct {
 	target, rel string
 	through     []string
 	ownTorn     bool
 	tornBy      []string
+	typed       bool
+	typist      string
+	relTrusted  bool
 }
 
 // answerRecord is what a record whose live link is link takes of its
@@ -680,6 +698,10 @@ func answerRecord(link string, answers []matchAnswer, ended map[string]bool) []m
 	type found struct {
 		proof     string
 		own, torn bool
+		// Whose word it is: reported by the candidate, a trusted link's, and
+		// who typed it.
+		reported, proofTrusted bool
+		typists                []string
 	}
 	byTarget := map[string]*found{}
 	var targets []string
@@ -697,10 +719,18 @@ func answerRecord(link string, answers []matchAnswer, ended map[string]bool) []m
 			byTarget[a.target] = f
 			targets = append(targets, a.target)
 		}
-		if a.rel == "" {
+		switch {
+		case a.rel == "":
 			f.own = true
-		} else if f.proof == "" || a.rel < f.proof {
-			f.proof = a.rel
+			if !a.typed {
+				f.reported = true
+			} else if a.typist != "" && !slices.Contains(f.typists, a.typist) {
+				f.typists = append(f.typists, a.typist)
+			}
+		case f.proof == "" || (a.relTrusted && !f.proofTrusted) || (a.relTrusted == f.proofTrusted && a.rel < f.proof):
+			// A trusted link is the proof before one that is not, then the
+			// first by id.
+			f.proof, f.proofTrusted = a.rel, a.relTrusted
 		}
 		f.torn = f.torn && torn
 	}
@@ -711,7 +741,7 @@ func answerRecord(link string, answers []matchAnswer, ended map[string]bool) []m
 	out := make([]matchCandidate, 0, len(targets))
 	for _, t := range targets {
 		f := byTarget[t]
-		c := matchCandidate{id: t, proof: f.proof, torn: f.torn, ended: ended[t]}
+		c := matchCandidate{id: t, proof: f.proof, torn: f.torn, ended: ended[t], sure: f.reported || f.proofTrusted, typists: f.typists}
 		if f.own {
 			c.proof = ""
 		}
@@ -1103,6 +1133,7 @@ func leaveLoops(ctx context.Context, tx pgx.Tx, byRecord map[[3]string]*matchRec
 func linkMatched(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, error) {
 	var services, keyIDs, values, kinds, targets []string
 	var again, onLines, onProofs []string
+	var onSure []bool
 	byRecord := map[[3]string]*matchRecord{}
 	for _, r := range recs {
 		if r.outcome != MatchMatched {
@@ -1111,7 +1142,7 @@ func linkMatched(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, erro
 		c := r.found[0]
 		if r.link != "" {
 			if r.by == relationship.ByMatch && r.target == c.id {
-				again, onLines, onProofs = append(again, r.link), append(onLines, r.line.Source), append(onProofs, c.proof)
+				again, onLines, onProofs, onSure = append(again, r.link), append(onLines, r.line.Source), append(onProofs, c.proof), append(onSure, c.sure)
 			}
 			continue
 		}
@@ -1120,12 +1151,23 @@ func linkMatched(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, erro
 		kinds, targets = append(kinds, r.line.Kind), append(targets, c.id)
 	}
 	if len(again) > 0 {
+		// A link whose proof ended stands on the proof found now. One that is
+		// not trusted (made before its typist was recorded, #3889) is, once
+		// the thing says the value itself.
 		if _, err := tx.Exec(ctx, `
-			update manages_match m set line = u.line, proof_relationship_id = nullif(u.proof, '')::uuid
-			from unnest($1::uuid[], $2::text[], $3::text[]) as u(id, line, proof)
-			where m.relationship_id = u.id and m.proof_relationship_id is not null
-				and not exists (select 1 from manages_relationship p where p.id = m.proof_relationship_id and p.ended_at is null)`,
-			again, onLines, onProofs); err != nil {
+			with u as (select * from unnest($1::uuid[], $2::text[], $3::text[], $4::bool[]) as u(id, line, proof, sure)),
+			restand as (
+				update manages_match m set line = u.line, proof_relationship_id = nullif(u.proof, '')::uuid, trusted = m.trusted or u.sure
+				from u
+				where m.relationship_id = u.id and m.proof_relationship_id is not null
+					and not exists (select 1 from manages_relationship p where p.id = m.proof_relationship_id and p.ended_at is null)
+				returning m.relationship_id
+			)
+			update manages_match m set trusted = true
+			from u
+			where m.relationship_id = u.id and u.sure and not m.trusted
+				and m.relationship_id not in (select relationship_id from restand)`,
+			again, onLines, onProofs, onSure); err != nil {
 			return 0, fmt.Errorf("storage: stand a match on its proof again: %w", err)
 		}
 	}
@@ -1146,6 +1188,13 @@ func linkMatched(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, erro
 		if len(services) == 0 {
 			return 0, nil
 		}
+	}
+	services, keyIDs, values, kinds, targets, err := leaveTyped(ctx, tx, byRecord, services, keyIDs, values, kinds, targets)
+	if err != nil {
+		return 0, err
+	}
+	if len(services) == 0 {
+		return 0, nil
 	}
 	rows, err := tx.Query(ctx, `
 		with recursive aimed as materialized (
@@ -1178,8 +1227,10 @@ func linkMatched(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, erro
 		return 0, fmt.Errorf("storage: link what matched: %w", err)
 	}
 	rows.Close()
-	if _, err := tx.Exec(ctx, `insert into manages_match (relationship_id, line, proof_relationship_id)
-		select u.id, u.line, nullif(u.proof, '')::uuid from unnest($1::uuid[], $2::text[], $3::text[]) as u(id, line, proof)`, ids, lines, proofs); err != nil {
+	// Every link the pass makes is trusted: one that would not be waits in
+	// Approvals instead (leaveTyped).
+	if _, err := tx.Exec(ctx, `insert into manages_match (relationship_id, line, proof_relationship_id, trusted)
+		select u.id, u.line, nullif(u.proof, '')::uuid, true from unnest($1::uuid[], $2::text[], $3::text[]) as u(id, line, proof)`, ids, lines, proofs); err != nil {
 		return 0, fmt.Errorf("storage: keep what the links stand on: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `delete from unmatched_record m using manages_relationship r

@@ -27,12 +27,14 @@ import (
 // Seeing a record's item takes update on its service (component:update): the
 // write a match costs there, which is what opens the service's unmatched
 // records too (ADR-3624 decision 9). Approving one also takes update on what
-// it links to, and for a move, on what it is linked to now.
+// it links to, and for a move, on what it is linked to now: what making the
+// link by hand takes, so a record that waits because its typist could not make
+// the link (typed_match, #3889) is approved only by someone who could.
 
 type recordApprovals struct{}
 
 func (recordApprovals) Kinds() []string {
-	return []string{ApprovalAmbiguousMatch, ApprovalLinkMove, ApprovalRePoint}
+	return []string{ApprovalAmbiguousMatch, ApprovalLinkMove, ApprovalRePoint, ApprovalTypedMatch}
 }
 
 // recordItem is one record item: the kind, the record, and for a move or a
@@ -115,6 +117,11 @@ var waitingRecordsSQL = `
 		where s.outcome = 'matched' and s.moved and s.service_id = any($1::uuid[])
 		  and coalesce(r.downstream_component_id, r.downstream_system_id) <> s.candidate_ids[1]
 		union all
+		select 'typed_match', s.service_id, s.key_id, s.value, null::uuid, s.candidate_ids[1:1], s.decided_at
+		from service_record s
+		where s.outcome = 'typed' and s.service_id = any($1::uuid[])
+		  and not exists (select 1 from live r where r.upstream_component_id = s.service_id and r.key_id = s.key_id and r.value = s.value)
+		union all
 		select 're_point', s.service_id, s.key_id, s.value, o.id, s.candidate_ids[1:1], s.decided_at
 		from service_record s cross join lateral (
 			select (array_agg(o.id))[1] as id, count(*) as n from live o
@@ -176,7 +183,7 @@ func (recordApprovals) List(ctx context.Context, tx pgx.Tx, f ApprovalFilter, sc
 	// check).
 	rf := newReadFilter(componentTable, sc.ComponentUpdate, 1)
 	rows, err := tx.Query(ctx, rf.With+` select distinct s.service_id::text from service_record s
-		where (s.outcome in ('several', 'shared') or s.moved) and `+rf.Pred("s.service_id"), rf.Args...)
+		where (s.outcome in ('several', 'shared', 'typed') or s.moved) and `+rf.Pred("s.service_id"), rf.Args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read the services with records waiting: %w", err)
 	}
@@ -311,6 +318,8 @@ func recordApprovalReason(w waitingRecord, f *recordFinding) string {
 		return why + " Its current link moves only if you approve."
 	case ApprovalRePoint:
 		return "It has " + f.lookedUp() + ", as " + w.was + " does, and " + w.was + " is linked today. The service may have given it a new ID."
+	case ApprovalTypedMatch:
+		return f.reason() + "."
 	}
 	return f.reason() + "."
 }

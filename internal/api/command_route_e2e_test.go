@@ -258,12 +258,14 @@ func TestACommandThroughAPlatformNeedsOnlyTheDisplay(t *testing.T) {
 	tells("the refusal", got)
 }
 
-// A link a match made from a value a person typed is not the display's own
-// word, so it hands the display's editor no command through the platform
-// (#3889): an operator who may edit and command one display types the id of a
-// record the platform lists that nothing matched, the match links that record
-// to their display, and a reboot through the platform is refused with a 403
-// until they may command the platform too. Nothing reaches the record.
+// A match never does what you could not do by hand (#3889, ADR-3889.2): an
+// operator who may edit and command one display types on it the id of a
+// record the platform lists that nothing matched, a device they hold no grant
+// on. They could not link the platform to their display by hand, so the match
+// makes no link: the record waits in Approvals for someone who may, nothing
+// the platform reports on that record reaches their display, and a reboot of
+// their display does not go through the platform to the device. Someone who
+// may update the platform approves it, and then the link stands.
 func TestATypedValueDoesNotPointThePlatformAtAnotherDevice(t *testing.T) {
 	t.Parallel()
 	r := newRoutedHTTP(t)
@@ -290,38 +292,76 @@ func TestATypedValueDoesNotPointThePlatformAtAnotherDevice(t *testing.T) {
 	must(err)
 	_, err = r.pg.UpdateComponent(f.ctx, "", "ucc-cloud", storage.ComponentPatch{ProductName: &name, Match: storage.MatchUse{ComponentUpdate: all, SystemUpdate: all}}, all, all)
 	must(err)
-	// It lists D-9, a room nothing in the inventory is.
+	// It lists D-9, a device nothing in the inventory is.
 	now := time.Now()
 	_, err = r.pg.LandBatch(f.ctx, storage.IngestBatch{BatchID: "records", Writer: storage.PushWriter(),
 		Unmatched: []storage.UnmatchedRecordWrite{{ManagedByID: f.ids["ucc-cloud"], Key: "ucc-room-id", Value: "D-9", Count: 1, FirstAt: now, LastAt: now}},
 		Records:   []storage.ServiceRecordWrite{{ServiceID: f.ids["ucc-cloud"], Key: "ucc-room-id", Value: "D-9", Fields: map[string]string{"ucc-room-id": "D-9"}}}})
 	must(err)
+	links := func() int {
+		t.Helper()
+		return f.count(`select count(*) from manages_relationship where ended_at is null and value = 'D-9' and downstream_component_id = $1`, f.ids["panel-2"])
+	}
+	ownerOfD9 := func() string {
+		t.Helper()
+		res, err := r.pg.ResolveRecordOwners(f.ctx, map[string][]storage.IdentityKey{f.ids["ucc-cloud"]: {{Key: "ucc-room-id", Value: "D-9"}}})
+		must(err)
+		if o, ok := res[f.ids["ucc-cloud"]].Owners[storage.IdentityKey{Key: "ucc-room-id", Value: "D-9"}]; ok {
+			return o.ID
+		}
+		return ""
+	}
 
-	// The panel's editor types D-9 on the panel, and the match links it.
-	on := func(role string) grant { return grant{role: role, scopeKind: "component", scopeID: f.ids["panel-2"]} }
-	editor := f.user("panel-2-editor", on("operator"), on("component-editor"))
+	// The panel's editor types D-9 on the panel. The match links nothing.
+	editor := f.user("panel-2-operator", grant{role: "operator", scopeKind: "component", scopeID: f.ids["panel-2"]})
 	f.c.do(editor, http.MethodPut, "/components/panel-2/properties/ucc-room-id", map[string]any{"value": "D-9"}, http.StatusOK)
 	_, err = r.pg.MatchRecords(f.ctx)
 	must(err)
-	if n := f.count(`select count(*) from manages_relationship where by = 'match' and ended_at is null and downstream_component_id = $1`, f.ids["panel-2"]); n != 1 {
-		t.Fatalf("the match made %d links to the panel, want one", n)
+	if n := links(); n != 0 {
+		t.Fatalf("the match made %d links from D-9 to the panel, want none", n)
 	}
-	_, err = r.pg.ResolveRecordOwners(f.ctx, map[string][]storage.IdentityKey{f.ids["ucc-cloud"]: {{Key: "ucc-room-id", Value: "D-9"}}})
-	must(err)
 
-	// The reboot is refused, names the platform alone, and reaches nothing.
-	st, got := f.c.send(editor, http.MethodPost, "/components/panel-2/commands:issue", map[string]any{"command_type": "reboot"})
-	if st != http.StatusForbidden || !strings.Contains(string(got), "ucc-cloud manages this component only because of a value a person typed") {
-		t.Errorf("a reboot over a typed value = %d %s, want a 403 naming the platform", st, got)
+	// Nothing the platform reports on D-9 lands on the panel.
+	if o := ownerOfD9(); o != "" {
+		t.Errorf("what the platform reports on D-9 lands on %s, want nowhere", o)
 	}
-	for _, s := range []string{f.ids["ucc-cloud"], "edge-cloud", r.endpoint, "ucc-proto"} {
-		if strings.Contains(string(got), s) {
-			t.Errorf("the refusal holds %q: %s", s, got)
-		}
+
+	// A reboot of the panel does not go through the platform.
+	var sent routedWire
+	mustJSON(t, f.c.do(editor, http.MethodPost, "/components/panel-2/commands:issue", map[string]any{"command_type": "reboot"}, http.StatusOK), &sent)
+	if sent.Via != nil {
+		t.Errorf("the reboot of the panel went through %+v, want the panel's own", sent.Via)
 	}
 	pulled, err := r.pg.PendingOutpostCommands(f.ctx, "edge-cloud")
 	must(err)
 	if len(pulled) != 0 {
 		t.Errorf("the platform's outpost pulled %+v, want nothing", pulled)
+	}
+
+	// The record waits in Approvals, for someone who may update the platform:
+	// not the panel's operator.
+	var mine approvalsList
+	must(json.Unmarshal(f.c.do(editor, http.MethodGet, "/approvals", nil, http.StatusOK), &mine))
+	if len(mine.Approvals) != 0 {
+		t.Errorf("the panel's operator reads %+v, want nothing", mine)
+	}
+	var list approvalsList
+	must(json.Unmarshal(f.c.do(f.owner, http.MethodGet, "/approvals?kind=typed_match", nil, http.StatusOK), &list))
+	if len(list.Approvals) != 1 || list.Approvals[0].Subject.Name != "D-9" || len(list.Approvals[0].Choices) != 1 ||
+		list.Approvals[0].Choices[0].Name != "panel-2" || !list.Approvals[0].CanApprove {
+		t.Fatalf("the owner reads %+v, want D-9 waiting to link to panel-2", list)
+	}
+
+	// The owner approves it: the link stands, and D-9's values reach the panel.
+	var res approvalResults
+	must(json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/approvals:approve", map[string]any{"items": []map[string]any{{"id": list.Approvals[0].ID}}}, http.StatusOK), &res))
+	if len(res.Results) != 1 || res.Results[0].Outcome != "approved" || res.Results[0].RelationshipID == "" {
+		t.Fatalf("approving D-9: %+v", res)
+	}
+	if n := links(); n != 1 {
+		t.Errorf("after the approval %d links from D-9 to the panel, want one", n)
+	}
+	if o := ownerOfD9(); o != f.ids["panel-2"] {
+		t.Errorf("after the approval what the platform reports on D-9 lands on %q, want the panel", o)
 	}
 }

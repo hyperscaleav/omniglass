@@ -22,6 +22,7 @@ export const KIND_WORDS: Record<string, string> = {
   ambiguous_match: "Ambiguous match",
   link_move: "Link move",
   re_point: "Re-point",
+  typed_match: "Typed match",
 };
 
 export const kindWord = (kind: string) => KIND_WORDS[kind] ?? kind.replaceAll("_", " ");
@@ -31,6 +32,7 @@ export const KIND_HINTS: Record<string, string> = {
   ambiguous_match: "The driver's match found two or more things this record could be, so it links to none of them by itself. Choose the one it is.",
   link_move: "The driver's match now finds another thing for a linked record. The link does not move by itself, and a link a person made is never moved by a rule. Approve to move it; the old link is kept as history.",
   re_point: "This record has no link, and it matches what another record of the same service is linked to: the service may have given the thing a new ID. Approve to move the link here.",
+  typed_match: "The driver's match found one thing for this record, but only by a value a person typed on it, and that person may not make this link by hand. A match never does more than its typist could, so it links only when you approve.",
 };
 
 export async function listApprovals(kind: string, location: string): Promise<Approval[]> {

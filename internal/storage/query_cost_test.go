@@ -346,6 +346,65 @@ func matchCostPath(name string, shared bool) querycost.Path {
 	}
 }
 
+// A platform's records are each found by a serial number a different person
+// typed on a codec (#3889): half of them may update the platform too, so their
+// records link, and half may not, so theirs wait in Approvals. Whether each
+// typist could make the link by hand is read once a round for all of them,
+// never once a typist or a record.
+func TestQueryCostOfMatchingRecordsByTypedValues(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "match a service's records by values each typed by another person",
+		PerItem: map[string]string{
+			"select pg_advisory_xact_lock": "each round takes the pass's lock and, when it links a component, the manages lock a person's link takes too (#3760); a round is up to a thousand records",
+		},
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into location (name, location_type) values ('north', (select id from location_type where name = 'campus'))`)
+			db.Exec(t, `insert into component (name, product_id, location_id) select n, (select id from product where name = 'generic-device'), (select id from location) from unnest(array['ucc']) n`)
+			db.Exec(t, `insert into component (name, product_id, location_id) select 'codec-' || n, (select id from product where name = 'generic-device'), (select id from location) from generate_series(1, $1::int) n`, items)
+			matchingService(t, db, gw, "ucc")
+			// typist-n may update codec-n, and an odd one the platform too.
+			db.Exec(t, `with u as (insert into users (kind) select 'person' from generate_series(1, $1::int) returning id)
+				insert into person (user_id, username) select id, 'typist-' || row_number() over (order by id) from u`, items)
+			db.Exec(t, `insert into user_grant (user_id, role_id, scope_kind, scope_id, scope_op)
+				select p.user_id, (select id from role where name = 'operator'), 'component', c.id, 'subtree'
+				from person p join component c on c.name = 'codec-' || substr(p.username, 8) where p.username like 'typist-%'
+				union all
+				select p.user_id, (select id from role where name = 'operator'), 'component', (select id from component where name = 'ucc'), 'subtree'
+				from person p where p.username like 'typist-%' and substr(p.username, 8)::int % 2 = 1`)
+			db.Exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, value, provenance, declared_by)
+				select now(), 'component', c.id, (select id from property_type where name = 'serial-number'), to_jsonb('SN-' || substr(c.name, 7)), 'declared', p.user_id
+				from component c join person p on p.username = 'typist-' || substr(c.name, 7) where c.name like 'codec-%'`)
+			db.Exec(t, `insert into unmatched_record (upstream_component_id, key_id, value, heard_count, first_heard_at, last_heard_at)
+				select (select id from component where name = 'ucc'), (select id from property_type where name = 'ucc-device-id'), 'd' || n, 1, now(), now() from generate_series(1, $1::int) n`, items)
+			db.Exec(t, `insert into service_record (service_id, key_id, value) select upstream_component_id, key_id, value from unmatched_record`)
+			db.Exec(t, `delete from match_due`)
+			db.Exec(t, `insert into service_record_field (service_id, key_id, value, property_type_id, compared, said_value)
+				select upstream_component_id, key_id, value, (select id from property_type where name = 'serial-number'), true, 'SN-' || substr(value, 2) from unmatched_record`)
+			db.Exec(t, `update match_key set refilled = true`)
+			for _, table := range []string{"component", "match_value", "service_record", "service_record_field", "unmatched_record", "match_due", "manages_relationship", "user_grant", "users"} {
+				db.Exec(t, `analyze `+table)
+			}
+			return func() error { _, err := gw.MatchRecords(ctx); return err }
+		},
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var linked, trusted, typed int
+			if err := db.Conn.QueryRow(context.Background(), `select (select count(*) from manages_relationship where by = 'match' and ended_at is null),
+				(select count(*) from manages_match where trusted), (select count(*) from service_record where outcome = 'typed')`).Scan(&linked, &trusted, &typed); err != nil {
+				t.Fatal(err)
+			}
+			if want := (items + 1) / 2; linked != want || trusted != want || typed != items-want {
+				t.Errorf("linked %d records (%d trusted) and held %d, want %d linked and trusted and %d held", linked, trusted, typed, want, items-want)
+			}
+		},
+	})
+}
+
 // managedReboots fills db with items codecs, each managed by one platform as
 // its own record and read by another outpost, and a reboot of each sent
 // through the platform, its first delivery gone silent.

@@ -1,7 +1,6 @@
 package storage_test
 
 import (
-	"encoding/json"
 	"fmt"
 	"maps"
 	"strings"
@@ -42,6 +41,9 @@ var anyMatch = storage.MatchUse{ComponentUpdate: all, SystemUpdate: all}
 type matchRig struct {
 	*heardRig
 	batch int
+	// typist is a person who may update the whole fleet, who types values
+	// the match may link by on their own (#3889).
+	typist string
 }
 
 func newMatchRig(t *testing.T) *matchRig {
@@ -112,12 +114,14 @@ func (r *matchRig) says(component, key, value string) {
 	r.must(err)
 }
 
-// typed sets a value as a person does.
+// typed sets a value as a person who may update the whole fleet does, so a
+// match on it links on its own (#3889).
 func (r *matchRig) typed(component, key, value string) {
 	r.t.Helper()
-	raw, _ := json.Marshal(value)
-	_, err := r.gw.SetProperty(r.ctx, "", "component", r.ids[component], key, "", raw, all, all)
-	r.must(err)
+	if r.typist == "" {
+		r.typist = r.person("typist", storage.GrantSpec{Role: "operator", ScopeKind: "all"})
+	}
+	r.typedBy(r.typist, component, key, value)
 }
 
 // hears lands one record of a service with its fields ("serial-number=A1"),
