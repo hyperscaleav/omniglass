@@ -102,6 +102,21 @@ func (d *Component) goOID(oid string) (surface.OID, bool) {
 	return surface.OID{}, false
 }
 
+// goSubtreeOID is the cell of an attached subtree at oid as it stands now: a
+// table's cells exist only while its rows do, so they are read when asked
+// (#3855).
+func (d *Component) goSubtreeOID(oid string) (surface.OID, bool) {
+	oid = strings.TrimPrefix(oid, ".")
+	for _, sub := range d.goSubtrees {
+		for _, o := range sub.OIDs() {
+			if strings.TrimPrefix(o.OID, ".") == oid {
+				return o, true
+			}
+		}
+	}
+	return surface.OID{}, false
+}
+
 // goOIDEntries turns the attached Go OIDs into agent entries.
 func (d *Component) goOIDEntries(port int, community, listenerAddr string) []*GoSNMPServer.PDUValueControlItem {
 	items := make([]*GoSNMPServer.PDUValueControlItem, 0, len(d.goOIDs))
