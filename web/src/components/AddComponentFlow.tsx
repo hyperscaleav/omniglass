@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { createStore } from "solid-js";
 import { useSearchParams } from "@solidjs/router";
@@ -36,7 +36,6 @@ import {
   stepReady,
   stepsFor,
   undoCreated,
-  finishAdding,
   type Created,
   type FlowDraft,
   type FlowIO,
@@ -50,7 +49,7 @@ import { locationsQuery } from "../lib/locations";
 import { locationTypesQuery } from "../lib/location_types";
 import { outpostsQuery } from "../lib/outposts";
 import { locationEffectivePlacementQuery, outpostBindingsQuery, type Placement } from "../lib/placement";
-import { componentsQuery, createComponent, deleteComponent, finishAddingComponent } from "../lib/components";
+import { componentsQuery, createComponent, deleteComponent } from "../lib/components";
 import { endpointsQuery, createEndpoint, deleteEndpoint } from "../lib/endpoints";
 import { assignSlot, systemSlotsQuery } from "../lib/system_slots";
 import { fleetViewQuery } from "../lib/fleet";
@@ -74,8 +73,9 @@ import { useNavigate, withBase } from "../lib/base";
 // driver's polls through the outpost, and the component's own page. Each
 // step is the console's existing piece (the create form's identity section,
 // the placement pickers, the driver inputs, the secret form, the poll test),
-// not a copy. Nothing is created until "Create and test"; every way out
-// short of the end takes what was created back out (lib/add_component_flow).
+// not a copy. Nothing is created until "Create and test". From then on the
+// component is saved and kept (#3881): leaving the page keeps it, and only Back
+// or a Fix from the test takes it back out, so fixing it starts clean.
 //
 // Entry: /components/add, with ?under= (a location), ?system=, ?product= and
 // ?simulated=1 to start where the operator stood. The plain create form stays
@@ -97,7 +97,6 @@ const IO: FlowIO = {
   createEndpoint: (b) => createEndpoint(b),
   deleteEndpoint,
   deleteComponent,
-  finishAdding: finishAddingComponent,
 };
 
 export default function AddComponentFlow(): JSX.Element {
@@ -131,7 +130,6 @@ export default function AddComponentFlow(): JSX.Element {
   const [step, setStep] = createSignal<StepKey>("product");
   const [allDrivers, setAllDrivers] = createSignal(false);
   const [created, setCreated] = createSignal<Created | null>(null);
-  const [finished, setFinished] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
   const [err, setErr] = createSignal<string | null>(null);
   const [outcomes, setOutcomes] = createStore<Record<string, PollOutcome | undefined>>({});
@@ -272,14 +270,6 @@ export default function AddComponentFlow(): JSX.Element {
       await revalidated([componentsQuery.key, endpointsQuery.key, fleetViewQuery.key]);
     }
   }
-  // Leaving the page before the end takes the half-made component with it. A
-  // closed tab or a reload runs none of this: the server removes a component
-  // still marked as being added after a while (#3546).
-  onCleanup(() => {
-    const made = created();
-    if (made && !finished()) void undoCreated(made, IO).catch(() => undefined);
-  });
-
   async function commit() {
     setBusy(true);
     setErr(null);
@@ -305,14 +295,9 @@ export default function AddComponentFlow(): JSX.Element {
       // by) is not sent: the Where step said so, and the server would refuse it.
       const send = { ...draft, driver: sendsOwn() ? "" : draft.driver, system: mayBind() ? draft.system : "", slot: mayBind() ? draft.slot : "" };
       const made = sim ? await commitReplanning(send, IO, replan) : await commitFlow(send, IO);
-      if (!made.endpoint) {
-        // A refused finish takes the component back out, so a retry starts clean.
-        setCreated(made);
-        await finish(made);
-        if (!finished()) await undo();
-        return;
-      }
-      await revalidated(endpointsQuery.key);
+      if (!made.endpoint) return await finish(made);
+      // Saved means listed (#3881): the lists show it now, before its test.
+      await revalidated([componentsQuery.key, endpointsQuery.key, fleetViewQuery.key]);
       setSimWait(sim);
       setCreated(made);
       setStep("test");
@@ -340,31 +325,14 @@ export default function AddComponentFlow(): JSX.Element {
     setStep(target);
   }
 
-  async function cancel() {
-    setBusy(true);
-    try {
-      await undo();
-    } catch {
-      // The rows stay, and the component's own page can delete them.
-    } finally {
-      setBusy(false);
-      navigate("/explore");
-    }
+  // Leaving keeps what was saved (#3881): a saved component is a real one,
+  // whether or not its test passed. Its own page can delete it.
+  function cancel() {
+    navigate("/explore");
   }
 
   async function finish(made = created()) {
     if (!made) return;
-    setBusy(true);
-    setErr(null);
-    try {
-      await finishAdding(made, IO);
-    } catch (e) {
-      setErr(describeError(e));
-      return;
-    } finally {
-      setBusy(false);
-    }
-    setFinished(true);
     await revalidated([componentsQuery.key, fleetViewQuery.key]);
     // Its values are on Telemetry (#3093): the flow lands there.
     navigate(`/components/${encodeURIComponent(made.component)}?tab=telemetry`);
@@ -408,14 +376,14 @@ export default function AddComponentFlow(): JSX.Element {
     },
     busy,
     disabled: () => busy() || !mayAdd() || !ready() || (step() === "test" && simWait()),
-    cancel: () => void cancel(),
+    cancel,
     secondary: () => (step() === "product" ? undefined : { label: "Back", icon: ChevronLeft, onClick: () => void back() }),
   });
 
   return (
     <section class="fade-in flex max-w-3xl flex-col gap-4" data-testid="add-component-flow">
       <div class="flex items-center justify-between gap-3">
-        <Button class="flex-none" onClick={() => void cancel()}>{"←"} Explore</Button>
+        <Button class="flex-none" onClick={cancel}>{"←"} Explore</Button>
         <a href={withBase(`/components/create${param("under") ? `?under=${encodeURIComponent(param("under"))}` : ""}`)} class="link link-hover text-xs text-muted">
           Use the plain form (advanced)
         </a>
@@ -603,7 +571,7 @@ export default function AddComponentFlow(): JSX.Element {
             {(made) => (
               <div class="flex flex-col gap-4" data-step="test">
                 <p class="text-sm text-base-content/70">
-                  Created, with its endpoint collected by <span class="font-data">{collector() || "the server"}</span>. The collector runs each of the driver's polls now and shows what it read.
+                  Saved, with its endpoint collected by <span class="font-data">{collector() || "the server"}</span>. The collector runs each of the driver's polls now and shows what it read. The component is kept if you leave, whether or not the test passes; <strong>Back</strong> takes it out again so you can change it.
                 </p>
                 <Show when={simWait()}>
                   <p class="flex items-center gap-2 text-sm text-muted" data-testid="sim-wait">

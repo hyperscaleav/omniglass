@@ -21,7 +21,6 @@ import {
   sendsItsOwnData,
   collectorOf,
   undoCreated,
-  finishAdding,
   type FlowDraft,
   type FlowIO,
 } from "./add_component_flow";
@@ -33,7 +32,7 @@ import { uuidFor } from "./testids";
 
 // The add-a-component flow (#2460): what each step needs, which driver the
 // product suggests, which secrets fit, where a failed test sends the operator,
-// and the create/undo sequence that leaves nothing behind on a cancel.
+// and the create/undo sequence that Back from the test runs.
 
 const types: ComponentType[] = [
   { id: uuidFor("t1"), name: "device", label: "Device", official: true, forked: false },
@@ -246,7 +245,6 @@ function fakeIO(fail?: "component" | "slot" | "endpoint"): FlowIO & { log: strin
     }),
     deleteEndpoint: vi.fn(async (id) => void log.push(`delete endpoint ${id}`)),
     deleteComponent: vi.fn(async (id) => void log.push(`delete component ${id}`)),
-    finishAdding: vi.fn(async (id) => void log.push(`finish adding ${id}`)),
   };
 }
 
@@ -365,23 +363,6 @@ describe("commitReplanning", () => {
     const replan = vi.fn(async (d: FlowDraft) => d);
     await expect(commitReplanning(full, io, replan)).rejects.toMatchObject({ status: 409 });
     expect(replan).toHaveBeenCalledTimes(3);
-  });
-});
-
-// The page makes the component before the operator is done, so it marks it as
-// being added and the server removes it if the page never finishes (#3546): a
-// closed tab or a reload runs no cleanup in the browser.
-describe("being added", () => {
-  it("creates the component marked as being added", async () => {
-    const io = fakeIO();
-    await commitFlow(full, io);
-    expect(io.createComponent).toHaveBeenCalledWith(expect.objectContaining({ being_added: true }));
-  });
-
-  it("finishing clears the mark on the component it made", async () => {
-    const io = fakeIO();
-    await finishAdding({ component: "c-1", endpoint: "e-1" }, io);
-    expect(io.log).toEqual(["finish adding c-1"]);
   });
 });
 

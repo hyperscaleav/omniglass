@@ -56,21 +56,19 @@ form (advanced)**.
    already collected. If the device is not answering yet and you want to keep it anyway, **Keep it
    untested** does the same.
 
-Nothing is created before **Create and test**. **Cancel**, **Back** from the test, or moving to
-another page of the console before the last step removes the component and endpoint the flow
-created at once.
+Nothing is created before **Create and test**. **Cancel** or leaving the page before then saves
+nothing.
 
-Closing the tab, reloading it, or a laptop going to sleep gives the page no chance to clean up, so
-the server does it on a timer. Until the last step, the new component is marked as being added: it
-stays out of the component list and the Explore canvas, and its own page still opens. **Open the
-component** or **Keep it untested** clears the mark. A component still marked after 30 minutes is
-removed by the server, with its endpoint, within a few minutes more, so an abandoned add leaves
-nothing behind. Past those 30 minutes the add can no longer be finished: the last step says so, and
-you add the component again. The removal is the server's, so the audit log shows it with no person
-named.
+**Create and test** saves the component and its endpoint, the same as any other create. From that
+moment it is a real component: it shows in the component list and on the Explore canvas at once,
+before its test runs, and it is kept whether or not the test passes. **Cancel**, closing the tab or
+moving to another page keeps it, and nothing removes it later. Only **Back** from the test, or the
+test's own **Fix the credentials** or **Fix the endpoint**, takes it out again, so the next try
+starts clean.
 
-From the API, a create with `being_added` sets the mark and `POST /components/{name}:finishAdding`
-clears it, for any tool that makes a component before its person is done.
+To get rid of a component you saved and no longer want, open its page and use **Delete** in the bar
+at the foot of it. Its endpoint is in the way of the delete, and the dialog lets you delete that
+first ([delete, and what is in the way](/user-guide/fleet-setup/entities/#delete-and-what-is-in-the-way)).
 
 ## A simulated component
 

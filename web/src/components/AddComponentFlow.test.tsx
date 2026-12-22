@@ -17,7 +17,7 @@ import { revalidated } from "../lib/read";
 // The add-a-component flow (#2460), walked as an operator walks it against a
 // stubbed API: each step, the driver the product suggests, the simulated
 // device that fills the address, the credential picked from a list, the test,
-// and the promise that a cancel or a Back from the test leaves nothing behind.
+// and the promise that a saved component is kept unless Back takes it out (#3881).
 
 const C_NEW = uuidFor("c-new");
 const E_NEW = uuidFor("e-new");
@@ -73,7 +73,7 @@ let fake!: Server;
 // What the API answers the flow: the catalogs its pickers read, the system's slots,
 // the simulator's plan, and the writes it makes. `calls` lists the writes, each as
 // its method, path and body, in the order the flow made them.
-function stub(opts: { pollFails?: { status: number; detail: string }; addressTaken?: boolean; hiddenOccupants?: boolean; presentation?: string; bindings?: unknown[]; finishFails?: { status: number; detail: string } } = {}) {
+function stub(opts: { pollFails?: { status: number; detail: string }; addressTaken?: boolean; hiddenOccupants?: boolean; presentation?: string; bindings?: unknown[] } = {}) {
   const log: string[] = [];
   let endpoints: unknown[] = [];
   let created = false;
@@ -130,11 +130,6 @@ function stub(opts: { pollFails?: { status: number; detail: string }; addressTak
       wrote(req);
       created = true;
       return reply({ id: C_NEW, name: "display-3" }, 201);
-    },
-    "POST /components/{name}:finishAdding": (req: Req) => {
-      wrote(req);
-      if (opts.finishFails) return reply({ title: "x", ...opts.finishFails }, opts.finishFails.status);
-      return { id: C_NEW, name: "display-3" };
     },
     "PUT /systems/{name}/slots/{slot}/assignments/{component}": (req: Req) => {
       wrote(req);
@@ -248,7 +243,7 @@ describe("AddComponentFlow", () => {
     await next("Create and test");
     await waitFor(() => expect(current()).toBe("Test"));
     expect(calls[0]).toMatch(/^POST \/components .*"product":"boreal-edge-55".*/);
-    expect(JSON.parse(calls[0].slice("POST /components ".length))).toMatchObject({ product: "boreal-edge-55", expected_name: "display-3", system: systems[0].id, location: room.id, being_added: true });
+    expect(JSON.parse(calls[0].slice("POST /components ".length))).toMatchObject({ product: "boreal-edge-55", expected_name: "display-3", system: systems[0].id, location: room.id });
     expect(calls[1]).toBe(`PUT /systems/${systems[0].id}/slots/display/assignments/${C_NEW} `);
     expect(JSON.parse(calls[2].slice("POST /endpoints ".length))).toEqual({ driver: "boreal-edge-snmp", inputs: { host: "127.60.0.9", port: "161", community: "sim-community" }, component: C_NEW });
     // A new simulated device: the test waits for the simulator to serve it,
@@ -261,23 +256,6 @@ describe("AddComponentFlow", () => {
     // #3093: it lands on Telemetry, where the values the test read are listed.
     expect(screen.getByTestId("landed").dataset.search).toBe("?tab=telemetry");
     expect(calls.some((c) => c.startsWith("DELETE"))).toBe(false);
-    // #3546: the end clears the being-added mark, so the server keeps it.
-    expect(calls).toContain(`POST /components/${C_NEW}:finishAdding `);
-  });
-
-  // #3546: a finish the server refuses (the add ran past the server's timeout)
-  // says why and stays on the page, rather than landing on a component that
-  // is about to be removed.
-  it("stays on the test and says why when the server refuses the finish", async () => {
-    stub({ finishFails: { status: 409, detail: "this component was being added for too long and is being removed; add it again" } });
-    await mount();
-    await walkToCredentials();
-    await next("Create and test");
-    await screen.findByText("Edge 55", {}, { timeout: 5000 });
-    await next("Open the component");
-    await screen.findByText(/being added for too long/);
-    expect(screen.queryByTestId("landed")).toBeNull();
-    expect(current()).toBe("Test");
   });
 
   // #3514: the endpoint takes what its location gives unless the operator pins it.
@@ -379,24 +357,8 @@ describe("AddComponentFlow", () => {
     expect([...document.querySelectorAll("ol[aria-label=Steps] li")].map((s) => s.textContent)).toEqual(["Product", "Where", "Endpoint", "Done"]);
     await next("Create the component");
     await waitFor(() => expect(screen.getByTestId("landed").textContent).toBe(C_NEW));
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(1);
     expect(calls[0]).toMatch(/^POST \/components .*"product":"booking-service"/);
-    expect(calls[1]).toBe(`POST /components/${C_NEW}:finishAdding `);
-  });
-
-  // #3546: with no endpoint the finish follows the create at once; a refused
-  // finish takes the component back out, so a retry does not make a second one.
-  it("takes a component with no endpoint back out when its finish is refused", async () => {
-    const calls = stub({ finishFails: { status: 500, detail: "the database is down" } });
-    await mount("/components/add?product=booking-service");
-    await next();
-    await waitFor(() => expect(current()).toBe("Where"));
-    await next();
-    await waitFor(() => expect(current()).toBe("Endpoint"));
-    await next("Create the component");
-    await screen.findByText(/the database is down/);
-    await waitFor(() => expect(calls.filter((c) => c.startsWith("DELETE"))).toEqual([`DELETE /components/${C_NEW}`]));
-    expect(screen.queryByTestId("landed")).toBeNull();
   });
 
   it("offers that product's driver to no other product", async () => {
