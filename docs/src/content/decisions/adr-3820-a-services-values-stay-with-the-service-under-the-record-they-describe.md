@@ -62,7 +62,10 @@ refs: [3820, 3634, 3739, 3760, 3778, 3781, 3773, 3839, 3840, 1282, 2865]
   10. **A record's time is held to the server's clock.** A row kept under a record and dated more than five
      minutes ahead lands at arrival, as an outpost's probe key does (ADR-0161): one record's rows are one
      series that moves from component to component, so a row dated ahead would outrank the next
-     component's real reports until its date came.
+     component's real reports until its date came. The cap holds new rows only: a row the upgrade moves
+     under a record keeps the time it was stored with, since history is kept as it was written and a metric
+     sample's time is its place in its series' blocks and trends. A record whose old rows run ahead can
+     outrank the next component's reports until that time comes, as it already outranked on the first.
 - **Rejected:**
   - Keeping the copy on the component and adding history for unmatched records beside it. Two places would hold
     one record's values, and a move would still split them.

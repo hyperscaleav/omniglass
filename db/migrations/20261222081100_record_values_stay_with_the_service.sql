@@ -32,6 +32,15 @@
 -- record's first moved value is dated back to it. The relationship's history
 -- records that as one change.
 --
+-- Each moved row keeps the time it was stored with, a time ahead of the
+-- clock too. The server now stores a new row kept under a record and dated
+-- more than five minutes ahead at its arrival (ADR-3820, point 10). That cap
+-- is for new writes: history is kept as it was written, and a metric
+-- sample's time is its place in its series' blocks and trends, so no row is
+-- retimed here. A record whose moved rows run ahead can outrank the reports
+-- of the next component it is matched to until that time comes, as it
+-- already outranked the first component's own.
+--
 -- Run again, it changes nothing: a moved row names no upstream_component_id,
 -- so no row is picked twice, and no relationship is dated back twice.
 --
