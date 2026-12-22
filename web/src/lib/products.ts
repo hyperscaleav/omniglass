@@ -9,7 +9,7 @@ import { query } from "@solidjs/router";
 // identity, the name is what an operator reads and types); official
 // (seed-owned) rows are read-only past creation, refused server-side on
 // update/delete. A product carries a kind (device/app/service; vm retired,
-// folded into app, ADR-0086), a required component_type (the device-class
+// folded into app, ADR-0086), a required component_type (the component
 // type every product is classified under, ADR-0085; also what a system
 // slot's typed-slot guard checks, #626), an optional vendor and driver, and
 // an optional parent product.

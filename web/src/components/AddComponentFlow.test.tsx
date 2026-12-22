@@ -191,7 +191,7 @@ async function walkToCredentials() {
   fireEvent.change(slot, { target: { value: "display" } });
   await next();
   await waitFor(() => expect(current()).toBe("Endpoint"));
-  fireEvent.click(await screen.findByRole("button", { name: "Use a simulated device" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Use a simulated component" }));
   await waitFor(() => expect((screen.getByLabelText(/host/) as HTMLInputElement).value).toBe("127.60.0.9"));
   await next();
   await waitFor(() => expect(current()).toBe("Credentials"));
@@ -200,7 +200,7 @@ async function walkToCredentials() {
 
 describe("AddComponentFlow", () => {
   // A showcase hides the lab's simulator (#3225): the Endpoint step offers no
-  // "Use a simulated device", so the flow reads as a real install's. A lab does.
+  // "Use a simulated component", so the flow reads as a real install's. A lab does.
   it.each([
     ["showcase", false],
     ["lab", true],
@@ -222,7 +222,7 @@ describe("AddComponentFlow", () => {
     else {
       await new Promise((r) => setTimeout(r, 50));
       expect(screen.queryByTestId("simulated-device")).toBeNull();
-      expect(screen.queryByRole("button", { name: "Use a simulated device" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Use a simulated component" })).toBeNull();
     }
   });
 
@@ -321,7 +321,7 @@ describe("AddComponentFlow", () => {
     await toEndpoint();
     await screen.findByLabelText(/host/);
     expect(screen.queryByTestId("simulated-device")).toBeNull();
-    expect(screen.getByText(/cannot reach this lab's simulated devices/)).toBeTruthy();
+    expect(screen.getByText(/cannot reach this lab's simulated components/)).toBeTruthy();
   });
 
   it("in a lab where the location gives the simulator's outpost, the simulated device is offered and needs no pin (#3514)", async () => {
@@ -431,7 +431,7 @@ describe("AddComponentFlow", () => {
     expect(await screen.findByTestId("simulated-device")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Collected by"), { target: { value: "@server" } });
     await waitFor(() => expect(screen.queryByTestId("simulated-device")).toBeNull());
-    expect(screen.getByText(/cannot reach this lab's simulated devices/)).toBeTruthy();
+    expect(screen.getByText(/cannot reach this lab's simulated components/)).toBeTruthy();
     expect((screen.getByLabelText(/host/) as HTMLInputElement).value).toBe("");
   });
 
@@ -447,7 +447,7 @@ describe("AddComponentFlow", () => {
 
   it("switching to the server after taking the simulated device clears its host and offers none (#3513)", async () => {
     await toEndpointInLab();
-    fireEvent.click(await screen.findByRole("button", { name: "Use a simulated device" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Use a simulated component" }));
     await waitFor(() => expect((screen.getByLabelText(/host/) as HTMLInputElement).value).toBe("127.60.0.9"));
     fireEvent.change(screen.getByLabelText("Collected by"), { target: { value: "@server" } });
     await waitFor(() => expect((screen.getByLabelText(/host/) as HTMLInputElement).value).toBe(""));

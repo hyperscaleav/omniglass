@@ -57,10 +57,10 @@ on a component whose own storage is past 95% full, `recorder-failed` a high one 
 whose recorder reports failed, `lamp-out` an average one on a component whose own lamp reports failed,
 and `agent-stale` a warning on a component whose management agent has not beaten for five minutes.
 A component's alarm states a truth of that one box; a
-condition across components (no picture on the input a room expects, a routing mismatch) is evaluated by
+condition across components (no picture on the input a system expects, a routing mismatch) is evaluated by
 a [system event rule](/admin-guide/catalog/standards/#system-event-rules) over the system's slots, and its alarm is
 the system's, so a display reading no signal raises nothing on the display itself. A muted microphone or a
-DSP input peaking at 0 dBFS raises nothing either, since the room may mean either. The rest watch Omniglass itself. `ingest-lag-high` opens a warning alarm on
+DSP input peaking at 0 dBFS raises nothing either, since the system may mean either. The rest watch Omniglass itself. `ingest-lag-high` opens a warning alarm on
 the server's own component when the server lands telemetry more than 30 s behind its samples for 2
 minutes ([messaging](/developer/architecture/messaging/#measuring-the-pipeline)). `outpost-silent` opens a high
 alarm on an outpost's own component once the outpost has gone 90 s, three heartbeats, without checking in,
@@ -190,7 +190,7 @@ sits.
 - **Write as an expression**: switches the criteria to an expression, starting from the one the
   comparison lowers to. Write any true-or-false expression over the sample: `value`, `key`,
   `instance`, and the `component` with its `name` and `type`, with comparisons, `&&`, `||`, `!` and a
-  few functions (`value == "down" && instance != "aux"`). A threshold one room changes is a
+  few functions (`value == "down" && instance != "aux"`). A threshold one system changes is a
   [variable](/admin-guide/values/variables/) the criteria read by name, `value > var["max-temperature"]`,
   resolved for each component the rule evaluates ([reading a variable](/concepts/rules/expressions/#reading-a-variable)). The field is a code editor: it colors the
   expression as you write it, offers the names it may use and the functions it may call as you begin a
@@ -605,7 +605,7 @@ no rule.
 A rule whose criteria read a variable evaluates each component by the value its cascade resolves there.
 Creating, changing or deleting that variable at a location, a system, a component or the platform evaluates
 again, in the same write, the newest samples of every component under it that a rule reading it is bound
-to: a room whose `max-temperature` drops below its reading raises at once, with no new sample, and a room
+to: a system whose `max-temperature` drops below its reading raises at once, with no new sample, and a system
 elsewhere is not touched. Moving a component (a new location, parent or primary system) evaluates it the
 same way by what it now resolves. The last row of a variable a rule reads cannot be deleted, on its own
 or with its owner (409, naming the rules you may read); change the rule first.

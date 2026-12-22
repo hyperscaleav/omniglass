@@ -165,8 +165,8 @@ describe("Systems create identity", () => {
     await waitFor(() => expect(screen.getByText("New system")).toBeTruthy());
     return {
       server,
-      display: screen.getByPlaceholderText("Executive Boardroom") as HTMLInputElement,
-      key: screen.getByPlaceholderText("exec-boardroom") as HTMLInputElement,
+      display: screen.getByPlaceholderText("Main Stage") as HTMLInputElement,
+      key: screen.getByPlaceholderText("main-stage") as HTMLInputElement,
       type: screen.getByLabelText("Type"),
       submit: screen.getByText("Create system").closest("button") as HTMLButtonElement,
     };

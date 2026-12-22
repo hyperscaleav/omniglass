@@ -204,7 +204,7 @@ A typed `GET` answers "what is this row". A few reads answer "what does this scr
 where composing the row reads in the browser would be the wrong shape: `GET /views/fleet` (every
 location, system and a dot per component, for Explore), `GET /views/platform` (for Platform health),
 and `GET /search` (the command palette). Each is read-only, resolves its own scope per tier, and serves
-the values the platform already recorded, so two surfaces cannot disagree about one room.
+the values the platform already recorded, so two surfaces cannot disagree about one system.
 
 Capacity has two routes beside them. `GET /platform/capacity` is the live read: each measured queue's
 actual utilization from the latest window of the `queue-*` platform metrics, its forecast from the

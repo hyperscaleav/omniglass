@@ -2,8 +2,8 @@
 #
 # lee holds a self grant on the branch office's Mille Lacs room: the room itself, and nothing
 # placed in it. kim holds a subtree grant on the same room, which reaches the systems placed there.
-# Each reads the room's health and lists the systems: the health names exactly what the list
-# serves, so lee is told the room's health but never the name of a system lee cannot open, and kim
+# Each reads the location's health and lists the systems: the health names exactly what the list
+# serves, so lee is told the location's health but never the name of a system lee cannot open, and kim
 # sees the room's systems in both (#2487, ADR-2487).
 
 Hide
@@ -30,7 +30,7 @@ Wait
 Type `for u in lee kim; do omniglass user get "$u" | jq -c '{user: .person.username, grants: [.grants[] | {role, scope_kind, scope_op}]}'; done`
 Enter
 Wait
-Type "# kim lists the room's systems, and the room's health names the same ones"
+Type "# kim lists the location's systems, and the location's health names the same ones"
 Enter
 Wait
 Type `OMNIGLASS_TOKEN=$kim omniglass system list | jq -c '[.systems[].name] | sort'`
@@ -39,7 +39,7 @@ Wait
 Type `OMNIGLASS_TOKEN=$kim omniglass location health get branch-01-main-2-01 | jq -c '{health, systems: ([.systems[].name] | sort)}'`
 Enter
 Wait
-Type "# lee lists no system, so the room's health names none, while it still reads the room's own health"
+Type "# lee lists no system, so the location's health names none, while it still reads the location's own health"
 Enter
 Wait
 Type `OMNIGLASS_TOKEN=$lee omniglass system list | jq -c '[.systems[].name]'`
