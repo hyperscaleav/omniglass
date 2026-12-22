@@ -189,12 +189,12 @@ func TestACommandThroughAPlatformNeedsOnlyTheDisplay(t *testing.T) {
 	r.manage(t, "D-2", "panel-2")
 	all, platform := scope.Set{All: true}, "ucc-cloud"
 	if _, err := r.pg.CreateSecret(f.ctx, "", storage.SecretSpec{Name: "ucc-api-key", SecretType: "hmac-key", OwnerKind: "component", OwnerName: &platform,
-		Fields: map[string]string{"key": "ucc-platform-key"}, OwnerRead: all}, all, true); err != nil {
+		Fields: map[string]string{"key": "sealed-key-material"}, OwnerRead: all}, all, true); err != nil {
 		t.Fatal(err)
 	}
 	reboot := map[string]any{"command_type": "reboot"}
 	panelOnly := f.user("panel-1-commander", grant{role: "operator", scopeKind: "component", scopeID: f.ids["panel-1"]})
-	hidden := []string{f.ids["ucc-cloud"], r.rel.ID, "D-1", "D-2", "edge-cloud", r.endpoint, "ucc-proto", "ucc-platform-key"}
+	hidden := []string{f.ids["ucc-cloud"], r.rel.ID, "D-1", "D-2", "edge-cloud", r.endpoint, "ucc-proto", "sealed-key-material"}
 	tells := func(what string, raw []byte) {
 		t.Helper()
 		for _, s := range hidden {
