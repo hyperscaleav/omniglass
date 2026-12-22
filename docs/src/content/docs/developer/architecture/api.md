@@ -49,6 +49,9 @@ Paths are derivable, not special-cased:
   set.
 - **The verb is the permission.** `:issue` is gated by `command:issue`, so a route and its
   [authorization](/concepts/access/identity-access/) share one vocabulary.
+  A method that only serves a create form takes the create's permission instead: `:renderLabel`
+  previews the name a create would mint, and `POST /components:test` runs a driver's polls against the device before
+  it is saved, both under `component:create`, since each does no more than the create it leads to.
 - **A rename and a move are their own verbs**, never `PATCH` fields. `:rename` breaks every reference
   someone stored outside Omniglass, and `:move` changes what scope a row falls under, so each is an act
   a grant can withhold on its own

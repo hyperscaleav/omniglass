@@ -35481,6 +35481,7 @@
           }
         },
         "summary": "Test a device before adding it as a component",
+        "x-cli-example": "omniglass component test --location hq.lobby --product boreal-edge-55 --inputs '{\"host\":\"10.20.4.31\",\"community\":\"lobby-community\"}'",
         "x-omniglass-conditional-permission": "secret:bind",
         "x-omniglass-mcp": {
           "destructive": true,

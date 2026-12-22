@@ -428,7 +428,7 @@ describe("collectorOf", () => {
 // that test sends.
 describe("testsBeforeSaving", () => {
   const poll = { name: "identity", schedule: { every: "30s" }, request: {}, emits: [] };
-  const drv = (spec: Driver["spec"]): Driver => ({ id: "d", name: "d", label: "D", namespace: "builtin", official: true, spec });
+  const drv = (spec: Driver["spec"]): Driver => ({ id: uuidFor("d-test"), name: "d", label: "D", namespace: "builtin", official: true, spec });
   it.each([
     ["an http driver on an outpost", drv({ version: 1, transport: "http", polls: [poll] }), "edge-hq", false, true],
     ["an snmp driver on an outpost", drv({ version: 1, transport: "snmp", polls: [poll] }), "edge-hq", false, true],

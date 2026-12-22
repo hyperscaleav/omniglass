@@ -484,7 +484,7 @@ a schedule:
 - **Run now** (`POST /endpoints/{endpoint}/polls/{poll}:run`, `endpoint:run`) runs one of an attached
   endpoint's polls outside its schedule and **lands** what it reads.
 
-A fourth route is the preview for someone adding a device rather than writing a driver: **test a
+A fourth route is the preview for someone adding a component rather than writing a driver: **test a
 component** (`POST /components:test`) runs a stored driver's polls against a device before any
 component or endpoint exists, and stores nothing. It takes the rights an add takes, not
 `driver:preview`: `component:create` and `endpoint:create` at the location, and `secret:bind` on each

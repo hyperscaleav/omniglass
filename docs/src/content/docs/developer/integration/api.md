@@ -48,6 +48,11 @@ the scope your grants reach, so a token sees exactly what its user does.
   answering 200 with what a write would create; a write answers 201 with a `batch_id` every audit row
   it wrote carries as `from_batch`. A refused row is answered as its single create answers it, led by
   `requests[3]: `. See [creating in batches](/developer/integration/cli/#creating-in-batches).
+- **Test before you add.** `POST /components:test` runs a driver's polls against a device before any
+  component or endpoint exists, through the outpost the new endpoint would take, and stores nothing.
+  It takes the rights an add takes (`component:create` and `endpoint:create` at the location, and
+  `secret:bind` on each secret it uses), so a script can check a device answers before it creates
+  anything. See [data collection](/concepts/collection/#on-demand-validate-preview-and-run-a-poll-now).
 - **Names address.** A resource you type the name of answers to it; the id it returns survives a rename.
 - **Lists** filter and order, and the ones that can grow without bound page by cursor: `GET /components`, `/alarms` and `/audit-log`. `GET /components` takes `limit` (at most 1000, the default) and hands back a `next_page_token` to pass as `page_token`, in name order, with `total` counting every match, so a row created or removed between two pages neither repeats nor skips one. **BREAKING (#2942):** it used to return the whole fleet, and `limit=0` no longer means no cap.
 - **Errors** are one `problem+json` envelope, with the field a 422 refused named.

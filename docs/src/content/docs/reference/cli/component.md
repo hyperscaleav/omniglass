@@ -1442,7 +1442,7 @@ Runs a driver's polls once against the device a new component would describe, be
 Example:
 
 ```sh
-omniglass component test
+omniglass component test --location hq.lobby --product boreal-edge-55 --inputs '{"host":"10.20.4.31","community":"lobby-community"}'
 ```
 
 ### `omniglass component unmatched`

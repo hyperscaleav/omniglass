@@ -300,6 +300,20 @@ at most 1000 rows; split a bigger import (by building) and send each in turn: lo
 first, then systems, then components. A dry run of a later batch cannot see the rows an earlier batch
 has not written yet.
 
+## Testing a device before you add it
+
+`omniglass component test` runs a driver's polls against a device before anything is saved
+(`POST /components:test`), and prints what each poll read. It takes what an add takes: the
+`--location` the component would sit at, its `--product` (whose driver it tests unless `--driver`
+names another), and the `--inputs` the endpoint would carry. The outpost is the one the location
+gives, unless `--outpost` pins another. Nothing is stored, so a script can test a device first and
+create it only when it answers:
+
+```sh
+omniglass component test --location hq.lobby --product boreal-edge-55 \
+  --inputs '{"host":"10.20.4.31","community":"lobby-community"}'
+```
+
 ## Everything else is in the reference
 
 The commands for the rest of the API (collection, secrets, variables, tags, the catalogs, commands,
