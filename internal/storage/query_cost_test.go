@@ -1109,6 +1109,46 @@ func TestQueryCostOfReadingAComponentsMemberships(t *testing.T) {
 	}
 }
 
+// A page of caused alarms names their causes, then reads what each cause the
+// reader may open says of itself (#3869): one search by id for each cause on the
+// page, however many alarms the fleet holds.
+func TestQueryCostOfReadingWhatRootAlarmsSay(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name: "read what the causes on a page of alarms say",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx := context.Background()
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select 'comp-' || n, id from generate_series(1, $1::int) n, product where name = 'generic-device'`, items)
+			db.Exec(t, `insert into alarm (component_id, severity, message, dedup_key) select id, 'high', name || ' is down', name from component where name like 'comp-%'`)
+			db.Exec(t, `analyze`)
+			rows, err := db.Conn.Query(ctx, `select id::text from alarm order by dedup_key limit 10`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+			if err != nil {
+				t.Fatal(err)
+			}
+			return func() error {
+				got, err := gw.RootAlarms(ctx, ids)
+				if err != nil {
+					return err
+				}
+				for _, id := range ids {
+					if a := got[id]; a.Message == "" || a.RaisedAt.IsZero() {
+						return fmt.Errorf("the cause %s says %+v, want its message and when it was raised", id, a)
+					}
+				}
+				return nil
+			}
+		},
+	})
+}
+
 // The fleet queue lists the system alarms a service's values hold, from a
 // service that manages a large fleet of records but none of these systems
 // (#3633). How it relates is read by a probe per type that stops at its first

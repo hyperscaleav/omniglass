@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 
+	"github.com/danielgtaylor/huma/v2"
+
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -64,7 +66,8 @@ func describeRoots(ctx context.Context, gw storage.Gateway, roots []**alarmRootB
 	}
 	said, err := gw.RootAlarms(ctx, ids)
 	if err != nil {
-		return err
+		// The uniform 500 of a storage fault, as relatedReadsFor answers one.
+		return huma.Error500InternalServerError("read related rows")
 	}
 	for _, r := range roots {
 		if *r == nil {
