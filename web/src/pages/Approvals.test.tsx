@@ -6,6 +6,7 @@ import type { Approval } from "../lib/approvals";
 import { serve, type Req, type Table } from "../testing/server";
 import { ago, freezeClock } from "../testing/clock";
 import { uuidFor } from "../lib/testids";
+import { pickInPicker, typeInPicker } from "../components/ui/Picker.testkit";
 
 freezeClock();
 
@@ -21,7 +22,7 @@ function item(over: Partial<Approval>): Approval {
     id: "ambiguous_match~1", kind: "ambiguous_match", subject: { kind: "record", name: "D-415A", label: "Cisco Room Kit", key: "ucc-device-id" },
     upstream: cloud, reason: "More than one component has serial number SN1.", current_hidden: false,
     choices: [
-      { kind: "component", id: uuidFor("codec-1"), name: "codec-1", label: "Codec 1", can_choose: true, location: { id: uuidFor("room-a"), name: "room-a", label: "Room A" } },
+      { kind: "component", id: uuidFor("codec-1"), name: "codec-1", label: "Codec 1", can_choose: true },
       { kind: "component", id: uuidFor("codec-2"), name: "codec-2", label: "Codec 2", can_choose: true },
     ],
     found: 2, permission: "component:update", can_approve: true, locations: [], waiting_since: ago(60_000),
@@ -41,10 +42,38 @@ const notMine = item({
   choices: [{ kind: "system", id: uuidFor("room-9"), name: "room-9", can_choose: false }], found: 1,
 });
 
+// Two candidates that share a name, each in its own room of one building
+// (#3835): only where they are tells them apart.
+const twins = item({
+  id: "ambiguous_match~4", subject: { kind: "record", name: "D-777", key: "ucc-device-id" },
+  reason: "More than one component has serial number SN7.",
+  choices: [
+    { kind: "component", id: uuidFor("spare-1"), name: "spare-1", label: "Spare Bar", can_choose: true },
+    { kind: "component", id: uuidFor("spare-2"), name: "spare-2", label: "Spare Bar", can_choose: true },
+  ],
+});
+const places = {
+  "/locations": {
+    locations: [
+      { id: uuidFor("hq"), name: "hq", label: "HQ", location_type: "campus" },
+      { id: uuidFor("wilkins"), name: "wilkins", label: "Wilkins", location_type: "room", parent_id: uuidFor("hq") },
+      { id: uuidFor("curie"), name: "curie", label: "Curie", location_type: "room", parent_id: uuidFor("hq") },
+    ],
+  },
+  "/components": {
+    components: [
+      { id: uuidFor("spare-1"), name: "spare-1", label: "Spare Bar", location_id: uuidFor("wilkins") },
+      { id: uuidFor("spare-2"), name: "spare-2", label: "Spare Bar", location_id: uuidFor("curie") },
+    ],
+  },
+};
+
 async function mount(opts: { me?: Me; list?: (req: Req) => Approval[]; routes?: Table; at?: string } = {}) {
   const server = serve({
     "/auth/me": opts.me ?? admin,
     "/locations": [],
+    "/components": { components: [] },
+    "/systems": { systems: [] },
     "/location-types": [],
     "/approvals": (req: Req) => ({ approvals: (opts.list ?? (() => [ambiguous, move, notMine]))(req) }),
     ...opts.routes,
@@ -75,11 +104,6 @@ describe("Approvals", () => {
     expect(screen.getByTestId("approvals-count").textContent).toBe("3");
     const amb = screen.getByTestId("approval-ambiguous_match-D-415A");
     expect(within(amb).getByText("Cisco Room Kit")).toBeTruthy();
-    const pick = within(amb).getByTestId("approval-choice") as HTMLSelectElement;
-    // Each choice reads by its name and, when the reader may see it, its
-    // location; the value sent is its uuid (#3835).
-    expect([...pick.options].map((o) => o.textContent)).toEqual(["Choose one of 2…", "Codec 1, Room A", "Codec 2"]);
-    expect([...pick.options].map((o) => o.value)).toEqual(["", uuidFor("codec-1"), uuidFor("codec-2")]);
     // No column repeats a permission an admin holds on every row; only a row
     // the reader cannot approve says what it needs, and cannot be picked.
     expect(screen.queryByRole("columnheader", { name: /Needs/ })).toBeNull();
@@ -87,6 +111,33 @@ describe("Approvals", () => {
     const mine = screen.getByTestId("approval-re_point-R-9");
     expect(within(mine).getByText("You need system:update on room-9")).toBeTruthy();
     expect((within(mine).getByRole("checkbox") as HTMLInputElement).disabled).toBe(true);
+    // A candidate whose place the reader cannot read has its name alone.
+    const pick = within(within(amb).getByTestId("approval-choice")).getByRole("combobox");
+    expect(pick.getAttribute("placeholder")).toBe("Choose one of 2…");
+    expect(await typeInPicker(pick, "")).toEqual(["Codec 1", "Codec 2"]);
+  });
+
+  it("tells two candidates of one name apart by where they are, and sends the uuid of the one chosen", async () => {
+    let body: unknown;
+    await mount({
+      list: () => [twins],
+      routes: { ...places, "POST /approvals:approve": (req: Req) => ((body = req.body), { results: [{ id: twins.id, outcome: "approved" }] }) },
+    });
+    const row = await screen.findByTestId("approval-ambiguous_match-D-777");
+    const pick = within(within(row).getByTestId("approval-choice")).getByRole("combobox");
+    // Each option is the name, then its whole path on a line of its own, the
+    // way the Relationships card's Location column reads.
+    await waitFor(async () => expect(await typeInPicker(pick, "")).toEqual(["Spare BarHQ / Wilkins", "Spare BarHQ / Curie"]));
+    const details = within(screen.getByRole("listbox")).getAllByRole("option").map((o) => o.lastElementChild?.textContent);
+    expect(details).toEqual(["HQ / Wilkins", "HQ / Curie"]);
+    // Typing a place finds the one there.
+    expect(await typeInPicker(pick, "curie")).toEqual(["Spare BarHQ / Curie"]);
+    fireEvent.click(within(screen.getByRole("listbox")).getByRole("option"));
+    // The chosen one reads the same way in its row: its name, its path under it.
+    await waitFor(() => expect(within(row).getByTestId("approval-chosen-where").textContent).toBe("HQ / Curie"));
+    expect((pick as HTMLInputElement).value).toBe("Spare Bar");
+    fireEvent.click(screen.getByRole("button", { name: /^Approve 1/ }));
+    await waitFor(() => expect(body).toEqual({ items: [{ id: twins.id, choice: uuidFor("spare-2") }] }));
   });
 
   it("says the match found more than it names from the server's more, not a count of its own", async () => {
@@ -96,8 +147,8 @@ describe("Approvals", () => {
     });
     await mount({ list: () => [crowded] });
     const row = await screen.findByTestId("approval-ambiguous_match-D-900");
-    const pick = within(row).getByTestId("approval-choice") as HTMLSelectElement;
-    expect(pick.options[0].textContent).toBe("Choose one of more than 2…");
+    const pick = within(within(row).getByTestId("approval-choice")).getByRole("combobox");
+    expect(pick.getAttribute("placeholder")).toBe("Choose one of more than 2…");
     expect(within(row).getByText("and more besides")).toBeTruthy();
     expect(within(row).queryByText(/you cannot see/)).toBeNull();
   });
@@ -109,8 +160,8 @@ describe("Approvals", () => {
     });
     await mount({ list: () => [hidden] });
     const row = await screen.findByTestId("approval-ambiguous_match-D-901");
-    const pick = within(row).getByTestId("approval-choice") as HTMLSelectElement;
-    expect(pick.options[0].textContent).toBe("Choose one of more than 4…");
+    const pick = within(within(row).getByTestId("approval-choice")).getByRole("combobox");
+    expect(pick.getAttribute("placeholder")).toBe("Choose one of more than 4…");
     expect(within(row).getByText("and 2 you cannot see")).toBeTruthy();
     expect(within(row).getByText("and more besides")).toBeTruthy();
   });
@@ -132,7 +183,7 @@ describe("Approvals", () => {
     fireEvent.click(within(amb).getByRole("checkbox"));
     const approveButton = () => screen.getByRole("button", { name: /^Approve/ }) as HTMLButtonElement;
     expect(approveButton().getAttribute("aria-disabled")).toBe("true");
-    fireEvent.change(within(amb).getByTestId("approval-choice"), { target: { value: uuidFor("codec-2") } });
+    await pickInPicker(within(within(amb).getByTestId("approval-choice")).getByRole("combobox"), "Codec 2");
     await waitFor(() => expect(approveButton().getAttribute("aria-disabled")).toBeNull());
     expect(approveButton().textContent).toContain("Approve 1");
     fireEvent.click(approveButton());

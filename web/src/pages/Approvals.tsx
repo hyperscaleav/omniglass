@@ -10,13 +10,19 @@ import FlatTable, { type FlatColumn } from "../components/FlatTable";
 import LocationSelect from "../components/LocationSelect";
 import SegmentedControl from "../components/ui/SegmentedControl";
 import Tooltip from "../components/ui/Tooltip";
+import Truncate from "../components/ui/Truncate";
+import Picker, { type PickerOption } from "../components/ui/Picker";
 import { Check, CircleCheck, RotateCcw, X } from "../components/icons";
 import { can, useMe } from "../lib/auth";
 import { withBase } from "../lib/base";
 import { entityLabel } from "../lib/entities";
 import { describeError } from "../lib/format";
 import { revalidated, useRead } from "../lib/read";
-import { endHref } from "../lib/relationships";
+import { endHref, wherePaths } from "../lib/relationships";
+import { wherePath } from "../lib/system_name";
+import { componentsQuery } from "../lib/components";
+import { systemsQuery } from "../lib/systems";
+import { locationsQuery } from "../lib/locations";
 import {
   APPROVALS_PREFIX,
   KIND_HINTS,
@@ -75,6 +81,26 @@ export default function Approvals(): JSX.Element {
   const location = () => (typeof params.location === "string" ? params.location : "");
   const items = useRead(approvalsQuery, () => may() && ([kind(), location()] as const), { retry: false });
   const rows = () => items.data ?? [];
+
+  // Where each candidate is, read from the lists the Relationships card reads,
+  // and only once some item has candidates to choose from.
+  const need = () => rows().some((a) => a.kind === "ambiguous_match") && ([] as const);
+  const components = useRead(componentsQuery, need);
+  const systems = useRead(systemsQuery, need);
+  const locations = useRead(locationsQuery, need);
+  const byId = <T extends { id: string }>(list: T[] | undefined) => new Map((list ?? []).map((x) => [x.id, x]));
+  const componentById = createMemo(() => byId(components.data));
+  const systemById = createMemo(() => byId(systems.data));
+  const locationById = createMemo(() => byId(locations.data));
+  const pathOf = (c: Choice): string[] => {
+    const kind = c.kind === "system" ? "system" : "component";
+    const hit = (kind === "system" ? systemById() : componentById()).get(c.id);
+    return hit ? wherePath(hit, kind, systemById(), locationById()) : [];
+  };
+  // An item's candidates by uuid, each with its whole path, as the
+  // Relationships card's Location column reads it (#3835).
+  const wheresOf = (a: Approval) =>
+    wherePaths((a.choices ?? []).map((c) => ({ key: c.id, label: entityLabel(c), name: c.name, path: pathOf(c) })));
 
   // What is picked, by item id, and each ambiguous item's chosen candidate.
   const [picked, setPicked] = createSignal<ReadonlySet<string>>(new Set());
@@ -187,8 +213,9 @@ export default function Approvals(): JSX.Element {
     {
       key: "links",
       label: "Links to",
-      headClass: "min-w-44",
-      cellAt: (a) => <LinksTo item={a()} chosen={chosen()[a().id] ?? ""} onChoose={(c) => choose(a().id, c)} />,
+      // Wide enough for a typical path; a longer one is cut at the front, whole in its tip.
+      cellClass: "max-w-0 min-w-72 w-1/4",
+      cellAt: (a) => <LinksTo item={a()} wheres={wheresOf(a())} chosen={chosen()[a().id] ?? ""} onChoose={(c) => choose(a().id, c)} />,
     },
     {
       key: "waiting",
@@ -329,12 +356,22 @@ export default function Approvals(): JSX.Element {
   );
 }
 
-// choiceText is how a choice reads in the picker: its label, then where it
-// is when the reader may see that, so two of one name can be told apart
-// (#3835). The picker sends its uuid either way.
-function choiceText(c: NonNullable<Approval["choices"]>[number]): string {
-  const at = c.location;
-  return at ? `${entityLabel(c)}, ${entityLabel(at)}` : entityLabel(c);
+type Choice = NonNullable<Approval["choices"]>[number];
+
+// choiceOptions are an item's candidates as Picker options: the name, and
+// under it the whole path, so two of one name are told apart by where they
+// are (#3835). A candidate whose place the reader cannot read has no path.
+// The value is the uuid, the only thing a choice is sent as.
+function choiceOptions(choices: Choice[], wheres: ReadonlyMap<string, string>): PickerOption[] {
+  return choices.map((c) => {
+    const where = wheres.get(c.id) || undefined;
+    return {
+      value: c.id,
+      label: entityLabel(c),
+      detail: c.can_choose ? where : [where, "you cannot update it"].filter(Boolean).join(", "),
+      disabled: !c.can_choose,
+    };
+  });
 }
 
 // LinksTo is what approving an item links its subject to: a choice to make
@@ -349,7 +386,7 @@ function needsLine(a: Approval): string {
   return `You need ${blocked ? a.permission : `${thing.kind}:update`} on ${entityLabel(thing)}`;
 }
 
-function LinksTo(props: { item: Approval; chosen: string; onChoose: (id: string) => void }): JSX.Element {
+function LinksTo(props: { item: Approval; wheres: ReadonlyMap<string, string>; chosen: string; onChoose: (id: string) => void }): JSX.Element {
   const a = () => props.item;
   const choices = () => a().choices ?? [];
   // The server says when the match found more than it names: found then
@@ -370,23 +407,23 @@ function LinksTo(props: { item: Approval; chosen: string; onChoose: (id: string)
           </For>
         }
       >
-        <select
-          class="select select-bordered select-xs w-full max-w-56"
-          aria-label={`What ${a().subject.name} links to`}
-          value={props.chosen}
-          onChange={(e) => props.onChoose(e.currentTarget.value)}
-          data-testid="approval-choice"
-        >
-          <option value="">{`Choose one of ${a().more ? `more than ${named()}` : a().found}…`}</option>
-          <For each={choices()}>
-            {(c) => (
-              <option value={c.id} disabled={!c.can_choose}>
-                {choiceText(c)}
-                {c.can_choose ? "" : " (you cannot update it)"}
-              </option>
+        <div class="flex min-w-0 flex-col gap-0.5" data-testid="approval-choice">
+          <Picker
+            options={choiceOptions(choices(), props.wheres)}
+            value={props.chosen || null}
+            onChange={(v) => props.onChoose(v ?? "")}
+            aria-label={`What ${a().subject.name} links to`}
+            placeholder={`Choose one of ${a().more ? `more than ${named()}` : a().found}…`}
+            emptyText="None of them"
+          />
+          <Show when={props.chosen && props.wheres.get(props.chosen)}>
+            {(w) => (
+              <span class="min-w-0 text-xs" data-testid="approval-chosen-where">
+                <Truncate start class="text-muted" text={w()} />
+              </span>
             )}
-          </For>
-        </select>
+          </Show>
+        </div>
       </Show>
       <Show when={hidden() > 0}>
         <span class="text-faint">{`and ${hidden()} you cannot see`}</span>

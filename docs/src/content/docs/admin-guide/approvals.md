@@ -47,7 +47,9 @@ page leaves it out, and the row says how many it left out ("and 2 you cannot see
 - **Pick several rows** with their checkboxes (or every one you may approve, from the header), then **Approve** or
   **Reject**. Each item is decided on its own, so one that is refused does not stop the rest. A note
   above the list says how many went through and why any did not.
-- **An ambiguous match needs a choice.** Pick the one it is in its row before you approve it.
+- **An ambiguous match needs a choice.** Pick the one it is in its row before you approve it. Each
+  choice shows where it is under its name, so two with the same name are told apart, and you can type
+  a place to find one.
 
 Approving makes the relationship the item proposes, marked `by: proposal`. From then on it is pinned
 like a link made by hand: the match never moves or ends it. Rejecting hides the item until the match
@@ -67,7 +69,7 @@ the match found and a **This one** button, so you can settle it from the service
 - `POST /approvals:approve` approves up to 500 at once (`omniglass approval approve`). An ambiguous
   match names its `choice` by the uuid the list gives it, never by its name, since two choices can
   share a name (say a `codec` in each of two rooms). A name, or a uuid that is not one of the choices
-  you can see, is refused. The console shows each choice by its name and location and sends the uuid.
+  you can see, is refused. The console lists each choice by its name, with where it is on a line under it, and sends the uuid.
 - `POST /approvals:reject` rejects up to 500 at once (`omniglass approval reject`).
 
 Each answer says, for each item, whether it was approved, rejected or refused, and why. An item that
