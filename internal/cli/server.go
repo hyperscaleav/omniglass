@@ -424,10 +424,6 @@ func clockJobs(gw *storage.PG, log *slog.Logger, serverName, version, dataDir st
 			// The server's own collection (#3513): the outpost engine, run
 			// under the server token (no outpost row), on the one server holding the lease.
 			serverCollectionJob(gw, b, version, dataDir, log),
-			// The sweep of abandoned adds (#3546): a component the Add a
-			// component page made and never finished goes, with its
-			// endpoints, once storage.AddingTimeout has passed.
-			abandonedAddSweepJob(gw, log),
 		}
 	}
 }

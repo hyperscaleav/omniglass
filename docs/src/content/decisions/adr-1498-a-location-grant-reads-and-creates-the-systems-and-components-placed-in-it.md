@@ -17,3 +17,4 @@ refs: [1498, 10, 714, 700, 1981]
 - **Not chosen:**
   - **Adding `location` to `applicableKinds("system")` and `("component")`.** The ancestry walk compares a grant's id against the row's own tier chain, which holds no location id, so it would match nothing, and it would grant every action, the modify ones included.
   - **Resolving the location to system and component ids at grant time.** The set would go stale as rows are created and moved, and it grows with the fleet rather than with the grants.
+- **Amended by [ADR-3873](/developer/architecture/decisions/adr-3873/):** endpoint read and create (ADR-2687) and endpoint run (#3873) now move with the location grant; the rest of decision 4 stands.

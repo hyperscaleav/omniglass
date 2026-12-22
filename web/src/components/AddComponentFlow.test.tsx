@@ -17,7 +17,7 @@ import { revalidated } from "../lib/read";
 // The add-a-component flow (#2460), walked as an operator walks it against a
 // stubbed API: each step, the driver the product suggests, the simulated
 // device that fills the address, the credential picked from a list, the test,
-// and the promise that a cancel or a Back from the test leaves nothing behind.
+// and the promise that a saved component is only ever deleted by a Delete (#3881).
 
 const C_NEW = uuidFor("c-new");
 const E_NEW = uuidFor("e-new");
@@ -73,7 +73,7 @@ let fake!: Server;
 // What the API answers the flow: the catalogs its pickers read, the system's slots,
 // the simulator's plan, and the writes it makes. `calls` lists the writes, each as
 // its method, path and body, in the order the flow made them.
-function stub(opts: { pollFails?: { status: number; detail: string }; addressTaken?: boolean; hiddenOccupants?: boolean; presentation?: string; bindings?: unknown[]; finishFails?: { status: number; detail: string } } = {}) {
+function stub(opts: { pollFails?: { status: number; detail: string }; endpointRefusedOnce?: boolean; addressTaken?: boolean; hiddenOccupants?: boolean; presentation?: string; bindings?: unknown[] } = {}) {
   const log: string[] = [];
   let endpoints: unknown[] = [];
   let created = false;
@@ -81,7 +81,8 @@ function stub(opts: { pollFails?: { status: number; detail: string }; addressTak
   // after the create does not list it, the next one serves it.
   let simReads = 0;
   let plans = 0;
-  const wrote = (req: Req) => log.push(`${req.method} ${req.path}` + (req.method === "POST" || req.method === "PUT" ? ` ${req.body === undefined ? "" : JSON.stringify(req.body)}` : ""));
+  let endpointRefused = false;
+  const wrote = (req: Req) => log.push(`${req.method} ${req.path}` + (req.method === "POST" || req.method === "PUT" || req.method === "PATCH" ? ` ${req.body === undefined ? "" : JSON.stringify(req.body)}` : ""));
   const renderLabel = (req: Req) => {
     const b = req.body as { name?: string };
     return b.name ? { name: b.name, label: "", rule: "" } : { name: "display-3", ordinal: 3, label: "Display 3", rule: "" };
@@ -131,17 +132,16 @@ function stub(opts: { pollFails?: { status: number; detail: string }; addressTak
       created = true;
       return reply({ id: C_NEW, name: "display-3" }, 201);
     },
-    "POST /components/{name}:finishAdding": (req: Req) => {
-      wrote(req);
-      if (opts.finishFails) return reply({ title: "x", ...opts.finishFails }, opts.finishFails.status);
-      return { id: C_NEW, name: "display-3" };
-    },
     "PUT /systems/{name}/slots/{slot}/assignments/{component}": (req: Req) => {
       wrote(req);
       return reply(null, 204);
     },
     "POST /endpoints": (req: Req) => {
       wrote(req);
+      if (opts.endpointRefusedOnce && !endpointRefused) {
+        endpointRefused = true;
+        return reply({ title: "Unprocessable Entity", status: 422, detail: "input host: not a valid address" }, 422);
+      }
       endpoints = [{ id: E_NEW, name: "snmp", transport: "snmp", driver: "boreal-edge-snmp", outpost: "edge-hq", component_id: C_NEW }];
       return reply(endpoints[0], 201);
     },
@@ -149,6 +149,10 @@ function stub(opts: { pollFails?: { status: number; detail: string }; addressTak
       wrote(req);
       if (opts.pollFails) return reply({ title: "x", ...opts.pollFails }, opts.pollFails.status);
       return { endpoint: "snmp", outpost: "edge-hq", poll: "identity", samples: [{ name: "model-number", text: "Edge 55", ts: "2026-11-23T14:00:00Z" }], took_ms: 4 };
+    },
+    "PATCH /endpoints/{endpoint}": (req: Req) => {
+      wrote(req);
+      return reply(endpoints[0], 200);
     },
     "DELETE /endpoints/{endpoint}": (req: Req) => {
       wrote(req);
@@ -248,7 +252,7 @@ describe("AddComponentFlow", () => {
     await next("Create and test");
     await waitFor(() => expect(current()).toBe("Test"));
     expect(calls[0]).toMatch(/^POST \/components .*"product":"boreal-edge-55".*/);
-    expect(JSON.parse(calls[0].slice("POST /components ".length))).toMatchObject({ product: "boreal-edge-55", expected_name: "display-3", system: systems[0].id, location: room.id, being_added: true });
+    expect(JSON.parse(calls[0].slice("POST /components ".length))).toMatchObject({ product: "boreal-edge-55", expected_name: "display-3", system: systems[0].id, location: room.id });
     expect(calls[1]).toBe(`PUT /systems/${systems[0].id}/slots/display/assignments/${C_NEW} `);
     expect(JSON.parse(calls[2].slice("POST /endpoints ".length))).toEqual({ driver: "boreal-edge-snmp", inputs: { host: "127.60.0.9", port: "161", community: "sim-community" }, component: C_NEW });
     // A new simulated device: the test waits for the simulator to serve it,
@@ -261,23 +265,6 @@ describe("AddComponentFlow", () => {
     // #3093: it lands on Telemetry, where the values the test read are listed.
     expect(screen.getByTestId("landed").dataset.search).toBe("?tab=telemetry");
     expect(calls.some((c) => c.startsWith("DELETE"))).toBe(false);
-    // #3546: the end clears the being-added mark, so the server keeps it.
-    expect(calls).toContain(`POST /components/${C_NEW}:finishAdding `);
-  });
-
-  // #3546: a finish the server refuses (the add ran past the server's timeout)
-  // says why and stays on the page, rather than landing on a component that
-  // is about to be removed.
-  it("stays on the test and says why when the server refuses the finish", async () => {
-    stub({ finishFails: { status: 409, detail: "this component was being added for too long and is being removed; add it again" } });
-    await mount();
-    await walkToCredentials();
-    await next("Create and test");
-    await screen.findByText("Edge 55", {}, { timeout: 5000 });
-    await next("Open the component");
-    await screen.findByText(/being added for too long/);
-    expect(screen.queryByTestId("landed")).toBeNull();
-    expect(current()).toBe("Test");
   });
 
   // #3514: the endpoint takes what its location gives unless the operator pins it.
@@ -379,24 +366,8 @@ describe("AddComponentFlow", () => {
     expect([...document.querySelectorAll("ol[aria-label=Steps] li")].map((s) => s.textContent)).toEqual(["Product", "Where", "Endpoint", "Done"]);
     await next("Create the component");
     await waitFor(() => expect(screen.getByTestId("landed").textContent).toBe(C_NEW));
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(1);
     expect(calls[0]).toMatch(/^POST \/components .*"product":"booking-service"/);
-    expect(calls[1]).toBe(`POST /components/${C_NEW}:finishAdding `);
-  });
-
-  // #3546: with no endpoint the finish follows the create at once; a refused
-  // finish takes the component back out, so a retry does not make a second one.
-  it("takes a component with no endpoint back out when its finish is refused", async () => {
-    const calls = stub({ finishFails: { status: 500, detail: "the database is down" } });
-    await mount("/components/add?product=booking-service");
-    await next();
-    await waitFor(() => expect(current()).toBe("Where"));
-    await next();
-    await waitFor(() => expect(current()).toBe("Endpoint"));
-    await next("Create the component");
-    await screen.findByText(/the database is down/);
-    await waitFor(() => expect(calls.filter((c) => c.startsWith("DELETE"))).toEqual([`DELETE /components/${C_NEW}`]));
-    expect(screen.queryByTestId("landed")).toBeNull();
   });
 
   it("offers that product's driver to no other product", async () => {
@@ -411,15 +382,84 @@ describe("AddComponentFlow", () => {
     expect(offered.join()).not.toContain("Booking Push");
   });
 
-  it("takes the component and its endpoint back out on a cancel from the test", async () => {
+  // #3881: saving makes a real component. It is created with no hidden
+  // "being added" mark, so it shows in every list at once, and nothing deletes
+  // it without a person pressing Delete.
+  it("creates the component with no mark, and leaving by the Explore link keeps it with no prompt", async () => {
+    const calls = stub();
+    await mount();
+    await walkToCredentials();
+    await next("Create and test");
+    await waitFor(() => expect(current()).toBe("Test"));
+    expect(JSON.parse(calls[0].slice("POST /components ".length))).not.toHaveProperty("being_added");
+    await screen.findByText("Edge 55", {}, { timeout: 5000 });
+    fireEvent.click(screen.getByRole("button", { name: /Explore/ }));
+    await screen.findByTestId("explore");
+    await fake.settle();
+    expect(calls.filter((c) => c.startsWith("DELETE") || c.includes(":finishAdding"))).toEqual([]);
+  });
+
+  it("asks on a Cancel after the save, and Keep it keeps the component", async () => {
     const calls = stub();
     await mount();
     await walkToCredentials();
     await next("Create and test");
     await screen.findByText("Edge 55", {}, { timeout: 5000 });
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toMatch(/Delete display-3\?/);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep it" }));
+    await screen.findByTestId("explore");
+    await fake.settle();
+    expect(calls.filter((c) => c.startsWith("DELETE"))).toEqual([]);
+  });
+
+  it("asks on a Cancel after the save, and Delete removes the endpoint, then the component", async () => {
+    const calls = stub();
+    await mount();
+    await walkToCredentials();
+    await next("Create and test");
+    await screen.findByText("Edge 55", {}, { timeout: 5000 });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await screen.findByTestId("explore");
     expect(calls.filter((c) => c.startsWith("DELETE"))).toEqual([`DELETE /endpoints/${E_NEW}`, `DELETE /components/${C_NEW}`]);
+  });
+
+  it("goes Back from the test without deleting, and saving again updates the endpoint in place", async () => {
+    const calls = stub();
+    await mount();
+    await walkToCredentials();
+    await next("Create and test");
+    await screen.findByText("Edge 55", {}, { timeout: 5000 });
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await waitFor(() => expect(current()).toBe("Credentials"));
+    await next("Save and test");
+    await waitFor(() => expect(current()).toBe("Test"));
+    const patch = calls.find((c) => c.startsWith(`PATCH /endpoints/${E_NEW} `));
+    expect(patch).toBeTruthy();
+    expect(JSON.parse(patch!.slice(`PATCH /endpoints/${E_NEW} `.length)).inputs).toEqual({ host: "127.60.0.9", port: "161", community: "sim-community" });
+    expect(calls.filter((c) => c.startsWith("POST /components ") || c.startsWith("POST /endpoints "))).toHaveLength(2);
+    expect(calls.filter((c) => c.startsWith("DELETE"))).toEqual([]);
+  });
+
+  // #3881: nothing a person creates deletes itself, a failed save included.
+  it("keeps the component when the first save's endpoint is refused, and the next save creates the endpoint", async () => {
+    const calls = stub({ endpointRefusedOnce: true });
+    await mount();
+    await walkToCredentials();
+    await next("Create and test");
+    await waitFor(() => expect(current()).toBe("Endpoint"));
+    expect(screen.getByRole("alert").textContent).toMatch(/not a valid address/);
+    expect(calls.filter((c) => c.startsWith("DELETE"))).toEqual([]);
+    await next();
+    await waitFor(() => expect(current()).toBe("Credentials"));
+    await next("Save and test");
+    await waitFor(() => expect(current()).toBe("Test"));
+    expect(calls.filter((c) => c.startsWith("POST /components "))).toHaveLength(1);
+    expect(calls.filter((c) => c.startsWith("POST /endpoints "))).toHaveLength(2);
+    expect(calls.filter((c) => c.startsWith("DELETE"))).toEqual([]);
   });
 
   it("creates nothing when cancelled before the commit", async () => {
@@ -501,7 +541,7 @@ describe("AddComponentFlow", () => {
     expect((screen.getByLabelText(/host/) as HTMLInputElement).value).toBe("10.0.0.5");
   });
 
-  it("names a refused login and goes back to the credentials, taking the pair back out", async () => {
+  it("names a refused login and goes back to the credentials, keeping the pair, and saving again updates the endpoint", async () => {
     const calls = stub({ pollFails: { status: 409, detail: "the endpoint is gated, so the poll was not sent: auth: the agent answered authorizationError for the community" } });
     await mount();
     await walkToCredentials();
@@ -510,7 +550,10 @@ describe("AddComponentFlow", () => {
     expect(fix.textContent).toMatch(/refused the credential/);
     fireEvent.click(within(fix).getByRole("button", { name: "Fix the credentials" }));
     await waitFor(() => expect(current()).toBe("Credentials"));
-    expect(calls.filter((c) => c.startsWith("DELETE"))).toEqual([`DELETE /endpoints/${E_NEW}`, `DELETE /components/${C_NEW}`]);
+    await next("Save and test");
+    await waitFor(() => expect(current()).toBe("Test"));
+    expect(calls.some((c) => c.startsWith(`PATCH /endpoints/${E_NEW} `))).toBe(true);
+    expect(calls.filter((c) => c.startsWith("DELETE"))).toEqual([]);
   });
 
   it("starts in the system it was opened from, by name, with the system's location", async () => {
@@ -554,13 +597,16 @@ describe("AddComponentFlow", () => {
     await waitFor(() => expect((b as HTMLButtonElement).disabled).toBe(true));
   });
 
-  it("sends an address that did not answer back to the endpoint step", async () => {
-    stub({ pollFails: { status: 504, detail: "no answer from 127.60.0.9:161" } });
+  it("sends an address that did not answer back to the endpoint step, keeping the pair", async () => {
+    const calls = stub({ pollFails: { status: 504, detail: "no answer from 127.60.0.9:161" } });
     await mount();
     await walkToCredentials();
     await next("Create and test");
     const fix = await screen.findByTestId("flow-fix", {}, { timeout: 5000 });
     fireEvent.click(within(fix).getByRole("button", { name: "Fix the endpoint" }));
     await waitFor(() => expect(current()).toBe("Endpoint"));
+    // Saved: the driver is the endpoint's for good, and Back stops here.
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+    expect(calls.filter((c) => c.startsWith("DELETE"))).toEqual([]);
   });
 });

@@ -21,7 +21,9 @@ import {
   sendsItsOwnData,
   collectorOf,
   undoCreated,
-  finishAdding,
+  saveAgain,
+  PartialSave,
+  placementPatch,
   type FlowDraft,
   type FlowIO,
 } from "./add_component_flow";
@@ -33,7 +35,7 @@ import { uuidFor } from "./testids";
 
 // The add-a-component flow (#2460): what each step needs, which driver the
 // product suggests, which secrets fit, where a failed test sends the operator,
-// and the create/undo sequence that leaves nothing behind on a cancel.
+// and the create/undo sequence that Back from the test runs.
 
 const types: ComponentType[] = [
   { id: uuidFor("t1"), name: "device", label: "Device", official: true, forked: false },
@@ -244,9 +246,11 @@ function fakeIO(fail?: "component" | "slot" | "endpoint"): FlowIO & { log: strin
       if (fail === "endpoint") throw new Error("endpoint refused");
       return { id: "e-1" };
     }),
+    updateEndpoint: vi.fn(async (id, b) => {
+      log.push(`update endpoint ${id} ${JSON.stringify(b)}`);
+    }),
     deleteEndpoint: vi.fn(async (id) => void log.push(`delete endpoint ${id}`)),
     deleteComponent: vi.fn(async (id) => void log.push(`delete component ${id}`)),
-    finishAdding: vi.fn(async (id) => void log.push(`finish adding ${id}`)),
   };
 }
 
@@ -292,17 +296,23 @@ describe("commitFlow", () => {
     expect(io.log).toContain("assign sys-1/display c-1");
   });
 
-  it("takes the component back out when the endpoint is refused, so a failed commit leaves nothing", async () => {
+  // #3881: nothing a person creates deletes itself, a failed save included.
+  it("keeps the component when its endpoint is refused, and says what it saved", async () => {
     const io = fakeIO("endpoint");
-    await expect(commitFlow(full, io)).rejects.toThrow("endpoint refused");
-    expect(io.log.at(-1)).toBe("delete component c-1");
-    expect(io.deleteEndpoint).not.toHaveBeenCalled();
+    const e = await commitFlow(full, io).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(PartialSave);
+    expect((e as PartialSave).made).toEqual({ component: "c-1" });
+    expect((e as PartialSave).at).toBe("endpoint");
+    expect((e as PartialSave).cause).toEqual(new Error("endpoint refused"));
+    expect(io.deleteComponent).not.toHaveBeenCalled();
   });
 
-  it("takes the component back out when its slot is refused", async () => {
+  it("keeps the component when its slot is refused, and makes no endpoint yet", async () => {
     const io = fakeIO("slot");
-    await expect(commitFlow(full, io)).rejects.toThrow("slot refused");
-    expect(io.log.at(-1)).toBe("delete component c-1");
+    const e = await commitFlow(full, io).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(PartialSave);
+    expect((e as PartialSave).at).toBe("slot");
+    expect(io.deleteComponent).not.toHaveBeenCalled();
     expect(io.createEndpoint).not.toHaveBeenCalled();
   });
 
@@ -333,7 +343,7 @@ describe("isSimAddressTaken", () => {
 });
 
 describe("commitReplanning", () => {
-  it("plans again after a taken address and commits the fresh address, leaving no component behind", async () => {
+  it("plans again after a taken address and attaches the fresh address to the same component", async () => {
     const io = fakeIO();
     let first = true;
     vi.mocked(io.createEndpoint).mockImplementation(async (b) => {
@@ -348,14 +358,15 @@ describe("commitReplanning", () => {
     const made = await commitReplanning(full, io, replan);
     expect(made.endpoint).toBe("e-2");
     expect(replan).toHaveBeenCalledTimes(1);
-    expect(io.log).toContain("delete component c-1");
+    expect(io.createComponent).toHaveBeenCalledTimes(1);
+    expect(io.deleteComponent).not.toHaveBeenCalled();
     expect(io.log.at(-1)).toContain('"host":"127.60.0.10"');
   });
 
   it("does not plan again for any other refusal", async () => {
     const io = fakeIO("endpoint");
     const replan = vi.fn(async (d: FlowDraft) => d);
-    await expect(commitReplanning(full, io, replan)).rejects.toThrow("endpoint refused");
+    await expect(commitReplanning(full, io, replan)).rejects.toMatchObject({ at: "endpoint", made: { component: "c-1" } });
     expect(replan).not.toHaveBeenCalled();
   });
 
@@ -363,25 +374,10 @@ describe("commitReplanning", () => {
     const io = fakeIO();
     vi.mocked(io.createEndpoint).mockRejectedValue(taken("127.60.0.9"));
     const replan = vi.fn(async (d: FlowDraft) => d);
-    await expect(commitReplanning(full, io, replan)).rejects.toMatchObject({ status: 409 });
+    await expect(commitReplanning(full, io, replan)).rejects.toMatchObject({ at: "endpoint", cause: { status: 409 } });
     expect(replan).toHaveBeenCalledTimes(3);
-  });
-});
-
-// The page makes the component before the operator is done, so it marks it as
-// being added and the server removes it if the page never finishes (#3546): a
-// closed tab or a reload runs no cleanup in the browser.
-describe("being added", () => {
-  it("creates the component marked as being added", async () => {
-    const io = fakeIO();
-    await commitFlow(full, io);
-    expect(io.createComponent).toHaveBeenCalledWith(expect.objectContaining({ being_added: true }));
-  });
-
-  it("finishing clears the mark on the component it made", async () => {
-    const io = fakeIO();
-    await finishAdding({ component: "c-1", endpoint: "e-1" }, io);
-    expect(io.log).toEqual(["finish adding c-1"]);
+    expect(io.createComponent).toHaveBeenCalledTimes(1);
+    expect(io.deleteComponent).not.toHaveBeenCalled();
   });
 });
 
@@ -437,5 +433,38 @@ describe("collectorOf", () => {
     expect(collectorOf(SERVER_PIN, { outpost: "other", source: "platform" })).toBe("");
     expect(collectorOf("", { outpost: "other", source: "platform" })).toBe("other");
     expect(collectorOf("", { source: "default" })).toBe("");
+  });
+});
+
+// #3881: a saved component is saved on top of, never deleted and made again.
+describe("saveAgain", () => {
+  it("updates the endpoint in place with the draft's inputs and placement, and deletes nothing", async () => {
+    const io = fakeIO();
+    await saveAgain({ component: "c-1", endpoint: "e-1" }, { ...full, outpost: "edge-hq", inputs: { host: " 10.0.0.9 ", port: "" } }, io);
+    expect(io.log).toEqual([`update endpoint e-1 {"inputs":{"host":"10.0.0.9"},"outpost":"edge-hq","pinned_to_server":false}`]);
+  });
+
+  it("creates the endpoint a refused first save did not make", async () => {
+    const io = fakeIO();
+    expect(await saveAgain({ component: "c-1" }, full, io)).toEqual({ component: "c-1", endpoint: "e-1" });
+    expect(io.log.at(-1)).toMatch(/^create endpoint .* on c-1 /);
+  });
+
+  it("does nothing for a component whose product takes no endpoint", async () => {
+    const io = fakeIO();
+    await saveAgain({ component: "c-1" }, { ...full, driver: "" }, io);
+    expect(io.log).toEqual([]);
+  });
+});
+
+describe("placementPatch", () => {
+  it("clears both pins for a blank, so the endpoint follows its bindings again", () => {
+    expect(placementPatch("")).toEqual({ outpost: "", pinned_to_server: false });
+  });
+  it("pins to an outpost and takes the server pin off", () => {
+    expect(placementPatch("edge-hq")).toEqual({ outpost: "edge-hq", pinned_to_server: false });
+  });
+  it("pins to the server", () => {
+    expect(placementPatch(SERVER_PIN)).toEqual({ pinned_to_server: true });
   });
 });

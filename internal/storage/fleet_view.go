@@ -265,7 +265,7 @@ func (p *PG) fleetDots(ctx context.Context, systemIDs []string, read scope.Set) 
 		m.is_primary,
 		(select count(*) from membership_relationship peer where peer.upstream_component_id = m.upstream_component_id) > 1`
 	from := ` from membership_relationship m join component c on c.id = m.upstream_component_id
-		where m.downstream_system_id = any($1::uuid[]) and c.adding_since is null`
+		where m.downstream_system_id = any($1::uuid[])`
 	order := ` order by c.name`
 
 	var (

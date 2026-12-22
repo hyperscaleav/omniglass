@@ -83,6 +83,11 @@ sits beside it on the forms that offer one; where it does not, the header **x** 
 
 ## Delete, and what is in the way
 
+Nothing you create deletes itself. Only a **Delete** button you press, and confirm, removes it:
+going back, cancelling, leaving a page or a save the server refused part way never do
+([ADR-3881.2](/developer/architecture/decisions/adr-3881-2/)). The server cleans up only what it
+manages itself, such as old samples past their retention and expired sessions.
+
 Every delete in the console asks first in the same dialog: its title names the thing (**Delete
 component "display-1"?**), its body says what goes with it, and the red button carries the verb
 (**Delete component**, **Remove simulated component**, **Withdraw slot**). Cancel holds the focus
