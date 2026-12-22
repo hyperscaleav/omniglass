@@ -340,13 +340,16 @@ added rows look like rows the service relayed to the component: an empty instanc
   component. Making one marks the record's series due on the component, so its rules read the current
   value on the next pass.
 
-- **A service's own reads leave its records out.** Its identity, its own values and its instance lists
-  skip a row whose instance is one of its records, or a part of one (`ownRecordInstanceSQL`): a record of
+- **A service's own reads leave its records out.** Its identity, its own values and their history, its
+  events, its log lines and its instance lists skip a row whose instance is one of its records, or a part of one (`ownRecordInstanceSQL`): a record of
   any relationship it is the upstream of, live or ended, or one it has kept a row under. Every write of a
   kept row notes its record in `kept_record`, one row per service and record, which nothing lets go of
   while the service lasts. The unmatched list drops a record past its bound or its age, and the match
   drops an aged one, but the record's rows stay on the service, so they must never turn back into the
-  service's own. Each test is a probe by value of the relationship and `kept_record` indexes.
+  service's own. Each test is a probe by value of the relationship and `kept_record` indexes. This is a
+  scope rule as much as a display one: a reader who may read the service but not a component its record
+  describes must not read that component's rows through the service. They show on the component, and on
+  the service's reported lists, each held to the reader's scope of the component.
 
 A record a relationship links to a system is stored on the system, as any value about a system is.
 

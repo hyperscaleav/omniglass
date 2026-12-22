@@ -123,7 +123,8 @@ func spellSettings(t *testing.T, conn *pgx.Conn, fromTable, fromCol, toTable, to
 // stubRelationshipTable gives the old schema an empty manages_relationship and
 // schedules_relationship when it has none, because a component read asks
 // whether the component manages or schedules anything (#3739), and reads a
-// service's records through the relationships that name it (#3820). It reports
+// service's records through the relationships that name it and the records
+// it has kept rows under, kept_record (#3820). It reports
 // whether it made them, so the caller drops them before the migrations that
 // create the real tables run.
 func stubRelationshipTable(t *testing.T, conn *pgx.Conn) bool {
@@ -137,6 +138,7 @@ func stubRelationshipTable(t *testing.T, conn *pgx.Conn) bool {
 	}
 	mustExec(t, conn, `create table manages_relationship (id uuid, upstream_component_id uuid, downstream_component_id uuid, downstream_system_id uuid, key_id uuid, value text, created_at timestamptz, ended_at timestamptz)`)
 	mustExec(t, conn, `create table schedules_relationship (id uuid, upstream_component_id uuid, downstream_component_id uuid, downstream_system_id uuid, key_id uuid, value text, created_at timestamptz, ended_at timestamptz)`)
+	mustExec(t, conn, `create table kept_record (service_id uuid, value text)`)
 	return true
 }
 
@@ -189,6 +191,7 @@ func TestMetricDayPartitionsKeepEveryRow(t *testing.T) {
 	if stub {
 		mustExec(t, conn, `drop table manages_relationship`)
 		mustExec(t, conn, `drop table schedules_relationship`)
+		mustExec(t, conn, `drop table kept_record`)
 	}
 	spellSettings(t, conn, "setting_binding", "user_id", "setting_override", "principal_id")
 	spellSeries(t, conn, "outpost", "node")

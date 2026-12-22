@@ -569,3 +569,70 @@ func TestARecordLetGoOfStaysOutOfTheServicesOwnReads(t *testing.T) {
 		}
 	}
 }
+
+// A service's own history reads leave its records out too (#3820): its events,
+// its log lines, and its metric and property series. A reader who may read the
+// service but not the component a record describes reads none of that
+// component's events, lines or samples through the service.
+func TestAServicesOwnHistoryLeavesOutItsRecords(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	// the platform linked zr-1 to proj-1 two hours ago
+	r.exec(t, `update manages_relationship set created_at = now() - interval '2 hours' where id = $1::uuid`, r.rel)
+	now := time.Now().UTC().Add(-time.Minute)
+	r.keepMetric(t, "light-source-hours", 4242.125, now)
+	r.keepProperty(t, "power-state", "kept-linked", now)
+	if err := r.gw.InsertEvents(r.ctx, storage.PushWriter(), []storage.EventWrite{
+		{OwnerKind: "component", OwnerID: r.service, Key: "call-started", Instance: "zr-1", Message: "kept-call", Source: "feed", TS: now,
+			Record: &storage.KeptRecord{Relationship: r.rel}},
+		{OwnerKind: "component", OwnerID: r.service, Key: "call-started", Message: "own-call", Source: "feed", TS: now},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.gw.InsertLogLines(r.ctx, []storage.LogLineWrite{
+		{OwnerKind: "component", OwnerID: r.service, Instance: "zr-1", Source: "feed", Message: "kept-line", TS: now},
+		{OwnerKind: "component", OwnerID: r.service, Source: "feed", Message: "own-line", TS: now},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	text := func(v any, err error) string {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	for name, got := range map[string]string{
+		"events":                    text(r.gw.ListComponentEvents(r.ctx, "meetings-cloud", storage.Trailing(time.Hour), 50, storage.EventFilter{})),
+		"log lines":                 text(r.gw.ListComponentLogs(r.ctx, "meetings-cloud", storage.Trailing(time.Hour), 50, storage.LogFilter{})),
+		"light-source-hours series": text(r.gw.ListMetricSeries(r.ctx, "component", "meetings-cloud", "light-source-hours", time.Hour, 50)),
+		"power-state series":        text(r.gw.ListPropertySeries(r.ctx, "component", "meetings-cloud", "power-state", time.Hour, 50)),
+	} {
+		for _, leak := range []string{"kept-", "zr-1", "4242.125"} {
+			if strings.Contains(got, leak) {
+				t.Errorf("the platform's own %s show %q, which it keeps about proj-1:\n%s", name, leak, got)
+			}
+		}
+	}
+	for name, got := range map[string]string{
+		"events":    text(r.gw.ListComponentEvents(r.ctx, "meetings-cloud", storage.Trailing(time.Hour), 50, storage.EventFilter{})),
+		"log lines": text(r.gw.ListComponentLogs(r.ctx, "meetings-cloud", storage.Trailing(time.Hour), 50, storage.LogFilter{})),
+	} {
+		if !strings.Contains(got, "own-") {
+			t.Errorf("the platform's own %s lost its own rows:\n%s", name, got)
+		}
+	}
+	// proj-1 still reads them, through the relationship.
+	for name, got := range map[string]string{
+		"events":    text(r.gw.ListComponentEvents(r.ctx, r.projectorN, storage.Trailing(time.Hour), 50, storage.EventFilter{})),
+		"log lines": text(r.gw.ListComponentLogs(r.ctx, r.projectorN, storage.Trailing(time.Hour), 50, storage.LogFilter{})),
+	} {
+		if !strings.Contains(got, "kept-") {
+			t.Errorf("proj-1's %s lost the platform's rows about it:\n%s", name, got)
+		}
+	}
+}

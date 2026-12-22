@@ -91,6 +91,19 @@ func ownRecordInstanceSQL(owner, instance string) string {
 		or exists (select 1 from kept_record k where k.service_id = ` + owner + ` and k.value in ` + values + `)))`
 }
 
+// notKeptOwnSQL is the predicate, after an and, that a component's own row
+// (owner its component_id, instance and upstream its columns, SQL
+// expressions) is no row it keeps under one of its records
+// (ownRecordInstanceSQL). Every reader of a component's own rows takes it, so
+// a service's own reads (its values, history, events and lines) never carry
+// what it keeps about the things its records describe: those are read on the
+// component through the relationship, held to the reader's scope of that
+// component, or on the service's own reported lists, held the same way. A
+// relayed row (upstream set) or a row with no instance passes with no probe.
+func notKeptOwnSQL(owner, instance, upstream string) string {
+	return ` and not (` + upstream + ` is null and ` + ownRecordInstanceSQL(owner, instance) + `)`
+}
+
 // serviceNameSQL is the name of the service a relationship row r (an alias
 // of recordRows) starts at, looked up rather than joined: joined, the planner
 // may reach the service's rows by the service alone and test each against
@@ -118,6 +131,7 @@ func ownerMetricSeriesSQL(kind, owner, types string, history bool) string {
 	return `(select s.id, s.owner_kind, s.owner_id, s.metric_type_id, s.instance, s.provenance, s.source, s.upstream_component_id,
 			'-infinity'::timestamptz as valid_from, 'infinity'::timestamptz as valid_to
 		from metric_series s where s.owner_id = ` + owner + ` and s.owner_kind = ` + kind + typeSQL("s.metric_type_id", types) + `
+			and (` + kind + ` <> 'component' or not (s.upstream_component_id is null and ` + ownRecordInstanceSQL("s.owner_id", "s.instance") + `))
 		union all
 		select s.id, 'component'::text, ` + owner + `, s.metric_type_id, ''::text, s.provenance, ` + linkedSourceSQL("l", "s") + `, l.service,
 			l.valid_from, l.valid_to
@@ -167,7 +181,7 @@ const eventCols = `id, ts, owner_kind, instance, message, attributes, provenance
 // can alias it event: their own, and every event a service keeps under a
 // record that names one of them, inside the relationship's time.
 func componentEventsSQL(match string) string {
-	return `(select ` + eventCols + ` from event where component_id ` + match + `
+	return `(select ` + eventCols + ` from event where component_id ` + match + notKeptOwnSQL("component_id", "instance", "upstream_component_id") + `
 		union all
 		select e.id, e.ts, e.owner_kind, ''::text, e.message, e.attributes, e.provenance, ` + linkedSourceSQL("l", "e") + `,
 			e.source_rule, e.source_rule_version, l.component, e.system_id, e.location_id, e.outpost_id, e.event_type_id,
@@ -186,7 +200,7 @@ const logLineCols = `id, ts, instance, component_id, source, severity, facility,
 // keeps its own source (a log line names the channel it came on, not an
 // observer).
 func componentLogLinesSQL(match string) string {
-	return `(select ` + logLineCols + ` from log_line where component_id ` + match + `
+	return `(select ` + logLineCols + ` from log_line where component_id ` + match + notKeptOwnSQL("component_id", "instance", "upstream_component_id") + `
 		union all
 		select g.id, g.ts, ''::text, l.component, g.source, g.severity, g.facility, g.message, g.attributes, g.labels,
 			g.correlation_id, g.received_at, l.service
@@ -225,7 +239,8 @@ func typeSQL(col, types string) string {
 // live relationships' rows, whatever their time. types narrows both to the
 // property types a read wants (typeSQL).
 func propertiesOfSQL(match, types string, history bool) string {
-	return `(select ` + propertyRowCols + ` from property where component_id ` + match + typeSQL("property_type_id", types) + `
+	return `(select ` + propertyRowCols + ` from property where component_id ` + match + typeSQL("property_type_id", types) +
+		notKeptOwnSQL("component_id", "instance", "upstream_component_id") + `
 		union all
 		select v.id, v.ts, v.owner_kind, ''::text, v.provenance, ` + linkedSourceSQL("l", "v") + `, v.source_rule, v.source_rule_version,
 			v.event_id, l.component, v.system_id, v.location_id, v.outpost_id, v.property_type_id, v.value, v.command_id,
@@ -242,7 +257,8 @@ func propertiesOfSQL(match, types string, history bool) string {
 func metricSeriesOfSQL(match, types string, history bool) string {
 	return `(select s.id, s.owner_kind, s.owner_id, s.metric_type_id, s.instance, s.provenance, s.source, s.upstream_component_id,
 			'-infinity'::timestamptz as valid_from, 'infinity'::timestamptz as valid_to
-		from metric_series s where s.owner_kind = 'component' and s.owner_id ` + match + typeSQL("s.metric_type_id", types) + `
+		from metric_series s where s.owner_kind = 'component' and s.owner_id ` + match + typeSQL("s.metric_type_id", types) +
+		notKeptOwnSQL("s.owner_id", "s.instance", "s.upstream_component_id") + `
 		union all
 		select s.id, 'component'::text, l.component, s.metric_type_id, ''::text, s.provenance, ` + linkedSourceSQL("l", "s") + `, l.service,
 			l.valid_from, l.valid_to
