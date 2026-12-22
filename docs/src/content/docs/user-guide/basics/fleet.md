@@ -549,7 +549,8 @@ yet: the record, how many times it was heard, when it was last heard and which v
 service's driver [links things by itself](/concepts/fleet/relationships/#when-a-driver-links-things-by-itself),
 the row also says what the thing is (its make, model and serial number) and why it is not linked, such as
 **More than one component has serial number SN-4BE6B5B0E6**. Those values are kept on the service,
-under the record, and show only there until it is matched (the raw log line of a webhook post too). A row leaves the list seven
+under the record, and show only there until it is matched. The raw log line of a webhook post is the
+service's own line, matched or not, so it stays on the service. A row leaves the list seven
 days after it was last heard. Unmatched shows only when you may update the service, since matching a row
 is the only thing to do with it, and so do the values it keeps. A service that reports on hundreds of
 things shows the first 25 of each table and a **Show more** button. Pointing at the name on a row the
