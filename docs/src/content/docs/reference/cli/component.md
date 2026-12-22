@@ -342,7 +342,7 @@ Delete a component
 omniglass component delete <name>
 ```
 
-Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere. A slot it fills is left with the delete, and the fill is audited. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.
+Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere. A slot it fills is left with the delete, and the fill is audited. What it reported about other components is stored on it, so that history goes too, also from the pages of those components, whether their relationship is live or ended. What those components reported themselves stays. To keep the history, end the relationships and keep the component instead. Ask GET /components/{name}:previewDelete how many components that is. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.
 
 Arguments:
   <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -983,6 +983,25 @@ Example:
 
 ```sh
 omniglass component port list core-switch
+```
+
+### `omniglass component previewDelete`
+
+Preview a component delete
+
+```
+omniglass component previewDelete <name>
+```
+
+Says what deleting the component would take from other components, and deletes nothing. A service keeps what it reports about other components on itself, so its delete takes that history from their pages. Counts the components that show some of it, through a live relationship or an ended one. Gated by component:delete, with the delete's own 404 and 403.
+
+Arguments:
+  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass component previewDelete <name>
 ```
 
 ### `omniglass component previewLabels`

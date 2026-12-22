@@ -1470,6 +1470,64 @@ func TestQueryCostOfReadingARecordsCurrentValue(t *testing.T) {
 	}
 }
 
+// Before a service is deleted, the console asks how many components lose
+// history with it (#3820). The answer is one read, asked when the dialog
+// opens. It stops at a record's first row, so it costs the records the service
+// keeps, never the history under them: here each of 100 records' histories
+// grows with the items.
+func TestQueryCostOfPreviewingAServiceDelete(t *testing.T) {
+	t.Parallel()
+	const records = 100
+	r := querycost.Check(t, querycost.Path{
+		Name: "count the components a service's delete takes history from, 100 records of an item's changes each",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) values ('ucc', (select id from product where name = 'generic-service'))`)
+			db.Exec(t, `insert into component (name, product_id) select 'codec-' || n, (select id from product where name = 'generic-device') from generate_series(1, $1::int) n`, records)
+			// Half the relationships ended an hour ago, so their rows are
+			// asked for by time; the rest are live.
+			db.Exec(t, `insert into manages_relationship (upstream_component_id, upstream_instance, downstream_component_id, key_id, value, by, created_at, ended_at)
+				select u.id, c.name, c.id, k.id, c.name, 'seed', now() - interval '30 days', case when substr(c.name, 7)::int % 2 = 0 then now() - interval '1 hour' end
+				from component u, component c, property_type k where u.name = 'ucc' and c.name like 'codec-%' and k.name = 'ucc-room-id'`)
+			// Half the records report a property, half only log lines.
+			db.Exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, instance, value, provenance, source)
+				select now() - n * interval '1 minute', 'component', (select id from component where name = 'ucc'), (select id from property_type where name = 'call-state'),
+					(select id::text from property_type where name = 'ucc-room-id') || ':codec-' || c, to_jsonb(case when n % 2 = 1 then 'active' else 'idle' end), 'observed', 'feed'
+				from generate_series(1, $1::int) c, generate_series(1, $2::int) n where c % 4 < 2`, records, items)
+			db.Exec(t, `insert into log_line (ts, received_at, component_id, instance, source, message)
+				select now() - n * interval '1 minute', now() - n * interval '1 minute', (select id from component where name = 'ucc'),
+					(select id::text from property_type where name = 'ucc-room-id') || ':codec-' || c, 'syslog', 'joined'
+				from generate_series(1, $1::int) c, generate_series(1, $2::int) n where c % 4 >= 2`, records, items)
+			db.Exec(t, `analyze property`)
+			db.Exec(t, `analyze log_line`)
+			return func() error {
+				n, err := gw.PreviewDeleteComponent(ctx, "ucc", all, all)
+				if err == nil && items >= 200 && n != records {
+					err = fmt.Errorf("%d components lose history, want all %d", n, records)
+				}
+				return err
+			}
+		},
+	})
+	pages := func(run querycost.Run) (n int64) {
+		for sql, c := range run.Costs {
+			if strings.Contains(sql, "count(distinct l.component)") {
+				n += c.Pages
+			}
+		}
+		return n
+	}
+	small, large := pages(r.Small), pages(r.Large)
+	t.Logf("the count reads %d pages with %d changes a record, %d with %d", small, r.Small.Items, large, r.Large.Items)
+	if large > 3*small {
+		t.Errorf("the count reads %d pages with %d changes a record and %d with %d: it grows with the history", small, r.Small.Items, large, r.Large.Items)
+	}
+}
+
 // Deleting a service ends every link it keeps a record through, and settles
 // what each record held on its component (#3820). Its live links are read in
 // one statement a type and deleted in one, never one round trip a link. The

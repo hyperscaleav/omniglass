@@ -344,15 +344,20 @@ added rows look like rows the service relayed to the component: an empty instanc
   under that record, so a new kept value is evaluated on the next tick.
 - **A current read of a record never grows with its history.** A rule's newest value, a current value and a
   calc rule's input read only the newest row of each of the record's sources: a walk of its sources, then
-  one probe each for the newest row (`seriesNewestSQL`, `newestPropertiesOfSQL`). An ordered read over all
+  one probe each for the newest row (`seriesNewestSQL`, `linkedPerspectivesSQL`, `newestPropertiesOfSQL`). An ordered read over all
   the record's rows would sort every change it ever kept (`TestQueryCostOfReadingARecordsCurrentValue`).
-- **A kept row's time is held to the clock.** A row a service keeps under a record (`Record` set on a
-  metric, property or event write, `Kept` on a log line) and dated more than five minutes ahead is stored
-  at the database's now (`sampleClock`), as an outpost-probe key's is: the record's rows are one series
-  that moves between components, and a row dated ahead would outrank the next component's reports.
+- **A row at a record's instance is held to the clock.** A metric, property, event or log line that lands at
+  a record's instance and is dated more than five minutes ahead is stored at the database's now
+  (`sampleClock`), as an outpost-probe key's is: the record's rows are one series
+  that moves between components, and a row dated ahead would outrank the next component's reports. Where
+  the row lands is what counts, not who wrote it, so a push that names the instance itself is held too
+  (`TestARowPushedToARecordsInstanceIsHeldToTheClock`).
+- **One observer has one newest value.** A row an older release stored on the component from a service, and
+  what the service keeps now, name the same service and endpoint. A rule and a page take the newer of the
+  two, never both (`TestAnOlderStoredValueGivesWayToWhatThePlatformKeepsNow`).
 - **A link change is one transaction.** Ending a relationship ends the streaks its record held on the
   component, after acting on any whose sustain has already run out (`sweepLinkedDueStreaks`), as the
-  sweep would, while the record still describes the component. Then it judges each of those series again
+  sweep would, while the record still describes the component. Then it evaluates each of those series again
   with release (`endLinkedHold`), so an alarm that stood on the record's value alone clears with the
   reason `link_ended`. Deleting the service runs the same steps for its live relationships before the
   delete takes them (`endServiceLinks`), so their history reads deleted, as before. It reads them in one
@@ -362,10 +367,12 @@ added rows look like rows the service relayed to the component: an empty instanc
   or its product), the due marks, then all the series locks sorted, and no series lock after. Reading after
   the locks means a firing a batch wrote under one of them is seen. The bound rules count even on a key the
   record has not reported yet: a batch that brings its first value of that key while the link ends waits
-  on the series lock, then judges no value of the ended link
-  (`TestALinkEndingAsItsRecordFirstReportsAKeyLeavesNoAlarm`). A batch reads its samples before it takes any lock, so after its series
+  on the series lock, then evaluates no value of the ended link
+  (`TestALinkEndingAsItsRecordFirstReportsAKeyLeavesNoAlarm`). They are locked, not settled: the end
+  touches only what is held on a key the record carries, so a streak the component's own values started on
+  another key goes on (`TestEndingALinkLeavesTheComponentsOwnStreaks`). A batch reads its samples before it takes any lock, so after its series
   locks it checks, in a fresh statement, that the link a record's value came through still stands
-  (`linksGone`), and judges no value whose link ended in between: the end already settled that series.
+  (`linksGone`), and evaluates no value whose link ended in between: the end already settled that series.
   Making one marks the record's series due on the component, so its rules read the current
   value on the next pass.
 - **No rule comes onto a record's key while its link ends.** A rule create, a rule edit and the boot
@@ -382,21 +389,31 @@ added rows look like rows the service relayed to the component: an empty instanc
   Each run reads the next live links through a partial index on the service and id
   (`manages_relationship_live_upstream_idx`, `schedules_relationship_live_upstream_idx`), so it stops after
   the rows it takes instead of sorting every live link the service has.
-  Each run makes every check the delete makes before it ends anything, a staffed slot included, so a
-  refused delete ends no link. Each link a part removes writes its own audit row in that part, so a delete
+  Each run makes every check the delete makes before it ends anything, so a
+  refused delete ends no link. The last run, the one that takes the component's row, also takes it out of
+  the slots it fills and marks its systems due (`componentBeforeDelete`). Each link a part removes writes its own audit row in that part, so a delete
   that stops half-way still names who removed what it removed. Deleting an outpost runs the same steps for
   its platform component first. Its checks come first too: the platform component staffing a slot, and the
   secret:bind its fallen-back endpoints need, tried under a savepoint and rolled back
   (`refuseOutpostDelete`, `TestARefusedOutpostDeleteEndsNoLinkEvenInParts`).
-- **A delete locks the component's row before the rules' keys.** A rule write bound to the component locks
+- **A delete locks the component's row before the rules' keys, and the slots it fills before both.** A
+  component's delete takes the position lock of each slot it fills, then the label and member locks, as an
+  assignment does, then its own row, then what ending its links locks. A rule write bound to the component locks
   its row, then the rules' keys. A delete holding the keys while it waited on the row would deadlock with it,
   so a component delete and an outpost delete lock the row first (`lockComponentForDelete`,
   `TestAComponentDeleteLocksItsRowBeforeTheRulesKeys`). An outpost delete is retried whole on a deadlock
   abort, as a component delete is.
 - **An end locks its service's row before the link's.** A service delete locks the service's row, then its
   links. An end writes a row that names the service, which waits on the service's row, so an end that
-  locked the link first would deadlock with the delete. An end, and a purge (which notes the record in
-  `kept_record`), take a key-share lock on the service's row before they lock the link (`lockUpstreamComponent`, `TestALinkEndAndAServiceDeleteTakeTheServiceFirst`).
+  locked the link first would deadlock with the delete. An end, a purge (which notes the record in
+  `kept_record`) and an approval that moves a link take a key-share lock on the service's row before they
+  lock the link (`lockUpstreamComponent`, `TestALinkEndAndAServiceDeleteTakeTheServiceFirst`,
+  `TestAnApprovedMoveAndAServiceDeleteTakeTheServiceFirst`).
+- **A delete takes the rows, and says so first.** A kept row belongs to the service, so it goes with it, and
+  with it the history a linked component showed. Before the console confirms a delete it asks
+  `GET /components/{name}:previewDelete` (or the outpost's) how many components show such a row, through a live
+  relationship or an ended one. It is one read that stops at each record's first row
+  (`keptHistoryReadersSQL`, `TestQueryCostOfPreviewingAServiceDelete`), and it names no component.
 
 - **A service's own reads leave its records out.** Its identity, its own values and their history (the charts of them too), its
   events, its log lines and its instance lists skip a row whose instance is one of its records, or a part of one (`ownRecordInstanceSQL`): a record of
@@ -417,7 +434,10 @@ An older release stored a matched record's rows on the component, with the servi
 `upstream_component_id`. The migration `20261222165501_record_values_stay_with_the_service` moves them onto
 the service, keeping each row's id, value and time, where the service had exactly one relationship to the
 component. It dates that relationship back to the record's first moved value, so the component's history
-still holds it. Run again, it changes nothing.
+still holds it. A value dated more than five minutes ahead stays on the component, so it cannot follow the
+record to the next one. An update of a row runs none of the triggers that keep the time-in-state rollup, so
+the migration moves the rollup with the rows, or marks the hours of both sides to fold again, and it
+marks a moved metric's kept hours stale for calc rules. Run again, it changes nothing.
 
 ## Retention: what is kept, and for how long
 

@@ -81,7 +81,7 @@ see [when a driver links things by itself](#when-a-driver-links-things-by-itself
 values show on nothing but the service, and the service lists it in its
 [unmatched records](#unmatched-records). Making the relationship takes the record off that list, and
 ending it lets the record show up there again when it is next heard. Values that arrived before you
-ended it stay on the component's history.
+ended it stay on the component's history, for as long as the service is there.
 
 ### Where a record's values are stored
 
@@ -113,7 +113,8 @@ the API read the service's rows through it:
   value alone clears, with the reason `link_ended`, since no value that could clear it reaches the
   component any more. One the component still has its own value for is evaluated on that. Deleting the
   service ends each of its relationships this way first. A service with thousands of links ends them in
-  parts, each part saved before the next, and then the service goes. Making one has the
+  parts, each part saved before the next, and then the service goes, with
+  [the history it kept](#deleting-a-service-deletes-the-history-it-kept). Making one has the
   component's rules read the record's current value at their next pass. A value of a record that no live
   relationship names is evaluated by no rule at all.
 - **It reads like any value that came through a service.** A value read this way has no instance of its own
@@ -125,6 +126,27 @@ its [reported lists](#data-that-came-through-a-managing-component-seen-from-both
 [unmatched records](#unmatched-records) instead.
 
 A record linked to a **system** is different: its values are still stored on the system itself.
+
+### Deleting a service deletes the history it kept
+
+The service holds everything it reported about other components. So deleting the service deletes that
+history, and it goes from the pages of those components too: the values, events and log lines they showed
+through a relationship, whether it is live or ended. What a component reported itself stays, and so do the
+values stored on a system.
+
+You are told first. The dialog says how many components lose history, and says nothing when none do. It is a
+count with no names, because some of those components may be ones you cannot see. The API and the CLI answer
+the same count without deleting anything:
+
+```sh
+omniglass component previewDelete meetings-cloud
+```
+
+**To keep the history, keep the service.** End its relationships instead of deleting it. It then says nothing
+new about those components, and each one keeps the past it already shows.
+
+Deleting an outpost deletes its platform component too, so it warns in the same way
+(`omniglass outpost previewDelete <name>`).
 
 ## When a driver links things by itself
 
@@ -840,9 +862,12 @@ generated from them.
   relationship yet ([#3840](https://github.com/hyperscaleav/omniglass/issues/3840)).
 - **Some values an older release stored on a component stay there.** An older release stored a matched
   record's values on the component. The upgrade moves them onto the service, except where the service had
-  more than one relationship to that component, since the rows do not say which record each came from.
+  more than one relationship to that component, since the rows do not say which record each came from,
+  and except values dated ahead of the upgrade by a device whose clock ran fast.
   Those still show on the component as its own, and stay that way: the upgrade does not guess which record
   a value came from ([ADR-3820](/developer/architecture/decisions/adr-3820/), point 8).
+- **A busy service's own Events and Logs tabs can be slow.** They read past every row the service keeps
+  under its records to find its own ([#3879](https://github.com/hyperscaleav/omniglass/issues/3879)).
 - **A log line about a system stays on the managing component.** A system has no log of its own yet
   ([#3772](https://github.com/hyperscaleav/omniglass/issues/3772)).
 - **A system's own values show one service for each key.** When two services report the same key on a

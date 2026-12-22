@@ -18,6 +18,8 @@ export function useEntityDelete(opts: {
   invalidate: () => unknown;
   onDeleted: () => void;
   consequence?: string;
+  // What else the delete costs, asked as the dialog opens (lib/confirm).
+  warning?: (id: string) => Promise<string | null>;
 }) {
   const destructive = (): BladeDestructive | undefined =>
     opts.actions().includes("delete")
@@ -32,7 +34,7 @@ export function useEntityDelete(opts: {
             const name = opts.name();
             const id = opts.id;
             if (!name || !id) return;
-            const done = await confirmDelete({ kind: opts.kindLabel, name, consequence: opts.consequence, run: () => opts.remove(id) });
+            const done = await confirmDelete({ kind: opts.kindLabel, name, consequence: opts.consequence, warning: opts.warning && (() => opts.warning!(id)), run: () => opts.remove(id) });
             if (!done) return;
             opts.onDeleted();
             await opts.invalidate();

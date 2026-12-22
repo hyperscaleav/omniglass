@@ -368,6 +368,12 @@ func (UnimplementedGateway) DeleteBlockersOf(context.Context, string, string, fu
 func (UnimplementedGateway) DeleteComponent(context.Context, string, string, scope.Set, scope.Set) error {
 	return nil
 }
+func (UnimplementedGateway) PreviewDeleteComponent(context.Context, string, scope.Set, scope.Set) (int, error) {
+	return 0, nil
+}
+func (UnimplementedGateway) PreviewDeleteOutpost(context.Context, string, scope.Set, scope.Set) (int, error) {
+	return 0, nil
+}
 func (UnimplementedGateway) ListEndpoints(context.Context, scope.Set) ([]Endpoint, error) {
 	return nil, nil
 }

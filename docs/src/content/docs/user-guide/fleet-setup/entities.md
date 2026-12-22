@@ -93,6 +93,12 @@ component "display-1"?**), its body says what goes with it, and the red button c
 (**Delete component**, **Remove simulated component**, **Withdraw slot**). Cancel holds the focus
 when it opens, so Enter never deletes by accident; Escape and the overlay close it too.
 
+**A delete that takes other components' history says so.** A service, such as a UCC platform, keeps what it
+reported about other components. When you delete it, the dialog first counts the components that lose
+history with it, and the red button waits for that count. To keep the history, press Cancel and
+[end its relationships instead](/concepts/fleet/relationships/#deleting-a-service-deletes-the-history-it-kept).
+Nothing is added when no component loses any.
+
 A location, a system or a component cannot be deleted while something still depends on it: a
 child, an endpoint it owns, a system or component placed in it. The server
 refuses, and the dialog stays open and lists **In the way**, each row naming its kind and linking

@@ -32,10 +32,11 @@ import { useBlades } from "../lib/blades";
 import { createLeaveGuard } from "../lib/leave_guard";
 import { configureTab, createTabState, type DetailHost } from "../lib/tabstate";
 import { useEntityDelete } from "../lib/entity_delete";
+import { historyWarning } from "../lib/delete_warning";
 import { useSeverity } from "../lib/severity";
 import { ladderObserved } from "../lib/session";
 import { fleetViewQuery } from "../lib/fleet";
-import { componentsQuery, deleteComponent, type Component as FleetComponent } from "../lib/components";
+import { componentsQuery, deleteComponent, previewDeleteComponent, type Component as FleetComponent } from "../lib/components";
 import { componentSystemsQuery } from "../lib/members";
 import { reachabilityQuery, lastSeenAt, type ReachEndpoint } from "../lib/reachability";
 import { componentAlarmsReadQuery, splitAlarms } from "../lib/alarms";
@@ -278,6 +279,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
     id: props.id,
     name: () => component()?.name,
     actions: () => component()?.actions ?? [],
+    warning: async (cid) => historyWarning(await previewDeleteComponent(cid), "component"),
     remove: (cid) => deleteComponent(cid),
     onDeleted: () => (props.host === "blade" ? blades.close() : navigate("/explore")),
     invalidate: () =>

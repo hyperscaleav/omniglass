@@ -419,6 +419,11 @@ type Gateway interface {
 	ResetComponentName(ctx context.Context, actorID, name string, read, action scope.Set) (*Component, error)
 	ComponentNameTaken(ctx context.Context, name string, parentRef, locationRef *string, read, locationRead scope.Set) (bool, error)
 	DeleteComponent(ctx context.Context, actorID, name string, read, action scope.Set) error
+	// PreviewDeleteComponent and PreviewDeleteOutpost say how many other
+	// components show history that goes with the delete (#3820): what a person
+	// is warned of before they confirm it. A count, never the components.
+	PreviewDeleteComponent(ctx context.Context, name string, read, action scope.Set) (int, error)
+	PreviewDeleteOutpost(ctx context.Context, name string, read, action scope.Set) (int, error)
 	// DeleteBlockersOf names what stands in the way of a refused delete of a
 	// component, system or location (#2463): the rows the caller may read on
 	// each blocker's own kind, and a count of the rest. Read-only.

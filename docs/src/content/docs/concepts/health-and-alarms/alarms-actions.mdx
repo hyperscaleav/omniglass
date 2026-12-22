@@ -254,7 +254,7 @@ observer went away, so a deleted endpoint's alarm stayed open. A series another 
 for is judged by that observer instead, and an instance still missing on another endpoint keeps its
 hold. A static instance or a plain value is never missing, so only a table's rows are held.
 **Ending a record's relationship**, or deleting the service that keeps the record, clears, in the same transaction, the alarms that stood on the
-record's value alone, with the reason `link_ended` ("record zr-1 no longer linked from meetings-cloud"):
+record's value alone (an alarm on a key the record never reported is left as it is), with the reason `link_ended` ("record zr-1 no longer linked from meetings-cloud"):
 the record's values no longer describe the component, so nothing that could clear them reaches it
 ([where a record's values are stored](/concepts/fleet/relationships/#where-a-records-values-are-stored)).
 

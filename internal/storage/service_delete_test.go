@@ -176,3 +176,164 @@ func TestAServiceDeletePartSearchesOnlyItsLiveLinks(t *testing.T) {
 		}
 	}
 }
+
+// Before a service is deleted, the person is told how many components lose
+// history with it (#3820). A component counts when it shows something the
+// service keeps under a record: a value, an event or a log line, through a
+// live relationship or an ended one, once however many records it was linked
+// by. One that shows nothing of it does not. The delete then takes exactly
+// that history, and what a component reported itself stays.
+func TestAServiceDeleteTakesTheHistoryItsPreviewCounts(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	want := func(n int, when string) {
+		t.Helper()
+		got, err := r.gw.PreviewDeleteComponent(r.ctx, "meetings-cloud", r.all, r.all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != n {
+			t.Errorf("%s: %d components lose history, want %d", when, got, n)
+		}
+	}
+	link := func(record, component string) string {
+		t.Helper()
+		rel, err := r.gw.CreateRelationship(r.ctx, "", manage("meetings-cloud", record, component), allRelScopes())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rel.ID
+	}
+	end := func(rel string) {
+		t.Helper()
+		if err := r.gw.EndRelationship(r.ctx, "", rel, allRelScopes()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"by-metric", "by-event", "by-line", "by-ended", "too-late", "silent"} {
+		if _, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: name}, r.all, r.all, r.all, r.all, r.all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want(0, "a live relationship whose record reported nothing")
+
+	r.keepProperty(t, "power-state", "on", time.Now().UTC())
+	want(1, "a property through a live relationship")
+
+	now := func() time.Time { return time.Now().UTC() }
+	rel := link("zr-2", "by-metric")
+	if err := r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.service,
+		Key: "light-source-hours", Instance: r.rec(t, "zr-2"), Value: 9, Source: "feed", TS: now(), Record: &storage.KeptRecord{Relationship: rel}}}); err != nil {
+		t.Fatal(err)
+	}
+	want(2, "and a metric")
+	rel = link("zr-3", "by-event")
+	if err := r.gw.InsertEvents(r.ctx, storage.PushWriter(), []storage.EventWrite{{OwnerKind: "component", OwnerID: r.service,
+		Key: "rule-fired", Instance: r.rec(t, "zr-3"), Message: "call ended", Source: "feed", TS: now(), Record: &storage.KeptRecord{Relationship: rel}}}); err != nil {
+		t.Fatal(err)
+	}
+	want(3, "and an event")
+	link("zr-4", "by-line")
+	if err := r.gw.InsertLogLines(r.ctx, []storage.LogLineWrite{{OwnerKind: "component", OwnerID: r.service, Instance: r.rec(t, "zr-4"), Source: "syslog", Message: "joined", TS: now()}}); err != nil {
+		t.Fatal(err)
+	}
+	want(4, "and a log line")
+
+	// zr-5 described by-ended while it reported, then too-late, during which
+	// it reported nothing, and is linked to nothing when it reports again.
+	rel = link("zr-5", "by-ended")
+	r.keepPropertyFor(t, r.service, rel, "zr-5", "power-state", "on")
+	end(rel)
+	end(link("zr-5", "too-late"))
+	r.keepPropertyFor(t, r.service, "", "zr-5", "power-state", "off")
+	want(5, "and a property inside an ended relationship's time, but none for one that ended with nothing in its time")
+
+	link("zr-6", "silent")
+	link("zr-7", "by-metric")
+	r.keepPropertyFor(t, r.service, "", "zr-7", "power-state", "on")
+	want(5, "a second record of a component already counted, and one that reported nothing")
+
+	// What proj-1 reports itself is no history of the service's.
+	if err := r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.projector,
+		Key: "power-state", Value: "off", Source: "own-port", TS: now().Add(-time.Hour)}}); err != nil {
+		t.Fatal(err)
+	}
+	rng := storage.HistoryRange{Since: now().Add(-2 * time.Hour), Until: now().Add(time.Hour)}
+	shown := func(component string) int {
+		t.Helper()
+		events, err := r.gw.ListComponentEvents(r.ctx, component, rng, 50, storage.EventFilter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines, err := r.gw.ListComponentLogs(r.ctx, component, rng, 50, storage.LogFilter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		power, err := r.gw.ListPropertySeries(r.ctx, "component", component, "power-state", 2*time.Hour, 50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hours, err := r.gw.ListMetricSeriesRange(r.ctx, "component", component, "light-source-hours", storage.SeriesRange{From: rng.Since, To: rng.Until, Limit: 50})
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, e := range events {
+			if e.Message == "call ended" {
+				n++
+			}
+		}
+		return n + len(lines) + len(power) + len(hours)
+	}
+	counted := []string{"by-metric", "by-event", "by-line", "by-ended"}
+	for _, c := range counted {
+		if shown(c) == 0 {
+			t.Errorf("%s shows nothing the service keeps, so counting it is wrong", c)
+		}
+	}
+	if n := shown(r.projectorN); n != 2 {
+		t.Errorf("proj-1 shows %d values, want its own and the service's", n)
+	}
+	if err := r.gw.DeleteComponent(r.ctx, "", "meetings-cloud", r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range counted {
+		if n := shown(c); n != 0 {
+			t.Errorf("%s still shows %d rows once the service is deleted, want none: the preview counted it as losing them", c, n)
+		}
+	}
+	if n := shown(r.projectorN); n != 1 {
+		t.Errorf("proj-1 shows %d values once the service is deleted, want only its own", n)
+	}
+}
+
+// Deleting an outpost takes its platform component, so its preview counts the
+// components that show history kept there (#3820).
+func TestAnOutpostDeletePreviewCountsWhatItsPlatformComponentKeeps(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	o, err := r.gw.CreateOutpost(r.ctx, "", storage.OutpostSpec{Name: "edge-x"}, r.all, r.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []int{0, 1} {
+		got, err := r.gw.PreviewDeleteOutpost(r.ctx, "edge-x", r.all, r.all)
+		if err != nil || got != want {
+			t.Errorf("deleting edge-x costs %d components their history (%v), want %d", got, err, want)
+		}
+		if want == 1 {
+			break
+		}
+		rel, err := r.gw.CreateRelationship(r.ctx, "", manage("edge-x", "zr-9", r.projectorN), allRelScopes())
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.keepPropertyFor(t, *o.PlatformComponentID, rel.ID, "zr-9", "power-state", "on")
+	}
+	if _, err := r.gw.PreviewDeleteOutpost(r.ctx, "edge-gone", r.all, r.all); !errors.Is(err, storage.ErrOutpostNotFound) {
+		t.Errorf("previewing the delete of no outpost = %v, want ErrOutpostNotFound", err)
+	}
+	if _, err := r.gw.PreviewDeleteOutpost(r.ctx, "edge-x", r.all, scope.Set{}); !errors.Is(err, storage.ErrOutpostForbidden) {
+		t.Errorf("previewing the delete of an outpost the caller may not delete = %v, want ErrOutpostForbidden", err)
+	}
+}

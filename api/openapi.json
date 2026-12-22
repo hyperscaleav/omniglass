@@ -7715,6 +7715,29 @@
         ],
         "type": "object"
       },
+      "DeletePreviewOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/DeletePreviewOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "components_losing_history": {
+            "description": "How many other components show history that this delete removes: values, events and log lines kept here about a record that a relationship links, or once linked, to them. Every such component counts, also one you may not read, and none is named",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "components_losing_history"
+        ],
+        "type": "object"
+      },
       "DeleteRefusal": {
         "additionalProperties": false,
         "properties": {
@@ -32528,7 +32551,7 @@
     },
     "/components/{name}": {
       "delete": {
-        "description": "Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere. A slot it fills is left with the delete, and the fill is audited. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.",
+        "description": "Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere. A slot it fills is left with the delete, and the fill is audited. What it reported about other components is stored on it, so that history goes too, also from the pages of those components, whether their relationship is live or ended. What those components reported themselves stays. To keep the history, end the relationships and keep the component instead. Ask GET /components/{name}:previewDelete how many components that is. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.",
         "operationId": "delete-component",
         "parameters": [
           {
@@ -35500,6 +35523,48 @@
         },
         "summary": "Move a component",
         "x-omniglass-permission": "component:move"
+      }
+    },
+    "/components/{name}:previewDelete": {
+      "get": {
+        "description": "Says what deleting the component would take from other components, and deletes nothing. A service keeps what it reports about other components on itself, so its delete takes that history from their pages. Counts the components that show some of it, through a live relationship or an ended one. Gated by component:delete, with the delete's own 404 and 403.",
+        "operationId": "preview-delete-component",
+        "parameters": [
+          {
+            "description": "The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletePreviewOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Preview a component delete",
+        "x-omniglass-permission": "component:delete"
       }
     },
     "/components/{name}:removeTag": {
@@ -41087,7 +41152,7 @@
     },
     "/outposts/{name}": {
       "delete": {
-        "description": "Decommissions an outpost: a hard delete that cascades its endpoints, their derived tasks, its outpost-owned tags and self-telemetry, its platform component, and its enrollment credential. Component telemetry it collected is unaffected. Requires an all-scope action. Gated by outpost:delete. Hard delete: the row is removed.",
+        "description": "Decommissions an outpost: a hard delete that cascades its endpoints, their derived tasks, its outpost-owned tags and self-telemetry, its platform component, and its enrollment credential. Telemetry it collected from a component's own endpoint is stored on that component and stays. What its platform component reported about other components is stored there, so that history goes too, also from the pages of those components, whether their relationship is live or ended. To keep it, end the relationships and keep the outpost instead. Ask GET /outposts/{name}:previewDelete how many components that is. Requires an all-scope action. Gated by outpost:delete. Hard delete: the row is removed.",
         "operationId": "delete-outpost",
         "parameters": [
           {
@@ -41462,6 +41527,48 @@
         },
         "summary": "List tags on a outpost",
         "x-omniglass-permission": "outpost:read"
+      }
+    },
+    "/outposts/{name}:previewDelete": {
+      "get": {
+        "description": "Says what deleting the outpost would take from other components, and deletes nothing. Its platform component goes with it, and with that the history kept there about other components. Counts the components that show some of it, through a live relationship or an ended one. Requires an all-scope action, as the delete does. Gated by outpost:delete.",
+        "operationId": "preview-delete-outpost",
+        "parameters": [
+          {
+            "description": "The outpost's unique name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The outpost's unique name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletePreviewOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Preview an outpost delete",
+        "x-omniglass-permission": "outpost:delete"
       }
     },
     "/outposts/{name}:removeTag": {

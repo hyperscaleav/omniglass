@@ -115,6 +115,14 @@ export async function updateOutpost(name: string, body: OutpostPatch): Promise<O
   return data as Outpost;
 }
 
+// previewDeleteOutpost is how many components lose history when the outpost, and
+// its platform component with it, is deleted (#3820): a count, naming none.
+export async function previewDeleteOutpost(name: string): Promise<number> {
+  const { data, error } = await api.GET("/outposts/{name}:previewDelete", { params: { path: { name } } });
+  if (error) throw error;
+  return data!.components_losing_history;
+}
+
 export async function deleteOutpost(name: string): Promise<void> {
   const { error } = await api.DELETE("/outposts/{name}", { params: { path: { name } } });
   if (error) throw error;

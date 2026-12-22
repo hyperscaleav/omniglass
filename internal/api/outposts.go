@@ -287,13 +287,29 @@ func registerOutpostRoutes(api huma.API, a *authenticator, gw storage.Gateway, n
 		return &outpostOutput{Body: toOutpostBody(n, version)}, nil
 	})
 
+	huma.Register(api, a.gated(huma.Operation{
+		OperationID: "preview-delete-outpost",
+		Method:      http.MethodGet,
+		Path:        "/outposts/{name}:previewDelete",
+		Summary:     "Preview an outpost delete",
+		Description: "Says what deleting the outpost would take from other components, and deletes nothing. Its platform component goes with it, and with that the history kept there about other components. Counts the components that show some of it, through a live relationship or an ended one. Requires an all-scope action, as the delete does. Gated by outpost:delete.",
+	}, "outpost", "delete"), func(ctx context.Context, in *outpostPathInput) (*deletePreviewOutput, error) {
+		n, err := gw.PreviewDeleteOutpost(ctx, in.Name, a.scopeFor(ctx, "outpost", "read"), a.scopeFor(ctx, "outpost", "delete"))
+		if err != nil {
+			return nil, mapOutpostErr(err)
+		}
+		out := &deletePreviewOutput{}
+		out.Body.ComponentsLosingHistory = n
+		return out, nil
+	})
+
 	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-outpost",
 		Method:        http.MethodDelete,
 		Path:          "/outposts/{name}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete an outpost",
-		Description:   "Decommissions an outpost: a hard delete that cascades its endpoints, their derived tasks, its outpost-owned tags and self-telemetry, its platform component, and its enrollment credential. Component telemetry it collected is unaffected. Requires an all-scope action. Gated by outpost:delete.",
+		Description:   "Decommissions an outpost: a hard delete that cascades its endpoints, their derived tasks, its outpost-owned tags and self-telemetry, its platform component, and its enrollment credential. Telemetry it collected from a component's own endpoint is stored on that component and stays. What its platform component reported about other components is stored there, so that history goes too, also from the pages of those components, whether their relationship is live or ended. To keep it, end the relationships and keep the outpost instead. Ask GET /outposts/{name}:previewDelete how many components that is. Requires an all-scope action. Gated by outpost:delete.",
 	}), "outpost", "delete"), func(ctx context.Context, in *outpostPathInput) (*struct{}, error) {
 		if err := gw.DeleteOutpost(ctx, actorID(ctx), in.Name, a.scopeFor(ctx, "outpost", "read"), a.scopeFor(ctx, "outpost", "delete"), a.secretBind(ctx)); err != nil {
 			return nil, mapOutpostErr(err)

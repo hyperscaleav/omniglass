@@ -1178,6 +1178,16 @@ export interface paths {
       error: og.moveComponentResponseError["data"];
     };
   };
+  "/components/{name}:previewDelete": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.previewDeleteComponentResponseSuccess["data"];
+      error: og.previewDeleteComponentResponseError["data"];
+    };
+  };
   "/components/{name}:removeTag": {
     post: {
       path: { "name": string };
@@ -2352,6 +2362,16 @@ export interface paths {
       bodyRequired: false;
       data: og.listOutpostTagsResponseSuccess["data"];
       error: og.listOutpostTagsResponseError["data"];
+    };
+  };
+  "/outposts/{name}:previewDelete": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.previewDeleteOutpostResponseSuccess["data"];
+      error: og.previewDeleteOutpostResponseError["data"];
     };
   };
   "/outposts/{name}:removeTag": {

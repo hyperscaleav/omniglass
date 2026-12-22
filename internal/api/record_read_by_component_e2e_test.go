@@ -3,6 +3,7 @@ package api_test
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
@@ -104,4 +105,38 @@ func TestAComponentGrantAloneReadsValuesAServiceReportedForItOverHTTP(t *testing
 	r.c.do(codecOnly, http.MethodGet, "/components/meetings-cloud/metrics", nil, http.StatusNotFound)
 	r.c.do(codecOnly, http.MethodGet, "/components/meetings-cloud/metrics/participant-count/samples?hours=24", nil, http.StatusNotFound)
 	r.c.do(codecOnly, http.MethodGet, "/components/meetings-cloud/reported/values", nil, http.StatusNotFound)
+}
+
+// The console asks what deleting a service would take before a person confirms
+// it (#3820). The answer counts every component that shows history the
+// service keeps, one the caller may not read too, and names none: someone who
+// may delete the service, and read nothing else, learns how much goes, not
+// whose it is. It is held to the delete's own scope.
+func TestAServiceDeletePreviewCountsWithoutNamingOverHTTP(t *testing.T) {
+	t.Parallel()
+	r := newRelayedRig(t) // meetings-cloud keeps values about codec-2
+	const path = "/components/meetings-cloud:previewDelete"
+	serviceOnly := userWithGrants(t, r.ctx, r.dsn, "service-only", []grant{{role: "admin", scopeKind: "component", scopeID: r.manager}})
+	r.c.do(serviceOnly, http.MethodGet, "/components/codec-2", nil, http.StatusNotFound)
+	body := string(r.c.do(serviceOnly, http.MethodGet, path, nil, http.StatusOK))
+	var got struct {
+		Losing int `json:"components_losing_history"`
+	}
+	if err := json.Unmarshal([]byte(body), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Losing != 1 {
+		t.Errorf("deleting meetings-cloud costs %d components their history, want 1, though the caller cannot read it", got.Losing)
+	}
+	if strings.Contains(body, "codec-2") || strings.Contains(body, r.codec) {
+		t.Errorf("the preview names a component the caller cannot read: %s", body)
+	}
+	// Who may read the service but not delete it is refused, and who may not
+	// read it is told nothing of it, as the delete answers them.
+	reader := userWithGrants(t, r.ctx, r.dsn, "service-reader", []grant{{role: "viewer", scopeKind: "component", scopeID: r.manager}})
+	r.c.do(reader, http.MethodGet, path, nil, http.StatusForbidden)
+	codecOnly := userWithGrants(t, r.ctx, r.dsn, "codec-admin", []grant{{role: "admin", scopeKind: "component", scopeID: r.codec}})
+	r.c.do(codecOnly, http.MethodGet, path, nil, http.StatusNotFound)
+	// The preview deletes nothing.
+	r.c.do(r.owner, http.MethodGet, "/components/meetings-cloud", nil, http.StatusOK)
 }

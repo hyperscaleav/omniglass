@@ -416,7 +416,9 @@ A delete is refused while the row still has structural children or something sti
 it: a location with child locations, a system with subsystems, a product or type still
 classifying something. Deleting a system removes its memberships and keeps the components.
 Deleting a component or system that fills a slot is not refused: its fills end with it, and
-each end is audited. The console shows what is in the way ([entities](/user-guide/fleet-setup/entities/#delete-and-what-is-in-the-way)).
+each end is audited. Deleting a service deletes the history it kept about other components, and
+[says how many](/concepts/fleet/relationships/#deleting-a-service-deletes-the-history-it-kept) first.
+The console shows what is in the way ([entities](/user-guide/fleet-setup/entities/#delete-and-what-is-in-the-way)).
 
 ## How an entity is identified
 

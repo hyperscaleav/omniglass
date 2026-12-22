@@ -5144,6 +5144,13 @@ export type DeleteBlocker = {
   name: string;
 };
 
+export type DeletePreviewOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** How many other components show history that this delete removes: values, events and log lines kept here about a record that a relationship links, or once linked, to them. Every such component counts, also one you may not read, and none is named */
+  components_losing_history: number;
+};
+
 export type ErrorDetail = {
   /** Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
   location?: string;
@@ -18459,7 +18466,7 @@ export const getDeleteComponentUrl = (name: string,) => {
 }
 
 /**
- * Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere. A slot it fills is left with the delete, and the fill is audited. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.
+ * Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere. A slot it fills is left with the delete, and the fill is audited. What it reported about other components is stored on it, so that history goes too, also from the pages of those components, whether their relationship is live or ended. What those components reported themselves stays. To keep the history, end the relationships and keep the component instead. Ask GET /components/{name}:previewDelete how many components that is. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.
  * @summary Delete a component
  */
 export const deleteComponent = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteComponentResponse> => {
@@ -20733,6 +20740,50 @@ export const moveComponent = async (name: string,
   {
     ...options,
     ...jsonRequestOptions('POST', moveComponentInputBody, options?.headers)
+  }
+);}
+
+
+
+export type previewDeleteComponentResponse200 = {
+  data: DeletePreviewOutputBody
+  status: 200
+}
+
+export type previewDeleteComponentResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type previewDeleteComponentResponseSuccess = (previewDeleteComponentResponse200) & {
+  headers: Headers;
+};
+export type previewDeleteComponentResponseError = (previewDeleteComponentResponseDefault) & {
+  headers: Headers;
+};
+
+export type previewDeleteComponentResponse = (previewDeleteComponentResponseSuccess | previewDeleteComponentResponseError)
+
+export const getPreviewDeleteComponentUrl = (name: string,) => {
+
+
+
+
+  return `/components/${name}:previewDelete`
+}
+
+/**
+ * Says what deleting the component would take from other components, and deletes nothing. A service keeps what it reports about other components on itself, so its delete takes that history from their pages. Counts the components that show some of it, through a live relationship or an ended one. Gated by component:delete, with the delete's own 404 and 403.
+ * @summary Preview a component delete
+ */
+export const previewDeleteComponent = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<previewDeleteComponentResponse> => {
+
+  return ogFetch<previewDeleteComponentResponse>(getPreviewDeleteComponentUrl(name),
+  {
+    ...options,
+    method: 'GET'
+
+
   }
 );}
 
@@ -25957,7 +26008,7 @@ export const getDeleteOutpostUrl = (name: string,) => {
 }
 
 /**
- * Decommissions an outpost: a hard delete that cascades its endpoints, their derived tasks, its outpost-owned tags and self-telemetry, its platform component, and its enrollment credential. Component telemetry it collected is unaffected. Requires an all-scope action. Gated by outpost:delete. Hard delete: the row is removed.
+ * Decommissions an outpost: a hard delete that cascades its endpoints, their derived tasks, its outpost-owned tags and self-telemetry, its platform component, and its enrollment credential. Telemetry it collected from a component's own endpoint is stored on that component and stays. What its platform component reported about other components is stored there, so that history goes too, also from the pages of those components, whether their relationship is live or ended. To keep it, end the relationships and keep the outpost instead. Ask GET /outposts/{name}:previewDelete how many components that is. Requires an all-scope action. Gated by outpost:delete. Hard delete: the row is removed.
  * @summary Delete an outpost
  */
 export const deleteOutpost = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteOutpostResponse> => {
@@ -26314,6 +26365,50 @@ export const getListOutpostTagsUrl = (name: string,) => {
 export const listOutpostTags = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listOutpostTagsResponse> => {
 
   return ogFetch<listOutpostTagsResponse>(getListOutpostTagsUrl(name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type previewDeleteOutpostResponse200 = {
+  data: DeletePreviewOutputBody
+  status: 200
+}
+
+export type previewDeleteOutpostResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type previewDeleteOutpostResponseSuccess = (previewDeleteOutpostResponse200) & {
+  headers: Headers;
+};
+export type previewDeleteOutpostResponseError = (previewDeleteOutpostResponseDefault) & {
+  headers: Headers;
+};
+
+export type previewDeleteOutpostResponse = (previewDeleteOutpostResponseSuccess | previewDeleteOutpostResponseError)
+
+export const getPreviewDeleteOutpostUrl = (name: string,) => {
+
+
+
+
+  return `/outposts/${name}:previewDelete`
+}
+
+/**
+ * Says what deleting the outpost would take from other components, and deletes nothing. Its platform component goes with it, and with that the history kept there about other components. Counts the components that show some of it, through a live relationship or an ended one. Requires an all-scope action, as the delete does. Gated by outpost:delete.
+ * @summary Preview an outpost delete
+ */
+export const previewDeleteOutpost = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<previewDeleteOutpostResponse> => {
+
+  return ogFetch<previewDeleteOutpostResponse>(getPreviewDeleteOutpostUrl(name),
   {
     ...options,
     method: 'GET'

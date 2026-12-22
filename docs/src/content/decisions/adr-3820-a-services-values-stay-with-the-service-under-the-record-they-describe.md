@@ -2,7 +2,7 @@
 title: "A service's values stay with the service, under the record they describe"
 date: 2026-12-21
 status: Accepted
-summary: "A service keeps every value, event and log line it reports about a record on itself, under the record, whether a relationship names the record or not. Which component the record describes is the relationship, and a read of that component takes the service's rows through it: live relationships for current values, each relationship's own time for history and rule windows. Rules on the component evaluate the record's values as its own. A record linked to a system still lands on the system. Reverses how #3778 stored a matched record's values, and moves the values it stored."
+summary: "A service keeps every value, event and log line it reports about a record on itself, under the record, whether a relationship names the record or not. Which component the record describes is the relationship, and a read of that component takes the service's rows through it: live relationships for current values, each relationship's own time for history and rule windows. Rules on the component evaluate the record's values as its own. A record linked to a system still lands on the system. Deleting the service deletes that history, after a warning that counts the components that lose some. Reverses how #3778 stored a matched record's values, and moves the values it stored."
 refs: [3820, 3634, 3739, 3760, 3778, 3781, 3773, 3839, 3840, 1282, 2865]
 ---
 
@@ -43,6 +43,14 @@ refs: [3820, 3634, 3739, 3760, 3778, 3781, 3773, 3839, 3840, 1282, 2865]
      transaction holds more than a fixed number of locks. Each part writes an audit row for every link it
      removes, and every refusal the delete can make comes before the first part, so a refused delete ends no link.
      Making a relationship marks the record's series due and wakes the component's calc rules, so they read its current value at the next pass.
+     **Deleting the service deletes the history it kept,** and with it what the components its records
+     described show of it, through live relationships and ended ones (ruled by the architect, 2026-12-22).
+     The rows are the service's own, so they go as any component's do. Copying them out to each component
+     would bring back the split this decision ends, and refusing the delete would leave no way to remove a
+     service. So the person is warned first: the console, the API and the CLI say how many components lose
+     history, a count with no names, since some may be outside what the person may read. To keep the
+     history, end the relationships and keep the service. Deleting an outpost takes its platform component,
+     so it warns the same way. The upgrade itself loses nothing.
   5. **A part is not read through yet.** A sample about a part of a record stays on the service under
      `<key id>:<value>/<part>` and does not show on the component. A managed command's reply about a part still lands
      on the component, naming the service, as before.
@@ -54,11 +62,15 @@ refs: [3820, 3634, 3739, 3760, 3778, 3781, 3773, 3839, 3840, 1282, 2865]
      from a service back on the service, under the record: the same rows, values and times. It moves a
      component's values only when the service has had exactly one relationship to it, still live, so every
      value is that record's. Where there were more, the rows do not say which record each came from, so they
-     stay on the component and still read as its own. Parts, rule output and a metric series whose new key is
+     stay on the component and still read as its own. A value dated more than five minutes ahead stays too,
+     with the whole metric series or property it is of, since it would outrank the next component's
+     reports (point 10). Parts, rule output and a metric series whose new key is
      already taken stay too, so no two series merge (of two series that would share a key, the older one,
      by id, moves). A relationship that began after its record's first moved value is dated back to that
      value, so the component's history keeps it. That change leaves one `updated` row in the relationship's
-     history and no audit row: it is a data move, not a person's act.
+     history and no audit row: it is a data move, not a person's act. What the server had worked out from
+     the rows moves with them or is marked to be worked out again: when each property was last seen, the
+     time-in-state rollup, and the hours a calc rule keeps.
   9. **A service's own reads leave its records out.** Its identity, its own values and their history, its
      events, its log lines and its instance lists skip every row at an instance that is one of its records
      (a live or ended relationship's, or one it has kept a row under, noted in `kept_record` by its key and value, which outlasts
@@ -71,10 +83,10 @@ refs: [3820, 3634, 3739, 3760, 3778, 3781, 3773, 3839, 3840, 1282, 2865]
   10. **A record's time is held to the server's clock.** A row kept under a record and dated more than five
      minutes ahead lands at arrival, as an outpost's probe key does (ADR-0161): one record's rows are one
      series that moves from component to component, so a row dated ahead would outrank the next
-     component's real reports until its date came. The cap holds new rows only: a row the upgrade moves
-     under a record keeps the time it was stored with, since history is kept as it was written and a metric
-     sample's time is its place in its series' blocks and trends. A record whose old rows run ahead can
-     outrank the next component's reports until that time comes, as it already outranked on the first.
+     component's real reports until its date came. The cap goes by where a row lands, so a
+     push that names a record's instance itself is held to it too. It holds new rows only: a row an older
+     release stored with a time ahead keeps it, since history is kept as it was written, and the upgrade
+     leaves such a row on the component it was about.
 - **Rejected:**
   - Keeping the copy on the component and adding history for unmatched records beside it. Two places would hold
     one record's values, and a move would still split them.
@@ -84,6 +96,7 @@ refs: [3820, 3634, 3739, 3760, 3778, 3781, 3773, 3839, 3840, 1282, 2865]
     relationship would never show on the component.
   - Guessing which record an old row came from where a service had several relationships to one component.
     A wrong guess would file a value under another record, so those rows stay as they were.
+  - Moving the rows onto the components when their service is deleted, or refusing the delete. See point 4.
 - **Consequences:** calc rules that fold a component's values over time (a sum over hours, time in a state)
   and event rules on log lines do not follow the relationship yet
   ([#3839](https://github.com/hyperscaleav/omniglass/issues/3839)), and the Relationships page says so. Parts

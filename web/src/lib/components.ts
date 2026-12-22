@@ -169,6 +169,14 @@ export async function checkComponentRename(name: string, to: string): Promise<Na
   return nameCheckOf(error, to);
 }
 
+// previewDeleteComponent is how many other components lose history when this
+// one is deleted (#3820): a count, naming none.
+export async function previewDeleteComponent(name: string): Promise<number> {
+  const { data, error } = await api.GET("/components/{name}:previewDelete", { params: { path: { name } } });
+  if (error) throw error;
+  return data!.components_losing_history;
+}
+
 export async function deleteComponent(name: string): Promise<void> {
   const { error } = await api.DELETE("/components/{name}", { params: { path: { name } } });
   if (error) throw error;
