@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
@@ -47,6 +49,17 @@ func TestAReaderSeesTheNamesOfWhatTheyCannotOpen(t *testing.T) {
 	rack := create("/components", "rack", "Equipment Rack", map[string]any{"product": "generic-device", "location": "hq"})
 	dsp := create("/components", "dsp", "Shared DSP", map[string]any{"product": "generic-device", "parent": "rack", "location": "hq", "system": "boardroom"})
 	c.do(owner, http.MethodPut, "/systems/huddle/members/dsp", nil, http.StatusNoContent)
+	// The boardroom is a member of the campus system, and of the huddle's, where
+	// the dsp is too: the dsp's memberships still name each system it is in once.
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close(ctx) })
+	if _, err := conn.Exec(ctx, `insert into membership_relationship (upstream_system_id, downstream_system_id, by)
+		select $1::uuid, id, 'hand' from system where id = any($2::uuid[])`, boardroom, []string{campus, huddle}); err != nil {
+		t.Fatal(err)
+	}
 
 	on := func(name, kind, id string) string {
 		return userWithGrants(t, ctx, dsn, name, []grant{{role: "viewer", scopeKind: kind, scopeID: id}})

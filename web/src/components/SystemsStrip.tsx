@@ -26,8 +26,8 @@ export type StripSystem = {
 // plain noun like its siblings (Location, Component), a row for each system:
 // its icon, its name, its health, the slot this component fills, and PRIMARY
 // where the component is in more than one. Every system is named, whether or not
-// the reader may open it (#3869). A component in no system still shows the card, reading None, so a component's page has the same shape every time;
-// while its memberships load the card is there and empty. A plain click on a name
+// the reader may open it (#3869). A component in no system still shows the card,
+// reading None, so a component's page has the same shape every time; while its memberships load the card is there and empty. A plain click on a name
 // opens the system over this view (onOpen); a modified click or a middle click
 // still follows the link.
 export default function SystemsStrip(props: {

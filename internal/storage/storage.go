@@ -759,9 +759,11 @@ type Gateway interface {
 	// transition, the in-flight phase, the evidence and the reason, and the
 	// issuer. Both take the component's RESOLVED id, on ListAlarms's
 	// contract: the route resolves it through the caller's read sets, and a
-	// command id under another component is ErrCommandNotFound.
-	GetComponentCommand(ctx context.Context, componentID string, id int64) (*CommandRecord, error)
-	ListComponentCommands(ctx context.Context, componentID string, f CommandFilter) ([]CommandRecord, error)
+	// command id under another component is ErrCommandNotFound. read is the
+	// caller's component:read set: a command sent through a component outside it
+	// names that component and says nothing else of it (#3869).
+	GetComponentCommand(ctx context.Context, componentID string, id int64, read scope.Set) (*CommandRecord, error)
+	ListComponentCommands(ctx context.Context, componentID string, f CommandFilter, read scope.Set) ([]CommandRecord, error)
 
 	// The observed-metric sink, for the writer a batch speaks for (OutpostWriter
 	// or PushWriter), held to each key's writer class (ADR-0161).

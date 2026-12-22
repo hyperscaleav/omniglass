@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/auth"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest/accesspath"
@@ -198,7 +199,7 @@ func TestCommandRedeliveryKeepsTheFirstDispatch(t *testing.T) {
 		t.Errorf("delivery_count = %d, want 2", count)
 	}
 
-	rec, err := f.gw.GetComponentCommand(f.ctx, f.switcher["edge-r"], id)
+	rec, err := f.gw.GetComponentCommand(f.ctx, f.switcher["edge-r"], id, scope.Set{All: true})
 	if err != nil {
 		t.Fatalf("read the command: %v", err)
 	}

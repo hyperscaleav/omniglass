@@ -24,8 +24,11 @@ refs: [3869, 3633, 3040, 3803]
      field that shipped in a release changes its meaning. `location_withheld` stays: it is true when the location is one
      the reader cannot open.
   5. **Never read, not dropped later.** The memberships read picks each system's id in the query, by the
-     reader's own `system:read`, and selects nothing else of a system. What a root alarm says is read by a
-     second query, for the roots the reader can open and no others.
+     reader's own `system:read`, and selects nothing else of a system. A command read picks what belongs to
+     the component that sent it (its id, endpoint, outpost, driver and answer) the same way, by
+     `component:read`. What a root alarm says is read by a second query, for the roots the reader can open
+     and no others. Only an id the row itself holds (a component's location, an alarm's cause) is read first:
+     the API needs it to check the reader's scope, and leaves it out of the answer.
   6. **The guard knows the shape.** `TestNoReadNamesARowItsReaderCannotOpen` lets a hidden row be named by a
      name-only reference under any key, and fails on an id or any other field of that row beside it. No
      field is exempt by its key any more, save the address fields
