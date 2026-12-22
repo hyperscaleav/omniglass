@@ -676,10 +676,22 @@ describe("RelationshipsPanel", () => {
         expect(within(found).getByRole("link", { name: "Codec 1" }).getAttribute("href")).toBe(`/components/${CODEC}`);
         expect(within(found).getByRole("link", { name: "Panel 1" })).toBeTruthy();
         // Found counts one more than the reader was shown.
-        expect(flat(found)).toContain("and more you cannot see");
+        expect(flat(found)).toContain("and more not listed here");
         fireEvent.click(within(found).getByRole("button", { name: "Manage dev-9 as Panel 1" }));
         await waitFor(() => expect(made).toBeTruthy());
         expect(made!.body).toEqual({ type: "manages", upstream: PLATFORM, key: "ucc-device-id", value: "dev-9", downstream_kind: "component", downstream: uuidFor("panel-1") });
+      });
+
+      it("does not say the reader cannot see what the match only stopped counting", async () => {
+        // The match counts past what it keeps: found is one more than the
+        // twenty it names, every one of which the reader may see.
+        const many = Array.from({ length: 20 }, (_, i) => ({ kind: "component", id: uuidFor(`codec-${i}`), name: `codec-${i}`, label: `Codec ${i}` }));
+        const crowded = { ...codec9, match: { ...codec9.match, found: 21, candidates: many } };
+        const q = await mount({ rels: bound, unmatched: inbox(crowded) });
+        const panel = await openUnmatched(q, "dev-9", "ucc-device-id");
+        const found = within(panel).getByTestId("unmatched-candidates");
+        expect(flat(found)).not.toContain("cannot see");
+        expect(flat(found)).toContain("and more not listed here");
       });
 
       it("shows no candidates for a record the match found nothing for", async () => {

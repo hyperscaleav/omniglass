@@ -3,6 +3,7 @@ package storage_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -663,5 +664,112 @@ func TestAnItemSaysWhenTheMatchFoundMoreThanItNames(t *testing.T) {
 				t.Errorf("d2 names %d (more: %v), want both and no more", len(a.Choices), a.More)
 			}
 		}
+	}
+}
+
+// moveRig is a record the match linked to codec-1 and now finds codec-2 for:
+// one link move waits.
+func moveRig(t *testing.T) (*matchRig, storage.Approval) {
+	t.Helper()
+	r := newMatchRig(t)
+	r.at("cloud", "platform", "")
+	for _, c := range []string{"codec-1", "codec-2", "codec-3"} {
+		r.at(c, "", "")
+	}
+	r.says("codec-1", "serial-number", "SN1")
+	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
+	r.match()
+	r.says("codec-1", "serial-number", "SN9")
+	r.says("codec-2", "serial-number", "SN1")
+	r.match()
+	return r, r.only("the serial number moved")
+}
+
+// An item with one choice takes no other: a choice that is not its one
+// target is refused before anything is written, a NUL included, and its own
+// target, which the console sends, goes through.
+func TestAnItemWithOneChoiceTakesThatOneOrNone(t *testing.T) {
+	t.Parallel()
+	r, a := moveRig(t)
+	for _, choice := range []string{"\x00", "codec-\xff", r.ids["codec-3"]} {
+		if res := r.approve(a.ID, choice); !errors.Is(res.Err, storage.ErrApprovalChoice) {
+			t.Errorf("choice %q on a link move: %v, want it refused as no choice", choice, res.Err)
+		}
+	}
+	r.wantLink("the stray choices refused", "cloud", "d1", "codec-1 by match")
+	if res := r.approve(a.ID, r.ids["codec-2"]); res.Err != nil {
+		t.Fatalf("its own target: %v", res.Err)
+	}
+	r.wantLink("approved", "cloud", "d1", "codec-2 by proposal")
+}
+
+// An item names the link it ends: when a person changes that link after the
+// list was read, approving the item read before is refused, rather than
+// ending a link the admin was never shown. Read again, it goes through.
+func TestAMoveWhoseLinkChangedSinceItWasReadIsRefused(t *testing.T) {
+	t.Parallel()
+	r, a := moveRig(t)
+	r.must(r.gw.EndRelationship(r.ctx, "", r.relationship("manages_relationship", "cloud", "d1"), allRelScopes()))
+	_, err := r.gw.CreateRelationship(r.ctx, "", storage.RelationshipSpec{Type: "manages", Upstream: "cloud", DownstreamKind: "component",
+		Downstream: "codec-3", Key: "ucc-device-id", Value: "d1"}, allRelScopes())
+	r.must(err)
+	if res := r.approve(a.ID, ""); !errors.Is(res.Err, storage.ErrApprovalChanged) {
+		t.Errorf("approving the move read before the link changed: %v, want it refused as changed", res.Err)
+	}
+	r.wantLink("the stale approval refused", "cloud", "d1", "codec-3 by hand")
+	b := r.only("read again")
+	if b.Current == nil || b.Current.Name != "codec-3" {
+		t.Fatalf("read again, the move is %+v, want it to end the link to codec-3", b)
+	}
+	if res := r.approve(b.ID, ""); res.Err != nil {
+		t.Fatalf("approving the item read again: %v", res.Err)
+	}
+	r.wantLink("approved", "cloud", "d1", "codec-2 by proposal")
+}
+
+// The location filter searches every item, not only the newest the list
+// holds: an older item in the west still lists when more than the list holds
+// wait in the east.
+func TestALocationFilterSearchesPastTheNewestTheListHolds(t *testing.T) {
+	t.Parallel()
+	r := newMatchRig(t)
+	r.location("east", "")
+	r.location("west", "")
+	r.at("cloud", "platform", "")
+	r.at("w1", "", "west")
+	r.at("w2", "", "west")
+	r.says("w1", "serial-number", "SN-W")
+	r.says("w2", "serial-number", "SN-W")
+	r.hears("cloud", "ucc-device-id", "dw", "serial-number=SN-W")
+	r.match()
+	n := storage.ApprovalsMost + 1
+	rows, err := r.conn.Query(r.ctx, `insert into component (name, location_id, product_id)
+		select 'e-' || g || '-' || p, $1, (select product_id from component where id = $3)
+		from generate_series(1, $2::int) g, unnest(array['a', 'b']) p returning id::text, name`, r.ids["east"], n, r.ids["w1"])
+	r.must(err)
+	b := storage.IngestBatch{BatchID: r.next(), Writer: storage.PushWriter()}
+	now := time.Now()
+	for rows.Next() {
+		var id, name string
+		r.must(rows.Scan(&id, &name))
+		serial := "SN-" + strings.TrimSuffix(strings.TrimSuffix(name, "-a"), "-b")
+		b.Properties = append(b.Properties, storage.PropertySampleWrite{OwnerKind: "component", OwnerID: id, Key: "serial-number", Value: serial, TS: now})
+	}
+	r.must(rows.Err())
+	for g := 1; g <= n; g++ {
+		v := fmt.Sprintf("de-%d", g)
+		b.Records = append(b.Records, storage.ServiceRecordWrite{ServiceID: r.ids["cloud"], Key: "ucc-device-id", Value: v,
+			Fields: map[string]string{"serial-number": fmt.Sprintf("SN-e-%d", g)}})
+		b.Unmatched = append(b.Unmatched, storage.UnmatchedRecordWrite{ManagedByID: r.ids["cloud"], Key: "ucc-device-id", Value: v, Count: 1, FirstAt: now, LastAt: now})
+	}
+	_, err = r.gw.LandBatch(r.ctx, b)
+	r.must(err)
+	r.match()
+	if all := r.approvals(storage.ApprovalFilter{}, allApprovalScopes()); len(all) != storage.ApprovalsMost {
+		t.Fatalf("%d items list, want the newest %d", len(all), storage.ApprovalsMost)
+	}
+	west := r.approvals(storage.ApprovalFilter{Location: "west"}, allApprovalScopes())
+	if len(west) != 1 || west[0].Subject.Name != "dw" {
+		t.Errorf("west lists %d items, want dw alone", len(west))
 	}
 }

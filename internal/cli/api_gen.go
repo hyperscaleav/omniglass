@@ -389,7 +389,7 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "GET", path, nil)
 					},
 				}
-				cmd.Flags().StringVar(&qKind, "kind", "", "Only items of this kind: ambiguous_match, link_move or re_point")
+				cmd.Flags().StringVar(&qKind, "kind", "", "Only items of this kind, as an item's kind names it. A kind no item can have is refused with the kinds there are")
 				cmd.Flags().StringVar(&qLocation, "location", "", "Only items whose choices or current link sit at this location or below it, by name, uuid or dotted address")
 				return cmd
 			}()

@@ -495,8 +495,10 @@ export default function RelationshipsPanel(props: { kind: SubjectKind; id: strin
                             )}
                           </For>
                         </ul>
+                        {/* Found counts things the reader may not see and, past what the
+                            match keeps, things it never named: either way, not listed. */}
                         <Show when={(u().match?.found ?? 0) > (u().match?.candidates ?? []).length}>
-                          <span class="text-xs text-faint">and more you cannot see</span>
+                          <span class="text-xs text-faint">and more not listed here</span>
                         </Show>
                         <Show when={!picking() && refusal()}>
                           {(r) => <div role="alert" class="rounded-box border border-error/40 bg-error/5 px-3 py-2 text-xs text-error">{r()}</div>}

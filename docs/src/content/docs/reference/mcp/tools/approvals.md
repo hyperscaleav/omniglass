@@ -30,7 +30,7 @@ The approvals inbox: every change that waits for an admin, newest first, each wi
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
-| `kind` | string | no | Only items of this kind: ambiguous_match, link_move or re_point |
+| `kind` | string | no | Only items of this kind, as an item's kind names it. A kind no item can have is refused with the kinds there are |
 | `location` | string | no | Only items whose choices or current link sit at this location or below it, by name, uuid or dotted address |
 
 ## `approve-approvals`

@@ -35,18 +35,21 @@ func (recordApprovals) Kinds() []string {
 }
 
 // recordItem is one record item as its id says it: the kind, the record, and
-// for a move or a re-point the one target it moves the link to.
+// for a move or a re-point the one target it moves the link to and the link
+// it ends. Naming the link means an item whose link a person changed since it
+// was read is a different item, so approving the old one ends nothing the
+// admin was not shown.
 type recordItem struct {
-	kind, service, keyID, value, target string
+	kind, service, keyID, value, target, ends string
 }
 
 func (it recordItem) id() string {
-	return strings.Join([]string{it.kind, it.service, it.keyID, base64.RawURLEncoding.EncodeToString([]byte(it.value)), it.target}, string(approvalSep))
+	return strings.Join([]string{it.kind, it.service, it.keyID, base64.RawURLEncoding.EncodeToString([]byte(it.value)), it.target, it.ends}, string(approvalSep))
 }
 
 func parseRecordItem(id string) (recordItem, bool) {
 	parts := strings.Split(id, string(approvalSep))
-	if len(parts) != 5 || !isUUID(parts[1]) || !isUUID(parts[2]) || (parts[4] != "" && !isUUID(parts[4])) {
+	if len(parts) != 6 || !isUUID(parts[1]) || !isUUID(parts[2]) || (parts[4] != "" && !isUUID(parts[4])) || (parts[5] != "" && !isUUID(parts[5])) {
 		return recordItem{}, false
 	}
 	// A value Postgres cannot hold as text (a NUL, or bytes that are not
@@ -55,8 +58,8 @@ func parseRecordItem(id string) (recordItem, bool) {
 	if err != nil || len(value) == 0 || slices.Contains(value, 0) || !utf8.Valid(value) {
 		return recordItem{}, false
 	}
-	it := recordItem{kind: parts[0], service: parts[1], keyID: parts[2], value: string(value), target: parts[4]}
-	if (it.kind == ApprovalAmbiguousMatch) != (it.target == "") {
+	it := recordItem{kind: parts[0], service: parts[1], keyID: parts[2], value: string(value), target: parts[4], ends: parts[5]}
+	if (it.kind == ApprovalAmbiguousMatch) != (it.target == "") || (it.kind == ApprovalAmbiguousMatch) != (it.ends == "") {
 		return recordItem{}, false
 	}
 	return it, true
@@ -64,9 +67,10 @@ func parseRecordItem(id string) (recordItem, bool) {
 
 // waitingRecordsSQL reads, for the services in $1, each record that waits
 // for an admin, as kind, record, the link it would end (empty for none), its
-// targets and when the pass decided. A record narrows it to one ($2..$4), and
-// a kind to that kind ($5), ahead of the bound, so a filter searches every
-// item. live is not materialized: each lookup in it folds into an index probe
+// targets and when the pass decided. A record narrows it to one ($2..$4), a
+// kind to that kind ($5), and locations to the items with a target or a
+// current link placed in one of them ($6), all ahead of the bound, so a
+// filter searches every item. live is not materialized: each lookup in it folds into an index probe
 // by the record or the service (manages_relationship_upstream_record_idx),
 // rather than reading every live link in the fleet once per item decided.
 var waitingRecordsSQL = `
@@ -99,6 +103,9 @@ var waitingRecordsSQL = `
 	left join manages_relationship r on r.id = w.link
 	where ($2::uuid is null or (w.service_id = $2 and w.key_id = $3 and w.value = $4))
 	  and ($5::text is null or w.kind = $5)
+	  and ($6::uuid[] is null or exists (
+		select 1 from unnest(w.targets || array[coalesce(r.downstream_component_id, r.downstream_system_id)]) t(id)
+		where coalesce(component_place(t.id), system_place(t.id)) = any($6::uuid[])))
 	  and not exists (select 1 from approval_rejection j where j.kind = w.kind and j.service_id = w.service_id
 		and j.key_id = w.key_id and j.value = w.value and j.target_ids = w.targets)
 	order by w.decided_at desc nulls last, w.service_id, w.key_id, w.value
@@ -122,7 +129,7 @@ func scanWaitingRecords(rows pgx.Rows) ([]waitingRecord, error) {
 			return nil, fmt.Errorf("storage: read the records waiting for an admin: %w", err)
 		}
 		if w.kind != ApprovalAmbiguousMatch && len(w.targets) == 1 {
-			w.target = w.targets[0]
+			w.target, w.ends = w.targets[0], w.link
 		}
 		out = append(out, w)
 	}
@@ -148,7 +155,7 @@ func (recordApprovals) List(ctx context.Context, tx pgx.Tx, f ApprovalFilter, sc
 	if len(services) == 0 {
 		return nil, nil
 	}
-	rows, err = tx.Query(ctx, waitingRecordsSQL, services, nil, nil, nil, nullIfEmpty(f.Kind))
+	rows, err = tx.Query(ctx, waitingRecordsSQL, services, nil, nil, nil, nullIfEmpty(f.Kind), f.within)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read the records waiting for an admin: %w", err)
 	}
@@ -432,7 +439,7 @@ func (recordApprovals) Decide(ctx context.Context, tx pgx.Tx, actorID string, d 
 		it.service, it.keyID, it.value); err != nil {
 		return ApprovalDone{}, fmt.Errorf("storage: hold the record: %w", err)
 	}
-	rows, err := tx.Query(ctx, waitingRecordsSQL, []string{it.service}, it.service, it.keyID, it.value, it.kind)
+	rows, err := tx.Query(ctx, waitingRecordsSQL, []string{it.service}, it.service, it.keyID, it.value, it.kind, nil)
 	if err != nil {
 		return ApprovalDone{}, fmt.Errorf("storage: read what the record waits for: %w", err)
 	}
@@ -440,7 +447,7 @@ func (recordApprovals) Decide(ctx context.Context, tx pgx.Tx, actorID string, d 
 	if err != nil {
 		return ApprovalDone{}, err
 	}
-	i := slices.IndexFunc(ws, func(w waitingRecord) bool { return w.kind == it.kind && w.target == it.target })
+	i := slices.IndexFunc(ws, func(w waitingRecord) bool { return w.kind == it.kind && w.target == it.target && w.ends == it.ends })
 	if i < 0 {
 		return ApprovalDone{}, ErrApprovalChanged
 	}
@@ -448,13 +455,18 @@ func (recordApprovals) Decide(ctx context.Context, tx pgx.Tx, actorID string, d 
 	img := recordApprovalAudit{Service: it.service, Key: w.key, Value: w.value, Targets: w.targets, Ends: w.link}
 	if !approve {
 		if _, err := tx.Exec(ctx, `insert into approval_rejection (kind, service_id, key_id, value, target_ids) values ($1, $2, $3, $4, $5::uuid[])
-			on conflict (kind, service_id, key_id, value) do update set target_ids = excluded.target_ids, rejected_at = now()`,
+			on conflict (service_id, key_id, value, kind) do update set target_ids = excluded.target_ids, rejected_at = now()`,
 			w.kind, w.service, w.keyID, w.value, w.targets); err != nil {
 			return ApprovalDone{}, fmt.Errorf("storage: keep the rejection: %w", err)
 		}
 		return ApprovalDone{Name: w.value, Audit: img}, nil
 	}
 	target := w.target
+	// An item with one target takes that one or none: any other choice is
+	// refused before anything is written, so no stray text reaches the audit.
+	if w.kind != ApprovalAmbiguousMatch && d.Choice != "" && d.Choice != target {
+		return ApprovalDone{}, ErrApprovalChoice
+	}
 	if w.kind == ApprovalAmbiguousMatch {
 		choice, err := targetChosen(ctx, tx, w.targetKind, d.Choice, w.targets, sc.read(w.targetKind))
 		if err != nil {

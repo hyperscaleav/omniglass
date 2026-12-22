@@ -125,8 +125,9 @@ The lab's UCC platform has two lines for a codec or a panel, and one for a syste
   made it.
 
 **A person's choice wins.** A link made by hand is never moved or ended by a match. A link made by a match
-stays too, even if the values later stop agreeing. The link then says what the match would do now, and a
-**link move** waits in [Approvals](/admin-guide/approvals/) whoever made the link. Approving it ends the old
+stays too, even if the values later stop agreeing. The link then says what the match would do now. When the
+match now finds one other thing, a **link move** waits in [Approvals](/admin-guide/approvals/) whoever made
+the link. When it finds nothing, or several things, the link stays and nothing waits. Approving a move ends the old
 link, which stays in the history, and makes the new one, marked `by: proposal`. Like a link made by hand,
 a link made by approval is never moved by the match again. Rejecting it hides the question until the match
 finds something different. When a person ends a link, whoever made it, the match never makes that same link again,

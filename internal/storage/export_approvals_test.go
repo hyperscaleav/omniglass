@@ -21,3 +21,6 @@ func AddApprovalSourceForTest(t *testing.T, src ApprovalSource) {
 // MatchCountedMost is how many candidates a lookup counts before it stops: a
 // record that fits more says one more than this.
 const MatchCountedMost = matchCountedMost
+
+// ApprovalsMost is how many items the list holds, the newest.
+const ApprovalsMost = approvalsMost

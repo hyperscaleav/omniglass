@@ -13,7 +13,9 @@ CREATE TABLE IF NOT EXISTS public.approval_rejection (
     value text NOT NULL,
     target_ids uuid[] NOT NULL,
     rejected_at timestamp with time zone NOT NULL DEFAULT now(),
-    PRIMARY KEY (kind, service_id, key_id, value),
+    -- The record first, so its foreign key's cascade and the matching pass's
+    -- delete by record find the row by this key's leading columns.
+    PRIMARY KEY (service_id, key_id, value, kind),
     FOREIGN KEY (service_id, key_id, value) REFERENCES public.service_record (service_id, key_id, value) ON DELETE CASCADE,
     CONSTRAINT approval_rejection_kind_check CHECK (kind IN ('ambiguous_match', 'link_move', 're_point'))
 );

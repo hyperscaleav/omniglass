@@ -29,7 +29,7 @@ var catalog = []tooldef.Def{
 		QueryParams: []string{"kind", "location"},
 		Annotations: tooldef.Annotations{ReadOnly: true, Destructive: false, Idempotent: true, OpenWorld: false},
 		Class:       tooldef.ClassRead,
-		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"kind\":{\"description\":\"Only items of this kind: ambiguous_match, link_move or re_point\",\"examples\":[\"ambiguous_match\"],\"type\":\"string\"},\"location\":{\"description\":\"Only items whose choices or current link sit at this location or below it, by name, uuid or dotted address\",\"examples\":[\"hq\"],\"type\":\"string\"}},\"type\":\"object\"}",
+		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"kind\":{\"description\":\"Only items of this kind, as an item's kind names it. A kind no item can have is refused with the kinds there are\",\"examples\":[\"ambiguous_match\"],\"type\":\"string\"},\"location\":{\"description\":\"Only items whose choices or current link sit at this location or below it, by name, uuid or dotted address\",\"examples\":[\"hq\"],\"type\":\"string\"}},\"type\":\"object\"}",
 	},
 	{
 		Name:        "approve-approvals",

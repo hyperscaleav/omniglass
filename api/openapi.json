@@ -29129,12 +29129,12 @@
         "operationId": "list-approvals",
         "parameters": [
           {
-            "description": "Only items of this kind: ambiguous_match, link_move or re_point",
+            "description": "Only items of this kind, as an item's kind names it. A kind no item can have is refused with the kinds there are",
             "explode": false,
             "in": "query",
             "name": "kind",
             "schema": {
-              "description": "Only items of this kind: ambiguous_match, link_move or re_point",
+              "description": "Only items of this kind, as an item's kind names it. A kind no item can have is refused with the kinds there are",
               "examples": [
                 "ambiguous_match"
               ],

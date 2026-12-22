@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -19,7 +20,7 @@ import (
 // opens its unmatched records too), so the routes are gated by it.
 
 type listApprovalsInput struct {
-	Kind     string `query:"kind" required:"false" doc:"Only items of this kind: ambiguous_match, link_move or re_point" example:"ambiguous_match"`
+	Kind     string `query:"kind" required:"false" doc:"Only items of this kind, as an item's kind names it. A kind no item can have is refused with the kinds there are" example:"ambiguous_match"`
 	Location string `query:"location" required:"false" doc:"Only items whose choices or current link sit at this location or below it, by name, uuid or dotted address" example:"hq"`
 }
 
@@ -163,7 +164,7 @@ func registerApprovalRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 func mapApprovalListErr(err error) error {
 	switch {
 	case errors.Is(err, storage.ErrApprovalKind):
-		return huma.Error422UnprocessableEntity("no such kind: ambiguous_match, link_move or re_point")
+		return huma.Error422UnprocessableEntity("no such kind: the kinds are " + strings.Join(storage.ApprovalKinds(), ", "))
 	case errors.Is(err, storage.ErrLocationNotFound):
 		return huma.Error404NotFound("location not found")
 	}

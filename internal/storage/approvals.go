@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -123,6 +124,9 @@ type ApprovalPlace struct{ ID, Name, Label string }
 type ApprovalFilter struct {
 	Kind     string
 	Location string
+	// within is the location filter as the inbox hands it to a source: the
+	// location and every one below it, nil for no filter.
+	within []string
 }
 
 // ApprovalScopes are the caller's sets: each end of a link it would make or
@@ -156,7 +160,9 @@ type ApprovalDone struct {
 // ApprovalSource is where items of some kinds come from. List and Decide run
 // inside a transaction the inbox opens; List keeps to the filter's kind, when
 // it has one, before it bounds what it reads. Decide holds the caller to the
-// item's permission and refuses an item that changed since it was read.
+// item's permission and refuses an item that changed since it was read. List
+// keeps to the filter's locations too (within) before it bounds, so a filter
+// searches every item, not only the newest.
 type ApprovalSource interface {
 	Kinds() []string
 	List(ctx context.Context, tx pgx.Tx, f ApprovalFilter, sc ApprovalScopes) ([]Approval, error)
@@ -223,6 +229,7 @@ func (p *PG) ListApprovals(ctx context.Context, f ApprovalFilter, sc ApprovalSco
 		if within, err = locationSubtree(ctx, tx, f.Location, sc.LocationRead); err != nil {
 			return nil, err
 		}
+		f.within = slices.Sorted(maps.Keys(within))
 	}
 	out := []Approval{}
 	for _, s := range currentApprovalSources() {

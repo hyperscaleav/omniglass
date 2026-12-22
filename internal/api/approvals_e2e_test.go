@@ -93,7 +93,13 @@ func TestTheApprovalsInboxOverTheAPI(t *testing.T) {
 			t.Errorf("the owner reads %+v", a)
 		}
 	}
-	f.c.do(f.owner, http.MethodGet, "/approvals?kind=nonsense", nil, http.StatusUnprocessableEntity)
+	// A kind no source has is refused, naming every kind the sources have.
+	bad := string(f.c.do(f.owner, http.MethodGet, "/approvals?kind=nonsense", nil, http.StatusUnprocessableEntity))
+	for _, k := range storage.ApprovalKinds() {
+		if !strings.Contains(bad, k) {
+			t.Errorf("the refusal of a bad kind %s does not name %s", bad, k)
+		}
+	}
 
 	// One who reads everything and may update nothing is not let in.
 	viewer := f.user("approvals-viewer", grant{role: "viewer", scopeKind: "all"})
