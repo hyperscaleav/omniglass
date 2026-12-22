@@ -70,17 +70,17 @@ func TestAVolumeSetOnThePlatformReachesTheCodec(t *testing.T) {
 	}
 }
 
-// A codec that has hung is wanted dark under the hang source, and a reboot
-// sent through the platform lets it go, though the fault is still planted.
+// A codec that has hung is wanted dark, and a reboot sent through the
+// platform lets it go, though the fault is still planted.
 func TestARebootThroughThePlatformClearsAHungCodec(t *testing.T) {
 	e, platform, codec, id := manageRig(t)
-	if len(e.hangWants(time.Now())) != 0 {
+	if len(e.declaredWants(time.Now())) != 0 {
 		t.Fatal("a healthy codec is wanted dark")
 	}
 	if err := codec.WritePath("test", "status.sim.hang", "stuck"); err != nil {
 		t.Fatal(err)
 	}
-	want := e.hangWants(time.Now())
+	want := e.declaredWants(time.Now())
 	if !want["codec-1"].Impairment.Unplugged || len(want) != 1 {
 		t.Fatalf("a hung codec is not wanted dark: %+v", want)
 	}
@@ -95,7 +95,7 @@ func TestARebootThroughThePlatformClearsAHungCodec(t *testing.T) {
 	if rec := uccPost(platform, "/api/devices/"+id+"/reboot", `{}`); rec.Code != 200 {
 		t.Fatalf("reboot: %d %s", rec.Code, rec.Body)
 	}
-	if want := e.hangWants(time.Now()); len(want) != 0 {
+	if want := e.declaredWants(time.Now()); len(want) != 0 {
 		t.Fatalf("a rebooted codec is still wanted dark: %+v", want)
 	}
 	e.Arbiter().Settle(e.Components())

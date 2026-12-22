@@ -356,3 +356,24 @@ func TestWiringMatchesThePortsAModelHolds(t *testing.T) {
 		t.Error("a product outside the line has wiring")
 	}
 }
+
+// Every port declares a link, and exactly the ports whose peer draws PoE by
+// the rack's rule declare power, the ports the state marks poe_capable (#3831).
+func TestEachPortDeclaresItsLinkAndThePoEPortsTheirPower(t *testing.T) {
+	for _, r := range Rows {
+		ports := portsOf(r)
+		if len(ports.List) != r.Ports {
+			t.Fatalf("%s declares %d ports, has %d", r.Product, len(ports.List), r.Ports)
+		}
+		for i, p := range portsFor(r) {
+			capable := p.(map[string]any)["poe_capable"].(bool)
+			decl := ports.List[i]
+			if _, ok := decl.Value("link"); !ok {
+				t.Errorf("%s %s declares no link", r.Product, decl.Name)
+			}
+			if _, ok := decl.Value("power"); ok != capable {
+				t.Errorf("%s %s declares power %v, and poe_capable is %v", r.Product, decl.Name, ok, capable)
+			}
+		}
+	}
+}
