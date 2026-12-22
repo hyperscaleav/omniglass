@@ -397,7 +397,7 @@ its driver's emits, a component calc rule, or a probe that lands it (a key every
 `endpoint-reachable`, fits any product; one only some transports' probes land, such as `tcp-connect-time`,
 needs an endpoint on such a transport, on one of the product's components or on the bound component).
 A component also fits a key it gets from a component that manages it, while that relationship is live and the manager's
-driver says it sends the key to components. A product binding does not count these keys today.
+driver says it sends the key to components (a product binding does not count these keys yet; see Limits today).
 A transport's probe must land the key; one that does not is refused, naming the key. The console's **Bind** picker lists only the products,
 components and transports the rule fits, by that same check, and only where you may bind. Every binding write takes `rule:read`. Binding to a component
 takes `component:update` over that component. Binding to a product takes `product:update`, on any grant,
@@ -613,3 +613,4 @@ or with its owner (409, naming the rules you may read); change the rule first.
 ## Limits today
 
 - **Trend rules are written outside the console.** The console drawer does not edit a sample window, so a trend rule is written from the CLI or the API. Tracked in [#2315](https://github.com/hyperscaleav/omniglass/issues/2315).
+- **A product binding does not count a key another component sends.** Bind the rule to each component that gets the key instead. Tracked in [#3859](https://github.com/hyperscaleav/omniglass/issues/3859).
