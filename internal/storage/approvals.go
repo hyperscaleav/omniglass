@@ -54,7 +54,7 @@ var (
 	// it was decided, or what the match finds changed.
 	ErrApprovalChanged = errors.New("storage: approval changed since it was read")
 	// ErrApprovalChoice is an approval of an item with several choices that
-	// names none of them.
+	// names none of them by uuid.
 	ErrApprovalChoice = errors.New("storage: approval needs one of its choices")
 	// ErrApprovalKind is a filter on a kind no source has.
 	ErrApprovalKind = errors.New("storage: no such approval kind")
@@ -133,7 +133,7 @@ type ApprovalScopes struct {
 }
 
 // ApprovalDecision is one item to approve or reject, and for an approval of
-// an item with several choices, the one chosen, by its name or its uuid.
+// an item with several choices, the uuid of the one chosen (never a name).
 type ApprovalDecision struct{ ID, Choice string }
 
 // ApprovalResult is what became of one item: a refusal in Err, or the

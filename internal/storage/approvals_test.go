@@ -507,9 +507,12 @@ func TestAnItemIDThatIsNotTextIsNotFound(t *testing.T) {
 	r.wantLink("the good one approved", "cloud", "d1", "codec-1 by proposal")
 }
 
-// A choice names the target by its name or its uuid, as every reference does
-// (ADR-0062).
-func TestAChoiceIsNamedByNameOrUUID(t *testing.T) {
+// A choice is the uuid of one of the item's candidates, never a name (#3835):
+// a uuid has no second reading, so two candidates that share a name, a
+// candidate the caller cannot see and a name nothing has never need telling
+// apart. A candidate's name, or the uuid of a thing that is not one of this
+// item's candidates, is refused as no choice.
+func TestAChoiceIsACandidatesUUIDOnly(t *testing.T) {
 	t.Parallel()
 	r := newMatchRig(t)
 	r.at("cloud", "platform", "")
@@ -521,19 +524,20 @@ func TestAChoiceIsNamedByNameOrUUID(t *testing.T) {
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
 	r.match()
 	a := r.only("two have it")
-	if res := r.approve(a.ID, "codec-3"); !errors.Is(res.Err, storage.ErrApprovalChoice) {
-		t.Errorf("choosing one that is not a choice: %v", res.Err)
+	if res := r.approve(a.ID, "codec-2"); !errors.Is(res.Err, storage.ErrApprovalChoice) {
+		t.Errorf("choosing a candidate by its name: %v, want refused as no choice", res.Err)
 	}
-	if res := r.approve(a.ID, "nothing-by-this-name"); !errors.Is(res.Err, storage.ErrApprovalChoice) {
-		t.Errorf("choosing a name nothing has: %v", res.Err)
+	if res := r.approve(a.ID, r.ids["codec-3"]); !errors.Is(res.Err, storage.ErrApprovalChoice) {
+		t.Errorf("choosing the uuid of a thing that is not a candidate: %v, want refused as no choice", res.Err)
 	}
-	if res := r.approve(a.ID, "codec-2"); res.Err != nil {
-		t.Fatalf("choosing codec-2 by name: %v", res.Err)
+	r.wantLink("refused", "cloud", "d1", "")
+	if res := r.approve(a.ID, r.ids["codec-2"]); res.Err != nil {
+		t.Fatalf("choosing codec-2 by its uuid: %v", res.Err)
 	}
-	r.wantLink("chosen by name", "cloud", "d1", "codec-2 by proposal")
+	r.wantLink("chosen by uuid", "cloud", "d1", "codec-2 by proposal")
 }
 
-// A choice holding a NUL, or bytes that are not UTF-8, names nothing: it is
+// A choice holding a NUL, or bytes that are not UTF-8, is no uuid: it is
 // refused as no choice, and the rest of the batch still goes through.
 func TestAChoiceThatIsNotTextNamesNothing(t *testing.T) {
 	t.Parallel()
@@ -556,7 +560,7 @@ func TestAChoiceThatIsNotTextNamesNothing(t *testing.T) {
 	res, err := r.gw.ApproveApprovals(r.ctx, "", []storage.ApprovalDecision{
 		{ID: ids["d1"], Choice: "codec-1\x00"},
 		{ID: ids["d1"], Choice: "codec-\xff"},
-		{ID: ids["d2"], Choice: "panel-2"},
+		{ID: ids["d2"], Choice: r.ids["panel-2"]},
 	}, allApprovalScopes())
 	r.must(err)
 	if !errors.Is(res[0].Err, storage.ErrApprovalChoice) || !errors.Is(res[1].Err, storage.ErrApprovalChoice) || res[2].Err != nil {
@@ -566,9 +570,9 @@ func TestAChoiceThatIsNotTextNamesNothing(t *testing.T) {
 	r.wantLink("the good one approved", "cloud", "d2", "panel-2 by proposal")
 }
 
-// Names are unique only within a placement, so a name two candidates share
-// names neither: it is refused, and each is still chosen by its uuid.
-func TestAChoiceNameTwoCandidatesShareIsRefused(t *testing.T) {
+// Names are unique only within a placement, so two candidates may share one:
+// the name is refused, as every name is, and each is chosen by its uuid.
+func TestTwoCandidatesThatShareANameAreChosenByUUID(t *testing.T) {
 	t.Parallel()
 	r := newMatchRig(t)
 	r.location("room-a", "")
@@ -594,9 +598,9 @@ func TestAChoiceNameTwoCandidatesShareIsRefused(t *testing.T) {
 	}
 }
 
-// A choice is named only among the candidates the caller may read: a hidden
-// candidate, by its name or its uuid, is refused as no choice, the same as a
-// name nothing has, so guessing does not find what the item leaves out.
+// A choice counts only among the candidates the caller may read: a hidden
+// candidate's uuid is refused as no choice, the same as its name or a name
+// nothing has, so guessing does not find what the item leaves out.
 func TestAChoiceNamesOnlyACandidateTheCallerMayRead(t *testing.T) {
 	t.Parallel()
 	r := newMatchRig(t)

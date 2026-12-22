@@ -3,6 +3,7 @@ package api_test
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -117,15 +118,17 @@ func TestTheApprovalsInboxOverTheAPI(t *testing.T) {
 	for _, it := range list.Approvals {
 		byName[it.Subject.Name] = it.ID
 	}
-	var d1Choice string
+	var d1Choice, d1Name string
 	for _, it := range list.Approvals {
 		if it.Subject.Name == "d1" {
-			d1Choice = it.Choices[1].ID
+			d1Choice, d1Name = it.Choices[1].ID, it.Choices[1].Name
 		}
 	}
+	// The choice is the candidate's uuid only (#3835): its name is refused.
 	must(json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/approvals:approve", map[string]any{"items": []map[string]any{
-		{"id": byName["d1"]}, {"id": byName["d1"], "choice": d1Choice}}}, http.StatusOK), &res))
-	if res.Results[0].Status != http.StatusUnprocessableEntity || res.Results[1].Outcome != "approved" || res.Results[1].RelationshipID == "" {
+		{"id": byName["d1"]}, {"id": byName["d1"], "choice": d1Name}, {"id": byName["d1"], "choice": d1Choice}}}, http.StatusOK), &res))
+	if res.Results[0].Status != http.StatusUnprocessableEntity || res.Results[1].Status != http.StatusUnprocessableEntity ||
+		!strings.Contains(res.Results[1].Reason, "uuid") || res.Results[2].Outcome != "approved" || res.Results[2].RelationshipID == "" {
 		t.Fatalf("approving d1: %+v", res)
 	}
 	must(json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/approvals:reject", map[string]any{"ids": []string{byName["d2"], byName["d1"]}}, http.StatusOK), &res))

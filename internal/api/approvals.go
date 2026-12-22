@@ -32,7 +32,7 @@ type approvalSubjectBody struct {
 
 type approvalChoiceBody struct {
 	Kind      string `json:"kind" enum:"component,system" doc:"What kind of thing it is"`
-	ID        string `json:"id" doc:"Its uuid, the address to navigate by. An approval names its choice by this uuid or by its name"`
+	ID        string `json:"id" doc:"Its uuid, the address to navigate by, and what an approval names as its choice"`
 	Name      string `json:"name" doc:"Its name"`
 	Label     string `json:"label,omitempty" doc:"What an operator reads for it; absent when it has no label, and the name stands in"`
 	CanChoose bool   `json:"can_choose" doc:"Whether the caller may update it, so may approve the item by choosing it"`
@@ -71,7 +71,7 @@ type listApprovalsOutput struct {
 
 type approvalDecisionBody struct {
 	ID     string `json:"id" minLength:"1" doc:"The item's id, as the list gave it"`
-	Choice string `json:"choice,omitempty" doc:"The choice to link it to, by its name or its uuid, counted only among the choices the caller may read; a name two of them share is refused. Needed for an item with several choices; one with one choice links to it"`
+	Choice string `json:"choice,omitempty" doc:"The uuid of the choice to link it to, as the list gives it, never its name. Needed for an item with several choices; one with one choice links to it. Anything else, a name or the uuid of something that is not one of the choices the caller can see, is refused"`
 }
 
 type approveApprovalsInput struct {
@@ -199,7 +199,7 @@ func approvalRefusal(err error) (int, string, bool) {
 	case errors.Is(err, storage.ErrApprovalChanged):
 		return http.StatusConflict, "it changed since it was read: read the list again", true
 	case errors.Is(err, storage.ErrApprovalChoice):
-		return http.StatusUnprocessableEntity, "choose one of its choices", true
+		return http.StatusUnprocessableEntity, "choose one of its choices by the uuid the list gives it; a name is not taken", true
 	}
 	mapped := mapRelationshipErr(err)
 	var m *huma.ErrorModel

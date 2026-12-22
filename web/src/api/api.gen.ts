@@ -962,7 +962,7 @@ export const ApprovalChoiceBodyKind = {
 export type ApprovalChoiceBody = {
   /** Whether the caller may update it, so may approve the item by choosing it */
   can_choose: boolean;
-  /** Its uuid, the address to navigate by. An approval names its choice by this uuid or by its name */
+  /** Its uuid, the address to navigate by, and what an approval names as its choice */
   id: string;
   /** What kind of thing it is */
   kind: ApprovalChoiceBodyKind;
@@ -1059,7 +1059,7 @@ export type ApprovalBody = {
 };
 
 export type ApprovalDecisionBody = {
-  /** The choice to link it to, by its name or its uuid, counted only among the choices the caller may read; a name two of them share is refused. Needed for an item with several choices; one with one choice links to it */
+  /** The uuid of the choice to link it to, as the list gives it, never its name. Needed for an item with several choices; one with one choice links to it. Anything else, a name or the uuid of something that is not one of the choices the caller can see, is refused */
   choice?: string;
   /**
      * The item's id, as the list gave it
