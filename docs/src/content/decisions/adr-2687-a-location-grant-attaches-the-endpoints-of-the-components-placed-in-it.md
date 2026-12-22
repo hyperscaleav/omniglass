@@ -15,3 +15,4 @@ refs: [2687, 1498, 10, 961]
   - **The permission alone.** Inert at a location, as above; it would have helped only a component-scoped deploy grant.
   - **Every resource that hangs off a component.** Tasks, alarms, commands and notifications keep their own tier: commissioning needs the endpoint, and widening the others (acknowledging, commanding) is the rest of #10, not this.
   - **Editing through the location grant.** The modify actions stay on their own tier for the endpoint as for the component (#10), so the tech edits an endpoint it attached only with a component-scoped grant.
+- **Amended by [ADR-3873](/developer/architecture/decisions/adr-3873/):** the deploy role also carries `endpoint:run`, and a location grant reaches endpoint run as it reaches read and create (#3873).
