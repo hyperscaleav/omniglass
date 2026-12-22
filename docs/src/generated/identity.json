@@ -495,6 +495,12 @@
       "no_label": "no operator surface of its own: the server is shown through its platform component, which carries the label"
     },
     {
+      "table": "port_type",
+      "shape": "fixed key, declared by the platform",
+      "reason": "keyed by a port type's name, a closed set the code declares and the boot seed reconciles the table to",
+      "labelled": false
+    },
+    {
       "table": "product",
       "shape": "key-bearing",
       "labelled": true

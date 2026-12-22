@@ -1,0 +1,31 @@
+# The connection catalog (#3808, #3634): what a port can be and what it
+# carries. The boot seed writes the port types into port_type on every start;
+# the table has no operator write path, so the seed holds it to this list and
+# deletes a row that drops out. A driver's port declaration (a poll's `port:`)
+# is checked against it when the driver is saved.
+#
+# This first cut holds network and power only. Video, audio and control ports
+# come with the ports phase (#3804), and the connections built on them with
+# #3752.
+#
+# Fields of a port type:
+#   name       the port type, as a driver names it (lower case, words joined by -)
+#   label      how the console names it
+#   protocols  the protocols a port of this type may carry
+#
+# Fields of a protocol:
+#   name      the protocol, as a driver names it (lower case, words joined by _)
+#   label     how the console names it
+#   fact      the word rules and the walk use for what the port says about it:
+#             link (is the link up) or power (is power flowing)
+#   fact_key  the key a port reports that fact under (link-state[ge2])
+
+port_types:
+  - { name: iec-outlet, label: IEC outlet, protocols: [ac_power] }
+  - { name: rj45, label: RJ45, protocols: [network, poe] }
+  - { name: sfp, label: SFP, protocols: [network] }
+
+protocols:
+  - { name: ac_power, label: AC power, fact: power, fact_key: outlet-state }
+  - { name: network, label: Network, fact: link, fact_key: link-state }
+  - { name: poe, label: PoE, fact: power, fact_key: port-poe-power }

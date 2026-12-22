@@ -269,12 +269,17 @@ LLDP-MIB's `lldpRemTable` (`row: neighbor`; `lldp-neighbor-name`, `lldp-neighbor
 `lldp-neighbor-port-id` at rows like `0.3.1`, the neighbor on local port 3), and its `forwarding` poll
 walks Q-BRIDGE-MIB's `dot1qTpFdbTable` (`row: address`; `fdb-port` at rows like `1.2.0.0.0.0.1`, the
 filtering database then the address's six octets). Its `ports` poll reads each port's ifIndex as
-`port-index`, the number the simulated switch's two tables name a port by. The server reads these
-keys to [propose which component depends on which port](/concepts/fleet/core-entities/#proposed-dependencies-discovery-proposes-an-operator-decides).
-It reads LLDP's local port and the forwarding table's port as that ifIndex, which holds for the Gantry
-line and many switches but not all: one whose bridge port numbers or LLDP port numbers differ from
-its ifIndex needs dot1dBasePortIfIndex and lldpLocPortTable read too, which no shipped driver does
-yet; until then its proposals name the bare port number, which reads no link.
+`port-index`. The other two polls each say which port a row belongs to with
+[`port_of`](/developer/integration/driver-spec/#ports): a lookup key the port reports, and an
+expression over the row that gives the value to match. `neighbors` declares
+`port_of: { lookup: port-index, key: "parts[1]" }`, so row `0.3.1` belongs to the port whose
+`port-index` is 3. `forwarding` declares `port_of: { lookup: port-index, key: "values['fdb-port']" }`,
+so each address belongs to the port its `fdb-port` value names. This works when the switch names a
+port in these tables by a number its `ports` poll also reports. The server reads these keys on each port to
+[propose which component depends on which port](/concepts/fleet/core-entities/#proposed-dependencies-discovery-proposes-an-operator-decides).
+A poll that emits `lldp-neighbor-name`, `lldp-neighbor-chassis-id`, `lldp-neighbor-port-id` or
+`fdb-port` must declare `port_of`: without it the server could not tell which port a row is on, so
+the save (or the seed) is refused, naming the poll.
 
 ## Check, preview, and run a poll now
 

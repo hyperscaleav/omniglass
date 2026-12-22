@@ -1,0 +1,74 @@
+package connection
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestTheShippedCatalogHasTheFirstPortTypesAndProtocols(t *testing.T) {
+	var types []string
+	for _, pt := range PortTypes() {
+		types = append(types, pt.Name)
+	}
+	for _, want := range []string{"iec-outlet", "rj45", "sfp"} {
+		if !slices.Contains(types, want) {
+			t.Errorf("port types %v lack %s", types, want)
+		}
+	}
+	rj45, ok := PortTypeByName("rj45")
+	if !ok || rj45.Label != "RJ45" || !slices.Equal(rj45.Protocols, []string{"network", "poe"}) {
+		t.Fatalf("rj45 = %+v, %v", rj45, ok)
+	}
+	for _, c := range []struct{ name, label, fact, key string }{
+		{"network", "Network", FactLink, "link-state"},
+		{"poe", "PoE", FactPower, "port-poe-power"},
+		{"ac_power", "AC power", FactPower, "outlet-state"},
+	} {
+		p, ok := ProtocolByName(c.name)
+		if !ok || p.Label != c.label || p.Fact != c.fact || p.FactKey != c.key {
+			t.Errorf("protocol %s = %+v, %v; want label %q, fact %q on %q", c.name, p, ok, c.label, c.fact, c.key)
+		}
+	}
+}
+
+func TestACatalogRowTheCodeCannotHonorIsRefused(t *testing.T) {
+	for _, c := range []struct{ name, doc, want string }{
+		{"unknown protocol", "port_types:\n  - { name: rj45, label: RJ45, protocols: [telepathy] }\nprotocols: []\n", "telepathy"},
+		{"no protocols", "port_types:\n  - { name: rj45, label: RJ45, protocols: [] }\nprotocols: []\n", "carries no protocol"},
+		{"no label", "port_types:\n  - { name: rj45, protocols: [network] }\nprotocols:\n  - { name: network, label: Network, fact: link, fact_key: link-state }\n", "label"},
+		{"bad name", "port_types:\n  - { name: RJ 45, label: RJ45, protocols: [network] }\nprotocols:\n  - { name: network, label: Network, fact: link, fact_key: link-state }\n", "lower-case"},
+		{"twice", "port_types:\n  - { name: rj45, label: RJ45, protocols: [network] }\n  - { name: rj45, label: RJ45, protocols: [network] }\nprotocols:\n  - { name: network, label: Network, fact: link, fact_key: link-state }\n", "twice"},
+		{"unknown fact", "port_types: []\nprotocols:\n  - { name: network, label: Network, fact: mood, fact_key: link-state }\n", "mood"},
+		{"unknown field", "port_types: []\nprotocols: []\nmediums: []\n", "mediums"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := Parse([]byte(c.doc))
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("Parse = %v, want an error naming %q", err, c.want)
+			}
+		})
+	}
+}
+
+func TestAPortTypeSaysWhichProtocolsFitIt(t *testing.T) {
+	if err := CheckPort("rj45", []string{"network", "poe"}); err != nil {
+		t.Fatalf("rj45 carrying network and PoE: %v", err)
+	}
+	for _, c := range []struct {
+		typ       string
+		protocols []string
+		want      string
+	}{
+		{"usb-z", []string{"network"}, `port type "usb-z" is not one the catalog holds`},
+		{"rj45", nil, "carries no protocol"},
+		{"rj45", []string{"ac_power"}, `"ac_power" does not fit port type RJ45`},
+		{"rj45", []string{"network", "network"}, `"network" twice`},
+		{"iec-outlet", []string{"warp"}, `protocol "warp" is not one the catalog holds`},
+	} {
+		err := CheckPort(c.typ, c.protocols)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("CheckPort(%s, %v) = %v, want %q", c.typ, c.protocols, err, c.want)
+		}
+	}
+}
