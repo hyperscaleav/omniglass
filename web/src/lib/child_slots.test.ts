@@ -24,6 +24,18 @@ describe("offeredChildren", () => {
     expect(got).toEqual(["codec-a", "codec-b", "codec-c"]);
   });
 
+  it("never offers the platform system, which fills no slot", () => {
+    const platform = sys("platform", "platform", { system_type: "platform" } as Partial<System>);
+    const got = offeredChildren(uuidFor("room"), slot(), [], [room, platform, top], undefined).map((s) => s.name);
+    expect(got).toEqual(["codec-c"]);
+  });
+
+  it("offers nothing for the platform system's own slots, which take no fill", () => {
+    const platform = sys("platform", "platform", { system_type: "platform" } as Partial<System>);
+    const got = offeredChildren(uuidFor("platform"), slot(), [], [platform, room, top], undefined);
+    expect(got).toEqual([]);
+  });
+
   it("never offers the system its own slot", () => {
     const got = offeredChildren(uuidFor("room"), slot(), [], [room], undefined);
     expect(got).toEqual([]);

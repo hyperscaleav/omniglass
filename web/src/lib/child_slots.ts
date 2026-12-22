@@ -3,6 +3,7 @@ import type { EffectiveSlot } from "./system_slots";
 import type { System } from "./systems";
 import { describeError } from "./format";
 import { entityLabel } from "./entities";
+import { PLATFORM_SYSTEM_TYPE } from "./outline";
 
 // Slots that hold systems (#3645). A slot holds components or systems, never
 // both. Any system the person may write can fill one (#3636), not only this
@@ -21,11 +22,14 @@ export const componentSlots = <T extends { holds?: string }>(slots: T[]): T[] =>
 // of this system's slots yet. The server refuses a loop of members. The health read says which are in a slot by id; until it
 // answers, the slots' own names do.
 export function offeredChildren(system: string, slot: EffectiveSlot, slots: EffectiveSlot[], systems: System[], health: FleetHealth | undefined): System[] {
+  // The platform system neither fills a slot nor takes a fill: the server refuses both.
+  const isPlatform = (s: System) => s.system_type === PLATFORM_SYSTEM_TYPE;
+  if (systems.some((s) => (s.id === system || s.name === system) && isPlatform(s))) return [];
   const accepted = slot.accepted_standards ?? [];
   const held = new Set((health?.members ?? []).filter((m) => m.kind === "system" && m.slot).map((m) => m.id));
   const names = new Set(health ? [] : slots.filter(holdsSystems).flatMap((r) => r.assigned_to ?? []));
   return systems
-    .filter((s) => s.id !== system && s.name !== system && !held.has(s.id) && !names.has(s.name))
+    .filter((s) => s.id !== system && s.name !== system && !isPlatform(s) && !held.has(s.id) && !names.has(s.name))
     .filter((s) => !accepted.length || (!!s.standard && accepted.includes(s.standard)))
     .sort((a, b) => entityLabel(a).localeCompare(entityLabel(b)));
 }
