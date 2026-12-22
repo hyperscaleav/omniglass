@@ -366,9 +366,8 @@ alarm and its age), its product, and its four tabs: **Overview**, **Telemetry**,
 Overview opens with **Alarms** when the component has any open (severity, message, age, and whether
 anyone has acknowledged it; a cleared alarm is history, not a state). With none open the box is not
 there. Then **at a glance** (below), **what it is** (product, vendor, driver, and every
-property the contract resolved to a value: model, serial, firmware, the RMA facts), the
-**systems it serves**, each with the slot it fills there and the primary marked when there
-is more than one, and how it is collected (below). Each section's explainer is on its label's
+property the contract resolved to a value: model, serial, firmware, the RMA facts), and how it
+is collected (below). The systems it is in sit in the strip above the component card. Each section's explainer is on its label's
 tooltip. Every value the component holds is on Telemetry, and its charts are metric lines on the
 Timeline; Overview repeats only the starred ones.
 
