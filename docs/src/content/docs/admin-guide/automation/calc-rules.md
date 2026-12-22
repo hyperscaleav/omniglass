@@ -245,4 +245,5 @@ instead, on a component or a system rule ([windows and folds](/concepts/rules/ca
 
 ## Limits today
 
+- **A fold does not read a record's values yet.** A fold over a standard window reads only the component's own values, not those a service keeps under a record linked to it. Tracked in [#3839](https://github.com/hyperscaleav/omniglass/issues/3839).
 - **Windowed inputs are written outside the console.** The console form does not show a window, so a windowed input is written from the CLI or the API. Tracked in [#1143](https://github.com/hyperscaleav/omniglass/issues/1143).
