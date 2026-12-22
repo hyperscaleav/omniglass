@@ -154,11 +154,13 @@ A change that reshapes the schema and needs rows for the shape to be usable neve
   squashed chain silently drops any row a migration inserted.
 - **The boot seed** (`internal/seed/*.yaml`, on every server start): ship-with reference data,
   upserted into the `builtin` namespace on `(namespace, name)` with `ON CONFLICT DO UPDATE`, so a release
-  can correct or withdraw a shipped row and never writes an operator's. Two tables with no operator
+  can correct or withdraw a shipped row and never writes an operator's. Three tables with no operator
   write path, whose leftover rows would not sit inert, reconcile to the declared set and delete what
   dropped out: `choice_alternate`
-  ([ADR-0087](/developer/architecture/decisions/adr-0087/))
-  and `reserved_key`, which mirrors the names `writerclass` reserves.
+  ([ADR-0087](/developer/architecture/decisions/adr-0087/)),
+  `reserved_key`, which mirrors the names `writerclass` reserves, and `port_type`, the port types
+  the driver spec checks a `port` against
+  ([ADR-3808](/developer/architecture/decisions/adr-3808/)).
 - **One-time data backfills** (dbmate, data only): transform existing operator rows to meet a new
   constraint, run once, and change nothing on a second run.
 

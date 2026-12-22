@@ -146,6 +146,20 @@ describe("EndpointDetail collector", () => {
   });
 });
 
+// #3504: an endpoint nothing has probed has no reachability, and its ladder
+// must not call that down.
+describe("EndpointDetail never probed", () => {
+  it("does not read down in the reach ladder", async () => {
+    const never = { ...reach.endpoints[0], reachability: null, session: undefined, gate_reasons: undefined, last_seen: undefined, layers: [], history: [], pending: "no-outpost" };
+    const server = api({ "/components/{name}/reachability": { component: "panel-1", endpoints: [never] } });
+    render(() => <EndpointDetail id={eid} host="blade" />);
+    await server.settle();
+    const ladder = document.querySelector('[data-field="ladder"]') as HTMLElement;
+    expect(ladder.textContent).not.toMatch(/endpoint down/);
+    expect(ladder.textContent).toMatch(/not probed yet/);
+  });
+});
+
 describe("EndpointDetail", () => {
   it("renders every field id in the drawer and in the expanded row, the same ones", async () => {
     const d = await mountDrawer();

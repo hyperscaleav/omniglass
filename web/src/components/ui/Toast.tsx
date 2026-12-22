@@ -1,3 +1,4 @@
+import { layerStyle } from "../../lib/layers";
 import { Show, createSignal, onCleanup, onSettled } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Portal } from "@solidjs/web";
@@ -137,7 +138,8 @@ export function Toaster(): JSX.Element {
   return (
     <Portal>
       <Region limit={MAX_TOASTS} duration={DEFAULT_TOAST_TTL_MS} swipeDirection="right">
-        <List class="toast toast-end toast-bottom z-70" data-testid="toaster" />
+        {/* Each card is a status, not a list item, so the list says it is a group (#3245). */}
+        <List role="group" class="toast toast-end toast-bottom" style={layerStyle("toast")} data-testid="toaster" />
       </Region>
     </Portal>
   );

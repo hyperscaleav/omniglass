@@ -44,6 +44,9 @@ type CeilingResult struct {
 	Reference      float64
 	HasReference   bool
 	ReferenceLabel string
+	// ReferenceUnit names what Reference counts a second: the unit of the
+	// bottleneck queue's own arrival (see QueueUnit).
+	ReferenceUnit string
 }
 
 // Ceiling derives the live ceiling from the bottleneck: the actual arrival
@@ -72,7 +75,7 @@ func (c CeilingResult) String() string {
 	if c.Withheld {
 		s := c.Message
 		if c.HasReference {
-			s += fmt.Sprintf("; %s: %.1f/s (%s)", CalibratedReferenceLabel, c.Reference, c.Bottleneck)
+			s += fmt.Sprintf("; %s: %.1f %s/s (%s)", CalibratedReferenceLabel, c.Reference, c.ReferenceUnit, c.Bottleneck)
 		}
 		return s
 	}

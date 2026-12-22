@@ -256,16 +256,28 @@ func foldWhole(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.TypedIn
 }
 
 // shareOf is time_in_state's number: the seconds held over the seconds
-// covered from from to end (missing when nothing was covered).
+// covered from from to end (missing when nothing was covered). It is exactly
+// 1 when the state held throughout and exactly 0 when it never held.
 func shareOf(from *time.Time, held float64, end time.Time, rows int64) metricFoldResult {
 	if from == nil {
 		return metricFoldResult{rows: rows}
 	}
-	covered := end.Sub(*from).Seconds()
+	// Both spans are whole microseconds (the database's clock grain). Held is
+	// a sum of float parts, so round it to microseconds before comparing: a
+	// state held throughout then reads exactly 1, not a hair under (#3296).
+	covered := end.Sub(*from).Microseconds()
 	if covered <= 0 {
 		return metricFoldResult{rows: rows}
 	}
-	return metricFoldResult{value: math.Min(1, math.Max(0, held/covered)), ok: true, from: *from, rows: rows}
+	heldUS := int64(math.Round(held * 1e6))
+	value := 0.0
+	switch {
+	case heldUS >= covered:
+		value = 1
+	case heldUS > 0:
+		value = float64(heldUS) / float64(covered)
+	}
+	return metricFoldResult{value: value, ok: true, from: *from, rows: rows}
 }
 
 // foldCarryLookback is how far before a span time_above looks for the value

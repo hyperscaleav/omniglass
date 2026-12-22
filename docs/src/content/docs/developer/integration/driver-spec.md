@@ -161,6 +161,51 @@ column each. The save refuses a `row` that is not one lowercase word of at most 
 alone), and one on a poll that names no rows: a poll that reads no table and declares no static
 instance (`name[instance]`). A poll of static instances may declare one too (`row: fan`).
 
+### Ports
+
+A poll whose rows are a device's ports (a switch's ports, a PDU's outlets) says so with **`port`**:
+its `type`, the connector (`rj45`, `sfp`, `iec-outlet`), and its `protocols`, what the port carries
+(`network`, `poe`, `ac_power`). Each row is then a port of the component, named by the instance its
+data lands under (`ge2`, `3`), and every value reported under that instance is the port's, whichever
+poll reported it. The driver lists no ports by hand: the rows the device answers with are its ports,
+so one driver reads a model with 8 ports and a model with 48 the same way. Nothing new is stored: a
+component's ports are read from the values it already holds
+([`GET /components/{name}/ports`](/reference/api/), `omniglass component port list`, and
+the [Ports card](/user-guide/basics/fleet/#ports) on its page).
+
+A poll whose rows are not ports but belong to one (an LLDP neighbor seen on a port, an address the
+switch learned on one) says which port with **`port_of`**: `lookup`, a key the driver's port poll
+emits, and `key`, an [expression](/concepts/rules/expressions/) over the row that gives the value to
+look for. The row belongs to the port whose `lookup` value equals it, on the same endpoint. The API marks a `lookup` value on each port (`lookup: true`), since it is a join
+key rather than a fact about the port, and the Ports card leaves it out. The
+expression sees `instance` (the row's instance), `parts` (that instance split on dots) and `values`
+(the row's values by key, as text), and must give text:
+
+```yaml
+polls:
+  - name: ports
+    row: port
+    port: { type: rj45, protocols: [network, poe] }
+    instance: { oid: "1.3.6.1.2.1.31.1.1.1.1" }          # ifName: ge1, ge2
+    emits:
+      - { name: link-state, extract: { oid: "1.3.6.1.2.1.2.2.1.8" }, transform: { map: { "1": up, "2": down } } }
+      - { name: port-index, extract: { oid: "1.3.6.1.2.1.2.2.1.1" } }   # ifIndex: 1, 2
+  - name: neighbors
+    row: neighbor
+    port_of: { lookup: port-index, key: "parts[1]" }      # 0.3.1: the neighbor on port index 3
+    emits:
+      - { name: lldp-neighbor-name, extract: { oid: "1.0.8802.1.1.2.1.4.1.1.9" } }
+```
+
+Each protocol names the word a rule reads for it: `network` and `poe` the port's `link` and `power`,
+`ac_power` an outlet's `power`. The port types, the protocols and those words come with Omniglass
+(`internal/connection/catalog.yaml`); the save refuses a type or a protocol it does not hold, a
+protocol the type does not carry, `port` or `port_of` on a poll that reads no table, both on one poll,
+a `port_of` with no `lookup` or no `key`, a `key` that does not compile or does not give text, a
+`lookup` that no port poll of the spec emits, and a poll that emits `lldp-neighbor-name`,
+`lldp-neighbor-chassis-id`, `lldp-neighbor-port-id` or `fdb-port` with no `port_of`. Switch discovery
+reads those keys only on the port a row belongs to, so without `port_of` it would read nothing.
+
 A poll may declare `min_interval`, the fastest a **settle watch** may read it (#2891): while a
 delivered command whose target the poll emits is unsettled, the outpost reads the poll every second
 until the command's window closes, never faster than this. A duration above zero and no slower than

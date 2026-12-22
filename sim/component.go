@@ -299,6 +299,9 @@ type Component struct {
 	// powers nothing; bootDelay is its product's boot delay.
 	outlets   spec.OutletsFunc
 	bootDelay time.Duration
+	// ports is what its product declares of its ports and its own power
+	// (#3831), the zero Ports for a product that declares none.
+	ports spec.Ports
 	// memo is the engine's memo of room readings (#2797), nil on a component
 	// standing alone, which keeps its own.
 	memo        *roomMemo

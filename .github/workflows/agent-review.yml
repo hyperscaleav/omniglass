@@ -364,9 +364,13 @@ jobs:
           while :; do
             mergeable=$(gh pr view "$NUMBER" --repo "$REPO" --json mergeable --jq .mergeable)
             checks=$(gh api "repos/${REPO}/commits/${HEAD_SHA}/check-runs?per_page=100" --paginate \
-              --jq '.check_runs[] | {id, name, status, conclusion}' | jq -s -c .)
-            said=$(jq -cn --arg m "$mergeable" --arg ig "$IGNORE" --argjson rq "$REQUIRE" --argjson c "$checks" \
-              '{mergeable: $m, ignore: $ig, require: $rq, checks: $c}' | bash "$script" gate)
+              --jq '.check_runs[] | {id, name, status, conclusion, suite: .check_suite.id}' | jq -s -c .)
+            # The workflow runs on this head, so the gate counts only the newest
+            # run of each workflow (#3743).
+            runs=$(gh api "repos/${REPO}/actions/runs?head_sha=${HEAD_SHA}&per_page=100" --paginate \
+              --jq '.workflow_runs[] | {id, workflow_id, check_suite_id}' | jq -s -c .)
+            said=$(jq -cn --arg m "$mergeable" --arg ig "$IGNORE" --argjson rq "$REQUIRE" --argjson c "$checks" --argjson r "$runs" \
+              '{mergeable: $m, ignore: $ig, require: $rq, checks: $c, runs: $r}' | bash "$script" gate)
             case "$said" in
               review) echo "the other checks are green; reviewing"; break ;;
               hold:*)

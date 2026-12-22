@@ -4,6 +4,8 @@ import { keyPrefix, revalidated, useRead, useReads } from "../lib/read";
 import TabRail from "./TabRail";
 import ConfigureFace from "./ConfigureFace";
 import DependenciesPanel from "./DependenciesPanel";
+import PortsCard from "./PortsCard";
+import { portsQuery } from "../lib/ports";
 import RelationshipsPanel from "./RelationshipsPanel";
 import SystemName from "./SystemName";
 import HealthBadge from "./HealthBadge";
@@ -193,6 +195,8 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   // A key read as a table, or declared with static instances (#2889), is
   // listed by its instances on Telemetry, so What it is leaves it out.
   const instancesQ = useRead(componentInstancesQuery, () => !!component() && ([id()] as const), { refetchInterval: LEAF_POLL_MS });
+  // Its ports (#3808), on the same poll, so a port going down shows.
+  const portsQ = useRead(portsQuery, () => !!component() && ([id()] as const), { refetchInterval: LEAF_POLL_MS });
   const instanceKeys = createMemo(() => instanceTableKeys(instancesQ.data));
   const canUpdate = () => can(me.data, "component", "update") && (Array.isArray(component()?.actions) ? component()!.actions!.includes("update") : true);
   // An operator's remove (the audited soft DELETE): the instance leaves the table, and
@@ -548,6 +552,9 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 </ul>
               </Show>
             </section>
+            {/* Its ports, each with everything reported under it (#3808).
+                Nothing renders on a component with no ports. */}
+            <PortsCard read={portsQ} />
             {/* What it needs and what needs it (#2428). */}
             <Show when={component()}>
               {(c) => (

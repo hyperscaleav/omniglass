@@ -590,7 +590,7 @@ func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc Relatio
 	if err != nil {
 		return fmt.Errorf("storage: read ended relationship: %w", err)
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "delete", "relationship", before.ID, before.audit(), after.audit()); err != nil {
+	if err := writeAuditRes(ctx, tx, actorID, "end", "relationship", before.ID, before.audit(), after.audit()); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {

@@ -10,7 +10,7 @@ import { FAULT_GROUPS, FAULT_GROUP_LABEL, applyFaultSteps, faultActions, type Fa
 import { componentSimQuery, toImpairment, type SimComponent, type SimSurface } from "../lib/simulation";
 import Tooltip from "./ui/Tooltip";
 
-// SimFaultMenu: the named ways to break a simulated device, and Restore (#2462),
+// SimFaultMenu: the named ways to break a simulated component, and Restore (#2462),
 // generated from what its profile can do (lib/simfaults). One button opens the
 // menu; choosing an action runs it, with no JSON typed. It renders nothing for
 // a caller who may not update the simulation (the routes' own permission): a
@@ -93,8 +93,8 @@ export default function SimFaultMenu(props: {
           placement="bottom-end"
           open={open()}
           onOpenChange={setOpen}
-          aria-label={`Break ${props.name ?? "this device"}`}
-          title="Break this device on purpose, or restore it"
+          aria-label={`Break ${props.name ?? "this component"}`}
+          title="Break this component on purpose, or restore it"
           contentClass="menu z-50 w-48 rounded-box border border-base-300 bg-base-100 p-1.5 shadow-2xl focus:outline-none"
           contentLabel="Break or restore"
           data-testid="sim-fault-menu"

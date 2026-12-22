@@ -56,6 +56,9 @@ refs: [2875, 1648, 2877, 2895, 2861]
      yet render as a MAC, so on real gear the chassis ID evidence does not match. A neighbor
      that names no known component leaves the forwarding table its say on that port, so a
      device advertising a factory system name is still proposed by its learned address.
+     **Amended (#3808):** the tables' port is no longer read as ifIndex by a fixed rule. Each
+     poll declares `port_of` (a lookup and a key expression), and a poll emitting these keys
+     with no `port_of` is refused; see [ADR-3808](/developer/architecture/decisions/adr-3808/).
   5. **Scope.** A proposal is listed only when the caller reads both its ends (`component:read`),
      and an accept or a dismiss costs `component:update` on the dependent; an end outside read is
      the non-disclosing 404.

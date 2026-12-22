@@ -7,14 +7,16 @@ import (
 	"github.com/hyperscaleav/omniglass/sim/world"
 )
 
-// A component is dark when something holds it unplugged (an operator, an outlet,
-// a switch, a cable, a lock-up) or when a scripted problem on the lab calendar has
+// A component is held off when another source holds it unplugged (an operator,
+// a fault that leaves it dark) or when a scripted problem on the lab calendar has
 // it offline right now (#3829). The held wants sit in the arbiter and answer the
 // first. Scripted problems are not held: they are read off the calendar at the
-// settle's time, so they have to be asked about on their own.
+// settle's time, so they have to be asked about on their own. A component held
+// off has no power (#3831, declared.go), and what follows from that follows
+// from the declarations.
 
-// isDark says whether a component is dark, given what the arbiter holds on it and
-// whether a scripted problem has it offline. Pure.
+// isDark says whether a component is held off, given what the other sources of
+// the arbiter hold on it and whether a scripted problem has it offline. Pure.
 func isDark(held impair.Impairment, scripted bool) bool {
 	return held.Unplugged || scripted
 }
@@ -31,19 +33,4 @@ func (e *Engine) scriptedDark(d *Component, now time.Time) bool {
 	}
 	_, down := e.scriptedOffline(world.Listing{Name: d.Hostname, Slot: slot, Site: place.Site, Building: place.Building, Room: place.Room}, now)
 	return down
-}
-
-// darkNow is the set of component ids dark at now, from the held wants as they
-// stand in this settle and the scripted problems on the calendar. A derivation
-// that follows a dark component (a link, a PoE port) asks this and not
-// Arbiter.Resolved alone, which holds no scripted problem.
-func (e *Engine) darkNow(comps []*Component, now time.Time) map[string]bool {
-	held := e.arb.Resolved()
-	out := make(map[string]bool, len(held))
-	for _, d := range comps {
-		if isDark(held[d.ComponentID], e.scriptedDark(d, now)) {
-			out[d.ComponentID] = true
-		}
-	}
-	return out
 }

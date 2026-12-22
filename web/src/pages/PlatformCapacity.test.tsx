@@ -214,12 +214,12 @@ describe("PlatformCapacity page", () => {
   it("below the utilization floor says there is not enough load, with the labelled reference", async () => {
     await mount({
       ...live,
-      ceiling: { bottleneck: "ingest", withheld: true, message: "Ingest runs under 10% utilization.", reference_per_second: 900, reference_label: "calibrated reference" },
+      ceiling: { bottleneck: "ingest", withheld: true, message: "Ingest runs under 10% utilization.", reference_per_second: 900, reference_unit: "samples", reference_label: "calibrated reference" },
     });
     const c = screen.getByTestId("ceiling");
     expect(c).toHaveTextContent(/not enough load to estimate/i);
     expect(within(c).queryByTestId("ceiling-rate")).toBeNull();
-    expect(within(c).getByTestId("ceiling-reference")).toHaveTextContent("900 per second, calibrated reference");
+    expect(within(c).getByTestId("ceiling-reference")).toHaveTextContent("900 samples per second, calibrated reference");
   });
 
   it("takes no space for a list with nothing on it, and lists each one that has", async () => {

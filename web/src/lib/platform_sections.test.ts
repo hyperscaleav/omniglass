@@ -97,8 +97,8 @@ const simOutpost = (over: Partial<PlatformSimOutpost>): PlatformSimOutpost => ({
 describe("simulationSummary", () => {
   it("reads a measured window with every gap at 0 as no loss, with the device count", () => {
     const d = (n: string) => ({ component_id: n, component: n, received: {}, impaired: false, unhit: false, system: "", location_path: [] });
-    expect(simulationSummary([simOutpost({ devices: [d("a"), d("b")] })])).toEqual({ tone: "ok", text: "no loss, 2 devices" });
-    expect(simulationSummary([simOutpost({ devices: [d("a")] })])).toEqual({ tone: "ok", text: "no loss, 1 device" });
+    expect(simulationSummary([simOutpost({ devices: [d("a"), d("b")] })])).toEqual({ tone: "ok", text: "no loss, 2 components" });
+    expect(simulationSummary([simOutpost({ devices: [d("a")] })])).toEqual({ tone: "ok", text: "no loss, 1 component" });
   });
   it("names the worst unexplained gap", () => {
     const s = simOutpost({ gaps: [gap({}), gap({ gap: "published-not-landed", protocol: "", count: 1, in: 12, ratio: 1 / 12 })] });
@@ -106,7 +106,7 @@ describe("simulationSummary", () => {
   });
   it("does not call an impaired device's expected loss a fault", () => {
     const s = simOutpost({ gaps: [gap({ ratio: 0.5, reading: "impaired" })] });
-    expect(simulationSummary([s])).toEqual({ tone: "ok", text: "no loss beyond impairments, 0 devices" });
+    expect(simulationSummary([s])).toEqual({ tone: "ok", text: "no loss beyond impairments, 0 components" });
   });
   it("reads a window with no figures yet as warming up or restarted", () => {
     expect(simulationSummary([simOutpost({ state: "warming up", gaps: null })])).toEqual({ tone: "none", text: "warming up" });

@@ -1,11 +1,11 @@
 ---
 title: Component onboarding
-description: "Adding a device in one flow: its product and name, the system it serves and its location, its endpoint and driver, the credential it accepts, a test that reads its first values, and its own page."
+description: "Adding a component in one flow: its product and name, the system it serves and its location, its endpoint and driver, the credential it accepts, a test that reads its first values, and its own page."
 sidebar:
   order: 301
 ---
 
-Adding a device is one flow that ends with data. **Add a component** walks six steps on one page:
+Adding a component is one flow that ends with data. **Add a component** walks six steps on one page:
 what it is, where it sits, how the outpost reaches it, the credential it accepts, a test that reads
 it now, and the component's own page with its first values. Each step is a piece of the console you
 also meet elsewhere (the create form's naming, the placement pickers, a driver's inputs, the secret
@@ -18,8 +18,8 @@ pieces is [the model in one pass](/getting-started/the-model/) and [data collect
 
 - **Explore**, **New**, **Component** (or a location row's **+**, which starts it at that location).
 - A **system's** page: **Add a component** beside its Components, which starts it in that system.
-- In a lab, the **Simulation** page: **Add and monitor a device**, which starts it on a simulated
-  device (below).
+- In a lab, the **Simulation** page: **Add and monitor a component**, which starts it on a simulated
+  component (below).
 
 It needs `component:create` and `endpoint:create`; joining a system also needs `system:update` on it.
 The plain create form, which creates the component alone, stays one link away as **Use the plain

@@ -103,7 +103,7 @@ export function simulatorConnected(me: Me | null | undefined, f: SimFleet | unde
   return !showcase && can(me, "simulation", "read") && f?.connected === true;
 }
 
-// planSimComponent previews a new simulated device of a product beside the
+// planSimComponent previews a new simulated component of a product beside the
 // outpost (#2460): the address it would answer on and the driver attach the
 // simulator answers to. Creates and reserves nothing; the add-a-component flow
 // fills its endpoint from it.

@@ -127,7 +127,7 @@ export default function SystemMap(props: {
                     aria-label={slot()}
                     class={`${place()} cursor-default`}
                     style={at()}
-                    contentClass="z-100 max-w-56 rounded-box border border-base-300 bg-base-100 px-2.5 py-1.5 text-xs leading-snug shadow-lg"
+                    contentClass="max-w-56 rounded-box border border-base-300 bg-base-100 px-2.5 py-1.5 text-xs leading-snug shadow-lg"
                     content={<>{slot()}: nobody staffs this position.</>}
                   >
                     <span data-glyph class={`inline-flex ${healthHue(null)}`}>
@@ -157,7 +157,7 @@ export default function SystemMap(props: {
                       style={at()}
                       onClick={() => (props.onOpen ? props.onOpen(id(), kind()) : navigate(`/${kind()}s/${id()}`))}
                       contentTestId="mapmarker-detail"
-                      contentClass="z-100 flex max-w-64 flex-col gap-0.5 rounded-box border border-base-300 bg-base-100 px-2.5 py-1.5 text-xs leading-snug shadow-lg"
+                      contentClass="flex max-w-64 flex-col gap-0.5 rounded-box border border-base-300 bg-base-100 px-2.5 py-1.5 text-xs leading-snug shadow-lg"
                       content={
                         <>
                           <span class="font-medium">{label()}</span>

@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { render, fireEvent, screen, waitFor } from "../../testing/render";
+import { axeViolations } from "../../test-axe";
 import { Toaster, clearToasts, dismissToast, toast, toasts, MAX_TOASTS } from "./Toast";
 
 // The toast (#1155, #2485): any surface raises a notice, the shell's one
@@ -18,6 +19,16 @@ describe("Toast", () => {
     expect(card.getAttribute("data-tone")).toBe("success");
     expect(screen.getByRole("region").contains(card)).toBe(true);
     expect(container.contains(card)).toBe(false);
+  });
+
+  it("holds its toasts in a list that passes the list rule (#3245)", async () => {
+    render(() => <Toaster />);
+    toast.info("set-volume issued", { ttlMs: 0 });
+    toast.info("second", { ttlMs: 0 });
+    await waitFor(() => expect(screen.getAllByTestId("toast")).toHaveLength(2));
+    const region = screen.getByTestId("toaster");
+    expect(await axeViolations(region, ["list"])).toEqual([]);
+    expect(await axeViolations(document.body, ["list"])).toEqual([]);
   });
 
   it("moves the focus to the region on Alt+T, and Esc closes the focused toast", async () => {

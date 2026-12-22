@@ -341,7 +341,7 @@ function StateSection(props: { sim: ComponentSim; canSet: boolean; id: string })
   return (
     <Show when={paths().length > 0}>
       <section class="flex flex-col gap-3" data-testid="sim-state-form">
-        <Eyebrow label="State" hint="The device's settable state, generated from its profile: each path its API sets to a fixed list of values. Setting one is the same request a named fault makes, so the chip above follows." />
+        <Eyebrow label="State" hint="The component's settable state, generated from its profile: each path its API sets to a fixed list of values. Setting one is the same request a named fault makes, so the chip above follows." />
         <Show when={err()}><div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div></Show>
         <div class="grid grid-cols-2 gap-3">
           <For each={paths()}>
@@ -370,8 +370,8 @@ function BehaviorsSection(props: { sim: ComponentSim }) {
   const items = () => props.sim.behaviors ?? [];
   return (
     <section class="flex flex-col gap-3" data-testid="sim-behaviors">
-      <Eyebrow label="Behaviors" hint="What the device's profile changes on its own over time (a temperature that drifts, a heartbeat), so a collector sees live data without anyone touching it." />
-      <Show when={items().length > 0} fallback={<p class="text-sm text-muted">No behaviors declared: this device changes only when something is sent to it.</p>}>
+      <Eyebrow label="Behaviors" hint="What the component's profile changes on its own over time (a temperature that drifts, a heartbeat), so a collector sees live data without anyone touching it." />
+      <Show when={items().length > 0} fallback={<p class="text-sm text-muted">No behaviors declared: this component changes only when something is sent to it.</p>}>
         <ul class="divide-y divide-base-300 rounded-box border border-base-300">
           <For each={items()} keyed={(b) => b.name}>
             {(b) => (
@@ -394,8 +394,8 @@ function EventsSection(props: { sim: ComponentSim }) {
   const a = (): SimComponent | undefined => props.sim.activity;
   return (
     <section class="flex flex-col gap-3" data-testid="sim-events">
-      <Eyebrow label="Events" hint="This device's own log of what reached it: requests, state changes, sessions." />
-      <p class="text-sm text-muted" data-testid="sim-events-gap">The simulator counts what reaches a device but keeps no log of it yet, so there is no per-request history to show (tracked in #2524).</p>
+      <Eyebrow label="Events" hint="This component's own log of what reached it: requests, state changes, sessions." />
+      <p class="text-sm text-muted" data-testid="sim-events-gap">The simulator counts what reaches a component but keeps no log of it yet, so there is no per-request history to show (tracked in #2524).</p>
       <Show when={a()}>
         {(d) => (
           <div class={KV_GRID}>
@@ -606,7 +606,7 @@ function ImpairmentSection(props: {
           <div class="flex flex-col gap-2" data-testid="sim-device-faults">
             <Eyebrow
               label="Faults inside"
-              hint="What goes wrong inside the device rather than on its link, as its family declares it. The simulator holds the state each fault sets, the device reports it on its own faces, and the shipped rules raise the alarm a real one would. Repair clears them and the device reads healthy again."
+              hint="What goes wrong inside the component rather than on its link, as its family declares it. The simulator holds the state each fault sets, the component reports it on its own faces, and the shipped rules raise the alarm a real one would. Repair clears them and the component reads healthy again."
             />
             <For each={choices()} keyed={(c) => c.name}>
               {(c) => {

@@ -13,7 +13,7 @@ the [glossary](/reference/glossary/); the sections that follow this one go deep 
 
 The **fleet** is everything an install manages.
 
-- A **component** is one managed device or service: a display, a DSP, a cloud meeting service. Each
+- A **component** is one managed piece of equipment or service: a display, a DSP, a cloud meeting service. Each
   is an instance of a **product**, a model a **vendor** sells, classified by its **component type**
   (display, projector, microphone).
 - A **system** is the unit Omniglass monitors: a set of components in one location that works as one,

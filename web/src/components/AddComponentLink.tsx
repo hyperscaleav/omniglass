@@ -8,7 +8,7 @@ import { addComponentHref } from "../lib/add_component_flow";
 
 // AddComponentLink: the door into the add-a-component flow (#2460) from where
 // the operator stands: a system (its members), a place, a product, or the
-// Simulation page (a simulated device). Shown only to a caller who may create
+// Simulation page (a simulated component). Shown only to a caller who may create
 // a component and its endpoint.
 export default function AddComponentLink(props: {
   system?: string;

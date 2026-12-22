@@ -242,8 +242,8 @@ canDo(P, action, E)  iff  some grant g of P has
 ```
 
 The action and the entity are satisfied by the **same** grant. Flattening every permission into one
-set and every scope into another would over-permit: `operator @ room-A` plus `viewer @ all` must not
-acknowledge an alarm in room B. So the gateway's set is resolved per action:
+set and every scope into another would over-permit: `operator @ site-A` plus `viewer @ all` must not
+acknowledge an alarm at site B. So the gateway's set is resolved per action:
 `visible_set(P, action)` is the union of the scopes of only the grants whose role carries that action
 (`internal/scope`, pure). Reading is the widest set, since every grant carries the read floor, so a
 user can read a row it cannot act on, never the reverse.
@@ -456,7 +456,7 @@ the empty position's 404.
 A location, system or component may be addressed by uuid, bare name or dotted address,
 and every form goes through one resolver before the decision above: **scope decides before ambiguity
 does**. A bare name is narrowed to the caller's scope first, then judged ambiguous only within it, so
-an operator scoped to one room can say `display-1` while an unrelated room holds the same name, and an
+an operator scoped to one location can say `display-1` while an unrelated location holds the same name, and an
 ambiguity refusal lists only candidates the caller can read. The same rule reaches every resource
 whose name is unique only inside something else: an endpoint (`<component>/<name>`), a secret or a
 variable (`<owner>/<name>`), a file, a user group and its members.
