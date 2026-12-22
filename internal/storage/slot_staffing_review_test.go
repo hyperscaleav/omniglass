@@ -34,7 +34,7 @@ func waitForWaiters(t *testing.T, ctx context.Context, tx pgx.Tx, n int, done fu
 			return
 		}
 		var c int
-		if err := tx.QueryRow(ctx, `select count(*) from pg_locks where not granted and (locktype <> 'advisory' or database = (select oid from pg_database where datname = current_database()))`).Scan(&c); err != nil {
+		if err := tx.QueryRow(ctx, `select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid where not l.granted and a.datname = current_database()`).Scan(&c); err != nil {
 			t.Fatal(err)
 		}
 		if c >= n {
