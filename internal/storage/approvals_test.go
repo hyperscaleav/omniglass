@@ -446,6 +446,11 @@ func TestAnItemNamesOnlyTheLocationsTheCallerMayRead(t *testing.T) {
 	if len(got) != 1 || len(got[0].Locations) != 0 {
 		t.Errorf("with no location read the caller sees %+v, want the item with no location", got)
 	}
+	for _, c := range got[0].Choices {
+		if c.Location != nil {
+			t.Errorf("with no location read, choice %s is at %+v, want no location", c.Name, c.Location)
+		}
+	}
 }
 
 // A rejection answers one finding: once the match finds something else, the
@@ -586,6 +591,19 @@ func TestTwoCandidatesThatShareANameAreChosenByUUID(t *testing.T) {
 	r.hears("cloud", "ucc-device-id", "d1", "serial-number=SN1")
 	r.match()
 	item := r.only("two named codec have it")
+	// Each choice says where it is, so a person tells the two apart (#3835).
+	var where []string
+	for _, c := range item.Choices {
+		if c.Location != nil {
+			where = append(where, c.ID+"@"+c.Location.Name)
+		}
+	}
+	slices.Sort(where)
+	want := []string{a + "@room-a", r.ids["codec"] + "@room-b"}
+	slices.Sort(want)
+	if !slices.Equal(where, want) {
+		t.Errorf("the choices are at %v, want %v", where, want)
+	}
 	if res := r.approve(item.ID, "codec"); !errors.Is(res.Err, storage.ErrApprovalChoice) {
 		t.Errorf("choosing a name two candidates share: %v", res.Err)
 	}

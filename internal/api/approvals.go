@@ -31,11 +31,12 @@ type approvalSubjectBody struct {
 }
 
 type approvalChoiceBody struct {
-	Kind      string `json:"kind" enum:"component,system" doc:"What kind of thing it is"`
-	ID        string `json:"id" doc:"Its uuid, the address to navigate by, and what an approval names as its choice"`
-	Name      string `json:"name" doc:"Its name"`
-	Label     string `json:"label,omitempty" doc:"What an operator reads for it; absent when it has no label, and the name stands in"`
-	CanChoose bool   `json:"can_choose" doc:"Whether the caller may update it, so may approve the item by choosing it"`
+	Kind      string             `json:"kind" enum:"component,system" doc:"What kind of thing it is"`
+	ID        string             `json:"id" doc:"Its uuid, the address to navigate by, and what an approval names as its choice"`
+	Name      string             `json:"name" doc:"Its name"`
+	Label     string             `json:"label,omitempty" doc:"What an operator reads for it; absent when it has no label, and the name stands in"`
+	CanChoose bool               `json:"can_choose" doc:"Whether the caller may update it, so may approve the item by choosing it"`
+	Location  *approvalPlaceBody `json:"location,omitempty" doc:"Where it is, with its name what tells two choices of one name apart; absent when it has no location or the caller may not read it"`
 }
 
 type approvalPlaceBody struct {
@@ -224,7 +225,12 @@ func toApprovalBody(it storage.Approval) approvalBody {
 		b.Current = &cur
 	}
 	for _, c := range it.Choices {
-		b.Choices = append(b.Choices, approvalChoiceBody{Kind: c.Kind, ID: c.ID, Name: c.Name, Label: c.Label, CanChoose: c.CanChoose})
+		cb := approvalChoiceBody{Kind: c.Kind, ID: c.ID, Name: c.Name, Label: c.Label, CanChoose: c.CanChoose}
+		if c.Location != nil {
+			l := approvalPlaceBody(*c.Location)
+			cb.Location = &l
+		}
+		b.Choices = append(b.Choices, cb)
 	}
 	for _, l := range it.Locations {
 		b.Locations = append(b.Locations, approvalPlaceBody(l))

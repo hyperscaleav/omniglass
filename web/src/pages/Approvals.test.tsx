@@ -21,7 +21,7 @@ function item(over: Partial<Approval>): Approval {
     id: "ambiguous_match~1", kind: "ambiguous_match", subject: { kind: "record", name: "D-415A", label: "Cisco Room Kit", key: "ucc-device-id" },
     upstream: cloud, reason: "More than one component has serial number SN1.", current_hidden: false,
     choices: [
-      { kind: "component", id: uuidFor("codec-1"), name: "codec-1", label: "Codec 1", can_choose: true },
+      { kind: "component", id: uuidFor("codec-1"), name: "codec-1", label: "Codec 1", can_choose: true, location: { id: uuidFor("room-a"), name: "room-a", label: "Room A" } },
       { kind: "component", id: uuidFor("codec-2"), name: "codec-2", label: "Codec 2", can_choose: true },
     ],
     found: 2, permission: "component:update", can_approve: true, locations: [], waiting_since: ago(60_000),
@@ -76,7 +76,10 @@ describe("Approvals", () => {
     const amb = screen.getByTestId("approval-ambiguous_match-D-415A");
     expect(within(amb).getByText("Cisco Room Kit")).toBeTruthy();
     const pick = within(amb).getByTestId("approval-choice") as HTMLSelectElement;
-    expect([...pick.options].map((o) => o.textContent)).toEqual(["Choose one of 2…", "Codec 1", "Codec 2"]);
+    // Each choice reads by its name and, when the reader may see it, its
+    // location; the value sent is its uuid (#3835).
+    expect([...pick.options].map((o) => o.textContent)).toEqual(["Choose one of 2…", "Codec 1, Room A", "Codec 2"]);
+    expect([...pick.options].map((o) => o.value)).toEqual(["", uuidFor("codec-1"), uuidFor("codec-2")]);
     // No column repeats a permission an admin holds on every row; only a row
     // the reader cannot approve says what it needs, and cannot be picked.
     expect(screen.queryByRole("columnheader", { name: /Needs/ })).toBeNull();

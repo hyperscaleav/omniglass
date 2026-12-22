@@ -374,6 +374,7 @@ function LinksTo(props: { item: Approval; chosen: string; onChoose: (id: string)
             {(c) => (
               <option value={c.id} disabled={!c.can_choose}>
                 {entityLabel(c)}
+                {c.location ? `, ${c.location.label || c.location.name}` : ""}
                 {c.can_choose ? "" : " (you cannot update it)"}
               </option>
             )}
