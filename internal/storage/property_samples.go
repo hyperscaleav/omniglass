@@ -296,11 +296,6 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 			return 0, err
 		}
 	}
-	if w.Kind == writerclass.Outpost {
-		if err := markPolled(ctx, tx, landedID); err != nil {
-			return 0, err
-		}
-	}
 	// An observation may be what a pending command was waiting on: the owners
 	// with an issued command, read once for the batch, are the only ones worth
 	// settling on.
@@ -376,6 +371,13 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 		}
 		landedRows(ctx, tail.Row{Lane: tail.LaneProperty, OwnerKind: ev.OwnerKind, OwnerID: arcs[i], Key: ev.Key, Instance: ev.Instance, TS: stamps[i], Text: ev.Value})
 	}
+	// Every reading the outpost lane carried, landed or not: an unchanged one
+	// the transition guard dropped is still the component reading it now.
+	if w.Kind == writerclass.Outpost {
+		if err := markPolled(ctx, tx, evs, arcs); err != nil {
+			return 0, err
+		}
+	}
 	// A reach verdict that moved is a change to the outpost collecting the
 	// endpoint (#3579); an unchanged one was not written, so steady ingest
 	// notes nothing.
@@ -403,28 +405,30 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 	return coalesced, eval.stampJudged(ctx, tx)
 }
 
-// markPolled marks each match value that one of the outpost lane's rows just
-// set as polled: the component's own outpost read it from its endpoint, so it
-// is the component's own word (#3889, ADR-3889 point 5). The row's own insert
-// cleared the mark (match_value_keep), so a pushed value never carries it. A
-// row that did not replace the stored value (an older reading) marks nothing.
-func markPolled(ctx context.Context, tx pgx.Tx, landedID []int64) error {
-	ids := make([]int64, 0, len(landedID))
-	for _, id := range landedID {
-		if id != 0 {
-			ids = append(ids, id)
+// markPolled marks each match value a component's own outpost just read as
+// polled: it is the component's own word (#3889, ADR-3889 point 5). It takes
+// every reading the batch carried on the component itself (instance ”),
+// landed or not, since one equal to its series' latest lands no row but is
+// still what the component says now. Any other write of the value cleared the
+// mark (match_value_keep), so a pushed or typed value carries it only while
+// the outpost reads the same. One statement for the batch, writing nothing
+// once a value is marked.
+func markPolled(ctx context.Context, tx pgx.Tx, evs []PropertySampleWrite, arcs []string) error {
+	var owners, keys, namespaces, values []string
+	for i, ev := range evs {
+		if ev.OwnerKind == "component" && ev.Instance == "" {
+			owners, keys, namespaces, values = append(owners, arcs[i]), append(keys, ev.Key), append(namespaces, ev.Namespace), append(values, ev.Value)
 		}
 	}
-	if len(ids) == 0 {
+	if len(owners) == 0 {
 		return nil
 	}
 	if _, err := tx.Exec(ctx, `update match_value v set polled = true
-		from property p
-		where p.id = any($1::bigint[]) and p.component_id is not null and p.instance = '' and p.upstream_component_id is null
-		  and p.provenance = 'observed' and exists (select 1 from match_key k where k.id = p.property_type_id)
-		  and v.owner_id = p.component_id and v.key_id = p.property_type_id and not v.declared and not v.polled
-		  and v.seen_ts = p.ts
-		  and v.value is not distinct from (case when char_length(p.value #>> '{}') between 1 and 256 then p.value #>> '{}' end)`, ids); err != nil {
+		from unnest($1::text[], $2::text[], $3::text[], $4::text[]) as u(owner, key, ns, value)
+		left join property_type_in_effect() it on it.name = u.key and u.ns = ''
+		left join property_type qt on qt.namespace = u.ns and qt.name = u.key and u.ns <> ''
+		where v.owner_id = u.owner::uuid and v.key_id = coalesce(it.id, qt.id)
+		  and not v.declared and not v.polled and v.value = u.value`, owners, keys, namespaces, values); err != nil {
 		return fmt.Errorf("storage: mark polled match values: %w", err)
 	}
 	return nil

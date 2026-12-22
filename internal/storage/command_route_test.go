@@ -801,8 +801,13 @@ func TestAMatchGivesNobodyACommand(t *testing.T) {
 
 	// The codec's own outpost reads the value from its endpoint: the codec
 	// alone sends it.
-	must(r.gw.InsertPropertySamples(r.ctx, storage.OutpostWriter(r.codec, r.codecEP), []storage.PropertySampleWrite{
-		{OwnerKind: "component", OwnerID: r.codec, Key: "ucc-room-id", Value: "D-1", Source: r.codecEP, TS: r.dbNow(t)}}))
+	outpostReads := func() {
+		t.Helper()
+		_, err := r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: "read-" + strconv.FormatInt(r.dbNow(t).UnixNano(), 10), Writer: storage.OutpostWriter(r.codec, r.codecEP),
+			Properties: []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.codec, Key: "ucc-room-id", Value: "D-1", Source: r.codecEP, TS: r.dbNow(t)}}})
+		must(err)
+	}
+	outpostReads()
 	cmd, err = r.gw.IssueComponentCommand(r.ctx, r.actor, id, "reboot", "", nil, nil, codecOnly)
 	must(err)
 	if v := r.command(t, cmd.ID).Via; v != "ucc-cloud" {
@@ -811,7 +816,7 @@ func TestAMatchGivesNobodyACommand(t *testing.T) {
 
 	// A push of the same value lands no new row, and leaves the reading the
 	// outpost's. A push of another value and then of this one again leaves a
-	// pushed value, not the codec's own word, until the outpost reads anew.
+	// pushed value, not the codec's own word, until the outpost reads it again.
 	for i, v := range []string{"D-1", "D-2", "D-1"} {
 		_, err = r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: "pushed-" + strconv.Itoa(i), Writer: storage.PushWriter(), Properties: []storage.PropertySampleWrite{
 			{OwnerKind: "component", OwnerID: r.codec, Key: "ucc-room-id", Value: v, TS: r.dbNow(t)}}})
@@ -823,5 +828,11 @@ func TestAMatchGivesNobodyACommand(t *testing.T) {
 		if i == 2 && (!errors.As(err, &refused) || !refused.Forbidden) {
 			t.Errorf("with the codec alone after the value was pushed back = %v, want a forbidden refusal", err)
 		}
+	}
+	// The outpost reads D-1 again. Its own series already says D-1, so no row
+	// lands, but the reading is still the codec's word now.
+	outpostReads()
+	if _, err = r.gw.IssueComponentCommand(r.ctx, r.actor, id, "reboot", "", nil, nil, codecOnly); err != nil {
+		t.Errorf("with the codec alone once the outpost reads the value again = %v, want it sent", err)
 	}
 }

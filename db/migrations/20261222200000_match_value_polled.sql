@@ -5,10 +5,10 @@
 -- one pushed to /telemetry:push is not, since whoever may push to the
 -- component could send any value. The property row does not say which lane
 -- wrote it, so match_value keeps it: polled is true only while the stored
--- value is one an outpost's poll landed. Any other write of the row clears
--- it, and the outpost lane sets it after its own insert. A row from before
--- this has no lane to read, so it starts false and fails closed until the
--- next poll lands a reading of it.
+-- value is one the component's own outpost reads. Any other write of the row
+-- clears it, and the outpost lane sets it for each reading it carries, landed
+-- or not. A row from before this has no lane to read, so it starts false and
+-- fails closed until the outpost's next reading of the same value.
 ALTER TABLE public.match_value ADD COLUMN IF NOT EXISTS polled boolean NOT NULL DEFAULT false;
 
 CREATE OR REPLACE FUNCTION public.match_value_keep() RETURNS trigger
