@@ -153,19 +153,8 @@ func TestEffectiveSlotsAndAssignment(t *testing.T) {
 		t.Fatalf("unassign twice: err = %v, want ErrAssignmentMissing", err)
 	}
 
-	// A component staffing a slot cannot be deleted out from under the system. The
-	// refusal is a conflict (409), not an opaque server error: the restrict FK fires
-	// from outside the structural child check, so without mapping it this is a 500.
-	err = gw.DeleteComponent(ctx, "", "bar-1", all, all)
-	if !errors.Is(err, storage.ErrReferenced) {
-		t.Fatalf("delete a component staffing a slot: err = %v, want ErrReferenced", err)
-	}
-	// It must not blame child components. This component has none, so an operator
-	// told that goes looking for something that is not there. The delete path cannot
-	// tell which reference stopped it, so it says that it is referenced and no more.
-	if strings.Contains(err.Error(), "child") {
-		t.Fatalf("refusal blames children it cannot know about: %q", err)
-	}
+	// A component still in a slot is deleted with its fill (#3755); that
+	// path has its own test, TestDeletingAFiller....
 	// Unassigned, it deletes cleanly.
 	if err := gw.UnassignSlot(ctx, "", "hq-huddle", "table-mic", "bar-1", all, all, all, all); err != nil {
 		t.Fatalf("unassign before delete: %v", err)

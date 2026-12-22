@@ -11,13 +11,15 @@ import (
 
 // Membership sentinels. Occupied is the delete-refused answer, kept distinct from
 // the generic ErrReferenced because here the gateway DOES know the cause: a
-// membership is only ever held open by a slot assignment.
+// membership is only ever held open by a slot fill.
 var (
 	ErrMemberNotFound = errors.New("storage: component is not a member of this system")
 	ErrMemberOccupied = errors.New("storage: member still fills a slot in this system")
 )
 
-// Member is a component's binding to a system. IsPrimary marks the one that
+// Member is a component's membership of a system (#3636: a membership
+// relationship, the component upstream and the system downstream). IsPrimary
+// marks the one that
 // answers a question asked without a system in hand; it is a default for
 // context-free callers, not a resolution rule.
 //
@@ -47,14 +49,16 @@ type Member struct {
 }
 
 var memberCols = `m.id, s.name, c.name, s.id, c.id, m.is_primary,
-	(select count(*) from system_member peer where peer.component_id = m.component_id), ` +
+	(select count(*) from membership_relationship peer where peer.upstream_component_id = m.upstream_component_id), ` +
 	latestComponentHealth("c")
 
 // memberFrom joins both ends back to their names, because a membership is
-// displayed as "this component, in this system" and the arc now stores ids.
-const memberFrom = ` from system_member m
-	join system s on s.id = m.system_id
-	join component c on c.id = m.component_id`
+// displayed as "this component, in this system" and the row stores ids. The
+// join to component keeps a child system's membership out: these are a
+// system's components.
+const memberFrom = ` from membership_relationship m
+	join system s on s.id = m.downstream_system_id
+	join component c on c.id = m.upstream_component_id`
 
 func scanMember(row pgx.Row) (*Member, error) {
 	var m Member
@@ -107,7 +111,7 @@ func (p *PG) addMemberOnce(ctx context.Context, actorID, systemName, componentNa
 	if err != nil {
 		return err
 	}
-	if err := addMemberTx(ctx, tx, systemID, componentID); err != nil {
+	if _, err := addMemberTx(ctx, tx, systemID, componentID); err != nil {
 		return err
 	}
 	// A component's label can read its PRIMARY system's type (#685), and the
@@ -125,7 +129,7 @@ func (p *PG) addMemberOnce(ctx context.Context, actorID, systemName, componentNa
 	if err := p.memberMoved(ctx, tx, systemID, componentID); err != nil {
 		return err
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "update", "system_member", systemID, before, after); err != nil {
+	if err := writeMemberAudit(ctx, tx, actorID, "update", before, after); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -153,12 +157,13 @@ func (p *PG) memberMoved(ctx context.Context, tx pgx.Tx, systemID, componentID s
 	return deferred.flush(ctx, p, tx)
 }
 
-// addMemberTx is the insert on its own, so the assignment path can bind a
-// component into the system it is being staffed into within the same transaction
-// rather than making the operator say it twice. Takes both ids directly: every
-// caller (AddMember, AssignSlot) has already resolved them, so there is no
-// name left to re-derive an id from, ambiguously or otherwise (#627).
-func addMemberTx(ctx context.Context, q txQuerier, systemID, componentID string) error {
+// addMemberTx is the insert on its own, so the fill path can make a
+// component a member of the system whose slot it fills within the same
+// transaction rather than making the operator say it twice. Takes both ids
+// directly: every caller (AddMember, the fill) has already resolved them, so
+// there is no name left to re-derive an id from, ambiguously or otherwise
+// (#627). It returns the membership's id, new or already there.
+func addMemberTx(ctx context.Context, q txQuerier, systemID, componentID string) (string, error) {
 	// Whether this membership becomes the default is decided by reading the
 	// component's other memberships, which is compare-then-act and therefore wrong
 	// under READ COMMITTED without serializing it: two rooms claiming a component
@@ -167,7 +172,7 @@ func addMemberTx(ctx context.Context, q txQuerier, systemID, componentID string)
 	// letting it become an ordinary member. Two rooms wired at once is an ordinary
 	// afternoon, so this is not a corner.
 	if err := lockMemberComponent(ctx, q, componentID); err != nil {
-		return err
+		return "", err
 	}
 	// The primary is the row's own absence of competition: it is the default only
 	// when this component has no membership yet. The platform guard (#1625)
@@ -176,33 +181,39 @@ func addMemberTx(ctx context.Context, q txQuerier, systemID, componentID string)
 	// registration and a server's boot write their own), and an outpost's or a
 	// server's platform component joins no other system. The insert lands only when neither holds.
 	var platformSystem, platformComponent bool
+	var id *string
 	if err := q.QueryRow(ctx, `
 		with guard as (
 			select exists(select 1 from system s join system_type st on st.id = s.system_type_id
 				where s.id = $1::uuid and st.namespace = 'builtin' and st.name = $3) as platform_system,
 			`+platformComponentExists("$2")+` as platform_component
 		), ins as (
-			insert into system_member (system_id, component_id, is_primary)
-			select $1::uuid, $2::uuid, not exists (select 1 from system_member where component_id = $2::uuid)
+			insert into membership_relationship (downstream_system_id, upstream_component_id, is_primary, by)
+			select $1::uuid, $2::uuid, not exists (select 1 from membership_relationship where upstream_component_id = $2::uuid), 'hand'
 			from guard where not platform_system and not platform_component
-			on conflict (system_id, component_id) do nothing
+			on conflict (downstream_system_id, upstream_component_id) where upstream_component_id is not null do nothing
+			returning id
 		)
-		select platform_system, platform_component from guard`,
-		systemID, componentID, platformTypeName).Scan(&platformSystem, &platformComponent); err != nil {
-		return fmt.Errorf("storage: add member: %w", err)
+		select platform_system, platform_component,
+			coalesce((select id from ins), (select id from membership_relationship
+				where downstream_system_id = $1::uuid and upstream_component_id = $2::uuid))::text
+		from guard`,
+		systemID, componentID, platformTypeName).Scan(&platformSystem, &platformComponent, &id); err != nil {
+		return "", fmt.Errorf("storage: add member: %w", err)
 	}
 	switch {
 	case platformSystem:
-		return ErrPlatformMemberReserved
+		return "", ErrPlatformMemberReserved
 	case platformComponent:
-		return ErrPlatformComponentReserved
+		return "", ErrPlatformComponentReserved
+	case id == nil:
+		return "", fmt.Errorf("storage: add member %s to %s: no membership", componentID, systemID)
 	}
-	return nil
+	return *id, nil
 }
 
-// RemoveMember unbinds a component from a system. Refused while the component
-// still fills a slot there: removing it would leave the system staffed by a
-// non-member, which is the contradiction this table exists to make impossible.
+// RemoveMember ends a component's membership of a system. Refused while the
+// component still fills a slot there: the fill hangs on the membership.
 //
 // componentRead and componentAction are the caller's component:read and
 // component:update sets (#510): unbinding moves the component's primary and
@@ -241,18 +252,18 @@ func (p *PG) removeMemberOnce(ctx context.Context, actorID, systemName, componen
 	}
 	var staffing int
 	if err := tx.QueryRow(ctx, `
-		select count(*) from system_slot_assignment
-		where system_id = $1::uuid
-		  and component_id = $2::uuid`,
+		select count(*) from slot_fill f join membership_relationship m on m.id = f.membership_relationship_id
+		where f.system_id = $1::uuid
+		  and m.upstream_component_id = $2::uuid`,
 		systemID, componentID).Scan(&staffing); err != nil {
 		return fmt.Errorf("storage: count member slots: %w", err)
 	}
 	if staffing > 0 {
 		return ErrMemberOccupied
 	}
-	tag, err := tx.Exec(ctx, `delete from system_member
-		where system_id = $1::uuid
-		  and component_id = $2::uuid`,
+	tag, err := tx.Exec(ctx, `delete from membership_relationship
+		where downstream_system_id = $1::uuid
+		  and upstream_component_id = $2::uuid`,
 		systemID, componentID)
 	if err != nil {
 		return fmt.Errorf("storage: remove member: %w", err)
@@ -276,7 +287,7 @@ func (p *PG) removeMemberOnce(ctx context.Context, actorID, systemName, componen
 	if err := p.memberMoved(ctx, tx, systemID, componentID); err != nil {
 		return err
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "delete", "system_member", systemID, before, nil); err != nil {
+	if err := writeMemberAudit(ctx, tx, actorID, "delete", before, nil); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -293,17 +304,33 @@ func (p *PG) removeMemberOnce(ctx context.Context, actorID, systemName, componen
 // component's membership lock.
 func memberImage(ctx context.Context, q querier, systemID, componentID, systemName, componentName string) (map[string]any, error) {
 	member, primary := true, false
-	err := q.QueryRow(ctx, `select is_primary from system_member where system_id = $1::uuid and component_id = $2::uuid`,
-		systemID, componentID).Scan(&primary)
+	var id string
+	err := q.QueryRow(ctx, `select id::text, is_primary from membership_relationship where downstream_system_id = $1::uuid and upstream_component_id = $2::uuid`,
+		systemID, componentID).Scan(&id, &primary)
 	if errors.Is(err, pgx.ErrNoRows) {
 		member = false
 	} else if err != nil {
 		return nil, fmt.Errorf("storage: read member: %w", err)
 	}
-	return map[string]any{
-		"system": systemName, "component": componentName, "component_id": componentID,
+	img := map[string]any{
+		"type": "membership", "system": systemName, "system_id": systemID, "component": componentName, "component_id": componentID,
 		"member": member, "is_primary": primary,
-	}, nil
+	}
+	if member {
+		img["id"] = id
+	}
+	return img, nil
+}
+
+// writeMemberAudit writes one membership write's audit row under the
+// relationship resource, keyed by the membership's id (#3636): before is the
+// image the write replaced, after the one it left, either nil.
+func writeMemberAudit(ctx context.Context, tx pgx.Tx, actorID, verb string, before, after map[string]any) error {
+	membershipID, _ := after["id"].(string)
+	if membershipID == "" {
+		membershipID, _ = before["id"].(string)
+	}
+	return writeAuditRes(ctx, tx, actorID, verb, "relationship", membershipID, before, after)
 }
 
 // lockMemberComponent serializes every write that can move a component's default.
@@ -315,7 +342,7 @@ func memberImage(ctx context.Context, q querier, systemID, componentID, systemNa
 // still let both interleave because the string happened to differ from the
 // row it should have matched).
 func lockMemberComponent(ctx context.Context, q txQuerier, componentID string) error {
-	return lockAdvisory(ctx, q, "system_member/"+componentID)
+	return lockAdvisory(ctx, q, "membership/"+componentID)
 }
 
 // lockMemberWrite is lockMemberComponent for a write that restamps the
@@ -338,23 +365,24 @@ func lockMemberWrite(ctx context.Context, q txQuerier, componentID string) error
 // Takes the component's id directly (see addMemberTx).
 func promoteSolePrimary(ctx context.Context, q txQuerier, componentID string) error {
 	if _, err := q.Exec(ctx, `
-		update system_member set is_primary = true, updated_at = now()
-		where component_id = $1::uuid
-		  and not exists (select 1 from system_member p
-		                  where p.component_id = $1::uuid and p.is_primary)
-		  and (select count(*) from system_member c
-		       where c.component_id = $1::uuid) = 1`,
+		update membership_relationship set is_primary = true
+		where upstream_component_id = $1::uuid
+		  and not exists (select 1 from membership_relationship p
+		                  where p.upstream_component_id = $1::uuid and p.is_primary)
+		  and (select count(*) from membership_relationship c
+		       where c.upstream_component_id = $1::uuid) = 1`,
 		componentID); err != nil {
 		return fmt.Errorf("storage: promote sole primary: %w", err)
 	}
 	return nil
 }
 
-// releaseSystemMembers unbinds every component from a system that is about to
-// be deleted, and it exists because the database was already doing this and
-// nobody could hook it: system_member_system_id_fkey is ON DELETE CASCADE, so a
-// delete has always taken the memberships with it, silently and outside every
-// consequence the gateway attaches to losing one.
+// releaseSystemMembers ends every membership of a system that is about to be
+// deleted, and it exists because the database was already doing this and
+// nobody could hook it: the membership's system foreign key is ON DELETE
+// CASCADE, so a delete has always taken the memberships with it, silently and
+// outside every consequence the gateway attaches to losing one. The system's
+// own slot fills go first, since each hangs on a membership.
 //
 // Two of those consequences are the whole point. A component whose DEFAULT
 // membership was in this system reads a different .SystemTypeLabel afterwards
@@ -386,7 +414,10 @@ func (p *PG) releaseSystemMembers(ctx context.Context, tx pgx.Tx, systemID strin
 			return err
 		}
 	}
-	if _, err := tx.Exec(ctx, `delete from system_member where system_id = $1::uuid`, systemID); err != nil {
+	if _, err := tx.Exec(ctx, `delete from slot_fill where system_id = $1::uuid`, systemID); err != nil {
+		return fmt.Errorf("storage: release system fills: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `delete from membership_relationship where downstream_system_id = $1::uuid`, systemID); err != nil {
 		return fmt.Errorf("storage: release system members: %w", err)
 	}
 	for _, id := range ids {
@@ -403,7 +434,8 @@ func (p *PG) releaseSystemMembers(ctx context.Context, tx pgx.Tx, systemID strin
 // memberComponentIDs reads the components bound into a system, ids only, for a
 // caller about to change every one of their memberships at once.
 func memberComponentIDs(ctx context.Context, q querier, systemID string) ([]string, error) {
-	rows, err := q.Query(ctx, `select component_id from system_member where system_id = $1::uuid`, systemID)
+	rows, err := q.Query(ctx, `select upstream_component_id from membership_relationship
+		where downstream_system_id = $1::uuid and upstream_component_id is not null`, systemID)
 	if err != nil {
 		return nil, fmt.Errorf("storage: read system members: %w", err)
 	}
@@ -458,16 +490,16 @@ func (p *PG) setPrimaryMemberOnce(ctx context.Context, actorID, systemName, comp
 	// Clear first: the index permits at most one primary per component, so the old
 	// one has to go before the new one lands.
 	if _, err := tx.Exec(ctx, `
-		update system_member set is_primary = false, updated_at = now()
-		where component_id = $1::uuid and is_primary
-		  and system_id <> $2::uuid`,
+		update membership_relationship set is_primary = false
+		where upstream_component_id = $1::uuid and is_primary
+		  and downstream_system_id <> $2::uuid`,
 		componentID, systemID); err != nil {
 		return fmt.Errorf("storage: clear primary member: %w", err)
 	}
 	tag, err := tx.Exec(ctx, `
-		update system_member set is_primary = true, updated_at = now()
-		where component_id = $1::uuid
-		  and system_id = $2::uuid`,
+		update membership_relationship set is_primary = true
+		where upstream_component_id = $1::uuid
+		  and downstream_system_id = $2::uuid`,
 		componentID, systemID)
 	if err != nil {
 		return fmt.Errorf("storage: set primary member: %w", err)
@@ -491,7 +523,7 @@ func (p *PG) setPrimaryMemberOnce(ctx context.Context, actorID, systemName, comp
 	if err := p.ownersMoved(ctx, tx, []string{componentID}, nil); err != nil {
 		return err
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "update", "system_member", systemID, before, after); err != nil {
+	if err := writeMemberAudit(ctx, tx, actorID, "update", before, after); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -513,7 +545,7 @@ func (p *PG) ListMembers(ctx context.Context, systemName string, read, compRead 
 	if err != nil {
 		return nil, err
 	}
-	return p.membersWhere(ctx, `m.system_id = $1::uuid`, `c.id`, `order by c.name`, sys.ID, componentTable, compRead)
+	return p.membersWhere(ctx, `m.downstream_system_id = $1::uuid`, `c.id`, `order by c.name`, sys.ID, componentTable, compRead)
 }
 
 // ComponentMemberships returns the systems a component is bound into that the
@@ -531,7 +563,7 @@ func (p *PG) ComponentMemberships(ctx context.Context, componentName string, rea
 	if err != nil {
 		return nil, err
 	}
-	return p.membersWhere(ctx, `m.component_id = $1::uuid`, `s.id`, `order by s.name`, c.ID, systemTable, sysRead)
+	return p.membersWhere(ctx, `m.upstream_component_id = $1::uuid`, `s.id`, `order by s.name`, c.ID, systemTable, sysRead)
 }
 
 // membersWhere lists the memberships matching where (binding arg as $1) whose
@@ -605,8 +637,8 @@ func (p *PG) resolveMembershipEndsForRemoval(ctx context.Context, q txQuerier, s
 	c, err := resolveRelatedComponent(ctx, q, componentName, componentRead, componentAction, ErrMemberNotFound, func(id string) (bool, error) {
 		var ok bool
 		err := q.QueryRow(ctx, `select exists(
-			select 1 from system_member
-			where system_id = $1::uuid and component_id = $2::uuid)`,
+			select 1 from membership_relationship
+			where downstream_system_id = $1::uuid and upstream_component_id = $2::uuid)`,
 			sys.ID, id).Scan(&ok)
 		return ok, err
 	})

@@ -41,7 +41,7 @@ func TestChurnDroppedConstraintsRestored(t *testing.T) {
 		// key: an ordering integer with no NULL reading at all, since
 		// "unpositioned" is exactly the state the backfill exists to close
 		// out before the floor lands.
-		{"system_slot_assignment", "position", "an assignment's ordering position has no meaning when unset"},
+		{"slot_fill", "position", "an assignment's ordering position has no meaning when unset"},
 		// slot_choice and choice_alternate (20260807150000_role_choices_and_alternates.sql,
 		// #626): new tables, not churn, but the same guard is the cheapest
 		// place to pin that a fresh column recreation never drops these.

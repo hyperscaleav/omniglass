@@ -5437,7 +5437,7 @@ export type EffectiveSecretsOutputBody = {
 };
 
 /**
- * What fills the slot: components, or child systems of the system (systems that sit inside it). A child system in a slot counts as satisfying unless it has an outage-level alarm
+ * What fills the slot: components, or systems. Any system the caller may update can fill it, not only one that sits inside this system. A system in a slot counts as satisfying unless it has an outage-level alarm
  */
 export type EffectiveSlotBodyHolds = typeof EffectiveSlotBodyHolds[keyof typeof EffectiveSlotBodyHolds];
 
@@ -5449,7 +5449,7 @@ export const EffectiveSlotBodyHolds = {
 
 export type EffectiveSlotBody = {
   /**
-     * For a slot that holds systems: the standards a filling child system must be built to; empty accepts any child, built to a standard or not
+     * For a slot that holds systems: the standards a filling system must be built to; empty accepts any system, built to a standard or not
      * @nullable
      */
   accepted_standards: string[] | null;
@@ -5463,7 +5463,7 @@ export type EffectiveSlotBody = {
   /** How many components fill the slot, including any the caller may not read */
   assigned: number;
   /**
-     * The members filling this slot in this system that the caller may read, by name: components (component:read) in a slot that holds components, child systems (system:read) in one that holds systems; assigned and understaffed count every one
+     * The members filling this slot in this system that the caller may read, by name: components (component:read) in a slot that holds components, systems (system:read) in one that holds systems; assigned and understaffed count every one
      * @nullable
      */
   assigned_to: string[] | null;
@@ -5477,7 +5477,7 @@ export type EffectiveSlotBody = {
   expected_input_overridden?: boolean;
   /** True when the slot is inherited from the system's standard; false when declared on the system */
   from_standard: boolean;
-  /** What fills the slot: components, or child systems of the system (systems that sit inside it). A child system in a slot counts as satisfying unless it has an outage-level alarm */
+  /** What fills the slot: components, or systems. Any system the caller may update can fill it, not only one that sits inside this system. A system in a slot counts as satisfying unless it has an outage-level alarm */
   holds: EffectiveSlotBodyHolds;
   label: string;
   name: string;
@@ -8491,7 +8491,7 @@ export type ListStandardPropertiesOutputBody = {
 };
 
 /**
- * What fills the slot: components, or child systems of the system (systems that sit inside it). A child system in a slot counts as satisfying unless it has an outage-level alarm
+ * What fills the slot: components, or systems. Any system the caller may update can fill it, not only one that sits inside this system. A system in a slot counts as satisfying unless it has an outage-level alarm
  */
 export type SystemSlotBodyHolds = typeof SystemSlotBodyHolds[keyof typeof SystemSlotBodyHolds];
 
@@ -8505,7 +8505,7 @@ export type SystemSlotBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * For a slot that holds systems: the standards a filling child system must be built to; empty accepts any child, built to a standard or not
+     * For a slot that holds systems: the standards a filling system must be built to; empty accepts any system, built to a standard or not
      * @nullable
      */
   accepted_standards: string[] | null;
@@ -8520,7 +8520,7 @@ export type SystemSlotBody = {
   capacity?: number;
   /** The input a display or projector slot is expected to show (for example hdmi1), a declaration a system event rule reads as slot.<name>.expected_input; absent when none is declared. A system may override it */
   expected_input?: string;
-  /** What fills the slot: components, or child systems of the system (systems that sit inside it). A child system in a slot counts as satisfying unless it has an outage-level alarm */
+  /** What fills the slot: components, or systems. Any system the caller may update can fill it, not only one that sits inside this system. A system in a slot counts as satisfying unless it has an outage-level alarm */
   holds: SystemSlotBodyHolds;
   /** The slot's human label */
   label: string;
@@ -12120,7 +12120,7 @@ export type SlotOverrideInputBody = {
 };
 
 /**
- * What fills the slot: components (the default on first declare) or child systems of the system. It changes only while the slot is empty; a slot that holds systems takes no accepted_types or pinned_products
+ * What fills the slot: components (the default on first declare) or systems. It changes only while the slot is empty; a slot that holds systems takes no accepted_types or pinned_products
  */
 export type SlotSpecBodyHolds = typeof SlotSpecBodyHolds[keyof typeof SlotSpecBodyHolds];
 
@@ -12134,7 +12134,7 @@ export type SlotSpecBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * For a slot that holds systems: the standards, by name or uuid, a filling child system must be built to; replaces the set wholesale when written, and an empty set accepts any child. Clearing it means naming accepted_standards in update_mask
+     * For a slot that holds systems: the standards, by name or uuid, a filling system must be built to; replaces the set wholesale when written, and an empty set accepts any system. Clearing it means naming accepted_standards in update_mask
      * @nullable
      */
   accepted_standards?: string[] | null;
@@ -12152,7 +12152,7 @@ export type SlotSpecBody = {
   capacity?: number;
   /** The input a display or projector slot is expected to show (for example hdmi1), which a system event rule reads as slot.<name>.expected_input. Clearing it means naming expected_input in update_mask */
   expected_input?: string;
-  /** What fills the slot: components (the default on first declare) or child systems of the system. It changes only while the slot is empty; a slot that holds systems takes no accepted_types or pinned_products */
+  /** What fills the slot: components (the default on first declare) or systems. It changes only while the slot is empty; a slot that holds systems takes no accepted_types or pinned_products */
   holds?: SlotSpecBodyHolds;
   /** The slot's human label; defaults to the slot name on first declare */
   label?: string;
@@ -14066,7 +14066,7 @@ export type ListProductsParams = {
 };
 
 export type ListRelationshipsParams = {
-  /** Only relationships of this type, such as manages */
+  /** Only relationships of this type, such as manages. The membership type needs an end named too (upstream or downstream), since every component is a member of some system */
   type?: string;
   /** The kind of the upstream named in upstream */
   upstream_kind?: ListRelationshipsUpstreamKind;
@@ -18459,7 +18459,7 @@ export const getDeleteComponentUrl = (name: string,) => {
 }
 
 /**
- * Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere, such as by a system slot it staffs. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.
+ * Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere. A slot it fills is left with the delete, and the fill is audited. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.
  * @summary Delete a component
  */
 export const deleteComponent = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteComponentResponse> => {
@@ -20344,7 +20344,7 @@ export const getListComponentRelationshipsUrl = (name: string,
 }
 
 /**
- * This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, and the components that manage it. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by component:read; a component outside it is a non-disclosing 404.
+ * This component's live relationships at either end: the records it reports about the systems and components it manages or schedules, the components that manage it, and the systems it is a member of. Each reads as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by component:read; a component outside it is a non-disclosing 404.
  * @summary List a component's relationships
  */
 export const listComponentRelationships = async (name: string,
@@ -27787,7 +27787,7 @@ export const getListRelationshipsUrl = (params?: ListRelationshipsParams,) => {
 }
 
 /**
- * The fleet's live relationships, such as a UCC platform that manages a system, narrowed by type and by either end (name the end and its kind). A row is listed only when the caller can read both its ends; the rest are left out, and not counted. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.
+ * The fleet's live relationships, such as a UCC platform that manages a system, narrowed by type and by either end (name the end and its kind). Memberships are listed only when an end is named, since every component is a member of some system: type=membership with no end is refused (422), so name a system or a component. A row is listed only when the caller can read both its ends; the rest are left out, and not counted. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.
  * @summary List relationships
  */
 export const listRelationships = async (params?: ListRelationshipsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listRelationshipsResponse> => {
@@ -31234,7 +31234,7 @@ export const getUpdateSystemUrl = (name: string,) => {
 }
 
 /**
- * Patches a system's label, standard, or system_type. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. The standard and system_type fields both follow the three-state convention: an omitted field is unchanged, an explicit empty string clears (a one-off system, an unclassified system), a name sets. A new standard declaring a slot name the system declares itself is a 409 naming the slot, since a slot name must mean one slot in a system. A standard change carries the system's staffing in the same transaction: each occupant of an inherited slot moves onto the new standard's slot of the same name when it is still a typed match and the slot has room, and is released, staying a member, otherwise; clearing the standard releases every inherited assignment. Admission: a change to a standard whose calc rules the system does not already run carries them onto the calc tick, so when that takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues) the response carries capacity_warnings, and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by system:update; read and update scopes drive the 404 versus 403 split. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.
+ * Patches a system's label, standard, or system_type. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. The standard and system_type fields both follow the three-state convention: an omitted field is unchanged, an explicit empty string clears (a one-off system, an unclassified system), a name sets. A new standard declaring a slot name the system declares itself is a 409 naming the slot, since a slot name must mean one slot in a system. A standard change carries the system's staffing in the same transaction: each occupant of an inherited slot moves onto the new standard's slot of the same name when it is still a typed match and the slot has room, and is released otherwise (a released component stays a member; a released system stops being one, since a system is a member only while it fills a slot); clearing the standard releases every inherited assignment. Admission: a change to a standard whose calc rules the system does not already run carries them onto the calc tick, so when that takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues) the response carries capacity_warnings, and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by system:update; read and update scopes drive the 404 versus 403 split. The write's own checks, your scope among them, answer before admission does: a write you may not make is refused for that, never for the plan limit. The utilizations in capacity_warnings, and the ceiling and projected figures of a plan-limit refusal, are about the whole install, so they are given only to a caller with a fleet-wide platform:read; anyone else gets each queue named alone and a refusal that says the deployment is at its plan limit.
  * @summary Update a system
  */
 export const updateSystem = async (name: string,
@@ -32097,7 +32097,7 @@ export const getListSystemRelationshipsUrl = (name: string,) => {
 }
 
 /**
- * This system's live relationships, such as the components that manage it and the booking service that schedules it, each read as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by system:read; a system outside it is a non-disclosing 404.
+ * This system's live relationships at either end, such as the components that manage it, the booking service that schedules it, the system it is a member of and its own members, each read as its type's verb, its other end and the row it is on. A relationship whose other end the caller cannot read is left out, and not counted. Gated by system:read; a system outside it is a non-disclosing 404.
  * @summary List a system's relationships
  */
 export const listSystemRelationships = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listSystemRelationshipsResponse> => {
@@ -32421,8 +32421,8 @@ export const getUnassignSystemSlotChildUrl = (name: string,
 }
 
 /**
- * Takes a child system out of the slot, leaving the slot short until another fills it. The child stays a child of the system; it just moves nothing any more. A child that was not filling the slot is a 404. Audited. Gated by system:update, needed on both systems, as assigning does. Hard delete: the row is removed.
- * @summary Unassign a child system from a slot
+ * Takes a system out of the slot, leaving the slot short until another fills it. Taking it out of its last slot on this system ends its membership; a child stays a child of this system. A system that was not filling the slot is a 404. Audited. Gated by system:update, needed on both systems, as assigning does. Hard delete: the row is removed.
+ * @summary Take a system out of a slot
  */
 export const unassignSystemSlotChild = async (name: string,
     slot: string,
@@ -32469,8 +32469,8 @@ export const getAssignSystemSlotChildUrl = (name: string,
 }
 
 /**
- * Puts one of this system's own child systems in a slot that holds systems. The child counts as satisfying the slot unless it has an outage-level open alarm, so the shipped system rules raise on the parent when the child is in outage; its own health never moves the parent's directly. Refused with a 422 naming both systems when the child is not this system's own child, when the slot holds components, or when the slot names standards and the child is built to none of them (a slot naming no standards takes any child). A child fills at most one slot on its parent: one already in another slot is a 409. Idempotent. Audited. Gated by system:update, needed on both systems: each resolves in the caller's system:read scope, so one outside it is a non-disclosing 404, and one readable but outside system:update a 403.
- * @summary Assign a child system to a slot
+ * Puts a system in a slot that holds systems, which makes it a member of this system. It need not sit inside this system: any system the caller may update fills a slot on any other. The child counts as satisfying the slot unless it has an outage-level open alarm, so the shipped system rules raise on the parent when the child is in outage; its own health never moves the parent's directly. Refused with a 409 naming both systems when this system is already a member of the child, directly or through other systems, or is the child (a loop of members). Refused with a 409 when either system is the platform system, which takes no system as a member and joins none. Refused with a 422 when the slot holds components, or when the slot names standards and the child is built to none of them (a slot naming no standards takes any child). A child fills at most one slot on its parent: one already in another slot is a 409. Idempotent. Audited. Gated by system:update, needed on both systems: each resolves in the caller's system:read scope, so one outside it is a non-disclosing 404, and one readable but outside system:update a 403.
+ * @summary Put a system in a slot
  */
 export const assignSystemSlotChild = async (name: string,
     slot: string,

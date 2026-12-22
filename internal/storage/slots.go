@@ -554,7 +554,7 @@ func (p *PG) EffectiveSlots(ctx context.Context, systemName string, read, compRe
 		       coalesce(o.expected_input, slots.expected_input, ''), coalesce(slots.expected_input, ''), o.expected_input is not null,
 		       slots.quorum, o.quorum is not null,
 		       coalesce((select array_agg(coalesce(ra.route_instance, '') order by ra.position)
-		                   from system_slot_assignment ra
+		                   from `+fillRows+` ra
 		                  where ra.slot_id = slots.id and ra.system_id = sys.id and `+shown+`), '{}') as routes,
 		       coalesce((select array_agg(ct.name order by ct.name)
 		                   from system_slot_type rt join component_type ct on ct.id = rt.component_type_id
@@ -563,13 +563,13 @@ func (p *PG) EffectiveSlots(ctx context.Context, systemName string, read, compRe
 		                   from system_slot_product rp join product pr on pr.id = rp.product_id
 		                  where rp.slot_id = slots.id), '{}') as products,
 		       coalesce((select array_agg(coalesce(ac.name, cs.name) order by ra.position)
-		                   from system_slot_assignment ra left join component ac on ac.id = ra.component_id
+		                   from `+fillRows+` ra left join component ac on ac.id = ra.component_id
 		                   left join system cs on cs.id = ra.child_system_id
 		                  where ra.slot_id = slots.id and ra.system_id = sys.id and `+shown+`), '{}') as assigned,
 		       coalesce((select array_agg(ra.position order by ra.position)
-		                   from system_slot_assignment ra
+		                   from `+fillRows+` ra
 		                  where ra.slot_id = slots.id and ra.system_id = sys.id and `+shown+`), '{}') as positions,
-		       (select count(*) from system_slot_assignment ra
+		       (select count(*) from slot_fill ra
 		         where ra.slot_id = slots.id and ra.system_id = sys.id) as assigned_count,
 		       slots.holds, `+slotStandardsSQL("slots.id")+`
 		from sys, slots
@@ -716,7 +716,7 @@ func (p *PG) assignSlotTx(ctx context.Context, tx pgx.Tx, actorID, systemName, s
 	// slot a component already holds stays idempotent.
 	var heldSlot string
 	err = tx.QueryRow(ctx, `
-		select coalesce(r.label, '') from system_slot_assignment ra
+		select coalesce(r.label, '') from `+fillRows+` ra
 		join system_slot r on r.id = ra.slot_id
 		where ra.system_id = $1::uuid
 		  and ra.component_id = $2::uuid
@@ -740,9 +740,9 @@ func (p *PG) assignSlotTx(ctx context.Context, tx pgx.Tx, actorID, systemName, s
 	// slot's existing occupants stay idempotent.
 	var alreadyHere bool
 	if err := tx.QueryRow(ctx, `select exists (
-		select 1 from system_slot_assignment
-		 where system_id = $1::uuid
-		   and slot_id = $2 and component_id = $3::uuid)`,
+		select 1 from `+fillRows+` ra
+		 where ra.system_id = $1::uuid
+		   and ra.slot_id = $2 and ra.component_id = $3::uuid)`,
 		sys.ID, slotID, component.ID).Scan(&alreadyHere); err != nil {
 		return fmt.Errorf("storage: check existing assignment %s/%s: %w", systemName, slotID, err)
 	}
@@ -751,7 +751,7 @@ func (p *PG) assignSlotTx(ctx context.Context, tx pgx.Tx, actorID, systemName, s
 		var have int
 		if err := tx.QueryRow(ctx, `
 			select r.capacity, (
-				select count(*) from system_slot_assignment ra
+				select count(*) from slot_fill ra
 				 where ra.system_id = $1::uuid and ra.slot_id = $2
 			) from system_slot r where r.id = $2`, sys.ID, slotID).Scan(&capacity, &have); err != nil {
 			return fmt.Errorf("storage: slot capacity check %s/%s: %w", systemName, slotID, err)
@@ -761,16 +761,16 @@ func (p *PG) assignSlotTx(ctx context.Context, tx pgx.Tx, actorID, systemName, s
 		}
 	}
 
-	// Staffing a slot IS membership, so the binding is created here rather than
-	// asked of the operator as a separate step. A component filling a job in a
-	// system that the system does not count as a member is the contradiction
-	// system_member exists to make impossible. The label lock goes first (see
-	// AddMember): the insert's foreign key shares the system's row, which a label
-	// cascade holding the lock waits for (#1214).
+	// A fill hangs on the component's membership of the system (#3636), so
+	// the membership is made here rather than asked of the operator as a
+	// separate step. The label lock goes first (see AddMember): the insert's
+	// foreign key shares the system's row, which a label cascade holding the
+	// lock waits for (#1214).
 	if err := lockMemberWrite(ctx, tx, component.ID); err != nil {
 		return err
 	}
-	if err := addMemberTx(ctx, tx, sys.ID, component.ID); err != nil {
+	membershipID, err := addMemberTx(ctx, tx, sys.ID, component.ID)
+	if err != nil {
 		return err
 	}
 	// That implicit bind is a label write path exactly as an explicit AddMember
@@ -809,13 +809,13 @@ func (p *PG) assignSlotTx(ctx context.Context, tx pgx.Tx, actorID, systemName, s
 	var position int
 	if err := tx.QueryRow(ctx, `
 		with cnt as (
-			select count(*) as n from system_slot_assignment
+			select count(*) as n from slot_fill
 			 where system_id = $1::uuid and slot_id = $2
 		)
 		select coalesce(min(g.n), 1)
 		  from cnt, generate_series(1, least(coalesce((select capacity from system_slot where id = $2), cnt.n + 1), cnt.n + 1)) g(n)
 		 where not exists (
-		     select 1 from system_slot_assignment ra
+		     select 1 from slot_fill ra
 		      where ra.system_id = $1::uuid
 		        and ra.slot_id = $2 and ra.position = g.n)`,
 		sys.ID, slotID).Scan(&position); err != nil {
@@ -825,16 +825,20 @@ func (p *PG) assignSlotTx(ctx context.Context, tx pgx.Tx, actorID, systemName, s
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `
-		insert into system_slot_assignment (system_id, slot_id, component_id, position)
-		values ($1::uuid, $2, $3::uuid, $4)
-		on conflict (system_id, slot_id, component_id) do nothing`,
-		sys.ID, slotID, component.ID, position); err != nil {
-		return mapSlotWriteErr(err)
+	// Filling the slot it already fills is a no-op. Any other clash (the
+	// component taking another slot here at the same moment, or the position)
+	// is the unique keys' refusal, named by mapSlotWriteErr.
+	if !alreadyHere {
+		if _, err := tx.Exec(ctx, `
+			insert into slot_fill (system_id, slot_id, membership_relationship_id, position)
+			values ($1::uuid, $2, $3::uuid, $4)`,
+			sys.ID, slotID, membershipID, position); err != nil {
+			return mapSlotWriteErr(err)
+		}
 	}
 	if route != nil {
-		if _, err := tx.Exec(ctx, `update system_slot_assignment set route_instance = nullif($4, '')
-			where system_id = $1::uuid and slot_id = $2 and component_id = $3::uuid`, sys.ID, slotID, component.ID, *route); err != nil {
+		if _, err := tx.Exec(ctx, `update slot_fill set route_instance = nullif($4, '')
+			where system_id = $1::uuid and slot_id = $2 and membership_relationship_id = $3::uuid`, sys.ID, slotID, membershipID, *route); err != nil {
 			return fmt.Errorf("storage: set route instance %s/%s/%s: %w", systemName, slotName, componentName, err)
 		}
 	}
@@ -842,7 +846,7 @@ func (p *PG) assignSlotTx(ctx context.Context, tx pgx.Tx, actorID, systemName, s
 	if err != nil {
 		return err
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "update", "system_slot_assignment", slotID, beforeAssign, afterAssign); err != nil {
+	if err := writeAuditRes(ctx, tx, actorID, "update", "slot_fill", slotID, beforeAssign, afterAssign); err != nil {
 		return err
 	}
 	// The system's members moved: its calc rules recompute on the next tick.
@@ -900,8 +904,8 @@ func (p *PG) UnassignSlot(ctx context.Context, actorID, systemName, slotName, co
 	component, err := resolveRelatedComponent(ctx, tx, componentName, componentRead, componentAction, ErrAssignmentMissing, func(id string) (bool, error) {
 		var ok bool
 		err := tx.QueryRow(ctx, `select exists(
-			select 1 from system_slot_assignment
-			where system_id = $1::uuid and slot_id = $2 and component_id = $3::uuid)`,
+			select 1 from `+fillRows+` ra
+			where ra.system_id = $1::uuid and ra.slot_id = $2 and ra.component_id = $3::uuid)`,
 			sys.ID, slotID, id).Scan(&ok)
 		return ok, err
 	})
@@ -921,16 +925,17 @@ func (p *PG) UnassignSlot(ctx context.Context, actorID, systemName, slotName, co
 	}
 	var assignmentID string
 	if err := tx.QueryRow(ctx, `
-		delete from system_slot_assignment
-		where system_id = $1::uuid and slot_id = $2
-		  and component_id = $3::uuid
-		returning id`, sys.ID, slotID, component.ID).Scan(&assignmentID); err != nil {
+		delete from slot_fill f using membership_relationship m
+		where m.id = f.membership_relationship_id
+		  and f.system_id = $1::uuid and f.slot_id = $2
+		  and m.upstream_component_id = $3::uuid
+		returning f.id`, sys.ID, slotID, component.ID).Scan(&assignmentID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrAssignmentMissing
 		}
 		return fmt.Errorf("storage: unassign slot: %w", err)
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "delete", "system_slot_assignment", assignmentID, before, nil); err != nil {
+	if err := writeAuditRes(ctx, tx, actorID, "delete", "slot_fill", assignmentID, before, nil); err != nil {
 		return err
 	}
 	// The member's open system alarms close at once, as replaced (#3207):
@@ -972,8 +977,8 @@ func assignmentImage(ctx context.Context, q txQuerier, systemID, slotID, compone
 	var position int
 	var route *string
 	err := q.QueryRow(ctx, `
-		select position, route_instance from system_slot_assignment
-		 where system_id = $1::uuid and slot_id = $2 and component_id = $3::uuid`,
+		select ra.position, ra.route_instance from `+fillRows+` ra
+		 where ra.system_id = $1::uuid and ra.slot_id = $2 and ra.component_id = $3::uuid`,
 		systemID, slotID, componentID).Scan(&position, &route)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -994,7 +999,7 @@ func assignmentImage(ctx context.Context, q txQuerier, systemID, slotID, compone
 func slotOccupantsImage(ctx context.Context, q txQuerier, systemID, slotID, systemName, slotName string, a, b int) (map[string]any, error) {
 	rows, err := q.Query(ctx, `
 		select ra.position, coalesce(c.name, cs.name)
-		  from system_slot_assignment ra
+		  from `+fillRows+` ra
 		  left join component c on c.id = ra.component_id
 		  left join system cs on cs.id = ra.child_system_id
 		 where ra.system_id = $1::uuid and ra.slot_id = $2 and ra.position in ($3, $4)
@@ -1018,13 +1023,21 @@ func slotOccupantsImage(ctx context.Context, q txQuerier, systemID, slotID, syst
 	return map[string]any{"system": systemName, "slot": slotName, "occupants": occupants}, nil
 }
 
+// fillRows is every slot fill with its filler as two columns, the component
+// or the child system the fill's membership names (#3636), so a read keeps
+// the shape it had when the fill row held them itself. Postgres folds the
+// subquery into the outer query, so the indexes on both tables still serve.
+const fillRows = `(select f.id, f.system_id, f.slot_id, f.position, f.route_instance, f.created_at, f.membership_relationship_id,
+	fm.upstream_component_id as component_id, fm.upstream_system_id as child_system_id
+	from slot_fill f join membership_relationship fm on fm.id = f.membership_relationship_id)`
+
 // slotPositionLockKey is the advisory-lock key AssignSlot, UnassignSlot and
 // SwapPositions all take on a (system, slot) pair, so position allocation and
 // reordering serialize against each other (#626). Both halves are ids, not
 // names: two systems (like two slots across different owners) can share a
 // name, but never an id.
 func slotPositionLockKey(systemID, slotID string) string {
-	return "system_slot_assignment/" + systemID + "/" + slotID
+	return "slot_fill/" + systemID + "/" + slotID
 }
 
 // systemStaffingLockKey is the advisory-lock key that serializes a system's
@@ -1116,9 +1129,8 @@ func (p *PG) SwapPositions(ctx context.Context, actorID, systemName, slotName st
 	// lands on the other's position. Deferring it to end-of-transaction
 	// lets both land before either is checked. No ON CONFLICT may ever name
 	// this constraint as its arbiter (Postgres refuses a deferrable
-	// constraint as an arbiter); AssignSlot's own arbiter is the unrelated,
-	// non-deferrable (system_id, slot_id, component_id) key.
-	if _, err := tx.Exec(ctx, `set constraints system_slot_assignment_position_key deferred`); err != nil {
+	// constraint as an arbiter); a fill names no arbiter at all.
+	if _, err := tx.Exec(ctx, `set constraints slot_fill_position_key deferred`); err != nil {
 		return fmt.Errorf("storage: defer position uniqueness: %w", err)
 	}
 	beforeSwap, err := slotOccupantsImage(ctx, tx, sys.ID, slotID, systemName, slotName, a, b)
@@ -1126,7 +1138,7 @@ func (p *PG) SwapPositions(ctx context.Context, actorID, systemName, slotName st
 		return err
 	}
 	tag, err := tx.Exec(ctx, `
-		update system_slot_assignment
+		update slot_fill
 		   set position = case position when $3 then $4 when $4 then $3 end
 		 where system_id = $1::uuid
 		   and slot_id = $2
@@ -1141,7 +1153,7 @@ func (p *PG) SwapPositions(ctx context.Context, actorID, systemName, slotName st
 	if err != nil {
 		return err
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "update", "system_slot_assignment", slotID, beforeSwap, afterSwap); err != nil {
+	if err := writeAuditRes(ctx, tx, actorID, "update", "slot_fill", slotID, beforeSwap, afterSwap); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -1157,8 +1169,8 @@ func (p *PG) SwapPositions(ctx context.Context, actorID, systemName, slotName st
 // child system in a slot that holds systems (#3657) is held to systemRead.
 func requireReadableOccupants(ctx context.Context, q txQuerier, systemID, slotID string, positions []int, componentRead, systemRead scope.Set) error {
 	rows, err := q.Query(ctx, `
-		select coalesce(component_id, child_system_id)::text, child_system_id is not null from system_slot_assignment
-		where system_id = $1::uuid and slot_id = $2 and position = any($3::int[])`,
+		select coalesce(ra.component_id, ra.child_system_id)::text, ra.child_system_id is not null from `+fillRows+` ra
+		where ra.system_id = $1::uuid and ra.slot_id = $2 and ra.position = any($3::int[])`,
 		systemID, slotID, positions)
 	if err != nil {
 		return fmt.Errorf("storage: read slot occupants: %w", err)
@@ -1419,9 +1431,9 @@ func mapSlotWriteErr(err error) error {
 		switch {
 		case pgErr.Code == "23505":
 			switch pgErr.ConstraintName {
-			case "system_slot_assignment_component_key":
+			case "slot_fill_membership_key":
 				return ErrComponentAlreadyStaffed
-			case "system_slot_assignment_position_key":
+			case "slot_fill_position_key":
 				return ErrSlotPositionTaken
 			}
 			return ErrSlotExists

@@ -247,7 +247,7 @@ func TestSimulatedSystemAPI(t *testing.T) {
 		t.Fatalf("unstaffed = %+v, want the plan's short slots", added.Unstaffed)
 	}
 	var assigned int
-	if err := conn.QueryRow(ctx, `select count(*) from system_slot_assignment where system_id = (select id from system where name = $1)`, added.System).Scan(&assigned); err != nil {
+	if err := conn.QueryRow(ctx, `select count(*) from slot_fill where system_id = (select id from system where name = $1)`, added.System).Scan(&assigned); err != nil {
 		t.Fatal(err)
 	}
 	if assigned != plan.Components {

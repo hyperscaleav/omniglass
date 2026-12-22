@@ -768,7 +768,8 @@ func failingMemberRoots(ctx context.Context, q querier, asks []rootAsk) ([][]cor
 		member as (select distinct t.i, t.comp::uuid as comp, ask.whole from unnest($3::int[], $4::text[]) as t(i, comp) join ask on ask.i = t.i where t.comp <> '')
 		select distinct m.i, ro.id::text, ro.raised_at,
 			not exists (select 1 from inside where inside.i = m.i and (ro.system_id = inside.id
-				or ro.component_id in (select sm.component_id from system_member sm where sm.system_id = inside.id)))
+				or ro.component_id in (select sm.upstream_component_id from membership_relationship sm
+					where sm.downstream_system_id = inside.id and sm.upstream_component_id is not null)))
 		from member m
 		-- a component's alarm, or a child system's (#3657)
 		join alarm a on (a.component_id = m.comp or a.system_id = m.comp) and a.cleared_at is null
@@ -842,11 +843,12 @@ const systemAlarmOpensSQL = `greatest(least(clock_timestamp(), coalesce(t.at, cl
 		(select ro.raised_at from alarm ro where ro.id = nullif(t.root, '')::uuid),
 		(select max(greatest(o.raised_at, o.cleared_at)) from alarm o where o.system_id = t.s),
 		(select greatest(sy.created_at,
-			(select max(sm.created_at) from system_member sm where sm.system_id = sy.id),
-			(select max(sa.created_at) from system_slot_assignment sa where sa.system_id = sy.id),
+			(select max(sm.created_at) from membership_relationship sm where sm.downstream_system_id = sy.id and sm.upstream_component_id is not null),
+			(select max(sa.created_at) from slot_fill sa where sa.system_id = sy.id),
 			(select max(so.updated_at) from system_slot_override so where so.system_id = sy.id),
 			(select max(sl.updated_at) from system_slot sl where sl.system_id = sy.id or sl.standard_id = sy.standard_id),
-			(select max(ma.cleared_at) from system_member sm join alarm ma on ma.component_id = sm.component_id where sm.system_id = sy.id),
+			(select max(ma.cleared_at) from membership_relationship sm join alarm ma on ma.component_id = sm.upstream_component_id
+				where sm.downstream_system_id = sy.id and sm.upstream_component_id is not null),
 			(select ch.changed_at from system_event_rule_change ch where ch.system_id = sy.id))
 		 from system sy where sy.id = t.s))`
 

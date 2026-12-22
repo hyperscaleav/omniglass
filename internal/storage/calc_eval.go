@@ -1087,9 +1087,10 @@ func systemMembers(ctx context.Context, tx pgx.Tx, systemID string) ([]calcMembe
 		return ms, nil
 	}
 	rows, err := tx.Query(ctx, `select distinct c.id::text, c.name from system s
-		join system_slot_assignment ra on ra.system_id = s.id
+		join slot_fill ra on ra.system_id = s.id
+		join membership_relationship ram on ram.id = ra.membership_relationship_id
 		join system_slot r on r.id = ra.slot_id and `+slotOfSystemSQL("r", "s")+`
-		join component c on c.id = ra.component_id
+		join component c on c.id = ram.upstream_component_id
 		where s.id = $1::uuid order by 1`, systemID)
 	if err != nil {
 		return nil, fmt.Errorf("storage: system %s members: %w", systemID, err)
@@ -1644,7 +1645,8 @@ func (p *PG) markSystemRulesBySamples(ctx context.Context, tx pgx.Tx, ruleIDs []
 			left join property_type ipt on ipt.id = i.property_type_id
 			left join metric_type imt on imt.id = i.metric_type_id
 			join moved x on x.lane = i.lane and x.key = coalesce(ipt.name, imt.name)
-			join system_slot_assignment ra on ra.component_id = x.component_id
+			join membership_relationship ram on ram.upstream_component_id = x.component_id
+			join slot_fill ra on ra.membership_relationship_id = ram.id
 			join system s on s.id = ra.system_id
 			join system_slot sr on sr.id = ra.slot_id and `+slotOfSystemSQL("sr", "s")+`
 			where r.id = any($1::uuid[]) and `+systemCalc.boundSQL("r.id", "s")+`

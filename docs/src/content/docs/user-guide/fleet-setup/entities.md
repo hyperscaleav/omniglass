@@ -94,7 +94,7 @@ component "display-1"?**), its body says what goes with it, and the red button c
 when it opens, so Enter never deletes by accident; Escape and the overlay close it too.
 
 A location, a system or a component cannot be deleted while something still depends on it: a
-child, an endpoint it owns, a system or component placed in it, a slot it staffs. The server
+child, an endpoint it owns, a system or component placed in it. The server
 refuses, and the dialog stays open and lists **In the way**, each row naming its kind and linking
 to its own page (an endpoint has no page, so it is named, not linked). Each row has its own
 **Delete**, which asks once more on the row and then deletes that row by its own kind's delete,
@@ -479,8 +479,9 @@ Each row is one slot with **where it came from**, **who fills it**, and **how ma
   differ](/admin-guide/catalog/standards/#slots-what-a-conforming-system-needs-filled).
 - **Assign** picks a component to fill the slot; **unassign** takes it out and the slot goes back to
   understaffed. Assigning the same component twice changes nothing.
-- **A component staffing a slot cannot be deleted.** Unassign it first. The refusal is deliberate: a
-  delete that silently emptied a slot would leave the system quietly wrong.
+- **Deleting a component that fills a slot takes it out.** The delete ends its fills in the same step,
+  each one audited, and the slot goes back to understaffed. You do not need any right on the system that
+  holds the slot.
 
 **An assignment can be refused, and the refusal tells you why.** A slot's [accepted types and pinned
 products](/admin-guide/catalog/standards/#slots-what-a-conforming-system-needs-filled) are the typed-slot
@@ -488,21 +489,23 @@ guard: assign a component of the wrong type and you get both parties named
 (`component "panel-1" is a display; slot "Table microphone" wants a video-bar`), which is either a
 sign you picked the wrong component or that the slot needs widening.
 
-**A slot can hold systems instead of components.** A meeting system with a codec system inside it can
-have a slot for that codec system. Only the system's own child systems can fill it, and the slot can name
-the standards a child must be built to. The child counts the way a component does: the slot is working
-unless the child has an open alarm that means outage. Its picker lists only the child systems that fit and are not
-in a slot yet, and **Assign** puts the one you pick in. Filling a slot changes the child too, so a child
-you may not change is greyed, and you cannot take it out. A child in a slot links to its own page. From the
-CLI:
+**A slot can hold systems instead of components.** A meeting system with a codec system can have a slot
+for that codec system. Any system you may change can fill it, not only one that sits inside this system, and
+the slot can name the standards a system must be built to. The system counts the way a component does: the
+slot is working unless it has an open alarm that means outage. Its picker lists the systems that fit and
+are not in one of this system's slots yet, and **Assign** puts the one you pick in. Filling a slot changes
+that system too, so one you may not change is greyed, and you cannot take it out. A system in a slot links
+to its own page. Two systems cannot fill each other's slots: if system B is already a member of system A,
+directly or through other systems, putting system A in a slot of system B is refused, and the slot says why.
+From the CLI:
 
 ```sh
 omniglass system slot system-assignment update room-101 codecs codec-a
 omniglass system slot system-assignment delete room-101 codecs codec-a
 ```
 
-Both need `system:update` on the system and on the child. A child in a slot cannot be moved or deleted
-until you take it out.
+Both need `system:update` on both systems. A system in a slot can be moved. Deleting it takes it out
+of its slots, each one audited.
 
 Declaring the slots is on the [Standards guide](/admin-guide/catalog/standards/#slots-what-a-conforming-system-needs-filled);
 this panel is where they get staffed.

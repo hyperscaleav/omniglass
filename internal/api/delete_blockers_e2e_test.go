@@ -116,11 +116,10 @@ func TestRefusedDeleteNamesItsBlockers(t *testing.T) {
 	c.do(owner, http.MethodDelete, "/components/codec", nil, http.StatusNoContent)
 }
 
-// TestRefusedDeleteCountsWhatTheCallerCannotSee is the non-disclosure case: a
-// caller who may delete a component but cannot read the system whose slot it
-// staffs is told that something is in the way and how many, never which. The
-// owner, who can read it, is told which.
-func TestRefusedDeleteCountsWhatTheCallerCannotSee(t *testing.T) {
+// TestDeletingAComponentInASlotNeedsNoReadOnTheSystem: a caller who may delete
+// a component but cannot read the system whose slot it fills deletes it, and
+// the fill ends with it (#3755).
+func TestDeletingAComponentInASlotNeedsNoReadOnTheSystem(t *testing.T) {
 	t.Parallel()
 	dsn := seededDSN(t)
 	ctx := context.Background()
@@ -154,29 +153,13 @@ func TestRefusedDeleteCountsWhatTheCallerCannotSee(t *testing.T) {
 		t.Fatalf("assign: %v", err)
 	}
 
-	// An admin over the component alone: it may delete dsp, and cannot read
-	// the system.
+	// An admin over the component alone cannot read the system, and still
+	// deletes dsp: the delete ends its fill, so a slot on a system out of its
+	// scope never holds it (#3755).
 	scoped := userWithGrants(t, ctx, dsn, "admin-dsp", []grant{{role: "admin", scopeKind: "component", scopeID: cmp.ID}})
 	c.do(scoped, http.MethodGet, "/systems/secret-room", nil, http.StatusNotFound)
-
-	status, raw := c.send(scoped, http.MethodDelete, "/components/dsp", nil)
-	if status != http.StatusConflict {
-		t.Fatalf("scoped delete = %d, want 409\nbody: %s", status, raw)
-	}
-	if strings.Contains(string(raw), sys.ID) || strings.Contains(string(raw), "secret-room") {
-		t.Fatalf("refusal names a system the caller cannot read: %s", raw)
-	}
-	var got deleteRefusalBody
-	if err := json.Unmarshal(raw, &got); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if len(got.Blockers) != 0 || got.BlockersHidden != 1 {
-		t.Fatalf("scoped refusal = %+v, want no blocker named and one counted", got)
-	}
-
-	if got := refusedDelete(t, c, owner, "/components/dsp"); strings.Join(got.named(), ",") != "system:secret-room" || got.BlockersHidden != 0 {
-		t.Fatalf("owner refusal = %+v, want the system named", got)
-	}
+	c.do(scoped, http.MethodDelete, "/components/dsp", nil, http.StatusNoContent)
+	c.do(owner, http.MethodGet, "/components/dsp", nil, http.StatusNotFound)
 }
 
 func containsAll(have []string, want ...string) bool {
