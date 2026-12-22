@@ -575,6 +575,10 @@ func (p *PG) CreateEventRule(ctx context.Context, actorID string, spec EventRule
 			return nil, err
 		}
 	}
+	// A new rule comes onto its key: not while a record's link ends (#3820).
+	if err := lockRuleKeys(ctx, tx, false); err != nil {
+		return nil, err
+	}
 	if err := prepareEventRule(ctx, tx, &r, checkAll); err != nil {
 		return nil, err
 	}
@@ -653,6 +657,11 @@ func (p *PG) UpdateEventRule(ctx context.Context, actorID, name string, patch Ev
 	// (rule_variables.go); a name the stored criteria keep reading is
 	// already held to the catalog by the read index.
 	if err := lockVariableNames(ctx, tx, criteriaSources(patch.Fire, patch.Clear)...); err != nil {
+		return nil, err
+	}
+	// An edit can move the rule onto another key: not while a record's link
+	// ends (#3820).
+	if err := lockRuleKeys(ctx, tx, false); err != nil {
 		return nil, err
 	}
 	old, err := lockMutableEventRule(ctx, tx, name)
@@ -984,6 +993,11 @@ func (p *PG) UpsertEventRule(ctx context.Context, spec EventRuleSpec) error {
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	if err := lockVariableNames(ctx, tx, criteriaSources(&r.FireCriteria, r.ClearCriteria)...); err != nil {
+		return err
+	}
+	// A shipped rule comes onto its key, or moves: not while a record's link
+	// ends (#3820).
+	if err := lockRuleKeys(ctx, tx, false); err != nil {
 		return err
 	}
 	if err := prepareEventRule(ctx, tx, &r, checkAll); err != nil {

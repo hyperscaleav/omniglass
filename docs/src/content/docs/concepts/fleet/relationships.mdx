@@ -109,7 +109,8 @@ the API read the service's rows through it:
   record's values reached there is evaluated again without them: an alarm that stood on the record's
   value alone clears, with the reason `link_ended`, since no value that could clear it reaches the
   component any more. One the component still has its own value for is evaluated on that. Deleting the
-  service ends each of its relationships this way first. Making one has the
+  service ends each of its relationships this way first. A service with thousands of links ends them in
+  parts, each part saved before the next, and then the service goes. Making one has the
   component's rules read the record's current value at their next pass. A value of a record that no live
   relationship names is evaluated by no rule at all.
 - **It reads like any value that came through a service.** A value read this way has no instance of its own

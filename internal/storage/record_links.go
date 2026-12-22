@@ -903,69 +903,172 @@ type linkedHold struct {
 	streak map[string]bool
 }
 
-// lockLinkedHolds takes, in tx, every lock settling what the records the
-// live relationships ids link hold on their components needs, then reads
-// what they hold (#3820). The locks come first, each set once and in order,
-// the order the sweep's batch and a release take them (prepare,
-// sweepStreakBatch, rejudgeSeries): the row of every rule on a key a record
-// carries FOR SHARE, then the due marks a release may park (lockReleaseDue),
-// component by component, then every series lock, sorted in one statement.
-// What is held is read after them, in a statement of its own, so a firing a
-// batch wrote under one of those locks is seen once the batch commits: read
-// before the locks, it would be missed and its alarm left with nothing that
-// could clear it. Nothing after it takes a series lock, so an end never waits
-// on a series lock out of key order. The holds are keyed by relationship; a
-// record that holds nothing has none.
-func lockLinkedHolds(ctx context.Context, tx pgx.Tx, ids []string) (map[string]*linkedHold, error) {
-	reach, err := readLinkedSeries(ctx, tx, ids, false)
-	if err != nil || len(reach) == 0 {
-		return nil, err
+// linkSeriesCapDefault is the most rule series one transaction ending record
+// links locks (#3820). Each series is an advisory lock, and Postgres keeps
+// every lock a transaction holds in one shared table sized for about 64 a
+// connection: a delete locking every series of a service that links
+// thousands of records would fill it ("out of shared memory") for every
+// session. A delete that reaches more ends its links in parts
+// (endServiceLinks).
+const linkSeriesCapDefault = 500
+
+// linkSeriesLimit is the most rule series one transaction ending record links
+// locks: linkSeriesCapDefault unless a test lowered it.
+func (p *PG) linkSeriesLimit() int {
+	if p.linkSeriesCap > 0 {
+		return p.linkSeriesCap
 	}
-	var ruleIDs, locks, comps []string
+	return linkSeriesCapDefault
+}
+
+// ruleKeysLockKey holds which keys the rules read still (#3820). An end of
+// record links takes it shared before it reads which rules its records
+// reach. A rule write that can put a rule on a key takes it exclusive:
+// a create, an edit and the boot seed's upsert (lockRuleKeys). So no rule
+// comes onto a record's key between an end's read and its commit. Such a
+// rule could be judged on the record's value while the link still stands,
+// on a series the end never locked, and raise an alarm nothing would clear.
+// Ends share it, so they never wait on each other here.
+const ruleKeysLockKey = "event-rule/keys"
+
+// lockRuleKeys takes ruleKeysLockKey: shared for an end of record links,
+// exclusive for a rule write. A rule write takes it after its names and its
+// point's rows and before the rule's row; an end takes it before the rows
+// of the rules it reads. See the lock order note on newRuleEvaluator.
+func lockRuleKeys(ctx context.Context, q txQuerier, shared bool) error {
+	fn := "pg_advisory_xact_lock"
+	if shared {
+		fn = "pg_advisory_xact_lock_shared"
+	}
+	if _, err := q.Exec(ctx, `select `+fn+`(hashtextextended($1, 0))`, ruleKeysLockKey); err != nil {
+		return fmt.Errorf("storage: lock the rules' keys: %w", err)
+	}
+	return nil
+}
+
+// linkedPart is how many of the relationships rels, in order, one
+// transaction ends (#3820): as many as keep the series their records reach
+// (reach) at or under limit, counting a series two records share once. It
+// always takes the first, whose series are at most the rules on its keys. A
+// limit of 0 takes them all. Pure.
+func linkedPart(rels []string, reach []linkedSeries, limit int) int {
+	if limit <= 0 {
+		return len(rels)
+	}
+	byRel := map[string][]string{}
+	for _, s := range reach {
+		byRel[s.rel] = append(byRel[s.rel], s.rule+"/"+s.component)
+	}
+	seen := map[string]bool{}
+	for i, id := range rels {
+		var add []string
+		for _, k := range byRel[id] {
+			if !seen[k] && !slices.Contains(add, k) {
+				add = append(add, k)
+			}
+		}
+		if i > 0 && len(seen)+len(add) > limit {
+			return i
+		}
+		for _, k := range add {
+			seen[k] = true
+		}
+	}
+	return len(rels)
+}
+
+// lockLinkedHolds takes, in tx, the locks that settling what the records of
+// the live relationships ids hold on their components needs. Then it reads
+// what they hold (#3820). It takes them for the first of ids whose series
+// fit in limit (linkedPart; 0 for no limit) and says how many that is.
+//
+// The locks come in this order, each set once:
+//
+//  1. the rules' keys, shared (lockRuleKeys), so no rule moves onto a key
+//     the records carry before this transaction commits;
+//  2. the row of every rule on such a key, FOR SHARE, by id;
+//  3. the due marks a release may park, in one statement (lockDue's order);
+//  4. every series lock, sorted, in one statement.
+//
+// This is the order the sweep's batch and a release take them in (prepare,
+// sweepStreakBatch, rejudgeSeries). Nothing after step 4 takes a series
+// lock, so an end never waits on one out of key order.
+//
+// What the records hold is read last, in a statement of its own. A batch
+// may have written a firing under one of these series locks: once the batch
+// commits, this read sees it. Read before the locks, the firing would be
+// missed, and its alarm left with nothing that could clear it. The holds
+// are keyed by relationship. A record that holds nothing has none.
+func (p *PG) lockLinkedHolds(ctx context.Context, tx pgx.Tx, ids []string, limit int) (map[string]*linkedHold, int, error) {
+	if err := lockRuleKeys(ctx, tx, true); err != nil {
+		return nil, 0, err
+	}
+	// Postgres prices the reach far above what it costs and, with its
+	// default on, compiles it: more time than the read itself. An end's
+	// statements are short, so none is compiled (as systemPrints).
+	if _, err := tx.Exec(ctx, `set local jit = off`); err != nil {
+		return nil, 0, fmt.Errorf("storage: what the linked records reach: %w", err)
+	}
+	reach, err := readLinkedSeries(ctx, tx, ids, false)
+	if err != nil {
+		return nil, 0, err
+	}
+	if h := p.linkHook; h != nil {
+		h("reach")
+	}
+	taken := linkedPart(ids, reach, limit)
+	if taken < len(ids) {
+		ids = ids[:taken]
+		reach = slices.DeleteFunc(reach, func(s linkedSeries) bool { return !slices.Contains(ids, s.rel) })
+	}
+	if len(reach) == 0 {
+		return nil, taken, nil
+	}
+	var ruleIDs, locks []string
 	for _, s := range reach {
 		ruleIDs = append(ruleIDs, s.rule)
 		locks = append(locks, ruleSeriesLockKey(s.rule, s.component, ""))
-		comps = append(comps, s.component)
 	}
 	slices.Sort(ruleIDs)
 	rrows, err := tx.Query(ctx, `select `+eventRuleCols+` from component_event_rule where id = any($1::uuid[]) order by id for share`, slices.Compact(ruleIDs))
 	if err != nil {
-		return nil, fmt.Errorf("storage: lock the linked records' rules: %w", err)
+		return nil, 0, fmt.Errorf("storage: lock the linked records' rules: %w", err)
 	}
 	rs, err := pgx.CollectRows(rrows, func(r pgx.CollectableRow) (EventRule, error) { return scanEventRule(r) })
 	if err != nil {
-		return nil, fmt.Errorf("storage: lock the linked records' rules: %w", err)
+		return nil, 0, fmt.Errorf("storage: lock the linked records' rules: %w", err)
 	}
 	byID := make(map[string]EventRule, len(rs))
 	for _, r := range rs {
 		byID[r.ID] = r
 	}
-	slices.Sort(comps)
-	for _, c := range slices.Compact(comps) {
-		var on []EventRule
-		var insts [][]string
-		for _, s := range reach {
-			if r, ok := byID[s.rule]; ok && s.component == c && !slices.ContainsFunc(on, func(x EventRule) bool { return x.ID == r.ID }) {
-				on, insts = append(on, r), append(insts, []string{""})
-			}
-		}
-		if err := lockReleaseDue(ctx, tx, c, on, insts); err != nil {
-			return nil, err
+	var comps, keys, insts []string
+	for _, s := range reach {
+		if r, ok := byID[s.rule]; ok && r.SampleLane == rules.LaneMetric {
+			comps, keys, insts = append(comps, s.component), append(keys, r.SampleKey), append(insts, "")
 		}
 	}
+	if err := lockSeriesReleaseDue(ctx, tx, comps, keys, insts); err != nil {
+		return nil, 0, err
+	}
 	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended(k, 0)) from (select distinct k from unnest($1::text[]) as t(k) order by k) s`, locks); err != nil {
-		return nil, fmt.Errorf("storage: lock the linked records' series: %w", err)
+		return nil, 0, fmt.Errorf("storage: lock the linked records' series: %w", err)
+	}
+	if h := p.linkHook; h != nil {
+		h("locked")
 	}
 	held, err := readLinkedSeries(ctx, tx, ids, true)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	holds := map[string]*linkedHold{}
 	for _, s := range held {
 		r, ok := byID[s.rule]
 		if !ok {
-			// A rule made since the locks were taken holds nothing the
-			// record left: it has not judged the record's value.
+			// A rule the reach did not name. No rule comes onto a key here
+			// while the keys lock is held, so this is a key the record first
+			// carried after the reach was read. Its series is not locked, so
+			// it is left as it is.
 			continue
 		}
 		h := holds[s.rel]
@@ -978,7 +1081,7 @@ func lockLinkedHolds(ctx context.Context, tx pgx.Tx, ids []string) (map[string]*
 			h.streak[s.rule] = true
 		}
 	}
-	return holds, nil
+	return holds, taken, nil
 }
 
 // sweepLinkedDueStreaks acts, in tx, on every streak of h whose sustain has

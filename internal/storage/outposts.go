@@ -289,6 +289,11 @@ func (p *PG) UpdateOutpost(ctx context.Context, actorID, name string, patch Outp
 // unknown name is ErrOutpostNotFound. Audited before the row is gone; the actor is
 // the deleter (unaffected by the cascade) and audit_log.resource_id is plain
 // text, not a foreign key, so the deleted outpost's user id survives there.
+//
+// Its platform component may be a service end: its live links end first, as
+// a service's do when it is deleted (endServiceLinks, #3820). Many links end
+// in parts, each its own transaction, and the delete runs again for the
+// rest.
 func (p *PG) DeleteOutpost(ctx context.Context, actorID, name string, read, action scope.Set, use SecretUse) error {
 	if err := RejectAddressForm("outpost", name); err != nil {
 		return err
@@ -296,6 +301,16 @@ func (p *PG) DeleteOutpost(ctx context.Context, actorID, name string, read, acti
 	if !read.All || !action.All {
 		return ErrOutpostForbidden
 	}
+	for {
+		if err := p.deleteOutpost(ctx, actorID, name, use); !errors.Is(err, errDeleteInParts) {
+			return err
+		}
+	}
+}
+
+// deleteOutpost is one run of DeleteOutpost: errDeleteInParts when it ended
+// only part of its platform component's links, and committed that part.
+func (p *PG) deleteOutpost(ctx context.Context, actorID, name string, use SecretUse) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin delete outpost: %w", err)
@@ -312,6 +327,19 @@ func (p *PG) DeleteOutpost(ctx context.Context, actorID, name string, read, acti
 		return ErrOutpostNotFound
 	} else if err != nil {
 		return fmt.Errorf("storage: delete outpost lookup %q: %w", name, err)
+	}
+	// What its platform component's records held on the components they
+	// link is settled before anything else goes, so a part committed alone
+	// leaves the outpost as it was.
+	if componentID != nil {
+		if err := p.endServiceLinks(ctx, tx, actorID, *componentID); errors.Is(err, errDeleteInParts) {
+			if err := tx.Commit(ctx); err != nil {
+				return fmt.Errorf("storage: commit part of delete outpost: %w", err)
+			}
+			return err
+		} else if err != nil {
+			return err
+		}
 	}
 	// The before image carries the name. Keying on the user id is right (a rename
 	// must not orphan the row), but without the image the row is unresolvable: the

@@ -3,6 +3,7 @@ package storage_test
 import (
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -919,6 +920,191 @@ func TestDeletingTheServiceClearsAnAlarmItsRecordAloneHeld(t *testing.T) {
 	firings := `select 1 from component_event_rule_firing where component_id = $1::uuid`
 	if got := r.rows(t, firings, r.projector); len(got) != 0 {
 		t.Errorf("proj-1 holds %d firings after the service was deleted, want none", len(got))
+	}
+}
+
+// keepPropertyFor is keepProperty for any record the platform keeps, through
+// the relationship rel that links it.
+func (r *recordRig) keepPropertyFor(t *testing.T, owner, rel, record, key, v string) {
+	t.Helper()
+	if err := r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: owner,
+		Key: key, Instance: record, Value: v, Source: "feed", TS: time.Now().UTC(), Record: &storage.KeptRecord{Relationship: rel}}}); err != nil {
+		t.Fatalf("keep %s of %s = %q: %v", key, record, v, err)
+	}
+}
+
+// advisoryLocks is how many advisory locks are held in the rig's database.
+func (r *recordRig) advisoryLocks(t *testing.T) int {
+	t.Helper()
+	got := r.rows(t, `select count(*)::text from pg_locks where locktype = 'advisory' and granted
+		and database = (select oid from pg_database where datname = current_database())`)
+	n, err := strconv.Atoi(got[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// Deleting a service that links many records ends the links a few rule
+// series at a time (#3820): one transaction locking every series would fill
+// Postgres's shared lock table ("out of shared memory"). Each part settles
+// what its records held, so every alarm a record alone held clears, however
+// many parts the delete took.
+func TestDeletingAServiceSettlesItsLinksAFewSeriesAtATime(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	comps, rels := []string{r.projectorN}, []string{r.rel}
+	for i, name := range []string{"dev-a", "dev-b", "dev-c"} {
+		if _, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: name}, r.all, r.all, r.all, r.all, r.all); err != nil {
+			t.Fatal(err)
+		}
+		rel, err := r.gw.CreateRelationship(r.ctx, "", manage("meetings-cloud", "zr-"+strconv.Itoa(i+2), name), allRelScopes())
+		if err != nil {
+			t.Fatal(err)
+		}
+		comps, rels = append(comps, name), append(rels, rel.ID)
+	}
+	if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "lamp-on", SampleKey: "power-state",
+		Fire: exprCriteria(`value == "on"`), Severity: "warning", FireEventType: "rule-fired"}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	bindComponents(t, r.gw, "lamp-on", comps...)
+	for i, rel := range rels {
+		r.keepPropertyFor(t, r.service, rel, "zr-"+strconv.Itoa(i+1), "power-state", "on")
+	}
+	r.tick(t)
+	alarms := `select coalesce(a.cleared_reason, 'open') from alarm a join component c on c.id = a.component_id where c.name = any($1) order by 1`
+	if got := r.rows(t, alarms, comps); len(got) != 4 || got[0] != "open" || got[3] != "open" {
+		t.Fatalf("the components' alarms = %v, want lamp-on open on all four from the platform's values", got)
+	}
+	r.gw.ExportSetLinkSeriesCap(1)
+	var parts, most int
+	r.gw.ExportSetLinkHook(func(stage string) {
+		if stage == "locked" {
+			parts++
+			most = max(most, r.advisoryLocks(t))
+		}
+	})
+	if err := r.gw.DeleteComponent(r.ctx, "", "meetings-cloud", r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	r.gw.ExportSetLinkHook(nil)
+	// One series lock a part, and the shared lock that holds the rules' keys.
+	if parts < 4 || most > 2 {
+		t.Errorf("the delete locked its four series in %d parts, holding at most %d advisory locks, want four parts of one series each", parts, most)
+	}
+	if got := r.rows(t, alarms, comps); len(got) != 4 || slices.ContainsFunc(got, func(s string) bool { return s != storage.ClearReasonLinkEnded }) {
+		t.Errorf("the components' alarms = %v after the service was deleted, want all four cleared with their links", got)
+	}
+	if got := r.rows(t, `select name from component where name = 'meetings-cloud'`); len(got) != 0 {
+		t.Errorf("meetings-cloud is still there after its delete")
+	}
+	if got := r.rows(t, `select 1 from component_event_rule_firing`); len(got) != 0 {
+		t.Errorf("%d firings left after the service was deleted, want none", len(got))
+	}
+}
+
+// An outpost's platform component can be the service end of a relationship.
+// Deleting the outpost deletes that component, and its links go as a
+// service's links go (#3820): an alarm its record alone held clears.
+func TestDeletingAnOutpostClearsAnAlarmItsPlatformRecordAloneHeld(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	o, err := r.gw.CreateOutpost(r.ctx, "", storage.OutpostSpec{Name: "edge-1"}, r.all, r.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o.PlatformComponentID == nil {
+		t.Fatal("edge-1 has no platform component")
+	}
+	if _, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "dev-a"}, r.all, r.all, r.all, r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	rel, err := r.gw.CreateRelationship(r.ctx, "", manage("edge-1", "zr-9", "dev-a"), allRelScopes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "lamp-on", SampleKey: "power-state",
+		Fire: exprCriteria(`value == "on"`), Severity: "warning", FireEventType: "rule-fired"}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	bindComponents(t, r.gw, "lamp-on", "dev-a")
+	r.keepPropertyFor(t, *o.PlatformComponentID, rel.ID, "zr-9", "power-state", "on")
+	r.tick(t)
+	alarms := `select coalesce(a.cleared_reason, 'open') from alarm a join component c on c.id = a.component_id where c.name = 'dev-a'`
+	if got := r.rows(t, alarms); len(got) != 1 || got[0] != "open" {
+		t.Fatalf("dev-a's alarms = %v, want lamp-on open from edge-1's value", got)
+	}
+	if err := r.gw.DeleteOutpost(r.ctx, "", "edge-1", r.all, r.all, allSecrets); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.rows(t, alarms); len(got) != 1 || got[0] != storage.ClearReasonLinkEnded {
+		t.Errorf("dev-a's alarms = %v after the outpost was deleted, want lamp-on cleared with the link", got)
+	}
+}
+
+// A rule moved onto a record's key while a link ends waits for the end
+// (#3820). The end locks the series of every rule on the keys the record
+// carries. A rule moved there after it read them, and judged before it
+// commits, would raise from the record's value on a series the end never
+// settles: an alarm nothing could clear. A rule made on the key is the same
+// write.
+func TestARuleMadeWhileALinkEndsWaitsForTheEnd(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "lamp-on", SampleKey: "call-state",
+		Fire: exprCriteria(`value == "on"`), Severity: "warning", FireEventType: "rule-fired"}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	bindComponents(t, r.gw, "lamp-on", r.projectorN)
+	// The projector's product declares power-state, so the rule's binding
+	// still fits it once the rule moves there.
+	r.exec(t, `insert into product_property (product_id, property_type_id)
+		select c.product_id, pt.id from component c, property_type pt where c.id = $1::uuid and pt.name = 'power-state'`, r.projector)
+	r.keepProperty(t, "power-state", "on", time.Now().UTC())
+	r.tick(t)
+	created := make(chan error, 1)
+	var once sync.Once
+	r.gw.ExportSetLinkHook(func(stage string) {
+		if stage != "reach" {
+			return
+		}
+		once.Do(func() {
+			go func() {
+				_, err := r.gw.UpdateEventRule(r.ctx, "", "lamp-on", storage.EventRulePatch{SampleKey: new("power-state")}, r.all)
+				created <- err
+			}()
+			// The move either finishes or waits on a lock the end holds.
+			for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+				if len(created) > 0 {
+					break
+				}
+				if waits := r.rows(t, `select 1 from pg_locks where not granted
+					and database = (select oid from pg_database where datname = current_database())`); len(waits) > 0 {
+					break
+				}
+			}
+			r.tick(t)
+		})
+	})
+	if err := r.gw.EndRelationship(r.ctx, "", r.rel, allRelScopes()); err != nil {
+		t.Fatal(err)
+	}
+	r.gw.ExportSetLinkHook(nil)
+	select {
+	case err := <-created:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the rule was never made")
+	}
+	r.tick(t)
+	if got := r.rows(t, `select a.id::text from alarm a where a.component_id = $1::uuid and a.cleared_at is null`, r.projector); len(got) != 0 {
+		t.Errorf("proj-1 has %d open alarms after the link ended, want none: the record's value no longer describes it", len(got))
+	}
+	if got := r.rows(t, `select 1 from component_event_rule_firing where component_id = $1::uuid`, r.projector); len(got) != 0 {
+		t.Errorf("proj-1 holds %d firings after the link ended, want none", len(got))
 	}
 }
 

@@ -1796,6 +1796,13 @@ type PG struct {
 	// calls it again ("read") once it has read its newest samples, before it
 	// takes any lock.
 	batchHook func(stage string) error
+	// linkSeriesCap is the most rule series one transaction ending record
+	// links locks (#3820). Zero is linkSeriesCapDefault; a test lowers it.
+	linkSeriesCap int
+	// linkHook is a test seam on an end of record links: it is called with
+	// "reach" once the end has read what the records reach, before it takes
+	// the locks, and with "locked" once it holds every series lock.
+	linkHook func(stage string)
 }
 
 // Option configures a PG at construction. The secret provider is optional so

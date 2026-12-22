@@ -353,16 +353,30 @@ added rows look like rows the service relayed to the component: an empty instanc
   component, after acting on any whose sustain has already run out (`sweepLinkedDueStreaks`), as the
   sweep would, while the record still describes the component. Then it judges each of those series again
   with release (`endLinkedHold`), so an alarm that stood on the record's value alone clears with the
-  reason `link_ended`. Deleting the service runs the same steps for each of its live relationships
-  before the delete takes them (`endServiceLinks`), so their history reads deleted, as before. Both go
-  through `endRecordLinks`. It takes every lock once, in order, before it reads what the records hold
-  (`lockLinkedHolds`): the rows of the rules on a key the record carries, the due marks, then all the
+  reason `link_ended`. Deleting the service runs the same steps for its live relationships before the
+  delete takes them (`endServiceLinks`), so their history reads deleted, as before. It reads them in one
+  statement a type and deletes them in one, not one round trip a link. Both go through `endRecordLinks`.
+  It takes every lock once, in order, before it reads what the records hold (`lockLinkedHolds`): the
+  rules' keys shared, the rows of the rules on a key the record carries, the due marks, then all the
   series locks sorted, and no series lock after. Reading after the locks means a firing a batch wrote
   under one of them is seen. A batch reads its samples before it takes any lock, so after its series
   locks it checks, in a fresh statement, that the link a record's value came through still stands
   (`linksGone`), and judges no value whose link ended in between: the end already settled that series.
   Making one marks the record's series due on the component, so its rules read the current
   value on the next pass.
+- **No rule comes onto a record's key while its link ends.** A rule create, a rule edit and the boot
+  seed's upsert take the rules' keys lock (`lockRuleKeys`) exclusive, after their names and their point's
+  rows and before the rule's row. An end holds it shared from before it reads which rules its records
+  reach until it commits. Without it, a rule moved onto the key in between could be judged on the
+  record's value while the link still stood, on a series the end never locked, and its alarm would stay
+  open with nothing that could clear it (`TestARuleMadeWhileALinkEndsWaitsForTheEnd`).
+- **A big delete ends its links in parts.** Every series lock is an entry in Postgres's shared lock
+  table, sized for about 64 a connection. A service whose records reach thousands of rule series would
+  fill it in one transaction, and every session would then fail with "out of shared memory". So one
+  transaction locks at most 500 series (`linkSeriesCapDefault`). A delete that reaches more ends the
+  first part, commits it, and runs again (`errDeleteInParts`), until the rest fit and the component goes.
+  Each run makes every check the delete makes before it ends anything, a staffed slot included, so a
+  refused delete ends no link. Deleting an outpost runs the same steps for its platform component first.
 
 - **A service's own reads leave its records out.** Its identity, its own values and their history (the charts of them too), its
   events, its log lines and its instance lists skip a row whose instance is one of its records, or a part of one (`ownRecordInstanceSQL`): a record of

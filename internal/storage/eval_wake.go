@@ -238,6 +238,23 @@ func lockReleaseDue(ctx context.Context, q txQuerier, component string, rs []Eve
 	return nil
 }
 
+// lockSeriesReleaseDue is lockReleaseDue for many series at once, on any
+// components: the due marks on each metric series named by comps[i],
+// keys[i] and instances[i], taken FOR UPDATE in lockDue's order in one
+// statement. Callers name only metric series; a property rule parks nothing.
+func lockSeriesReleaseDue(ctx context.Context, q txQuerier, comps, keys, instances []string) error {
+	if len(comps) == 0 {
+		return nil
+	}
+	if _, err := q.Exec(ctx, `select 1 from component_event_due p
+		join unnest($1::uuid[], $2::text[], $3::text[]) as k(c, k, i) on p.component_id = k.c and p.key = k.k and p.instance = k.i
+		where p.lane = '`+string(rules.LaneMetric)+`'
+		order by `+dueMarkOrderSQL("p")+` for update of p`, comps, keys, instances); err != nil {
+		return fmt.Errorf("storage: lock the released series' due marks: %w", err)
+	}
+	return nil
+}
+
 // requeueDue moves the marks of series whose evaluation failed to the back of
 // the backstop's queue: their marked_at becomes now, so they are evaluated again
 // after a tick, behind every mark already waiting. A landing that marks the

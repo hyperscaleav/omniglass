@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -560,7 +561,7 @@ func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc Relatio
 	if before.EndedAt != nil {
 		return ErrRelationshipEnded
 	}
-	if err := p.endRecordLinks(ctx, tx, actorID, []*Relationship{before}, func() error {
+	if _, err := p.endRecordLinks(ctx, tx, actorID, []*Relationship{before}, 0, func([]*Relationship) error {
 		if _, err := tx.Exec(ctx, `update `+relationshipTable(before.Type)+` set ended_at = greatest(now(), created_at) where id = $1`, before.ID); err != nil {
 			return fmt.Errorf("storage: end relationship: %w", err)
 		}
@@ -583,43 +584,52 @@ func (p *PG) EndRelationship(ctx context.Context, actorID, id string, sc Relatio
 
 // endRecordLinks ends, in tx, the live relationships rels, whose rows the
 // caller holds, and settles what each one's record held on its component
-// (#3820). Every way a link goes comes through here: a person's end and the
-// delete of the service that kept the record. What the records' values hold
-// is locked, then read (lockLinkedHolds). What the sweep owes the components
-// from them is paid while they still describe them. Then end takes the
-// relationships away (an end sets ended_at, a delete removes the rows), and
-// what each record held is judged again without it, so an alarm that stood on
-// a record's value alone ends with the link. The components they linked are
-// woken last. The health locks wait for the
-// end, after every mark, as the sweep's batch takes them (#3489).
-func (p *PG) endRecordLinks(ctx context.Context, tx pgx.Tx, actorID string, rels []*Relationship, end func() error) error {
+// (#3820). Every way a link goes comes through here: a person's end, and the
+// delete of the service that kept the record. It takes the first of rels
+// whose series fit in limit (0 for no limit) and says how many it took.
+//
+// The steps, in order:
+//
+//  1. Lock what the records' values hold, then read it (lockLinkedHolds).
+//  2. Pay what the sweep owes the components from them, while they still
+//     describe them.
+//  3. end takes the relationships away: an end sets ended_at, a delete
+//     removes the rows.
+//  4. Judge each series a record held again without it, so an alarm that
+//     stood on a record's value alone ends with the link.
+//  5. Wake the components they linked.
+//
+// The health locks wait for the end, after every mark, as the sweep's batch
+// takes them (#3489).
+func (p *PG) endRecordLinks(ctx context.Context, tx pgx.Tx, actorID string, rels []*Relationship, limit int, end func(taken []*Relationship) error) (int, error) {
 	ids := make([]string, len(rels))
 	for i, r := range rels {
 		ids[i] = r.ID
 	}
-	holds, err := lockLinkedHolds(ctx, tx, ids)
+	holds, taken, err := p.lockLinkedHolds(ctx, tx, ids, limit)
 	if err != nil {
-		return err
+		return 0, err
 	}
+	rels = rels[:taken]
 	hctx, deferred := deferHealth(ctx)
 	jctx, tb := withTransitions(hctx)
 	now := time.Now().UTC()
 	for _, r := range rels {
 		if err := p.sweepLinkedDueStreaks(jctx, tx, holds[r.ID], now); err != nil {
-			return err
+			return 0, err
 		}
 	}
 	// What the sweep owed is written now, so the judging below sees it.
 	if err := p.flushComponentTransitions(hctx, tx, tb); err != nil {
-		return err
+		return 0, err
 	}
-	if err := end(); err != nil {
-		return err
+	if err := end(rels); err != nil {
+		return 0, err
 	}
 	var comps []string
 	for _, r := range rels {
 		if err := p.endLinkedHold(hctx, tx, actorID, r, holds[r.ID]); err != nil {
-			return err
+			return 0, err
 		}
 		if r.DownstreamKind == relationship.KindComponent {
 			comps = append(comps, r.DownstreamID)
@@ -627,49 +637,81 @@ func (p *PG) endRecordLinks(ctx context.Context, tx pgx.Tx, actorID string, rels
 	}
 	slices.Sort(comps)
 	if err := wakeComponents(ctx, tx, slices.Compact(comps)); err != nil {
-		return err
+		return 0, err
 	}
-	return deferred.flush(ctx, p, tx)
+	return taken, deferred.flush(ctx, p, tx)
 }
 
-// endServiceLinks ends, in tx, every live relationship the component
-// service is the upstream of, before its delete takes them (#3820): the
-// delete cascades them away, and nothing would then settle what their
-// records held on the components they link. Each row is locked FOR UPDATE,
-// in id order, as an end locks its one, and is deleted here, so its history
-// reads as the cascade's delete would.
+// errDeleteInParts is what a delete's beforeDelete returns when it did only
+// part of its work, a part that must be kept: scopedDelete commits that part
+// and returns this, and the caller runs the delete again for the rest. A
+// service's links end in parts (endServiceLinks).
+var errDeleteInParts = errors.New("storage: the delete goes on in another transaction")
+
+// endServiceLinks ends, in tx, the live relationships the component service
+// is the upstream of, before its delete takes them (#3820). The delete would
+// cascade them away, and nothing would then settle what their records held
+// on the components they link. The rows are locked FOR UPDATE, in id order,
+// as an end locks its one, and deleted here, so their history reads as the
+// cascade's delete would.
+//
+// One transaction locks at most linkSeriesLimit series. A service whose
+// records reach more ends them in parts: this ends the first part and
+// returns errDeleteInParts, the delete commits it, and the delete runs
+// again, so each part is its own transaction. Each run checks the delete
+// is allowed before it ends anything, so a refused delete ends nothing.
 func (p *PG) endServiceLinks(ctx context.Context, tx pgx.Tx, actorID, service string) error {
-	var rels []*Relationship
-	for _, t := range []string{relationship.TypeManages, relationship.TypeSchedules} {
-		rows, err := tx.Query(ctx, `select id::text from `+relationshipTable(t)+` where upstream_component_id = $1 and ended_at is null order by id for update`, service)
-		if err != nil {
-			return fmt.Errorf("storage: the service's live relationships: %w", err)
-		}
-		ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
-		if err != nil {
-			return fmt.Errorf("storage: the service's live relationships: %w", err)
-		}
-		for _, id := range ids {
-			r, err := readRelationship(ctx, tx, t, id)
-			if err != nil {
-				return fmt.Errorf("storage: read the service's relationship: %w", err)
-			}
-			rels = append(rels, r)
-		}
+	limit := p.linkSeriesLimit()
+	// One more than a part can take, to know whether any are left after it.
+	rels, err := liveServiceLinks(ctx, tx, service, limit+1)
+	if err != nil || len(rels) == 0 {
+		return err
 	}
-	if len(rels) == 0 {
-		return nil
-	}
-	// The rows go now, as the cascade would take them, so their history
-	// reads deleted, not ended.
-	return p.endRecordLinks(ctx, tx, actorID, rels, func() error {
-		for _, r := range rels {
-			if _, err := tx.Exec(ctx, `delete from `+relationshipTable(r.Type)+` where id = $1`, r.ID); err != nil {
-				return fmt.Errorf("storage: the service's relationship goes with it: %w", err)
+	more := len(rels) > limit
+	rels = rels[:min(len(rels), limit)]
+	taken, err := p.endRecordLinks(ctx, tx, actorID, rels, limit, func(part []*Relationship) error {
+		byType := map[string][]string{}
+		for _, r := range part {
+			byType[r.Type] = append(byType[r.Type], r.ID)
+		}
+		for _, t := range slices.Sorted(maps.Keys(byType)) {
+			if _, err := tx.Exec(ctx, `delete from `+relationshipTable(t)+` where id = any($1::uuid[])`, byType[t]); err != nil {
+				return fmt.Errorf("storage: the service's relationships go with it: %w", err)
 			}
 		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	if more || taken < len(rels) {
+		return errDeleteInParts
+	}
+	return nil
+}
+
+// liveServiceLinks reads, in tx, up to limit live relationships the
+// component service is the upstream of, manages before schedules and each in
+// id order, with their rows locked FOR UPDATE: one statement a type.
+func liveServiceLinks(ctx context.Context, tx pgx.Tx, service string, limit int) ([]*Relationship, error) {
+	var rels []*Relationship
+	for _, t := range []string{relationship.TypeManages, relationship.TypeSchedules} {
+		if len(rels) >= limit {
+			break
+		}
+		rd := relationshipReads[t]
+		rows, err := tx.Query(ctx, `select `+rd.cols+rd.from+`
+			where r.upstream_component_id = $1 and r.ended_at is null order by r.id limit $2 for update of r`, service, limit-len(rels))
+		if err != nil {
+			return nil, fmt.Errorf("storage: the service's live relationships: %w", err)
+		}
+		got, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*Relationship, error) { return scanRelationship(row) })
+		if err != nil {
+			return nil, fmt.Errorf("storage: the service's live relationships: %w", err)
+		}
+		rels = append(rels, got...)
+	}
+	return rels, nil
 }
 
 // keepEnded remembers a manages relationship a person ended, whoever made it,

@@ -92,11 +92,19 @@ type ruleOwner struct {
 // rules naming the level FOR UPDATE, then the level's row, then health.
 // Ending a record's relationship (EndRelationship, or the delete of the
 // service that kept the record, #3820) holds the relationship's row, then
-// takes, once each and in order, the rows of the rules on a key the record
-// carries (FOR SHARE, by id), the due marks a release may park, and every one
-// of those series locks in one sorted statement, and only then reads what the
-// record holds (lockLinkedHolds); it takes no series lock after that, so it
-// never waits on one out of key order against a batch. Health comes last.
+// takes, once each and in order, the rules' keys lock shared
+// (lockRuleKeys), the rows of the rules on a key the record carries (FOR
+// SHARE, by id), the due marks a release may park, and every one of those
+// series locks in one sorted statement, and only then reads what the record
+// holds (lockLinkedHolds); it takes no series lock after that, so it never
+// waits on one out of key order against a batch. Health comes last. A rule
+// create, edit or upsert takes the keys lock exclusive after its names and
+// its point's rows and before the rule's row, so no rule comes onto a key a
+// record carries between an end's read and its commit. A service's delete
+// takes the keys lock before it marks its systems due, since a rule write
+// may mark systems due while it holds the lock. One end locks at most
+// linkSeriesLimit series; a delete that reaches more ends its links in
+// parts, each its own transaction (endServiceLinks).
 //
 // Above the rule rows sit the rows a binding's reach turns on (#3252): a
 // product binding's write takes its product's row FOR UPDATE, a component

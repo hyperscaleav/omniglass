@@ -922,7 +922,13 @@ func scopedDelete[T any](ctx context.Context, p *PG, cfg scopedConfig[T], actorI
 		return err
 	}
 	if cfg.beforeDelete != nil {
-		if err := cfg.beforeDelete(ctx, p, tx, actorID, before); err != nil {
+		if err := cfg.beforeDelete(ctx, p, tx, actorID, before); errors.Is(err, errDeleteInParts) {
+			// The part done is kept; the caller runs the delete again.
+			if err := tx.Commit(ctx); err != nil {
+				return fmt.Errorf("storage: commit part of delete %s: %w", cfg.table, err)
+			}
+			return err
+		} else if err != nil {
 			return err
 		}
 	}

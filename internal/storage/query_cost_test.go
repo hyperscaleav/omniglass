@@ -1533,3 +1533,55 @@ func TestQueryCostOfReadingARecordsCurrentValue(t *testing.T) {
 			small, r.Small.Items, large, r.Large.Items)
 	}
 }
+
+// Deleting a service ends every link it keeps a record through, and settles
+// what each record held on its component (#3820). Its live links are read in
+// one statement a type and deleted in one, never one round trip a link. The
+// series a record reaches are locked one each, so the locks held grow with
+// the links up to linkSeriesCapDefault in one transaction; past it the
+// delete ends them in parts (TestDeletingAServiceSettlesItsLinksAFewSeriesAtATime).
+func TestQueryCostOfDeletingAServiceThatKeepsManyRecords(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	all := scope.Set{All: true}
+	querycost.Check(t, querycost.Path{
+		Name: "delete a service whose records reach a rule on every component they link",
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			db.Exec(t, `insert into component (name, product_id) select n, (select id from product where name = 'generic-device')
+				from (select 'ucc' union all select 'codec-' || i from generate_series(1, $1::int) i) v(n)`, items)
+			db.Exec(t, `insert into manages_relationship (upstream_component_id, upstream_instance, downstream_component_id, key_id, value, by)
+				select (select id from component where name = 'ucc'), 'zr-' || i, (select id from component where name = 'codec-' || i),
+					(select id from property_type where name = 'ucc-room-id'), 'zr-' || i, 'seed'
+				from generate_series(1, $1::int) i`, items)
+			db.Exec(t, `insert into property (ts, owner_kind, component_id, property_type_id, instance, value, provenance, source)
+				select now(), 'component', (select id from component where name = 'ucc'), (select id from property_type where name = 'call-state'),
+					'zr-' || i, to_jsonb('idle'::text), 'observed', 'feed'
+				from generate_series(1, $1::int) i`, items)
+			if _, err := gw.CreateEventRule(ctx, "", storage.EventRuleSpec{Name: "in-call", SampleKey: "call-state",
+				Fire: exprCriteria(`value == "active"`), Severity: "warning", FireEventType: "rule-fired"}, all); err != nil {
+				t.Fatal(err)
+			}
+			return func() error { return gw.DeleteComponent(ctx, "", "ucc", all, all) }
+		},
+		PerItem: map[string]string{
+			// At the default sizes the delete is one transaction. Past
+			// linkSeriesCapDefault series it runs once a part, and each run
+			// takes the keys lock (ITEMS=5000: 20 calls in 10 parts).
+			"pg_advisory_xact_lock_shared": "the rules' keys lock, twice in each part of a delete whose records reach more than linkSeriesCapDefault (500) series",
+		},
+		LocksPerItem: "a series lock for each rule series a linked record reaches, at most linkSeriesCapDefault (500) in one transaction",
+		Verify: func(t testing.TB, db *querycost.DB, items int) {
+			var left int
+			if err := db.Conn.QueryRow(ctx, `select (select count(*) from component where name = 'ucc') + (select count(*) from manages_relationship)`).Scan(&left); err != nil {
+				t.Fatal(err)
+			}
+			if left != 0 {
+				t.Errorf("%d of the service and its links are left after its delete, want none", left)
+			}
+		},
+	})
+}

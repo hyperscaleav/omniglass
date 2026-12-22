@@ -268,12 +268,27 @@ var componentConfig = scopedConfig[Component]{
 // each is marked due while its memberships still say which they are. The
 // relationships it is the upstream of go with it, each as an ended link
 // goes (#3820): what its records held on the components they link is
-// settled while the rows are there to read.
+// settled while the rows are there to read. Many links end in parts, each
+// its own transaction (endServiceLinks), so every refusal comes first: a
+// component staffing a slot too, which the delete's foreign key would
+// otherwise refuse only after a part had ended.
 func componentBeforeDelete(ctx context.Context, p *PG, tx pgx.Tx, actorID string, before *Component) error {
 	if err := refusePlatformComponent(ctx, tx, before.ID); err != nil {
 		return err
 	}
 	if err := refuseOwnedEndpoints(ctx, tx, before.ID); err != nil {
+		return err
+	}
+	var staffs bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from system_slot_assignment where component_id = $1::uuid)`, before.ID).Scan(&staffs); err != nil {
+		return fmt.Errorf("storage: whether component %s staffs a slot: %w", before.ID, err)
+	}
+	if staffs {
+		return ErrReferenced
+	}
+	// The rules' keys, shared, before the systems' marks: a rule write
+	// holds them exclusive and may mark systems due after.
+	if err := lockRuleKeys(ctx, tx, true); err != nil {
 		return err
 	}
 	rows, err := tx.Query(ctx, `select system_id::text from system_member where component_id = $1::uuid order by 1`, before.ID)
@@ -395,12 +410,18 @@ func (p *PG) GetComponent(ctx context.Context, name string, read scope.Set) (*Co
 }
 
 func (p *PG) DeleteComponent(ctx context.Context, actorID, name string, read, action scope.Set) error {
-	// Its variables go with it, re-evaluating what they reached, which can
-	// cross a batch's locks: retried whole on a deadlock abort.
-	_, err := retryDeadlock(ctx, func() (struct{}, error) {
-		return struct{}{}, scopedDelete(ctx, p, componentConfig, actorID, name, read, action)
-	})
-	return err
+	for {
+		// Its variables go with it, re-evaluating what they reached, which
+		// can cross a batch's locks: retried whole on a deadlock abort. A
+		// service with many links ends them in parts, each committed, and
+		// the delete runs again for the rest (endServiceLinks).
+		_, err := retryDeadlock(ctx, func() (struct{}, error) {
+			return struct{}{}, scopedDelete(ctx, p, componentConfig, actorID, name, read, action)
+		})
+		if !errors.Is(err, errDeleteInParts) {
+			return err
+		}
+	}
 }
 
 // ComponentNameTaken reports whether name is already used within the placement
