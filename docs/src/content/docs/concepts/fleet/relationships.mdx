@@ -126,7 +126,10 @@ The lab's UCC platform has two lines for a codec or a panel, and one for a syste
   number on it, and the link would hand them that device's values and commands. A value the component
   reports about itself needs nobody's say-so. Each typed value keeps who typed it, and their grants are
   read when the match runs, so a grant taken away since no longer counts
-  ([ADR-3889.2](/developer/architecture/decisions/adr-3889-2/)).
+  ([ADR-3889.2](/developer/architecture/decisions/adr-3889-2/)). A link the match already made is checked
+  the same way each time the match finds it again. One that no longer stands as a new one would (its
+  component stopped reporting the value, and only a typed copy its typist could not link by hand is left)
+  stays, but a command through it needs a grant on the service too.
 - **A linked value proves nothing about its own link.** A serial number that the platform put on a
   component cannot be the reason that same link is right.
 - **It writes no audit row.** The relationship's history still says when it was made, and that a match

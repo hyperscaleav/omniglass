@@ -523,10 +523,12 @@ value a person typed only when that person could have made the link by hand: `up
 on the platform. Otherwise the record waits in [Approvals](/admin-guide/approvals/) for someone who may.
 A value the display reports about itself links on its own, as before.
 
-So every link to a display, made by hand, by approval or by the match, needs the display alone. The
-one link that takes a grant on the platform too is one a match made before typed values said who typed
-them, from a value the display does not report itself: a command through it also needs `command:issue`
-on the platform, else a 403 that names the platform.
+So every link to a display, made by hand, by approval or by the match, needs the display alone. A link
+the match made takes a grant on the platform too when it no longer stands as a new one would: each time
+the match finds it, it checks again that the display reports the value itself or that its typist could
+make the link by hand. That covers a link made before typed values said who typed them, and one whose
+display stopped reporting the value while someone else's typed copy is left. A command through such a
+link also needs `command:issue` on the platform, else a 403 that names the platform.
 
 The audit row of each command names the person, the component and the platform it went through.
 

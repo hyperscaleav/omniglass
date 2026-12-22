@@ -161,13 +161,14 @@ cannot read it, its endpoints or its secrets, or command another component it ma
 ([identity and access](/concepts/access/identity-access/#a-command-sent-through-a-managing-component)).
 The audit row names you, the codec and the sender.
 
-**An older link made from a typed value also takes the sender.** The match links the codec on a value a
-person typed only when that person could have made the link by hand
+**A link that stands only on someone else's typed value also takes the sender.** The match links the codec
+on a value a person typed only when that person could have made the link by hand
 ([relationships](/concepts/fleet/relationships/#when-a-driver-links-things-by-itself)), so a link it makes
-needs the codec alone. A link a match made before typed values said who typed them, from a value the codec
-does not report itself, also needs `command:issue` on the platform, else a 403 that names the platform:
-whoever may edit the codec could have typed that value to point the platform at another device. Once the
-codec reports the value itself, that link needs the codec alone too.
+needs the codec alone. Each time the match finds the link again, it checks that again. A link that no
+longer passes (made before typed values said who typed them, or one whose codec stopped reporting the value
+and only a typed copy is left) also needs `command:issue` on the platform, else a 403 that names the
+platform: whoever may edit the codec could have typed that value to point the platform at another device.
+Once the codec reports the value itself, that link needs the codec alone again.
 
 **It is refused when the sender cannot pass it on** (409, with the reason in plain words). The reason
 names the sender by its name and says nothing else of it:
