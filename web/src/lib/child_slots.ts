@@ -41,12 +41,12 @@ export const childChangeable = (s: Pick<System, "actions"> | undefined): boolean
 
 // childInSlot is the id of the system a slot names: names repeat across places,
 // so the link and the way out of the slot go by id. The health read names it by
-// id; until it answers, a child of this system wins, then the one system in the
-// fleet with the name. Two elsewhere with it name none, so no chip links to or
+// id; until it answers, only the one system in the fleet with the name. Any
+// system can fill a slot (#3636), so this system's own child is no better a
+// guess: two with the name, child or not, name none, so no chip links to or
 // takes out the wrong one.
-export function childInSlot(system: string, slot: string, name: string, systems: System[], health: FleetHealth | undefined): string | undefined {
+export function childInSlot(_system: string, slot: string, name: string, systems: System[], health: FleetHealth | undefined): string | undefined {
   return (health?.members ?? []).find((m) => m.kind === "system" && m.slot === slot && m.name === name)?.id
-    ?? systems.find((s) => s.parent_id === system && s.name === name)?.id
     ?? onlyNamed(systems, name)?.id;
 }
 

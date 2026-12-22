@@ -607,7 +607,9 @@ takes a second name.
 **Moving a system to another standard keeps it staffed.** Change a system's **Standard** and each
 component filling an inherited slot carries across to the new standard's slot of the same name, as long
 as it is still the kind of component that slot accepts and the slot has room. Anything else is
-released: it stays a member of the system with no slot, ready to be restaffed, unbound or deleted, and the
+released. A released component stays a member of the system with no slot, ready to be restaffed,
+unbound or deleted. A released system stops being a member, since a system is a member only while it
+fills a slot. Either way the
 system's slots panel and health read the new standard at once. Clearing the Standard (making the system a
 one-off) releases every inherited slot's staffing; slots declared on the system itself keep theirs. Moving
 back later reactivates nothing, so restaff what you want back.

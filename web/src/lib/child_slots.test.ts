@@ -60,10 +60,18 @@ describe("childInSlot", () => {
     expect(childInSlot(uuidFor("room"), "codecs", "codec-b", [elsewhere], undefined)).toBe(uuidFor("elsewhere"));
   });
 
-  it("prefers this system's own child when another system shares its name", () => {
+  // Any system can fill a slot now (#3636), so this system's own child is no
+  // better a guess than a system from elsewhere with the same name.
+  it("names no system when its own child and another system share the name", () => {
     const child = sys("child", "codec", { parent_id: uuidFor("room") } as Partial<System>);
     const twin = sys("twin", "codec", { parent_id: uuidFor("other-room") } as Partial<System>);
-    expect(childInSlot(uuidFor("room"), "codecs", "codec", [twin, child], undefined)).toBe(uuidFor("child"));
+    expect(childInSlot(uuidFor("room"), "codecs", "codec", [twin, child], undefined)).toBeUndefined();
+  });
+
+  it("finds its own child when no other system has the name", () => {
+    const child = sys("child", "codec", { parent_id: uuidFor("room") } as Partial<System>);
+    const other = sys("other", "display", { parent_id: uuidFor("other-room") } as Partial<System>);
+    expect(childInSlot(uuidFor("room"), "codecs", "codec", [other, child], undefined)).toBe(uuidFor("child"));
   });
 
   it("names no system when health has not answered and two outside it share the name", () => {

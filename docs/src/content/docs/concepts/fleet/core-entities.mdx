@@ -212,7 +212,8 @@ component "panel-1" is a display; slot "table-mic" wants a video-bar
 ```
 
 Changing a system's standard carries each occupant onto the new standard's slot of the same name
-when it still fits, and releases the rest (they keep their membership), in one audited transaction.
+when it still fits, and releases the rest in one audited transaction. A released component keeps its
+membership; a released system stops being a member, since a system is a member only while it fills a slot.
 `EffectiveSlots(system)` is the one read: the standard's slots and the system's own, each with its
 guard, quorum, fillers and how many more it needs.
 
