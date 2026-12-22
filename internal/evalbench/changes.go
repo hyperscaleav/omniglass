@@ -99,7 +99,7 @@ func membersOf(counts []int) MembersPerSystem {
 // platform's own system left out (as countSystems leaves it out).
 func readMembers(ctx context.Context, conn *pgx.Conn) (MembersPerSystem, error) {
 	rows, err := conn.Query(ctx, `select count(m.id)::int from system s left join system_type st on st.id = s.system_type_id
-		left join system_member m on m.system_id = s.id
+		left join membership_relationship m on m.downstream_system_id = s.id and m.upstream_component_id is not null
 		where not (st.namespace is not distinct from 'builtin' and st.name is not distinct from 'platform')
 		group by s.id`)
 	if err != nil {
