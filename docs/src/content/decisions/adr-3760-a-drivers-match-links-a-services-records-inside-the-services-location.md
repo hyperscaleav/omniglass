@@ -46,7 +46,7 @@ refs: [3760, 3624, 3639, 3761, 3087, 1395, 1282, 3294, 3062]
      management became the one `manages` type). The one row lands the record's values and, when the driver says
      how, carries the component's commands; a command still takes `command:issue` on both components
      (**Amended (#3889):** a command now takes `command:issue` on the component it is for alone, per
-     [ADR-3889](/architecture/decisions/adr-3889/)). A match
+     [ADR-3889](/developer/architecture/decisions/adr-3889/)). A match
      never makes a `schedules` relationship: a booking service's rooms are related by a person (or the lab
      seed) until bookings come ([#3062](https://github.com/hyperscaleav/omniglass/issues/3062)). A match to a
      system makes only the relationship, never a slot fill. A match that would close a loop of managing
