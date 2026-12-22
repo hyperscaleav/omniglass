@@ -1,0 +1,14 @@
+title: See which system a component is part of
+description: A component's page names its system in the strip at the top, as a link to the system.
+steps:
+  - goto: /components/hq-huddle-room-1-conf-bar-1
+    caption: A component's page. The title is just its name.
+  - wait: { selector: '[data-testid=strip-systems]' }
+    caption: The strip at the top names the system this component is part of.
+    poster: true
+    hold: 1500
+  - click: '[data-testid=strip-systems] a'
+    caption: The system is a link. Click it to open the system.
+  - wait: { selector: '[data-testid=breadcrumb]' }
+    caption: The system's own page opens.
+    hold: 1500
