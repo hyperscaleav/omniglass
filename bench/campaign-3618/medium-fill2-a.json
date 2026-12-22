@@ -1,0 +1,669 @@
+{
+  "generated_by": "make eval-bench (internal/evalbench)",
+  "date": "2026-12-22",
+  "measurement": true,
+  "digest_version": 6,
+  "build": {
+    "commit": "533cd6126484bac44f7c4220a22a5e66ea6d0030",
+    "evaluator_hash": "ffa19131ab7c384abf5c6f6362baf8c4019a807117e317ad4786374068cda931",
+    "evaluator_files": 73
+  },
+  "host": {
+    "cpu": "QEMU Virtual CPU version 2.5+",
+    "cores": 8,
+    "memory_gib": 15.62,
+    "kernel": "6.12.116+deb13-cloud-amd64",
+    "go": "go1.26.11",
+    "platform": "linux/amd64",
+    "postgres": "18.7 (Debian 18.7-1.pgdg13+5)",
+    "postgres_settings": {
+      "fsync": "on",
+      "full_page_writes": "on",
+      "max_connections": "400",
+      "shared_buffers": "4GB",
+      "synchronous_commit": "on",
+      "synchronous_standby_names": "FIRST 1 (standby1)",
+      "wal_sync_method": "fdatasync"
+    },
+    "commit_round_trip_ms": 2.46,
+    "standby": {
+      "round_trip_ms": 0.08,
+      "in_recovery": true
+    },
+    "speed_loop_ns": 5994005
+  },
+  "settings": {
+    "systems": 1200,
+    "clock": "wall",
+    "stream_seconds": 1800,
+    "warmup_seconds": 600,
+    "longest_sustain_s": 300,
+    "speed": 1,
+    "batch_rows": 500,
+    "calc_tick_every_s": 1,
+    "sweep_every_s": 5,
+    "stream": {
+      "seed": 3340,
+      "cadence_s": 30,
+      "change_every_s": 600,
+      "fault_hold_s": 330,
+      "fault_rate": 1
+    },
+    "scenario": "university",
+    "standard": "medium-classroom",
+    "churn_rate": 1,
+    "replicas": 1,
+    "eval_batch": 200,
+    "drop_wakes_percent": 0,
+    "actions": true,
+    "connection": "dsn with standby",
+    "candidates": [
+      "production"
+    ],
+    "drain_limit_s": 660,
+    "capacity_steps": [
+      1200
+    ],
+    "landing_slots": 4
+  },
+  "fleet": {
+    "seed": {
+      "systems": 1200,
+      "locations": 1292,
+      "components": 13200,
+      "seconds": 615.77,
+      "reused": false
+    },
+    "units": 72461,
+    "series": 76061,
+    "members_per_system": {
+      "systems": 1200,
+      "mean": 11,
+      "min": 11,
+      "max": 11,
+      "distribution": [
+        {
+          "members": 11,
+          "systems": 1200
+        }
+      ]
+    },
+    "bound_owners": {
+      "component_calc": 0,
+      "component_event": 5852,
+      "system_calc": 1200,
+      "system_event": 1200
+    },
+    "driven_rules": {
+      "component_event": [
+        "agent-stale",
+        "battery-low",
+        "disk-nearly-full",
+        "filter-due",
+        "ingest-lag-high",
+        "lamp-out",
+        "light-source-worn",
+        "outpost-silent",
+        "outpost-upgrade-required",
+        "outpost-version-differs",
+        "reachability-lost",
+        "retention-behind",
+        "rule-sweep-stalled",
+        "storage-full",
+        "worklist-stale"
+      ],
+      "system_calc": [
+        "room-occupancy",
+        "room-temperature"
+      ],
+      "system_event": [
+        "no-picture-projection"
+      ]
+    },
+    "undriven_rules": [
+      {
+        "what": "process-goroutines-growing",
+        "why": "it fires only on a trend over hours of samples and a process's age, which no run's length reaches; its key is landed steadily, so its evaluation is costed"
+      },
+      {
+        "what": "process-heap-growing",
+        "why": "it fires only on a trend over hours of samples and a process's age, which no run's length reaches; its key is landed steadily, so its evaluation is costed"
+      },
+      {
+        "what": "queue-forecast-high",
+        "why": "it reads a variable, which a constant stream does not move"
+      },
+      {
+        "what": "queue-saturating",
+        "why": "it reads a variable, which a constant stream does not move"
+      },
+      {
+        "what": "routing-projection",
+        "why": "it reads selected-source, video-input, not the no-picture shape the stream moves"
+      },
+      {
+        "what": "Churn of filter-state",
+        "why": "no second value of it fires none of the rules that read it, so it changes only with its scripted faults"
+      },
+      {
+        "what": "Key people-count",
+        "why": "a system calc rule reads it, but no product of the fleet reports it, so it is not sent"
+      }
+    ]
+  },
+  "candidates": null,
+  "capacity": [
+    {
+      "candidate": "production",
+      "replicas": 1,
+      "steps": [
+        {
+          "systems": 1200,
+          "units": 72461,
+          "series": 76061,
+          "held": true,
+          "verdict": "held",
+          "backlogs": [
+            {
+              "queue": "evaluation",
+              "start": 48,
+              "end": 0,
+              "max": 124,
+              "slope_per_s": -0.0011,
+              "completed_per_s": 985.934,
+              "span_s": 1818,
+              "allowed": 89621.42,
+              "grew": false
+            },
+            {
+              "queue": "ingest",
+              "start": 0,
+              "end": 0,
+              "max": 1910,
+              "slope_per_s": 0.005,
+              "completed_per_s": 1908.7785,
+              "span_s": 1818,
+              "allowed": 173508,
+              "grew": false
+            }
+          ],
+          "alarm_changes_by_rule": [
+            {
+              "kind": "component",
+              "rule": "agent-stale",
+              "id": "01a29c82-7a9b-7cc9-965f-58350432da61",
+              "opened": 1750,
+              "cleared": 1749
+            },
+            {
+              "kind": "component",
+              "rule": "battery-low",
+              "id": "01a29c82-7a74-763e-a417-d07228437d73",
+              "opened": 1724,
+              "cleared": 1726
+            },
+            {
+              "kind": "component",
+              "rule": "disk-nearly-full",
+              "id": "01a29c82-7ada-7a74-8a62-3e89b317c0be",
+              "opened": 2,
+              "cleared": 2
+            },
+            {
+              "kind": "component",
+              "rule": "filter-due",
+              "id": "01a29c82-7a6c-7352-a378-4c6123731c11",
+              "opened": 1713,
+              "cleared": 1721
+            },
+            {
+              "kind": "component",
+              "rule": "ingest-lag-high",
+              "id": "01a29c82-7aa7-7353-8ffe-ba854fd869b5",
+              "opened": 1,
+              "cleared": 1
+            },
+            {
+              "kind": "component",
+              "rule": "lamp-out",
+              "id": "01a29c82-7a92-76e5-9a60-fb14d44e3863",
+              "opened": 1720,
+              "cleared": 1733
+            },
+            {
+              "kind": "component",
+              "rule": "light-source-worn",
+              "id": "01a29c82-7a5f-7dfc-adc0-97988e2d3174",
+              "opened": 1716,
+              "cleared": 1676
+            },
+            {
+              "kind": "component",
+              "rule": "outpost-silent",
+              "id": "01a29c82-7ab1-7314-aadd-4f382f58da10",
+              "opened": 2,
+              "cleared": 2
+            },
+            {
+              "kind": "component",
+              "rule": "outpost-upgrade-required",
+              "id": "01a29c82-7aba-7765-b2e4-299fb973cca7",
+              "opened": 1,
+              "cleared": 1
+            },
+            {
+              "kind": "component",
+              "rule": "reachability-lost",
+              "id": "01a29c82-7a37-7e04-a23c-07dbce8b2a4c",
+              "opened": 2414,
+              "cleared": 2390
+            },
+            {
+              "kind": "component",
+              "rule": "retention-behind",
+              "id": "01a29c82-7ae1-7f47-8ea9-36655f970646",
+              "opened": 1,
+              "cleared": 1
+            },
+            {
+              "kind": "component",
+              "rule": "rule-sweep-stalled",
+              "id": "01a29c82-7acc-759e-9e03-252cee06ce95",
+              "opened": 1,
+              "cleared": 1
+            },
+            {
+              "kind": "component",
+              "rule": "storage-full",
+              "id": "01a29c82-7a7d-73ae-9c2a-9f4e756e3013",
+              "opened": 1687,
+              "cleared": 1728
+            },
+            {
+              "kind": "component",
+              "rule": "worklist-stale",
+              "id": "01a29c82-7ad3-7a0b-bfd2-23f86b784c35",
+              "opened": 1,
+              "cleared": 1
+            },
+            {
+              "kind": "system",
+              "rule": "component-degraded",
+              "id": "01a29c82-7b11-7131-bc0b-594feaa2560b",
+              "opened": 2531,
+              "cleared": 2587
+            },
+            {
+              "kind": "system",
+              "rule": "component-outage",
+              "id": "01a29c82-7b0a-7f83-a775-cb4c2d87fa25",
+              "opened": 2074,
+              "cleared": 2064
+            },
+            {
+              "kind": "system",
+              "rule": "no-picture-projection",
+              "id": "01a29c82-7f58-7ef7-aae4-16fb3a14181b",
+              "opened": 1727,
+              "cleared": 1772
+            }
+          ],
+          "members_per_system": {
+            "systems": 1200,
+            "mean": 11,
+            "min": 11,
+            "max": 11,
+            "distribution": [
+              {
+                "members": 11,
+                "systems": 1200
+              }
+            ]
+          },
+          "lateness": [
+            {
+              "kind": "component_event",
+              "lateness": {
+                "n": 25452,
+                "p50_ms": 450.56,
+                "p99_ms": 5055.95,
+                "max_ms": 5162.66
+              },
+              "limit_ms": 7000,
+              "unresolved": 0,
+              "met": true
+            },
+            {
+              "kind": "system_event",
+              "lateness": {
+                "n": 3497,
+                "p50_ms": 1318.02,
+                "p99_ms": 2487.02,
+                "max_ms": 2767.45
+              },
+              "limit_ms": 3000,
+              "unresolved": 0,
+              "met": true
+            },
+            {
+              "kind": "component_calc",
+              "lateness": {
+                "n": 0,
+                "p50_ms": 0,
+                "p99_ms": 0,
+                "max_ms": 0
+              },
+              "limit_ms": 3000,
+              "unresolved": 0,
+              "met": true
+            },
+            {
+              "kind": "system_calc",
+              "lateness": {
+                "n": 72000,
+                "p50_ms": 915.7,
+                "p99_ms": 946.86,
+                "max_ms": 954.23
+              },
+              "limit_ms": 3000,
+              "unresolved": 0,
+              "met": true
+            }
+          ],
+          "drain_seconds": 19.02,
+          "tick_busy_share": 0.5238,
+          "sweep_busy_share": 0.0276,
+          "tick_busy_after_s": 2.02,
+          "sweep_busy_after_s": 0.44,
+          "host_steal_share": 0.0022,
+          "host_load1_start": 0.26,
+          "host_load1_end": 0,
+          "busiest_held_tick_share": 0,
+          "late": false,
+          "kept_up": true,
+          "wall_seconds": 1799.1,
+          "warmup_seconds": 600,
+          "calc_tick_lag": {
+            "n": 1819,
+            "p50_ms": 390.14,
+            "p99_ms": 679.55,
+            "max_ms": 861.22
+          },
+          "sweep_lag": {
+            "n": 364,
+            "p50_ms": 135.95,
+            "p99_ms": 222.4,
+            "max_ms": 237.02
+          },
+          "ingest_start_lag": {
+            "n": 1799,
+            "p50_ms": 0.59,
+            "p99_ms": 1.75,
+            "max_ms": 4.31
+          },
+          "behind_max_s": 0.01,
+          "samples_per_s": 1910.33,
+          "evaluations_per_s": 984.42,
+          "pipeline_phases": [
+            {
+              "phase": "event_pass",
+              "passes": 3619,
+              "wall_ms": 229385.73,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 141684,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 23049,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "units": {
+                "component_calc": 0,
+                "component_event": 5419,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 141682,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 453877,
+              "db_ms": 221358.16,
+              "commits": 1800,
+              "commit_ms": 7550
+            },
+            {
+              "phase": "calc_drain",
+              "passes": 1819,
+              "wall_ms": 54266.81,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 72040,
+                "system_event": 0
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 72040,
+                "system_event": 0
+              },
+              "units": {
+                "component_calc": 3620,
+                "component_event": 0,
+                "system_calc": 3620,
+                "system_event": 0
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 72040,
+                "system_event": 0
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 52409,
+              "db_ms": 46384.61,
+              "commits": 1801,
+              "commit_ms": 11586.89
+            },
+            {
+              "phase": "system_pass",
+              "passes": 1819,
+              "wall_ms": 660658.27,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 1554927
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 12765
+              },
+              "units": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 1943
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 311039
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 50
+              },
+              "statements": 326444,
+              "db_ms": 618563.47,
+              "commits": 1943,
+              "commit_ms": 9521.07
+            },
+            {
+              "phase": "sweep",
+              "passes": 364,
+              "wall_ms": 50080,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 2416,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 2416,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "units": {
+                "component_calc": 0,
+                "component_event": 363,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 2416,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 69665,
+              "db_ms": 49006.17,
+              "commits": 363,
+              "commit_ms": 1221.99
+            }
+          ],
+          "unresolved_outcomes": 0,
+          "db_ms_per_s": {
+            "calc_tick": 488.45,
+            "ingest": 253.67,
+            "outbox_drain": 107.38,
+            "sweep": 26.95
+          },
+          "evaluator_millicores": 219.25,
+          "queues": [
+            {
+              "queue": "evaluation",
+              "arrival_per_s": 984.42,
+              "phase": "calc_tick",
+              "delay_p99_ms": 679.55,
+              "deadline_ms": 1000,
+              "delay_ratio": 0.6796,
+              "met": true
+            },
+            {
+              "queue": "ingest",
+              "arrival_per_s": 1910.33,
+              "phase": "ingest",
+              "delay_p99_ms": 1.75,
+              "deadline_ms": 1000,
+              "delay_ratio": 0.0018,
+              "met": true
+            }
+          ]
+        }
+      ],
+      "largest_held_systems": 1200,
+      "stops_holding_at_systems": null
+    }
+  ],
+  "accounting_overhead": {
+    "ns_per_evaluation": 80.36,
+    "ns_per_statement": 179.78
+  },
+  "not_measured": [
+    {
+      "what": "Placement",
+      "why": "two replicas (-replicas 2) split the evaluation keys by a static hash of each key; the placement leader that would hand keys out and move them (#3269) is not built, so no key moves during a run"
+    },
+    {
+      "what": "Evaluation keys at ingest",
+      "why": "a landing is handed to the replicas in turn, as a work queue would; today's evaluator evaluates a component's event rules in the landing's transaction whichever replica holds its key; production hands each landed series to the replica holding its evaluation key, whose tick alone evaluates it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"
+    },
+    {
+      "what": "The eval-key map on one replica",
+      "why": "a replica holding every key filters nothing, so production's statements on one replica do not change with the map; on two, its calc claim reads the oldest marks unlocked in a window of eight times the batch and keeps its own in Go, so another replica's marks ahead by more than the window delay this one's to a later pass, and its calc depth is the whole queue's; a variable write moves no evaluation key and is not heard by the map; a component made since the build costs one read, counted as a miss"
+    },
+    {
+      "what": "The wake-up's transport",
+      "why": "a bench wake goes to its replica's pipeline in process, standing in for a core NATS publish across replicas: no network hop and no encoding is in its figures; a lost wake is a seeded draw (-drop-wakes), not a real loss"
+    },
+    {
+      "what": "The owner skip's blind spots",
+      "why": "production passes over a sample whose value its series was last evaluated at when that evaluation settled every rule on it; it forgets on any rule or binding write, move or variable write, but not on an operator clearing a rule's alarm or a planned disruption starting on a settled series, which it evaluates again only at the series' next change; a passed-over sample still spends its due mark, one delete a tick"
+    },
+    {
+      "what": "Crash recovery",
+      "why": "a durable work record's behavior after a crash is named in the candidate's own figures (crash_recovery) from the code, not measured: no run crashes a replica"
+    },
+    {
+      "what": "What a wake carries",
+      "why": "a wake carries a component event rule's samples only: calc rule inputs and system event rule inputs are still read from Postgres on every candidate"
+    },
+    {
+      "what": "Set-based event writes beyond the streaks",
+      "why": "production batches each batch's event rule streak writes (one upsert and one delete per table) and reads each rule's calc bindings for the batch in one statement, but starts and ends firings, writes their events and raises and clears their alarms per mark: whether a firing starts decides whether its alarm is raised, and a raise or clear carries its audit row, the alarm's dedup, root correlation, notifications and the health recompute, each reading what the one before wrote under the series and health locks in the documented order, so a single statement per table would change what they read"
+    },
+    {
+      "what": "Outcomes the digest leaves out",
+      "why": "the digest covers the alarms, rule events, calc state, each calc output's newest sample and the firings held at the end, not when they came nor how many output samples a calc rule wrote (on the wall clock that count is timing: a first calc tick that beats the first landing writes the seeded value first); a metric calc output that holds steady is written again once its newest row is 12 hours old, which no run of this length reaches, so that rewrite is in no digest"
+    },
+    {
+      "what": "WAL per phase",
+      "why": "ingest, the calc tick and the sweep run at once, so a WAL position read around one phase counts the others' writes; the run's WAL is measured whole and put on each cost row by its share of the statements"
+    },
+    {
+      "what": "CPU and I/O per evaluation",
+      "why": "the evaluator's CPU is this process's whole run (it includes the bench's own stream, observers and accounting), the server's is its processes' user and system time when they share this host (absent for a container or another host) and the I/O is pg_stat_io's relation block reads and writes for every backend type, WAL excluded; each is the run's, put on the cost rows by their share of the run's statements as the WAL is, so a kind's figure is its statements' share of the run, not a measured per-evaluation CPU"
+    },
+    {
+      "what": "Cost by window class",
+      "why": "a statement carries its rule kind but not its rule, so a class's wall time is measured (a unit's time shared among its rules by evaluations) and its statements, database time, WAL, CPU and I/O are its kind's, split by the class's share of the kind's wall time"
+    },
+    {
+      "what": "Entity RAM",
+      "why": "each entry is built in this process (the evaluation key map, the owner fingerprints, the owner skip and the evaluated-series map) at ids shaped like the fleet's and read as the live heap after a collection, before and after, over the entries: the structures' own cost, not the process's resident size, which the Go runtime and its garbage collector's headroom add to"
+    },
+    {
+      "what": "Action rules beyond notify",
+      "why": "an action rule's only step is notify, so no command to a simulated target is bound; the bench binds a webhook (delivered over loopback to a receiver in this process, which answers at once, so a real receiver's latency and a retry's backoff are not in the figures) and a person's inbox (written sent in the alarm's own transaction), and drives the outbox worker as the server does, one row at a time on its two-second tick; email is not bound (no mail relay)"
+    },
+    {
+      "what": "Delivery latency's start",
+      "why": "an action row is stamped when its alarm transition's transaction began (the database's now), so the latency from the alarm to the receiver includes that transaction's own duration; the database's clock is read against this process's before the run, so a database on another host is corrected for its skew to about the round trip"
+    },
+    {
+      "what": "Outpost-probe and platform keys",
+      "why": "rules on keys the push lane cannot write (reachability, the platform's own) are bound but not driven; the undriven list names them"
+    }
+  ]
+}

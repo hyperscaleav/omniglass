@@ -1,0 +1,3904 @@
+{
+  "generated_by": "make eval-bench (internal/evalbench)",
+  "date": "2026-12-17",
+  "measurement": true,
+  "digest_version": 6,
+  "build": {
+    "commit": "533cd6126484bac44f7c4220a22a5e66ea6d0030",
+    "evaluator_hash": "ffa19131ab7c384abf5c6f6362baf8c4019a807117e317ad4786374068cda931",
+    "evaluator_files": 73
+  },
+  "host": {
+    "cpu": "QEMU Virtual CPU version 2.5+",
+    "cores": 8,
+    "memory_gib": 15.62,
+    "kernel": "6.12.116+deb13-cloud-amd64",
+    "go": "go1.26.11",
+    "platform": "linux/amd64",
+    "postgres": "18.7 (Debian 18.7-1.pgdg13+5)",
+    "postgres_settings": {
+      "fsync": "on",
+      "full_page_writes": "on",
+      "max_connections": "400",
+      "shared_buffers": "4GB",
+      "synchronous_commit": "on",
+      "synchronous_standby_names": "FIRST 1 (standby1)",
+      "wal_sync_method": "fdatasync"
+    },
+    "commit_round_trip_ms": 2.54,
+    "standby": {
+      "round_trip_ms": 0.1,
+      "in_recovery": true
+    },
+    "speed_loop_ns": 6260754
+  },
+  "settings": {
+    "systems": 8500,
+    "clock": "wall",
+    "stream_seconds": 1800,
+    "warmup_seconds": 600,
+    "longest_sustain_s": 300,
+    "speed": 1,
+    "batch_rows": 500,
+    "calc_tick_every_s": 1,
+    "sweep_every_s": 5,
+    "stream": {
+      "seed": 3340,
+      "cadence_s": 30,
+      "change_every_s": 600,
+      "fault_hold_s": 330,
+      "fault_rate": 1
+    },
+    "scenario": "university",
+    "standard": "small-classroom",
+    "churn_rate": 1,
+    "replicas": 1,
+    "eval_batch": 200,
+    "drop_wakes_percent": 0,
+    "actions": true,
+    "connection": "dsn with standby",
+    "candidates": [
+      "production"
+    ],
+    "drain_limit_s": 660,
+    "capacity_steps": [
+      0,
+      10,
+      25,
+      50,
+      100,
+      250,
+      4500,
+      6500,
+      8500
+    ],
+    "landing_slots": 4
+  },
+  "fleet": {
+    "seed": {
+      "systems": 8500,
+      "locations": 2092,
+      "components": 8000,
+      "seconds": 434.85,
+      "reused": false
+    },
+    "units": 233766,
+    "series": 259266,
+    "members_per_system": {
+      "systems": 8500,
+      "mean": 4,
+      "min": 4,
+      "max": 4,
+      "distribution": [
+        {
+          "members": 4,
+          "systems": 8500
+        }
+      ]
+    },
+    "bound_owners": {
+      "component_calc": 0,
+      "component_event": 21257,
+      "system_calc": 8500,
+      "system_event": 8500
+    },
+    "driven_rules": {
+      "component_event": [
+        "agent-stale",
+        "disk-nearly-full",
+        "ingest-lag-high",
+        "lamp-out",
+        "outpost-silent",
+        "outpost-upgrade-required",
+        "outpost-version-differs",
+        "reachability-lost",
+        "retention-behind",
+        "rule-sweep-stalled",
+        "storage-full",
+        "worklist-stale"
+      ],
+      "system_calc": [
+        "room-occupancy",
+        "room-temperature"
+      ],
+      "system_event": [
+        "no-picture-class-display"
+      ]
+    },
+    "undriven_rules": [
+      {
+        "what": "process-goroutines-growing",
+        "why": "it fires only on a trend over hours of samples and a process's age, which no run's length reaches; its key is landed steadily, so its evaluation is costed"
+      },
+      {
+        "what": "process-heap-growing",
+        "why": "it fires only on a trend over hours of samples and a process's age, which no run's length reaches; its key is landed steadily, so its evaluation is costed"
+      },
+      {
+        "what": "queue-forecast-high",
+        "why": "it reads a variable, which a constant stream does not move"
+      },
+      {
+        "what": "queue-saturating",
+        "why": "it reads a variable, which a constant stream does not move"
+      },
+      {
+        "what": "Key people-count",
+        "why": "a system calc rule reads it, but no product of the fleet reports it, so it is not sent"
+      },
+      {
+        "what": "Key room-sensor-temperature",
+        "why": "a system calc rule reads it, but no product of the fleet reports it, so it is not sent"
+      }
+    ]
+  },
+  "candidates": null,
+  "capacity": [
+    {
+      "candidate": "production",
+      "replicas": 1,
+      "steps": [
+        {
+          "systems": 0,
+          "units": 11,
+          "series": 11,
+          "held": true,
+          "verdict": "held",
+          "backlogs": [
+            {
+              "queue": "evaluation",
+              "start": 0,
+              "end": 0,
+              "max": 1,
+              "slope_per_s": -0,
+              "completed_per_s": 0.1798,
+              "span_s": 1799,
+              "allowed": 200,
+              "grew": false
+            },
+            {
+              "queue": "ingest",
+              "start": 1,
+              "end": 0,
+              "max": 1,
+              "slope_per_s": -0,
+              "completed_per_s": 0.3667,
+              "span_s": 1799,
+              "allowed": 500,
+              "grew": false
+            }
+          ],
+          "alarm_changes_by_rule": [
+            {
+              "kind": "component",
+              "rule": "disk-nearly-full",
+              "id": "01a28562-03d8-7ba4-af37-17aadb923a92",
+              "opened": 2,
+              "cleared": 2
+            },
+            {
+              "kind": "component",
+              "rule": "ingest-lag-high",
+              "id": "01a28562-039d-7ae2-8a66-8b6c6716975f",
+              "opened": 2,
+              "cleared": 2
+            },
+            {
+              "kind": "component",
+              "rule": "outpost-silent",
+              "id": "01a28562-03aa-7aeb-aa09-9971fb5686a4",
+              "opened": 2,
+              "cleared": 2
+            },
+            {
+              "kind": "component",
+              "rule": "outpost-upgrade-required",
+              "id": "01a28562-03b7-7226-9d4c-72e78f2cd7fd",
+              "opened": 1,
+              "cleared": 1
+            },
+            {
+              "kind": "component",
+              "rule": "retention-behind",
+              "id": "01a28562-03df-7734-aa60-c65991e68c16",
+              "opened": 1,
+              "cleared": 1
+            },
+            {
+              "kind": "component",
+              "rule": "rule-sweep-stalled",
+              "id": "01a28562-03c9-72c6-9bfc-0b5abf7d05d3",
+              "opened": 1,
+              "cleared": 1
+            },
+            {
+              "kind": "component",
+              "rule": "worklist-stale",
+              "id": "01a28562-03d1-7288-90e1-919f28854452",
+              "opened": 1,
+              "cleared": 2
+            },
+            {
+              "kind": "system",
+              "rule": "component-outage",
+              "id": "01a28562-0416-738e-a77e-39fb4f2f18f6",
+              "opened": 2,
+              "cleared": 2
+            }
+          ],
+          "members_per_system": {
+            "systems": 0,
+            "mean": 0,
+            "min": 0,
+            "max": 0,
+            "distribution": null
+          },
+          "lateness": [
+            {
+              "kind": "component_event",
+              "lateness": {
+                "n": 22,
+                "p50_ms": 39.59,
+                "p99_ms": 5008.46,
+                "max_ms": 5008.46
+              },
+              "limit_ms": 7000,
+              "unresolved": 0,
+              "met": true
+            },
+            {
+              "kind": "system_event",
+              "lateness": {
+                "n": 0,
+                "p50_ms": 0,
+                "p99_ms": 0,
+                "max_ms": 0
+              },
+              "limit_ms": 3000,
+              "unresolved": 0,
+              "met": true
+            },
+            {
+              "kind": "component_calc",
+              "lateness": {
+                "n": 0,
+                "p50_ms": 0,
+                "p99_ms": 0,
+                "max_ms": 0
+              },
+              "limit_ms": 3000,
+              "unresolved": 0,
+              "met": true
+            },
+            {
+              "kind": "system_calc",
+              "lateness": {
+                "n": 0,
+                "p50_ms": 0,
+                "p99_ms": 0,
+                "max_ms": 0
+              },
+              "limit_ms": 3000,
+              "unresolved": 0,
+              "met": true
+            }
+          ],
+          "drain_seconds": 0.01,
+          "tick_busy_share": 0.0054,
+          "sweep_busy_share": 0.0004,
+          "tick_busy_after_s": 0,
+          "sweep_busy_after_s": 0,
+          "host_steal_share": 0.0006,
+          "host_load1_start": 0.01,
+          "host_load1_end": 0.08,
+          "busiest_held_tick_share": 0,
+          "late": false,
+          "kept_up": true,
+          "wall_seconds": 1799,
+          "warmup_seconds": 600,
+          "calc_tick_lag": {
+            "n": 1800,
+            "p50_ms": 2.61,
+            "p99_ms": 20.49,
+            "max_ms": 76.36
+          },
+          "sweep_lag": {
+            "n": 360,
+            "p50_ms": 1.16,
+            "p99_ms": 15.01,
+            "max_ms": 35.19
+          },
+          "ingest_start_lag": {
+            "n": 1799,
+            "p50_ms": 0.68,
+            "p99_ms": 1.73,
+            "max_ms": 3.9
+          },
+          "behind_max_s": 0,
+          "samples_per_s": 0.37,
+          "evaluations_per_s": 0.18,
+          "pipeline_phases": [
+            {
+              "phase": "event_pass",
+              "passes": 2082,
+              "wall_ms": 4976.82,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 284,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 19,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "units": {
+                "component_calc": 0,
+                "component_event": 2364,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 282,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 7206,
+              "db_ms": 4773.12,
+              "commits": 282,
+              "commit_ms": 981.93
+            },
+            {
+              "phase": "calc_drain",
+              "passes": 1800,
+              "wall_ms": 3423.65,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "units": {
+                "component_calc": 1800,
+                "component_event": 0,
+                "system_calc": 1800,
+                "system_event": 0
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 18000,
+              "db_ms": 3007.04
+            },
+            {
+              "phase": "system_pass",
+              "passes": 1800,
+              "wall_ms": 1235.57,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 30
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 4
+              },
+              "units": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 10
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 10
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 4906,
+              "db_ms": 1170.64,
+              "commits": 10,
+              "commit_ms": 39.96
+            },
+            {
+              "phase": "sweep",
+              "passes": 360,
+              "wall_ms": 700.35,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 2,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 2,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "units": {
+                "component_calc": 0,
+                "component_event": 2,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 2,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 2254,
+              "db_ms": 617.92,
+              "commits": 2,
+              "commit_ms": 5.87
+            }
+          ],
+          "unresolved_outcomes": 0,
+          "db_ms_per_s": {
+            "calc_tick": 6.16,
+            "ingest": 3.61,
+            "outbox_drain": 0.74,
+            "sweep": 0.34
+          },
+          "evaluator_millicores": 7.99,
+          "queues": [
+            {
+              "queue": "evaluation",
+              "arrival_per_s": 0.18,
+              "phase": "calc_tick",
+              "delay_p99_ms": 20.49,
+              "deadline_ms": 1000,
+              "delay_ratio": 0.0205,
+              "met": true
+            },
+            {
+              "queue": "ingest",
+              "arrival_per_s": 0.37,
+              "phase": "ingest",
+              "delay_p99_ms": 1.73,
+              "deadline_ms": 1000,
+              "delay_ratio": 0.0017,
+              "met": true
+            }
+          ]
+        },
+        {
+          "systems": 10,
+          "units": 286,
+          "series": 316,
+          "held": true,
+          "verdict": "held",
+          "backlogs": [
+            {
+              "queue": "evaluation",
+              "start": 0,
+              "end": 0,
+              "max": 2,
+              "slope_per_s": -0,
+              "completed_per_s": 1.4336,
+              "span_s": 1799,
+              "allowed": 200,
+              "grew": false
+            },
+            {
+              "queue": "ingest",
+              "start": 5,
+              "end": 2,
+              "max": 16,
+              "slope_per_s": -0.0002,
+              "completed_per_s": 7.0635,
+              "span_s": 1799,
+              "allowed": 635.36,
+              "grew": false
+            }
+          ],
+          "alarm_changes_by_rule": [
+            {
+              "kind": "component",
+              "rule": "agent-stale",
+              "id": "01a28562-0392-7ba1-867a-1a4573b55da5",
+              "opened": 19,
+              "cleared": 16
+            },
+            {
+              "kind": "component",
+              "rule": "disk-nearly-full",
+              "id": "01a28562-03d8-7ba4-af37-17aadb923a92",
+              "opened": 1,
+              "cleared": 2
+            },
+            {
+              "kind": "component",
+              "rule": "ingest-lag-high",
+              "id": "01a28562-039d-7ae2-8a66-8b6c6716975f",
+              "opened": 2,
+              "cleared": 2
+            },
+            {
+              "kind": "component",
+              "rule": "lamp-out",
+              "id": "01a28562-038b-720e-841c-4786b6b95362",
+              "opened": 15,
+              "cleared": 16
+            },
+            {
+              "kind": "component",
+              "rule": "outpost-silent",
+              "id": "01a28562-03aa-7aeb-aa09-9971fb5686a4",
+              "opened": 2,
+              "cleared": 2
+            },
+            {
+              "kind": "component",
+              "rule": "outpost-upgrade-required",
+              "id": "01a28562-03b7-7226-9d4c-72e78f2cd7fd",
+              "opened": 1,
+              "cleared": 1
+            },
+            {
+              "kind": "component",
+              "rule": "reachability-lost",
+              "id": "01a28562-031f-7a6c-a280-d3d16d7b4d61",
+              "opened": 6,
+              "cleared": 8
+            },
+            {
+              "kind": "component",
+              "rule": "retention-behind",
+              "id": "01a28562-03df-7734-aa60-c65991e68c16",
+              "opened": 2,
+              "cleared": 2
+            },
+            {
+              "kind": "component",
+              "rule": "rule-sweep-stalled",
+              "id": "01a28562-03c9-72c6-9bfc-0b5abf7d05d3",
+              "opened": 1,
+              "cleared": 2
+            },
+            {
+              "kind": "component",
+              "rule": "storage-full",
+              "id": "01a28562-0377-7a2a-ad00-69130f4ee54c",
+              "opened": 15,
+              "cleared": 17
+            },
+            {
+              "kind": "component",
+              "rule": "worklist-stale",
+              "id": "01a28562-03d1-7288-90e1-919f28854452",
+              "opened": 1,
+              "cleared": 1
+            },
+            {
+              "kind": "system",
+              "rule": "component-degraded",
+              "id": "01a28562-041f-76fd-9b98-b6239fb1f4b8",
+              "opened": 21,
+              "cleared": 23
+            },
+            {
+              "kind": "system",
+              "rule": "component-outage",
+              "id": "01a28562-0416-738e-a77e-39fb4f2f18f6",
+              "opened": 9,
+              "cleared": 12
+            },
+            {
+              "kind": "system",
+              "rule": "no-picture-class-display",
+              "id": "01a28586-c1ea-7138-ab9e-39975e5d16cc",
+              "opened": 14,
+              "cleared": 16
+            }
+          ],
+          "members_per_system": {
+            "systems": 10,
+            "mean": 4,
+            "min": 4,
+            "max": 4,
+            "distribution": [
+              {
+                "members": 4,
+                "systems": 10
+              }
+            ]
+          },
+          "lateness": [
+            {
+              "kind": "component_event",
+              "lateness": {
+                "n": 135,
+                "p50_ms": 36.85,
+                "p99_ms": 5020.07,
+                "max_ms": 5035.41
+              },
+              "limit_ms": 7000,
+              "unresolved": 0,
+              "met": true
+            },
+            {
+              "kind": "system_event",
+              "lateness": {
+                "n": 30,
+                "p50_ms": 1027.14,
+                "p99_ms": 2051.91,
+                "max_ms": 2051.91
+              },
+              "limit_ms": 3000,
+              "unresolved": 0,
+              "met": true
+            },
+            {
+              "kind": "component_calc",
+              "lateness": {
+                "n": 0,
+                "p50_ms": 0,
+                "p99_ms": 0,
+                "max_ms": 0
+              },
+              "limit_ms": 3000,
+              "unresolved": 0,
+              "met": true
+            },
+            {
+              "kind": "system_calc",
+              "lateness": {
+                "n": 0,
+                "p50_ms": 0,
+                "p99_ms": 0,
+                "max_ms": 0
+              },
+              "limit_ms": 3000,
+              "unresolved": 0,
+              "met": true
+            }
+          ],
+          "drain_seconds": 0,
+          "tick_busy_share": 0.0147,
+          "sweep_busy_share": 0.0006,
+          "tick_busy_after_s": 0,
+          "sweep_busy_after_s": 0,
+          "host_steal_share": 0.0006,
+          "host_load1_start": 0.04,
+          "host_load1_end": 0.01,
+          "busiest_held_tick_share": 0.0054,
+          "late": false,
+          "kept_up": true,
+          "wall_seconds": 1799.01,
+          "warmup_seconds": 600,
+          "calc_tick_lag": {
+            "n": 1800,
+            "p50_ms": 4.15,
+            "p99_ms": 62.05,
+            "max_ms": 160.41
+          },
+          "sweep_lag": {
+            "n": 360,
+            "p50_ms": 1.36,
+            "p99_ms": 42.33,
+            "max_ms": 73.45
+          },
+          "ingest_start_lag": {
+            "n": 1799,
+            "p50_ms": 0.7,
+            "p99_ms": 1.76,
+            "max_ms": 8.88
+          },
+          "behind_max_s": 0.01,
+          "samples_per_s": 7.07,
+          "evaluations_per_s": 1.43,
+          "pipeline_phases": [
+            {
+              "phase": "event_pass",
+              "passes": 2462,
+              "wall_ms": 11411.06,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 839,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 124,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "units": {
+                "component_calc": 0,
+                "component_event": 3124,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 837,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 18158,
+              "db_ms": 11059.08,
+              "commits": 662,
+              "commit_ms": 2146.75
+            },
+            {
+              "phase": "calc_drain",
+              "passes": 1800,
+              "wall_ms": 3669.4,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "units": {
+                "component_calc": 1800,
+                "component_event": 0,
+                "system_calc": 1800,
+                "system_event": 0
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 18000,
+              "db_ms": 3221.02
+            },
+            {
+              "phase": "system_pass",
+              "passes": 1800,
+              "wall_ms": 11386.63,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 1718
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 95
+              },
+              "units": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 408
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 433
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 18135,
+              "db_ms": 11112.07,
+              "commits": 408,
+              "commit_ms": 560.82
+            },
+            {
+              "phase": "sweep",
+              "passes": 360,
+              "wall_ms": 1130.82,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 10,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 10,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "units": {
+                "component_calc": 0,
+                "component_event": 10,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 10,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 2726,
+              "db_ms": 1048.79,
+              "commits": 10,
+              "commit_ms": 33.41
+            }
+          ],
+          "unresolved_outcomes": 0,
+          "db_ms_per_s": {
+            "calc_tick": 15.5,
+            "ingest": 15.78,
+            "outbox_drain": 1.43,
+            "sweep": 0.58
+          },
+          "evaluator_millicores": 12.34,
+          "queues": [
+            {
+              "queue": "evaluation",
+              "arrival_per_s": 1.43,
+              "phase": "calc_tick",
+              "delay_p99_ms": 62.05,
+              "deadline_ms": 1000,
+              "delay_ratio": 0.0621,
+              "met": true
+            },
+            {
+              "queue": "ingest",
+              "arrival_per_s": 7.07,
+              "phase": "ingest",
+              "delay_p99_ms": 1.76,
+              "deadline_ms": 1000,
+              "delay_ratio": 0.0018,
+              "met": true
+            }
+          ]
+        },
+        {
+          "systems": 25,
+          "units": 704,
+          "series": 779,
+          "held": true,
+          "verdict": "held",
+          "backlogs": [
+            {
+              "queue": "evaluation",
+              "start": 0,
+              "end": 0,
+              "max": 2,
+              "slope_per_s": -0,
+              "completed_per_s": 3.117,
+              "span_s": 1902,
+              "allowed": 296.43,
+              "grew": false
+            },
+            {
+              "queue": "ingest",
+              "start": 20,
+              "end": 0,
+              "max": 31,
+              "slope_per_s": -0.003,
+              "completed_per_s": 17.1405,
+              "span_s": 1902,
+              "allowed": 1630.06,
+              "grew": false
+            }
+          ],
+          "alarm_changes_by_rule": [
+            {
+              "kind": "component",
+              "rule": "agent-stale",
+              "id": "01a28562-0392-7ba1-867a-1a4573b55da5",
+              "opened": 37,
+              "cleared": 39
+            },
+            {
+              "kind": "component",
+              "rule": "disk-nearly-full",
+              "id": "01a28562-03d8-7ba4-af37-17aadb923a92",
+              "opened": 3,
+              "cleared": 2
+            },
+            {
+              "kind": "component",
+              "rule": "ingest-lag-high",
+              "id": "01a28562-039d-7ae2-8a66-8b6c6716975f",
+              "opened": 2,
+              "cleared": 2
+            },
+            {
+              "kind": "component",
+              "rule": "lamp-out",
+              "id": "01a28562-038b-720e-841c-4786b6b95362",
+              "opened": 37,
+              "cleared": 37
+            },
+            {
+              "kind": "component",
+              "rule": "outpost-silent",
+              "id": "01a28562-03aa-7aeb-aa09-9971fb5686a4",
+              "opened": 2,
+              "cleared": 2
+            },
+            {
+              "kind": "component",
+              "rule": "outpost-upgrade-required",
+              "id": "01a28562-03b7-7226-9d4c-72e78f2cd7fd",
+              "opened": 1,
+              "cleared": 1
+            },
+            {
+              "kind": "component",
+              "rule": "reachability-lost",
+              "id": "01a28562-031f-7a6c-a280-d3d16d7b4d61",
+              "opened": 21,
+              "cleared": 26
+            },
+            {
+              "kind": "component",
+              "rule": "retention-behind",
+              "id": "01a28562-03df-7734-aa60-c65991e68c16",
+              "opened": 1,
+              "cleared": 1
+            },
+            {
+              "kind": "component",
+              "rule": "rule-sweep-stalled",
+              "id": "01a28562-03c9-72c6-9bfc-0b5abf7d05d3",
+              "opened": 1,
+              "cleared": 1
+            },
+            {
+              "kind": "component",
+              "rule": "storage-full",
+              "id": "01a28562-0377-7a2a-ad00-69130f4ee54c",
+              "opened": 41,
+              "cleared": 37
+            },
+            {
+              "kind": "component",
+              "rule": "worklist-stale",
+              "id": "01a28562-03d1-7288-90e1-919f28854452",
+              "opened": 3,
+              "cleared": 2
+            },
+            {
+              "kind": "system",
+              "rule": "component-degraded",
+              "id": "01a28562-041f-76fd-9b98-b6239fb1f4b8",
+              "opened": 57,
+              "cleared": 54
+            },
+            {
+              "kind": "system",
+              "rule": "component-outage",
+              "id": "01a28562-0416-738e-a77e-39fb4f2f18f6",
+              "opened": 23,
+              "cleared": 28
+            },
+            {
+              "kind": "system",
+              "rule": "no-picture-class-display",
+              "id": "01a28586-c1ea-7138-ab9e-39975e5d16cc",
+              "opened": 40,
+              "cleared": 38
+            }
+          ],
+          "members_per_system": {
+            "systems": 25,
+            "mean": 4,
+            "min": 4,
+            "max": 4,
+            "distribution": [
+              {
+                "members": 4,
+                "systems": 25
+              }
+            ]
+          },
+          "lateness": [
+            {
+              "kind": "component_event",
+              "lateness": {
+                "n": 300,
+                "p50_ms": 44.77,
+                "p99_ms": 5011.07,
+                "max_ms": 5034.28
+              },
+              "limit_ms": 7000,
+              "unresolved": 0,
+              "met": true
+            },
+            {
+              "kind": "system_event",
+              "lateness": {
+                "n": 78,
+                "p50_ms": 1039.42,
+                "p99_ms": 2070.71,
+                "max_ms": 2070.71
+              },
+              "limit_ms": 3000,
+              "unresolved": 0,
+              "met": true
+            },
+            {
+              "kind": "component_calc",
+              "lateness": {
+                "n": 0,
+                "p50_ms": 0,
+                "p99_ms": 0,
+                "max_ms": 0
+              },
+              "limit_ms": 3000,
+              "unresolved": 0,
+              "met": true
+            },
+            {
+              "kind": "system_calc",
+              "lateness": {
+                "n": 0,
+                "p50_ms": 0,
+                "p99_ms": 0,
+                "max_ms": 0
+              },
+              "limit_ms": 3000,
+              "unresolved": 0,
+              "met": true
+            }
+          ],
+          "drain_seconds": 103.16,
+          "tick_busy_share": 0.0262,
+          "sweep_busy_share": 0.001,
+          "tick_busy_after_s": 0.51,
+          "sweep_busy_after_s": 0.16,
+          "host_steal_share": 0.0008,
+          "host_load1_start": 0,
+          "host_load1_end": 0.07,
+          "busiest_held_tick_share": 0.0147,
+          "late": false,
+          "kept_up": true,
+          "wall_seconds": 1799.01,
+          "warmup_seconds": 600,
+          "calc_tick_lag": {
+            "n": 1903,
+            "p50_ms": 7.78,
+            "p99_ms": 71.47,
+            "max_ms": 100.01
+          },
+          "sweep_lag": {
+            "n": 381,
+            "p50_ms": 1.63,
+            "p99_ms": 64.92,
+            "max_ms": 75.19
+          },
+          "ingest_start_lag": {
+            "n": 1799,
+            "p50_ms": 0.69,
+            "p99_ms": 2.07,
+            "max_ms": 12.82
+          },
+          "behind_max_s": 0.01,
+          "samples_per_s": 17.31,
+          "evaluations_per_s": 3.15,
+          "pipeline_phases": [
+            {
+              "phase": "event_pass",
+              "passes": 3088,
+              "wall_ms": 20870.09,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 1691,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 272,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "units": {
+                "component_calc": 0,
+                "component_event": 4273,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 1689,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 33010,
+              "db_ms": 20232.34,
+              "commits": 1185,
+              "commit_ms": 3767.07
+            },
+            {
+              "phase": "calc_drain",
+              "passes": 1903,
+              "wall_ms": 3818.49,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "units": {
+                "component_calc": 1903,
+                "component_event": 0,
+                "system_calc": 1903,
+                "system_event": 0
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 19030,
+              "db_ms": 3375.91
+            },
+            {
+              "phase": "system_pass",
+              "passes": 1903,
+              "wall_ms": 22940.6,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 3949
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 241
+              },
+              "units": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 744
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 991
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 32804,
+              "db_ms": 22470.02,
+              "commits": 744,
+              "commit_ms": 1543.73
+            },
+            {
+              "phase": "sweep",
+              "passes": 381,
+              "wall_ms": 1952.02,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 27,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 27,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "units": {
+                "component_calc": 0,
+                "component_event": 27,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 27,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 3891,
+              "db_ms": 1847.82,
+              "commits": 27,
+              "commit_ms": 150.8
+            }
+          ],
+          "unresolved_outcomes": 0,
+          "db_ms_per_s": {
+            "calc_tick": 25.47,
+            "ingest": 14.82,
+            "outbox_drain": 2.12,
+            "sweep": 0.97
+          },
+          "evaluator_millicores": 15.62,
+          "queues": [
+            {
+              "queue": "evaluation",
+              "arrival_per_s": 3.15,
+              "phase": "calc_tick",
+              "delay_p99_ms": 71.47,
+              "deadline_ms": 1000,
+              "delay_ratio": 0.0715,
+              "met": true
+            },
+            {
+              "queue": "ingest",
+              "arrival_per_s": 17.31,
+              "phase": "ingest",
+              "delay_p99_ms": 2.07,
+              "deadline_ms": 1000,
+              "delay_ratio": 0.0021,
+              "met": true
+            }
+          ]
+        },
+        {
+          "systems": 50,
+          "units": 1391,
+          "series": 1541,
+          "held": true,
+          "verdict": "held",
+          "backlogs": [
+            {
+              "queue": "evaluation",
+              "start": 0,
+              "end": 0,
+              "max": 3,
+              "slope_per_s": -0,
+              "completed_per_s": 6.9091,
+              "span_s": 1814,
+              "allowed": 626.66,
+              "grew": false
+            },
+            {
+              "queue": "ingest",
+              "start": 44,
+              "end": 0,
+              "max": 53,
+              "slope_per_s": -0.0012,
+              "completed_per_s": 34.0282,
+              "span_s": 1814,
+              "allowed": 3086.36,
+              "grew": false
+            }
+          ],
+          "alarm_changes_by_rule": [
+            {
+              "kind": "component",
+              "rule": "agent-stale",
+              "id": "01a28562-0392-7ba1-867a-1a4573b55da5",
+              "opened": 68,
+              "cleared": 69
+            },
+            {
+              "kind": "component",
+              "rule": "disk-nearly-full",
+              "id": "01a28562-03d8-7ba4-af37-17aadb923a92",
+              "opened": 1,
+              "cleared": 0
+            },
+            {
+              "kind": "component",
+              "rule": "ingest-lag-high",
+              "id": "01a28562-039d-7ae2-8a66-8b6c6716975f",
+              "opened": 2,
+              "cleared": 2
+            },
+            {
+              "kind": "component",
+              "rule": "lamp-out",
+              "id": "01a28562-038b-720e-841c-4786b6b95362",
+              "opened": 72,
+              "cleared": 70
+            },
+            {
+              "kind": "component",
+              "rule": "outpost-silent",
+              "id": "01a28562-03aa-7aeb-aa09-9971fb5686a4",
+              "opened": 2,
+              "cleared": 2
+            },
+            {
+              "kind": "component",
+              "rule": "outpost-upgrade-required",
+              "id": "01a28562-03b7-7226-9d4c-72e78f2cd7fd",
+              "opened": 2,
+              "cleared": 3
+            },
+            {
+              "kind": "component",
+              "rule": "reachability-lost",
+              "id": "01a28562-031f-7a6c-a280-d3d16d7b4d61",
+              "opened": 47,
+              "cleared": 42
+            },
+            {
+              "kind": "component",
+              "rule": "retention-behind",
+              "id": "01a28562-03df-7734-aa60-c65991e68c16",
+              "opened": 2,
+              "cleared": 2
+            },
+            {
+              "kind": "component",
+              "rule": "rule-sweep-stalled",
+              "id": "01a28562-03c9-72c6-9bfc-0b5abf7d05d3",
+              "opened": 1,
+              "cleared": 2
+            },
+            {
+              "kind": "component",
+              "rule": "storage-full",
+              "id": "01a28562-0377-7a2a-ad00-69130f4ee54c",
+              "opened": 64,
+              "cleared": 71
+            },
+            {
+              "kind": "component",
+              "rule": "worklist-stale",
+              "id": "01a28562-03d1-7288-90e1-919f28854452",
+              "opened": 1,
+              "cleared": 1
+            },
+            {
+              "kind": "system",
+              "rule": "component-degraded",
+              "id": "01a28562-041f-76fd-9b98-b6239fb1f4b8",
+              "opened": 94,
+              "cleared": 101
+            },
+            {
+              "kind": "system",
+              "rule": "component-outage",
+              "id": "01a28562-0416-738e-a77e-39fb4f2f18f6",
+              "opened": 49,
+              "cleared": 45
+            },
+            {
+              "kind": "system",
+              "rule": "no-picture-class-display",
+              "id": "01a28586-c1ea-7138-ab9e-39975e5d16cc",
+              "opened": 60,
+              "cleared": 64
+            }
+          ],
+          "members_per_system": {
+            "systems": 50,
+            "mean": 4,
+            "min": 4,
+            "max": 4,
+            "distribution": [
+              {
+                "members": 4,
+                "systems": 50
+              }
+            ]
+          },
+          "lateness": [
+            {
+              "kind": "component_event",
+              "lateness": {
+                "n": 529,
+                "p50_ms": 49.71,
+                "p99_ms": 5032.33,
+                "max_ms": 5054.03
+              },
+              "limit_ms": 7000,
+              "unresolved": 0,
+              "met": true
+            },
+            {
+              "kind": "system_event",
+              "lateness": {
+                "n": 124,
+                "p50_ms": 1038.53,
+                "p99_ms": 2055.65,
+                "max_ms": 2060.52
+              },
+              "limit_ms": 3000,
+              "unresolved": 0,
+              "met": true
+            },
+            {
+              "kind": "component_calc",
+              "lateness": {
+                "n": 0,
+                "p50_ms": 0,
+                "p99_ms": 0,
+                "max_ms": 0
+              },
+              "limit_ms": 3000,
+              "unresolved": 0,
+              "met": true
+            },
+            {
+              "kind": "system_calc",
+              "lateness": {
+                "n": 0,
+                "p50_ms": 0,
+                "p99_ms": 0,
+                "max_ms": 0
+              },
+              "limit_ms": 3000,
+              "unresolved": 0,
+              "met": true
+            }
+          ],
+          "drain_seconds": 15.29,
+          "tick_busy_share": 0.0392,
+          "sweep_busy_share": 0.0015,
+          "tick_busy_after_s": 0.14,
+          "sweep_busy_after_s": 0.01,
+          "host_steal_share": 0.0007,
+          "host_load1_start": 0.01,
+          "host_load1_end": 0.03,
+          "busiest_held_tick_share": 0.0262,
+          "late": false,
+          "kept_up": true,
+          "wall_seconds": 1799.02,
+          "warmup_seconds": 600,
+          "calc_tick_lag": {
+            "n": 1815,
+            "p50_ms": 19.71,
+            "p99_ms": 80.65,
+            "max_ms": 151.09
+          },
+          "sweep_lag": {
+            "n": 363,
+            "p50_ms": 1.79,
+            "p99_ms": 58.86,
+            "max_ms": 62.02
+          },
+          "ingest_start_lag": {
+            "n": 1799,
+            "p50_ms": 0.67,
+            "p99_ms": 1.41,
+            "max_ms": 8.56
+          },
+          "behind_max_s": 0.01,
+          "samples_per_s": 34.05,
+          "evaluations_per_s": 6.82,
+          "pipeline_phases": [
+            {
+              "phase": "event_pass",
+              "passes": 3370,
+              "wall_ms": 29901.12,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 3303,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 476,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "units": {
+                "component_calc": 0,
+                "component_event": 4925,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 3298,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 48445,
+              "db_ms": 29052.6,
+              "commits": 1555,
+              "commit_ms": 5120.83
+            },
+            {
+              "phase": "calc_drain",
+              "passes": 1815,
+              "wall_ms": 3613.08,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "units": {
+                "component_calc": 1815,
+                "component_event": 0,
+                "system_calc": 1815,
+                "system_event": 0
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 18150,
+              "db_ms": 3179.65
+            },
+            {
+              "phase": "system_pass",
+              "passes": 1815,
+              "wall_ms": 37154.74,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 8918
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 414
+              },
+              "units": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 1071
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 2233
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 48400,
+              "db_ms": 36336.94,
+              "commits": 1071,
+              "commit_ms": 2469.85
+            },
+            {
+              "phase": "sweep",
+              "passes": 363,
+              "wall_ms": 2755.29,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 50,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 50,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "units": {
+                "component_calc": 0,
+                "component_event": 46,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 50,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 5124,
+              "db_ms": 2642.66,
+              "commits": 46,
+              "commit_ms": 141.31
+            }
+          ],
+          "unresolved_outcomes": 0,
+          "db_ms_per_s": {
+            "calc_tick": 38.92,
+            "ingest": 17.9,
+            "outbox_drain": 3.25,
+            "sweep": 1.46
+          },
+          "evaluator_millicores": 19.66,
+          "queues": [
+            {
+              "queue": "evaluation",
+              "arrival_per_s": 6.82,
+              "phase": "calc_tick",
+              "delay_p99_ms": 80.65,
+              "deadline_ms": 1000,
+              "delay_ratio": 0.0807,
+              "met": true
+            },
+            {
+              "queue": "ingest",
+              "arrival_per_s": 34.05,
+              "phase": "ingest",
+              "delay_p99_ms": 1.41,
+              "deadline_ms": 1000,
+              "delay_ratio": 0.0014,
+              "met": true
+            }
+          ]
+        },
+        {
+          "systems": 100,
+          "units": 2766,
+          "series": 3066,
+          "held": true,
+          "verdict": "held",
+          "backlogs": [
+            {
+              "queue": "evaluation",
+              "start": 0,
+              "end": 0,
+              "max": 4,
+              "slope_per_s": -0.0001,
+              "completed_per_s": 12.6607,
+              "span_s": 1902,
+              "allowed": 1204.03,
+              "grew": false
+            },
+            {
+              "queue": "ingest",
+              "start": 92,
+              "end": 0,
+              "max": 102,
+              "slope_per_s": -0.0112,
+              "completed_per_s": 66.9509,
+              "span_s": 1902,
+              "allowed": 6367.03,
+              "grew": false
+            }
+          ],
+          "alarm_changes_by_rule": [
+            {
+              "kind": "component",
+              "rule": "agent-stale",
+              "id": "01a28562-0392-7ba1-867a-1a4573b55da5",
+              "opened": 123,
+              "cleared": 127
+            },
+            {
+              "kind": "component",
+              "rule": "disk-nearly-full",
+              "id": "01a28562-03d8-7ba4-af37-17aadb923a92",
+              "opened": 1,
+              "cleared": 1
+            },
+            {
+              "kind": "component",
+              "rule": "ingest-lag-high",
+              "id": "01a28562-039d-7ae2-8a66-8b6c6716975f",
+              "opened": 2,
+              "cleared": 2
+            },
+            {
+              "kind": "component",
+              "rule": "lamp-out",
+              "id": "01a28562-038b-720e-841c-4786b6b95362",
+              "opened": 147,
+              "cleared": 154
+            },
+            {
+              "kind": "component",
+              "rule": "outpost-silent",
+              "id": "01a28562-03aa-7aeb-aa09-9971fb5686a4",
+              "opened": 1,
+              "cleared": 2
+            },
+            {
+              "kind": "component",
+              "rule": "outpost-upgrade-required",
+              "id": "01a28562-03b7-7226-9d4c-72e78f2cd7fd",
+              "opened": 2,
+              "cleared": 2
+            },
+            {
+              "kind": "component",
+              "rule": "reachability-lost",
+              "id": "01a28562-031f-7a6c-a280-d3d16d7b4d61",
+              "opened": 79,
+              "cleared": 76
+            },
+            {
+              "kind": "component",
+              "rule": "retention-behind",
+              "id": "01a28562-03df-7734-aa60-c65991e68c16",
+              "opened": 1,
+              "cleared": 1
+            },
+            {
+              "kind": "component",
+              "rule": "rule-sweep-stalled",
+              "id": "01a28562-03c9-72c6-9bfc-0b5abf7d05d3",
+              "opened": 1,
+              "cleared": 2
+            },
+            {
+              "kind": "component",
+              "rule": "storage-full",
+              "id": "01a28562-0377-7a2a-ad00-69130f4ee54c",
+              "opened": 138,
+              "cleared": 143
+            },
+            {
+              "kind": "component",
+              "rule": "worklist-stale",
+              "id": "01a28562-03d1-7288-90e1-919f28854452",
+              "opened": 1,
+              "cleared": 1
+            },
+            {
+              "kind": "system",
+              "rule": "component-degraded",
+              "id": "01a28562-041f-76fd-9b98-b6239fb1f4b8",
+              "opened": 199,
+              "cleared": 206
+            },
+            {
+              "kind": "system",
+              "rule": "component-outage",
+              "id": "01a28562-0416-738e-a77e-39fb4f2f18f6",
+              "opened": 81,
+              "cleared": 78
+            },
+            {
+              "kind": "system",
+              "rule": "no-picture-class-display",
+              "id": "01a28586-c1ea-7138-ab9e-39975e5d16cc",
+              "opened": 144,
+              "cleared": 135
+            }
+          ],
+          "members_per_system": {
+            "systems": 100,
+            "mean": 4,
+            "min": 4,
+            "max": 4,
+            "distribution": [
+              {
+                "members": 4,
+                "systems": 100
+              }
+            ]
+          },
+          "lateness": [
+            {
+              "kind": "component_event",
+              "lateness": {
+                "n": 1010,
+                "p50_ms": 58.77,
+                "p99_ms": 5021.28,
+                "max_ms": 5052.78
+              },
+              "limit_ms": 7000,
+              "unresolved": 0,
+              "met": true
+            },
+            {
+              "kind": "system_event",
+              "lateness": {
+                "n": 279,
+                "p50_ms": 1045.14,
+                "p99_ms": 2076.95,
+                "max_ms": 2090.35
+              },
+              "limit_ms": 3000,
+              "unresolved": 0,
+              "met": true
+            },
+            {
+              "kind": "component_calc",
+              "lateness": {
+                "n": 0,
+                "p50_ms": 0,
+                "p99_ms": 0,
+                "max_ms": 0
+              },
+              "limit_ms": 3000,
+              "unresolved": 0,
+              "met": true
+            },
+            {
+              "kind": "system_calc",
+              "lateness": {
+                "n": 0,
+                "p50_ms": 0,
+                "p99_ms": 0,
+                "max_ms": 0
+              },
+              "limit_ms": 3000,
+              "unresolved": 0,
+              "met": true
+            }
+          ],
+          "drain_seconds": 103.04,
+          "tick_busy_share": 0.0553,
+          "sweep_busy_share": 0.0024,
+          "tick_busy_after_s": 0.89,
+          "sweep_busy_after_s": 0.24,
+          "host_steal_share": 0.0008,
+          "host_load1_start": 0,
+          "host_load1_end": 0.19,
+          "busiest_held_tick_share": 0.0392,
+          "late": false,
+          "kept_up": true,
+          "wall_seconds": 1799.02,
+          "warmup_seconds": 600,
+          "calc_tick_lag": {
+            "n": 1903,
+            "p50_ms": 31.24,
+            "p99_ms": 97.7,
+            "max_ms": 157.04
+          },
+          "sweep_lag": {
+            "n": 381,
+            "p50_ms": 2.43,
+            "p99_ms": 67.89,
+            "max_ms": 76.8
+          },
+          "ingest_start_lag": {
+            "n": 1799,
+            "p50_ms": 0.66,
+            "p99_ms": 1.46,
+            "max_ms": 3.27
+          },
+          "behind_max_s": 0,
+          "samples_per_s": 67.57,
+          "evaluations_per_s": 12.58,
+          "pipeline_phases": [
+            {
+              "phase": "event_pass",
+              "passes": 3650,
+              "wall_ms": 40270.97,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 6110,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 925,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "units": {
+                "component_calc": 0,
+                "component_event": 5397,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 6106,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 70054,
+              "db_ms": 39147.74,
+              "commits": 1747,
+              "commit_ms": 5752.08
+            },
+            {
+              "phase": "calc_drain",
+              "passes": 1903,
+              "wall_ms": 3914,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "units": {
+                "component_calc": 1903,
+                "component_event": 0,
+                "system_calc": 1903,
+                "system_event": 0
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 19030,
+              "db_ms": 3457.7
+            },
+            {
+              "phase": "system_pass",
+              "passes": 1903,
+              "wall_ms": 56119.27,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 16445
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 844
+              },
+              "units": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 1278
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 4114
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 71952,
+              "db_ms": 54734.23,
+              "commits": 1278,
+              "commit_ms": 4228.85
+            },
+            {
+              "phase": "sweep",
+              "passes": 381,
+              "wall_ms": 4534.41,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 82,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 82,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "units": {
+                "component_calc": 0,
+                "component_event": 78,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 82,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 7248,
+              "db_ms": 4397.22,
+              "commits": 78,
+              "commit_ms": 299.18
+            }
+          ],
+          "unresolved_outcomes": 0,
+          "db_ms_per_s": {
+            "calc_tick": 52.36,
+            "ingest": 21.57,
+            "outbox_drain": 6.27,
+            "sweep": 2.31
+          },
+          "evaluator_millicores": 24.41,
+          "queues": [
+            {
+              "queue": "evaluation",
+              "arrival_per_s": 12.58,
+              "phase": "calc_tick",
+              "delay_p99_ms": 97.7,
+              "deadline_ms": 1000,
+              "delay_ratio": 0.0977,
+              "met": true
+            },
+            {
+              "queue": "ingest",
+              "arrival_per_s": 67.57,
+              "phase": "ingest",
+              "delay_p99_ms": 1.46,
+              "deadline_ms": 1000,
+              "delay_ratio": 0.0015,
+              "met": true
+            }
+          ]
+        },
+        {
+          "systems": 250,
+          "units": 6891,
+          "series": 7641,
+          "held": true,
+          "verdict": "held",
+          "backlogs": [
+            {
+              "queue": "evaluation",
+              "start": 0,
+              "end": 0,
+              "max": 6,
+              "slope_per_s": 0,
+              "completed_per_s": 31.2122,
+              "span_s": 1816,
+              "allowed": 2834.07,
+              "grew": false
+            },
+            {
+              "queue": "ingest",
+              "start": 0,
+              "end": 0,
+              "max": 243,
+              "slope_per_s": -0.0051,
+              "completed_per_s": 167.9864,
+              "span_s": 1816,
+              "allowed": 15253.16,
+              "grew": false
+            }
+          ],
+          "alarm_changes_by_rule": [
+            {
+              "kind": "component",
+              "rule": "agent-stale",
+              "id": "01a28562-0392-7ba1-867a-1a4573b55da5",
+              "opened": 364,
+              "cleared": 369
+            },
+            {
+              "kind": "component",
+              "rule": "disk-nearly-full",
+              "id": "01a28562-03d8-7ba4-af37-17aadb923a92",
+              "opened": 2,
+              "cleared": 1
+            },
+            {
+              "kind": "component",
+              "rule": "ingest-lag-high",
+              "id": "01a28562-039d-7ae2-8a66-8b6c6716975f",
+              "opened": 2,
+              "cleared": 2
+            },
+            {
+              "kind": "component",
+              "rule": "lamp-out",
+              "id": "01a28562-038b-720e-841c-4786b6b95362",
+              "opened": 349,
+              "cleared": 350
+            },
+            {
+              "kind": "component",
+              "rule": "outpost-silent",
+              "id": "01a28562-03aa-7aeb-aa09-9971fb5686a4",
+              "opened": 2,
+              "cleared": 2
+            },
+            {
+              "kind": "component",
+              "rule": "outpost-upgrade-required",
+              "id": "01a28562-03b7-7226-9d4c-72e78f2cd7fd",
+              "opened": 1,
+              "cleared": 1
+            },
+            {
+              "kind": "component",
+              "rule": "reachability-lost",
+              "id": "01a28562-031f-7a6c-a280-d3d16d7b4d61",
+              "opened": 174,
+              "cleared": 169
+            },
+            {
+              "kind": "component",
+              "rule": "retention-behind",
+              "id": "01a28562-03df-7734-aa60-c65991e68c16",
+              "opened": 2,
+              "cleared": 1
+            },
+            {
+              "kind": "component",
+              "rule": "rule-sweep-stalled",
+              "id": "01a28562-03c9-72c6-9bfc-0b5abf7d05d3",
+              "opened": 2,
+              "cleared": 1
+            },
+            {
+              "kind": "component",
+              "rule": "storage-full",
+              "id": "01a28562-0377-7a2a-ad00-69130f4ee54c",
+              "opened": 359,
+              "cleared": 353
+            },
+            {
+              "kind": "component",
+              "rule": "worklist-stale",
+              "id": "01a28562-03d1-7288-90e1-919f28854452",
+              "opened": 2,
+              "cleared": 1
+            },
+            {
+              "kind": "system",
+              "rule": "component-degraded",
+              "id": "01a28562-041f-76fd-9b98-b6239fb1f4b8",
+              "opened": 514,
+              "cleared": 507
+            },
+            {
+              "kind": "system",
+              "rule": "component-outage",
+              "id": "01a28562-0416-738e-a77e-39fb4f2f18f6",
+              "opened": 176,
+              "cleared": 171
+            },
+            {
+              "kind": "system",
+              "rule": "no-picture-class-display",
+              "id": "01a28586-c1ea-7138-ab9e-39975e5d16cc",
+              "opened": 359,
+              "cleared": 357
+            }
+          ],
+          "members_per_system": {
+            "systems": 250,
+            "mean": 4,
+            "min": 4,
+            "max": 4,
+            "distribution": [
+              {
+                "members": 4,
+                "systems": 250
+              }
+            ]
+          },
+          "lateness": [
+            {
+              "kind": "component_event",
+              "lateness": {
+                "n": 2511,
+                "p50_ms": 66.97,
+                "p99_ms": 5007.14,
+                "max_ms": 5057.75
+              },
+              "limit_ms": 7000,
+              "unresolved": 0,
+              "met": true
+            },
+            {
+              "kind": "system_event",
+              "lateness": {
+                "n": 717,
+                "p50_ms": 1035.18,
+                "p99_ms": 2068.61,
+                "max_ms": 2106.2
+              },
+              "limit_ms": 3000,
+              "unresolved": 0,
+              "met": true
+            },
+            {
+              "kind": "component_calc",
+              "lateness": {
+                "n": 0,
+                "p50_ms": 0,
+                "p99_ms": 0,
+                "max_ms": 0
+              },
+              "limit_ms": 3000,
+              "unresolved": 0,
+              "met": true
+            },
+            {
+              "kind": "system_calc",
+              "lateness": {
+                "n": 0,
+                "p50_ms": 0,
+                "p99_ms": 0,
+                "max_ms": 0
+              },
+              "limit_ms": 3000,
+              "unresolved": 0,
+              "met": true
+            }
+          ],
+          "drain_seconds": 17.09,
+          "tick_busy_share": 0.0866,
+          "sweep_busy_share": 0.0047,
+          "tick_busy_after_s": 0.35,
+          "sweep_busy_after_s": 0.05,
+          "host_steal_share": 0.001,
+          "host_load1_start": 0.01,
+          "host_load1_end": 0.29,
+          "busiest_held_tick_share": 0.0553,
+          "late": false,
+          "kept_up": true,
+          "wall_seconds": 1799.05,
+          "warmup_seconds": 600,
+          "calc_tick_lag": {
+            "n": 1817,
+            "p50_ms": 55.41,
+            "p99_ms": 123.39,
+            "max_ms": 165.68
+          },
+          "sweep_lag": {
+            "n": 364,
+            "p50_ms": 4.8,
+            "p99_ms": 92.67,
+            "max_ms": 131.59
+          },
+          "ingest_start_lag": {
+            "n": 1799,
+            "p50_ms": 0.7,
+            "p99_ms": 1.97,
+            "max_ms": 11.7
+          },
+          "behind_max_s": 0.01,
+          "samples_per_s": 168.12,
+          "evaluations_per_s": 30.77,
+          "pipeline_phases": [
+            {
+              "phase": "event_pass",
+              "passes": 3616,
+              "wall_ms": 62827.67,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 14973,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 2330,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "units": {
+                "component_calc": 0,
+                "component_event": 5415,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 14971,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 118439,
+              "db_ms": 61047.79,
+              "commits": 1799,
+              "commit_ms": 6216.61
+            },
+            {
+              "phase": "calc_drain",
+              "passes": 1817,
+              "wall_ms": 4108.44,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "units": {
+                "component_calc": 1817,
+                "component_event": 0,
+                "system_calc": 1817,
+                "system_event": 0
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 18170,
+              "db_ms": 3661.76
+            },
+            {
+              "phase": "system_pass",
+              "passes": 1817,
+              "wall_ms": 89151.01,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 40212
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 2086
+              },
+              "units": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 1526
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 10057
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 121026,
+              "db_ms": 86612.11,
+              "commits": 1526,
+              "commit_ms": 6136.54
+            },
+            {
+              "phase": "sweep",
+              "passes": 364,
+              "wall_ms": 8491.41,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 179,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 179,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "units": {
+                "component_calc": 0,
+                "component_event": 144,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 179,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 11964,
+              "db_ms": 8289.43,
+              "commits": 144,
+              "commit_ms": 658.77
+            }
+          ],
+          "unresolved_outcomes": 0,
+          "db_ms_per_s": {
+            "calc_tick": 84.43,
+            "ingest": 40.07,
+            "outbox_drain": 14,
+            "sweep": 4.56
+          },
+          "evaluator_millicores": 39.06,
+          "queues": [
+            {
+              "queue": "evaluation",
+              "arrival_per_s": 30.77,
+              "phase": "calc_tick",
+              "delay_p99_ms": 123.39,
+              "deadline_ms": 1000,
+              "delay_ratio": 0.1234,
+              "met": true
+            },
+            {
+              "queue": "ingest",
+              "arrival_per_s": 168.12,
+              "phase": "ingest",
+              "delay_p99_ms": 1.97,
+              "deadline_ms": 1000,
+              "delay_ratio": 0.002,
+              "met": true
+            }
+          ]
+        },
+        {
+          "systems": 4500,
+          "units": 123766,
+          "series": 137266,
+          "held": true,
+          "verdict": "held",
+          "backlogs": [
+            {
+              "queue": "evaluation",
+              "start": 16,
+              "end": 8,
+              "max": 208,
+              "slope_per_s": 0.0021,
+              "completed_per_s": 554.5293,
+              "span_s": 1816,
+              "allowed": 50351.29,
+              "grew": false
+            },
+            {
+              "queue": "ingest",
+              "start": 0,
+              "end": 0,
+              "max": 0,
+              "slope_per_s": 0,
+              "completed_per_s": 3014.7753,
+              "span_s": 1816,
+              "allowed": 273741.78,
+              "grew": false
+            }
+          ],
+          "alarm_changes_by_rule": [
+            {
+              "kind": "component",
+              "rule": "agent-stale",
+              "id": "01a28562-0392-7ba1-867a-1a4573b55da5",
+              "opened": 6504,
+              "cleared": 6628
+            },
+            {
+              "kind": "component",
+              "rule": "disk-nearly-full",
+              "id": "01a28562-03d8-7ba4-af37-17aadb923a92",
+              "opened": 2,
+              "cleared": 2
+            },
+            {
+              "kind": "component",
+              "rule": "ingest-lag-high",
+              "id": "01a28562-039d-7ae2-8a66-8b6c6716975f",
+              "opened": 1,
+              "cleared": 1
+            },
+            {
+              "kind": "component",
+              "rule": "lamp-out",
+              "id": "01a28562-038b-720e-841c-4786b6b95362",
+              "opened": 6537,
+              "cleared": 6528
+            },
+            {
+              "kind": "component",
+              "rule": "outpost-silent",
+              "id": "01a28562-03aa-7aeb-aa09-9971fb5686a4",
+              "opened": 1,
+              "cleared": 2
+            },
+            {
+              "kind": "component",
+              "rule": "outpost-upgrade-required",
+              "id": "01a28562-03b7-7226-9d4c-72e78f2cd7fd",
+              "opened": 2,
+              "cleared": 2
+            },
+            {
+              "kind": "component",
+              "rule": "reachability-lost",
+              "id": "01a28562-031f-7a6c-a280-d3d16d7b4d61",
+              "opened": 3292,
+              "cleared": 3294
+            },
+            {
+              "kind": "component",
+              "rule": "retention-behind",
+              "id": "01a28562-03df-7734-aa60-c65991e68c16",
+              "opened": 1,
+              "cleared": 1
+            },
+            {
+              "kind": "component",
+              "rule": "rule-sweep-stalled",
+              "id": "01a28562-03c9-72c6-9bfc-0b5abf7d05d3",
+              "opened": 2,
+              "cleared": 2
+            },
+            {
+              "kind": "component",
+              "rule": "storage-full",
+              "id": "01a28562-0377-7a2a-ad00-69130f4ee54c",
+              "opened": 6341,
+              "cleared": 6438
+            },
+            {
+              "kind": "component",
+              "rule": "worklist-stale",
+              "id": "01a28562-03d1-7288-90e1-919f28854452",
+              "opened": 1,
+              "cleared": 2
+            },
+            {
+              "kind": "system",
+              "rule": "component-degraded",
+              "id": "01a28562-041f-76fd-9b98-b6239fb1f4b8",
+              "opened": 9358,
+              "cleared": 9428
+            },
+            {
+              "kind": "system",
+              "rule": "component-outage",
+              "id": "01a28562-0416-738e-a77e-39fb4f2f18f6",
+              "opened": 3293,
+              "cleared": 3296
+            },
+            {
+              "kind": "system",
+              "rule": "no-picture-class-display",
+              "id": "01a28586-c1ea-7138-ab9e-39975e5d16cc",
+              "opened": 6472,
+              "cleared": 6529
+            }
+          ],
+          "members_per_system": {
+            "systems": 4500,
+            "mean": 4,
+            "min": 4,
+            "max": 4,
+            "distribution": [
+              {
+                "members": 4,
+                "systems": 4500
+              }
+            ]
+          },
+          "lateness": [
+            {
+              "kind": "component_event",
+              "lateness": {
+                "n": 45550,
+                "p50_ms": 550.37,
+                "p99_ms": 5081.41,
+                "max_ms": 5231.87
+              },
+              "limit_ms": 7000,
+              "unresolved": 0,
+              "met": true
+            },
+            {
+              "kind": "system_event",
+              "lateness": {
+                "n": 13008,
+                "p50_ms": 1329.92,
+                "p99_ms": 2709.09,
+                "max_ms": 2922.27
+              },
+              "limit_ms": 3000,
+              "unresolved": 0,
+              "met": true
+            },
+            {
+              "kind": "component_calc",
+              "lateness": {
+                "n": 0,
+                "p50_ms": 0,
+                "p99_ms": 0,
+                "max_ms": 0
+              },
+              "limit_ms": 3000,
+              "unresolved": 0,
+              "met": true
+            },
+            {
+              "kind": "system_calc",
+              "lateness": {
+                "n": 0,
+                "p50_ms": 0,
+                "p99_ms": 0,
+                "max_ms": 0
+              },
+              "limit_ms": 3000,
+              "unresolved": 0,
+              "met": true
+            }
+          ],
+          "drain_seconds": 17.21,
+          "tick_busy_share": 0.597,
+          "sweep_busy_share": 0.0355,
+          "tick_busy_after_s": 3.71,
+          "sweep_busy_after_s": 0.61,
+          "host_steal_share": 0.0028,
+          "host_load1_start": 1.09,
+          "host_load1_end": 0.2,
+          "busiest_held_tick_share": 0.0866,
+          "late": false,
+          "kept_up": true,
+          "wall_seconds": 1799.13,
+          "warmup_seconds": 600,
+          "calc_tick_lag": {
+            "n": 1817,
+            "p50_ms": 372.45,
+            "p99_ms": 804.81,
+            "max_ms": 1024.74
+          },
+          "sweep_lag": {
+            "n": 364,
+            "p50_ms": 173.51,
+            "p99_ms": 295.4,
+            "max_ms": 307.4
+          },
+          "ingest_start_lag": {
+            "n": 1799,
+            "p50_ms": 0.73,
+            "p99_ms": 1.79,
+            "max_ms": 3.97
+          },
+          "behind_max_s": 0.46,
+          "samples_per_s": 3016.99,
+          "evaluations_per_s": 548.37,
+          "pipeline_phases": [
+            {
+              "phase": "event_pass",
+              "passes": 3618,
+              "wall_ms": 372665.73,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 261818,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 42288,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "units": {
+                "component_calc": 0,
+                "component_event": 5464,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 261814,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 636832,
+              "db_ms": 359950.18,
+              "commits": 1846,
+              "commit_ms": 7297.99
+            },
+            {
+              "phase": "calc_drain",
+              "passes": 1817,
+              "wall_ms": 3577.38,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "units": {
+                "component_calc": 1817,
+                "component_event": 0,
+                "system_calc": 1817,
+                "system_event": 0
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 18170,
+              "db_ms": 3338.56
+            },
+            {
+              "phase": "system_pass",
+              "passes": 1817,
+              "wall_ms": 701490.88,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 721478
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 38431
+              },
+              "units": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 1890
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 180373
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 619033,
+              "db_ms": 682080.91,
+              "commits": 1890,
+              "commit_ms": 7644.36
+            },
+            {
+              "phase": "sweep",
+              "passes": 364,
+              "wall_ms": 64448.6,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 3296,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 3296,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "units": {
+                "component_calc": 0,
+                "component_event": 364,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 3296,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 84096,
+              "db_ms": 63208.92,
+              "commits": 364,
+              "commit_ms": 1290.15
+            }
+          ],
+          "unresolved_outcomes": 0,
+          "db_ms_per_s": {
+            "calc_tick": 576.48,
+            "ingest": 361.33,
+            "outbox_drain": 191.24,
+            "sweep": 34.8
+          },
+          "evaluator_millicores": 254.97,
+          "queues": [
+            {
+              "queue": "evaluation",
+              "arrival_per_s": 548.37,
+              "phase": "calc_tick",
+              "delay_p99_ms": 804.81,
+              "deadline_ms": 1000,
+              "delay_ratio": 0.8048,
+              "met": true
+            },
+            {
+              "queue": "ingest",
+              "arrival_per_s": 3016.99,
+              "phase": "ingest",
+              "delay_p99_ms": 1.79,
+              "deadline_ms": 1000,
+              "delay_ratio": 0.0018,
+              "met": true
+            }
+          ]
+        },
+        {
+          "systems": 6500,
+          "units": 178766,
+          "series": 198266,
+          "held": false,
+          "verdict": "system_event outcomes p99 3378 ms late against a limit of 3000 ms",
+          "backlogs": [
+            {
+              "queue": "evaluation",
+              "start": 23,
+              "end": 11,
+              "max": 313,
+              "slope_per_s": 0.0289,
+              "completed_per_s": 797.9861,
+              "span_s": 1816,
+              "allowed": 72457.14,
+              "grew": false
+            },
+            {
+              "queue": "ingest",
+              "start": 0,
+              "end": 0,
+              "max": 0,
+              "slope_per_s": 0,
+              "completed_per_s": 4354.4398,
+              "span_s": 1816,
+              "allowed": 395383.17,
+              "grew": false
+            }
+          ],
+          "alarm_changes_by_rule": [
+            {
+              "kind": "component",
+              "rule": "agent-stale",
+              "id": "01a28562-0392-7ba1-867a-1a4573b55da5",
+              "opened": 9426,
+              "cleared": 9467
+            },
+            {
+              "kind": "component",
+              "rule": "disk-nearly-full",
+              "id": "01a28562-03d8-7ba4-af37-17aadb923a92",
+              "opened": 1,
+              "cleared": 1
+            },
+            {
+              "kind": "component",
+              "rule": "ingest-lag-high",
+              "id": "01a28562-039d-7ae2-8a66-8b6c6716975f",
+              "opened": 2,
+              "cleared": 1
+            },
+            {
+              "kind": "component",
+              "rule": "lamp-out",
+              "id": "01a28562-038b-720e-841c-4786b6b95362",
+              "opened": 9397,
+              "cleared": 9448
+            },
+            {
+              "kind": "component",
+              "rule": "outpost-silent",
+              "id": "01a28562-03aa-7aeb-aa09-9971fb5686a4",
+              "opened": 1,
+              "cleared": 1
+            },
+            {
+              "kind": "component",
+              "rule": "outpost-upgrade-required",
+              "id": "01a28562-03b7-7226-9d4c-72e78f2cd7fd",
+              "opened": 2,
+              "cleared": 2
+            },
+            {
+              "kind": "component",
+              "rule": "reachability-lost",
+              "id": "01a28562-031f-7a6c-a280-d3d16d7b4d61",
+              "opened": 4788,
+              "cleared": 4753
+            },
+            {
+              "kind": "component",
+              "rule": "retention-behind",
+              "id": "01a28562-03df-7734-aa60-c65991e68c16",
+              "opened": 2,
+              "cleared": 2
+            },
+            {
+              "kind": "component",
+              "rule": "rule-sweep-stalled",
+              "id": "01a28562-03c9-72c6-9bfc-0b5abf7d05d3",
+              "opened": 2,
+              "cleared": 1
+            },
+            {
+              "kind": "component",
+              "rule": "storage-full",
+              "id": "01a28562-0377-7a2a-ad00-69130f4ee54c",
+              "opened": 9120,
+              "cleared": 9199
+            },
+            {
+              "kind": "component",
+              "rule": "worklist-stale",
+              "id": "01a28562-03d1-7288-90e1-919f28854452",
+              "opened": 1,
+              "cleared": 1
+            },
+            {
+              "kind": "system",
+              "rule": "component-degraded",
+              "id": "01a28562-041f-76fd-9b98-b6239fb1f4b8",
+              "opened": 13480,
+              "cleared": 13547
+            },
+            {
+              "kind": "system",
+              "rule": "component-outage",
+              "id": "01a28562-0416-738e-a77e-39fb4f2f18f6",
+              "opened": 4791,
+              "cleared": 4758
+            },
+            {
+              "kind": "system",
+              "rule": "no-picture-class-display",
+              "id": "01a28586-c1ea-7138-ab9e-39975e5d16cc",
+              "opened": 9431,
+              "cleared": 9427
+            }
+          ],
+          "members_per_system": {
+            "systems": 6500,
+            "mean": 4,
+            "min": 4,
+            "max": 4,
+            "distribution": [
+              {
+                "members": 4,
+                "systems": 6500
+              }
+            ]
+          },
+          "lateness": [
+            {
+              "kind": "component_event",
+              "lateness": {
+                "n": 65564,
+                "p50_ms": 777.27,
+                "p99_ms": 5154.83,
+                "max_ms": 6318.98
+              },
+              "limit_ms": 7000,
+              "unresolved": 0,
+              "met": true
+            },
+            {
+              "kind": "system_event",
+              "lateness": {
+                "n": 18871,
+                "p50_ms": 1447.16,
+                "p99_ms": 3377.69,
+                "max_ms": 4308.23
+              },
+              "limit_ms": 3000,
+              "unresolved": 0,
+              "met": false
+            },
+            {
+              "kind": "component_calc",
+              "lateness": {
+                "n": 0,
+                "p50_ms": 0,
+                "p99_ms": 0,
+                "max_ms": 0
+              },
+              "limit_ms": 3000,
+              "unresolved": 0,
+              "met": true
+            },
+            {
+              "kind": "system_calc",
+              "lateness": {
+                "n": 0,
+                "p50_ms": 0,
+                "p99_ms": 0,
+                "max_ms": 0
+              },
+              "limit_ms": 3000,
+              "unresolved": 0,
+              "met": true
+            }
+          ],
+          "drain_seconds": 17.3,
+          "tick_busy_share": 0.8894,
+          "sweep_busy_share": 0.0508,
+          "tick_busy_after_s": 5.77,
+          "sweep_busy_after_s": 0.84,
+          "host_steal_share": 0.0029,
+          "host_load1_start": 0.84,
+          "host_load1_end": 1.72,
+          "busiest_held_tick_share": 0.597,
+          "late": true,
+          "kept_up": true,
+          "wall_seconds": 1799.14,
+          "warmup_seconds": 600,
+          "calc_tick_lag": {
+            "n": 1677,
+            "p50_ms": 593.23,
+            "p99_ms": 1435.01,
+            "max_ms": 1900.15
+          },
+          "sweep_lag": {
+            "n": 364,
+            "p50_ms": 242.07,
+            "p99_ms": 427.61,
+            "max_ms": 561.71
+          },
+          "ingest_start_lag": {
+            "n": 1800,
+            "p50_ms": 0.56,
+            "p99_ms": 1.68,
+            "max_ms": 8.93
+          },
+          "behind_max_s": 2.69,
+          "samples_per_s": 4357.62,
+          "evaluations_per_s": 787.99,
+          "pipeline_phases": [
+            {
+              "phase": "event_pass",
+              "passes": 3476,
+              "wall_ms": 561790.07,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 378979,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 60828,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "units": {
+                "component_calc": 0,
+                "component_event": 6528,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 378975,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 962536,
+              "db_ms": 543292.25,
+              "commits": 3052,
+              "commit_ms": 12883.32
+            },
+            {
+              "phase": "calc_drain",
+              "passes": 1677,
+              "wall_ms": 2837.44,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "units": {
+                "component_calc": 1677,
+                "component_event": 0,
+                "system_calc": 1677,
+                "system_event": 0
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 16770,
+              "db_ms": 2651.32
+            },
+            {
+              "phase": "system_pass",
+              "passes": 1677,
+              "wall_ms": 1041371.16,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 1033929
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 55506
+              },
+              "units": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 2352
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 258485
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 876293,
+              "db_ms": 1015068.97,
+              "commits": 2352,
+              "commit_ms": 9670.14
+            },
+            {
+              "phase": "sweep",
+              "passes": 364,
+              "wall_ms": 92235.41,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 4790,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 4790,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "units": {
+                "component_calc": 0,
+                "component_event": 364,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 4790,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 116520,
+              "db_ms": 90565.07,
+              "commits": 364,
+              "commit_ms": 1315.34
+            }
+          ],
+          "unresolved_outcomes": 0,
+          "db_ms_per_s": {
+            "calc_tick": 860.31,
+            "ingest": 480.93,
+            "outbox_drain": 275.95,
+            "sweep": 49.86
+          },
+          "evaluator_millicores": 346.08,
+          "queues": [
+            {
+              "queue": "evaluation",
+              "arrival_per_s": 787.99,
+              "phase": "calc_tick",
+              "delay_p99_ms": 1435.01,
+              "deadline_ms": 1000,
+              "delay_ratio": 1.435,
+              "met": false
+            },
+            {
+              "queue": "ingest",
+              "arrival_per_s": 4357.62,
+              "phase": "ingest",
+              "delay_p99_ms": 1.68,
+              "deadline_ms": 1000,
+              "delay_ratio": 0.0017,
+              "met": true
+            }
+          ]
+        },
+        {
+          "systems": 8500,
+          "units": 233766,
+          "series": 259266,
+          "held": false,
+          "verdict": "system_event outcomes p99 59943 ms late against a limit of 3000 ms",
+          "backlogs": [
+            {
+              "queue": "evaluation",
+              "start": 38,
+              "end": 0,
+              "max": 8410,
+              "slope_per_s": 0.4184,
+              "completed_per_s": 811.4908,
+              "span_s": 2378,
+              "allowed": 96486.26,
+              "grew": false
+            },
+            {
+              "queue": "ingest",
+              "start": 0,
+              "end": 0,
+              "max": 0,
+              "slope_per_s": 0,
+              "completed_per_s": 4848.4368,
+              "span_s": 2378,
+              "allowed": 576479.18,
+              "grew": false
+            }
+          ],
+          "alarm_changes_by_rule": [
+            {
+              "kind": "component",
+              "rule": "agent-stale",
+              "id": "01a28562-0392-7ba1-867a-1a4573b55da5",
+              "opened": 12226,
+              "cleared": 12346
+            },
+            {
+              "kind": "component",
+              "rule": "disk-nearly-full",
+              "id": "01a28562-03d8-7ba4-af37-17aadb923a92",
+              "opened": 2,
+              "cleared": 2
+            },
+            {
+              "kind": "component",
+              "rule": "ingest-lag-high",
+              "id": "01a28562-039d-7ae2-8a66-8b6c6716975f",
+              "opened": 1,
+              "cleared": 1
+            },
+            {
+              "kind": "component",
+              "rule": "lamp-out",
+              "id": "01a28562-038b-720e-841c-4786b6b95362",
+              "opened": 12328,
+              "cleared": 12427
+            },
+            {
+              "kind": "component",
+              "rule": "outpost-silent",
+              "id": "01a28562-03aa-7aeb-aa09-9971fb5686a4",
+              "opened": 2,
+              "cleared": 2
+            },
+            {
+              "kind": "component",
+              "rule": "outpost-upgrade-required",
+              "id": "01a28562-03b7-7226-9d4c-72e78f2cd7fd",
+              "opened": 1,
+              "cleared": 1
+            },
+            {
+              "kind": "component",
+              "rule": "reachability-lost",
+              "id": "01a28562-031f-7a6c-a280-d3d16d7b4d61",
+              "opened": 6245,
+              "cleared": 6205
+            },
+            {
+              "kind": "component",
+              "rule": "retention-behind",
+              "id": "01a28562-03df-7734-aa60-c65991e68c16",
+              "opened": 2,
+              "cleared": 2
+            },
+            {
+              "kind": "component",
+              "rule": "rule-sweep-stalled",
+              "id": "01a28562-03c9-72c6-9bfc-0b5abf7d05d3",
+              "opened": 2,
+              "cleared": 2
+            },
+            {
+              "kind": "component",
+              "rule": "storage-full",
+              "id": "01a28562-0377-7a2a-ad00-69130f4ee54c",
+              "opened": 12003,
+              "cleared": 12172
+            },
+            {
+              "kind": "component",
+              "rule": "worklist-stale",
+              "id": "01a28562-03d1-7288-90e1-919f28854452",
+              "opened": 1,
+              "cleared": 1
+            },
+            {
+              "kind": "system",
+              "rule": "component-degraded",
+              "id": "01a28562-041f-76fd-9b98-b6239fb1f4b8",
+              "opened": 17444,
+              "cleared": 17595
+            },
+            {
+              "kind": "system",
+              "rule": "component-outage",
+              "id": "01a28562-0416-738e-a77e-39fb4f2f18f6",
+              "opened": 6248,
+              "cleared": 6208
+            },
+            {
+              "kind": "system",
+              "rule": "no-picture-class-display",
+              "id": "01a28586-c1ea-7138-ab9e-39975e5d16cc",
+              "opened": 12243,
+              "cleared": 12349
+            }
+          ],
+          "members_per_system": {
+            "systems": 8500,
+            "mean": 4,
+            "min": 4,
+            "max": 4,
+            "distribution": [
+              {
+                "members": 4,
+                "systems": 8500
+              }
+            ]
+          },
+          "lateness": [
+            {
+              "kind": "component_event",
+              "lateness": {
+                "n": 85922,
+                "p50_ms": 3017.78,
+                "p99_ms": 28975.04,
+                "max_ms": 40900.34
+              },
+              "limit_ms": 7000,
+              "unresolved": 0,
+              "met": false
+            },
+            {
+              "kind": "system_event",
+              "lateness": {
+                "n": 24598,
+                "p50_ms": 10983.16,
+                "p99_ms": 59943.02,
+                "max_ms": 85010.65
+              },
+              "limit_ms": 3000,
+              "unresolved": 0,
+              "met": false
+            },
+            {
+              "kind": "component_calc",
+              "lateness": {
+                "n": 0,
+                "p50_ms": 0,
+                "p99_ms": 0,
+                "max_ms": 0
+              },
+              "limit_ms": 3000,
+              "unresolved": 0,
+              "met": true
+            },
+            {
+              "kind": "system_calc",
+              "lateness": {
+                "n": 0,
+                "p50_ms": 0,
+                "p99_ms": 0,
+                "max_ms": 0
+              },
+              "limit_ms": 3000,
+              "unresolved": 0,
+              "met": true
+            }
+          ],
+          "drain_seconds": 579.44,
+          "tick_busy_share": 0.995,
+          "sweep_busy_share": 0.0586,
+          "tick_busy_after_s": 87.17,
+          "sweep_busy_after_s": 6.75,
+          "host_steal_share": 0.0038,
+          "host_load1_start": 4.87,
+          "host_load1_end": 1.65,
+          "busiest_held_tick_share": 0.597,
+          "late": true,
+          "kept_up": true,
+          "wall_seconds": 1799.22,
+          "warmup_seconds": 600,
+          "calc_tick_lag": {
+            "n": 951,
+            "p50_ms": 116.19,
+            "p99_ms": 20308.31,
+            "max_ms": 30362.42
+          },
+          "sweep_lag": {
+            "n": 476,
+            "p50_ms": 226.65,
+            "p99_ms": 849.9,
+            "max_ms": 988.89
+          },
+          "ingest_start_lag": {
+            "n": 1799,
+            "p50_ms": 0.47,
+            "p99_ms": 1.77,
+            "max_ms": 6.43
+          },
+          "behind_max_s": 44.62,
+          "samples_per_s": 5698,
+          "evaluations_per_s": 954.81,
+          "pipeline_phases": [
+            {
+              "phase": "event_pass",
+              "passes": 1677,
+              "wall_ms": 662467.15,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 493528,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 79726,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "units": {
+                "component_calc": 0,
+                "component_event": 4605,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 550609,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 55871,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 1048653,
+              "db_ms": 638932.26,
+              "commits": 2846,
+              "commit_ms": 12687.63
+            },
+            {
+              "phase": "calc_drain",
+              "passes": 950,
+              "wall_ms": 1680.6,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "units": {
+                "component_calc": 950,
+                "component_event": 0,
+                "system_calc": 950,
+                "system_event": 0
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 9500,
+              "db_ms": 1523.21
+            },
+            {
+              "phase": "system_pass",
+              "passes": 951,
+              "wall_ms": 1213352.74,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 1218135
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 72195
+              },
+              "units": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 1739
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 306798
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 2261
+              },
+              "statements": 796644,
+              "db_ms": 1183583.17,
+              "commits": 1739,
+              "commit_ms": 7518.45
+            },
+            {
+              "phase": "sweep",
+              "passes": 476,
+              "wall_ms": 112171.03,
+              "evaluations": {
+                "component_calc": 0,
+                "component_event": 6248,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "transitions": {
+                "component_calc": 0,
+                "component_event": 6248,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "units": {
+                "component_calc": 0,
+                "component_event": 282,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "visited": {
+                "component_calc": 0,
+                "component_event": 6248,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "skips": {
+                "component_calc": 0,
+                "component_event": 0,
+                "system_calc": 0,
+                "system_event": 0
+              },
+              "statements": 139108,
+              "db_ms": 110247.74,
+              "commits": 282,
+              "commit_ms": 1164.19
+            }
+          ],
+          "unresolved_outcomes": 0,
+          "db_ms_per_s": {
+            "calc_tick": 767.37,
+            "ingest": 470.25,
+            "outbox_drain": 291.71,
+            "sweep": 46.35
+          },
+          "evaluator_millicores": 332.21,
+          "queues": [
+            {
+              "queue": "evaluation",
+              "arrival_per_s": 954.81,
+              "phase": "calc_tick",
+              "delay_p99_ms": 20308.31,
+              "deadline_ms": 1000,
+              "delay_ratio": 20.3083,
+              "met": false
+            },
+            {
+              "queue": "ingest",
+              "arrival_per_s": 5698,
+              "phase": "ingest",
+              "delay_p99_ms": 1.77,
+              "deadline_ms": 1000,
+              "delay_ratio": 0.0018,
+              "met": true
+            }
+          ]
+        }
+      ],
+      "falls_late_at_systems": 6500,
+      "largest_held_systems": 4500,
+      "stops_holding_at_systems": 6500,
+      "bottleneck": {
+        "systems": 6500,
+        "phase": "system_event",
+        "lag_ratio": 1.13,
+        "reason": "system_event outcomes p99 3378 ms late against a limit of 3000 ms",
+        "phase_db_ms_per_s": 0,
+        "total_db_ms_per_s": 1667.05,
+        "db_ms_per_s": {
+          "calc_tick": 860.31,
+          "ingest": 480.93,
+          "outbox_drain": 275.95,
+          "sweep": 49.86
+        },
+        "evaluator_millicores": 346.08
+      }
+    }
+  ],
+  "accounting_overhead": {
+    "ns_per_evaluation": 89.73,
+    "ns_per_statement": 290.8
+  },
+  "not_measured": [
+    {
+      "what": "Placement",
+      "why": "two replicas (-replicas 2) split the evaluation keys by a static hash of each key; the placement leader that would hand keys out and move them (#3269) is not built, so no key moves during a run"
+    },
+    {
+      "what": "Evaluation keys at ingest",
+      "why": "a landing is handed to the replicas in turn, as a work queue would; today's evaluator evaluates a component's event rules in the landing's transaction whichever replica holds its key; production hands each landed series to the replica holding its evaluation key, whose tick alone evaluates it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"
+    },
+    {
+      "what": "The eval-key map on one replica",
+      "why": "a replica holding every key filters nothing, so production's statements on one replica do not change with the map; on two, its calc claim reads the oldest marks unlocked in a window of eight times the batch and keeps its own in Go, so another replica's marks ahead by more than the window delay this one's to a later pass, and its calc depth is the whole queue's; a variable write moves no evaluation key and is not heard by the map; a component made since the build costs one read, counted as a miss"
+    },
+    {
+      "what": "The wake-up's transport",
+      "why": "a bench wake goes to its replica's pipeline in process, standing in for a core NATS publish across replicas: no network hop and no encoding is in its figures; a lost wake is a seeded draw (-drop-wakes), not a real loss"
+    },
+    {
+      "what": "The owner skip's blind spots",
+      "why": "production passes over a sample whose value its series was last evaluated at when that evaluation settled every rule on it; it forgets on any rule or binding write, move or variable write, but not on an operator clearing a rule's alarm or a planned disruption starting on a settled series, which it evaluates again only at the series' next change; a passed-over sample still spends its due mark, one delete a tick"
+    },
+    {
+      "what": "Crash recovery",
+      "why": "a durable work record's behavior after a crash is named in the candidate's own figures (crash_recovery) from the code, not measured: no run crashes a replica"
+    },
+    {
+      "what": "What a wake carries",
+      "why": "a wake carries a component event rule's samples only: calc rule inputs and system event rule inputs are still read from Postgres on every candidate"
+    },
+    {
+      "what": "Set-based event writes beyond the streaks",
+      "why": "production batches each batch's event rule streak writes (one upsert and one delete per table) and reads each rule's calc bindings for the batch in one statement, but starts and ends firings, writes their events and raises and clears their alarms per mark: whether a firing starts decides whether its alarm is raised, and a raise or clear carries its audit row, the alarm's dedup, root correlation, notifications and the health recompute, each reading what the one before wrote under the series and health locks in the documented order, so a single statement per table would change what they read"
+    },
+    {
+      "what": "Outcomes the digest leaves out",
+      "why": "the digest covers the alarms, rule events, calc state, each calc output's newest sample and the firings held at the end, not when they came nor how many output samples a calc rule wrote (on the wall clock that count is timing: a first calc tick that beats the first landing writes the seeded value first); a metric calc output that holds steady is written again once its newest row is 12 hours old, which no run of this length reaches, so that rewrite is in no digest"
+    },
+    {
+      "what": "WAL per phase",
+      "why": "ingest, the calc tick and the sweep run at once, so a WAL position read around one phase counts the others' writes; the run's WAL is measured whole and put on each cost row by its share of the statements"
+    },
+    {
+      "what": "CPU and I/O per evaluation",
+      "why": "the evaluator's CPU is this process's whole run (it includes the bench's own stream, observers and accounting), the server's is its processes' user and system time when they share this host (absent for a container or another host) and the I/O is pg_stat_io's relation block reads and writes for every backend type, WAL excluded; each is the run's, put on the cost rows by their share of the run's statements as the WAL is, so a kind's figure is its statements' share of the run, not a measured per-evaluation CPU"
+    },
+    {
+      "what": "Cost by window class",
+      "why": "a statement carries its rule kind but not its rule, so a class's wall time is measured (a unit's time shared among its rules by evaluations) and its statements, database time, WAL, CPU and I/O are its kind's, split by the class's share of the kind's wall time"
+    },
+    {
+      "what": "Entity RAM",
+      "why": "each entry is built in this process (the evaluation key map, the owner fingerprints, the owner skip and the evaluated-series map) at ids shaped like the fleet's and read as the live heap after a collection, before and after, over the entries: the structures' own cost, not the process's resident size, which the Go runtime and its garbage collector's headroom add to"
+    },
+    {
+      "what": "Action rules beyond notify",
+      "why": "an action rule's only step is notify, so no command to a simulated target is bound; the bench binds a webhook (delivered over loopback to a receiver in this process, which answers at once, so a real receiver's latency and a retry's backoff are not in the figures) and a person's inbox (written sent in the alarm's own transaction), and drives the outbox worker as the server does, one row at a time on its two-second tick; email is not bound (no mail relay)"
+    },
+    {
+      "what": "Delivery latency's start",
+      "why": "an action row is stamped when its alarm transition's transaction began (the database's now), so the latency from the alarm to the receiver includes that transaction's own duration; the database's clock is read against this process's before the run, so a database on another host is corrected for its skew to about the round trip"
+    },
+    {
+      "what": "Outpost-probe and platform keys",
+      "why": "rules on keys the push lane cannot write (reachability, the platform's own) are bound but not driven; the undriven list names them"
+    }
+  ]
+}
