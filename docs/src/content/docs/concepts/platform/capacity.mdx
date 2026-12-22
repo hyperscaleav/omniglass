@@ -255,7 +255,7 @@ them, raising one alarm per queue:
 The forecast job can move to another server. The server that now holds it closes the forecast and
 saturation alarms still open on the other servers' components, with the reason "the forecast job moved to
 another server", and keeps them as history. If the queue is still hot, the alarm opens again on the new
-server, so one alarm is open per queue. See [ADR-3435](/architecture/decisions/adr-3435/).
+server, so one alarm is open per queue. See [ADR-3435](/developer/architecture/decisions/adr-3435/).
 
 Both are platform variables, so changing one moves the alarm. See [Set the forecast
 thresholds](/user-guide/platform/capacity/#set-the-forecast-thresholds).
