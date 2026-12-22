@@ -608,7 +608,7 @@ var systemConfig = scopedConfig[System]{
 	scan: scanSystem, idOf: func(s *System) string { return s.ID },
 	notFound: ErrSystemNotFound, forbidden: ErrSystemForbidden, occupied: ErrSystemOccupied,
 	attachPaths: attachSystemPaths,
-	beforeDelete: func(ctx context.Context, p *PG, tx pgx.Tx, before *System) error {
+	beforeDelete: func(ctx context.Context, p *PG, tx pgx.Tx, actorID string, before *System) error {
 		// The platform system outlives every operator act (#1625).
 		if err := refusePlatformSystem(ctx, tx, before.ID); err != nil {
 			return err
@@ -619,13 +619,14 @@ var systemConfig = scopedConfig[System]{
 		if err := lockLabelRecompute(ctx, tx); err != nil {
 			return err
 		}
-		// A child filling a slot on its parent stays until it is unassigned
-		// (#3657). Its row first, so an assignment racing the delete waits
+		// A system filling a slot on another leaves it with the delete
+		// (#3755): its admin may not be able to update the system that holds
+		// the slot. Its row first, so an assignment racing the delete waits
 		// or is seen.
 		if _, err := tx.Exec(ctx, `select 1 from system where id = $1 for update`, before.ID); err != nil {
 			return fmt.Errorf("storage: lock system %s for delete: %w", before.ID, err)
 		}
-		if err := refuseAssignedChild(ctx, tx, before.ID); err != nil {
+		if err := p.releaseFills(ctx, tx, actorID, "upstream_system_id", before.ID); err != nil {
 			return err
 		}
 		return p.releaseSystemMembers(ctx, tx, before.ID)

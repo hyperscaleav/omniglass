@@ -97,21 +97,18 @@ func TestAChildSystemFillsASlotThroughTheAPI(t *testing.T) {
 	// A fill does not need the child inside the system, so it can move out
 	// and keep filling the slot (#3636).
 	c.do(owner, http.MethodPost, "/systems/codec-a:move", map[string]any{"parent": ""}, http.StatusOK)
-	if d := detail(c.do(owner, http.MethodDelete, "/systems/codec-a", nil, http.StatusConflict)); !strings.Contains(d, "codecs") {
-		t.Fatalf("deleting the assigned child: %q, want it to name the codecs slot", d)
-	}
 	c.do(owner, http.MethodPatch, "/systems/room-1/slots/codecs", map[string]any{"holds": "components"}, http.StatusConflict)
-
-	// A caller who may delete codec-a but cannot read room-1 is refused
-	// without the slot or room-1 named: the 409 names only what it can read.
-	codecOnly := userWithGrants(t, ctx, dsn, "codec-admin", []grant{{role: "admin", scopeKind: "system", scopeID: entityID(t, c, owner, "/systems", "codec-a")}})
-	if d := detail(c.do(codecOnly, http.MethodDelete, "/systems/codec-a", nil, http.StatusConflict)); strings.Contains(d, "codecs") || strings.Contains(d, "room-1") || !strings.Contains(d, "codec-a") {
-		t.Fatalf("deleting codec-a with no read on room-1: %q, want it refused naming codec-a alone", d)
-	}
 
 	c.do(owner, http.MethodDelete, put+"codec-a", nil, http.StatusNoContent)
 	if d := detail(c.do(owner, http.MethodDelete, put+"codec-a", nil, http.StatusNotFound)); !strings.Contains(d, "system") {
 		t.Fatalf("unassigning a child not in the slot: %q, want it to say the system is not filling it", d)
 	}
-	c.do(owner, http.MethodDelete, "/systems/codec-a", nil, http.StatusNoContent)
+
+	// Put it back, then let a caller who may delete codec-a but cannot read
+	// room-1 delete it: the delete ends the fill, so the admin of the filler
+	// is never stuck behind a slot on a system they cannot see (#3755).
+	c.do(owner, http.MethodPut, put+"codec-a", nil, http.StatusNoContent)
+	codecOnly := userWithGrants(t, ctx, dsn, "codec-admin", []grant{{role: "admin", scopeKind: "system", scopeID: entityID(t, c, owner, "/systems", "codec-a")}})
+	c.do(codecOnly, http.MethodGet, "/systems/room-1", nil, http.StatusNotFound)
+	c.do(codecOnly, http.MethodDelete, "/systems/codec-a", nil, http.StatusNoContent)
 }

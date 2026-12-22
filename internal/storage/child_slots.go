@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -397,22 +398,76 @@ func (p *PG) unassignChildOnce(ctx context.Context, actorID, systemName, slotNam
 	return nil
 }
 
-// refuseAssignedChild refuses a delete of a system that fills a slot, naming
-// the slot and its system (#3657); the API names them only to a caller who
-// can read that system. The caller holds the system's row lock, so a fill racing
-// it is seen or waits.
-func refuseAssignedChild(ctx context.Context, q querier, systemID string) error {
-	var child, parent, parentID, slot string
-	err := q.QueryRow(ctx, `select c.name, s.name, s.id::text, r.name from `+fillRows+` ra
-		join system c on c.id = ra.child_system_id join system s on s.id = ra.system_id join system_slot r on r.id = ra.slot_id
-		where ra.child_system_id = $1::uuid order by s.name, r.name limit 1`, systemID).Scan(&child, &parent, &parentID, &slot)
-	if errors.Is(err, pgx.ErrNoRows) {
+// releaseFills ends every slot fill the component or system given holds, in
+// the delete's own transaction (#3755). A system may fill a slot on any other,
+// so the one who fills it can sit where its admin has no write on the system
+// that holds the slot, and a delete must not wait on a step that admin cannot
+// take. Each ended fill gets its audit row, and the system that held the slot
+// is marked due, since its rules read the filler. The membership itself ends
+// with the delete, and relationship_history keeps it. column names the filler:
+// upstream_component_id or upstream_system_id. The caller holds the filler's
+// row lock.
+func (p *PG) releaseFills(ctx context.Context, tx pgx.Tx, actorID, column, fillerID string) error {
+	if column != "upstream_component_id" && column != "upstream_system_id" {
+		return fmt.Errorf("storage: release fills of %q", column)
+	}
+	rows, err := tx.Query(ctx, `select f.id::text, f.system_id::text, f.slot_id::text, s.name, sl.name, coalesce(c.name, cs.name)
+		from slot_fill f
+		join membership_relationship m on m.id = f.membership_relationship_id
+		join system s on s.id = f.system_id
+		join system_slot sl on sl.id = f.slot_id
+		left join component c on c.id = m.upstream_component_id
+		left join system cs on cs.id = m.upstream_system_id
+		where m.`+column+` = $1::uuid order by s.name, sl.name, f.id`, fillerID)
+	if err != nil {
+		return fmt.Errorf("storage: fills of %s: %w", fillerID, err)
+	}
+	type fill struct{ id, systemID, slotID, system, slot, filler string }
+	var fills []fill
+	for rows.Next() {
+		var x fill
+		if err := rows.Scan(&x.id, &x.systemID, &x.slotID, &x.system, &x.slot, &x.filler); err != nil {
+			rows.Close()
+			return fmt.Errorf("storage: scan fill of %s: %w", fillerID, err)
+		}
+		fills = append(fills, x)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("storage: fills of %s: %w", fillerID, err)
+	}
+	if len(fills) == 0 {
 		return nil
 	}
-	if err != nil {
-		return fmt.Errorf("storage: check system %s fills no slot: %w", systemID, err)
+	parents := make([]string, 0, len(fills))
+	for _, x := range fills {
+		// The position lock the assign and unassign paths take, so a fill
+		// being placed or moved in the slot is not raced.
+		if err := lockAdvisory(ctx, tx, slotPositionLockKey(x.systemID, x.slotID)); err != nil {
+			return err
+		}
+		before := map[string]any{"system": x.system, "slot": x.slot, "assigned": true}
+		if column == "upstream_component_id" {
+			before["component"] = x.filler
+		} else {
+			before["child_system"] = x.filler
+		}
+		var position int
+		if err := tx.QueryRow(ctx, `delete from slot_fill where id = $1::uuid returning position`, x.id).Scan(&position); err != nil {
+			return fmt.Errorf("storage: end fill %s: %w", x.id, err)
+		}
+		before["position"] = position
+		if err := writeAuditRes(ctx, tx, actorID, "delete", "slot_fill", x.id, before, nil); err != nil {
+			return err
+		}
+		parents = append(parents, x.systemID)
 	}
-	return &ChildSystemAssigned{Child: child, Parent: parent, ParentID: parentID, Slot: slot}
+	slices.Sort(parents)
+	parents = slices.Compact(parents)
+	if err := p.markSystemsChanged(ctx, tx, parents...); err != nil {
+		return err
+	}
+	return markSystemCalcRules(ctx, tx, parents...)
 }
 
 // markParentsOfFaults marks due each parent whose slot holds one of systems

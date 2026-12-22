@@ -496,27 +496,10 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway, ad
 			if e := a.variableInUse(ctx, gw, err); e != nil {
 				return nil, e
 			}
-			return nil, a.deleteRefusal(ctx, gw, "system", in.Name, err, mapSystemErr(redactFilledSlot(ctx, a, gw, err)))
+			return nil, a.deleteRefusal(ctx, gw, "system", in.Name, err, mapSystemErr(err))
 		}
 		return nil, nil
 	})
-}
-
-// redactFilledSlot drops the slot and its system from a refusal naming a
-// slot the system fills, when the caller cannot read the system that owns
-// the slot: since a system fills a slot on any other (#3636), that system
-// can sit anywhere in the fleet.
-func redactFilledSlot(ctx context.Context, a *authenticator, gw storage.Gateway, err error) error {
-	var c *storage.ChildSystemAssigned
-	if !errors.As(err, &c) || c.ParentID == "" {
-		return err
-	}
-	if _, gerr := gw.GetSystem(ctx, c.ParentID, a.scopeFor(ctx, "system", "read")); gerr == nil {
-		return err
-	}
-	redacted := *c
-	redacted.Parent, redacted.ParentID, redacted.Slot = "", "", ""
-	return &redacted
 }
 
 // systemMoverName resolves ref back to the system's own name for a 409
@@ -559,18 +542,6 @@ func mapSystemErr(err error) error {
 	// itself (#503).
 	if msg, ok := slotCollisionMessage(err); ok {
 		return huma.Error409Conflict(msg)
-	}
-	// A system filling a slot on another system (#3657, #3636). The slot and
-	// its system are named only when redactFilledSlot left them: a caller may
-	// read the filling system and not the one whose slot it fills.
-	var childAssigned *storage.ChildSystemAssigned
-	if errors.As(err, &childAssigned) {
-		if childAssigned.Parent == "" {
-			return huma.Error409Conflict(fmt.Sprintf(
-				"system %q fills a slot on another system; take it out of the slot first", childAssigned.Child))
-		}
-		return huma.Error409Conflict(fmt.Sprintf(
-			"system %q fills slot %q on system %q; take it out of the slot first", childAssigned.Child, childAssigned.Slot, childAssigned.Parent))
 	}
 	switch {
 	case errors.Is(err, storage.ErrSystemNotFound):

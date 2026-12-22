@@ -518,7 +518,7 @@ This component's live relationships at either end: the records it reports about 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `name` | string | yes | Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
-| `type` | string | no | Only relationships of this type, such as manages |
+| `type` | string | no | Only relationships of this type, such as manages. The membership type needs an end named too (upstream or downstream), since every component is a member of some system |
 
 ## `list-component-reported-events`
 

@@ -13542,7 +13542,7 @@ export type ListComponentPropertySeriesParams = {
 };
 
 export type ListComponentRelationshipsParams = {
-  /** Only relationships of this type, such as manages */
+  /** Only relationships of this type, such as manages. The membership type needs an end named too (upstream or downstream), since every component is a member of some system */
   type?: string;
 };
 
@@ -13715,7 +13715,7 @@ export type ListProductsParams = {
 };
 
 export type ListRelationshipsParams = {
-  /** Only relationships of this type, such as manages */
+  /** Only relationships of this type, such as manages. The membership type needs an end named too (upstream or downstream), since every component is a member of some system */
   type?: string;
   /** The kind of the upstream named in upstream */
   upstream_kind?: ListRelationshipsUpstreamKind;
@@ -17973,7 +17973,7 @@ export const getDeleteComponentUrl = (name: string,) => {
 }
 
 /**
- * Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere, such as by a system slot it staffs. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.
+ * Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere. A slot it fills is left with the delete, and the fill is audited. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed.
  * @summary Delete a component
  */
 export const deleteComponent = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteComponentResponse> => {
@@ -27257,7 +27257,7 @@ export const getListRelationshipsUrl = (params?: ListRelationshipsParams,) => {
 }
 
 /**
- * The fleet's live relationships, such as a UCC platform that manages a system, narrowed by type and by either end (name the end and its kind). Memberships are listed only when the type or an end is named, since every component is a member of some system. A row is listed only when the caller can read both its ends; the rest are left out, and not counted. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.
+ * The fleet's live relationships, such as a UCC platform that manages a system, narrowed by type and by either end (name the end and its kind). Memberships are listed only when an end is named, since every component is a member of some system: type=membership with no end is refused (422), so name a system or a component. A row is listed only when the caller can read both its ends; the rest are left out, and not counted. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.
  * @summary List relationships
  */
 export const listRelationships = async (params?: ListRelationshipsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listRelationshipsResponse> => {

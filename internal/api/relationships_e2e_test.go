@@ -224,6 +224,21 @@ func TestRelationshipRefusalsOverHTTP(t *testing.T) {
 	}
 }
 
+// The fleet list refuses type=membership with no end named (#3755): every
+// component is a member of some system, so it would be one unpaged answer
+// with a row per component. Naming a system or a component lists its own.
+func TestTheFleetListRefusesMembershipsWithNoEndNamed(t *testing.T) {
+	t.Parallel()
+	f := newRelationshipE2E(t)
+	st, raw := f.c.send(f.owner, http.MethodGet, "/relationships?type=membership", nil)
+	if st != http.StatusUnprocessableEntity || !strings.Contains(string(raw), "name a system or a component") {
+		t.Fatalf("memberships with no end named = %d %s, want 422 saying to name a system or a component", st, raw)
+	}
+	f.relationships(f.owner, "/relationships?type=membership&downstream_kind=system&downstream=room-a")
+	f.relationships(f.owner, "/relationships?type=membership&upstream_kind=component&upstream=ucc-cloud")
+	f.relationships(f.owner, "/relationships?type=manages")
+}
+
 // Reads leave out what the caller cannot read, with no count of it (#3633): a
 // viewer of room-a who cannot read the service sees no relationship there, and
 // a write needs both ends: a room editor with no read on the service is a

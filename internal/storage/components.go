@@ -251,11 +251,16 @@ var componentConfig = scopedConfig[Component]{
 	// bucket, so the delete is refused instead of cascaded (#528 owns cascade).
 	// Its systems' rules read it whether it fills a slot or not (#3696), so
 	// each is marked due while its memberships still say which they are.
-	beforeDelete: func(ctx context.Context, p *PG, tx pgx.Tx, before *Component) error {
+	beforeDelete: func(ctx context.Context, p *PG, tx pgx.Tx, actorID string, before *Component) error {
 		if err := refusePlatformComponent(ctx, tx, before.ID); err != nil {
 			return err
 		}
 		if err := refuseOwnedEndpoints(ctx, tx, before.ID); err != nil {
+			return err
+		}
+		// A slot it fills is left with the delete (#3755): its admin may not be
+		// able to update the system that holds the slot.
+		if err := p.releaseFills(ctx, tx, actorID, "upstream_component_id", before.ID); err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, `select downstream_system_id::text from membership_relationship where upstream_component_id = $1::uuid order by 1`, before.ID)

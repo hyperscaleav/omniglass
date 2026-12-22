@@ -22,7 +22,7 @@ What a client may assume of each tool, and its agent class, are explained on the
 
 List relationships
 
-The fleet's live relationships, such as a UCC platform that manages a system, narrowed by type and by either end (name the end and its kind). Memberships are listed only when the type or an end is named, since every component is a member of some system. A row is listed only when the caller can read both its ends; the rest are left out, and not counted. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.
+The fleet's live relationships, such as a UCC platform that manages a system, narrowed by type and by either end (name the end and its kind). Memberships are listed only when an end is named, since every component is a member of some system: type=membership with no end is refused (422), so name a system or a component. A row is listed only when the caller can read both its ends; the rest are left out, and not counted. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.
 
 - Route: `GET /api/v1/relationships`
 - Gate: `component:read`
@@ -33,7 +33,7 @@ The fleet's live relationships, such as a UCC platform that manages a system, na
 |---|---|---|---|
 | `downstream` | string | no | Only relationships whose downstream is this component or system (by name, uuid or dotted address; set downstream_kind too) |
 | `downstream_kind` | string | no | The kind of the downstream named in downstream |
-| `type` | string | no | Only relationships of this type, such as manages |
+| `type` | string | no | Only relationships of this type, such as manages. The membership type needs an end named too (upstream or downstream), since every component is a member of some system |
 | `upstream` | string | no | Only relationships whose upstream is this component or system (by name, uuid or dotted address; set upstream_kind too) |
 | `upstream_kind` | string | no | The kind of the upstream named in upstream |
 

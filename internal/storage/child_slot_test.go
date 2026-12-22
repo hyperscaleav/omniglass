@@ -141,23 +141,19 @@ func TestOnlyASystemBuiltToAnAcceptedStandardFillsASlotForSystems(t *testing.T) 
 	}
 }
 
-// Deleting a child that fills a slot is refused, naming the slot; moving it
-// is not, since a fill no longer needs the child inside (#3636).
+// Moving a child that fills a slot is allowed, since a fill no longer needs
+// the child inside (#3636).
 // system:update on only one of the two systems is refused. Each fill writes
 // its audit row.
-func TestAFillingChildCannotBeDeletedAndBothSystemsNeedUpdate(t *testing.T) {
+func TestAFillingChildMovesAndBothSystemsNeedUpdate(t *testing.T) {
 	t.Parallel()
 	f := newSysAlarmFixture(t)
 	a, b := f.childRoom(t)
 	if _, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "room-102"}, f.all, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
-	var held *storage.ChildSystemAssigned
 	if _, err := f.gw.MoveSystem(f.ctx, "", "codec-a", storage.SystemMove{ParentName: strptr("room-102")}, f.all, f.all, f.all); err != nil {
 		t.Fatalf("moving a child that fills a slot = %v, want moved", err)
-	}
-	if err := f.gw.DeleteSystem(f.ctx, "", "codec-a", f.all, f.all); !errors.As(err, &held) || !strings.Contains(err.Error(), "codecs") {
-		t.Fatalf("deleting an assigned child = %v, want refused naming the codecs slot", err)
 	}
 	parentOnly := scope.Set{SelfIDs: []string{f.sysID}}
 	if err := f.gw.AssignChildSystem(f.ctx, "", "room-101", "codecs", "codec-b", f.all, parentOnly); !errors.Is(err, storage.ErrSystemForbidden) {

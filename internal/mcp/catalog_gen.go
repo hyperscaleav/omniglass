@@ -472,7 +472,7 @@ var catalog = []tooldef.Def{
 		QueryParams: []string{"type"},
 		Annotations: tooldef.Annotations{ReadOnly: true, Destructive: false, Idempotent: true, OpenWorld: false},
 		Class:       tooldef.ClassRead,
-		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"name\":{\"description\":\"Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)\",\"examples\":[\"ucc-platform\"],\"type\":\"string\"},\"type\":{\"description\":\"Only relationships of this type, such as manages\",\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}",
+		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"name\":{\"description\":\"Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)\",\"examples\":[\"ucc-platform\"],\"type\":\"string\"},\"type\":{\"description\":\"Only relationships of this type, such as manages. The membership type needs an end named too (upstream or downstream), since every component is a member of some system\",\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}",
 	},
 	{
 		Name:        "list-component-reported-events",
@@ -1082,14 +1082,14 @@ var catalog = []tooldef.Def{
 	{
 		Name:        "list-relationships",
 		Title:       "List relationships",
-		Description: "The fleet's live relationships, such as a UCC platform that manages a system, narrowed by type and by either end (name the end and its kind). Memberships are listed only when the type or an end is named, since every component is a member of some system. A row is listed only when the caller can read both its ends; the rest are left out, and not counted. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.",
+		Description: "The fleet's live relationships, such as a UCC platform that manages a system, narrowed by type and by either end (name the end and its kind). Memberships are listed only when an end is named, since every component is a member of some system: type=membership with no end is refused (422), so name a system or a component. A row is listed only when the caller can read both its ends; the rest are left out, and not counted. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.",
 		Method:      "GET",
 		Path:        "/relationships",
 		Permission:  "component:read",
 		QueryParams: []string{"type", "upstream_kind", "upstream", "downstream_kind", "downstream"},
 		Annotations: tooldef.Annotations{ReadOnly: true, Destructive: false, Idempotent: true, OpenWorld: false},
 		Class:       tooldef.ClassRead,
-		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"downstream\":{\"description\":\"Only relationships whose downstream is this component or system (by name, uuid or dotted address; set downstream_kind too)\",\"type\":\"string\"},\"downstream_kind\":{\"description\":\"The kind of the downstream named in downstream\",\"enum\":[\"component\",\"system\"],\"type\":\"string\"},\"type\":{\"description\":\"Only relationships of this type, such as manages\",\"type\":\"string\"},\"upstream\":{\"description\":\"Only relationships whose upstream is this component or system (by name, uuid or dotted address; set upstream_kind too)\",\"type\":\"string\"},\"upstream_kind\":{\"description\":\"The kind of the upstream named in upstream\",\"enum\":[\"component\",\"system\"],\"type\":\"string\"}},\"type\":\"object\"}",
+		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"downstream\":{\"description\":\"Only relationships whose downstream is this component or system (by name, uuid or dotted address; set downstream_kind too)\",\"type\":\"string\"},\"downstream_kind\":{\"description\":\"The kind of the downstream named in downstream\",\"enum\":[\"component\",\"system\"],\"type\":\"string\"},\"type\":{\"description\":\"Only relationships of this type, such as manages. The membership type needs an end named too (upstream or downstream), since every component is a member of some system\",\"type\":\"string\"},\"upstream\":{\"description\":\"Only relationships whose upstream is this component or system (by name, uuid or dotted address; set upstream_kind too)\",\"type\":\"string\"},\"upstream_kind\":{\"description\":\"The kind of the upstream named in upstream\",\"enum\":[\"component\",\"system\"],\"type\":\"string\"}},\"type\":\"object\"}",
 	},
 	{
 		Name:        "create-relationship",

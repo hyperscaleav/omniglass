@@ -23287,7 +23287,7 @@ paths:
       x-omniglass-permission: component:create
   /components/{name}:
     delete:
-      description: "Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere, such as by a system slot it staffs. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed."
+      description: "Deletes a component, refused (409) while it still has child components, while it still owns endpoints (delete or reassign them first), or while it is still referenced elsewhere. A slot it fills is left with the delete, and the fill is audited. The 409 lists what is in the way as blockers (kind, id, name, label), naming only rows the caller may read and counting the rest in blockers_hidden. Gated by component:delete; read and delete scopes drive the 404 versus 403 split. Hard delete: the row is removed."
       operationId: delete-component
       parameters:
         - description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
@@ -24864,12 +24864,12 @@ paths:
             examples:
               - ucc-platform
             type: string
-        - description: Only relationships of this type, such as manages
+        - description: Only relationships of this type, such as manages. The membership type needs an end named too (upstream or downstream), since every component is a member of some system
           explode: false
           in: query
           name: type
           schema:
-            description: Only relationships of this type, such as manages
+            description: Only relationships of this type, such as manages. The membership type needs an end named too (upstream or downstream), since every component is a member of some system
             type: string
       responses:
         "200":
@@ -30202,15 +30202,15 @@ paths:
       x-omniglass-permission: relationship_type:read
   /relationships:
     get:
-      description: The fleet's live relationships, such as a UCC platform that manages a system, narrowed by type and by either end (name the end and its kind). Memberships are listed only when the type or an end is named, since every component is a member of some system. A row is listed only when the caller can read both its ends; the rest are left out, and not counted. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read.
+      description: "The fleet's live relationships, such as a UCC platform that manages a system, narrowed by type and by either end (name the end and its kind). Memberships are listed only when an end is named, since every component is a member of some system: type=membership with no end is refused (422), so name a system or a component. A row is listed only when the caller can read both its ends; the rest are left out, and not counted. A filter naming an end outside the caller's read is a non-disclosing 404. Gated by component:read or system:read."
       operationId: list-relationships
       parameters:
-        - description: Only relationships of this type, such as manages
+        - description: Only relationships of this type, such as manages. The membership type needs an end named too (upstream or downstream), since every component is a member of some system
           explode: false
           in: query
           name: type
           schema:
-            description: Only relationships of this type, such as manages
+            description: Only relationships of this type, such as manages. The membership type needs an end named too (upstream or downstream), since every component is a member of some system
             type: string
         - description: The kind of the upstream named in upstream
           explode: false

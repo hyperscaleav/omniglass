@@ -89,7 +89,7 @@ component "display-1"?**), its body says what goes with it, and the red button c
 when it opens, so Enter never deletes by accident; Escape and the overlay close it too.
 
 A location, a system or a component cannot be deleted while something still depends on it: a
-child, an endpoint it owns, a system or component placed in it, a slot it staffs. The server
+child, an endpoint it owns, a system or component placed in it. The server
 refuses, and the dialog stays open and lists **In the way**, each row naming its kind and linking
 to its own page (an endpoint has no page, so it is named, not linked). Each row has its own
 **Delete**, which asks once more on the row and then deletes that row by its own kind's delete,

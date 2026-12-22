@@ -99,8 +99,9 @@ func TestALoopOfMembersIsRefused(t *testing.T) {
 
 // Deleting a system takes the fills on its own slots and the memberships
 // where it is the downstream; the systems that filled them stay. Deleting a
-// system that fills a slot elsewhere is refused, naming the slot. Deleting a
-// component still in a slot is refused, naming the system.
+// system or a component that fills a slot ends its fills in the same
+// transaction (#3755), so its own admin is never stuck behind a slot on a
+// system they cannot update.
 func TestDeletingAnEndOfAFill(t *testing.T) {
 	t.Parallel()
 	f := newSysAlarmFixture(t)
@@ -109,10 +110,6 @@ func TestDeletingAnEndOfAFill(t *testing.T) {
 	filler := f.plainSystem(t, "booth")
 	if err := f.gw.AssignChildSystem(f.ctx, "", "hall", "rooms", "booth", f.all, f.all); err != nil {
 		t.Fatal(err)
-	}
-	var held *storage.ChildSystemAssigned
-	if err := f.gw.DeleteSystem(f.ctx, "", "booth", f.all, f.all); !errors.As(err, &held) || !strings.Contains(err.Error(), "rooms") {
-		t.Fatalf("deleting a system that fills a slot = %v, want refused naming the rooms slot", err)
 	}
 	if err := f.gw.DeleteSystem(f.ctx, "", "hall", f.all, f.all); err != nil {
 		t.Fatalf("deleting the system whose slot booth fills = %v, want deleted", err)
@@ -123,12 +120,44 @@ func TestDeletingAnEndOfAFill(t *testing.T) {
 	if got := f.rows(t, `select name from system where id = $1::uuid`, filler); len(got) != 1 {
 		t.Fatal("booth went with hall, want it kept")
 	}
-	if err := f.gw.DeleteComponent(f.ctx, "", f.projectorN, f.all, f.all); !errors.Is(err, storage.ErrReferenced) {
-		t.Fatalf("deleting a component in a slot = %v, want refused", err)
+}
+
+// A component or a system that fills a slot on a system its admin cannot
+// update is still the admin's to delete: the delete ends the fill, writes an
+// audit row for it, keeps the membership in the history, and marks the system
+// that held the slot due for evaluation (#3755).
+func TestDeletingAFillerEndsItsFillAndNeedsNoWriteOnTheSlotsSystem(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	f.childRoom(t)
+	elsewhere := f.plainSystem(t, "elsewhere")
+	if err := f.gw.AssignChildSystem(f.ctx, "", "room-101", "codecs", "elsewhere", f.all, f.all); err != nil {
+		t.Fatal(err)
 	}
-	blockers, err := f.gw.DeleteBlockersOf(f.ctx, "component", f.projectorN, func(string) scope.Set { return f.all })
-	if err != nil || len(blockers.Items) != 1 || blockers.Items[0].Name != "room-101" {
-		t.Fatalf("what the component's delete waits on = %+v (%v), want room-101", blockers, err)
+	f.exec(t, `delete from system_event_rule_due`)
+	auditBefore := f.rows(t, `select count(*)::text from audit_log where resource = 'slot_fill' and verb = 'delete'`)[0]
+
+	// The admin of the projector alone: no grant on room-101 at all.
+	own := scope.Set{IDs: []string{f.projector}}
+	if err := f.gw.DeleteComponent(f.ctx, "", f.projectorN, own, own); err != nil {
+		t.Fatalf("deleting a component that fills a slot on a system outside its scope = %v, want deleted", err)
+	}
+	ownSys := scope.Set{IDs: []string{elsewhere}}
+	if err := f.gw.DeleteSystem(f.ctx, "", "elsewhere", ownSys, ownSys); err != nil {
+		t.Fatalf("deleting a system that fills a slot on a system outside its scope = %v, want deleted", err)
+	}
+	if got := f.rows(t, `select count(*)::text from slot_fill where system_id = $1::uuid`, f.sysID); got[0] != "1" {
+		t.Fatalf("%s fills left on room-101, want only codec-a's", got[0])
+	}
+	if got := f.rows(t, `select coalesce(coalesce(old, new)->>'component', '') || coalesce(coalesce(old, new)->>'child_system', '')
+		from audit_log where resource = 'slot_fill' and verb = 'delete' order by seq offset $1::int`, auditBefore); strings.Join(got, ",") != f.projectorN+","+"elsewhere" {
+		t.Fatalf("audit rows for the ended fills = %v, want one for %s and one for elsewhere", got, f.projectorN)
+	}
+	if got := f.rows(t, `select count(*)::text from relationship_history where relationship_type = 'membership' and change = 'deleted'`); got[0] == "0" {
+		t.Fatal("no membership history rows after the deletes, want the ended memberships kept")
+	}
+	if got := f.rows(t, `select distinct system_id::text from system_event_rule_due where system_id = $1::uuid`, f.sysID); len(got) != 1 {
+		t.Fatalf("room-101 is due for evaluation %v, want marked once its slot lost fillers", got)
 	}
 }
 
@@ -213,8 +242,8 @@ func TestASystemListsTheMembershipsItIsAnEndOf(t *testing.T) {
 }
 
 // The unnarrowed fleet list leaves membership out: a row per component in
-// the fleet would come back in one unpaged answer. Naming the type, or an
-// end, lists them.
+// the fleet would come back in one unpaged answer. Naming an end lists them;
+// naming the type alone is refused (#3755).
 func TestTheFleetListNamesMembershipOnlyWhenAsked(t *testing.T) {
 	t.Parallel()
 	f := newSysAlarmFixture(t)
@@ -242,8 +271,8 @@ func TestTheFleetListNamesMembershipOnlyWhenAsked(t *testing.T) {
 	if n := count(storage.RelationshipFilter{}); n != 0 {
 		t.Fatalf("the unnarrowed fleet list holds %d memberships, want none", n)
 	}
-	if n := count(storage.RelationshipFilter{Type: "membership"}); n == 0 {
-		t.Fatal("type=membership lists no membership, want booth's and the fixture's")
+	if _, err := f.gw.ListRelationships(f.ctx, storage.RelationshipFilter{Type: "membership"}, all); !errors.Is(err, storage.ErrMembershipListNeedsEnd) {
+		t.Fatalf("type=membership with no end named = %v, want refused", err)
 	}
 	if n := count(storage.RelationshipFilter{DownstreamKind: "system", Downstream: "hall"}); n != 1 {
 		t.Fatalf("hall as the downstream lists %d memberships, want booth's", n)

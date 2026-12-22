@@ -31,6 +31,10 @@ var (
 	ErrRelationshipNotFound = errors.New("storage: relationship not found")
 	// ErrRelationshipTypeUnknown names a type the catalog does not hold.
 	ErrRelationshipTypeUnknown = errors.New("storage: unknown relationship type")
+	// ErrMembershipListNeedsEnd is a fleet list of memberships that names no
+	// end: every component is a member of some system, so it would be one
+	// unpaged answer with a row per component (#3755).
+	ErrMembershipListNeedsEnd = errors.New("storage: a list of memberships must name an end")
 	// ErrRelationshipEndKind is an end whose kind the type does not allow.
 	ErrRelationshipEndKind = errors.New("storage: the relationship type does not allow this kind at this end")
 	// ErrRelationshipItself is a relationship whose two ends are one thing: a
@@ -773,6 +777,9 @@ func (p *PG) ListRelationships(ctx context.Context, f RelationshipFilter, sc Rel
 			return nil, ErrRelationshipTypeUnknown
 		}
 	}
+	if f.Type == relationship.TypeMembership && f.Upstream == "" && f.Downstream == "" {
+		return nil, ErrMembershipListNeedsEnd
+	}
 	ids := map[string]string{}
 	for _, end := range []struct{ name, kind, ref string }{{"upstream", f.UpstreamKind, f.Upstream}, {"downstream", f.DownstreamKind, f.Downstream}} {
 		if end.ref == "" {
@@ -839,7 +846,7 @@ type relationshipEndIs struct{ end, kind, id string }
 // fleetRelationshipsQuery is the fleet list's statements: every live
 // relationship (of relType, when named) whose downstream the caller can read,
 // narrowed to the ends given by id (each of the kind named beside it), and
-// membership only when a type or an end is named. false when no type can
+// membership only when an end is named. false when no type can
 // hold such a row.
 func fleetRelationshipsQuery(relType, upstreamKind, upstreamID, downstreamKind, downstreamID string, sc RelationshipScopes) (relationshipListQuery, bool) {
 	var ends []relationshipEndIs
@@ -850,7 +857,8 @@ func fleetRelationshipsQuery(relType, upstreamKind, upstreamID, downstreamKind, 
 	}
 	// Unnarrowed, the list leaves membership out: every component in the
 	// fleet is a member of some system, so it would be a row per component
-	// in one unpaged answer. Naming the type or an end lists them.
+	// in one unpaged answer. Naming an end lists them; naming the type alone
+	// is refused (ListRelationships).
 	if relType == "" && len(ends) == 0 {
 		return relationshipsQueryOf(func(t relationship.Type) bool { return t.Name != relationship.TypeMembership },
 			[][]relationshipEndIs{ends}, sc)

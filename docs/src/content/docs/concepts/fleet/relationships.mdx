@@ -240,8 +240,9 @@ A system cannot fill a slot of its own (409).
 ### How a slot is filled
 
 A slot is filled by a `slot_fill` row. A component or a system fills it through its membership in the
-system, so a fill cannot outlive the membership it hangs on. Deleting a component that fills a slot is
-refused (409) and names the systems it fills; take it out of the slot first.
+system, so a fill cannot outlive the membership it hangs on. Deleting a component or a system that
+fills a slot ends its fills in the same step, and each ended fill is audited. The admin of the one
+deleted does not need any right on the system that holds the slot.
 
 ## A service that sends its own records
 
@@ -401,7 +402,8 @@ what manages or schedules it, its members, and the system it is a member of.
 `GET /components/{name}/relationships` (`component:read`) lists a component's, at either end: what it
 manages or schedules, and what manages it (`?type=manages` narrows it to one type). `GET /relationships`
 lists them across the fleet, filtered by type or by either end. It lists memberships only when you name
-the type (`?type=membership`) or an end, since every component is a member of some system. You see a relationship only when you can
+an end, since every component is a member of some system: `?type=membership` with no end is refused
+(422), so name a system or a component. You see a relationship only when you can
 read both of its ends. One whose other end is outside your read is left out, and the list says nothing
 about it: no name and no count.
 
