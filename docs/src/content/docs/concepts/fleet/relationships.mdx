@@ -119,6 +119,14 @@ The lab's UCC platform has two lines for a codec or a panel, and one for a syste
 - **Either side can be typed.** A component's own value counts whether the component reported it or a person
   typed it. When the two differ, the component is not linked until they agree. A name is never compared:
   two things can share one, and anyone can change it.
+- **A match never does what you could not do by hand.** A value a person typed links on its own only when
+  that person could have made the link by hand: `update` on the component or system and on the service.
+  Otherwise nothing is linked, and a **typed match** waits in [Approvals](/admin-guide/approvals/) for
+  someone who may. Without this, someone who may edit one display could type another device's serial
+  number on it, and the link would hand them that device's values and commands. A value the component
+  reports about itself needs nobody's say-so. Each typed value keeps who typed it, and their grants are
+  read when the match runs, so a grant taken away since no longer counts
+  ([ADR-3889.2](/developer/architecture/decisions/adr-3889-2/)).
 - **A linked value proves nothing about its own link.** A serial number that the platform put on a
   component cannot be the reason that same link is right.
 - **It writes no audit row.** The relationship's history still says when it was made, and that a match
@@ -191,8 +199,9 @@ values in carries this too, so there is nothing more to make:
 
 Sending a command this way takes `command:issue` on the codec alone, and nothing on the platform
 ([identity and access](/concepts/access/identity-access/#a-command-sent-through-a-managing-component)).
-The one exception is a relationship a match made only from a value a person typed on the codec: that one
-also takes `command:issue` on the platform.
+The one exception is an older relationship a match made from a value a person typed on the codec, before
+typed values said who typed them: that one also takes `command:issue` on the platform, until the codec
+reports the value itself.
 What can be sent is what the managing component's driver says it can send
 ([relationships in a driver](#relationships-in-a-driver)). A system takes no command, so a manages
 relationship to a system only brings values in.

@@ -2,7 +2,7 @@
 title: "A command through a managing component needs permission only on its target"
 date: 2026-12-22
 status: Accepted
-summary: "Access to the commands a component hands to the component that manages it is governed by the component. `command:issue` on a display is the whole check for a command that goes through its platform: no grant on the platform is asked for, and none is gained. It replaces #3764's check on both ends. A link a match made only from a value a person typed on the display also needs `command:issue` on the platform. A refusal names the platform by its name alone; the audit row names the person, the display and the platform."
+summary: "Access to the commands a component hands to the component that manages it is governed by the component. `command:issue` on a display is the whole check for a command that goes through its platform: no grant on the platform is asked for, and none is gained. It replaces #3764's check on both ends. A link a match made from a value a person typed, before typists were recorded, also needs `command:issue` on the platform (amended by ADR-3889.2). A refusal names the platform by its name alone; the audit row names the person, the display and the platform."
 refs: [3889, 3764, 3633, 3753, 3040]
 ---
 
@@ -35,6 +35,11 @@ refs: [3889, 3764, 3633, 3753, 3040]
      nobody gave them. A link made by hand takes `update` on both ends, and a value the display reported
      is its own word, so either needs the display alone. A link whose value came through another
      service's link is treated as typed.
+     **Amended (#3889):** [ADR-3889.2](/developer/architecture/decisions/adr-3889-2/) replaces this interim
+     gate. The match no longer makes a link from a typed value unless the person who typed it could have
+     made it by hand, so every link it makes now is trusted and needs the display alone. The gate stays
+     only for a link a match made before typists were recorded, whose display does not report the value
+     itself.
   6. **The same rule for ports and outlets.** An action on a switch port or a power outlet that a
      component hands to the switch or power unit it plugs into (#3753) takes the same rule when it is built:
      permission on the component it is for, nothing on the switch or power unit.
