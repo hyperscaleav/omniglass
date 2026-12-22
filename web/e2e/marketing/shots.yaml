@@ -202,9 +202,11 @@ shots:
       # running as an alarm bar over the last hour.
       - click: 'aside[data-blade] [data-testid=system-detail] [role=tab]:text-is("Timeline")'
         hold: 300
-      - wait: { selector: 'aside[data-blade] [data-testid=timeline-alarm-row]:has-text("hq-mr86-1-main-display-1")' }
-        focus: 'aside[data-blade] [data-testid=timeline-alarm-row] >> nth=0'
-        expect: ["hq-mr86-1-main-display-1"]
+      # The row reads by the member's label and the rule's key ("Main Display ·
+      # display-wrong-input", #3597); the display's full name is in its tooltip.
+      - wait: { selector: 'aside[data-blade] [data-testid=timeline-alarm-row]:has-text("display-wrong-input")' }
+        focus: 'aside[data-blade] [data-testid=timeline-alarm-row]:has-text("display-wrong-input")'
+        expect: ["Main Display", "display-wrong-input"]
         zoom: 1.8
         hold: 1800
       # 6. The ongoing outage opened: the alarm that explains it. The Properties
