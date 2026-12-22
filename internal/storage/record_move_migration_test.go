@@ -24,7 +24,9 @@ import (
 
 const recordMoveVersion = "20261221180000"
 
-const recordMoveFile = "migrations/20261221180000_record_values_stay_with_the_service.sql"
+const recordMoveMigration = "20261221180000_record_values_stay_with_the_service.sql"
+
+const recordMoveFile = "migrations/" + recordMoveMigration
 
 // fannedStore is a database the old server filled. The platform service
 // manages three codecs, each through records keyed by t-device-id:

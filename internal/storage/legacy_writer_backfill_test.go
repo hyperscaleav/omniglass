@@ -87,10 +87,11 @@ const metricTrendFirstLastFile = "20261204202502_metric_trend_first_last_ts.sql"
 // its sample table; the blocks, #1528, reference metric_series, and their
 // lineage, #1534, alters them; the move to the empty instance, #2885,
 // rewrites its series; the trend's first and last instants, #3170, alter the
-// trend) cannot stand beside the wide table and is left to that forward
+// trend; a record's values moving back onto its service, #3820, rewrites its
+// series) cannot stand beside the wide table and is left to that forward
 // migrate: metricTrendFile, metricMillisFile, metricDayMigration,
 // metricBlockFile, metricBlockLineageFile, metricTrendDirtyRawOnlyFile,
-// rekeyEmptyInstanceMigration and metricTrendFirstLastFile.
+// rekeyEmptyInstanceMigration, metricTrendFirstLastFile and recordMoveMigration.
 func belowNarrowMetric(t *testing.T, dsn string) {
 	t.Helper()
 	if err := migrate.RollbackBelow(dsn, metricNarrowVersion); err != nil {
@@ -117,7 +118,7 @@ func belowNarrowMetric(t *testing.T, dsn string) {
 		up, _, _ := strings.Cut(string(raw), "-- migrate:down")
 		if e.Name() == metricTrendFile || e.Name() == metricMillisFile || e.Name() == metricDayMigration || e.Name() == metricBlockFile ||
 			e.Name() == metricBlockLineageFile || e.Name() == metricTrendDirtyRawOnlyFile || e.Name() == rekeyEmptyInstanceMigration ||
-			e.Name() == metricTrendFirstLastFile {
+			e.Name() == metricTrendFirstLastFile || e.Name() == recordMoveMigration {
 			continue
 		}
 		if _, err := conn.Exec(context.Background(), strings.TrimPrefix(up, "-- migrate:up")); err != nil {
