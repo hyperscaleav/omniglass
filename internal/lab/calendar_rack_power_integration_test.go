@@ -12,6 +12,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
 	"github.com/hyperscaleav/omniglass/sim/calendar"
 	"github.com/hyperscaleav/omniglass/sim/calendar/caltest"
+	"github.com/hyperscaleav/omniglass/sim/component/ferritepdu"
 )
 
 // The rack power conditioner follows the lab calendar (#2777): on a real
@@ -83,7 +84,7 @@ func TestIntegrationCorporateRackPowerFollowsTheCalendar(t *testing.T) {
 	read := func() (string, error) {
 		var got []string
 		for n := 1; n <= 3; n++ {
-			v, err := fireOn(ctx, client, base, system, pdu, map[string]string{"surface": "snmp", "oid": fmt.Sprintf("1.3.6.1.4.1.55560.2.1.3.%d", n)})
+			v, err := fireOn(ctx, client, base, system, pdu, map[string]string{"surface": "snmp", "oid": fmt.Sprintf("%s.%d", ferritepdu.OutletColumnOID(ferritepdu.ColumnCurrent), n)})
 			if err != nil {
 				return "", err
 			}
