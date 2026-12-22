@@ -1308,6 +1308,82 @@ func TestQueryCostOfReadingAServicesOwnValues(t *testing.T) {
 	})
 }
 
+// A service's own events and log lines pages, and its reported ones, while it
+// keeps three events and three lines under each of its records (#3820). Its
+// own rows are older than every kept row, so a newest-first read of its own
+// passes every kept row in the range. These are operator pages, read when a
+// person opens them and never polled, so what they read is measured here and
+// not held to the page size: the reads grow with the kept rows in the range.
+func TestQueryCostOfReadingAServicesOwnAndReportedEvents(t *testing.T) {
+	t.Parallel()
+	querycost.Check(t, querycost.Path{
+		Name:         "read a service's own and reported events and lines while it keeps three of each under every record",
+		LogEveryPlan: true,
+		Setup: func(t testing.TB, db *querycost.DB, items int) func() error {
+			ctx, all := context.Background(), scope.Set{All: true}
+			gw := db.Gateway(t)
+			if err := seed.Run(ctx, gw); err != nil {
+				t.Fatal(err)
+			}
+			const service = "ucc"
+			db.Exec(t, `insert into component (name, product_id) values ($1, (select id from product limit 1))`, service)
+			db.Exec(t, `insert into component (name, product_id) select 'codec-' || n, (select id from product limit 1) from generate_series(1, $1::int) n`, items)
+			db.Exec(t, `insert into manages_relationship (upstream_component_id, key_id, value, upstream_instance, downstream_component_id, by, created_at)
+				select u.id, (select id from property_type where name = 'ucc-room-id'), 'R-' || n, 'R-' || n, c.id, 'seed', now() - interval '2 hours'
+				from generate_series(1, $1::int) n cross join (select id from component where name = $2) u
+				join component c on c.name = 'codec-' || n`, items, service)
+			// Three kept rows of each kind under every record in the last hour,
+			// and ten of the service's own, older than all of them.
+			db.Exec(t, `insert into event (ts, owner_kind, component_id, event_type_id, instance, origin, message, provenance, source)
+				select now() - k * interval '1 minute' - n * interval '1 millisecond', 'component', u.id, (select id from event_type where name = 'rule-fired'),
+					'R-' || n, 'caught', 'kept', 'observed', 'http'
+				from generate_series(1, $1::int) n, generate_series(1, 3) k, (select id from component where name = $2) u`, items, service)
+			db.Exec(t, `insert into event (ts, owner_kind, component_id, event_type_id, instance, origin, message, provenance, source)
+				select now() - interval '90 minutes' - k * interval '1 second', 'component', u.id, (select id from event_type where name = 'rule-fired'),
+					'', 'caught', 'own', 'observed', 'http'
+				from generate_series(1, 10) k, (select id from component where name = $1) u`, service)
+			db.Exec(t, `insert into log_line (ts, received_at, component_id, instance, source, severity, message)
+				select t, t, u.id, 'R-' || n, 'http', 'info', 'kept'
+				from generate_series(1, $1::int) n, generate_series(1, 3) k, (select id from component where name = $2) u,
+					lateral (select now() - k * interval '1 minute' - n * interval '1 millisecond' as t) x`, items, service)
+			db.Exec(t, `insert into log_line (ts, received_at, component_id, instance, source, severity, message)
+				select t, t, u.id, '', 'http', 'info', 'own'
+				from generate_series(1, 10) k, (select id from component where name = $1) u,
+					lateral (select now() - interval '90 minutes' - k * interval '1 second' as t) x`, service)
+			db.Exec(t, `insert into kept_record (service_id, value) select id, 'R-' || n from component, generate_series(1, $1::int) n where name = $2`, items, service)
+			var id string
+			if err := db.Conn.QueryRow(ctx, `select id::text from component where name = $1`, service).Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			return func() error {
+				own, err := gw.ListComponentEvents(ctx, id, storage.Trailing(24*time.Hour), 50, storage.EventFilter{})
+				if err != nil {
+					return err
+				}
+				lines, err := gw.ListComponentLogs(ctx, id, storage.Trailing(24*time.Hour), 50, storage.LogFilter{})
+				if err != nil {
+					return err
+				}
+				if len(own) != 10 || len(lines) != 10 {
+					return fmt.Errorf("its own pages hold %d events and %d lines, want its own 10 of each", len(own), len(lines))
+				}
+				e, err := gw.ReportedEvents(ctx, id, storage.Trailing(24*time.Hour), 50, all, all)
+				if err != nil {
+					return err
+				}
+				l, err := gw.ReportedLogs(ctx, id, storage.Trailing(24*time.Hour), 50, storage.LogFilter{}, all)
+				if err != nil {
+					return err
+				}
+				if len(e.Rows) != 50 || len(l.Rows) != 50 {
+					return fmt.Errorf("its reported pages hold %d events and %d lines, want a page of 50 each", len(e.Rows), len(l.Rows))
+				}
+				return nil
+			}
+		},
+	})
+}
+
 // The sweep of unfinished adds runs every five minutes over a fleet where
 // nothing is being added (#3546): it reads only the marked rows, through their
 // partial index, whatever the fleet's size.
