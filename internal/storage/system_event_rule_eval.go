@@ -175,11 +175,11 @@ func (p *PG) noteSampledDue(ctx context.Context, q txQuerier, componentIDs, keys
 	if len(comps) == 0 {
 		return nil
 	}
-	rows, err := q.Query(ctx, `select distinct a.system_id::text
+	rows, err := q.Query(ctx, `select distinct a.downstream_system_id::text
 		from unnest($1::uuid[], $2::text[]) as t(component_id, key)
-		join system_member a on a.component_id = t.component_id
-		join system s on s.id = a.system_id
-		left join system_slot_assignment sa on sa.component_id = a.component_id and sa.system_id = s.id
+		join membership_relationship a on a.upstream_component_id = t.component_id
+		join system s on s.id = a.downstream_system_id
+		left join slot_fill sa on sa.membership_relationship_id = a.id
 		left join system_slot sl on sl.id = sa.slot_id and `+slotOfSystemSQL("sl", "s")+`
 		-- a read of its slot's members (one at a time or whole), or of every
 		-- member of the system, in a slot or in none
@@ -1418,10 +1418,10 @@ func (p *PG) reconcileStandardMarks(ctx context.Context) error {
 				and not exists (select 1 from unnest($3::bigint[]) n(id) where n.id = p.id)
 		)
 		select coalesce((select array_agg(f.id) from fresh f), '{}'),
-			coalesce((select array_agg(distinct a.system_id::text) from fresh f
-			join system_member a on a.component_id = f.component_id
-			join system s on s.id = a.system_id
-			left join system_slot_assignment sa on sa.component_id = a.component_id and sa.system_id = s.id
+			coalesce((select array_agg(distinct a.downstream_system_id::text) from fresh f
+			join membership_relationship a on a.upstream_component_id = f.component_id
+			join system s on s.id = a.downstream_system_id
+			left join slot_fill sa on sa.membership_relationship_id = a.id
 			left join system_slot sl on sl.id = sa.slot_id and `+slotOfSystemSQL("sl", "s")+`
 			join system_event_rule_read rr on rr.key = f.key and (rr.reach = 'member' or (rr.reach = 'slot' and rr.slot_name = sl.name))
 			join system_event_rule_binding b on b.rule_id = rr.rule_id and (b.platform or b.system_id = s.id or b.standard_id = s.standard_id)

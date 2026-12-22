@@ -124,9 +124,11 @@ func spellSettings(t *testing.T, conn *pgx.Conn, fromTable, fromCol, toTable, to
 // schedules_relationship when it has none, because a component read asks
 // whether the component manages or schedules anything (#3739), and reads a
 // service's records through the relationships that name it and the records
-// it has kept rows under, kept_record (#3820). It reports
-// whether it made them, so the caller drops them before the migrations that
-// create the real tables run.
+// it has kept rows under, kept_record (#3820). It also gives it a
+// membership_relationship view over its system_member rows, because a
+// component read asks for its default system through membership (#3636). It
+// reports whether it made them, so the caller drops them before the
+// migrations that create the real tables run.
 func stubRelationshipTable(t *testing.T, conn *pgx.Conn) bool {
 	t.Helper()
 	var has bool
@@ -139,6 +141,8 @@ func stubRelationshipTable(t *testing.T, conn *pgx.Conn) bool {
 	mustExec(t, conn, `create table manages_relationship (id uuid, upstream_component_id uuid, downstream_component_id uuid, downstream_system_id uuid, key_id uuid, value text, created_at timestamptz, ended_at timestamptz)`)
 	mustExec(t, conn, `create table schedules_relationship (id uuid, upstream_component_id uuid, downstream_component_id uuid, downstream_system_id uuid, key_id uuid, value text, created_at timestamptz, ended_at timestamptz)`)
 	mustExec(t, conn, `create table kept_record (service_id uuid, key_id uuid, value text)`)
+	mustExec(t, conn, `create view membership_relationship as select id, component_id as upstream_component_id,
+		null::uuid as upstream_system_id, system_id as downstream_system_id, is_primary, created_at from system_member`)
 	return true
 }
 
@@ -192,6 +196,7 @@ func TestMetricDayPartitionsKeepEveryRow(t *testing.T) {
 		mustExec(t, conn, `drop table manages_relationship`)
 		mustExec(t, conn, `drop table schedules_relationship`)
 		mustExec(t, conn, `drop table kept_record`)
+		mustExec(t, conn, `drop view membership_relationship`)
 	}
 	spellSettings(t, conn, "setting_binding", "user_id", "setting_override", "principal_id")
 	spellSeries(t, conn, "outpost", "node")

@@ -202,7 +202,7 @@ type System struct {
 	ParentID       *string
 	LocationID     *string
 	// MemberCount is how many components are bound into this system. It comes from
-	// system_member, not from any pointer on the component: membership is the
+	// membership_relationship, not from any pointer on the component: membership is the
 	// relation that says what is in a system, and reading it from anywhere else is
 	// how a fully staffed system came to report zero components.
 	MemberCount int
@@ -531,7 +531,7 @@ const systemCols = `id, name, coalesce(label, ''), name_generated, ordinal, labe
 	system_type_id,
 	(select ty.name from system_type ty where ty.id = system.system_type_id) as system_type_handle,
 	parent_id, location_id,
-	(select count(*) from system_member m where m.system_id = system.id) as member_count,
+	(select count(*) from membership_relationship m where m.downstream_system_id = system.id and m.upstream_component_id is not null) as member_count,
 	(select p.name from system p where p.id = system.parent_id) as parent_name,
 	(select l.name from location l where l.id = system.location_id) as location_name,
 	created_at, updated_at`
@@ -608,9 +608,14 @@ var systemConfig = scopedConfig[System]{
 	scan: scanSystem, idOf: func(s *System) string { return s.ID },
 	notFound: ErrSystemNotFound, forbidden: ErrSystemForbidden, occupied: ErrSystemOccupied,
 	attachPaths: attachSystemPaths,
-	beforeDelete: func(ctx context.Context, p *PG, tx pgx.Tx, _ string, before *System) error {
+	beforeDelete: func(ctx context.Context, p *PG, tx pgx.Tx, actorID string, before *System) error {
 		// The platform system outlives every operator act (#1625).
 		if err := refusePlatformSystem(ctx, tx, before.ID); err != nil {
+			return err
+		}
+		// The slots it fills first, as an assignment takes them: their position
+		// locks come before the label lock (see Locking in label_recompute.go).
+		if err := lockFillSlots(ctx, tx, "upstream_system_id", before.ID); err != nil {
 			return err
 		}
 		// The label lock before any row, as a move takes it: releasing the
@@ -619,13 +624,14 @@ var systemConfig = scopedConfig[System]{
 		if err := lockLabelRecompute(ctx, tx); err != nil {
 			return err
 		}
-		// A child filling a slot on its parent stays until it is unassigned
-		// (#3657). Its row first, so an assignment racing the delete waits
+		// A system filling a slot on another leaves it with the delete
+		// (#3755): its admin may not be able to update the system that holds
+		// the slot. Its row first, so an assignment racing the delete waits
 		// or is seen.
 		if _, err := tx.Exec(ctx, `select 1 from system where id = $1 for update`, before.ID); err != nil {
 			return fmt.Errorf("storage: lock system %s for delete: %w", before.ID, err)
 		}
-		if err := refuseAssignedChild(ctx, tx, before.ID); err != nil {
+		if err := p.releaseFills(ctx, tx, actorID, "upstream_system_id", before.ID); err != nil {
 			return err
 		}
 		return p.releaseSystemMembers(ctx, tx, before.ID)
@@ -1490,14 +1496,6 @@ func (p *PG) moveSystemOnce(ctx context.Context, actorID, name string, move Syst
 		return systemBrings(ctx, tx, after.ID)
 	}, move.Match); err != nil {
 		return nil, err
-	}
-	// A child filling a slot on its parent cannot leave it (#3657). Checked
-	// after the update holds the row, so an assignment racing the move is
-	// seen or waits.
-	if !sameOptional(before.ParentID, after.ParentID) {
-		if err := refuseAssignedChild(ctx, tx, after.ID); err != nil {
-			return nil, err
-		}
 	}
 	// A relocate changes .LocationLabel, which a rule reads (#685). This was
 	// the one write path on these three tiers that stamped no label at all,

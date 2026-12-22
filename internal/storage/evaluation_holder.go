@@ -104,7 +104,7 @@ func (p *PG) evaluationHolder() EvaluationHolder {
 func evalKeySQL(kind, componentID, systemID, locationID string) string {
 	return `(case when ` + kind + ` = 'system' then 'system:' || ` + systemID + `::text
 		when ` + kind + ` = 'location' then 'location:' || ` + locationID + `::text else coalesce(
-		(select 'system:' || okm.system_id::text from system_member okm where okm.component_id = ` + componentID + ` and okm.is_primary),
+		(select 'system:' || okm.downstream_system_id::text from membership_relationship okm where okm.upstream_component_id = ` + componentID + ` and okm.is_primary),
 		(select 'location:' || okc.location_id::text from component okc where okc.id = ` + componentID + ` and okc.location_id is not null),
 		'fleet') end)`
 }

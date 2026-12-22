@@ -80,6 +80,15 @@ import (
 //     holds a rule row a membership write's re-evaluation waits on) is not
 //     made to wait on it, which closed a cycle (#3329).
 //
+// A slot fill adds one lock ahead of those: the slot's position lock. An assign
+// takes it first, then the label lock and the component's membership lock, so a
+// delete of a component or system that fills a slot takes the position locks of
+// its slots (lockFillSlots) before the label lock, then reads its fills again.
+// A component's delete goes on from there to its own row, and only then to what
+// ending its records' links takes: the links' rows, the rules' keys, the rules'
+// rows, their series and the health locks (componentBeforeDelete, #3820). Each
+// of those is below the label lock on every path that takes both.
+//
 // The order is fixed and stated so it cannot drift. The label lock comes before
 // every row this file locks and before any lock a membership write takes (the
 // component's membership lock, and the system row a first-time bind's foreign
@@ -186,8 +195,8 @@ func labelScanQuery(tbl scopeTable, cols string, read, action scope.Set, n label
 		sql += ` and location_id = any(` + next(n.locationIDs) + `::uuid[])`
 	}
 	if n.primarySystemID != nil {
-		sql += ` and exists (select 1 from system_member m
-			where m.component_id = ` + t + `.id and m.is_primary and m.system_id = ` + next(*n.primarySystemID) + `::uuid)`
+		sql += ` and exists (select 1 from membership_relationship m
+			where m.upstream_component_id = ` + t + `.id and m.is_primary and m.downstream_system_id = ` + next(*n.primarySystemID) + `::uuid)`
 	}
 	if n.rowIDs != nil {
 		sql += ` and id = any(` + next(n.rowIDs) + `::uuid[])`

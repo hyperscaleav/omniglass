@@ -892,7 +892,7 @@ func wakeComponents(ctx context.Context, tx pgx.Tx, comps []string) error {
 		on conflict on constraint component_calc_rule_pending_key do update set marked_at = component_calc_rule_pending.marked_at where false`, comps); err != nil {
 		return fmt.Errorf("storage: mark the linked components' calc rules: %w", err)
 	}
-	rows, err := tx.Query(ctx, `select distinct system_id::text from system_member where component_id = any($1::uuid[]) order by 1`, comps)
+	rows, err := tx.Query(ctx, `select distinct downstream_system_id::text from membership_relationship where upstream_component_id = any($1::uuid[]) order by 1`, comps)
 	if err != nil {
 		return fmt.Errorf("storage: the linked components' systems: %w", err)
 	}

@@ -520,8 +520,9 @@ func (p *PG) ListSystemLogs(ctx context.Context, systemID string, rng HistoryRan
 }
 
 // systemMembersSQL is the match (as componentEventsSQL takes it) of the
-// members of the system $1.
-const systemMembersSQL = "in (select m.component_id from system_member m where m.system_id = $1::uuid)"
+// components that are members of the system $1. A membership may name a
+// system as the member instead (#3636), which has no events or lines here.
+const systemMembersSQL = "in (select m.upstream_component_id from membership_relationship m where m.downstream_system_id = $1::uuid and m.upstream_component_id is not null)"
 
 // ListSystemLogSources lists the channels the members' lines inside window
 // arrived on (#1145), sorted. compRead keeps it to the members whose lines

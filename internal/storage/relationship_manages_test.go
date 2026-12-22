@@ -98,6 +98,8 @@ func TestAManagesRelationshipToAComponentIsOnARecord(t *testing.T) {
 	for _, r := range list.Relationships {
 		got = append(got, r.Type+":"+r.UpstreamName+":"+r.UpstreamInstance+":"+r.DownstreamName)
 	}
+	// The outpost's membership in the platform system is a relationship too
+	// (#3636), listed only when the list names an end.
 	if !slices.Equal(got, []string{"manages:ucc-cloud:D-1:codec-a", "manages:processor:bus-7:codec-b", "manages:ucc-cloud:R-1:room-a"}) {
 		t.Errorf("the fleet list = %v", got)
 	}

@@ -207,7 +207,7 @@ func isDeadlock(err error) bool {
 func retryDeadlock[T any](ctx context.Context, write func() (T, error)) (T, error) {
 	for attempt := 1; ; attempt++ {
 		v, err := write()
-		if err == nil || !isDeadlock(err) || attempt == sampleWriteAttempts {
+		if err == nil || !(isDeadlock(err) || errors.Is(err, errFillSlotBusy)) || attempt == sampleWriteAttempts {
 			return v, err
 		}
 		select {

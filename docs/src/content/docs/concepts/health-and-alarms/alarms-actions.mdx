@@ -494,11 +494,11 @@ health is the worst of its open alarms, so these rules are how a component's fau
 
 A component in no slot always counts. Each rule opens at most one alarm on a system, and the alarm names
 only the faults that raise it, each with its slot when it has one, in `alarm_slot` (a component, or a
-child system). A second failing component, or one being replaced while another still fails, keeps the
+system that fills a slot). A second failing component, or one being replaced while another still fails, keeps the
 alarm open. It clears when the faults behind it clear. Quorum 0 makes a slot optional, so nothing in it
 raises an alarm on the system. A member is working unless it has an open alarm that means outage, and
 healthy unless it has one that means outage or degraded; in a slot that holds systems, the member is a
-child system, counted by its own alarms the same way. These rules read alarms, never `health`, and they
+system that fills the slot, counted by its own alarms the same way. These rules read alarms, never `health`, and they
 match on the alarm's effect, not the level's name, so a severity level you add counts too. A standard or a
 system turns a rule off or changes it with a binding override, as for any shipped rule. The rules in full,
 and how to change them, are on

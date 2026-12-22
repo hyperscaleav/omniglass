@@ -101,8 +101,10 @@ type ruleOwner struct {
 // create, edit or upsert takes the keys lock exclusive after its names and
 // its point's rows and before the rule's row, so no rule comes onto a key a
 // record carries between an end's read and its commit. A service's delete
-// takes the keys lock before it marks its systems due, since a rule write
-// may mark systems due while it holds the lock. One end locks at most
+// takes the position locks of the slots it fills, the label and member locks
+// and its own row above all of these (componentBeforeDelete), and marks its
+// systems due after the keys lock, since a rule write may mark systems due
+// while it holds the lock. One end locks at most
 // linkSeriesLimit series; a delete that reaches more ends its links in
 // parts, each its own transaction (endServiceLinks).
 //

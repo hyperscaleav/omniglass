@@ -96,19 +96,20 @@ func systemRuleSlotsMany(ctx context.Context, q txQuerier, systemIDs []string) (
 		from system s
 		join system_slot r on `+slotOfSystemSQL("r", "s")+`
 		left join system_slot_override o on o.system_id = s.id and o.slot_id = r.id
-		left join system_slot_assignment ra on ra.system_id = s.id and ra.slot_id = r.id
-		left join component c on c.id = ra.component_id
-		left join system cs on cs.id = ra.child_system_id
+		left join (slot_fill ra join membership_relationship ram on ram.id = ra.membership_relationship_id)
+			on ra.system_id = s.id and ra.slot_id = r.id
+		left join component c on c.id = ram.upstream_component_id
+		left join system cs on cs.id = ram.upstream_system_id
 		where s.id = any($1::uuid[])
 		group by s.id, r.id, r.name, o.expected_input, r.expected_input, o.quorum, r.quorum
 		union all
 		-- the components in no slot of the system, as one slot of no name
-		select m.system_id::text, '', '', 0, array_agg(c.id::text order by c.name, c.id), array_agg(c.name order by c.name, c.id),
+		select m.downstream_system_id::text, '', '', 0, array_agg(c.id::text order by c.name, c.id), array_agg(c.name order by c.name, c.id),
 			array_agg(''::text), array_agg(false), false
-		from system_member m join component c on c.id = m.component_id
-		where m.system_id = any($1::uuid[])
-		  and not exists (select 1 from system_slot_assignment ra where ra.system_id = m.system_id and ra.component_id = m.component_id)
-		group by m.system_id`, systemIDs)
+		from membership_relationship m join component c on c.id = m.upstream_component_id
+		where m.downstream_system_id = any($1::uuid[]) and m.upstream_component_id is not null
+		  and not exists (select 1 from slot_fill ra where ra.membership_relationship_id = m.id)
+		group by m.downstream_system_id`, systemIDs)
 	if err != nil {
 		return nil, nil, fmt.Errorf("storage: rule slots of %d systems: %w", len(systemIDs), err)
 	}

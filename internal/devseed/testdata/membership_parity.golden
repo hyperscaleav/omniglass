@@ -1,0 +1,257 @@
+alarm component hq-divisible-conference-1-amplifier-1 reachability-lost high root hq-divisible-conference-1-power-1 reachability-lost
+alarm component hq-divisible-conference-1-codec-1 hand average
+alarm component hq-divisible-conference-1-codec-1 reachability-lost high root hq-divisible-conference-1-power-1 reachability-lost
+alarm component hq-divisible-conference-1-control-system-1 reachability-lost high root hq-divisible-conference-1-power-1 reachability-lost
+alarm component hq-divisible-conference-1-dsp-1 reachability-lost high root hq-divisible-conference-1-power-1 reachability-lost
+alarm component hq-divisible-conference-1-main-display-1 reachability-lost high root hq-divisible-conference-1-power-1 reachability-lost
+alarm component hq-divisible-conference-1-main-display-2 reachability-lost high root hq-divisible-conference-1-power-1 reachability-lost
+alarm component hq-divisible-conference-1-power-1 reachability-lost high
+alarm component hq-divisible-conference-1-power-1 reachability-lost high
+alarm component hq-divisible-conference-1-video-bar-1 reachability-lost high root hq-divisible-conference-1-power-1 reachability-lost
+alarm component hq-divisible-conference-1-video-bar-1 reachability-lost high root hq-divisible-conference-1-power-1 reachability-lost
+alarm slot hq-divisible-conference-1 component-outage amplifier hq-divisible-conference-1-amplifier-1
+alarm slot hq-divisible-conference-1 component-outage codec hq-divisible-conference-1-codec-1
+alarm slot hq-divisible-conference-1 component-outage control-system hq-divisible-conference-1-control-system-1
+alarm slot hq-divisible-conference-1 component-outage dsp hq-divisible-conference-1-dsp-1
+alarm slot hq-divisible-conference-1 component-outage halves hq-divisible-conference-1-east
+alarm slot hq-divisible-conference-1 component-outage main-display hq-divisible-conference-1-main-display-1
+alarm slot hq-divisible-conference-1 component-outage main-display hq-divisible-conference-1-main-display-2
+alarm slot hq-divisible-conference-1 component-outage power hq-divisible-conference-1-power-1
+alarm slot hq-divisible-conference-1 component-outage video-bar hq-divisible-conference-1-video-bar-1
+alarm slot hq-divisible-conference-1-east component-outage display hq-divisible-conference-1-main-display-2
+alarm slot hq-training-room-1 no-picture-front-display front-display hq-training-room-1-front-display-1
+alarm slot hq-training-room-1 no-picture-front-display front-display hq-training-room-1-front-display-2
+alarm slot hq-training-room-1 routing-front-display control-system hq-training-room-1-control-system-1
+alarm slot hq-training-room-1 routing-front-display control-system hq-training-room-1-control-system-1
+alarm slot hq-training-room-1 routing-front-display front-display hq-training-room-1-front-display-1
+alarm slot hq-training-room-1 routing-front-display front-display hq-training-room-1-front-display-2
+alarm system hq-divisible-conference-1 component-outage high root hq-divisible-conference-1-power-1 reachability-lost
+alarm system hq-divisible-conference-1-east component-outage high root hq-divisible-conference-1-power-1 reachability-lost
+alarm system hq-training-room-1 no-picture-front-display high root hq-training-room-1 routing-front-display
+alarm system hq-training-room-1 no-picture-front-display high root hq-training-room-1 routing-front-display
+alarm system hq-training-room-1 routing-front-display high
+alarm system hq-training-room-1 routing-front-display high
+calc branch-01-huddle-room-1 room-occupancy: 1 missing [] error  stale [] skipped [] empty false
+calc branch-01-huddle-room-1 room-temperature: 20.25 missing [] error  stale [] skipped [] empty false
+calc branch-01-mr65-1 room-occupancy: 4 missing [] error  stale [] skipped [{"key": "people-count", "component": "branch-01-mr65-1-video-bar-1"}] empty false
+calc branch-01-mr65-1 room-temperature: 21.5 missing [] error  stale [] skipped [{"key": "room-sensor-temperature", "component": "branch-01-mr65-1-video-bar-1"}] empty false
+calc hq-auditorium-1 room-occupancy: 4 missing [] error  stale [] skipped [{"key": "people-count", "component": "hq-auditorium-1-projection-1"}, {"key": "people-count", "component": "hq-auditorium-1-confidence-display-1"}, {"key": "people-count", "component": "hq-auditorium-1-stage-mic-1"}, {"key": "people-count", "component": "hq-auditorium-1-stage-mic-2"}, {"key": "people-count", "component": "hq-auditorium-1-podium-mic-1"}, {"key": "people-count", "component": "hq-auditorium-1-dsp-1"}, {"key": "people-count", "component": "hq-auditorium-1-speakers-1"}, {"key": "people-count", "component": "hq-auditorium-1-speakers-2"}, {"key": "people-count", "component": "hq-auditorium-1-speakers-3"}, {"key": "people-count", "component": "hq-auditorium-1-speakers-4"}, {"key": "people-count", "component": "hq-auditorium-1-video-switcher-1"}, {"key": "people-count", "component": "hq-auditorium-1-control-system-1"}, {"key": "people-count", "component": "hq-auditorium-1-touch-control-1"}, {"key": "people-count", "component": "hq-auditorium-1-camera-2"}] empty false
+calc hq-auditorium-1 room-temperature: 21 missing [] error  stale [] skipped [{"key": "room-sensor-temperature", "component": "hq-auditorium-1-projection-1"}, {"key": "room-sensor-temperature", "component": "hq-auditorium-1-confidence-display-1"}, {"key": "room-sensor-temperature", "component": "hq-auditorium-1-stage-mic-1"}, {"key": "room-sensor-temperature", "component": "hq-auditorium-1-stage-mic-2"}, {"key": "room-sensor-temperature", "component": "hq-auditorium-1-podium-mic-1"}, {"key": "room-sensor-temperature", "component": "hq-auditorium-1-dsp-1"}, {"key": "room-sensor-temperature", "component": "hq-auditorium-1-speakers-1"}, {"key": "room-sensor-temperature", "component": "hq-auditorium-1-speakers-2"}, {"key": "room-sensor-temperature", "component": "hq-auditorium-1-speakers-3"}, {"key": "room-sensor-temperature", "component": "hq-auditorium-1-speakers-4"}, {"key": "room-sensor-temperature", "component": "hq-auditorium-1-video-switcher-1"}, {"key": "room-sensor-temperature", "component": "hq-auditorium-1-control-system-1"}, {"key": "room-sensor-temperature", "component": "hq-auditorium-1-touch-control-1"}, {"key": "room-sensor-temperature", "component": "hq-auditorium-1-camera-2"}] empty false
+calc hq-classroom-1 room-occupancy: 3 missing [] error  stale [] skipped [] empty false
+calc hq-classroom-1 room-temperature: 22.5 missing [] error  stale [] skipped [] empty false
+calc hq-divisible-conference-1 room-occupancy: 4 missing [] error  stale [] skipped [{"key": "people-count", "component": "hq-divisible-conference-1-video-bar-1"}, {"key": "people-count", "component": "hq-divisible-conference-1-main-display-1"}, {"key": "people-count", "component": "hq-divisible-conference-1-room-mic-1"}, {"key": "people-count", "component": "hq-divisible-conference-1-room-mic-2"}, {"key": "people-count", "component": "hq-divisible-conference-1-wireless-mic-1"}, {"key": "people-count", "component": "hq-divisible-conference-1-dsp-1"}, {"key": "people-count", "component": "hq-divisible-conference-1-control-system-1"}, {"key": "people-count", "component": "hq-divisible-conference-1-video-switcher-1"}, {"key": "people-count", "component": "hq-divisible-conference-1-display-endpoint-1"}, {"key": "people-count", "component": "hq-divisible-conference-1-power-1"}, {"key": "people-count", "component": "hq-divisible-conference-1-network-switch-1"}, {"key": "people-count", "component": "hq-divisible-conference-1-touch-control-1"}, {"key": "people-count", "component": "hq-divisible-conference-1-scheduling-panel-1"}, {"key": "people-count", "component": "hq-divisible-conference-1-people-counter-1"}, {"key": "people-count", "component": "hq-divisible-conference-1-projection-1"}] empty false
+calc hq-divisible-conference-1 room-temperature: 20.75 missing [] error  stale [] skipped [{"key": "room-sensor-temperature", "component": "hq-divisible-conference-1-video-bar-1"}, {"key": "room-sensor-temperature", "component": "hq-divisible-conference-1-main-display-1"}, {"key": "room-sensor-temperature", "component": "hq-divisible-conference-1-room-mic-1"}, {"key": "room-sensor-temperature", "component": "hq-divisible-conference-1-room-mic-2"}, {"key": "room-sensor-temperature", "component": "hq-divisible-conference-1-wireless-mic-1"}, {"key": "room-sensor-temperature", "component": "hq-divisible-conference-1-dsp-1"}, {"key": "room-sensor-temperature", "component": "hq-divisible-conference-1-control-system-1"}, {"key": "room-sensor-temperature", "component": "hq-divisible-conference-1-video-switcher-1"}, {"key": "room-sensor-temperature", "component": "hq-divisible-conference-1-display-endpoint-1"}, {"key": "room-sensor-temperature", "component": "hq-divisible-conference-1-power-1"}, {"key": "room-sensor-temperature", "component": "hq-divisible-conference-1-network-switch-1"}, {"key": "room-sensor-temperature", "component": "hq-divisible-conference-1-touch-control-1"}, {"key": "room-sensor-temperature", "component": "hq-divisible-conference-1-scheduling-panel-1"}, {"key": "room-sensor-temperature", "component": "hq-divisible-conference-1-people-counter-1"}, {"key": "room-sensor-temperature", "component": "hq-divisible-conference-1-projection-1"}] empty false
+calc hq-ds55-1 room-occupancy: 4 missing [] error  stale [] skipped [] empty false
+calc hq-ds55-1 room-temperature: 22.25 missing [] error  stale [] skipped [] empty false
+calc hq-huddle-room-1 room-occupancy: 1 missing [] error  stale [] skipped [] empty false
+calc hq-huddle-room-1 room-temperature: 21.5 missing [] error  stale [] skipped [] empty false
+calc hq-huddle-room-2 room-occupancy: 3 missing [] error  stale [] skipped [] empty false
+calc hq-huddle-room-2 room-temperature: 20.75 missing [] error  stale [] skipped [] empty false
+calc hq-mr55-1 room-occupancy: 4 missing [] error  stale [] skipped [{"key": "people-count", "component": "hq-mr55-1-video-bar-1"}] empty false
+calc hq-mr55-1 room-temperature: 22 missing [] error  stale [] skipped [{"key": "room-sensor-temperature", "component": "hq-mr55-1-video-bar-1"}] empty false
+calc hq-mr65-1 room-occupancy: 4 missing [] error  stale [] skipped [{"key": "people-count", "component": "hq-mr65-1-video-bar-1"}] empty false
+calc hq-mr65-1 room-temperature: 21.166666666666668 missing [] error  stale [] skipped [{"key": "room-sensor-temperature", "component": "hq-mr65-1-video-bar-1"}] empty false
+calc hq-mr65-2 room-occupancy: 2 missing [] error  stale [] skipped [{"key": "people-count", "component": "hq-mr65-2-video-bar-1"}] empty false
+calc hq-mr65-2 room-temperature: 21.5 missing [] error  stale [] skipped [{"key": "room-sensor-temperature", "component": "hq-mr65-2-video-bar-1"}] empty false
+calc hq-mr75-1 room-occupancy: 4 missing [] error  stale [] skipped [{"key": "people-count", "component": "hq-mr75-1-video-bar-1"}] empty false
+calc hq-mr75-1 room-temperature: 21.833333333333332 missing [] error  stale [] skipped [{"key": "room-sensor-temperature", "component": "hq-mr75-1-video-bar-1"}] empty false
+calc hq-mr75-2 room-occupancy: 3 missing [] error  stale [] skipped [{"key": "people-count", "component": "hq-mr75-2-video-bar-1"}] empty false
+calc hq-mr75-2 room-temperature: 21 missing [] error  stale [] skipped [{"key": "room-sensor-temperature", "component": "hq-mr75-2-video-bar-1"}] empty false
+calc hq-mr86-1 room-occupancy: 4 missing [] error  stale [] skipped [{"key": "people-count", "component": "hq-mr86-1-video-bar-1"}] empty false
+calc hq-mr86-1 room-temperature: 22.5 missing [] error  stale [] skipped [{"key": "room-sensor-temperature", "component": "hq-mr86-1-video-bar-1"}] empty false
+calc hq-training-room-1 room-occupancy: 4 missing [] error  stale [] skipped [{"key": "people-count", "component": "hq-training-room-1-front-display-1"}, {"key": "people-count", "component": "hq-training-room-1-front-display-2"}, {"key": "people-count", "component": "hq-training-room-1-ceiling-mic-1"}, {"key": "people-count", "component": "hq-training-room-1-ceiling-mic-2"}, {"key": "people-count", "component": "hq-training-room-1-presenter-mic-1"}, {"key": "people-count", "component": "hq-training-room-1-podium-mic-1"}, {"key": "people-count", "component": "hq-training-room-1-dsp-1"}, {"key": "people-count", "component": "hq-training-room-1-speakers-1"}, {"key": "people-count", "component": "hq-training-room-1-speakers-2"}, {"key": "people-count", "component": "hq-training-room-1-speakers-3"}, {"key": "people-count", "component": "hq-training-room-1-speakers-4"}, {"key": "people-count", "component": "hq-training-room-1-video-switcher-1"}, {"key": "people-count", "component": "hq-training-room-1-display-endpoint-1"}, {"key": "people-count", "component": "hq-training-room-1-display-endpoint-2"}, {"key": "people-count", "component": "hq-training-room-1-control-system-1"}, {"key": "people-count", "component": "hq-training-room-1-touch-control-1"}, {"key": "people-count", "component": "hq-training-room-1-scheduling-panel-1"}, {"key": "people-count", "component": "hq-training-room-1-people-counter-1"}] empty false
+calc hq-training-room-1 room-temperature: 20.5 missing [] error  stale [] skipped [{"key": "room-sensor-temperature", "component": "hq-training-room-1-front-display-1"}, {"key": "room-sensor-temperature", "component": "hq-training-room-1-front-display-2"}, {"key": "room-sensor-temperature", "component": "hq-training-room-1-ceiling-mic-1"}, {"key": "room-sensor-temperature", "component": "hq-training-room-1-ceiling-mic-2"}, {"key": "room-sensor-temperature", "component": "hq-training-room-1-presenter-mic-1"}, {"key": "room-sensor-temperature", "component": "hq-training-room-1-podium-mic-1"}, {"key": "room-sensor-temperature", "component": "hq-training-room-1-dsp-1"}, {"key": "room-sensor-temperature", "component": "hq-training-room-1-speakers-1"}, {"key": "room-sensor-temperature", "component": "hq-training-room-1-speakers-2"}, {"key": "room-sensor-temperature", "component": "hq-training-room-1-speakers-3"}, {"key": "room-sensor-temperature", "component": "hq-training-room-1-speakers-4"}, {"key": "room-sensor-temperature", "component": "hq-training-room-1-video-switcher-1"}, {"key": "room-sensor-temperature", "component": "hq-training-room-1-display-endpoint-1"}, {"key": "room-sensor-temperature", "component": "hq-training-room-1-display-endpoint-2"}, {"key": "room-sensor-temperature", "component": "hq-training-room-1-control-system-1"}, {"key": "room-sensor-temperature", "component": "hq-training-room-1-touch-control-1"}, {"key": "room-sensor-temperature", "component": "hq-training-room-1-scheduling-panel-1"}, {"key": "room-sensor-temperature", "component": "hq-training-room-1-people-counter-1"}] empty false
+calc regional-01-huddle-room-1 room-occupancy: 1 missing [] error  stale [] skipped [] empty false
+calc regional-01-huddle-room-1 room-temperature: 21.75 missing [] error  stale [] skipped [] empty false
+calc regional-01-huddle-room-2 room-occupancy: 3 missing [] error  stale [] skipped [] empty false
+calc regional-01-huddle-room-2 room-temperature: 22.75 missing [] error  stale [] skipped [] empty false
+calc regional-01-mr65-1 room-occupancy: 4 missing [] error  stale [] skipped [{"key": "people-count", "component": "regional-01-mr65-1-video-bar-1"}] empty false
+calc regional-01-mr65-1 room-temperature: 20.5 missing [] error  stale [] skipped [{"key": "room-sensor-temperature", "component": "regional-01-mr65-1-video-bar-1"}] empty false
+calc regional-01-mr65-2 room-occupancy: 4 missing [] error  stale [] skipped [{"key": "people-count", "component": "regional-01-mr65-2-video-bar-1"}] empty false
+calc regional-01-mr65-2 room-temperature: 22 missing [] error  stale [] skipped [{"key": "room-sensor-temperature", "component": "regional-01-mr65-2-video-bar-1"}] empty false
+calc regional-01-mr75-1 room-occupancy: 2 missing [] error  stale [] skipped [{"key": "people-count", "component": "regional-01-mr75-1-video-bar-1"}] empty false
+calc regional-01-mr75-1 room-temperature: 21.166666666666668 missing [] error  stale [] skipped [{"key": "room-sensor-temperature", "component": "regional-01-mr75-1-video-bar-1"}] empty false
+firing hq-divisible-conference-1 component-outage
+firing hq-divisible-conference-1-east component-outage
+firing hq-training-room-1 no-picture-front-display front-display=hq-training-room-1-front-display-1
+firing hq-training-room-1 no-picture-front-display front-display=hq-training-room-1-front-display-2
+firing hq-training-room-1 routing-front-display control-system=hq-training-room-1-control-system-1,front-display=hq-training-room-1-front-display-1
+firing hq-training-room-1 routing-front-display control-system=hq-training-room-1-control-system-1,front-display=hq-training-room-1-front-display-2
+health component branch-01-huddle-room-1-conf-bar-1: healthy
+health component branch-01-huddle-room-1-main-display-1: healthy
+health component branch-01-mr65-1-main-display-1: healthy
+health component branch-01-mr65-1-scheduling-panel-1: healthy
+health component branch-01-mr65-1-touch-control-1: healthy
+health component branch-01-mr65-1-video-bar-1: healthy
+health component hq-auditorium-1-amplifier-1: healthy
+health component hq-auditorium-1-amplifier-2: healthy
+health component hq-auditorium-1-camera-1: healthy
+health component hq-auditorium-1-camera-2: healthy
+health component hq-auditorium-1-confidence-display-1: healthy
+health component hq-auditorium-1-control-system-1: healthy
+health component hq-auditorium-1-dsp-1: healthy
+health component hq-auditorium-1-podium-mic-1: healthy
+health component hq-auditorium-1-projection-1: healthy
+health component hq-auditorium-1-speakers-1: healthy
+health component hq-auditorium-1-speakers-2: healthy
+health component hq-auditorium-1-speakers-3: healthy
+health component hq-auditorium-1-speakers-4: healthy
+health component hq-auditorium-1-stage-mic-1: healthy
+health component hq-auditorium-1-stage-mic-2: healthy
+health component hq-auditorium-1-touch-control-1: healthy
+health component hq-auditorium-1-video-switcher-1: healthy
+health component hq-classroom-1-class-display-1: healthy
+health component hq-classroom-1-instructor-mic-1: healthy
+health component hq-classroom-1-touch-control-1: healthy
+health component hq-divisible-conference-1-amplifier-1: outage impacted root hq-divisible-conference-1-power-1 reachability-lost
+health component hq-divisible-conference-1-camera-1: healthy
+health component hq-divisible-conference-1-codec-1: outage impacted root hq-divisible-conference-1-power-1 reachability-lost
+health component hq-divisible-conference-1-control-system-1: outage impacted root hq-divisible-conference-1-power-1 reachability-lost
+health component hq-divisible-conference-1-display-endpoint-1: healthy
+health component hq-divisible-conference-1-dsp-1: outage impacted root hq-divisible-conference-1-power-1 reachability-lost
+health component hq-divisible-conference-1-main-display-1: outage impacted root hq-divisible-conference-1-power-1 reachability-lost
+health component hq-divisible-conference-1-main-display-2: outage impacted root hq-divisible-conference-1-power-1 reachability-lost
+health component hq-divisible-conference-1-network-switch-1: healthy
+health component hq-divisible-conference-1-people-counter-1: healthy
+health component hq-divisible-conference-1-power-1: outage own
+health component hq-divisible-conference-1-projection-1: healthy
+health component hq-divisible-conference-1-room-mic-1: healthy
+health component hq-divisible-conference-1-room-mic-2: healthy
+health component hq-divisible-conference-1-scheduling-panel-1: healthy
+health component hq-divisible-conference-1-touch-control-1: healthy
+health component hq-divisible-conference-1-video-bar-1: outage impacted root hq-divisible-conference-1-power-1 reachability-lost
+health component hq-divisible-conference-1-video-switcher-1: healthy
+health component hq-divisible-conference-1-wireless-mic-1: healthy
+health component hq-ds55-1-panel-1: healthy
+health component hq-ds55-1-player-1: healthy
+health component hq-huddle-room-1-conf-bar-1: healthy
+health component hq-huddle-room-1-main-display-1: healthy
+health component hq-huddle-room-2-conf-bar-1: healthy
+health component hq-huddle-room-2-main-display-1: healthy
+health component hq-mr55-1-main-display-1: healthy
+health component hq-mr55-1-scheduling-panel-1: healthy
+health component hq-mr55-1-touch-control-1: healthy
+health component hq-mr55-1-video-bar-1: healthy
+health component hq-mr65-1-main-display-1: healthy
+health component hq-mr65-1-scheduling-panel-1: healthy
+health component hq-mr65-1-touch-control-1: healthy
+health component hq-mr65-1-video-bar-1: healthy
+health component hq-mr65-2-main-display-1: healthy
+health component hq-mr65-2-scheduling-panel-1: healthy
+health component hq-mr65-2-touch-control-1: healthy
+health component hq-mr65-2-video-bar-1: healthy
+health component hq-mr75-1-main-display-1: healthy
+health component hq-mr75-1-scheduling-panel-1: healthy
+health component hq-mr75-1-touch-control-1: healthy
+health component hq-mr75-1-video-bar-1: healthy
+health component hq-mr75-2-main-display-1: healthy
+health component hq-mr75-2-scheduling-panel-1: healthy
+health component hq-mr75-2-touch-control-1: healthy
+health component hq-mr75-2-video-bar-1: healthy
+health component hq-mr86-1-main-display-1: healthy
+health component hq-mr86-1-scheduling-panel-1: healthy
+health component hq-mr86-1-touch-control-1: healthy
+health component hq-mr86-1-video-bar-1: healthy
+health component hq-training-room-1-amplifier-1: healthy
+health component hq-training-room-1-camera-1: healthy
+health component hq-training-room-1-camera-2: healthy
+health component hq-training-room-1-ceiling-mic-1: healthy
+health component hq-training-room-1-ceiling-mic-2: healthy
+health component hq-training-room-1-control-system-1: healthy
+health component hq-training-room-1-display-endpoint-1: healthy
+health component hq-training-room-1-display-endpoint-2: healthy
+health component hq-training-room-1-dsp-1: healthy
+health component hq-training-room-1-front-display-1: healthy
+health component hq-training-room-1-front-display-2: healthy
+health component hq-training-room-1-people-counter-1: healthy
+health component hq-training-room-1-podium-mic-1: healthy
+health component hq-training-room-1-presenter-mic-1: healthy
+health component hq-training-room-1-scheduling-panel-1: healthy
+health component hq-training-room-1-speakers-1: healthy
+health component hq-training-room-1-speakers-2: healthy
+health component hq-training-room-1-speakers-3: healthy
+health component hq-training-room-1-speakers-4: healthy
+health component hq-training-room-1-touch-control-1: healthy
+health component hq-training-room-1-video-switcher-1: healthy
+health component regional-01-huddle-room-1-conf-bar-1: healthy
+health component regional-01-huddle-room-1-main-display-1: healthy
+health component regional-01-huddle-room-2-conf-bar-1: healthy
+health component regional-01-huddle-room-2-main-display-1: healthy
+health component regional-01-mr65-1-main-display-1: healthy
+health component regional-01-mr65-1-scheduling-panel-1: healthy
+health component regional-01-mr65-1-touch-control-1: healthy
+health component regional-01-mr65-1-video-bar-1: healthy
+health component regional-01-mr65-2-main-display-1: healthy
+health component regional-01-mr65-2-scheduling-panel-1: healthy
+health component regional-01-mr65-2-touch-control-1: healthy
+health component regional-01-mr65-2-video-bar-1: healthy
+health component regional-01-mr75-1-main-display-1: healthy
+health component regional-01-mr75-1-scheduling-panel-1: healthy
+health component regional-01-mr75-1-touch-control-1: healthy
+health component regional-01-mr75-1-video-bar-1: healthy
+health location branch-01-main-1-01: healthy
+health location branch-01-main-1: healthy
+health location branch-01-main-2-01: healthy
+health location branch-01-main-2: healthy
+health location branch-01-main: healthy
+health location branch-01: healthy
+health location hq-tower-1-01: healthy
+health location hq-tower-10-01: healthy
+health location hq-tower-10: healthy
+health location hq-tower-11-01: healthy
+health location hq-tower-11: healthy
+health location hq-tower-12-01: outage own root hq-divisible-conference-1-power-1 reachability-lost
+health location hq-tower-12: outage own root hq-divisible-conference-1-power-1 reachability-lost
+health location hq-tower-1: healthy
+health location hq-tower-2-01: outage own root hq-training-room-1 routing-front-display
+health location hq-tower-2: outage own root hq-training-room-1 routing-front-display
+health location hq-tower-3-01: healthy
+health location hq-tower-3: healthy
+health location hq-tower-4-01: healthy
+health location hq-tower-4: healthy
+health location hq-tower-5-01: healthy
+health location hq-tower-5: healthy
+health location hq-tower-6-01: healthy
+health location hq-tower-6: healthy
+health location hq-tower-7-01: healthy
+health location hq-tower-7: healthy
+health location hq-tower-8-01: healthy
+health location hq-tower-8: healthy
+health location hq-tower-9-01: healthy
+health location hq-tower-9: healthy
+health location hq-tower: outage own root hq-divisible-conference-1-power-1 reachability-lost
+health location hq: outage own root hq-divisible-conference-1-power-1 reachability-lost
+health location regional-01-main-1-01: healthy
+health location regional-01-main-1: healthy
+health location regional-01-main-2-01: healthy
+health location regional-01-main-2: healthy
+health location regional-01-main-3-01: healthy
+health location regional-01-main-3: healthy
+health location regional-01-main-4-01: healthy
+health location regional-01-main-4: healthy
+health location regional-01-main-5-01: healthy
+health location regional-01-main-5: healthy
+health location regional-01-main: healthy
+health location regional-01: healthy
+health system branch-01-huddle-room-1: healthy
+health system branch-01-mr65-1: healthy
+health system hq-auditorium-1: healthy
+health system hq-classroom-1: healthy
+health system hq-divisible-conference-1-east: outage impacted root hq-divisible-conference-1-power-1 reachability-lost
+health system hq-divisible-conference-1-west: healthy
+health system hq-divisible-conference-1: outage own root hq-divisible-conference-1-power-1 reachability-lost
+health system hq-ds55-1: healthy
+health system hq-huddle-room-1: healthy
+health system hq-huddle-room-2: healthy
+health system hq-mr55-1: healthy
+health system hq-mr65-1: healthy
+health system hq-mr65-2: healthy
+health system hq-mr75-1: healthy
+health system hq-mr75-2: healthy
+health system hq-mr86-1: healthy
+health system hq-training-room-1: outage own root hq-training-room-1 routing-front-display
+health system regional-01-huddle-room-1: healthy
+health system regional-01-huddle-room-2: healthy
+health system regional-01-mr65-1: healthy
+health system regional-01-mr65-2: healthy
+health system regional-01-mr75-1: healthy

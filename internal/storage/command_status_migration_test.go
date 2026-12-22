@@ -241,7 +241,13 @@ func TestTheRoutedCommandMigrationReadsNoHistoryUnderItsLock(t *testing.T) {
 func TestTheRoutedCommandMigrationsRunTwiceChangeNothing(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	conn := connectMigrated(t)
+	// Stood just before membership joined the relationship view (#3636), the
+	// last view these migrations wrote.
+	dsn := storagetest.NewDSN(t)
+	if err := migrate.RollbackBelow(dsn, membershipMoveVersion); err != nil {
+		t.Fatal(err)
+	}
+	conn := connectDSN(t, dsn)
 	f := newCommandFixture(t, conn)
 	var manager string
 	if err := conn.QueryRow(ctx, `insert into component (name, product_id) select 'manager', product_id from component where id = $1 returning id`, f.compID).Scan(&manager); err != nil {

@@ -310,7 +310,7 @@ func (p *PG) ListComponentEvents(ctx context.Context, componentRef string, rng H
 // ListSystemEvents returns the system's own events AND its members', one list
 // newest first (#793): the workspace's Events tab. The caller resolves the
 // system in scope first (the non-disclosing-404 pattern every lane read
-// shares); membership is the system_member join, so a component shared with
+// shares); membership is the membership_relationship join, so a component shared with
 // another system appears in both systems' lists, which is what sharing means.
 // compRead, the caller's component:read set, decides which members' events it
 // names (#3040, the rule the system's members, health and alarms follow): it is

@@ -102,6 +102,7 @@ const RESOURCE_LABEL_KEYS: Record<string, string[]> = {
   alarm: ["component", "Component"],
   command: ["command_type"],
   system_slot_assignment: ["slot"],
+  slot_fill: ["slot"],
   user_grant: ["Role", "role"],
 };
 

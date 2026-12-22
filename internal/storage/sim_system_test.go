@@ -104,14 +104,14 @@ func TestCreateSimSystem(t *testing.T) {
 	if got.System == nil || got.System.Name == "" || len(got.Components) != 3 {
 		t.Fatalf("result = %+v, want a named system and three components", got)
 	}
-	if n := count(`select count(*) from system_slot_assignment where system_id = (select id from system where name = '` + got.System.Name + `')`); n != 3 {
+	if n := count(`select count(*) from slot_fill where system_id = (select id from system where name = '` + got.System.Name + `')`); n != 3 {
 		t.Fatalf("%d slot assignments, want 3", n)
 	}
 	devs, err := gw.OutpostSimDevices(ctx, "edge", all)
 	if err != nil || len(devs) != 3 {
 		t.Fatalf("outpost lists %d simulated components (%v), want 3", len(devs), err)
 	}
-	if n := count(`select count(*) from audit_log where resource = 'system_slot_assignment'`); n < 3 {
+	if n := count(`select count(*) from audit_log where resource = 'slot_fill'`); n < 3 {
 		t.Fatalf("%d slot assignment audit rows, want each assignment audited", n)
 	}
 }

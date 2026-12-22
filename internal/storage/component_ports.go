@@ -166,8 +166,8 @@ func pluggedInSQL(cf, sf readFilter) string {
 		coalesce(case when s.id is not null and ` + sf.Pred("s.id") + ` then coalesce(nullif(s.label, ''), s.name) end, '')
 	from component_dependency d
 	join component c on c.id = d.component_id
-	left join system_member m on m.component_id = c.id and m.is_primary
-	left join system s on s.id = m.system_id
+	left join membership_relationship m on m.upstream_component_id = c.id and m.is_primary
+	left join system s on s.id = m.downstream_system_id
 	where d.upstream_id = $1::uuid and d.kind in ('path', 'power')
 	  and coalesce(nullif(d.port, ''), d.outlet) is not null
 	  and ` + cf.Pred("c.id") + `

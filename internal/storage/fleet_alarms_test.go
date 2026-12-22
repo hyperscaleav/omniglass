@@ -353,8 +353,8 @@ func TestFleetAlarmLocationFallbackIgnoresHiddenSameNamedSystems(t *testing.T) {
 	}
 	defer conn.Close(ctx)
 	// Both twins hold the component; AddMember takes names, which are ambiguous here.
-	if _, err := conn.Exec(ctx, `insert into system_member (system_id, component_id)
-		select s.id, c.id from system s, component c where s.name = 'twin' and c.name = 'hid-comp'`); err != nil {
+	if _, err := conn.Exec(ctx, `insert into membership_relationship (downstream_system_id, upstream_component_id, by)
+		select s.id, c.id, 'hand' from system s, component c where s.name = 'twin' and c.name = 'hid-comp'`); err != nil {
 		t.Fatalf("members: %v", err)
 	}
 	if _, err := gw.RaiseAlarm(ctx, "", "hid-comp", storage.AlarmSpec{Severity: "high", Message: "x", DedupKey: "x"}); err != nil {
@@ -398,8 +398,8 @@ func TestFleetAlarmSystemsAndIDsStayAlignedForSameNamedSystems(t *testing.T) {
 		t.Fatalf("connect: %v", err)
 	}
 	defer conn.Close(ctx)
-	if _, err := conn.Exec(ctx, `insert into system_member (system_id, component_id)
-		select s.id, c.id from system s, component c where s.name = 'twin' and c.name = 'al-comp'`); err != nil {
+	if _, err := conn.Exec(ctx, `insert into membership_relationship (downstream_system_id, upstream_component_id, by)
+		select s.id, c.id, 'hand' from system s, component c where s.name = 'twin' and c.name = 'al-comp'`); err != nil {
 		t.Fatalf("members: %v", err)
 	}
 	if _, err := gw.RaiseAlarm(ctx, "", "al-comp", storage.AlarmSpec{Severity: "high", Message: "x", DedupKey: "x"}); err != nil {
