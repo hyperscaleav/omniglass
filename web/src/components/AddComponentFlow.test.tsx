@@ -411,15 +411,21 @@ describe("AddComponentFlow", () => {
     expect(offered.join()).not.toContain("Booking Push");
   });
 
-  it("takes the component and its endpoint back out on a cancel from the test", async () => {
+  // #3881: saving makes a real component. It is created with no hidden
+  // "being added" mark, so it shows in every list at once, and leaving the test
+  // (Cancel, or any other page) keeps it: nothing deletes it, now or later.
+  it("keeps the saved component and its endpoint when the test is left", async () => {
     const calls = stub();
     await mount();
     await walkToCredentials();
     await next("Create and test");
+    await waitFor(() => expect(current()).toBe("Test"));
+    expect(JSON.parse(calls[0].slice("POST /components ".length))).not.toHaveProperty("being_added");
     await screen.findByText("Edge 55", {}, { timeout: 5000 });
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await screen.findByTestId("explore");
-    expect(calls.filter((c) => c.startsWith("DELETE"))).toEqual([`DELETE /endpoints/${E_NEW}`, `DELETE /components/${C_NEW}`]);
+    await fake.settle();
+    expect(calls.filter((c) => c.startsWith("DELETE") || c.includes(":finishAdding"))).toEqual([]);
   });
 
   it("creates nothing when cancelled before the commit", async () => {
