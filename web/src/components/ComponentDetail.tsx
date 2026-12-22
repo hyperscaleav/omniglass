@@ -5,8 +5,7 @@ import TabRail from "./TabRail";
 import ConfigureFace from "./ConfigureFace";
 import DependenciesPanel from "./DependenciesPanel";
 import RelationshipsPanel from "./RelationshipsPanel";
-import SystemName from "./SystemName";
-import StripSystems, { STRIP_CLASS } from "./StripSystems";
+import SystemsStrip, { type StripSystem } from "./SystemsStrip";
 import HealthBadge from "./HealthBadge";
 import ImpactedBy from "./ImpactedBy";
 import CascadeSource from "./CascadeSource";
@@ -243,8 +242,20 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   };
 
   const primary = createMemo(() => rows().find((r) => r.primary) ?? rows()[0]);
-  // The strip names each system by its label, a link only where the reader can open it (#3803).
-  const stripSystems = createMemo(() => rows().map((r) => ({ key: r.systemId ?? r.system, label: r.label, href: r.systemId ? `/systems/${r.systemId}` : undefined })));
+  // The strip's row for each system it is part of (#3803): its name and address, its
+  // health from the fleet view, the slot this component fills there, and whether it is
+  // the primary. A system the reader may not open has no id on the wire: its name alone.
+  const stripSystems = createMemo<StripSystem[]>(() =>
+    rows().map((r) => ({
+      key: r.systemId ?? r.system,
+      label: r.label,
+      address: r.where,
+      href: r.systemId ? `/systems/${r.systemId}` : undefined,
+      health: r.systemId ? (view.data?.systems ?? []).find((x) => x.id === r.systemId)?.health : undefined,
+      slots: slotsIn(r.systemId),
+      primary: r.primary,
+    })),
+  );
   // Its own location, or (when it has none) its primary system's standing in.
   // A location withheld from this reader is still its own: no stand-in (#3040).
   const systemLocation = createMemo(() => {
@@ -281,18 +292,14 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
       onRetry={() => { void components.refetch(); }}
     >
       <div data-testid="component-detail" data-host={props.host} class="@container flex flex-col gap-3">
-        {/* In the room a system it serves makes, the location and the system
-            are one thing, named under Systems it serves. A blade has no
-            breadcrumb, so its card says where the location sits. */}
-        <Show
-          when={locationId() && !(view.data && isRoomOf(view.data, locationId(), rows().map((r) => r.systemId)))}
-          fallback={
-            <Show when={stripSystems().length > 0}>
-              <section data-testid="systems-strip" class={STRIP_CLASS}><StripSystems systems={stripSystems()} /></section>
-            </Show>
-          }
-        >
-          <LocationCard locationId={locationId()!} showName provenance={provenance()} path={props.host === "blade"} systems={stripSystems()} />
+        {/* The systems it is part of, then where it is. In the room its system
+            makes, the location and the system are one thing, so no location
+            strip says it again. A blade has no breadcrumb, so its location
+            strip says where the location sits. A plain click on a system
+            opens it over this view. */}
+        <SystemsStrip systems={stripSystems()} onOpen={(id) => blades.push({ kind: "system", id })} />
+        <Show when={locationId() && !(view.data && isRoomOf(view.data, locationId(), rows().map((r) => r.systemId)))}>
+          <LocationCard locationId={locationId()!} showName provenance={provenance()} path={props.host === "blade"} />
         </Show>
           <section data-testid="component-card" class="card overflow-hidden border border-base-300 bg-base-200 p-0">
             {/* State, age, identity: the header every detail view opens with.
@@ -451,30 +458,6 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                           )}
                         </For>
                       </dl>
-                    </section>
-                  </Show>
-                  {/* In no system, no card: a quiet state takes no space (#3790). Adding to a system is on Configure. */}
-                  <Show when={rows().length > 0}>
-                    <section data-testid="leaf-memberships" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
-                      <Eyebrow label="Systems it serves" hint="Each system this component belongs to, and the slot it fills there. The primary is the system answered when a question names none." />
-                      <ul class="mt-2 divide-y divide-base-300 rounded-field border border-base-300">
-                        <For each={rows()}>
-                          {(row) => (
-                            <li class="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-3 py-1.5">
-                              {/* The system's name with its address beside it (#2757). */}
-                              <Show when={row.systemId} fallback={<SystemName label={row.label} address={row.where} />}>
-                                <button type="button" class="min-w-0 cursor-pointer text-left hover:underline" onClick={() => blades.push({ kind: "system", id: row.systemId! })}><SystemName label={row.label} address={row.where} /></button>
-                              </Show>
-                              <For each={slotsIn(row.systemId)}>
-                                {(r) => <span class="badge badge-ghost badge-sm">{r}</span>}
-                              </For>
-                              <Show when={row.primary && rows().length > 1}>
-                                <span class="ml-auto rounded-field border border-primary/40 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-primary">primary</span>
-                              </Show>
-                            </li>
-                          )}
-                        </For>
-                      </ul>
                     </section>
                   </Show>
                 </div>

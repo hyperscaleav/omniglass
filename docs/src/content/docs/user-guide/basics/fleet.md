@@ -346,16 +346,19 @@ view, the location's own section under Configure, and the new label read everywh
 
 ## A component
 
-A component is a piece of a system, so its view opens with its **location card** too, saying
-whether the location is the component's own (**set here**) or its system's standing in for one
-it does not have (**from its system**). A component placed somewhere you cannot read shows no
-location card at all, rather than its system's in its place.
+A component is a piece of a system, so its view opens with a **System** strip: one row for the
+system it is in, or one row for each under **Systems** when it is in several. A row shows the
+system's icon, its name as a link, its health, and the slot this component fills there (for
+example "Conferencing Bar slot"). When the component is in several systems, the main one is
+marked **PRIMARY**. Click a name to open the system over the component. A component in no system
+has no strip. A system you cannot open is named as plain text, with no link and no health.
 
-The same strip names the **systems** the component is part of, each a link to the system. A
-component in two systems names both. A component in no system shows no system part, and a system
-you cannot open is named as plain text with no link. Where the component sits in the room its
-system makes, the strip is just the system, since the location and the system are one thing there.
-The title does not repeat the system. Then the component card: the health and since when
+Under it is the **location card**, saying whether the location is the component's own (**set
+here**) or its system's standing in for one it does not have (**from its system**). A component
+placed somewhere you cannot read shows no location card at all, rather than its system's in its
+place. Where the component sits in the room its system makes, there is no location card, since
+the location and the system are one thing there. The title does not repeat the system.
+Then the component card: the health and since when
 (a component has no recorded transitions, so since-when is what took it down: the worst active
 alarm and its age), its product, and its four tabs: **Overview**, **Telemetry**, **Timeline** and
 **Configure**.
