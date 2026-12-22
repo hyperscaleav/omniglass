@@ -11,6 +11,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/tail"
+	"github.com/hyperscaleav/omniglass/internal/writerclass"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -388,13 +389,67 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 	// observed (#3091), under the locks the guard took above: the guard keeps
 	// an unchanged value out of the series, so the stamp is what says it was
 	// seen. A calc rule's write is no observation and lands every row.
+	// The outpost lane's readings mark their match values polled in the same
+	// statement, landed or not: an unchanged one the guard dropped is still
+	// the component reading it now.
+	var polled polledReadings
+	if w.Kind == writerclass.Outpost {
+		polled = polledReadingsOf(evs, arcs)
+	}
 	if transitionOnly {
 		managedBy, _ := w.managedBy().(string)
-		if err := stampObserved(ctx, tx, observedSeriesOf(evs, arcs, stamps, managedBy), provenance); err != nil {
+		if err := stampObserved(ctx, tx, observedSeriesOf(evs, arcs, stamps, managedBy), provenance, polled); err != nil {
 			return 0, err
 		}
+	} else if err := markPolled(ctx, tx, polled); err != nil {
+		return 0, err
 	}
 	return coalesced, eval.stampJudged(ctx, tx)
+}
+
+// polledReadings is what a batch from a component's own outpost read on the
+// component itself (the empty instance), each reading's owner, key, namespace
+// and value. Its match values are the component's own word (#3889, ADR-3889
+// point 5).
+type polledReadings struct{ owners, keys, namespaces, values []string }
+
+// polledReadingsOf picks a batch's readings on its components themselves,
+// landed or not. Pure.
+func polledReadingsOf(evs []PropertySampleWrite, arcs []string) polledReadings {
+	var out polledReadings
+	for i, ev := range evs {
+		if ev.OwnerKind == "component" && ev.Instance == "" {
+			out.owners, out.keys = append(out.owners, arcs[i]), append(out.keys, ev.Key)
+			out.namespaces, out.values = append(out.namespaces, ev.Namespace), append(out.values, ev.Value)
+		}
+	}
+	return out
+}
+
+// markPolledSQL marks polled each match value one of the readings in its
+// four arrays (owner, key, namespace, value) says. Any other write of a value
+// cleared the mark (match_value_keep), so a typed or pushed value carries it
+// only while the outpost reads the same. It writes nothing once a value is
+// marked. Its placeholders start at the one named.
+func markPolledSQL(first int) string {
+	return fmt.Sprintf(`update match_value v set polled = true
+		from unnest($%d::text[], $%d::text[], $%d::text[], $%d::text[]) as u(owner, key, ns, value)
+		left join property_type_in_effect() it on it.name = u.key and u.ns = ''
+		left join property_type qt on qt.namespace = u.ns and qt.name = u.key and u.ns <> ''
+		where v.owner_id = u.owner::uuid and v.key_id = coalesce(it.id, qt.id)
+		  and not v.declared and not v.polled and v.value = u.value`, first, first+1, first+2, first+3)
+}
+
+// markPolled marks the readings' match values polled on its own, for a write
+// that stamps nothing observed.
+func markPolled(ctx context.Context, tx pgx.Tx, r polledReadings) error {
+	if len(r.owners) == 0 {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, markPolledSQL(1), r.owners, r.keys, r.namespaces, r.values); err != nil {
+		return fmt.Errorf("storage: mark polled match values: %w", err)
+	}
+	return nil
 }
 
 // sameObserverSQL is the transition guard's test that a stored row (its
