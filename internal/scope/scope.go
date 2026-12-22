@@ -48,9 +48,10 @@ type Grant struct {
 // LocationIDs are cross-tier roots (#1498): location ids whose subtree places a
 // system or component in scope. They are populated only for the system,
 // component and endpoint resources (an endpoint matched by its owning
-// component's placement, #2687), only for read and create, and only from
+// component's placement, #2687), only for read and create (plus an endpoint's
+// run, #3873, so a tech can test the device they added), and only from
 // subtree-op location grants, so a field tech holding a location grant can
-// build out, commission and see the systems and components placed in it while
+// build out, commission, test and see the systems and components placed in it while
 // every modify action keeps its own tier (#10). They are location-table ids, never compared against the
 // target's own ancestor chain: the gateway matches a row by its placement.
 //

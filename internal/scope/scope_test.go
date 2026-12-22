@@ -526,7 +526,8 @@ func TestResolveLocationGrantReachesSystemsAndComponentsForReadAndCreate(t *test
 
 // The modify actions keep today's reach (#1498, #10): a location grant
 // updates, renames, moves, or deletes no system, component or endpoint, and
-// retries or runs no endpoint.
+// retries no endpoint. An endpoint's run reaches what its create reaches
+// (#3873), so it is the one case below that resolves to the location.
 func TestResolveLocationGrantModifiesNoSystemOrComponent(t *testing.T) {
 	idx := rbac.NewRoleIndex([]rbac.Role{{ID: "owner", Permissions: []string{"*:*"}}})
 	g := []scope.Grant{{Role: "owner", ScopeKind: "location", ScopeID: "east"}}
