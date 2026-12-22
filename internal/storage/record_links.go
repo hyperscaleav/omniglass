@@ -170,6 +170,73 @@ func linkedNewestSQL(lane rules.Lane, days string) string {
 				order by s.ts desc, s.id desc limit 1) n`
 }
 
+// linkShaped is whether the series m names could be one a record's link
+// brings to its component (#3820): the component's own value (the empty
+// instance) under an observer that names a service (<service>/<endpoint>),
+// the shape newestOf reads links for. Pure.
+func linkShaped(m seriesMark) bool {
+	return m.instance == "" && strings.Contains(m.source, "/")
+}
+
+// linksGone is the marks among marks whose newest sample (newest) came
+// through a record's relationship that no longer stands (#3820). An
+// evaluation reads its samples before it takes any lock, so a link can end
+// between that read and the judging: the end settled the series without the
+// record, and judging the value read would raise from a record no longer
+// linked, an alarm nothing could clear. Read after the series' locks, in a
+// statement of its own, so an end that held them has committed and is seen.
+// A mark whose sample was the component's own is never gone. The same
+// relationship must still stand (its linked_at): a link made again is its
+// own, and marks the series due itself. unread names the marks whose sample
+// a wake carried and the database no longer has a newest for, on a series a
+// link would bring (linkShaped): the relationship it came through is not
+// known, so any live link of the service to the component keeps it.
+func linksGone(ctx context.Context, tx pgx.Tx, marks []seriesMark, newest map[seriesMark]newestSample, unread map[seriesMark]bool) (map[seriesMark]bool, error) {
+	var comps, srcs []string
+	var ats []*time.Time
+	for _, m := range marks {
+		if n, ok := newest[m]; ok && !n.linkedAt.IsZero() {
+			at := n.linkedAt
+			comps, srcs, ats = append(comps, m.component), append(srcs, m.source), append(ats, &at)
+		} else if unread[m] {
+			comps, srcs, ats = append(comps, m.component), append(srcs, m.source), append(ats, nil)
+		}
+	}
+	if len(comps) == 0 {
+		return nil, nil
+	}
+	links := recordLinksWhereSQL("r.downstream_component_id = any($1::uuid[])", false)
+	rows, err := tx.Query(ctx, `select k.c::text, k.s, k.at from unnest($1::uuid[], $2::text[], $3::timestamptz[]) as k(c, s, at)
+		where not exists (select 1 from `+links+` l where l.component = k.c and (k.at is null or l.linked_at = k.at)
+			and left(k.s, char_length(l.service_name) + 1) = l.service_name || '/')`, comps, srcs, ats)
+	if err != nil {
+		return nil, fmt.Errorf("storage: the links the newest samples came through: %w", err)
+	}
+	type link struct {
+		component, source string
+		at                *time.Time
+	}
+	ended, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (link, error) {
+		var l link
+		return l, r.Scan(&l.component, &l.source, &l.at)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("storage: the links the newest samples came through: %w", err)
+	}
+	gone := map[seriesMark]bool{}
+	for _, l := range ended {
+		for _, m := range marks {
+			if m.component != l.component || m.source != l.source {
+				continue
+			}
+			if l.at == nil && unread[m] || l.at != nil && newest[m].linkedAt.Equal(*l.at) {
+				gone[m] = true
+			}
+		}
+	}
+	return gone, nil
+}
+
 // eventCols is every column of event, in the table's order, as a row taken
 // through a relationship lists them too.
 const eventCols = `id, ts, owner_kind, instance, message, attributes, provenance, source, source_rule, source_rule_version,

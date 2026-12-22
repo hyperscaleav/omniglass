@@ -121,8 +121,8 @@ func (e *ruleEvaluator) prepare(ctx context.Context, tx pgx.Tx, marks []seriesMa
 		locks[i] = ruleSeriesLockKey(k.rule, k.owner, k.key)
 		rs[i], cs[i], is[i] = k.rule, k.owner, k.key
 	}
-	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended(k, 0)) from (select k from unnest($1::text[]) as t(k) order by k) s`, locks); err != nil {
-		return fmt.Errorf("storage: lock rule series: %w", err)
+	if err := lockSeriesKeys(ctx, tx, locks); err != nil {
+		return err
 	}
 	w.locked = make(map[string]bool, len(locks))
 	for _, l := range locks {
@@ -184,4 +184,37 @@ func (e *ruleEvaluator) prepare(ctx context.Context, tx pgx.Tx, marks []seriesMa
 		w.scanned[k] = st
 	}
 	return srows.Err()
+}
+
+// lockSeriesKeys takes the series locks keys, in key order, in one statement:
+// the order every sweep, batch and link end takes them.
+func lockSeriesKeys(ctx context.Context, tx pgx.Tx, keys []string) error {
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended(k, 0)) from (select k from unnest($1::text[]) as t(k) order by k) s`, keys); err != nil {
+		return fmt.Errorf("storage: lock rule series: %w", err)
+	}
+	return nil
+}
+
+// lockMarkSeries takes the series locks the marks reach, in key order, as
+// prepare does, for an evaluation that judges without prepare's reads
+// (evaluateOne). The judging takes each again, which a transaction already
+// holding it passes.
+func (e *ruleEvaluator) lockMarkSeries(ctx context.Context, tx pgx.Tx, marks []seriesMark) error {
+	comps := make([]string, 0, len(marks))
+	for _, m := range marks {
+		comps = append(comps, m.component)
+	}
+	slices.Sort(comps)
+	if err := e.prefetchOwners(ctx, tx, slices.Compact(comps)); err != nil {
+		return err
+	}
+	series := e.seriesOf(marks)
+	if len(series) == 0 {
+		return nil
+	}
+	locks := make([]string, len(series))
+	for i, k := range series {
+		locks[i] = ruleSeriesLockKey(k.rule, k.owner, k.key)
+	}
+	return lockSeriesKeys(ctx, tx, locks)
 }

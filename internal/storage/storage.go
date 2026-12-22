@@ -1792,7 +1792,9 @@ type PG struct {
 	wideBindingWrites bool
 	// batchHook is a test seam on the pipeline's batches: it is called as a
 	// series batch ("series") and a calc batch ("calc") begins, and an error
-	// fails the batch (eval_fallback_forget_export_test.go).
+	// fails the batch (eval_fallback_forget_export_test.go). A series batch
+	// calls it again ("read") once it has read its newest samples, before it
+	// takes any lock.
 	batchHook func(stage string) error
 }
 

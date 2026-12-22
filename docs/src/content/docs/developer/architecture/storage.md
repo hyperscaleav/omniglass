@@ -358,7 +358,10 @@ added rows look like rows the service relayed to the component: an empty instanc
   through `endRecordLinks`. It takes every lock once, in order, before it reads what the records hold
   (`lockLinkedHolds`): the rows of the rules on a key the record carries, the due marks, then all the
   series locks sorted, and no series lock after. Reading after the locks means a firing a batch wrote
-  under one of them is seen. Making one marks the record's series due on the component, so its rules read the current
+  under one of them is seen. A batch reads its samples before it takes any lock, so after its series
+  locks it checks, in a fresh statement, that the link a record's value came through still stands
+  (`linksGone`), and judges no value whose link ended in between: the end already settled that series.
+  Making one marks the record's series due on the component, so its rules read the current
   value on the next pass.
 
 - **A service's own reads leave its records out.** Its identity, its own values and their history (the charts of them too), its

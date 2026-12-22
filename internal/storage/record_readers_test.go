@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -918,5 +919,39 @@ func TestDeletingTheServiceClearsAnAlarmItsRecordAloneHeld(t *testing.T) {
 	firings := `select 1 from component_event_rule_firing where component_id = $1::uuid`
 	if got := r.rows(t, firings, r.projector); len(got) != 0 {
 		t.Errorf("proj-1 holds %d firings after the service was deleted, want none", len(got))
+	}
+}
+
+// A batch reads a record's value before it takes any lock. A link that ends
+// between that read and the batch's judging is settled by the end, and the
+// batch does not then raise from the value it read (#3820): its alarm would
+// stand on a record no longer linked, with nothing left that could clear it.
+func TestABatchDoesNotRaiseFromARecordWhoseLinkEndedAfterItsRead(t *testing.T) {
+	t.Parallel()
+	r := newRecordRig(t)
+	if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "lamp-on", SampleKey: "power-state",
+		Fire: exprCriteria(`value == "on"`), Severity: "warning", FireEventType: "rule-fired"}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	bindComponents(t, r.gw, "lamp-on", r.projectorN)
+	var once sync.Once
+	var endErr error
+	r.gw.ExportSetBatchHook(func(stage string) error {
+		if stage == "read" {
+			once.Do(func() { endErr = r.gw.EndRelationship(r.ctx, "", r.rel, allRelScopes()) })
+		}
+		return nil
+	})
+	r.keepProperty(t, "power-state", "on", time.Now().UTC())
+	r.tick(t)
+	r.gw.ExportSetBatchHook(nil)
+	if endErr != nil {
+		t.Fatal(endErr)
+	}
+	if got := r.rows(t, `select coalesce(a.cleared_reason, 'open') from alarm a where a.component_id = $1::uuid and a.cleared_at is null`, r.projector); len(got) != 0 {
+		t.Errorf("proj-1's open alarms = %v, want none: the link ended before the batch judged the record's value", got)
+	}
+	if got := r.rows(t, `select 1 from component_event_rule_firing where component_id = $1::uuid`, r.projector); len(got) != 0 {
+		t.Errorf("proj-1 holds %d firings, want none", len(got))
 	}
 }

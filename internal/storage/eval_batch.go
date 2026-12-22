@@ -386,6 +386,11 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 		}
 		maps.Copy(newest, got)
 	}
+	if h := e.p.batchHook; h != nil {
+		if err := h("read"); err != nil {
+			return err
+		}
+	}
 	todo := e.due(marks, newest)
 	// A carried sample is checked against its series' newest in the database,
 	// the batch's one statement a lane in place of one per sample: one a later
@@ -401,19 +406,27 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 		}
 	}
 	passed := map[seriesMark]bool{}
+	// A carried sample the database no longer holds a newest for, on a
+	// series a record's link would bring (linkShaped), may have come through
+	// a link since ended: it is judged only if a link still stands (linksGone).
+	unread := map[seriesMark]bool{}
 	if len(carriedTodo) > 0 {
 		got, err := e.newestOf(ctx, tx, carriedTodo)
 		if err != nil {
 			return err
 		}
 		for _, m := range carriedTodo {
+			if _, ok := got[m]; !ok && linkShaped(m) {
+				unread[m] = true
+			}
 			if g, ok := got[m]; ok {
 				if g.ts.After(newest[m].ts) {
 					newest[m], passed[m] = g, true
 				} else {
-					// The wake's sample stands; its observer is the series'.
+					// The wake's sample stands; its observer is the series',
+					// and so is the relationship it came through.
 					c := newest[m]
-					c.managedBy = g.managedBy
+					c.managedBy, c.linkedAt = g.managedBy, g.linkedAt
 					newest[m] = c
 				}
 			}
@@ -446,7 +459,14 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 			if err := ev.prepare(jctx, tx, todo, writes); err != nil {
 				return err
 			}
+			gone, err := linksGone(ctx, tx, todo, newest, unread)
+			if err != nil {
+				return err
+			}
 			for _, m := range todo {
+				if gone[m] {
+					continue
+				}
 				n := newest[m]
 				// Each sample the landing carried for the series is evaluated in
 				// order, against the streak the one before it left, as an
@@ -558,6 +578,23 @@ func (e *batchEvaluator) evaluateOne(ctx context.Context, m seriesMark, o evalua
 	// over here would leave it unevaluated (#3476); one with another value has
 	// its own mark.
 	ev.newestKnown = true
+	// A record's value is judged only while its link still stands, read
+	// under the series' locks (linksGone).
+	if err := ev.lockMarkSeries(ctx, tx, []seriesMark{m}); err != nil {
+		return err
+	}
+	if gone, err := linksGone(ctx, tx, []seriesMark{m}, newest, nil); err != nil {
+		return err
+	} else if gone[m] {
+		if err := spend(); err != nil {
+			return err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return err
+		}
+		e.noteEvaluated(m, n.dueAt())
+		return nil
+	}
 	// evaluate, not observe: observe swallows a rule's failure (an ingest is
 	// never refused for a rule's sake), which here would note the series
 	// evaluated and lose the evaluation of a sample that may never land again (a
