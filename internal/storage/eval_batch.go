@@ -580,12 +580,9 @@ func (e *batchEvaluator) evaluateOne(ctx context.Context, m seriesMark, o evalua
 	ev.newestKnown = true
 	// A record's value is judged only while its link still stands, read
 	// under the series' locks (linksGone).
-	if err := ev.lockMarkSeries(ctx, tx, []seriesMark{m}); err != nil {
+	if gone, err := e.linkGoneUnderLocks(ctx, tx, ev, m, newest); err != nil {
 		return err
-	}
-	if gone, err := linksGone(ctx, tx, []seriesMark{m}, newest, nil); err != nil {
-		return err
-	} else if gone[m] {
+	} else if gone {
 		if err := spend(); err != nil {
 			return err
 		}
@@ -621,6 +618,21 @@ func (e *batchEvaluator) evaluateOne(ctx context.Context, m seriesMark, o evalua
 	}
 	e.noteEvaluated(m, n.dueAt())
 	return nil
+}
+
+// linkGoneUnderLocks is whether the mark m's newest sample came through a
+// record's link that has ended since it was read (linksGone), asked after
+// the series' locks. A sample that came through no link is never gone, and
+// takes no lock here: the judging takes its own.
+func (e *batchEvaluator) linkGoneUnderLocks(ctx context.Context, tx pgx.Tx, ev *ruleEvaluator, m seriesMark, newest map[seriesMark]newestSample) (bool, error) {
+	if newest[m].linkedAt.IsZero() {
+		return false, nil
+	}
+	if err := ev.lockMarkSeries(ctx, tx, []seriesMark{m}); err != nil {
+		return false, err
+	}
+	gone, err := linksGone(ctx, tx, []seriesMark{m}, newest, nil)
+	return gone[m], err
 }
 
 // evaluateSystems evaluates the due systems a batch a transaction, in id
