@@ -161,11 +161,12 @@ cannot read it, its endpoints or its secrets, or command another component it ma
 ([identity and access](/concepts/access/identity-access/#a-command-sent-through-a-managing-component)).
 The audit row names you, the codec and the sender.
 
-**A link made from a typed value also takes the sender.** When a match linked the codec to the platform
-only because of a value a person typed on the codec (not one the codec reported itself), a command
-through it also needs `command:issue` on the platform, else a 403 that names the platform. Whoever may
-edit the codec could have typed that value to point the platform at another device. A link made by hand,
-or by a match on a value the codec reported, needs the codec alone.
+**A link made from a typed or pushed value also takes the sender.** When a match linked the codec to the
+platform only because of a value someone typed on the codec or pushed for it (not one the codec's own
+outpost read from it), a command through it also needs `command:issue` on the platform, else a 403 that
+names the platform. Whoever may edit or push to the codec could have set that value to point the
+platform at another device. A link made by hand, or by a match on a value the codec's outpost read,
+needs the codec alone.
 
 **It is refused when the sender cannot pass it on** (409, with the reason in plain words). The reason
 names the sender by its name and says nothing else of it:

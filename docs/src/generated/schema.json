@@ -1397,6 +1397,12 @@
       "name": "seen_ts",
       "type": "timestamp with time zone",
       "nullable": false
+     },
+     {
+      "name": "polled",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
      }
     ],
     "checks": [

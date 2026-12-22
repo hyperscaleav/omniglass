@@ -3,6 +3,7 @@ package storage_test
 import (
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -721,9 +722,10 @@ func TestADeletedManagerLeavesTheCommand(t *testing.T) {
 // manages (#3889). While the link stands only on a value a person typed on the
 // component, whoever may edit the component could have typed it to point the
 // platform at someone else's device, so the command also needs command:issue
-// on the platform. Once the component reports that value itself, the link
-// stands on its own word and its grant alone sends the command, as through a
-// relationship made by hand.
+// on the platform. A push of the value is no better: whoever may push to the
+// component could send it. Once the component's own outpost reads that value
+// from its endpoint, the link stands on its own word and its grant alone
+// sends the command, as through a relationship made by hand.
 func TestAMatchGivesNobodyACommand(t *testing.T) {
 	t.Parallel()
 	r := newRouteRig(t, codecSpec)
@@ -773,7 +775,7 @@ func TestAMatchGivesNobodyACommand(t *testing.T) {
 	// The link stands on a typed value: the codec alone is not enough.
 	_, err = r.gw.IssueComponentCommand(r.ctx, r.actor, id, "reboot", "", nil, nil, codecOnly)
 	var refused *storage.CommandRouteRefusal
-	if !errors.As(err, &refused) || !refused.Forbidden || !strings.Contains(refused.Reason, "ucc-cloud manages this component only because of a value a person typed") {
+	if !errors.As(err, &refused) || !refused.Forbidden || !strings.Contains(refused.Reason, "ucc-cloud manages this component only because of a value someone typed or pushed") {
 		t.Fatalf("with the codec alone over a typed value = %v, want a forbidden refusal naming the platform", err)
 	}
 	if strings.Contains(refused.Reason, "D-1") || strings.Contains(refused.Reason, r.uccEP) {
@@ -788,13 +790,38 @@ func TestAMatchGivesNobodyACommand(t *testing.T) {
 		t.Errorf("with the codec and the platform the reboot went through %q, want the platform", v)
 	}
 
-	// The codec says the value itself: the codec alone sends it.
-	_, err = r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: "own-word", Writer: storage.PushWriter(), Properties: []storage.PropertySampleWrite{
-		{OwnerKind: "component", OwnerID: r.codec, Key: "ucc-room-id", Value: "D-1", TS: time.Now()}}})
+	// The value is pushed as the codec's reading: still not its own word.
+	_, err = r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: "pushed", Writer: storage.PushWriter(), Properties: []storage.PropertySampleWrite{
+		{OwnerKind: "component", OwnerID: r.codec, Key: "ucc-room-id", Value: "D-1", TS: r.dbNow(t)}}})
 	must(err)
+	_, err = r.gw.IssueComponentCommand(r.ctx, r.actor, id, "reboot", "", nil, nil, codecOnly)
+	if !errors.As(err, &refused) || !refused.Forbidden {
+		t.Errorf("with the codec alone over a pushed value = %v, want a forbidden refusal", err)
+	}
+
+	// The codec's own outpost reads the value from its endpoint: the codec
+	// alone sends it.
+	must(r.gw.InsertPropertySamples(r.ctx, storage.OutpostWriter(r.codec, r.codecEP), []storage.PropertySampleWrite{
+		{OwnerKind: "component", OwnerID: r.codec, Key: "ucc-room-id", Value: "D-1", Source: r.codecEP, TS: r.dbNow(t)}}))
 	cmd, err = r.gw.IssueComponentCommand(r.ctx, r.actor, id, "reboot", "", nil, nil, codecOnly)
 	must(err)
 	if v := r.command(t, cmd.ID).Via; v != "ucc-cloud" {
 		t.Errorf("with the codec alone the reboot went through %q, want the platform", v)
+	}
+
+	// A push of the same value lands no new row, and leaves the reading the
+	// outpost's. A push of another value and then of this one again leaves a
+	// pushed value, not the codec's own word, until the outpost reads anew.
+	for i, v := range []string{"D-1", "D-2", "D-1"} {
+		_, err = r.gw.LandBatch(r.ctx, storage.IngestBatch{BatchID: "pushed-" + strconv.Itoa(i), Writer: storage.PushWriter(), Properties: []storage.PropertySampleWrite{
+			{OwnerKind: "component", OwnerID: r.codec, Key: "ucc-room-id", Value: v, TS: r.dbNow(t)}}})
+		must(err)
+		_, err = r.gw.IssueComponentCommand(r.ctx, r.actor, id, "reboot", "", nil, nil, codecOnly)
+		if i == 0 && err != nil {
+			t.Errorf("with the codec alone after a push of the value it read = %v, want it sent", err)
+		}
+		if i == 2 && (!errors.As(err, &refused) || !refused.Forbidden) {
+			t.Errorf("with the codec alone after the value was pushed back = %v, want a forbidden refusal", err)
+		}
 	}
 }

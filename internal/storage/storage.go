@@ -749,7 +749,7 @@ type Gateway interface {
 	// IssueComponentCommand issues a command to a component its own way, or
 	// through a component that manages it (#3633). The route's check on the
 	// component is the whole check (#3889), but for a link a match made from
-	// a value a person typed, which also needs managerIssue (the caller's
+	// a value someone typed or pushed, which also needs managerIssue (the caller's
 	// command:issue) to reach the managing component.
 	IssueComponentCommand(ctx context.Context, actorID, componentID, commandType, instance string, value, params json.RawMessage, managerIssue scope.Set) (*Command, error)
 	CommandSettlement(ctx context.Context, ownerKind, ownerID, commandType, instance string) (Settlement, error)

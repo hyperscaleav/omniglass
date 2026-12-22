@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/api"
+	"github.com/hyperscaleav/omniglass/internal/bus"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/secret"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -59,7 +60,13 @@ func newRoutedHTTP(t *testing.T) *routedHTTP {
 		t.Fatal(err)
 	}
 	t.Cleanup(gw.Close)
-	srv := httptest.NewServer(api.NewHandler(gw))
+	// A bus, so a value pushed to /telemetry:push lands as it does in a server.
+	busSrv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, gw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(busSrv.Shutdown)
+	srv := httptest.NewServer(api.NewHandler(gw, api.WithTelemetryPublisher(busSrv)))
 	t.Cleanup(srv.Close)
 	f.c = &apiClient{t: t, ctx: f.ctx, base: srv.URL}
 	all := scope.Set{All: true}
@@ -258,12 +265,13 @@ func TestACommandThroughAPlatformNeedsOnlyTheDisplay(t *testing.T) {
 	tells("the refusal", got)
 }
 
-// A link a match made from a value a person typed is not the display's own
-// word, so it hands the display's editor no command through the platform
-// (#3889): an operator who may edit and command one display types the id of a
-// record the platform lists that nothing matched, the match links that record
-// to their display, and a reboot through the platform is refused with a 403
-// until they may command the platform too. Nothing reaches the record.
+// A link a match made from a value someone typed or pushed is not the
+// display's own word, so it hands the display's editor no command through the
+// platform (#3889): an operator who may edit and command one display types the
+// id of a record the platform lists that nothing matched, the match links that
+// record to their display, and a reboot through the platform is refused with a
+// 403 until they may command the platform too. Pushing the same id as the
+// display's own reading changes nothing. Nothing reaches the record.
 func TestATypedValueDoesNotPointThePlatformAtAnotherDevice(t *testing.T) {
 	t.Parallel()
 	r := newRoutedHTTP(t)
@@ -311,13 +319,29 @@ func TestATypedValueDoesNotPointThePlatformAtAnotherDevice(t *testing.T) {
 
 	// The reboot is refused, names the platform alone, and reaches nothing.
 	st, got := f.c.send(editor, http.MethodPost, "/components/panel-2/commands:issue", map[string]any{"command_type": "reboot"})
-	if st != http.StatusForbidden || !strings.Contains(string(got), "ucc-cloud manages this component only because of a value a person typed") {
+	if st != http.StatusForbidden || !strings.Contains(string(got), "ucc-cloud manages this component only because of a value someone typed or pushed") {
 		t.Errorf("a reboot over a typed value = %d %s, want a 403 naming the platform", st, got)
 	}
 	for _, s := range []string{f.ids["ucc-cloud"], "edge-cloud", r.endpoint, "ucc-proto"} {
 		if strings.Contains(string(got), s) {
 			t.Errorf("the refusal holds %q: %s", s, got)
 		}
+	}
+
+	// The same operator pushes D-9 as the panel's own reading. A push is
+	// theirs to send, so it is not the panel's word either: still a 403.
+	f.c.do(editor, http.MethodPost, "/telemetry:push", map[string]any{
+		"owner":      map[string]any{"kind": "component", "ref": "panel-2"},
+		"properties": []map[string]any{{"name": "ucc-room-id", "value": "D-9"}},
+	}, http.StatusAccepted)
+	waitFor(t, "the pushed room id", func() bool {
+		return f.count(`select count(*) from match_value where owner_id = $1 and not declared and value = 'D-9'`, f.ids["panel-2"]) == 1
+	})
+	_, err = r.pg.MatchRecords(f.ctx)
+	must(err)
+	st, got = f.c.send(editor, http.MethodPost, "/components/panel-2/commands:issue", map[string]any{"command_type": "reboot"})
+	if st != http.StatusForbidden || !strings.Contains(string(got), "ucc-cloud manages this component only because of a value someone typed or pushed") {
+		t.Errorf("a reboot over a pushed value = %d %s, want a 403 naming the platform", st, got)
 	}
 	pulled, err := r.pg.PendingOutpostCommands(f.ctx, "edge-cloud")
 	must(err)

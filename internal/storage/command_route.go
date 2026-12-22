@@ -24,7 +24,7 @@ import (
 // params) is the sending driver's to say, and is read when it is delivered.
 
 // CommandRouteRefusal is a command that would go through a managing component
-// and may not: the link to it stands on a value a person typed and the caller
+// and may not: the link to it stands on a value someone typed or pushed and the caller
 // may not command the managing component (Forbidden), or the managing
 // component cannot pass it on now. Reason is written for the person asking. It
 // names the managing component by its name alone, since the caller may not be
@@ -64,10 +64,10 @@ func (r *commandRoute) columns() [6]any {
 // That is the whole check when the link to the manager stands on the
 // component's own word: a command the component hands to its manager is the
 // component's, so the caller needs nothing on the manager (#3889). A link a
-// match made from a value a person typed is the one case that also needs
-// managerIssue, the caller's command:issue, to reach the manager: whoever may
-// edit the component could have typed it to point the platform at a device of
-// someone else's.
+// match made from a value someone typed or pushed is the one case that also
+// needs managerIssue, the caller's command:issue, to reach the manager:
+// whoever may edit or push to the component could have set it to point the
+// platform at a device of someone else's.
 func (p *PG) IssueComponentCommand(ctx context.Context, actorID, componentID, commandType, instance string, value, params json.RawMessage, managerIssue scope.Set) (*Command, error) {
 	ct, err := p.GetCommandType(ctx, commandType)
 	if err != nil {
@@ -111,7 +111,7 @@ func (p *PG) IssueComponentCommand(ctx context.Context, actorID, componentID, co
 // commandManager is a live manages relationship a command could go through:
 // the managing component, the instance the managed one is on, how its driver
 // sends the command, and whether the link stands on the component's own word
-// (made by hand, or by a match on a value the component reported itself).
+// (made by hand, or by a match on a value the component's own outpost read).
 type commandManager struct {
 	relationshipID, id, name string
 	instance, key, keyID     string
@@ -124,7 +124,7 @@ type commandManager struct {
 // chooseManager is the managing component a command to componentID goes
 // through, nil for the component's own command. It asks nothing of the
 // caller's grants on a manager whose link stands on the component's own word
-// (#3889); one that stands on a value a person typed needs managerIssue to
+// (#3889); one that stands on a value someone typed or pushed needs managerIssue to
 // reach it. Of several managers the oldest relationship the caller may use
 // and that can pass the command on wins; with none, the refusal is the oldest
 // usable one's, else the oldest forbidden one's.
@@ -154,7 +154,7 @@ func (p *PG) chooseManager(ctx context.Context, tx pgx.Tx, ct *CommandType, comp
 		m := &managers[i]
 		if !m.ownWord && !issuable[m.id] {
 			if forbidden == nil {
-				forbidden = &CommandRouteRefusal{Forbidden: true, Reason: fmt.Sprintf("%s manages this component only because of a value a person typed on it, "+
+				forbidden = &CommandRouteRefusal{Forbidden: true, Reason: fmt.Sprintf("%s manages this component only because of a value someone typed or pushed for it, "+
 					"so a command through %s needs your permission to send commands to %s too", m.name, m.name, m.name)}
 			}
 			continue
@@ -235,11 +235,12 @@ const commandTargetJoins = `left join property_type tp on tp.id = ct.target_prop
 // relationship, so none ends between this read and the command's insert.
 //
 // A link stands on the component's own word when no match made it (a person
-// who may update both ends made it by hand), or when the component itself
-// reports a value the record says on a compared field. Any other link a match
-// made stands on a value a person typed on the component, or on one another
-// service sent, and either could point the platform at a device that is not
-// this one.
+// who may update both ends made it by hand), or when the component's own
+// outpost read a value the record says on a compared field from its endpoint
+// (match_value.polled). Any other link a match made stands on a value a person
+// typed on the component, one pushed for it to /telemetry:push, or one another
+// service sent, and any of them could point the platform at a device that is
+// not this one.
 func managersFor(ctx context.Context, tx pgx.Tx, ct *CommandType, componentID string) ([]commandManager, error) {
 	rows, err := tx.Query(ctx, `
 		select r.id::text, up.id::text, up.name, r.upstream_instance, k.name, r.key_id::text,
@@ -248,7 +249,7 @@ func managersFor(ctx context.Context, tx pgx.Tx, ct *CommandType, componentID st
 			or exists (select 1 from service_record_field f
 				join match_value v on v.key_id = f.field_key_id and v.value = f.said_value
 				where f.service_id = r.upstream_component_id and f.key_id = r.key_id and f.value = r.value and f.compared
-				  and v.owner_id = r.downstream_component_id and not v.declared)
+				  and v.owner_id = r.downstream_component_id and not v.declared and v.polled)
 		from manages_relationship r
 		join component up on up.id = r.upstream_component_id
 		join property_type k on k.id = r.key_id

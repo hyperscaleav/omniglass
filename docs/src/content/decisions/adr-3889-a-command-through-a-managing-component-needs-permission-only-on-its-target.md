@@ -2,7 +2,7 @@
 title: "A command through a managing component needs permission only on its target"
 date: 2026-12-22
 status: Accepted
-summary: "Access to the commands a component hands to the component that manages it is governed by the component. `command:issue` on a display is the whole check for a command that goes through its platform: no grant on the platform is asked for, and none is gained. It replaces #3764's check on both ends. A link a match made only from a value a person typed on the display also needs `command:issue` on the platform. A refusal names the platform by its name alone; the audit row names the person, the display and the platform."
+summary: "Access to the commands a component hands to the component that manages it is governed by the component. `command:issue` on a display is the whole check for a command that goes through its platform: no grant on the platform is asked for, and none is gained. It replaces #3764's check on both ends. A link a match made only from a value someone typed or pushed for the display also needs `command:issue` on the platform. A refusal names the platform by its name alone; the audit row names the person, the display and the platform."
 refs: [3889, 3764, 3633, 3753, 3040]
 ---
 
@@ -27,14 +27,16 @@ refs: [3889, 3764, 3633, 3753, 3040]
   4. **The audit row says who, what and through what.** Each command's audit row names the person, the
      display and the platform it went through (`via`), so the platform's owner can see every command that
      went through it.
-  5. **A link made from a typed value also takes the platform.** A manages relationship a match made only
-     from a value a person typed on the display (no compared field of the record agrees with a value the
-     display reported itself) also needs `command:issue` on the platform, else a 403 that names the
-     platform by its name alone. Whoever may update the display could type the id of a record the platform
-     lists for another device, and the match would link it, so the display's grant would reach a device
-     nobody gave them. A link made by hand takes `update` on both ends, and a value the display reported
-     is its own word, so either needs the display alone. A link whose value came through another
-     service's link is treated as typed.
+  5. **A link made from a typed or pushed value also takes the platform.** A manages relationship a match
+     made only from a value someone typed or pushed for the display (no compared field of the record agrees
+     with a value the display's own outpost read from its endpoint) also needs `command:issue` on the
+     platform, else a 403 that names the platform by its name alone. Whoever may update the display could
+     type the id of a record the platform lists for another device, and whoever may push to it could send
+     that id to `/telemetry:push` as its reading; either way the match would link it, so the display's grant
+     would reach a device nobody gave them. A link made by hand takes `update` on both ends, and a value the
+     display's outpost read is its own word, so either needs the display alone. `match_value.polled` keeps
+     which lane set the value, since a property row does not; a value from before it fails closed until the
+     outpost reads it again. A link whose value came through another service's link is treated as typed.
   6. **The same rule for ports and outlets.** An action on a switch port or a power outlet that a
      component hands to the switch or power unit it plugs into (#3753) takes the same rule when it is built:
      permission on the component it is for, nothing on the switch or power unit.
