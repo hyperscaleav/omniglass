@@ -462,28 +462,42 @@ func reportedMetricSeriesSQL(service string) string {
 // reportedEventsSQL is the events a service reported on others (service an
 // SQL expression), shaped as event: the rows on another owner naming it as
 // their upstream_component_id, and each event it keeps under a record, on the
-// component the record's relationship named when the event happened.
-func reportedEventsSQL(service string) string {
+// component the record's relationship named when the event happened. A read
+// of a page passes where (a predicate over an event e, such as its range) and
+// limit (the page's rows, an SQL expression): each relationship then gives at
+// most its limit newest events that hold where, one index walk on (service,
+// record, time) that stops there, so a page costs the page times the records,
+// never every event the records hold in the range. Each relationship's rows
+// all fall on one owner, so the page's owner test needs nothing more. A kept
+// event is on the service, a component, so its system, location and outpost
+// are null, said as constants so a read of one system plans no relationship.
+func reportedEventsSQL(service, where, limit string) string {
 	return `(select ` + eventCols + ` from event where upstream_component_id = ` + service + `
 		union all
 		select e.id, e.ts, e.owner_kind, ''::text, e.message, e.attributes, e.provenance, ` + linkedSourceSQL("l", "e") + `,
-			e.source_rule, e.source_rule_version, l.component, e.system_id, e.location_id, e.outpost_id, e.event_type_id,
+			e.source_rule, e.source_rule_version, l.component, null::uuid, null::uuid, null::uuid, e.event_type_id,
 			e.origin, e.source_event_id, e.correlation_id, e.source_log_line_id, e.derived_by_rule_id, e.alarm_id, l.service
 		from ` + serviceLinksSQL(service) + ` l
-		join event e on e.component_id = l.service and e.instance = l.record and e.upstream_component_id is null
-			and e.ts >= l.valid_from and e.ts < l.valid_to)`
+		cross join lateral (select * from event e where e.component_id = l.service and e.instance = l.record and e.upstream_component_id is null
+			and e.ts >= l.valid_from and e.ts < l.valid_to and ` + where + `
+			order by e.ts desc, e.id desc limit ` + limit + `) e)`
 }
 
 // reportedLogLinesSQL is reportedEventsSQL on the log lane, shaped as
-// log_line, by when a line arrived.
-func reportedLogLinesSQL(service string) string {
+// log_line, by when a line arrived. where is a predicate over a line named
+// log_line (its range and filter), and limit bounds each relationship's
+// newest lines that hold it.
+func reportedLogLinesSQL(service, where, limit string) string {
 	return `(select ` + logLineCols + ` from log_line where upstream_component_id = ` + service + `
 		union all
 		select g.id, g.ts, ''::text, l.component, g.source, g.severity, g.facility, g.message, g.attributes, g.labels,
 			g.correlation_id, g.received_at, l.service
 		from ` + serviceLinksSQL(service) + ` l
-		join log_line g on g.component_id = l.service and g.instance = l.record and g.upstream_component_id is null
-			and coalesce(g.received_at, g.ts) >= l.valid_from and coalesce(g.received_at, g.ts) < l.valid_to)`
+		cross join lateral (select * from log_line log_line where log_line.component_id = l.service and log_line.instance = l.record
+			and log_line.upstream_component_id is null
+			and coalesce(log_line.received_at, log_line.ts) >= l.valid_from and coalesce(log_line.received_at, log_line.ts) < l.valid_to
+			and ` + where + `
+			order by coalesce(log_line.received_at, log_line.ts) desc, log_line.id desc limit ` + limit + `) g)`
 }
 
 // recordRoute is where a row a service keeps under a record is evaluated

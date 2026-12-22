@@ -377,7 +377,7 @@ func (p *PG) ReportedEvents(ctx context.Context, managerID string, rng HistoryRa
 	rows, err := p.pool.Query(ctx, fmt.Sprintf(`
 		select e.id, e.ts, et.name, e.instance, e.message, e.attributes, e.owner_kind, coalesce(e.component_id, e.system_id)::text,
 			`+ownerNameSQL("coalesce(e.component_id, e.system_id)")+`
-		from `+reportedEventsSQL("$1::uuid")+` e
+		from `+reportedEventsSQL("$1::uuid", bound, "$2")+` e
 		join event_type et on et.id = e.event_type_id
 		where %s and %s
 		order by e.ts desc, e.id desc
@@ -433,7 +433,7 @@ func (p *PG) ReportedLogs(ctx context.Context, managerID string, rng HistoryRang
 	rows, err := p.pool.Query(ctx, fmt.Sprintf(`
 		select log_line.id, ts, `+ownerNameSQL("log_line.component_id")+`, log_line.component_id::text, instance, source,
 			coalesce(severity, ''), coalesce(facility, ''), message, attributes, labels, coalesce(correlation_id, ''), received_at, %s
-		from `+reportedLogLinesSQL("$1::uuid")+` log_line
+		from `+reportedLogLinesSQL("$1::uuid", bound+cond, "$2")+` log_line
 		where log_line.component_id = any($%d::uuid[]) and %s%s
 		order by %s desc, log_line.id desc
 		limit $2`, logUpstreamCols, len(args), bound, cond, logArrival), args...)
