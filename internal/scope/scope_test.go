@@ -532,6 +532,14 @@ func TestResolveLocationGrantModifiesNoSystemOrComponent(t *testing.T) {
 	g := []scope.Grant{{Role: "owner", ScopeKind: "location", ScopeID: "east"}}
 	for _, resource := range []string{"system", "component", "endpoint"} {
 		for _, action := range []string{"update", "rename", "move", "delete", "retry", "run"} {
+			if resource == "endpoint" && action == "run" {
+				// Run reaches what create reaches, so the tech can test the
+				// device they added (#3873).
+				if set := scope.Resolve(g, idx, resource, action); len(set.LocationIDs) != 1 {
+					t.Errorf("endpoint:run from a location grant = %+v, want the location as a cross-tier root", set)
+				}
+				continue
+			}
 			if set := scope.Resolve(g, idx, resource, action); !set.Empty() {
 				t.Errorf("%s:%s from a location grant = %+v, want empty", resource, action, set)
 			}
