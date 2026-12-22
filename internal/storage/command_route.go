@@ -24,8 +24,9 @@ import (
 // params) is the sending driver's to say, and is read when it is delivered.
 
 // CommandRouteRefusal is a command that would go through a managing component
-// and may not: the link to it is not trusted (a match made it from a value a
-// person typed, before typists were recorded) and the caller may not command
+// and may not: the link to it is not trusted (it stands only on a value a
+// person typed who could not make it by hand, or was never recorded, see
+// linkMatched) and the caller may not command
 // the managing component (Forbidden), or the managing component cannot pass it
 // on now. Reason is written for the person asking. It
 // names the managing component by its name alone, since the caller may not be
@@ -65,12 +66,13 @@ func (r *commandRoute) columns() [6]any {
 // That is the whole check when the link to the manager is trusted: a command
 // the component hands to its manager is the component's, so the caller needs
 // nothing on the manager (#3889). A link made by hand, or approved, is
-// trusted, and so is every link the match makes (ADR-3889.2: it makes none it
-// could not make by hand). The one case that also needs managerIssue, the
-// caller's command:issue, to reach the manager is a link a match made from a
-// value a person typed before typists were recorded: whoever may edit the
-// component could have typed it to point the platform at a device of someone
-// else's.
+// trusted, and a match link is while it stands as a new one would (ADR-3889.2:
+// the match makes none it could not make by hand, and checks each again every
+// time it finds it). The one case that also needs managerIssue, the caller's
+// command:issue, to reach the manager is a match link that is not trusted: it
+// stands only on a value a person typed who could not make the link by hand,
+// or whose typist was never recorded. Whoever may edit the component could
+// have typed it to point the platform at a device of someone else's.
 func (p *PG) IssueComponentCommand(ctx context.Context, actorID, componentID, commandType, instance string, value, params json.RawMessage, managerIssue scope.Set) (*Command, error) {
 	ct, err := p.GetCommandType(ctx, commandType)
 	if err != nil {

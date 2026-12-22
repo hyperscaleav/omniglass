@@ -1133,7 +1133,9 @@ func leaveLoops(ctx context.Context, tx pgx.Tx, byRecord map[[3]string]*matchRec
 func linkMatched(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, error) {
 	var services, keyIDs, values, kinds, targets []string
 	var again, onLines, onProofs []string
-	var onSure []bool
+	var onTrust []bool
+	var unsure []linkClaim
+	var unsureAt []int
 	byRecord := map[[3]string]*matchRecord{}
 	for _, r := range recs {
 		if r.outcome != MatchMatched {
@@ -1142,7 +1144,10 @@ func linkMatched(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, erro
 		c := r.found[0]
 		if r.link != "" {
 			if r.by == relationship.ByMatch && r.target == c.id {
-				again, onLines, onProofs, onSure = append(again, r.link), append(onLines, r.line.Source), append(onProofs, c.proof), append(onSure, c.sure)
+				if !c.sure {
+					unsure, unsureAt = append(unsure, linkClaim{service: r.service, kind: r.line.Kind, target: c.id, typists: c.typists}), append(unsureAt, len(again))
+				}
+				again, onLines, onProofs, onTrust = append(again, r.link), append(onLines, r.line.Source), append(onProofs, c.proof), append(onTrust, c.sure)
 			}
 			continue
 		}
@@ -1151,23 +1156,34 @@ func linkMatched(ctx context.Context, tx pgx.Tx, recs []*matchRecord) (int, erro
 		kinds, targets = append(kinds, r.line.Kind), append(targets, c.id)
 	}
 	if len(again) > 0 {
-		// A link whose proof ended stands on the proof found now. One that is
-		// not trusted (made before its typist was recorded, #3889) is, once
-		// the thing says the value itself.
+		// A link is trusted by how it stands now, as a new one would be: on a
+		// value the thing says itself, or typed by someone who could link it
+		// by hand (#3889). One that stands on neither any more is no longer
+		// trusted, so a command over it needs a grant on the service too.
+		if len(unsure) > 0 {
+			may, err := typistsMayLink(ctx, tx, unsure)
+			if err != nil {
+				return 0, err
+			}
+			for j, i := range unsureAt {
+				onTrust[i] = may[j]
+			}
+		}
+		// A link whose proof ended stands on the proof found now.
 		if _, err := tx.Exec(ctx, `
-			with u as (select * from unnest($1::uuid[], $2::text[], $3::text[], $4::bool[]) as u(id, line, proof, sure)),
+			with u as (select * from unnest($1::uuid[], $2::text[], $3::text[], $4::bool[]) as u(id, line, proof, trust)),
 			restand as (
-				update manages_match m set line = u.line, proof_relationship_id = nullif(u.proof, '')::uuid, trusted = m.trusted or u.sure
+				update manages_match m set line = u.line, proof_relationship_id = nullif(u.proof, '')::uuid, trusted = u.trust
 				from u
 				where m.relationship_id = u.id and m.proof_relationship_id is not null
 					and not exists (select 1 from manages_relationship p where p.id = m.proof_relationship_id and p.ended_at is null)
 				returning m.relationship_id
 			)
-			update manages_match m set trusted = true
+			update manages_match m set trusted = u.trust
 			from u
-			where m.relationship_id = u.id and u.sure and not m.trusted
+			where m.relationship_id = u.id and m.trusted is distinct from u.trust
 				and m.relationship_id not in (select relationship_id from restand)`,
-			again, onLines, onProofs, onSure); err != nil {
+			again, onLines, onProofs, onTrust); err != nil {
 			return 0, fmt.Errorf("storage: stand a match on its proof again: %w", err)
 		}
 	}
