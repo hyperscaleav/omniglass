@@ -34,6 +34,16 @@
 --
 -- Run again, it changes nothing: a moved row names no upstream_component_id,
 -- so no row is picked twice, and no relationship is dated back twice.
+--
+-- One transaction, on purpose: a component must never read half its values
+-- moved and half not, and dbmate runs a migration as one transaction. The
+-- cost: it rewrites every moved metric series, property, event and log line
+-- row in that one transaction, holding each row's lock and leaving a dead
+-- tuple behind it until it commits, and the first-value scans read each
+-- moved component's rows of the service. So it grows with the history the
+-- fleet holds of matched records. At this release no install holds more than
+-- a lab's worth (no production install yet), so it is seconds. A fleet with
+-- months of such history would want it moved in bounded batches instead.
 
 CREATE TEMP TABLE record_move ON COMMIT DROP AS
 SELECT r.id, r.upstream_component_id AS service, r.downstream_component_id AS component, r.value AS record
