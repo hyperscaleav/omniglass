@@ -29,7 +29,14 @@ export type StripSystem = {
 // the card, reading None, so a component's page has the same shape every time. A plain click on a name
 // opens the system over this view (onOpen); a modified click or a middle click
 // still follows the link.
-export default function SystemsStrip(props: { systems: StripSystem[]; onOpen?: (key: string) => void }) {
+export default function SystemsStrip(props: {
+  systems: StripSystem[];
+  // Systems this component is in that the reader may not read (its count less the rows shown).
+  hidden?: number;
+  onOpen?: (key: string) => void;
+}) {
+  const hidden = () => Math.max(0, props.hidden ?? 0);
+  const total = () => props.systems.length + hidden();
   const open = (e: MouseEvent, s: StripSystem) => {
     if (!props.onOpen || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
@@ -40,10 +47,13 @@ export default function SystemsStrip(props: { systems: StripSystem[]; onOpen?: (
       <section data-testid="strip-systems" class="flex items-start gap-x-3 rounded-box border border-base-300 bg-base-200 px-4 py-2.5 text-sm">
         <Eyebrow
           class="flex-none pt-[3px]"
-          label={props.systems.length > 1 ? "Systems" : "System"}
+          label={total() > 1 ? "Systems" : "System"}
           hint="Each system this component is in. A name opens its system, and the badge names the slot this component fills there."
         />
-        <Show when={props.systems.length > 0} fallback={<span data-testid="strip-none" class="text-muted">None</span>}>
+        <Show when={props.systems.length > 0} fallback={
+          // TODO(#3869): name hidden systems as plain text
+          <span data-testid="strip-none" class="text-muted">{hidden() > 0 ? "Hidden from you" : "None"}</span>
+        }>
         <ul class="flex min-w-0 flex-1 flex-col gap-1.5">
           <For each={props.systems}>
             {(s) => (
@@ -70,6 +80,10 @@ export default function SystemsStrip(props: { systems: StripSystem[]; onOpen?: (
               </li>
             )}
           </For>
+          <Show when={hidden() > 0}>
+            {/* TODO(#3869): name hidden systems as plain text */}
+            <li data-testid="strip-hidden" class="text-muted">{`and ${hidden()} more hidden from you`}</li>
+          </Show>
         </ul>
         </Show>
       </section>

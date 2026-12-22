@@ -339,6 +339,41 @@ describe("the component leaf", () => {
       expect(within(card).queryByRole("link")).toBeNull();
     });
 
+    // A system the reader may not read is not in the memberships, but system_count counts it:
+    // the card must not say None for a component that is in a system.
+    it("reads Hidden from you, never None, when its only system is one the reader may not read", async () => {
+      await mount(undefined, [], { ...bar, system_count: 1 } as unknown as Component);
+      const strip = screen.getByTestId("strip-systems");
+      expect(within(strip).getByText("System")).toBeTruthy();
+      expect(within(strip).getByText("Hidden from you")).toBeTruthy();
+      expect(within(strip).queryByText("None")).toBeNull();
+    });
+
+    it("says Systems and Hidden from you when several are all hidden", async () => {
+      await mount(undefined, [], { ...bar, system_count: 2 } as unknown as Component);
+      const strip = screen.getByTestId("strip-systems");
+      expect(within(strip).getByText("Systems")).toBeTruthy();
+      expect(within(strip).getByText("Hidden from you")).toBeTruthy();
+    });
+
+    it("adds one line, and N more hidden from you, after the rows it can read", async () => {
+      await mount(undefined, one, { ...bar, system_count: 3 } as unknown as Component);
+      const strip = screen.getByTestId("strip-systems");
+      expect(within(strip).getAllByTestId("strip-system")).toHaveLength(1);
+      expect(within(strip).getByText("and 2 more hidden from you")).toBeTruthy();
+      expect(within(strip).queryByText("None")).toBeNull();
+    });
+
+    it("says nothing hidden when it can read every system", async () => {
+      await mount(undefined, one, { ...bar, system_count: 1 } as unknown as Component);
+      expect(within(screen.getByTestId("strip-systems")).queryByText(/hidden from you/)).toBeNull();
+    });
+
+    it("reads None only when system_count is 0", async () => {
+      await mount(undefined, [], { ...bar, system_count: 0 } as unknown as Component);
+      expect(within(screen.getByTestId("strip-systems")).getByText("None")).toBeTruthy();
+    });
+
     it("names a system the reader cannot open as plain text, no link and no health", async () => {
       await mount(undefined, [{ component: "videobar-1", system: "hidden-sys", primary: true, system_count: 1 }]);
       const strip = screen.getByTestId("strip-systems");

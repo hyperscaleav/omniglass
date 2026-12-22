@@ -351,7 +351,9 @@ system it is in, or one row for each under **Systems** when it is in several. A 
 system's icon, its name as a link, its health, and the slot this component fills there (for
 example "Conferencing Bar slot"). When the component is in several systems, the main one is
 marked **PRIMARY**. Click a name to open the system over the component. A component in no system
-still has the card, and it reads **None**. A system you cannot open is named as plain text, with
+still has the card, and it reads **None**. A component in a system you may not read reads
+**Hidden from you** instead, and with systems you can read it adds "and 2 more hidden from you"
+after the rows. A system you cannot open is named as plain text, with
 no link and no health.
 
 Under it is the **Location** card, which is always there. It names the location and says whether
