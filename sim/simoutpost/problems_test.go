@@ -108,6 +108,9 @@ func (r *problemRig) dev(name string) *sim.Component {
 
 func (r *problemRig) at(netOK bool, t time.Time) map[string]string {
 	r.now = t
+	// The engine works out what a scripted problem darkens on its own clock
+	// (#3831), so it reads the rig's time too, not the wall clock.
+	r.e.SetClock(sim.Clock{Offset: time.Until(t)})
 	out := map[string]string{}
 	r.x.reconcile(r.e.Components(), netOK)
 	net, errs := r.e.Arbiter().Settle(r.e.Components())
