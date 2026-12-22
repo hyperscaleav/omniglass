@@ -145,7 +145,8 @@ func (s Set) AdmitsPlacement(locChain []string) bool {
 // tier yields that scope id. A grant scoped to a tier below the resource (a
 // system scope does not confer location access) does not apply. A location
 // grant also reaches across tiers for system, component and endpoint read and
-// create (crossTierLocation): its root lands in LocationIDs.
+// create, and endpoint run (#3873) (crossTierLocation): its root lands in
+// LocationIDs.
 func Resolve(grants []Grant, idx rbac.RoleIndex, resource, action string) Set {
 	kinds := applicableKinds(resource)
 	// subtree_excl_root narrows only the modify actions; read and create-placement
@@ -285,7 +286,8 @@ func Covers(resource, target string) bool {
 // TestEveryGatedResourceRegistersItsScope (internal/api) enforces over the live
 // route set. Each fleet tree entity is scoped by its own kind here; the one
 // cross-tier reach (a location grant reading and creating the systems and
-// components placed beneath it, #1498) rides in Set.LocationIDs instead, so
+// components placed beneath it, #1498, and running their endpoints, #3873)
+// rides in Set.LocationIDs instead, so
 // these same-tier ids are never compared against another tier's chain.
 // interface and task are the exception:
 // they are not tree entities of their own, they hang off a component (an
