@@ -1,3 +1,4 @@
+import { layerStyle } from "../../lib/layers";
 import { Show, omit } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Dynamic } from "@solidjs/web";
@@ -20,7 +21,7 @@ import type { Component } from "solid-js";
 // open/onOpenChange control it (a tip that only shows when its text is cut
 // off). contentClass replaces the house card when a tip holds more than text.
 export const TOOLTIP_CLASS =
-  "z-100 max-w-56 rounded-box border border-base-300 bg-base-100 px-2.5 py-1.5 text-xs font-normal normal-case leading-snug tracking-normal text-base-content shadow-lg";
+  "max-w-56 rounded-box border border-base-300 bg-base-100 px-2.5 py-1.5 text-xs font-normal normal-case leading-snug tracking-normal text-base-content shadow-lg";
 
 // The card of a tip the pointer goes through (app.css takes its positioner out
 // of the pointer's way too).
@@ -77,7 +78,7 @@ export default function Tooltip(props: TooltipProps) {
           {own.children}
         </K.Trigger>
         <K.Portal>
-          <K.Content class={own.contentClass ?? (own.through ? TOOLTIP_THROUGH_CLASS : TOOLTIP_CLASS)} data-testid={own.contentTestId}>{own.content}</K.Content>
+          <K.Content class={own.contentClass ?? (own.through ? TOOLTIP_THROUGH_CLASS : TOOLTIP_CLASS)} style={layerStyle("tooltip")} data-testid={own.contentTestId}>{own.content}</K.Content>
         </K.Portal>
       </K>
     </Show>
