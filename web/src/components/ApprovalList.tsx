@@ -92,7 +92,7 @@ export default function ApprovalList(props: {
   // An item's candidates by uuid, each with its whole path, as the
   // Relationships card's Location column reads it (#3835).
   const wheresOf = (a: Approval) =>
-    wherePaths([...(a.choices ?? []), ...(a.current ? [a.current] : [])].map((c) => ({ key: c.id, label: entityLabel(c), name: c.name, path: pathOf(c) })));
+    wherePaths([...(a.choices ?? []), ...(movesFrom(a) ? [movesFrom(a)!] : [])].map((c) => ({ key: c.id, label: entityLabel(c), name: c.name, path: pathOf(c) })));
 
   // What is picked, by item id, and each ambiguous item's chosen candidate.
   const [picked, setPicked] = createSignal<ReadonlySet<string>>(new Set());
@@ -325,6 +325,10 @@ function choiceOptions(choices: Choice[], wheres: ReadonlyMap<string, string>): 
   return choices.map((c) => ({ value: c.id, label: entityLabel(c), detail: wheres.get(c.id) || undefined }));
 }
 
+// movesFrom is what a link move would take the link off. A re-point links to
+// what its other record is linked to already, so it moves from nothing else.
+const movesFrom = (a: Approval) => (a.replaces ? undefined : a.current);
+
 // LinksTo is what approving an item links its subject to: a choice to make
 // for an ambiguous match, the one thing for the rest, with what it is linked
 // to now.
@@ -376,8 +380,7 @@ function LinksTo(props: { item: Approval; wheres: ReadonlyMap<string, string>; c
       <Show when={a().more}>
         <span class="text-faint">and more besides</span>
       </Show>
-      {/* A re-point links to what its other record is linked to now, so only a move says where the link is. */}
-      <Show when={!a().replaces && a().current}>
+      <Show when={movesFrom(a())}>
         {(cur) => (
           <span class="text-faint">
             now on <ThingLink {...cur()} />

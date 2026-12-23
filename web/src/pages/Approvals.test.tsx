@@ -242,6 +242,15 @@ describe("Approvals", () => {
     await waitFor(() => expect(body).toEqual({ items: [{ id: first.id, choice: uuidFor("codec-6") }] }));
   });
 
+  it("says where a re-point's one thing is, and nothing of where it is now", async () => {
+    const codec = { kind: "component" as const, id: uuidFor("spare-1"), name: "spare-1", label: "Spare Bar" };
+    await mount({ list: () => [item({
+      id: "re_point~7", kind: "re_point", subject: { kind: "record", name: "D-701", key: "ucc-device-id" }, replaces: "D-700", current: codec, choices: [codec], found: 1,
+    })], routes: places });
+    const row = await screen.findByTestId("approval-re_point-D-701");
+    await waitFor(() => expect(within(row).getByTestId("approval-links").textContent!.trim()).toBe("Spare BarHQ / Wilkins"));
+  });
+
   it("names the component that carries the value a system matched on (#3889)", async () => {
     const carrier = (name: string, label: string) => ({ kind: "component", id: uuidFor(name), name, label });
     await mount({ list: () => [item({
