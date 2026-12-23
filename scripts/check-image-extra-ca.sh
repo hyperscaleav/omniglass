@@ -25,7 +25,10 @@ cp "$tmp/marker.pem" "$tmp/bundle.pem"
 # One full base64 line from the middle of the certificate, unique to it.
 marker=$(sed -n '8p' "$tmp/marker.pem")
 
-make image IMAGE="${image%:*}" TAG="${image#*:}" EXTRA_CA_CERT="$tmp/bundle.pem"
+# No layer cache: a changed secret does not rebuild a step, so a cached layer
+# that kept an earlier certificate would hide from this one's marker.
+docker build --no-cache --secret id=extra_ca,src="$tmp/bundle.pem" \
+  --build-arg GO_VERSION="$(bash scripts/go-version.sh)" -t "$image" .
 container=$(docker create "$image")
 docker export "$container" >"$tmp/image.tar"
 tar -xOf "$tmp/image.tar" >"$tmp/files"

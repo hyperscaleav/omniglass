@@ -87,10 +87,15 @@ func TestDockerfileDownloadStepsTrustTheExtraCA(t *testing.T) {
 			if strings.Contains(line, "npm install") {
 				trust = "NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca"
 			}
-			for _, want := range []string{"--mount=type=secret,id=extra_ca ", "[ ! -f /run/secrets/extra_ca ] || export " + trust} {
-				if !strings.Contains(line, want) {
+			rest := line
+			for _, want := range []string{"--mount=type=secret,id=extra_ca ", "[ ! -f /run/secrets/extra_ca ] || export " + trust + ";"} {
+				if !strings.Contains(rest, want) {
 					t.Errorf("step lacks %q: %s", want, line)
 				}
+				rest = strings.Replace(rest, want, "", 1)
+			}
+			if strings.Contains(rest, "extra_ca") {
+				t.Errorf("a download step may only mount and trust the extra certificate: %s", line)
 			}
 			continue
 		}
