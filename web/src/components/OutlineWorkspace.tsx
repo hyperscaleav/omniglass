@@ -409,7 +409,7 @@ function Results(props: { entries: OutlineEntry[]; outlineRoots: LocationNode[];
                   <Show when={e().name}>
                     {(name) => (
                       <>
-                        <span data-system-label class="min-w-0 max-w-[50%] shrink-0 truncate font-semibold">{name()}</span>
+                        <Tooltip as="span" data-system-label content={name()} class="min-w-0 max-w-[50%] shrink-0 truncate font-semibold">{name()}</Tooltip>
                         <span aria-hidden="true" class="mx-1.5 flex-none text-faint">·</span>
                       </>
                     )}

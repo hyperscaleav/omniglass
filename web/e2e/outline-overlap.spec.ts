@@ -107,6 +107,9 @@ test.describe("a long system label and a long place label stay in the Name colum
         await expect(row.first()).toBeVisible();
         await settleLayout(page);
         await expectInsideName(row.first(), `${width}px`);
+        // The system's label is whole in its own tooltip.
+        await row.first().locator("[data-system-label]").hover();
+        await expect(page.getByRole("tooltip").filter({ hasText: labels.system })).toBeVisible();
       } finally {
         await clean(page, made);
       }
